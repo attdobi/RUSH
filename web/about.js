@@ -37,8 +37,27 @@
         </div>
         <p class="demo-credit">Interactive demo hosted on ChatGPT</p>
       </div>
-      <img width="570" height="400" alt="" src="review.svg" fetchpriority="high">
+      <figure data-loop-hero></figure>
     </div>
+    <section class="demo-showcase" aria-labelledby="demos-title">
+      <div class="demo-showcase-head"><h2 id="demos-title">See the loop in motion</h2><p>Two interactive demos. Each opens in a new tab.</p></div>
+      <div class="demo-cards">
+        <a class="demo-card demo-card--judge" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer">
+          <span class="demo-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="demo-kicker">Hosted on ChatGPT · lo-fi soundtrack</span>
+          <strong>Watch a Judge Learn</strong>
+          <span class="demo-blurb">Start with zero labels. Chi bots probe for misses, the Judge learns from each review, and every release has to clear its gates.</span>
+          <span class="demo-go">Open the demo <span aria-hidden="true">↗</span></span>
+        </a>
+        <a class="demo-card demo-card--loops" href="https://claude.ai/artifact/7rfguC8PfLhy8AcYRgSSrZ" target="_blank" rel="noopener noreferrer">
+          <span class="demo-art" aria-hidden="true"><i></i><i></i></span>
+          <span class="demo-kicker">Hosted on Claude</span>
+          <strong>Active learning loops</strong>
+          <span class="demo-blurb">A toy model of a Red-Teaming agent and a Judge agent that learn together from the same human labels.</span>
+          <span class="demo-go">Open the demo <span aria-hidden="true">↗</span></span>
+        </a>
+      </div>
+    </section>
     <nav class="about-jumps" aria-label="Explore RUSH"><a href="#loop">Run a test →</a><a href="#about-prices">Model costs ↓</a><a href="#about-details">Reference ↓</a></nav>
     <section class="topic" id="about-example">
       <div class="topic-head"><h2>Inside the review loop</h2>
@@ -98,6 +117,12 @@
   buttons.forEach((b,i) => b.addEventListener('click', () => selectStep(i)));
   next.addEventListener('click', () => selectStep((current+1)%steps.length));
   selectStep(0);
+  // The hero animation doubles as a way into the walkthrough.
+  window.rushLoopHero?.mount(host.querySelector('[data-loop-hero]'));
+  host.addEventListener('loopstation', event => {
+    selectStep(event.detail.index);
+    host.querySelector('#about-example').scrollIntoView({block: 'start'});
+  });
 
   const comparison = new Set(['openai/gpt-6-luna-low', 'anthropic/claude-haiku-5-5-low',
     'google/gemini-3.5-flash-lite', 'google/gemini-3.6-flash', 'openai/gpt-5.4-mini-low',
