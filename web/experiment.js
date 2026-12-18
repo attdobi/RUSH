@@ -159,20 +159,28 @@
 
   // ---- start ----------------------------------------------------------------
 
-  const hostedPanel = new Set([
-    'openai/gpt-5.4-mini-low', 'google/gemini-3.1-flash-lite',
-    'openai/gpt-6-luna-low', 'anthropic/claude-haiku-5-5-low', 'google/gemini-3.5-flash-lite'
-  ]);
+  const { panels } = window.RushCatalog;
+  const panelHints = {
+    default: 'One fast judge per provider for routine comparisons.',
+    extended: 'Adds Terra for visual reasoning and Sonnet for a second reading of the rules.',
+    frontier: 'Astra, Opus and Carbon for difficult cases. Check the higher cost before starting.'
+  };
 
-  // Reset from the catalog since a timing refresh can rebuild the checkboxes.
-  function setPanel(useHosted) {
+  function setPanel(key) {
     for (const input of document.querySelectorAll('#runTriggerModels .model-select-input')) {
-      input.checked = useHosted ? hostedPanel.has(input.value)
-        : window.RushCatalog.models.some(model => model.id === input.value && model.checked);
+      input.checked = panels[key].includes(input.value);
     }
     $('#judgeFilter').value = 'selected';
     $('#experimentAllowSpend').checked = false;
     renderPanelSummary();
+  }
+
+  function describeRoles() {
+    const draft = $('#experimentDrafterModel');
+    const label = $('#drafterLabel');
+    if (label) label.textContent = draft.selectedOptions[0].textContent.replace(' (default)', '');
+    const roles = [...selectedPanelModels(), draft.value, $('#experimentGateModel').value];
+    $('#fableNote').hidden = !roles.some(id => id.includes('claude-fable-5-2'));
   }
 
   // This changes visibility only. Hidden, checked judges remain in the estimate and payload.
@@ -192,8 +200,17 @@
     }
     picker.classList.toggle('show-panel', filter === 'selected');
     const available = new Set([...picker.querySelectorAll('.model-select-input')].map(el => el.value));
-    $('#hostedPanel').disabled = ![...hostedPanel].every(id => available.has(id));
-    $('#resetPanel').disabled = !available.size;
+    let activePanel;
+    for (const button of document.querySelectorAll('[data-panel]')) {
+      const id = button.dataset.panel;
+      const preset = panels[id];
+      button.disabled = !preset.every(model => available.has(model));
+      const active = models.length === preset.length && preset.every(model => models.includes(model));
+      button.setAttribute('aria-pressed', String(active));
+      if (active) activePanel = id;
+    }
+    $('#panelAdvice').textContent = panelHints[activePanel] || 'Custom panel. Select a preset to replace the current judges.';
+    describeRoles();
     const hidden = picker.querySelectorAll('.model-pick[hidden] .model-select-input:checked').length;
     const localCount = models.filter(id => id.startsWith('local/')).length;
     const scope = $('#panelScope');
@@ -204,7 +221,13 @@
     scope.classList.toggle('has-hidden', hidden > 0);
     const edit = $('#editJudges');
     if (edit) edit.textContent = filter === 'selected' ? 'Edit panel' : 'View selected';
-    const costs = models.map(id => window.RushCatalog.estimate(id));
+    const catalog = window.RushCatalog;
+    const costs = models.map(id => catalog.estimate(id));
+    const outputs = [...new Set(models.filter(id => !id.startsWith('local/')).map(id => catalog.outputTokens(id)))];
+    const budgets = outputs.sort((a,b) => a-b).map(n => n.toLocaleString('en-US')).join(' / ');
+    $('#panelBudget').textContent = budgets
+      ? catalog.inputTokens.toLocaleString('en-US') + ' input · ' + budgets + ' output tokens per hosted call'
+      : '';
     const total = costs.reduce((sum, val) => sum + val, 0);
     status.textContent = models.length + ' selected · ' + (
       models.length < 2 || models.length > 5 ? 'Choose 2 to 5 judges' :
@@ -260,9 +283,9 @@
       max_aligned_anchors: Number($('#experimentMaxAlignedAnchors')?.value ?? 5),
       gate_mode: gateMode,
       gate_model: (gateMode === 'agent' || gateMode === 'agent_only')
-        ? gateModel : 'openai/gpt-5.5',
+        ? gateModel : 'anthropic/claude-sonnet-5-5-medium',
       gate_persona: $('#experimentGatePersona')?.value || 'lenient',
-      drafter_model: $('#experimentDrafterModel')?.value || 'openai/gpt-5.5',
+      drafter_model: $('#experimentDrafterModel')?.value || 'openai/gpt-6.2-sol-medium',
       drafter_context: $('#experimentDrafterContext')?.value || 'text_only',
       compressed_models: selectedCompressedModels(models),
       // Cross-run label cache: only byte-identical prompts hit (v0
@@ -1747,8 +1770,12 @@
     const showSplits = () => { sampleDetails.hidden = sampleRow.hidden; };
     new MutationObserver(showSplits).observe(sampleRow, {attributes:true, attributeFilter:['hidden']});
     showSplits();
-    $('#hostedPanel').addEventListener('click', () => setPanel(true));
-    $('#resetPanel').addEventListener('click', () => setPanel(false));
+    for (const button of document.querySelectorAll('[data-panel]')) {
+      button.addEventListener('click', () => setPanel(button.dataset.panel));
+    }
+    for (const selector of ['#experimentDrafterModel', '#experimentGateModel']) {
+      $(selector).addEventListener('change', describeRoles);
+    }
     $('#judgeFilter')?.addEventListener('change',renderPanelSummary);
     $('#editJudges')?.addEventListener('click', () => {
       const filter = $('#judgeFilter');
@@ -1814,7 +1841,10 @@
       if (event.target?.closest?.('[data-cancel-run]')) cancelCurrentRun();
     });
     document.addEventListener('change', (event) => {
-      if (event.target?.classList?.contains('model-select-input')) renderPanelSummary();
+      if (event.target?.matches('.model-select-input, #experimentDrafterModel, #experimentGateModel')) {
+        $('#experimentAllowSpend').checked = false;
+        renderPanelSummary();
+      }
     });
     window.addEventListener('rush-api-catalog', () => { renderPanelSummary(); loadList(); });
     renderPanelSummary();

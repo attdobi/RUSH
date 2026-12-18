@@ -103,9 +103,9 @@ body :focus-visible {outline:2px solid var(--nav-ink);outline-offset:4px}
 #experiment .model-picker legend {position:absolute;width:1px;height:1px;clip-path:inset(100%);overflow:hidden}
 #experiment .panel-filter {display:flex;flex-wrap:wrap;padding:6px 0;align-items:center}
 #experiment .preset-actions {margin-left:auto;display:flex;gap:10px}
-#experiment #hostedPanel {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
-#experiment #hostedPanel:hover {border-color:var(--nav-ink)}
-#experiment #resetPanel {color:var(--muted)}
+#experiment .preset-actions button[aria-pressed=true] {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
+#experiment .preset-actions button:hover {border-color:var(--nav-ink)}
+#experiment .preset-actions button[aria-pressed=false] {color:var(--muted)}
 #experiment #panelScope {font-size:13px;margin:5px 0 10px}
 #experiment #panelScope.has-hidden {color:var(--gold)}
 #runTriggerModels.show-panel {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -181,3 +181,30 @@ body :focus-visible {outline:2px solid var(--nav-ink);outline-offset:4px}
   .cost-controls button {grid-column:1/-1;justify-self:stretch;width:100%}
 }
 #benchmarks .benchmarks-table .hint .hint {display:inline}
+
+/* The preset and its price are shared with the overview calculator. */
+#experiment #panelAdvice {margin:6px 0 0;color:var(--text)}
+#experiment #panelScope {margin:4px 0 14px}
+#experiment #fableNote {color:var(--gold)}
+#experiment .preset-actions {gap:6px}
+#experiment .preset-actions button {font-variant-numeric:tabular-nums;white-space:nowrap}
+#runTriggerModels.show-panel:has(.model-select-input:checked) {grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr))}
+.price-summary:not(:empty) {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:20px 0 12px;font-size:15px;font-weight:550}
+.price-summary strong {font-size:20px;color:var(--nav-ink);font-variant-numeric:tabular-nums}
+.prices .default-badge {display:inline-block;margin-left:9px;font:550 11px/1.5 system-ui;color:var(--nav-ink);background:var(--active);border:1px solid var(--selected);padding:1px 7px;border-radius:5px;vertical-align:middle}
+@media(max-width:940px) {
+  #experiment .panel-filter {display:grid;grid-template-columns:1fr auto}
+  #experiment .preset-actions {margin:0;grid-column:1/-1;grid-row:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #experiment .preset-actions button {padding-inline:3px;font-size:clamp(11px,3.1vw,14px)}
+}
+@media(max-width:620px) {
+  .cost-controls {margin-top:16px}
+  .cost-controls label:has(#selection) {grid-column:1/-1;grid-row:1}
+  .cost-controls label:has(#volume) {grid-column:1}
+  .cost-controls button {grid-column:2}
+  .price-summary:not(:empty) {font-size:13px}
+  .price-summary strong {font-size:17px}
+  .prices td:not([colspan])::before {margin-bottom:3px}
+}
+#experiment .panel-pricing {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 18px}
+#experiment #panelBudget {color:var(--muted);font-size:13px}

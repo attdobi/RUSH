@@ -43,6 +43,15 @@ ALLOWED_POLICY_MODELS = {
     # the drafter packet, a low-cost model is a legitimate optimizer choice.
     "openai/gpt-5.4-mini-low",
     "openai/gpt-6-luna-low",
+    "openai/gpt-6.1-terra-low",
+    "openai/gpt-6.2-sol-medium",
+    "openai/gpt-6.3-astra-medium",
+    "anthropic/claude-fable-5-2-high",
+    "google/gemini-3.8-flash-low",
+    "google/gemini-helium-low",
+    "google/gemini-4-neon-medium",
+    "google/gemini-4-carbon-medium",
+
     "anthropic/claude-haiku-5-5-low",
     "anthropic/claude-sonnet-5-5-medium",
     "anthropic/claude-opus-5-5-medium",

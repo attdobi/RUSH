@@ -124,6 +124,19 @@ async function testScreen(browser, width, height) {
     assert.equal(examples.size, 2, 'Dataset switch should change the example');
     await go('/?demo=genai#about-prices');
     await at('#input-size').waitFor();
+    const picks = await at('.prices tbody code').allTextContents();
+    const core = ['anthropic/claude-haiku-5-5-low','google/gemini-helium-low','openai/gpt-6-luna-low'];
+    const frontier = ['anthropic/claude-opus-5-5-medium','google/gemini-4-carbon-medium','openai/gpt-6.3-astra-medium'];
+    assert.deepEqual(picks.slice(0,3).sort(), core);
+    assert.equal(picks.length, 11);
+    assert.ok(picks.every(id => !id.includes('gpt-5') && !id.includes('gemini-3') && !id.includes('local/')));
+    assert.equal(await at('#panel-cost strong').textContent(), '$16.575');
+    await shot('picks');
+    for (const [preset,expected] of [['default',core],['extended',[...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort()],['frontier',frontier]]) {
+      await at('#selection').selectOption(preset);
+      assert.deepEqual((await at('.prices tbody code').allTextContents()).sort(), expected);
+    }
+    await at('#cost-reset').click();
     const fields = ['#input-size','#output-size','#volume','#selection'];
     const values = () => Promise.all(fields.map(selector => at(selector).inputValue()));
     const defaults = await values();
@@ -143,7 +156,10 @@ async function testScreen(browser, width, height) {
     await view('loop');
     await spendOff();
     const selected = await checks(false);
-    assert.ok(selected.length >= 2 && selected.length <= 5);
+    assert.deepEqual(selected,core);
+    assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.2-sol-medium');
+    assert.equal(await at('#experimentGateModel').inputValue(),'metric_only');
+    assert.match(await at('#panelEstimate').textContent(),/16\.575/);
     assert.equal(await at('#judgeFilter').inputValue(), 'selected');
     assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
     await shot('run');
@@ -160,18 +176,28 @@ async function testScreen(browser, width, height) {
       await fit('filter ' + group);
     }
     await at('#judgeFilter').selectOption('selected');
+    await at('#frontierPanel').click();
+    assert.deepEqual(await checks(false),frontier);
+    await fit('frontier');
+    await spendOff();
+    await shot('frontier');
     await at('#hostedPanel').click();
     const hosted = await checks(false);
-    assert.equal(hosted.length, 5);
+    assert.deepEqual(hosted, [...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort());
     assert.ok(hosted.every(id => !id.startsWith('local/')));
     await spendOff();
     await fit('hosted');
     await shot('hosted');
     await at('#draftSettings summary').first().click();
     await at('#experimentDrafterContext').selectOption('text_and_images');
-    await at('#experimentDrafterModel').selectOption('google/gemini-3.6-flash');
+    await at('#experimentDrafterModel').selectOption('google/gemini-helium-low');
     assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_only');
     assert.ok(await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
+    await at('#experimentDrafterModel').selectOption('anthropic/claude-fable-5-2-high');
+    assert.ok(await at('#fableNote').isVisible());
+    await at('#experimentDrafterModel').selectOption('openai/gpt-6.2-sol-medium');
+    assert.ok(!await at('#fableNote').isVisible());
+    assert.ok(!await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
     await fit('drafter');
     await spendOff();
     assert.deepEqual(await checks(false), hosted);

@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
   });
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  const snap=async (label,what)=>{await page.locator(what).first().evaluate(e=>e.scrollIntoView({block:'start'}));await page.waitForTimeout(200);await page.screenshot({path:__dirname+'/detail-'+label+'.png'})}
+  const snap=async (label,what)=>{await page.locator(what).first().evaluate(e=>e.scrollIntoView({block:'start'}));await page.waitForTimeout(200);await page.screenshot({path:(process.env.SCREENSHOT_DIR || __dirname)+'/detail-'+label+'.png'})}
   const fit=async(name)=>{
     const dims=await page.evaluate(()=>[innerWidth,document.documentElement.scrollWidth]);
     if(dims[1]>dims[0]+1) errors.push([name,dims]);
@@ -24,7 +24,7 @@ const assert = require('node:assert/strict');
   assert.equal(await page.locator('.model-select-input:checked').count(),5);
   assert.equal(await page.locator('.model-pick--local .model-select-input:checked').count(),0);
   await page.click('#resetPanel');
-  assert.equal(await page.locator('.model-select-input:checked').count(),4);
+  assert.equal(await page.locator('.model-select-input:checked').count(),3);
   await page.waitForSelector('#experimentChart svg');
   await snap('history','#run-history');await snap('ledger','#experimentLedger');await snap('graph','#policyEvolution');
   await page.click('#themeToggle');await snap('graph-light','#policyEvolution');await snap('history-light','#run-history');

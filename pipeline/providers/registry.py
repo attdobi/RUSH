@@ -188,7 +188,7 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
             "max_completion_tokens": 2000,
         },
     ),
-    # Historical panel default. New low-cost candidates remain opt-in.
+    # Historical selection for July replay.
     "openai/gpt-5.4-mini-low": ModelSpec(
         model_id="openai/gpt-5.4-mini-low",
         provider="openai",
@@ -205,6 +205,92 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         provider_model_name="gpt-6-luna",
         phase=2,
         params={"reasoning_effort": "low", "max_completion_tokens": 2000},
+    ),
+    # RUSH appends the configured effort to the persistence ID only.
+    "openai/gpt-6.1-terra-low": ModelSpec(
+        model_id="openai/gpt-6.1-terra-low",
+        provider="openai",
+        provider_model_name="gpt-6.1-terra",
+        phase=2,
+        params={
+            "reasoning_effort": "low",
+            "max_completion_tokens": 4000,
+        },
+    ),
+    "openai/gpt-6.2-sol-medium": ModelSpec(
+        model_id="openai/gpt-6.2-sol-medium",
+        provider="openai",
+        provider_model_name="gpt-6.2-sol",
+        phase=1,
+        params={
+            "reasoning_effort": "medium",
+            "max_completion_tokens": 6000,
+        },
+    ),
+    "openai/gpt-6.3-astra-medium": ModelSpec(
+        model_id="openai/gpt-6.3-astra-medium",
+        provider="openai",
+        provider_model_name="gpt-6.3-astra",
+        phase=1,
+        params={
+            "reasoning_effort": "medium",
+            "max_completion_tokens": 8000,
+        },
+    ),
+    "anthropic/claude-fable-5-2-high": ModelSpec(
+        model_id="anthropic/claude-fable-5-2-high",
+        provider="anthropic",
+        provider_model_name="claude-fable-5-2",
+        phase=1,
+        params={
+            "max_tokens": 8000,
+            "thinking_effort": "high",
+        },
+    ),
+    "google/gemini-3.8-flash-low": ModelSpec(
+        model_id="google/gemini-3.8-flash-low",
+        provider="gemini",
+        provider_model_name="gemini-3.8-flash",
+        phase=2,
+        params={
+            "max_output_tokens": 4000,
+            "thinking_config": {"thinking_level": "LOW"},
+        },
+    ),
+    # Use the generateContent REST cacheControl field through HttpOptions
+    # on this SDK. Opt out of new Gemini 4 writes before January 12, 2027.
+    "google/gemini-helium-low": ModelSpec(
+        model_id="google/gemini-helium-low",
+        provider="gemini",
+        provider_model_name="gemini-helium",
+        phase=2,
+        params={
+            "max_output_tokens": 4000,
+            "thinking_config": {"thinking_level": "LOW"},
+            "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
+        },
+    ),
+    "google/gemini-4-neon-medium": ModelSpec(
+        model_id="google/gemini-4-neon-medium",
+        provider="gemini",
+        provider_model_name="gemini-4-neon",
+        phase=1,
+        params={
+            "max_output_tokens": 8000,
+            "thinking_config": {"thinking_level": "MEDIUM"},
+            "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
+        },
+    ),
+    "google/gemini-4-carbon-medium": ModelSpec(
+        model_id="google/gemini-4-carbon-medium",
+        provider="gemini",
+        provider_model_name="gemini-4-carbon",
+        phase=1,
+        params={
+            "max_output_tokens": 8000,
+            "thinking_config": {"thinking_level": "MEDIUM"},
+            "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
+        },
     ),
     # Cheap Sonnet 4.6 — low/standard reasoning (NO extended thinking budget).
     "anthropic/claude-sonnet-4-6": ModelSpec(

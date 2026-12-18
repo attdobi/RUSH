@@ -122,13 +122,15 @@ def test_py_js_pricing_in_exact_sync() -> None:
     assert len(ids) == len(set(ids))
     assert set(ids) <= PRICING.keys() == MODEL_REGISTRY.keys()
     assert {key for key, checked in entries if checked == "true"} == {
-        "openai/gpt-5.4-mini-low", "google/gemini-3.1-flash-lite",
-        "local/qwen2.5-vl-7b", "local/gemma-4-26b-a4b-qat",
+        "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low", "google/gemini-helium-low",
     }
 
 
 @pytest.mark.parametrize("model,limit,short,long", [
     ("openai/gpt-5.5-high", 272000, (5, 30), (10, 45)),
+    ("openai/gpt-6.1-terra-low", 272000, (1.0, 5.0), (2.0, 7.50)),
+    ("openai/gpt-6.2-sol-medium", 272000, (2.0, 10.0), (4.0, 15.0)),
+    ("openai/gpt-6.3-astra-medium", 272000, (8.0, 40.0), (16.0, 60.0)),
     ("openai/gpt-6-luna-low", 272000, (0.1, 0.5), (0.2, 0.75)),
     ("google/gemini-3.1-pro-preview", 200000, (2, 12), (4, 18)),
     ("anthropic/claude-haiku-5-5-low", 100000, (0.1, 0.5), (0.5, 2.5)),
@@ -146,7 +148,7 @@ def test_flash_rate_change_and_auto_routed_alias():
     assert january == "2027-01-01"
     for sheet, pair in ((old, (0.75, 3.75)), (new, (1.5, 7.5))):
         row = sheet["google/gemini-3.6-flash"]
-        assert row == sheet["google/gemini-3.5-flash"]
+        assert row == sheet["google/gemini-3.5-flash"] == sheet["google/gemini-3.8-flash-low"]
         assert (row["input_per_mtok"], row["output_per_mtok"]) == pair
     assert old["google/gemini-3.5-flash-lite"] == new["google/gemini-3.5-flash-lite"]
 

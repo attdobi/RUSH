@@ -5,8 +5,16 @@
   // (slow single-GPU models) routinely exceed 30 min, so keep it generous.
   const MAX_POLL_MS = 12 * 60 * 60 * 1000;
 
-  // Keep the July defaults while the new candidates are benchmarked.
+  // One low-effort judge per provider. Keep earlier models available for replay.
   const MODEL_LIST = [
+    { id: 'openai/gpt-6.1-terra-low', checked: false },
+    { id: 'openai/gpt-6.2-sol-medium', checked: false },
+    { id: 'openai/gpt-6.3-astra-medium', checked: false },
+    { id: 'anthropic/claude-fable-5-2-high', checked: false },
+    { id: 'google/gemini-helium-low', checked: true },
+    { id: 'google/gemini-4-neon-medium', checked: false },
+    { id: 'google/gemini-4-carbon-medium', checked: false },
+    { id: 'google/gemini-3.8-flash-low', checked: false },
     { id: 'openai/gpt-5.5-xhigh', checked: false },
     { id: 'openai/gpt-5.5-high', checked: false },
     { id: 'openai/gpt-5.5-medium', checked: false },
@@ -20,9 +28,9 @@
     { id: 'openai/gpt-5.4-mini-xhigh', checked: false },
     { id: 'openai/gpt-5.4-mini-high', checked: false },
     { id: 'openai/gpt-5.4-mini-medium', checked: false },
-    { id: 'openai/gpt-5.4-mini-low', checked: true },
-    { id: 'openai/gpt-6-luna-low', checked: false },
-    { id: 'anthropic/claude-haiku-5-5-low', checked: false },
+    { id: 'openai/gpt-5.4-mini-low', checked: false },
+    { id: 'openai/gpt-6-luna-low', checked: true },
+    { id: 'anthropic/claude-haiku-5-5-low', checked: true },
     { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
     { id: 'anthropic/claude-opus-5-5-medium', checked: false },
     { id: 'google/gemini-3.6-flash', checked: false },
@@ -34,16 +42,23 @@
     // unit of quality on this task) — still selectable.
     { id: 'anthropic/claude-haiku-4-5-low', checked: false },
     { id: 'anthropic/claude-haiku-4-5-medium', checked: false },
-    { id: 'google/gemini-3.1-flash-lite', checked: true },
+    { id: 'google/gemini-3.1-flash-lite', checked: false },
     { id: 'local/qwen3.6-27b', checked: false },
     { id: 'local/qwen3.6-35b-a3b', checked: false },
-    { id: 'local/qwen2.5-vl-7b', checked: true },
-    { id: 'local/gemma-4-26b-a4b-qat', checked: true }
+    { id: 'local/qwen2.5-vl-7b', checked: false },
+    { id: 'local/gemma-4-26b-a4b-qat', checked: false }
   ];
+
+  const defaults = MODEL_LIST.filter(entry => entry.checked).map(entry => entry.id);
+  const panels = {
+    default: defaults,
+    extended: [...defaults, 'openai/gpt-6.1-terra-low', 'anthropic/claude-sonnet-5-5-medium'],
+    frontier: ['openai/gpt-6.3-astra-medium', 'anthropic/claude-opus-5-5-medium', 'google/gemini-4-carbon-medium']
+  };
 
   // Ordered PROVIDER display groups (Attila's reorg): scan by family, not by
   // cost tier. Each row still carries a cost-tier BADGE so relative price is
-  // never lost. Within a group, rows sort by price high-to-low.
+  // never lost. Within each generation, rows sort by ascending cost.
   const PROVIDER_GROUP_ORDER = ['OpenAI', 'Anthropic', 'Gemini', 'Local / Open'];
 
   function providerGroupFor(modelId) {
@@ -81,6 +96,7 @@
   const REVIEW_DATE = '2026-12-18';
   const FLASH_CHANGE_DATE = '2027-01-01';
   const PRICING_PER_MTOK = {
+    "anthropic/claude-fable-5-2-high": {"input": 8.0, "output": 40.0},
     "anthropic/claude-haiku-4-5-low": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-4-5-medium": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-5-5-low": {"input": 0.1, "output": 0.5},
@@ -97,6 +113,10 @@
     "google/gemini-3.5-flash": {"input": 0.75, "output": 3.75},
     "google/gemini-3.5-flash-lite": {"input": 0.3, "output": 2.5},
     "google/gemini-3.6-flash": {"input": 0.75, "output": 3.75},
+    "google/gemini-3.8-flash-low": {"input": 0.75, "output": 3.75},
+    "google/gemini-4-carbon-medium": {"input": 4.0, "output": 20.0},
+    "google/gemini-4-neon-medium": {"input": 3.0, "output": 15.0},
+    "google/gemini-helium-low": {"input": 1.5, "output": 7.5},
     "local/gemma-4-26b-a4b-qat": {"input": 0.0, "output": 0.0},
     "local/qwen2.5-vl-7b": {"input": 0.0, "output": 0.0},
     "local/qwen3.6-27b": {"input": 0.0, "output": 0.0},
@@ -114,11 +134,15 @@
     "openai/gpt-5.5-low": {"input": 5.0, "output": 30.0},
     "openai/gpt-5.5-medium": {"input": 5.0, "output": 30.0},
     "openai/gpt-5.5-xhigh": {"input": 5.0, "output": 30.0},
-    "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5}
+    "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5},
+    "openai/gpt-6.1-terra-low": {"input": 1.0, "output": 5.0},
+    "openai/gpt-6.2-sol-medium": {"input": 2.0, "output": 10.0},
+    "openai/gpt-6.3-astra-medium": {"input": 8.0, "output": 40.0}
   };
   const SCHEDULED_PRICES = {
     "google/gemini-3.5-flash": {"input": 1.5, "output": 7.5},
-    "google/gemini-3.6-flash": {"input": 1.5, "output": 7.5}
+    "google/gemini-3.6-flash": {"input": 1.5, "output": 7.5},
+    "google/gemini-3.8-flash-low": {"input": 1.5, "output": 7.5}
   };
   const LONG_RATES = {
     "anthropic/claude-haiku-5-5-low": {"limit": 100000, "input": 0.5, "output": 2.5},
@@ -128,7 +152,10 @@
     "openai/gpt-5.5-low": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-medium": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-xhigh": {"limit": 272000, "input": 10.0, "output": 45.0},
-    "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75}
+    "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75},
+    "openai/gpt-6.1-terra-low": {"limit": 272000, "input": 2.0, "output": 7.5},
+    "openai/gpt-6.2-sol-medium": {"limit": 272000, "input": 4.0, "output": 15.0},
+    "openai/gpt-6.3-astra-medium": {"limit": 272000, "input": 16.0, "output": 60.0}
   };
   // END generated rates
 
@@ -142,9 +169,10 @@
   }
 
   function displayName(id) {
-    const name = id.split('/').pop();
+    const name = id.split('/').pop().replace(/-(xhigh|high|low|medium)$/, '');
     if (name.startsWith('gpt-')) return name.replace(/^gpt-/, 'GPT-')
-      .replace(/-(xhigh|high|low|medium)$/, '').replace('-luna', ' Luna').replace('-mini', ' mini');
+      .replace(/-(luna|terra|astra|sol)$/, (_, family) => ' ' + family[0].toUpperCase() + family.slice(1))
+      .replace('-mini', ' mini');
     if (name.startsWith('claude-')) return name.replace(/^claude-(\w+)-(\d+)(?:-(\d+))?.*$/,
       (_, family, major, minor) => 'Claude ' + family[0].toUpperCase() + family.slice(1) + ' ' + major + (minor ? '.' + minor : ''));
     return name.split('-').map(part => /^(vl|qat|\d+b|a\d+b)$/.test(part)
@@ -152,7 +180,7 @@
   }
 
   window.RushCatalog = {
-    displayName,
+    displayName, panels,
     version: scheduled ? FLASH_CHANGE_DATE : REVIEW_DATE,
     models: MODEL_LIST,
     prices: PRICING_PER_MTOK,
@@ -721,7 +749,10 @@
     picker.innerHTML = PROVIDER_GROUP_ORDER.map(group => {
       const entries = groups.get(group);
       if (!entries.length) return '';
-      entries.sort((a, b) => (estimatePerThousandLabels(b.id) || 0) - (estimatePerThousandLabels(a.id) || 0));
+      // Within each vendor, put the latest generation above legacy choices.
+      const current = id => /^(openai\/gpt-6|anthropic\/claude-\w+-5-[25]-|google\/gemini-(helium|4-|3\.8-))/.test(id);
+      entries.sort((a, b) => Number(current(b.id)) - Number(current(a.id)) ||
+        (estimatePerThousandLabels(a.id) || 0) - (estimatePerThousandLabels(b.id) || 0));
       const localClass = group === 'Local / Open' ? ' model-picker-provider--local' : '';
       // Each provider is a SELF-CONTAINED block: a full-width header sitting
       // directly above a 2-up grid of ONLY that provider's model rows. Groups
@@ -1095,6 +1126,8 @@
   // default panel (the first three are the planned next escalation tiers).
   const CASCADE_ESCALATE_OPTIONS = [
     ['', 'None (panel only)'],
+    ...[...panels.frontier, 'openai/gpt-6.1-terra-low', 'openai/gpt-6.2-sol-medium',
+      'google/gemini-4-neon-medium'].map(id => [id, displayName(id)]),
     ['openai/gpt-5.5-low', 'openai/gpt-5.5-low'],
     ['google/gemini-3.6-flash', 'google/gemini-3.6-flash'],
     ['anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-sonnet-5-5-medium'],

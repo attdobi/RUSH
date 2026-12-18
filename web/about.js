@@ -70,19 +70,20 @@
     </section>
     <section class="topic" id="about-prices">
       <div class="topic-head"><h2>Model costs</h2><span class="context-note">USD · Rates as of ${catalog.version}</span></div>
-      <p>Compare one uncached judge call per item at the same token budget. Include image tokens in input and billed reasoning in output. Changing these estimates never starts a run.</p>
+      <p>Compare one call per judge per item. Include image tokens in the input and reasoning tokens in the output. Changing these estimates never starts a run.</p>
       <div class="cost-controls">
         <label>Input tokens per call<input type="number" id="input-size" min="1" max="32000" required value="${catalog.inputTokens}"></label>
         <label>Output tokens per call<input type="number" id="output-size" min="1" max="8000" required value="450"></label>
         <label>Calls<input type="number" id="volume" min="1" max="1000000000" required value="1000"></label>
-        <label>Show<select id="selection"><option value="panel">Sample comparison</option><option value="all">All judge options</option><option value="local">Local models</option><option value="hosted">Hosted models</option></select></label>
+        <label>Show<select id="selection"><option value="panel">Current picks</option><option value="default">Default · 3</option><option value="extended">Extended · 5</option><option value="frontier">Frontier · 3</option><option value="all">All models</option><option value="local">Local</option><option value="hosted">Hosted</option></select></label>
         <button type="button" id="cost-reset">Reset</button>
       </div>
+      <div class="price-summary" aria-live="polite" id="panel-cost"></div>
       <div class="price-scroll" tabindex="0" role="region" aria-label="Model prices">
         <table class="prices"><thead><tr><th>Judge</th><th>Input / 1M</th><th>Output / 1M</th><th id="estimate-label">Estimate</th></tr></thead><tbody></tbody></table>
       </div>
       <p id="price-status" role="status"></p>
-      <p class="rates-note">Standard API rates exclude caching, batch discounts, retries, drafting, review and infrastructure. The run form uses separate output budgets by reasoning level. Gemini 3.6 Flash has a scheduled rate change on 1 January 2027. Verify before a live run.</p>
+      <p class="rates-note">Standard rates exclude cache adjustments, discounts, retries, drafting and review. Run estimates vary by reasoning effort. ${catalog.version < '2027-01-01' ? 'Gemini 3.6 and 3.8 Flash rates double on January 1, 2027.' : ''}</p>
       <div class="sources">Provider rates
         <a href="https://developers.openai.com/api/docs/pricing/">OpenAI ↗</a>
         <a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic ↗</a>
@@ -121,9 +122,13 @@
   next.addEventListener('click', () => selectStep((current+1)%steps.length));
   selectStep(0);
 
-  const comparison = new Set(['openai/gpt-6-luna-low', 'anthropic/claude-haiku-5-5-low',
-    'google/gemini-3.5-flash-lite', 'google/gemini-3.6-flash', 'openai/gpt-5.4-mini-low',
-    'openai/gpt-5.5-low','local/qwen3.8-27b','local/gemma-4-26b-a4b-qat']);
+  // Include the default judges plus eight alternatives for recurring comparisons.
+  const comparison = new Set([
+    ...catalog.panels.default,
+    'openai/gpt-6.1-terra-low', 'openai/gpt-6.2-sol-medium', 'openai/gpt-6.3-astra-medium',
+    'anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-opus-5-5-medium', 'anthropic/claude-fable-5-2-high',
+    'google/gemini-4-neon-medium', 'google/gemini-4-carbon-medium'
+  ]);
   const controls = [...host.querySelectorAll('.cost-controls input')];
   const choice = host.querySelector('#selection');
   const money = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD',maximumFractionDigits:4});
@@ -131,22 +136,38 @@
     const rows = host.querySelector('.prices tbody');
     const status = host.querySelector('#price-status');
     rows.replaceChildren();
+    const summary = host.querySelector('#panel-cost');
+    summary.replaceChildren();
     if (controls.some(c => !c.validity.valid)) {
       status.textContent = 'Use whole numbers. Input accepts 1 to 32,000 tokens, output 1 to 8,000 and calls 1 to 1 billion.';
       return;
     }
     const [input,output,count] = controls.map(c => c.valueAsNumber);
+    const preset = catalog.panels[choice.value];
+    const active = preset || catalog.panels.default;
+    if (preset || choice.value === 'panel') {
+      const label = {extended:'Extended', frontier:'Frontier'}[choice.value] || 'Default';
+      const total = active.reduce((sum,id) => sum + catalog.estimate(id,input,output)*count/1000, 0);
+      summary.innerHTML = `<span>${label} panel · ${active.length} judges × ${count.toLocaleString('en-US')} ${count === 1 ? 'item' : 'items'}</span><strong>${money.format(total)}</strong>`;
+    }
     const models = catalog.models.map(({id}) => ({
       id, local: id.startsWith('local/'), rate: catalog.ratesFor(id,input), cost: catalog.estimate(id,input,output)
-    })).filter(({id,local}) => choice.value === 'all' || (choice.value === 'panel' ? comparison.has(id) :
+    })).filter(({id,local}) => preset ? preset.includes(id) : choice.value === 'all' || (choice.value === 'panel' ? comparison.has(id) :
       (choice.value === 'local') === local));
-    models.sort((a,b) => a.local-b.local || a.cost-b.cost || a.id.localeCompare(b.id));
+    const rank = id => choice.value === 'panel' && active.includes(id) ? 0 : 1;
+    models.sort((a,b) => rank(a.id)-rank(b.id) || a.local-b.local || a.cost-b.cost || a.id.localeCompare(b.id));
     host.querySelector('#estimate-label').textContent = 'Cost for ' + count.toLocaleString('en-US') + (count === 1 ? ' call' : ' calls');
     for (const {id,local,rate,cost} of models) {
       const row = rows.insertRow();
       const label = document.createElement('th');
       label.scope = 'row';
       label.textContent = catalog.displayName(id);
+      if (rank(id) === 0) {
+        const badge = document.createElement('span');
+        badge.className = 'default-badge';
+        badge.textContent = 'Default';
+        label.append(badge);
+      }
       const identifier = document.createElement('code');
       identifier.textContent = id;
       label.append(identifier);
@@ -160,13 +181,17 @@
           value > 0 && value < 0.0001 ? '< $0.0001' : money.format(value);
       }
     }
-    status.textContent = models.length + ' judge options. Estimates use the same input and output counts for every row.';
+    status.textContent = models.length + ' judge options at ' + output.toLocaleString('en-US') + ' output tokens each.';
   }
   controls.forEach(c=>c.addEventListener('input',renderCosts));
-  choice.addEventListener('change',renderCosts);
+  choice.addEventListener('change', () => {
+    renderCosts();
+    host.querySelector('.price-scroll').scrollTop = 0;
+  });
   host.querySelector('#cost-reset').addEventListener('click',()=>{
     controls.forEach(c=>{ c.value=c.defaultValue; });
     choice.selectedIndex=0;
+    host.querySelector('.price-scroll').scrollTop = 0;
     renderCosts();
   });
   renderCosts();
