@@ -1,47 +1,58 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#fdfcf9">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#090e14">
   <meta name="description" content="Follow a disputed label from model votes to expert review. Compare judging rules, inspect costs and explore the interactive RUSH demo.">
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>RUSH | Policy learning</title>
-  <link rel="stylesheet" href="styles.css?v=rush-light-r84" />
-  <link rel="stylesheet" href="review.css?v=rush-light-r84" />
-  <link rel="stylesheet" href="workspace.css?v=rush-light-r84" />
-  <link rel="stylesheet" href="results-light.css?v=rush-light-r84" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-light-r84" />
-  <script src="demos.js?v=rush-light-r84"></script>
+  <title>RUSH · AI judge optimization</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml" />
+  <script src="theme.js?v=rush-ui-r85"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r85" />
+  <script src="demos.js?v=rush-ui-r85"></script>
 </head>
 <body class="view-about">
   <header class="hero">
     <nav class="topbar" aria-label="Primary">
       <a class="brand" href="#about" aria-label="RUSH About">
-        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path fill="currentColor" d="M1 9l16-8 16 8-16 8zM1 17l5-2.5L17 20l11-5.5 5 2.5-16 8zM1 25l5-2.5L17 28l11-5.5 5 2.5-16 8z"/></svg>RUSH
+        <svg width="35" height="32" viewBox="0 0 36 32" aria-hidden="true"><path fill="currentColor" d="m0 27 12-22h6L6 27zm9 0L21 5h6L15 27zm9 0L30 5h6L24 27z"/></svg>RUSH
       </a>
       <div class="view-switcher" id="viewSwitcher" role="group" aria-label="View">
-        <button class="view-switcher-option" type="button" data-view="about" aria-pressed="true">About</button>
-        <button class="view-switcher-option" type="button" data-view="loop" aria-pressed="false"><span class="wide-nav">Run the loop</span><span class="small-nav">Run</span></button>
-        <button class="view-switcher-option" type="button" data-view="summary" aria-pressed="false"><span class="wide-nav">Run summary</span><span class="small-nav">Summary</span></button>
-        <button class="view-switcher-option" type="button" data-view="adjudicate" aria-pressed="false"><span class="wide-nav">Adjudicate</span><span class="small-nav">Review</span></button>
-        <button class="view-switcher-option" type="button" data-view="benchmarks" aria-pressed="false"><span class="wide-nav">Benchmarks</span><span class="small-nav">Benchmarks</span></button>
+        <button class="view-switcher-option" type="button" data-view="about" aria-pressed="true">Overview</button>
+        <button class="view-switcher-option" type="button" data-view="loop" aria-pressed="false">Run</button>
+        <button class="view-switcher-option" type="button" data-view="summary" aria-pressed="false">Summary</button>
+        <button class="view-switcher-option" type="button" data-view="adjudicate" aria-pressed="false">Review</button>
+        <button class="view-switcher-option" type="button" data-view="benchmarks" aria-pressed="false">Benchmarks</button>
       </div>
-      <label class="demo-menu">
-        <span>Dataset</span>
-        <select id="demoSelector" aria-label="Dataset">
-          <option value="genai">GenAI images</option>
-          <option value="mnist">MNIST digits</option>
-        </select>
-      </label>
-      <a class="source-link" href="https://github.com/attdobi/RUSH" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
+      <div class="tools">
+        <label class="demo-menu">
+          <svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>
+          <select id="demoSelector" aria-label="Dataset">
+            <option value="genai">GenAI images</option>
+            <option value="mnist">MNIST digits</option>
+          </select>
+          <svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </label>
+        <button class="icon-link" id="themeToggle" type="button" aria-label="Switch to light mode">
+          <svg viewBox="0 0 24 24" class="glyph sun" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+          <svg viewBox="0 0 24 24" class="glyph moon" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z"/></svg>
+        </button>
+        <a class="icon-link" href="https://github.com/attdobi/RUSH" target="_blank" rel="noopener" aria-label="RUSH on GitHub" title="View on GitHub">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M12 .8A11.5 11.5 0 0 0 8.4 23.2c.6.1.8-.3.8-.6v-2.2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.2-3 0 0 1-.3 3.2 1.2a11.6 11.6 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.5.3 2.7.1 3 .8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.1v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .8"/></svg>
+        </a>
+      </div>
     </nav>
-
     <section class="hero-grid hero-grid--compact">
       <div class="hero-copy">
-        <p class="eyebrow" id="heroEyebrow">Experiments</p>
-        <h1 id="heroH1">Test a judging rule</h1>
-        <p class="lede" id="heroLede">Compare model votes on the same images. Review a proposed edit and see which decisions change.</p>
+        <p class="eyebrow" id="heroEyebrow">Run</p>
+        <h1 id="heroH1">Configure an experiment</h1>
+        <p class="lede" id="heroLede">Compare judges on the same images and test a proposed rule change.</p>
         <div class="run-jumps"><a href="#run-history">Existing runs ↓</a><a href="#policyEvolution">Policy graph ↓</a><a href="#about-prices">Model costs ↗</a></div>
       </div>
     </section>
@@ -50,11 +61,11 @@
   <main>
     <section id="experiment" data-view="loop" class="section api-section">
       <div class="experiment-config api-panel" aria-label="Configure and start a run">
-        <h2>Configure a run</h2>
-        <p class="config-note">Choose two to five judges. The estimate covers a single pass before caching. Drafting, repeated evaluations and review add cost.</p>
+        <h2>Judge panel</h2>
+        <p class="config-note">Choose two to five judges. The estimate covers one pass before caching and excludes drafting, retries and review.</p>
         <div id="panelEstimate" role="status"></div>
         <fieldset class="model-picker compact-model-picker" aria-label="Judge panel">
-          <legend>Judge panel</legend>
+          <legend>Choose judges</legend>
           <div class="panel-filter">
             <label>Show judges <select id="judgeFilter" aria-label="Show judges">
               <option value="all">All providers</option>
@@ -65,7 +76,12 @@
               <option value="google">Google</option>
             </select></label>
             <button type="button" id="editJudges">Edit panel</button>
+            <div class="preset-actions">
+              <button type="button" id="hostedPanel" disabled>Use 5 hosted judges</button>
+              <button type="button" id="resetPanel" disabled>Restore defaults</button>
+            </div>
           </div>
+          <p class="config-note" id="panelScope"></p>
           <div id="runTriggerModels" class="model-picker-list"></div>
           <p class="config-note">Compression sends a shorter policy to the selected judge. <a id="compressedRenderLink" class="inline-link" href="/api/policy/render?render=compressed" target="_blank" rel="noopener">View compressed policy ↗</a></p>
         </fieldset>
@@ -73,7 +89,7 @@
           <span class="experiment-group-label">Loop</span>
           <label>Cycles<input id="experimentKMax" type="number" value="5" min="1" max="50"></label>
           <label>Train batch<input id="experimentBatchN" type="number" value="20" min="2" max="200"></label>
-          <label>Test size<input id="experimentTestN" type="number" value="100" min="10" max="1000"></label>
+          <label>Selection set size<input id="experimentTestN" type="number" value="100" min="10" max="1000"></label>
           <label>Seed<input id="experimentSeed" type="number" value="13" placeholder="random"></label>
         </div>
         <details class="run-fold" id="draftSettings">
@@ -273,7 +289,7 @@
     <section id="summary" data-view="summary" class="section api-section">
       <div class="section-head compact">
         <p class="eyebrow">Run summary</p>
-        <h2>Review decisions by run and cycle</h2>
+        <h2>Decisions by run and cycle</h2>
         <p>See each judge’s vote, confidence and cited rules. Disagreements appear first.</p>
       </div>
       <div class="run-controls" aria-label="Summary picker">
@@ -286,7 +302,7 @@
         <label>Evaluation
           <select id="summaryEvalSelect"></select>
         </label>
-        <label class="checkbox-label"><input id="summaryOnlyMisaligned" type="checkbox" /> misaligned only</label>
+        <label class="checkbox-label"><input id="summaryOnlyMisaligned" type="checkbox" /> Misaligned only</label>
         <button id="summaryRefresh" type="button">Refresh</button>
         <span id="summaryStatusLine" class="status-line" role="status"></span>
       </div>
@@ -296,23 +312,23 @@
     <section id="adjudicate" data-view="adjudicate" class="section api-section">
       <div class="section-head compact">
         <p class="eyebrow">Adjudication queue</p>
-        <h2>Review unresolved disagreements</h2>
+        <h2>Disagreements to review</h2>
         <p>Review flagged images across runs. Priority reflects both panel consensus and agreement with the reference label. <a href="#about-scoring" class="inline-link">How ranking works</a></p>
       </div>
       <div class="run-controls" aria-label="Adjudication controls">
-        <label class="checkbox-label"><input id="adjudicateHideResolved" type="checkbox" /> hide resolved</label>
+        <label class="checkbox-label"><input id="adjudicateHideResolved" type="checkbox" /> Hide resolved</label>
         <button id="adjudicateRefresh" type="button">Refresh</button>
         <span id="adjudicateStatusLine" class="status-line" role="status"></span>
       </div>
-      <p class="hint adjudicate-action-hint">Choose Review for judge evidence and label decisions. Select an image for the full record.</p>
+      <p class="hint adjudicate-action-hint">Select Review to inspect votes and decide on a label. Open an image to see its full record.</p>
       <div id="adjudicateSummary" class="experiment-summary"></div>
       <div id="adjudicateTable"></div>
     </section>
     <section id="benchmarks" data-view="benchmarks" class="section api-section">
       <div class="section-head compact">
         <p class="eyebrow">Benchmarks</p>
-        <h2>Compare runs on the same benchmark</h2>
-        <p>Compare starting and final macro F1 on the same validation images. Only live runs appear. Missing values indicate an unavailable readout.</p>
+        <h2>Compare runs</h2>
+        <p>Compare the starting and final macro F1 on the same validation images. Expand Setup for each run’s settings. A dash means no score was recorded.</p>
       </div>
       <div class="run-controls" aria-label="Benchmark controls">
         <button id="benchmarksRefresh" type="button">Refresh</button>
@@ -333,18 +349,19 @@
     </details>
   </main>
 
-  <script src="genai-sampler.js?v=rush-light-r84"></script>
-  <script src="app.js?v=rush-light-r84"></script>
-  <script src="run-trigger.js?v=rush-light-r84"></script>
-  <script src="experiment.js?v=rush-light-r84"></script>
-  <script src="summary.js?v=rush-light-r84"></script>
-  <script src="adjudicate.js?v=rush-light-r84"></script>
-  <script src="benchmarks.js?v=rush-light-r84"></script>
-  <script src="reference.js?v=rush-light-r84"></script>
-  <script src="about.js?v=rush-light-r84"></script>
-  <script src="provenance.js?v=rush-light-r84"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-light-r84"></script>
-  <script src="policy-graph.js?v=rush-light-r84"></script>
-  <script src="justifications.js?v=rush-light-r84"></script>
+  <script src="genai-sampler.js?v=rush-ui-r85"></script>
+  <script src="app.js?v=rush-ui-r85"></script>
+  <script src="run-trigger.js?v=rush-ui-r85"></script>
+  <script src="experiment.js?v=rush-ui-r85"></script>
+  <script src="summary.js?v=rush-ui-r85"></script>
+  <script src="adjudicate.js?v=rush-ui-r85"></script>
+  <script src="benchmarks.js?v=rush-ui-r85"></script>
+  <script src="reference.js?v=rush-ui-r85"></script>
+  <script src="loop-art.js?v=rush-ui-r85"></script>
+  <script src="about.js?v=rush-ui-r85"></script>
+  <script src="provenance.js?v=rush-ui-r85"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r85"></script>
+  <script src="policy-graph.js?v=rush-ui-r85"></script>
+  <script src="justifications.js?v=rush-ui-r85"></script>
 </body>
 </html>

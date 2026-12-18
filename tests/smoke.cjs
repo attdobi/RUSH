@@ -1,0 +1,206 @@
+// node smoke.cjs http://127.0.0.1:8876 /private/tmp/rush-preview
+// Open the UI only. No model providers, writes, or experiment launches.
+'use strict';
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/node_modules/playwright');
+const [, , base, prefix] = process.argv;
+assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
+const origin = new URL(base).origin;
+assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
+const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const optional = /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
+const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
+
+async function testScreen(browser, width, height) {
+  const ctx = await browser.newContext({
+    viewport: {width,height}, isMobile: width < 600, hasTouch: width < 600,
+    serviceWorkers: 'block', deviceScaleFactor: 1, reducedMotion: 'reduce'
+  });
+  const problems = new Set();
+  const missing = new Set();
+  const blocked = new WeakSet();
+  await ctx.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() !== 'GET' || url.origin !== origin ||
+        (url.pathname.startsWith('/api/') && !readApi.test(url.pathname))) {
+      blocked.add(request);
+      if (!beacon(url)) problems.add('Blocked ' + request.method() + ' ' + url.pathname);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', err => problems.add('Script error ' + err.message));
+  page.on('requestfailed', req => {
+    const why = req.failure()?.errorText;
+    if (why !== 'net::ERR_ABORTED' && !blocked.has(req)) problems.add(why + ' ' + new URL(req.url()).pathname);
+  });
+  page.on('response', res => {
+    if (res.status() < 400) return;
+    const pathname = new URL(res.url()).pathname;
+    if (res.status() === 404 && optional.test(pathname)) missing.add(pathname);
+    else problems.add(res.status() + ' ' + pathname);
+  });
+  const at = selector => page.locator(selector);
+  const shot = name => page.screenshot({path: prefix + '-' + width + '-' + name + '.png', animations:'disabled'});
+  const fit = async label => {
+    await page.evaluate(() => document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))));
+    const [actual, viewport] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    if (actual > viewport + 1 || viewport > width + 1) problems.add(label + ' width ' + actual + '/' + viewport + '/' + width);
+  };
+  const go = async path => {
+    const response = await page.goto(origin + path, {waitUntil: 'load', timeout: 30000});
+    if (response) assert.equal(response.status(), 200);
+    await at('body.rush-api-available').waitFor();
+  };
+  const checkTheme = theme => at('html[data-theme="' + theme + '"]').waitFor({state:'attached'});
+  const changeTheme = async theme => {
+    await at('#themeToggle').click();
+    await checkTheme(theme);
+    await fit(theme);
+  };
+  const view = async name => {
+    const choice = at('#viewSwitcher [data-view="' + name + '"]');
+    await choice.click();
+    await at('body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
+    assert.equal(await choice.getAttribute('aria-pressed'), 'true');
+    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', about:'.demo-action'}[name];
+    await at(target).first().waitFor();
+    await fit(name);
+  };
+  const checks = visible => at('#runTriggerModels .model-select-input' + (visible ? ':visible' : ':checked'))
+    .evaluateAll(nodes => nodes.map(node => node.value).sort());
+  const spendOff = async () => assert.equal(await at('#experimentAllowSpend').isChecked(), false);
+  try {
+    await go('/');
+    await checkTheme('dark');
+    await at('body.view-about .demo-action').first().waitFor();
+    assert.equal(await at('.demo-action').first().getAttribute('href'), 'https://judge-learning-loop.adobi.chatgpt.site/');
+    console.log(width, 'build', await at('meta[name="build-id"]').getAttribute('content'));
+    await fit('home');
+    await shot('home');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.evaluate(() => document.activeElement.matches('a, button, select, input, [tabindex]')));
+    await at('#themeToggle').focus();
+    await page.keyboard.press('Enter');
+    await checkTheme('light');
+    await go('/web/?demo=genai#about');
+    await checkTheme('light');
+    await fit('home light');
+    await shot('home-light');
+    await changeTheme('dark');
+    const examples = new Set();
+    for (const dataset of ['genai','mnist']) {
+      if (dataset === 'mnist') {
+        await Promise.all([page.waitForURL(url => url.searchParams.get('demo') === dataset && url.hash === '#about'),
+          at('#demoSelector').selectOption(dataset)]);
+      }
+      await at('body[data-rush-demo="' + dataset + '"]').waitFor();
+      await checkTheme('dark');
+      assert.equal(await at('#demoSelector').inputValue(), dataset);
+      await at('a[href="#about-example"]:visible').first().click();
+      await page.waitForURL(/#about-example$/);
+      await at('#case-body').waitFor();
+      examples.add(await at('#case-body').innerText());
+      const stages = at('#about-example [data-step]');
+      assert.equal(await stages.count(), 4);
+      const seen = new Set();
+      for (let i=0; i<4; i++) {
+        assert.equal(await stages.nth(i).getAttribute('aria-pressed'), 'true');
+        seen.add(await at('#case-body').innerText());
+        await fit(dataset + ' step ' + i);
+        if (!i) await shot(dataset + '-case');
+        await at('#next-stage').click();
+      }
+      assert.equal(seen.size, 4);
+      assert.equal(await stages.first().getAttribute('aria-pressed'), 'true');
+      await page.goBack();
+      await page.waitForURL(/#about$/);
+      await at('body.view-about').waitFor();
+      console.log(width, dataset, '4 stages, restart and Back passed');
+    }
+    assert.equal(examples.size, 2, 'Dataset switch should change the example');
+    await go('/?demo=genai#about-prices');
+    await at('#input-size').waitFor();
+    const fields = ['#input-size','#output-size','#volume','#selection'];
+    const values = () => Promise.all(fields.map(selector => at(selector).inputValue()));
+    const defaults = await values();
+    await at('#input-size').fill('10000');
+    await at('#output-size').fill('1000');
+    await at('#volume').fill('1000');
+    await at('#selection').selectOption('hosted');
+    const cost = await at('.prices tbody tr').filter({hasText:'openai/gpt-5.5-low'}).locator('td').last().innerText();
+    assert.equal(cost.trim(), '$80.00');
+    await fit('calculator');
+    await shot('prices');
+    await at('#cost-reset').click();
+    assert.deepEqual(await values(), defaults);
+    await go('/web/?demo=genai#about-knobs');
+    await at('#about-parameters[open] #about-knobs').waitFor();
+    await fit('parameters');
+    await view('loop');
+    await spendOff();
+    const selected = await checks(false);
+    assert.ok(selected.length >= 2 && selected.length <= 5);
+    assert.equal(await at('#judgeFilter').inputValue(), 'selected');
+    assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
+    await shot('run');
+    await changeTheme('light');
+    await shot('run-light');
+    await changeTheme('dark');
+    await at('#editJudges').click();
+    assert.ok((await checks(true)).length > selected.length);
+    for (const group of ['google','anthropic','openai','local']) {
+      await at('#judgeFilter').selectOption(group);
+      const visible = await checks(true);
+      assert.ok(visible.length && visible.every(id => id.startsWith(group + '/')), group);
+      assert.deepEqual(await checks(false), selected, 'Filters should preserve checkboxes');
+      await fit('filter ' + group);
+    }
+    await at('#judgeFilter').selectOption('selected');
+    await at('#hostedPanel').click();
+    const hosted = await checks(false);
+    assert.equal(hosted.length, 5);
+    assert.ok(hosted.every(id => !id.startsWith('local/')));
+    await spendOff();
+    await fit('hosted');
+    await shot('hosted');
+    await at('#draftSettings summary').first().click();
+    await at('#experimentDrafterContext').selectOption('text_and_images');
+    await at('#experimentDrafterModel').selectOption('google/gemini-3.6-flash');
+    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_only');
+    assert.ok(await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
+    await fit('drafter');
+    await spendOff();
+    assert.deepEqual(await checks(false), hosted);
+    console.log(width, cost, 'reset, parameters, filters and text restriction passed. Hosted preset', hosted);
+    await at('#resetPanel').click();
+    assert.deepEqual(await checks(false), selected);
+    await spendOff();
+    for (const name of ['summary','adjudicate','benchmarks','about']) {
+      await view(name);
+      if (name !== 'about') await shot(name);
+    }
+    await checkTheme('dark');
+    console.log(width, 'views passed, optional history files absent', missing.size);
+    assert.deepEqual([...problems], []);
+  } catch (error) {
+    await shot('error').catch(() => {});
+    console.error(width, page.url(), error, [...problems]);
+    process.exitCode = 1;
+  } finally {
+    await ctx.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({headless: true});
+  try {
+    await testScreen(browser, 390, 844);
+    await testScreen(browser, 1440, 950);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

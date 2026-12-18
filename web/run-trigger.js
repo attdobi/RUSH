@@ -141,7 +141,18 @@
     return Object.hasOwn(PRICING_PER_MTOK, model) ? PRICING_PER_MTOK[model] : null;
   }
 
+  function displayName(id) {
+    const name = id.split('/').pop();
+    if (name.startsWith('gpt-')) return name.replace(/^gpt-/, 'GPT-')
+      .replace(/-(xhigh|high|low|medium)$/, '').replace('-luna', ' Luna').replace('-mini', ' mini');
+    if (name.startsWith('claude-')) return name.replace(/^claude-(\w+)-(\d+)(?:-(\d+))?.*$/,
+      (_, family, major, minor) => 'Claude ' + family[0].toUpperCase() + family.slice(1) + ' ' + major + (minor ? '.' + minor : ''));
+    return name.split('-').map(part => /^(vl|qat|\d+b|a\d+b)$/.test(part)
+      ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)).join(' ').replace('Flash Lite', 'Flash-Lite');
+  }
+
   window.RushCatalog = {
+    displayName,
     version: scheduled ? FLASH_CHANGE_DATE : REVIEW_DATE,
     models: MODEL_LIST,
     prices: PRICING_PER_MTOK,
@@ -611,7 +622,7 @@
       const tier = reasoningTierFor(model);
       estimateText = estimate === null
         ? 'estimate unavailable'
-        : `$${estimate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / 1k calls · est.${tier === 'none' ? '' : ` (${tier} reasoning)`}`;
+        : `$${estimate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / 1k calls${tier === 'none' ? '' : ` · ${tier} reasoning`}`;
     }
     // Measured throughput from this machine's recent runs, when we have it:
     // seconds/image (call latency) and output tokens/second.
@@ -627,14 +638,14 @@
       ? `<em class="model-speed" title="median over ${speed.samples} recent run(s) on this machine: seconds/image · tokens/second">${speedBits.join(' · ')}</em>`
       : '';
     const localClass = isLocal ? ' model-pick--local' : '';
-    const badge = `<span class="cost-badge cost-badge--${badgeTier.toLowerCase()}" title="Relative COST tier from the estimated $/1k labels${isLocal ? ' (local GPU, no API fee)' : ''}">${esc(badgeTier)}</span>`;
+    const badge = `<span class="cost-badge cost-badge--${badgeTier.toLowerCase()}" title="Relative COST tier from the estimated $/1k labels${isLocal ? ' (local GPU, no API fee)' : ''}">${isLocal ? 'Local' : esc(badgeTier.toLowerCase()) + ' cost'}</span>`;
     const reasoningToggle = isLocal ? renderLocalReasoningToggle(model) : '';
     const policyToggle = renderCompressedPolicyToggle(model);
     return `
       <div class="model-pick${localClass}">
         <label class="model-pick-select">
           <input class="model-select-input" type="checkbox" value="${attr(model)}"${checked ? ' checked' : ''} />
-          <span class="model-pick-body"><code>${esc(model)}</code><em class="rough-estimate">${esc(estimateText)}</em>${speedText}</span>
+          <span class="model-pick-body"><strong title="${attr(model)}">${esc(displayName(model))}</strong><em class="rough-estimate">${esc(estimateText)}</em>${speedText}</span>
           ${badge}
         </label>
         ${reasoningToggle}
@@ -705,6 +716,8 @@
       const group = providerGroupFor(entry.id);
       (groups.get(group) || groups.get('Local / Open')).push(entry);
     }
+    // Timing history arrives after the first render. Keep user choices, including an empty panel.
+    const selected = new Map([...picker.querySelectorAll('.model-select-input')].map(el => [el.value, el.checked]));
     picker.innerHTML = PROVIDER_GROUP_ORDER.map(group => {
       const entries = groups.get(group);
       if (!entries.length) return '';
@@ -714,7 +727,7 @@
       // directly above a 2-up grid of ONLY that provider's model rows. Groups
       // stack vertically so a header can never split away from its models
       // across a column break (Attila's screenshot bug).
-      const rows = entries.map(entry => renderModelPick(entry.id, entry.checked === true, isLocalModel(entry.id))).join('');
+      const rows = entries.map(entry => renderModelPick(entry.id, selected.get(entry.id) ?? entry.checked, isLocalModel(entry.id))).join('');
       return `
       <div class="model-picker-group">
         <div class="model-picker-provider${localClass}">${esc(group)}</div>

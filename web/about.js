@@ -5,55 +5,71 @@
   const digits = window.rushActiveDemo()?.id === 'mnist';
   const catalog = window.RushCatalog;
   const steps = [
-    ['Compare votes', 'The panel splits two to one', digits
-      ? 'Two judges read a handwritten 4 as a 9. The third agrees with the reference. They disagree about whether the shape at the top closes.'
-      : 'Two judges flag a portrait as AI generated. A third agrees with the reference label, a camera photo. Both flags cite unusually smooth skin.',
-      digits ? '9   /   9   /   4' : 'Generated   /   Generated   /   Photo',
-      'Model votes', 'A majority can repeat the same mistake.'],
-    ['Review the label', 'Check the reference first', digits
-      ? 'A reviewer checks the digit before seeing prior labels and votes. The open top and clear crossbar support the original 4.'
-      : 'A reviewer checks the source and the policy before seeing prior labels and votes. The evidence supports a retouched camera photo.',
-      digits ? 'Keep the reference label 4' : 'Keep the photo label',
-      'Independent review', 'If the label is wrong, publish a corrected Golden Set version and rerun.'],
-    ['Test a rule', 'Change one instruction', 'The drafter proposes a clarification. Compare the current and proposed prompts on the same cases. Inspect new misses as well as fixes.',
-      digits ? '+ Check for a closed loop before choosing 9 over 4.' : '+ Smooth skin alone is insufficient evidence of generation.',
-      'Proposed addition', 'A change in policy meaning needs a separate ruling.'],
-    ['Approve release', 'Look for regressions', 'The demo can accept an experimental edit. For production, evaluate on untouched cases, check recall and false positives, then ask Policy to sign the exact version. Record a rollback target.',
-      'Awaiting Policy review', 'Proposed production process', 'Passing a metric gate alone cannot authorize deployment.']
+    ['Compare votes', 'Two judges disagree with the label', digits
+      ? 'Two judges read this handwritten 4 as a 9. The third agrees with the reference. The disagreement comes down to a single detail. Does the top close?'
+      : 'Two judges flag a portrait as AI-generated because the skin looks unusually smooth. The third agrees with the reference label, a camera photo.',
+      digits ? ['9', '9', '4'] : ['AI-generated', 'AI-generated', 'Camera photo'],
+      'Judge votes', 'The majority can repeat the same error.'],
+    ['Verify the label', 'An expert checks the original', digits
+      ? 'A reviewer examines the digit without seeing the votes. The open top and the crossbar support the original label.'
+      : 'A reviewer checks the image source and policy before seeing the votes. The original file shows a camera photo with skin retouching.',
+      digits ? 'Keep the label “4”' : 'Keep the label “Camera photo”',
+      'Independent review', 'If the reference is wrong, publish a corrected version and repeat the comparison.'],
+    ['Refine the rule', 'The drafter proposes one change',
+      'The drafter uses the reviewed example to clarify the written instruction. The model weights stay fixed. A change in policy meaning needs a separate ruling.',
+      digits ? 'Check for a closed loop before choosing 9 over 4.' : 'Smooth skin alone is insufficient evidence of AI generation.',
+      'Proposed addition', 'Compare both prompts on the same examples. Count new errors as well as fixes.'],
+    ['Check the impact', 'Does the change hold up?',
+      'An edit can pass the experiment and still miss important cases. Before release, check recall and false positives on untouched examples and inspect any new failures.',
+      'Awaiting policy review', 'Proposed release process', 'Ask Policy to approve the exact version and record how to roll it back.']
   ];
-  const arrow = '<span aria-hidden="true">→</span>';
+  const icon = d => `<svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+  const right = icon('M4 12h16m-6-6 6 6-6 6');
+  const down = icon('M12 4v16m-6-6 6 6 6-6');
+  const external = icon('M6 18 18 6M7 6h11v11');
+  const stepIcons = [
+    'M4 19v-6m5 6V5m5 14V9m5 10V3',
+    'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zm-2 4 6 6M7.5 10l1.6 1.6 3-3',
+    'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M18 3a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z',
+    'M21 12a9 9 0 1 1-5-8M8 11l4 4L22 5'
+  ];
   host.innerHTML = `
     <div class="intro-spread">
-      <div>
-        <p class="overline">About RUSH</p>
-        <h1>How RUSH learns<br>from disagreement</h1>
-        <p class="intro-text">When AI judges disagree with a human label, either side could be right. RUSH helps experts check the evidence and test a clearer rule.</p>
+      <div class="intro-copy">
+        <p class="overline">AI judge optimization</p>
+        <h1>How AI judges learn<br>from human feedback<span>.</span></h1>
+        <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
         <div class="intro-actions">
           <a class="demo-action" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer" aria-label="Watch a Judge Learn, interactive demo on ChatGPT, opens a new tab">
-            <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18"><path d="M4 2.8a1 1 0 0 1 1.5-.9l12 7.2a1 1 0 0 1 0 1.8l-12 7.2a1 1 0 0 1-1.5-.9z" fill="currentColor"/></svg>
-            Watch a Judge Learn <span aria-hidden="true">↗</span>
+            <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15"><path d="M4 2.8a1 1 0 0 1 1.5-.9l12 7.2a1 1 0 0 1 0 1.8l-12 7.2a1 1 0 0 1-1.5-.9z" fill="currentColor"/></svg>
+            Watch a Judge Learn ${external}
           </a>
-          <a href="#about-example">Follow a decision <span aria-hidden="true">↓</span></a>
+          <a href="#loop">Configure a run ${right}</a>
         </div>
-        <p class="demo-credit">Interactive demo hosted on ChatGPT</p>
       </div>
-      <img width="570" height="400" alt="" src="review.svg" fetchpriority="high">
+      <div class="loop-field" aria-hidden="true"><canvas id="loopArt" width="1200" height="800"></canvas></div>
     </div>
-    <nav class="about-jumps" aria-label="Explore RUSH"><a href="#loop">Run a test →</a><a href="#about-prices">Model costs ↓</a><a href="#about-details">Reference ↓</a></nav>
+    <nav class="about-jumps" aria-label="On this page">
+      <a href="#about-example">${icon('M18 5a8 8 0 1 0 2 10M18 2v5h-5')}Review loop ${down}</a>
+      <a href="#about-prices">${icon('M12 2v20m5-15H9a2.5 2.5 0 0 0 0 5h6a2.5 2.5 0 0 1 0 5H7')}Model costs ${down}</a>
+      <a href="#about-details">${icon('M12 6C9 4 6 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-1.5-10 1v13')}Technical reference ${down}</a>
+    </nav>
     <section class="topic" id="about-example">
-      <div class="topic-head"><h2>Inside the review loop</h2>
-        <span class="context-note">Illustration · ${digits ? 'MNIST digits' : 'GenAI images'}</span></div>
+      <div class="topic-head"><h2>The review loop</h2>
+        <span class="context-note">${icon(digits ? 'M9 3 5 21M19 3l-4 18M3 9h18M2 15h18' : 'M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 6M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0')} ${digits ? 'MNIST digits' : 'GenAI images'} <i></i> Illustrative example</span></div>
       <div class="walkthrough">
         <div class="stages" role="group" aria-label="Review stage">
-          ${steps.map(([title], i) => `<button type="button" data-step="${i}" aria-controls="case-body"><span>0${i+1}</span>${title}</button>`).join('')}
+          ${steps.map(([title], i) => `<button type="button" data-step="${i}" aria-controls="case-body">${icon(stepIcons[i])}<span>${title}</span></button>`).join('')}
         </div>
         <div id="case-body" aria-live="polite" aria-atomic="true"></div>
-        <div class="case-actions"><a class="text-link" href="#loop">Open run settings ↗</a>
-          <button type="button" id="next-stage">Next step ${arrow}</button></div>
+        <div class="case-actions">
+          <button type="button" id="next-stage">Next step ${right}</button>
+          <span id="step-count"></span>
+        </div>
       </div>
     </section>
     <section class="topic" id="about-prices">
-      <div class="topic-head"><h2>Model costs</h2><span class="context-note">USD · Rate table ${catalog.version}</span></div>
+      <div class="topic-head"><h2>Model costs</h2><span class="context-note">USD · Rates as of ${catalog.version}</span></div>
       <p>Compare one uncached judge call per item at the same token budget. Include image tokens in input and billed reasoning in output. Changing these estimates never starts a run.</p>
       <div class="cost-controls">
         <label>Input tokens per call<input type="number" id="input-size" min="1" max="32000" required value="${catalog.inputTokens}"></label>
@@ -72,17 +88,18 @@
         <a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic ↗</a>
         <a href="https://aistudio.google.com/docs/pricing">Google ↗</a>
       </div>
-      <aside><h3>Testing on two RTX 3090s</h3>
+      <details class="hardware"><summary>Local model setup for two RTX 3090s</summary>
         <p>Try <a href="https://lmstudio.ai/models/qwen3.8">Qwen3.8 27B</a> on one card and keep Gemma 4 26B A4B QAT on the other. Compare against Qwen2.5 VL 7B with identical policy text. Try <a href="https://lmstudio.ai/models/qwen4">Qwen4 35B A3B</a> separately across both cards. Check peak memory, latency, invalid replies, recall and false positives before switching. These are benchmark candidates.</p>
-      </aside>
+      </details>
     </section>
     <section class="topic" id="about-details">
       <div class="topic-head"><h2>Technical reference</h2></div>
       <p>RUSH stands for Reinforcement learning Using SME feedback and High-reasoning models. Subject matter experts (SMEs) review evidence. The optimizer edits written instructions while the model weights stay fixed.</p>
       ${window.rushReference}
     </section>
-    <div class="end-links"><a href="#about">Back to top ↑</a><a href="#loop">Run the loop ${arrow}</a></div>`;
+    <div class="end-links"><a href="#about">Back to top ↑</a><a href="#loop">Configure a run ${right}</a></div>`;
 
+  window.rushDrawLoop(host.querySelector("#loopArt"));
   let current = 0;
   const next = host.querySelector('#next-stage');
   const buttons = [...host.querySelectorAll('[data-step]')];
@@ -90,10 +107,15 @@
     current = index;
     buttons.forEach((b,i) => b.setAttribute('aria-pressed', String(i === index)));
     const [,title,copy,decision,kind,caveat] = steps[index];
-    host.querySelector('#case-body').innerHTML = `
+    const body = host.querySelector('#case-body');
+    const detail = index === 0
+      ? `<div class="votes">${decision.map((vote,i) => `<div><span class="judge-icon">${icon('M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3')}</span>Judge ${'ABC'[i]} <b class="${i === 2 ? 'agree' : ''}">${vote}</b></div>`).join('')}</div>`
+      : `<div class="decision"><small>${kind}</small><strong>${index === 2 ? '+ ' : ''}${decision}</strong><p>${caveat}</p></div>`;
+    body.innerHTML = `
       <div><h3>${title}</h3><p>${copy}</p></div>
-      <div class="evidence stage-${index}"><small>${kind}</small><strong>${decision}</strong><p>${caveat}</p></div>`;
-    next.innerHTML = index === steps.length-1 ? 'Start over <span aria-hidden="true">↻</span>' : 'Next step ' + arrow;
+      <div class="evidence stage-${index}">${detail}</div>`;
+    next.innerHTML = index === steps.length-1 ? 'Start over ' + icon('M5 7a8 8 0 1 1-1 8M5 3v5h5') : 'Next step ' + right;
+    host.querySelector('#step-count').textContent = 'Step ' + (current + 1) + ' of ' + steps.length;
   }
   buttons.forEach((b,i) => b.addEventListener('click', () => selectStep(i)));
   next.addEventListener('click', () => selectStep((current+1)%steps.length));
@@ -124,7 +146,10 @@
       const row = rows.insertRow();
       const label = document.createElement('th');
       label.scope = 'row';
-      label.textContent = id;
+      label.textContent = catalog.displayName(id);
+      const identifier = document.createElement('code');
+      identifier.textContent = id;
+      label.append(identifier);
       row.append(label);
       if (local || !rate || cost === null) {
         const cell = row.insertCell();
