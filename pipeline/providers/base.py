@@ -124,6 +124,9 @@ class LabelResponse:
     policy_citations: list[str] = field(default_factory=list)
     policy_quotes: list[str] = field(default_factory=list)
     justification_too_long: bool = False
+    # When one provider request covers many images this selects the billing
+    # tier. The item-level input_tokens field is only its allocated share.
+    request_input_tokens: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serializable shape for downstream persistence."""

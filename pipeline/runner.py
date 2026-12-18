@@ -879,6 +879,7 @@ def run_labeling(
                 image_count=1,
                 cached_input_tokens=response.cached_input_tokens,
                 cache_creation_input_tokens=response.cache_creation_input_tokens,
+                request_input_tokens=response.request_input_tokens,
             )
 
         # If the client returned a populated `error`, persist as failure.
@@ -934,6 +935,10 @@ def run_labeling(
                     recorded_at=_utcnow_iso(),
                     cached_input_tokens=response.cached_input_tokens,
                     cache_creation_input_tokens=response.cache_creation_input_tokens,
+                    request_input_tokens=response.request_input_tokens,
+                    # Batched calls were priced once for the whole prompt.
+                    # Retain the exact share even for indivisible token counts.
+                    cost_usd=response.cost_usd if response.request_input_tokens is not None else None,
                 )
                 persistence.append_cost_row(paths, cost_row)
                 cost_rows.append(cost_row)

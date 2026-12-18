@@ -152,7 +152,7 @@ class GeminiClient(LabelClient):
         if self.config.max_output_tokens is not None:
             config["max_output_tokens"] = int(self.config.max_output_tokens)
         for k, v in self.config.extra_params.items():
-            if k == "temperature":
+            if k == "temperature" or (temperature is None and k in {"top_p", "top_k"}):
                 continue
             config.setdefault(k, v)
         return {
@@ -370,10 +370,12 @@ class GeminiClient(LabelClient):
                     continue
             return None
 
-        return (
-            get_field("prompt_token_count", "input_token_count", "prompt_tokens"),
-            get_field("candidates_token_count", "output_token_count", "completion_tokens"),
-        )
+        # generateContent splits paid output into candidate and thought tokens.
+        output = get_field("candidates_token_count", "output_token_count", "completion_tokens")
+        thoughts = get_field("thoughts_token_count")
+        if thoughts is not None:
+            output = (output or 0) + thoughts
+        return get_field("prompt_token_count", "input_token_count", "prompt_tokens"), output
 
     @staticmethod
     def _extract_parsed_json(response: Any) -> dict[str, Any] | None:

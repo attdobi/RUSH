@@ -94,7 +94,7 @@
         : '';
     }
     if (!runs.length) {
-      host.innerHTML = '<p class="hint">No live runs for this demo yet — start one on the Run the loop tab (tick "Benchmark readout" to land on this board).</p>';
+      host.innerHTML = '<p class="hint">No live runs for this demo yet. Select Benchmark readout on the run form to compare results here.</p>';
       return;
     }
     // The optimized policy IS the run's product for downstream consumers:
@@ -106,19 +106,19 @@
       if (!version) return '—';
       const base = `/api/policy/render?area=${encodeURIComponent(e.area)}&version=${encodeURIComponent(version)}`;
       return `<strong>${esc(version)}</strong>
-        <a href="${base}&render=full" target="_blank" rel="noopener"
-           title="View the final policy bundle — the optimized prompt this run produced">view ↗</a>
+        <span class="result-policy-links"><a href="${base}&render=full" target="_blank" rel="noopener"
+           title="View the final policy bundle — the optimized prompt this run produced">View ↗</a>
         <a href="${base}&render=full" download="${esc(e.area)}-${esc(version)}-policy.md"
-           title="Download the final policy bundle as one markdown file">⬇</a>
+           title="Download the final policy bundle as one markdown file">Download</a>
         <a href="${base}&render=compressed" target="_blank" rel="noopener"
-           title="View the compressed render — the digest lightweight judges label under">digest ↗</a>`;
+           title="View the compressed render — the digest lightweight judges label under">Digest ↗</a></span>`;
     }
 
     const rows = runs.map((e) => {
       const started = String(e.started_at || '').slice(0, 16).replace('T', ' ');
       const gate = e.gate_mode === 'off' ? 'OFF'
         : (e.gate_mode === 'metric_only' ? 'metric rule'
-          : `${shortModel(e.gate_model)} (${esc(e.gate_mode)}${e.gate_persona ? ` · ${esc(e.gate_persona)}` : ''})`);
+          : `${esc(shortModel(e.gate_model))} (${esc(e.gate_mode)}${e.gate_persona ? ` · ${esc(e.gate_persona)}` : ''})`);
       // Annotate the drafter's Input mode only when the run recorded one —
       // runs predating the knob attached images implicitly, so a fallback
       // label would misreport them.
@@ -133,21 +133,21 @@
       const judgesCell = compressed.length
         ? `${esc((e.judge_models || []).length)} judges <span class="hint" title="labeled under the compressed policy render: ${esc(compressed.join(', '))}">· ${compressed.length} compressed</span>`
         : `${esc((e.judge_models || []).length)} judges`;
-      return `<tr class="${e.benchmark ? '' : 'benchmarks-row--none'}">
-        <td class="benchmarks-run-cell">#${esc(e.run_number ?? '?')} · seed ${esc(e.seed)}${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
-        <td>${statusChip(e.status)}<span class="hint">${esc(e.accepted ?? 0)} accepted / ${esc(e.cycles_done ?? 0)}</span></td>
-        <td>${esc(e.base_version)} → ${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
-        <td>${gate}</td>
-        <td>${esc(optimizer)}</td>
-        <td>${anchors}</td>
-        <td>${loop}</td>
-        <td>${readoutCell(e.benchmark)}</td>
-        <td>${readoutCell(e.holdout)}</td>
-        <td>${fmtUsd(e.cost_usd_total)}</td>
+      return `<tr class="result-entry ${e.benchmark ? '' : 'benchmarks-row--none'}">
+        <td data-field="Run" class="benchmarks-run-cell">#${esc(e.run_number ?? '?')} · seed ${esc(e.seed)}${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
+        <td data-field="Status">${statusChip(e.status)}<span class="hint">${esc(e.accepted ?? 0)} accepted / ${esc(e.cycles_done ?? 0)}</span></td>
+        <td data-field="Policy">${esc(e.base_version)} → ${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
+        <td data-field="Gate">${gate}</td>
+        <td data-field="Optimizer">${esc(optimizer)}</td>
+        <td data-field="Anchors">${anchors}</td>
+        <td data-field="Cycles · batch · test">${loop}</td>
+        <td data-field="Benchmark F1">${readoutCell(e.benchmark)}</td>
+        <td data-field="Holdout F1">${readoutCell(e.holdout)}</td>
+        <td data-field="Cost">${fmtUsd(e.cost_usd_total)}</td>
       </tr>`;
     }).join('');
     host.innerHTML = `<div class="benchmarks-table-scroll">
-      <table class="benchmarks-table">
+      <table class="benchmarks-table" aria-label="Benchmark results by run">
         <thead><tr>
           <th>Run</th>
           <th>Status</th>
@@ -156,7 +156,7 @@
           <th title="Drafter model · what it reads per anchor (Input knob)">Optimizer</th>
           <th title="Anchor selection method · misaligned/aligned counts per cycle">Anchors</th>
           <th title="Cycles k · train batch N · test size T">K · N · T</th>
-          <th title="System macro-F1 on the FIXED validation split under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1 (start → final)</th>
+          <th title="System macro-F1 on the FIXED validation split under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1</th>
           <th title="Same readout on the locked holdout, when the run paid for it (--holdout-final)">Holdout F1</th>
           <th>Cost</th>
         </tr></thead>

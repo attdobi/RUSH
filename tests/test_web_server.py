@@ -341,6 +341,28 @@ def test_validate_experiment_payload_gemini_drafter_text_only() -> None:
     assert "text only" in excinfo.value.message
 
 
+@pytest.mark.parametrize("model", [
+    "openai/gpt-6-luna-low",
+    "anthropic/claude-haiku-5-5-low",
+    "anthropic/claude-sonnet-5-5-medium",
+    "anthropic/claude-opus-5-5-medium",
+    "google/gemini-3.5-flash-lite",
+    "google/gemini-3.6-flash",
+])
+def test_new_hosted_drafter_and_gate_attribution(model: str) -> None:
+    from pipeline.web._safety import APIError, validate_experiment_payload
+
+    payload = _experiment_payload(drafter_model=model, gate_model=model, drafter_context="text_only")
+    request = validate_experiment_payload(payload)
+    assert request["drafter_model"] == request["gate_model"] == model
+    payload["drafter_context"] = "text_and_images"
+    if model.startswith("google/"):
+        with pytest.raises(APIError, match="text only"):
+            validate_experiment_payload(payload)
+    else:
+        assert validate_experiment_payload(payload)["drafter_model"] == model
+
+
 def test_validate_experiment_payload_compressed_models() -> None:
     from pipeline.web._safety import APIError, validate_experiment_payload
 

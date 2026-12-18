@@ -85,7 +85,7 @@ window.RUSH_DEMOS = {
     heroCopy: {
       // eyebrow/h1 intentionally unset: the cascade-thesis hero in
       // web/index.html serves both demos; only the lede is digit-specific.
-      lede: 'A panel of low-cost models labels MNIST digits against a per-digit policy graph; disagreements — especially confusion pairs (like 4 vs 9) — climb to a high-reasoning judge, and SME rulings grow the next policy version.',
+      lede: 'Compare digit labels, inspect confusions such as 4 versus 9 and test a proposed change against a fixed set of examples.',
       cta: 'Start MNIST demo'
     }
   }

@@ -43,6 +43,7 @@ def build_cost_row(
     latency_ms: int | float | None = None,
     cached_input_tokens: int | None = None,
     cache_creation_input_tokens: int | None = None,
+    request_input_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Build one analysis-ready per-image-per-model cost ledger row.
 
@@ -55,7 +56,10 @@ def build_cost_row(
     subset of input) and UNDERSTATES Anthropic calls (cache reads/writes are
     billed on top of input_tokens). Callers with cache usage must pass both.
     """
-    pricing = price_for(model_id)
+    pricing = price_for(
+        model_id, input_tokens if request_input_tokens is None else request_input_tokens,
+        cached_input_tokens, cache_creation_input_tokens,
+    )
     input_rate = float(pricing["input_per_mtok"]) if pricing else None
     output_rate = float(pricing["output_per_mtok"]) if pricing else None
     image_rate = float(pricing["image_per_image"]) if pricing else None
@@ -65,6 +69,7 @@ def build_cost_row(
             model_id, input_tokens, output_tokens, image_count=image_count,
             cached_input_tokens=cached_input_tokens,
             cache_creation_input_tokens=cache_creation_input_tokens,
+            request_input_tokens=request_input_tokens,
         )
 
     latency_value: int | None = None

@@ -86,6 +86,20 @@ def test_gemini_api_params_omit_temperature_when_resolution_is_none() -> None:
     assert "temperature" not in params["config"]
 
 
+@pytest.mark.parametrize("name", ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"])
+def test_gemini_omits_deprecated_sampling_overrides(name: str) -> None:
+    assert resolve_temperature("google/" + name, override=0.33) is None
+    client = GeminiClient(
+        config=GeminiClientConfig(
+            model_name=name,
+            extra_params={"temperature": 0.33, "top_p": 0.9, "top_k": 8},
+        ),
+        client=object(),
+    )
+    config = client._build_api_params(contents=[])["config"]
+    assert {"temperature", "top_p", "top_k"}.isdisjoint(config)
+
+
 def test_run_manifest_records_resolved_temperature_per_model() -> None:
     manifest = _initial_manifest(
         run_id="20260510T210000-abcdef12",
@@ -95,6 +109,7 @@ def test_run_manifest_records_resolved_temperature_per_model() -> None:
         models=[
             ModelSpec(model_id="openai/gpt-5.5"),
             ModelSpec(model_id="anthropic/claude-opus-4-6"),
+            ModelSpec(model_id="google/gemini-3.6-flash"),
         ],
         policy_graph_version="v0.1",
         prompt_version="v0.1",
@@ -102,13 +117,14 @@ def test_run_manifest_records_resolved_temperature_per_model() -> None:
         split="dev_golden",
         limit=1,
         concurrency=1,
-        expected_calls=2,
+        expected_calls=3,
         dry_run=True,
         reasoning_effort="xhigh",
     )
 
     by_model = {m["model_id"]: m for m in manifest["models"]}
     assert by_model["openai/gpt-5.5"]["resolved_temperature"] is None
+    assert by_model["google/gemini-3.6-flash"]["resolved_temperature"] is None
     assert by_model["anthropic/claude-opus-4-6"]["resolved_temperature"] == pytest.approx(
         LABELING_TEMPERATURE
     )

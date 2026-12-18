@@ -2,14 +2,15 @@
   const WIDTH = 760;
   const HEIGHT = 500;
   const COLORS = {
-    root: '#4d9bff',
-    positive: '#4de0a6',
-    boundary: '#ffb74d',
-    exception: '#ff6f91',
-    negative: '#ff4d6d',
-    provenance: '#4dd0e1',
-    fallback: '#888'
+    root: '#335b99',
+    positive: '#106a54',
+    boundary: '#a35c09',
+    exception: '#7b479b',
+    negative: '#b13343',
+    provenance: '#067584',
+    fallback: '#62616a'
   };
+  const PANEL_HINT = '<h3>Guideline details</h3><p class="muted">Select a node or choose a guideline from the list to read the rule, its source and its parent.</p>';
 
   let currentPayload = null;
   let currentVersion = '';
@@ -378,17 +379,28 @@
       <p class="policy-node-file">Source: <code>${esc(node.id)}.md</code> in the versioned policy folder.</p>`;
   }
 
+  function renderGuideline(node) {
+    // Some files repeat the title already displayed above the metadata.
+    const body = stripFrontmatter(node.markdown);
+    const heading = /^#\s+(.+)$/m.exec(body);
+    return renderMarkdown(heading?.index === 0 && heading[1].trim() === node.title
+      ? body.slice(heading[0].length) : body);
+  }
+
   async function openPanel(node) {
     const panel = qs('#policyGraphPanel');
     if (!panel || !node) return;
     const hasMarkdown = typeof node.markdown === 'string' && node.markdown.trim();
     const localMarkdownMissing = demoUsesLocalPolicyGraph() && node.markdown_loaded === false;
     const initialMarkdown = hasMarkdown
-      ? renderMarkdown(node.markdown)
+      ? renderGuideline(node)
       : localMarkdownMissing
         ? '<p class="muted">No markdown body found.</p>'
         : '<p class="muted">Loading node markdown…</p>';
     panel.innerHTML = panelShell(node, initialMarkdown);
+    panel.scrollTop = 0;
+    // Keep slow responses attached to their own selection, even after a second tap.
+    const body = panel.querySelector('#policyNodeMarkdown');
     qs('#policyGraphClear')?.addEventListener('click', () => applySelection(null));
     panel.querySelectorAll('.policy-crumb').forEach(btn =>
       btn.addEventListener('click', () => applySelection(btn.dataset.nodeId)));
@@ -405,10 +417,8 @@
       if (!response.ok) throw new Error(`Markdown not found (${response.status})`);
       const markdown = await response.text();
       node.markdown = markdown;
-      const body = qs('#policyNodeMarkdown');
-      if (body) body.innerHTML = renderMarkdown(markdown);
+      if (body) body.innerHTML = renderGuideline(node);
     } catch (error) {
-      const body = qs('#policyNodeMarkdown');
       if (body) body.innerHTML = `<p class="muted">${esc(error.message)}</p>`;
     }
   }
@@ -449,10 +459,13 @@
     currentFocus = id || null;
     const panel = qs('#policyGraphPanel');
     // Clear all persistent selection classes first (hover classes are untouched)
-    d3.selectAll('.policy-node').classed('selected ancestor descendant dimmed', false);
+    const picker = qs('#policyNodePicker');
+    if (picker) picker.value = id || '';
+    d3.selectAll('.policy-node').classed('selected ancestor descendant dimmed', false)
+      .attr('aria-pressed', d => d.id === id);
     d3.selectAll('.policy-link').classed('ancestor-edge descendant-edge dimmed', false);
     if (!id) {
-      if (panel) panel.innerHTML = '<h3>Guideline details</h3><p class="muted">Hover to trace connections; click a node to read its guideline. Every node is a Markdown file SMEs edit.</p>';
+      if (panel) panel.innerHTML = PANEL_HINT;
       return;
     }
     const nodes = currentPayload?.nodes || [];
@@ -480,7 +493,7 @@
     const wrap = qs('#policyGraphSvgWrap');
     if (!wrap) return;
     if (!window.d3) {
-      setUnavailable('D3 failed to load from the CDN; policy graph cannot render.');
+      setUnavailable('The graph library could not load. Reload the page to try again.');
       return;
     }
 
@@ -492,22 +505,18 @@
       .map(edge => ({ ...edge, source: edgeSource(edge), target: edgeTarget(edge), sourceId: edgeSource(edge), targetId: edgeTarget(edge) }))
       .filter(edge => nodeSet.has(edge.sourceId) && nodeSet.has(edge.targetId));
 
-    const legendBase = isMnistDemo()
-      ? [
-          ['root', COLORS.root],
-          ['digit_class', COLORS.positive],
-          ['other', COLORS.fallback]
-        ]
-      : [
-          ['root', COLORS.root],
-          ['positive', COLORS.positive],
-          ['boundary', COLORS.boundary],
-          ['exception', COLORS.exception],
-          ['negative', COLORS.negative],
-          ['provenance', COLORS.provenance],
-          ['other', COLORS.fallback]
-        ];
+    const usedColors = new Set(nodes.map(nodeColor));
+    const legendBase = [
+      ['root', COLORS.root],
+      [isMnistDemo() ? 'digit' : 'positive', COLORS.positive],
+      ['boundary', COLORS.boundary],
+      ['exception', COLORS.exception],
+      ['negative', COLORS.negative],
+      ['provenance', COLORS.provenance],
+      ['other', COLORS.fallback]
+    ];
     const legendItems = legendBase
+      .filter(([, color]) => usedColors.has(color))
       .map(([label, color]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`)
       .join('');
 
@@ -527,38 +536,56 @@
     const edgeLegend = [
       ['root-link', 'links to root'],
       ['same-family', 'within one family'],
-      ['cross-family', 'cross-family'],
-      ['confused-with', 'confused_with'],
+      ['cross-family', 'between families'],
+      ['confused-with', 'often confused'],
     ]
       .filter(([kind]) => lineKinds.has(kind))
       .map(([kind, label]) => `<span><i class="policy-legend-line ${kind}"></i>${esc(label)}</span>`)
       .join('');
 
-    wrap.innerHTML = `<div class="policy-graph-render-caption">
-        <span>${esc(promptVersionLabel(payload.version || currentVersion))}</span>
+    // Preserve actual MNIST digits and distinguish added boundary rules.
+    const keys = new Map();
+    let nextKey = 1;
+    nodes.forEach(d => {
+      if (d.id === policyGraphRootId()) keys.set(d.id, 'R');
+      else if (isMnistDemo() && /^MD\.digit\.\d$/.test(d.id)) keys.set(d.id, nodeLabel(d));
+      else keys.set(d.id, (isMnistDemo() ? 'B' : '') + nextKey++);
+    });
+    const shortId = d => keys.get(d.id);
+    wrap.innerHTML = `<div class="policy-graph-tools">
+        <select id="policyNodePicker" aria-label="Choose a guideline" aria-controls="policyGraphPanel">
+          <option value="">Choose a guideline</option>
+          ${nodes.map(d => `<option value="${esc(d.id)}">${esc(shortId(d))} · ${esc(d.title || d.id)}</option>`).join('')}
+        </select>
+        <div role="group" aria-label="Graph zoom">
+          <button type="button" data-scale="0.75" aria-label="Zoom out">−</button>
+          <button type="button" data-scale="1.33" aria-label="Zoom in">+</button>
+          <button type="button" data-scale="reset" aria-label="Reset graph zoom and position">Reset</button>
+        </div>
       </div>
       <div class="policy-graph-layout">
         <div class="policy-graph-canvas" aria-label="Interactive policy force graph">
-          <svg id="policyGraphSvg" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Policy graph ${esc(payload.version || '')}"></svg>
+          <svg id="policyGraphSvg" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="group" aria-label="Policy graph ${esc(payload.version || '')}"></svg>
         </div>
         <aside id="policyGraphPanel" class="policy-graph-panel" aria-live="polite">
-          <h3>Guideline details</h3>
-          <p class="muted">Hover to trace connections; click a node to read its guideline. Every node is a Markdown file SMEs edit.</p>
+          ${PANEL_HINT}
         </aside>
       </div>
       <div class="policy-graph-legend">${legendItems}${edgeLegend}</div>`;
 
-    qs('#policyGraphTitle').textContent = payload.title || 'Policy graph v_n';
+    qs('#policyGraphTitle').textContent = payload.title || promptVersionLabel();
+    qs('#policyGraphBlurb').textContent = 'Select a node to trace its connections and read the guideline. On small screens, match the node labels to the list. R marks the root.';
+    qs('#policyNodePicker').addEventListener('change', e => applySelection(e.target.value));
 
     const svg = d3.select('#policyGraphSvg');
     const viewport = svg.append('g').attr('class', 'policy-graph-viewport');
-    svg.call(d3.zoom().scaleExtent([0.55, 4]).on('zoom', event => viewport.attr('transform', event.transform)));
-
-    viewport.append('rect')
-      .attr('width', WIDTH)
-      .attr('height', HEIGHT)
-      .attr('rx', 16)
-      .attr('fill', '#0e1219');
+    const zoom = d3.zoom().scaleExtent([0.55, 4]).on('zoom', event => viewport.attr('transform', event.transform));
+    svg.call(zoom);
+    wrap.querySelectorAll('[data-scale]').forEach(button => button.addEventListener('click', () => {
+      const scale = button.dataset.scale;
+      if (scale === 'reset') svg.call(zoom.transform, d3.zoomIdentity);
+      else svg.call(zoom.scaleBy, Number(scale));
+    }));
 
     const neighborMap = new Map();
     nodes.forEach(node => neighborMap.set(node.id, new Set([node.id])));
@@ -583,27 +610,40 @@
       .attr('class', d => `policy-node ${d.id === 'GA.root' || hasChildren(d, allNodes) ? 'parent-node' : 'leaf-node'}`)
       .attr('tabindex', 0)
       .attr('role', 'button')
+      .attr('aria-pressed', 'false')
+      .attr('aria-controls', 'policyGraphPanel')
       .attr('aria-label', d => `${d.id}: ${d.title || d.id}`)
       .call(d3.drag()
         .on('start', dragstarted)
         .on('drag', dragged)
         .on('end', dragended));
 
+    node.append('title').text(d => d.title || d.id);
+    node.append('rect').attr('x', -26).attr('y', -26).attr('width', 52).attr('height', 52).attr('fill', 'transparent');
     node.append('circle')
       .attr('r', d => nodeRadius(d, allNodes))
-      .attr('fill', '#111927')
+      .attr('fill', '#fff')
       .attr('stroke', d => nodeColor(d))
       .attr('stroke-width', 2.4);
 
+    node.append('text').attr('class', 'policy-map-id').attr('text-anchor', 'middle')
+      .attr('dy', '.35em').text(shortId);
     node.append('text')
-      .attr('y', d => nodeRadius(d, allNodes) + 13)
+      .attr('class', 'policy-map-title')
+      .attr('y', d => nodeRadius(d, allNodes) + 17)
       .attr('text-anchor', 'middle')
-      .attr('font-size', 11)
-      .style('opacity', 1)
-      .text(d => nodeLabel(d));
+      .each(function(d) {
+        const title = nodeLabel(d);
+        const gap = title.lastIndexOf(' ', 15);
+        const split = title.length > 16 && gap > 4 ? gap : 16;
+        const label = d3.select(this);
+        label.append('tspan').text(title.slice(0, split));
+        if (title.length > split) label.append('tspan').attr('x', 0).attr('dy', '1.12em')
+          .text(truncate(title.slice(split).trim(), 16));
+      });
 
-    node.on('mouseover', (_, d) => highlight(d.id))
-      .on('mouseout', clearHighlight)
+    node.on('pointerenter', (e, d) => { if (e.pointerType !== 'touch') highlight(d.id); })
+      .on('pointerleave', clearHighlight)
       .on('click', (event, d) => {
         event.stopPropagation();
         applySelection(d.id);
@@ -643,7 +683,7 @@
         .strength(edge => String(edge.type || edge.edge_type || '').toLowerCase() === 'confused_with' ? 0.18 : 0.62))
       .force('charge', d3.forceManyBody().strength(isMnistDemo() ? -360 : -230))
       .force('center', d3.forceCenter(WIDTH / 2, HEIGHT / 2))
-      .force('collision', d3.forceCollide().radius(d => nodeRadius(d, allNodes) + (isMnistDemo() ? 46 : hasChildren(d, allNodes) ? 42 : 28)));
+      .force('collision', d3.forceCollide().radius(57).iterations(3));
 
     if (isMnistDemo()) {
       simulation
@@ -663,7 +703,14 @@
         }).strength(0.18));
     }
 
+    // Settle before the first tap. Use the wider axis for label spacing.
+    simulation.alphaDecay(0.07).tick(90);
+    if (!isMnistDemo()) nodes.forEach(d => { d.x = WIDTH / 2 + 1.26 * (d.x - WIDTH / 2); });
     simulation.on('tick', () => {
+      nodes.forEach(d => {
+        d.x = Math.max(65, Math.min(WIDTH - 65, d.x));
+        d.y = Math.max(52, Math.min(HEIGHT - 55, d.y));
+      });
       link
         .attr('x1', d => d.source.x)
         .attr('y1', d => d.source.y)

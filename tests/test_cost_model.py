@@ -1,14 +1,4 @@
-"""Measured-token cost-model tests (X4 — pricing/cost-model specialist).
-
-Recalibration: the old REASONING_TOKEN_APPETITE model was fantasy (it made
-gpt-5.4-mini-xhigh ~$10.6/1k, ≈ Opus). This suite pins the estimate to the REAL
-measured-token model:
-  * input ~constant (prompt-driven) ~7,500 tokens (ontology dominates),
-  * output grows modestly by effort tier (none<low<medium<high<xhigh),
-  * cost is INPUT-DOMINATED,
-and validates against Attila's corrected target prices + sanity anchors, plus
-Python <-> JS constant sync.
-"""
+"""Test standard API spend estimates derived from July token profiles."""
 from __future__ import annotations
 
 import re
@@ -70,50 +60,37 @@ def test_appetite_model_is_gone() -> None:
     assert "REASONING_TOKEN_APPETITE" not in _JS
 
 
-# --- Validation against Attila's corrected target prices ----------------------
-
-# Corrected target $/1k at current rates (measured-token model).
+# Uncached short-prompt planning estimates, USD per 1,000 calls.
 _TARGETS = {
-    "openai/gpt-5.4-mini-low": 1.40,
-    "openai/gpt-5.4-mini-high": 1.82,
-    "google/gemini-3.1-flash-lite": 2.32,
+    "openai/gpt-5.4-mini-low": 7.65,
+    "openai/gpt-5.4-mini-high": 10.845,
+    "openai/gpt-5.4-mini-xhigh": 13.14,
+    "openai/gpt-6-luna-low": 0.975,
+    "google/gemini-3.1-flash-lite": 2.325,
+    "google/gemini-3.5-flash-lite": 3.0,
+    "google/gemini-3.6-flash": 6.75 if P.PRICING_VERSION == "2026-12-18" else 13.50,
     "anthropic/claude-haiku-4-5-low": 9.75,
     "anthropic/claude-haiku-4-5-medium": 12.25,
-    "openai/gpt-5.5-low": 13.88,
-    "google/gemini-3.5-flash": 13.95,
+    "anthropic/claude-haiku-5-5-low": 0.975,
+    "anthropic/claude-opus-5-5-medium": 49.0,
+    "anthropic/claude-sonnet-5-5-medium": 24.5,
+    "openai/gpt-5.5-low": 51.0,
     "anthropic/claude-sonnet-5-low": 19.50,
-    "openai/gpt-5.5-high": 20.98,
-    "openai/gpt-5.5-xhigh": 26.07,
+    "openai/gpt-5.5-high": 72.30,
+    "openai/gpt-5.5-xhigh": 87.6,
     "anthropic/claude-opus-4-7": 45.00,
 }
 
 
 @pytest.mark.parametrize("model_id,target", sorted(_TARGETS.items()))
-def test_matches_corrected_target_table(model_id: str, target: float) -> None:
-    est = P.estimate_per_thousand_labels(model_id)
-    assert est == pytest.approx(target, abs=0.05), f"{model_id}: {est} vs {target}"
+def test_standard_price_estimate(model_id: str, target: float) -> None:
+    assert P.estimate_per_thousand_labels(model_id) == pytest.approx(target)
 
 
-def test_gpt55_high_within_10pct_of_measured() -> None:
-    # Sanity anchor Attila wants: within ~10% of measured $21.4/1k.
-    est = P.estimate_per_thousand_labels("openai/gpt-5.5-high")
-    assert abs(est - 21.4) / 21.4 < 0.10
-
-
-def test_gpt55_xhigh_within_10pct_of_measured() -> None:
-    est = P.estimate_per_thousand_labels("openai/gpt-5.5-xhigh")
-    assert abs(est - 26.5) / 26.5 < 0.10
-
-
-def test_mini_dramatically_cheaper_than_opus() -> None:
-    mini = P.estimate_per_thousand_labels("openai/gpt-5.4-mini-low")
-    opus = P.estimate_per_thousand_labels("anthropic/claude-opus-4-7")
-    assert opus / mini > 10, f"opus/mini ratio only {opus / mini:.1f}x"
-
-
-def test_no_cheap_model_is_absurdly_expensive() -> None:
-    # The old bug: gpt-5.4-mini-xhigh ~$10.6/1k. Must now be a few dollars.
-    assert P.estimate_per_thousand_labels("openai/gpt-5.4-mini-xhigh") < 5.0
+def test_short_list_estimates_use_actual_rates() -> None:
+    for model in P.PRICING:
+        expected = P.compute_call_cost(model, 7500, P.estimate_output_tokens_for(model))
+        assert P.estimate_per_thousand_labels(model) == pytest.approx(expected * 1000)
 
 
 def test_local_models_estimate_zero() -> None:
@@ -139,13 +116,15 @@ def test_cost_tier_matches_thresholds() -> None:
     assert P.cost_tier_for("anthropic/claude-opus-4-6") == "HIGH"
     assert P.cost_tier_for("openai/gpt-5.5-xhigh") == "HIGH"
     assert P.cost_tier_for("openai/gpt-5.5-high") == "HIGH"
-    # Cheap hosted models land LOW (mini/flash-lite).
+    # Selected light models land LOW.
     assert P.cost_tier_for("google/gemini-3.1-flash-lite") == "LOW"
-    assert P.cost_tier_for("openai/gpt-5.4-mini-low") == "LOW"
-    assert P.cost_tier_for("openai/gpt-5.4-mini-xhigh") == "LOW"
+    assert P.cost_tier_for("openai/gpt-6-luna-low") == "LOW"
+    assert P.cost_tier_for("anthropic/claude-haiku-5-5-low") == "LOW"
     # Mid land MEDIUM.
     assert P.cost_tier_for("anthropic/claude-haiku-4-5-low") == "MEDIUM"
-    assert P.cost_tier_for("openai/gpt-5.5-low") == "MEDIUM"
+    assert P.cost_tier_for("openai/gpt-5.4-mini-low") == "MEDIUM"
+    assert P.cost_tier_for("openai/gpt-5.4-mini-xhigh") == "MEDIUM"
+    assert P.cost_tier_for("openai/gpt-5.5-low") == "HIGH"
 
 
 def test_bucket_always_consistent_with_price() -> None:

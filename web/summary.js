@@ -172,7 +172,7 @@
       ['Policy', `${esc(cycle.generator_before || exp.base_generator || '')}${cycle.status === 'accepted' ? ` → ${esc(cycle.new_version)}` : ''}`],
       ['Gate F1', gate.value_before !== undefined ? `${fmtPct(gate.value_before)} → ${fmtPct(gate.value_after)}` : '—'],
       ['Misaligned / anchors', cycle.n_misaligned !== undefined ? `${cycle.n_misaligned} / ${(cycle.anchor_ids || []).length}` : '—'],
-      ['Cost (k)', typeof cycle.cost_usd === 'number' ? `$${cycle.cost_usd.toFixed(2)}` : '—']
+      ['Cycle cost', typeof cycle.cost_usd === 'number' ? `$${cycle.cost_usd.toFixed(2)}` : '—']
     ];
     host.innerHTML = `<div class="experiment-summary-grid">${items.map(([k, v]) =>
       `<div><span>${esc(k)}</span><strong>${v}</strong></div>`).join('')}</div>`;
@@ -223,15 +223,15 @@
         `<blockquote class="summary-policy-quote">${esc(q)}</blockquote>`).join('');
       const pair = (vote.is_boundary_between || []).map(String).join(' ↔ ');
       const boundary = vote.is_boundary
-        ? `<span class="summary-flag summary-flag--boundary">is_boundary ${esc(pair) || 'true'}</span>`
-        : '<span class="summary-flag">is_boundary false</span>';
+        ? `<span class="summary-flag summary-flag--boundary">Boundary ${esc(pair) || 'flagged'}</span>`
+        : '<span class="summary-flag">No boundary flagged</span>';
       const tokens = (vote.input_tokens || vote.output_tokens)
         ? `${vote.input_tokens ?? '—'} in / ${vote.output_tokens ?? '—'} out tok` : null;
       const meta = [
         `label <strong>${esc(vote.label ?? '—')}</strong>`,
         vote.l2_label ? `node ${esc(vote.l2_label)}` : null,
-        `confidence ${vote.confidence ?? '—'}`,
-        `difficulty ${vote.difficulty ?? '—'}`,
+        `confidence ${esc(vote.confidence ?? '—')}`,
+        `difficulty ${esc(vote.difficulty ?? '—')}`,
         boundary,
         tokens,
         vote.cost_usd ? `$${Number(vote.cost_usd).toFixed(4)}` : null
@@ -256,7 +256,7 @@
     if (!state.records) {
       host.innerHTML = state.exp
         ? '<p class="hint">Pick a cycle and evaluation above.</p>'
-        : '<p class="hint">No run selected.</p>';
+        : '<p class="hint">Select a run to see its evaluations.</p>';
       return;
     }
     const onlyMis = $('#summaryOnlyMisaligned')?.checked === true;
@@ -284,24 +284,24 @@
       const degree = d.decisive
         ? `${d.wrong} / ${d.decisive}${d.majorityWrong ? ' · majority ≠ SME' : ''}`
         : '—';
-      const row = `<tr class="${d.majorityWrong ? 'summary-row--majority-wrong' : ''}">
-        <td><button type="button" class="experiment-detail-toggle" data-image="${esc(r.image_id)}" aria-expanded="${expanded}">${expanded ? '▾' : '▸'}</button></td>
-        <td>${img}<span class="hint">${esc(r.image_id)}</span></td>
-        <td><strong>${esc(r.sme_truth)}</strong></td>
-        <td>${esc(majorityLabel(r))}</td>
-        <td>${votes}</td>
-        <td>${esc(degree)}</td>
-        <td>${esc(typeLabel[r.misalignment_type] || r.misalignment_type || '—')}</td>
+      const row = `<tr class="result-entry ${d.majorityWrong ? 'summary-row--majority-wrong' : ''}">
+        <td><button type="button" class="experiment-detail-toggle" data-image="${esc(r.image_id)}" aria-label="Judge responses for ${esc(r.image_id)}" aria-expanded="${expanded}">${expanded ? 'Close' : 'Details'}</button></td>
+        <td data-field="">${img}<span class="hint">${esc(r.image_id)}</span></td>
+        <td data-field="Reference"><strong>${esc(r.sme_truth)}</strong></td>
+        <td data-field="Majority">${esc(majorityLabel(r))}</td>
+        <td data-field="Judge responses">${votes}</td>
+        <td data-field="Misaligned">${esc(degree)}</td>
+        <td data-field="Agreement">${esc(typeLabel[r.misalignment_type] || r.misalignment_type || '—')}</td>
       </tr>`;
       const detail = expanded
-        ? `<tr><td colspan="7">${justificationCards(r)}</td></tr>`
+        ? `<tr class="result-detail"><td colspan="7">${justificationCards(r)}</td></tr>`
         : '';
       return row + detail;
     }).join('');
     host.innerHTML = `
-      <table class="summary-table">
+      <table class="summary-table" aria-label="Judge responses by image">
         <thead><tr>
-          <th></th><th>Image</th><th>SME truth</th><th>Majority</th>
+          <th></th><th>Image</th><th>Reference</th><th>Majority</th>
           <th>Every judge's response</th>
           <th title="decisive votes disagreeing with SME truth">Misaligned</th><th>Agreement</th>
         </tr></thead>
@@ -313,6 +313,8 @@
         if (state.expanded.has(id)) state.expanded.delete(id);
         else state.expanded.add(id);
         renderTable();
+        [...host.querySelectorAll('[data-image]')].find(el => el.dataset.image === id)
+          ?.focus({ preventScroll: true });
       });
     });
   }

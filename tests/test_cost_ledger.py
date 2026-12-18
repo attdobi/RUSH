@@ -100,7 +100,7 @@ def test_build_cost_row_cache_fields_change_cost_and_persist() -> None:
         input_tokens=100_000, output_tokens=1000, recorded_at="t",
         cached_input_tokens=80_000,
     )
-    expected = (0.15 * 20_000 + 0.15 * 80_000 * 0.50 + 0.60 * 1000) / 1_000_000
+    expected = (0.75 * 20_000 + 0.075 * 80_000 + 4.50 * 1000) / 1_000_000
     assert row["cost_usd"] == pytest.approx(expected)
 
 
@@ -138,7 +138,7 @@ def test_rollup_per_model_and_per_batch() -> None:
     assert set(out["per_model"]) == {"openai/gpt-5.5", "local/qwen3.6-27b"}
     gpt = out["per_model"]["openai/gpt-5.5"]
     assert gpt["images"] == 2
-    per_call = 1.25 + 1.0  # 1.25/Mtok*1M + 10/Mtok*100k
+    per_call = 10.0 + 4.5  # Long prompt, $10/M in and $45/M out.
     assert gpt["total_cost_usd"] == per_call * 2
     assert gpt["cost_per_1000_labels"] == per_call * 1000
     assert len(out["per_batch"]) == 2
@@ -259,15 +259,15 @@ def test_runner_writes_costs_jsonl_and_manifest_per_model() -> None:
         assert len(rows) == 6
         for row in rows:
             assert row["model_id"] == "openai/gpt-5.5"
-            assert row["input_rate_per_mtok"] == 1.25
-            assert row["output_rate_per_mtok"] == 10.0
+            assert row["input_rate_per_mtok"] == 5.0
+            assert row["output_rate_per_mtok"] == 30.0
             assert row["pricing_version"] == P.PRICING_VERSION
             assert row["input_tokens"] == 1000
             assert row["output_tokens"] == 200
             assert row["latency_ms"] == 0
             assert row["tokens_per_sec"] is None
             assert row["batch_index"] in (0, 1)
-            per_image = 1.25 * 1000 / 1e6 + 10.0 * 200 / 1e6
+            per_image = 5.0 * 1000 / 1e6 + 30.0 * 200 / 1e6
             assert abs(row["cost_usd"] - per_image) < 1e-12
 
         manifest = json.loads((run_dir / "run_manifest.json").read_text())
@@ -343,3 +343,27 @@ def test_aggregate_costs_script_combines_ledger_and_legacy() -> None:
         assert len(rows) == 2
         legacy = [r for r in rows if r["source"] == "legacy_llm_outputs"][0]
         assert legacy["pricing_version"] == "legacy"
+
+
+def test_context_tier_includes_cache_and_reaches_persisted_rates() -> None:
+    row = build_cost_row(
+        run_id="r", batch_index=0, image_id="a", recorded_at="t",
+        model_id="anthropic/claude-haiku-5-5-low", input_tokens=1000, output_tokens=50,
+        cached_input_tokens=98_000, cache_creation_input_tokens=1001,
+    )
+    assert row["input_rate_per_mtok"] == 0.5
+    assert row["output_rate_per_mtok"] == 2.5
+    expected = (1000 * .50 + 98000 * .05 + 1001 * .625 + 50 * 2.50) / 1_000_000
+    assert row["cost_usd"] == pytest.approx(expected)
+
+
+def test_multi_image_ledger_uses_whole_call_prompt_for_rate() -> None:
+    row = build_cost_row(
+        run_id="r", batch_index=0, image_id="a", recorded_at="t",
+        model_id="openai/gpt-6-luna-low", input_tokens=150_000, output_tokens=50,
+        request_input_tokens=300_000, cached_input_tokens=10_000,
+    )
+    assert row["input_rate_per_mtok"] == 0.2
+    assert row["output_rate_per_mtok"] == 0.75
+    expected = (140000 * .20 + 10000 * .02 + 50 * .75) / 1_000_000
+    assert row["cost_usd"] == pytest.approx(expected)

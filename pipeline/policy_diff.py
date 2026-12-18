@@ -42,12 +42,18 @@ ALLOWED_POLICY_MODELS = {
     # Cheap drafter lane (Attila 2026-07-07): with the anchor IMAGES now in
     # the drafter packet, a low-cost model is a legitimate optimizer choice.
     "openai/gpt-5.4-mini-low",
+    "openai/gpt-6-luna-low",
+    "anthropic/claude-haiku-5-5-low",
+    "anthropic/claude-sonnet-5-5-medium",
+    "anthropic/claude-opus-5-5-medium",
     # Gemini drafters (Attila 2026-07-09) — text_only input mode only: the
     # drafter's image-attachment path shapes parts for OpenAI/Anthropic, and
     # the gemini text transport would silently drop them (validated at both
     # the web layer and the driver).
     "google/gemini-3.5-flash",
     "google/gemini-3.1-flash-lite",
+    "google/gemini-3.5-flash-lite",
+    "google/gemini-3.6-flash",
 }
 _VERSION_RE = re.compile(r"^v(\d+)\.(\d+)$")
 

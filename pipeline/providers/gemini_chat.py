@@ -19,6 +19,7 @@ from pipeline.policy_iterator import ChatCallable
 from pipeline.providers import auth
 from pipeline.providers._config import LABELING_VISIBLE_OUTPUT_TOKENS
 from pipeline.providers.registry import MODEL_REGISTRY
+from pipeline.providers.gemini_client import GeminiClient
 
 _DEFAULT_MAX_TOKENS = LABELING_VISIBLE_OUTPUT_TOKENS
 # Generous budget for policy drafting / gate verdicts (JSON, not labels).
@@ -41,35 +42,6 @@ def _content_to_text(content: Any) -> str:
                 parts.append(str(block))
         return "\n".join(parts)
     return "" if content is None else str(content)
-
-
-def _usage_field(usage: Any, *names: str) -> int | None:
-    for name in names:
-        raw = getattr(usage, name, None)
-        if isinstance(usage, dict):
-            raw = usage.get(name, raw)
-        if raw is not None:
-            try:
-                return int(raw)
-            except (TypeError, ValueError):
-                continue
-    return None
-
-
-def _extract_usage(response: Any) -> tuple[int | None, int | None, int | None]:
-    usage = getattr(response, "usage_metadata", None)
-    if usage is None and isinstance(response, dict):
-        usage = response.get("usage_metadata") or response.get("usage")
-    if usage is None:
-        return None, None, None
-    # Gemini's prompt_token_count INCLUDES cached tokens; the cached count is
-    # reported separately for the 0.25x discount (same convention the labeling
-    # client + cost ledger already use).
-    return (
-        _usage_field(usage, "prompt_token_count", "input_token_count"),
-        _usage_field(usage, "candidates_token_count", "output_token_count"),
-        _usage_field(usage, "cached_content_token_count"),
-    )
 
 
 def _extract_text(response: Any) -> str:
@@ -169,7 +141,8 @@ def policy_chat_callable(
         response = _ensure_client().models.generate_content(
             model=provider_model_name, contents=contents, config=config
         )
-        input_tokens, output_tokens, cached_tokens = _extract_usage(response)
+        input_tokens, output_tokens = GeminiClient._extract_usage_tokens(response)
+        cached_tokens = GeminiClient._extract_cached_tokens(response)
         if usage_sink is not None:
             usage_sink.append(
                 {

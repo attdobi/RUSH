@@ -25,6 +25,8 @@ REQUIRED_FILES = [
     ROOT / "web" / "styles.css",
     ROOT / "web" / "genai-sampler.js",
     ROOT / "web" / "app.js",
+    ROOT / "web" / "review.css",
+    ROOT / "web" / "review.svg",
     ROOT / "docs" / "visuals" / "rush-system.svg",
     ROOT / "docs" / "visuals" / "policy-evolution.svg",
 ]
@@ -380,12 +382,16 @@ def validate_static_web(errors: list[str]) -> None:
     # Scripts are loaded with cache-buster query strings (e.g. app.js?v=demo-mnist-kdd);
     # normalize to bare filenames for membership + ordering checks.
     script_names = [script.split("?", 1)[0] for script in scripts]
-    for script in ["genai-sampler.js", "app.js"]:
+    for script in ["genai-sampler.js", "app.js", "run-trigger.js", "adjudicate.js", "reference.js", "about.js"]:
         if script not in script_names:
             errors.append(f"web/index.html must load {script}")
     if "genai-sampler.js" in script_names and "app.js" in script_names:
         if script_names.index("genai-sampler.js") > script_names.index("app.js"):
             errors.append("web/index.html must load genai-sampler.js before app.js")
+    for dependency in ("run-trigger.js", "reference.js"):
+        if dependency in script_names and "about.js" in script_names:
+            if script_names.index(dependency) > script_names.index("about.js"):
+                errors.append(f"web/index.html must load {dependency} before about.js")
     for script in scripts:
         if script.startswith(("http://", "https://", "//")):
             continue
@@ -401,9 +407,14 @@ def validate_static_web(errors: list[str]) -> None:
     if "applyOverride" not in sampler_text and "applyHumanOverrides" not in sampler_text:
         errors.append("web/genai-sampler.js should expose an override helper")
     app_text = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    for token in ["runSamplerDemo", "LLM labeling comes next", "SME/human override"]:
+    # The old sampler slogans were removed. Validate the fallback and the
+    # dedicated review screen through their actual entry points instead.
+    for token in ["runSamplerDemo", "window.RushGenaiSampler.runDemoReset", "human_override_label"]:
         if token not in app_text:
-            errors.append(f"web/app.js missing sampler demo UI token {token}")
+            errors.append(f"web/app.js missing sampler integration {token}")
+    for element in ("adjudicate", "adjudicateStatusLine", "runTriggerModels", "aboutContent"):
+        if f'id="{element}"' not in index_html:
+            errors.append(f"web/index.html missing {element}")
 
 
 def validate_decision_quality(errors: list[str]) -> None:

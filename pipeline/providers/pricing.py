@@ -1,95 +1,81 @@
-"""Provider pricing helpers for cost tracking."""
+"""Standard API token costs in USD per million, plus the panel's planning estimate.
+
+Sources checked 18 December 2026. Excludes discounts, batch APIs, tools,
+regional premiums, explicit storage and local hardware. Run
+`python -m scripts.sync_model_prices` after changing these tables.
+"""
 from __future__ import annotations
 
-# Pricing registry version. BUMP THIS whenever any rate in ``PRICING`` changes
-# so the durable cost ledger can record which rate table produced each row and
-# analysis can filter/segment by pricing epoch. Historical run rows may carry a
-# different (or absent) pricing_version — do NOT rewrite history silently.
-PRICING_VERSION = "2026-07-04"
+from datetime import datetime, timezone
 
-# Update when provider pricing changes; placeholder if unknown.
-PRICING: dict[str, dict[str, float]] = {
-    # TODO(attila): gpt-5.5 input 1.25 looks like the CACHED-input rate, not the
-    # standard rate. Confirm against official OpenAI billing before trusting the
-    # estimate. Left AS-IS intentionally — do NOT invent a replacement number.
-    "openai/gpt-5.5": {"input_per_mtok": 1.25, "output_per_mtok": 10.0, "image_per_image": 0.0},
-    "openai/gpt-5.5-xhigh": {"input_per_mtok": 1.25, "output_per_mtok": 10.0, "image_per_image": 0.0},
-    "openai/gpt-5.5-high": {"input_per_mtok": 1.25, "output_per_mtok": 10.0, "image_per_image": 0.0},
-    "openai/gpt-5.5-medium": {"input_per_mtok": 1.25, "output_per_mtok": 10.0, "image_per_image": 0.0},
-    # gpt-5.5 low-reasoning variant: mirrors gpt-5.5 base pricing.
-    "openai/gpt-5.5-low": {"input_per_mtok": 1.25, "output_per_mtok": 10.0, "image_per_image": 0.0},
-    "google/gemini-3.1-pro-preview": {"input_per_mtok": 2.0, "output_per_mtok": 12.0, "image_per_image": 0.0},
-    # Opus 4.6 (dated but kept). Verified 2026 rate: 5 / 25 per Mtok.
-    "anthropic/claude-opus-4-6": {"input_per_mtok": 5.0, "output_per_mtok": 25.0, "image_per_image": 0.0},
-    # Opus 4.7: same list price (5 / 25), BUT Opus 4.7+ uses a newer tokenizer that
-    # emits ~30% more tokens per image/prompt, so effective cost is ~1.3x the
-    # list rate versus 4.6. HIGH cost tier, unchecked by default in the panel.
-    "anthropic/claude-opus-4-7": {"input_per_mtok": 5.0, "output_per_mtok": 25.0, "image_per_image": 0.0},
-    # TODO(attila): confirm gpt-5.4-mini 0.15/0.60 against official billing.
-    "openai/gpt-5.4-mini": {"input_per_mtok": 0.15, "output_per_mtok": 0.60, "image_per_image": 0.0},
-    "openai/gpt-5.4-mini-xhigh": {"input_per_mtok": 0.15, "output_per_mtok": 0.60, "image_per_image": 0.0},
-    "openai/gpt-5.4-mini-high": {"input_per_mtok": 0.15, "output_per_mtok": 0.60, "image_per_image": 0.0},
-    "openai/gpt-5.4-mini-medium": {"input_per_mtok": 0.15, "output_per_mtok": 0.60, "image_per_image": 0.0},
-    "openai/gpt-5.4-mini-low": {"input_per_mtok": 0.15, "output_per_mtok": 0.60, "image_per_image": 0.0},
-    # Sonnet 4.6: verified 3.0 / 15.0 per Mtok.
-    "anthropic/claude-sonnet-4-6": {"input_per_mtok": 3.0, "output_per_mtok": 15.0, "image_per_image": 0.0},
-    # Sonnet 5: INTRODUCTORY pricing 2.0 / 10.0 through 2026-08-31.
-    # standard 3.0/15.0 after 2026-08-31; +30% tokenizer.
-    "anthropic/claude-sonnet-5-low": {"input_per_mtok": 2.0, "output_per_mtok": 10.0, "image_per_image": 0.0},
-    "anthropic/claude-sonnet-5-medium": {"input_per_mtok": 2.0, "output_per_mtok": 10.0, "image_per_image": 0.0},
-    # Haiku 4.5: cheap/fast vision model. Verified 1.0 / 5.0 per Mtok.
-    "anthropic/claude-haiku-4-5-low": {"input_per_mtok": 1.0, "output_per_mtok": 5.0, "image_per_image": 0.0},
-    "anthropic/claude-haiku-4-5-medium": {"input_per_mtok": 1.0, "output_per_mtok": 5.0, "image_per_image": 0.0},
-    # Latest Gemini flash (GA).
-    "google/gemini-3.5-flash": {"input_per_mtok": 1.50, "output_per_mtok": 9.0, "image_per_image": 0.0},
-    # gemini-3.1-flash (bare) REMOVED r56: confirmed nonexistent upstream
-    # (models.list() has 3.1 Pro + Flash-Lite only; full Flash is 3.5).
-    # Gemini 3 Flash Preview.
-    "google/gemini-3-flash-preview": {"input_per_mtok": 0.50, "output_per_mtok": 3.0, "image_per_image": 0.0},
-    # Cheapest Gemini: Flash-Lite GA.
-    "google/gemini-3.1-flash-lite": {"input_per_mtok": 0.25, "output_per_mtok": 1.50, "image_per_image": 0.0},
-    # Local GPU (LM Studio) — free.
-    "local/qwen3.6-27b": {"input_per_mtok": 0.0, "output_per_mtok": 0.0, "image_per_image": 0.0},
-    "local/qwen3.6-27b-low": {"input_per_mtok": 0.0, "output_per_mtok": 0.0, "image_per_image": 0.0},
-    "local/qwen3.6-35b-a3b": {"input_per_mtok": 0.0, "output_per_mtok": 0.0, "image_per_image": 0.0},
-    "local/qwen2.5-vl-7b": {"input_per_mtok": 0.0, "output_per_mtok": 0.0, "image_per_image": 0.0},
-    "local/gemma-4-26b-a4b-qat": {"input_per_mtok": 0.0, "output_per_mtok": 0.0, "image_per_image": 0.0},
+from pipeline.providers.registry import MODEL_REGISTRY
+
+# Rate snapshots are pinned when a process starts. Never rewrite saved ledgers.
+REVIEW_DATE = "2026-12-18"
+FLASH_CHANGE_DATE = "2027-01-01"
+
+# Keys are API names so all effort variants inherit the same rate.
+# https://developers.openai.com/api/docs/pricing.md
+# https://platform.claude.com/docs/en/about-claude/pricing
+# https://aistudio.google.com/docs/pricing
+_BASE_RATES = {
+    "gpt-5.5": (5.0, 30.0),
+    "gpt-5.4-mini": (0.75, 4.50),
+    "gpt-6-luna": (0.10, 0.50),
+    "claude-opus-4-6": (5.0, 25.0),
+    "claude-opus-4-7": (5.0, 25.0),
+    "claude-sonnet-4-6": (3.0, 15.0),
+    "claude-sonnet-5": (2.0, 10.0),
+    "claude-haiku-4-5": (1.0, 5.0),
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "gemini-3.1-pro-preview": (2.0, 12.0),
+    "gemini-3-flash-preview": (0.50, 3.0),
+    "gemini-3.1-flash-lite": (0.25, 1.50),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-3.6-flash": (0.75, 3.75),
+}
+# Google automatically routes 3.5 Flash requests to 3.6 Flash.
+# https://aistudio.google.com/docs/deprecations
+_BILLING_ALIAS = {"gemini-3.5-flash": "gemini-3.6-flash"}
+# Above the inclusive short limit, replace the rates for the entire request.
+_LONG_RATES = {
+    "gpt-5.5": (272_000, 10.0, 45.0),
+    "gpt-6-luna": (272_000, 0.20, 0.75),
+    "gemini-3.1-pro-preview": (200_000, 4.0, 18.0),
+    "claude-haiku-5-5": (100_000, 0.50, 2.50),
+}
+_BILLING_NAMES = {
+    key: _BILLING_ALIAS.get(spec.provider_model_name, spec.provider_model_name)
+    for key, spec in MODEL_REGISTRY.items()
+}
+LONG_RATES = {
+    key: _LONG_RATES[name] for key, name in _BILLING_NAMES.items() if name in _LONG_RATES
 }
 
 
-# ---------------------------------------------------------------------------
-# Measured-token cost model (X4 — pricing/cost-model specialist).
-#
-# WHY THE OLD "APPETITE" MODEL WAS FANTASY
-# ---------------------------------------
-# The previous model invented a REASONING_TOKEN_APPETITE (efficient=70,
-# heavy=11200) plus a flat input=2200. That produced pure fiction:
-# gpt-5.4-mini-xhigh came out ~$10.6/1k (≈ Opus!), which is absurd for a
-# $0.15/$0.60 model. The invented 11,200-token "appetite" dwarfed reality.
-#
-# WHAT REAL DATA SAYS (aggregated from data/runs/*/llm_outputs.jsonl,
-# per-record input_tokens / output_tokens / model_id; medians):
-#   opus-4-6:        in ~8194  out ~360
-#   gemini-3.1-pro:  in ~7560  out ~198
-#   gpt-5.5:         in ~6323  out ~948
-#   gpt-5.5-high:    in ~7836  out ~1159
-#   gpt-5.5-xhigh:   in ~7832  out ~1670
-#
-# KEY TRUTHS:
-#   * INPUT ~6,300–8,200 tokens (the ontology/policy prompt dominates and is
-#     ~model-independent) — NOT 2200. This is the cost driver: cost is
-#     INPUT-DOMINATED.
-#   * OUTPUT ~200–1,670 tokens — NOT 11,200. Reasoning grows OUTPUT modestly
-#     by effort tier (low < medium < high < xhigh).
-#
-# THE MEASURED MODEL
-# ------------------
-#   estimate_$/1k = (input_rate * INPUT_TOKENS_PER_LABEL
-#                    + output_rate * OUTPUT_TOKENS_BY_TIER[tier]) / 1000
-#
-# INPUT_TOKENS_PER_LABEL: the measured median input across the real corpus
-# (~7,500). Tunable; it is PROMPT-DRIVEN, so it will grow as the ontology
-# grows — bump this when the policy prompt gets larger.
+def _rate(input_rate: float, output_rate: float) -> dict[str, float]:
+    return {"input_per_mtok": input_rate, "output_per_mtok": output_rate, "image_per_image": 0.0}
+
+
+def pricing_snapshot(day: str) -> tuple[str, dict[str, dict[str, float]]]:
+    """Return a reviewed or scheduled rate sheet for an ISO date (UTC)."""
+    rates = _BASE_RATES.copy()
+    version = REVIEW_DATE
+    if day >= FLASH_CHANGE_DATE:
+        rates["gemini-3.6-flash"] = (1.50, 7.50)
+        version = FLASH_CHANGE_DATE
+    return version, {
+        key: _rate(0.0, 0.0) if key.startswith("local/") else _rate(*rates[name])
+        for key, name in _BILLING_NAMES.items()
+    }
+
+
+PRICING_VERSION, PRICING = pricing_snapshot(datetime.now(timezone.utc).date().isoformat())
+
+# The planning estimate uses the July panel's typical input size and effort
+# profile. It is not a measurement on the newly added models.
 INPUT_TOKENS_PER_LABEL = 7500
 
 # OUTPUT tokens by effort tier, calibrated to the real gpt-5.5 reasoning family
@@ -105,24 +91,29 @@ OUTPUT_TOKENS_BY_TIER: dict[str, int] = {
     "xhigh": 1670,
 }
 
-# Optional per-model measured OUTPUT medians (from llm_outputs.jsonl) used when
-# n is sufficient. Left conservative/empty by default so the panel anchors to
-# the calibrated tier table (which matches Attila's corrected target prices to
-# the cent). Populate a model here only when a run has enough samples AND the
-# measured value keeps the family monotonic. INPUT stays prompt-driven
-# (INPUT_TOKENS_PER_LABEL) since it is ~model-independent.
 MEASURED_OUTPUT_TOKENS: dict[str, int] = {}
-
-# Cost buckets on the REAL (input-dominated) scale. On measured tokens the
-# hosted models spread across ~$1–$45/1k, so: HIGH >= $20, MEDIUM >= $5, else
-# LOW (mini/flash-lite land LOW; locals get their own LOCAL tier).
 COST_TIER_THRESHOLDS: dict[str, float] = {"high": 20.0, "medium": 5.0}
 
 _REASONING_SUFFIXES = ("xhigh", "high", "medium", "low")
 
 
-def price_for(model_id: str) -> dict[str, float] | None:
-    """Return pricing for ``model_id``, or None when unknown."""
+def price_for(
+    model_id: str,
+    input_tokens: int | None = None,
+    cached_input_tokens: int | None = None,
+    cache_creation_input_tokens: int | None = None,
+) -> dict[str, float] | None:
+    """Return the rate for a whole request. Omit usage for the short rate."""
+    tier = LONG_RATES.get(model_id)
+    if tier is not None:
+        count = max(0, int(input_tokens or 0))
+        if model_id.startswith("anthropic/"):
+            # Claude reports three disjoint input counts.
+            count += max(0, int(cached_input_tokens or 0))
+            count += max(0, int(cache_creation_input_tokens or 0))
+        limit, input_rate, output_rate = tier
+        if count > limit:
+            return _rate(input_rate, output_rate)
     return PRICING.get(model_id)
 
 
@@ -155,13 +146,13 @@ def estimate_input_tokens_for(model_id: str) -> int:
 
 
 def estimate_per_thousand_labels(model_id: str) -> float | None:
-    """Estimate USD per 1k labels using the REAL measured-token model.
+    """Estimate uncached standard API spend per 1,000 individual calls.
 
     Cost is input-dominated: input tokens are ~constant (prompt-driven) and
     output tokens grow modestly by effort tier. Returns ``None`` for unknown
-    models; local (free) models return ``0.0``.
+    models; local models return ``0.0``.
     """
-    pricing = price_for(model_id)
+    pricing = price_for(model_id, estimate_input_tokens_for(model_id))
     if pricing is None:
         return None
     per_label = (
@@ -172,7 +163,7 @@ def estimate_per_thousand_labels(model_id: str) -> float | None:
 
 
 def is_local_model(model_id: str) -> bool:
-    """Return True for on-device (free) local models."""
+    """Return True for on-device local models."""
     return str(model_id or "").startswith("local/")
 
 
@@ -195,24 +186,11 @@ def cost_tier_for(model_id: str) -> str:
     return "LOW"
 
 
-# Prompt-cache billing multipliers, applied to the model's input rate.
-# Provider semantics differ in WHERE cached tokens are reported:
-#   - anthropic: usage.input_tokens EXCLUDES cache reads/writes — both arrive
-#     as separate counters. Reads bill at 0.1x, writes at 1.25x (5-min TTL).
-#   - openai:    usage.prompt_tokens INCLUDES cached_tokens; the cached share
-#     is discounted (50% used here — the conservative published discount;
-#     newer models discount deeper, so this overestimates rather than under).
-#   - google:    prompt_token_count INCLUDES cached_content_token_count;
-#     implicit-cache hits bill at 25% of the input rate.
-# Unlisted providers get no discount (cached tokens bill at the full rate).
-CACHED_INPUT_MULTIPLIER: dict[str, float] = {
-    "anthropic": 0.10,
-    "openai": 0.50,
-    "google": 0.25,
-}
-CACHE_WRITE_MULTIPLIER: dict[str, float] = {
-    "anthropic": 1.25,
-}
+# Standard cache pricing. The Claude API uses a five-minute ephemeral
+# breakpoint. OpenAI Chat Completions uses the default 30-minute write.
+# https://developers.openai.com/api/docs/guides/prompt-caching
+CACHED_INPUT_MULTIPLIER = {"anthropic": 0.10, "openai": 0.10, "google": 0.10}
+_READ_OVERRIDES = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
 
 
 def compute_call_cost(
@@ -222,55 +200,43 @@ def compute_call_cost(
     image_count: int = 1,
     cached_input_tokens: int | None = None,
     cache_creation_input_tokens: int | None = None,
+    *,
+    request_input_tokens: int | None = None,
 ) -> float | None:
-    """Compute one provider call's USD cost from usage tokens.
+    """Cost of the supplied usage, priced at the whole request's rate.
 
-    Unknown model pricing returns None. If both token counts are unknown, we
-    only return a cost when the model has a non-zero per-image price.
-    Cached-token accounting follows each provider's reporting semantics (see
-    CACHED_INPUT_MULTIPLIER above); omitting the cache fields preserves the
-    historical full-rate behavior.
+    For an allocated share of a multi-image OpenAI request, pass the original
+    prompt size as request_input_tokens to select the correct context tier.
     """
-    pricing = price_for(model_id)
+    pricing = price_for(
+        model_id, input_tokens if request_input_tokens is None else request_input_tokens,
+        cached_input_tokens, cache_creation_input_tokens,
+    )
     if pricing is None:
         return None
 
     image_cost = pricing["image_per_image"] * max(0, int(image_count or 0))
-    tokens_known = input_tokens is not None or output_tokens is not None
-    if not tokens_known and image_cost <= 0:
+    if input_tokens is None and output_tokens is None and image_cost <= 0:
         return None
 
-    provider = model_id.split("/", 1)[0] if "/" in model_id else model_id
-    input_rate = pricing["input_per_mtok"]
-    input_count = 0 if input_tokens is None else max(0, int(input_tokens))
-    output_count = 0 if output_tokens is None else max(0, int(output_tokens))
-    cached_count = 0 if cached_input_tokens is None else max(0, int(cached_input_tokens))
-    write_count = (
-        0 if cache_creation_input_tokens is None else max(0, int(cache_creation_input_tokens))
-    )
-
-    cached_mult = CACHED_INPUT_MULTIPLIER.get(provider, 1.0)
-    if provider == "anthropic":
-        # input_tokens is already the uncached remainder; reads and writes
-        # are additive terms.
-        input_cost = (
-            input_rate * input_count
-            + input_rate * cached_count * cached_mult
-            + input_rate * write_count * CACHE_WRITE_MULTIPLIER["anthropic"]
-        ) / 1_000_000
-    else:
-        # cached tokens are a discounted SUBSET of input_tokens.
-        cached_count = min(cached_count, input_count)
-        input_cost = (
-            input_rate * (input_count - cached_count)
-            + input_rate * cached_count * cached_mult
-        ) / 1_000_000
-
+    provider = model_id.split("/", 1)[0]
+    name = _BILLING_NAMES.get(model_id)
+    ordinary = max(0, int(input_tokens or 0))
+    output = max(0, int(output_tokens or 0))
+    reads = max(0, int(cached_input_tokens or 0))
+    writes = max(0, int(cache_creation_input_tokens or 0))
+    read_factor = _READ_OVERRIDES.get(name, CACHED_INPUT_MULTIPLIER.get(provider, 1.0))
+    if provider != "anthropic":
+        # OpenAI and Gemini include cache hits in the prompt token total.
+        # Luna's writes are also a subset. Older GPT and Gemini 3 have no
+        # additional write charge for automatic caching.
+        reads = min(reads, ordinary)
+        writes = min(writes, ordinary - reads) if name == "gpt-6-luna" else 0
+        ordinary -= reads + writes
+    weighted_input = ordinary + reads * read_factor + writes * 1.25
     return (
-        input_cost
-        + pricing["output_per_mtok"] * output_count / 1_000_000
-        + image_cost
-    )
+        pricing["input_per_mtok"] * weighted_input + pricing["output_per_mtok"] * output
+    ) / 1_000_000 + image_cost
 
 
 __all__ = [

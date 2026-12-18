@@ -67,7 +67,12 @@ def aggregate_per_call_costs(votes: list[dict]) -> dict:
 
         cost = _coerce_float(vote.get("cost_usd"))
         if cost is None:
-            cost = compute_call_cost(model_id, input_tokens_raw, output_tokens_raw, image_count=1)
+            cost = compute_call_cost(
+                model_id, input_tokens_raw, output_tokens_raw, image_count=1,
+                cached_input_tokens=vote.get("cached_input_tokens"),
+                cache_creation_input_tokens=vote.get("cache_creation_input_tokens"),
+                request_input_tokens=vote.get("request_input_tokens"),
+            )
         if cost is not None:
             bucket["total_cost_usd"] += cost
             total_cost += cost

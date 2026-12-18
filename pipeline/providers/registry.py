@@ -7,13 +7,8 @@ pipeline. Adding a new model means:
 2. (If it requires a new provider) add a ``LabelClient`` subclass and
    wire it into :func:`build_client`.
 
-The five entries below cover the v1 plan:
-
-* phase 1 (canonical pass): ``openai/gpt-5.5`` (reasoning=xhigh),
-  ``google/gemini-3.1-pro-preview``, ``anthropic/claude-opus-4-6``,
-  ``anthropic/claude-opus-4-7``.
-* phase 2 (cheaper sweep / fanout): ``openai/gpt-5.4-mini``,
-  ``google/gemini-3.1-flash-lite``.
+3. Add rates in pricing.py, run python -m scripts.sync_model_prices and
+   expose the candidate in web/run-trigger.js with checked: false.
 
 We keep the model_id string intentionally shaped as ``<provider>/<model>``
 so it doubles as the persistence key and the registry key.
@@ -147,6 +142,7 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=1,
         params={
             "max_tokens": LABELING_VISIBLE_OUTPUT_TOKENS,
+            "thinking_effort": "high",
             "thinking_budget_tokens": 32000,
         },
     ),
@@ -192,7 +188,7 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
             "max_completion_tokens": 2000,
         },
     ),
-    # Cheap mini at low reasoning — sane cheapest default for a fast sweep.
+    # Historical panel default. New low-cost candidates remain opt-in.
     "openai/gpt-5.4-mini-low": ModelSpec(
         model_id="openai/gpt-5.4-mini-low",
         provider="openai",
@@ -202,6 +198,13 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
             "reasoning_effort": "low",
             "max_completion_tokens": 2000,
         },
+    ),
+    "openai/gpt-6-luna-low": ModelSpec(
+        model_id="openai/gpt-6-luna-low",
+        provider="openai",
+        provider_model_name="gpt-6-luna",
+        phase=2,
+        params={"reasoning_effort": "low", "max_completion_tokens": 2000},
     ),
     # Cheap Sonnet 4.6 — low/standard reasoning (NO extended thinking budget).
     "anthropic/claude-sonnet-4-6": ModelSpec(
@@ -214,18 +217,14 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
             # No thinking_budget_tokens: standard (non-extended) reasoning.
         },
     ),
-    # Cheap Sonnet 5 — LOW reasoning, small/minimal thinking. Anthropic
-    # max_tokens is a clean VISIBLE cap (separate from thinking). INTRO pricing
-    # 2.0/10.0 through 2026-08-31 (standard 3/15 after, +30% tokenizer) — see
-    # pricing.py.
+    # Low effort keeps the same visible cap. An adaptive budget is combined
+    # with the visible cap by build_client and never sent as a legacy budget.
     "anthropic/claude-sonnet-5-low": ModelSpec(
         model_id="anthropic/claude-sonnet-5-low",
         provider="anthropic",
         provider_model_name="claude-sonnet-5",
         phase=2,
-        params={
-            "max_tokens": LABELING_VISIBLE_OUTPUT_TOKENS,
-        },
+        params={"max_tokens": LABELING_VISIBLE_OUTPUT_TOKENS, "thinking_effort": "low"},
     ),
     # Cheap Sonnet 5 — MEDIUM reasoning. Claude 5 generation uses ADAPTIVE
     # thinking (thinking.type=adaptive + output_config.effort); the legacy
@@ -264,7 +263,43 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
             "thinking_budget_tokens": 4000,
         },
     ),
-    # Latest Gemini flash (GA). Mid-tier: output $9/Mtok.
+    # No sampling parameters or legacy thinking budgets on Claude 5.5.
+    "anthropic/claude-haiku-5-5-low": ModelSpec(
+        model_id="anthropic/claude-haiku-5-5-low",
+        provider="anthropic",
+        provider_model_name="claude-haiku-5-5",
+        phase=2,
+        params={"max_tokens": 2000, "thinking_effort": "low"},
+    ),
+    "anthropic/claude-sonnet-5-5-medium": ModelSpec(
+        model_id="anthropic/claude-sonnet-5-5-medium",
+        provider="anthropic",
+        provider_model_name="claude-sonnet-5-5",
+        phase=1,
+        params={"max_tokens": 5000, "thinking_effort": "medium"},
+    ),
+    "anthropic/claude-opus-5-5-medium": ModelSpec(
+        model_id="anthropic/claude-opus-5-5-medium",
+        provider="anthropic",
+        provider_model_name="claude-opus-5-5",
+        phase=1,
+        params={"max_tokens": 5000, "thinking_effort": "medium"},
+    ),
+    "google/gemini-3.5-flash-lite": ModelSpec(
+        model_id="google/gemini-3.5-flash-lite",
+        provider="gemini",
+        provider_model_name="gemini-3.5-flash-lite",
+        phase=2,
+        params={"max_output_tokens": 4000},
+    ),
+    "google/gemini-3.6-flash": ModelSpec(
+        model_id="google/gemini-3.6-flash",
+        provider="gemini",
+        provider_model_name="gemini-3.6-flash",
+        phase=2,
+        params={"max_output_tokens": 4000},
+    ),
+    # Compatibility ID. Google routes 3.5 Flash to 3.6 Flash.
     "google/gemini-3.5-flash": ModelSpec(
         model_id="google/gemini-3.5-flash",
         provider="gemini",
@@ -272,10 +307,6 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=2,
         params={},
     ),
-    # gemini-3.1-flash (bare) REMOVED r56: confirmed nonexistent upstream —
-    # models.list() shows the 3.1 generation as Pro + Flash-Lite only (the
-    # full Flash tier is 3.5). Every call to it 404'd.
-    # Gemini 3 Flash Preview — cheaper than 3.5 flash ($0.50/$3.00).
     "google/gemini-3-flash-preview": ModelSpec(
         model_id="google/gemini-3-flash-preview",
         provider="gemini",
@@ -291,7 +322,21 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=2,
         params={},
     ),
-    # --- Local GPU (LM Studio, free) -------------------------------------
+    # LM Studio. Check exact model IDs, projector and available memory first.
+    "local/qwen3.8-27b": ModelSpec(
+        model_id="local/qwen3.8-27b",
+        provider="local",
+        provider_model_name="qwen/qwen3.8-27b",
+        phase=2,
+        params={"reasoning_effort": "none", "max_completion_tokens": 4000},
+    ),
+    "local/qwen4-35b-a3b": ModelSpec(
+        model_id="local/qwen4-35b-a3b",
+        provider="local",
+        provider_model_name="qwen/qwen4-35b-a3b",
+        phase=2,
+        params={"reasoning_effort": "none", "max_completion_tokens": 4000},
+    ),
     "local/qwen3.6-27b": ModelSpec(
         model_id="local/qwen3.6-27b",
         provider="local",

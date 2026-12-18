@@ -22,11 +22,10 @@
     ['macro_fpr', 'FPR (macro)'],
     ['macro_fnr', 'FNR (macro)']
   ];
-  // Theme palette (styles.css :root) — the page is dark.
-  const SERIES_COLORS = ['#82b5ff', '#ffd166', '#4de0a6', '#d394ff', '#ff6f91', '#6fe3e0'];
-  const SYSTEM_COLOR = '#edf4ff';
-  const GRID_COLOR = '#2c3e68';
-  const AXIS_TEXT = '#aab8d3';
+  const SERIES_COLORS = ['#245490','#965009','#086b55','#7045aa','#bc422e','#0a6984'];
+  const SYSTEM_COLOR = '#17161b';
+  const GRID_COLOR = '#dbdbdd';
+  const AXIS_TEXT = '#5b5961';
 
   const state = {
     list: [],
@@ -70,27 +69,32 @@
     document.querySelectorAll('#viewSwitcher .view-switcher-option').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.view === view));
     });
-    try { sessionStorage.setItem('rush_view', view); } catch (err) { /* private mode */ }
+    if (view === 'loop' && state.current) renderChart();
     window.dispatchEvent(new CustomEvent('rush-view-changed', { detail: { view } }));
   }
 
   function initViewSwitcher() {
     const switcher = $('#viewSwitcher');
     if (!switcher) return;
+    function route() {
+      const anchor = location.hash.slice(1);
+      const view = !anchor || anchor.startsWith('about-') ? 'about' :
+        (VIEWS.includes(anchor) ? anchor : 'loop');
+      applyView(view);
+      if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
+      else if (view === 'loop') document.getElementById(anchor)?.scrollIntoView();
+    }
     switcher.querySelectorAll('.view-switcher-option').forEach((button) => {
-      button.addEventListener('click', () => applyView(button.dataset.view));
+      button.addEventListener('click', () => {
+        if (location.hash === '#' + button.dataset.view) route();
+        else location.hash = button.dataset.view;
+      });
     });
-    const fromHash = location.hash.replace('#', '');
-    let view = 'loop';
-    try { view = sessionStorage.getItem('rush_view') || 'loop'; } catch (err) { /* ok */ }
-    if (!VIEWS.includes(view)) view = 'loop';
-    if (fromHash === 'experiment' || fromHash === 'policyEvolution') view = 'loop';
-    else if (VIEWS.includes(fromHash)) view = fromHash;
-    applyView(view);
-    window.addEventListener('hashchange', () => {
-      const anchor = location.hash.replace('#', '');
-      if (anchor === 'experiment' || anchor === 'policyEvolution') applyView('loop');
-      else if (VIEWS.includes(anchor)) applyView(anchor);
+    route();
+    window.addEventListener('hashchange', route);
+    // A fragment matching the section's ID can otherwise hide the navigation.
+    window.addEventListener('load', () => {
+      if (VIEWS.includes(location.hash.slice(1))) window.scrollTo({ top: 0, behavior: 'instant' });
     });
   }
 
@@ -155,8 +159,35 @@
 
   // ---- start ----------------------------------------------------------------
 
+  // This changes visibility only. Hidden, checked judges remain in the estimate and payload.
+  function filterPanel(models) {
+    const filter = $('#judgeFilter')?.value || 'all';
+    const picker = $('#runTriggerModels');
+    const status = $('#panelEstimate');
+    if (!picker || !status) return;
+    for (const group of picker.querySelectorAll('.model-picker-group')) {
+      let visible = 0;
+      for (const row of group.querySelectorAll('.model-pick')) {
+        const input = row.querySelector('.model-select-input');
+        row.hidden = filter !== 'all' && (filter === 'selected' ? !input.checked : !input.value.startsWith(filter + '/'));
+        if (!row.hidden) visible++;
+      }
+      group.hidden = !visible;
+    }
+    const edit = $('#editJudges');
+    if (edit) edit.textContent = filter === 'selected' ? 'Edit panel' : 'View selected';
+    const costs = models.map(id => window.RushCatalog.estimate(id));
+    const total = costs.reduce((sum, val) => sum + val, 0);
+    status.textContent = models.length + ' selected · ' + (
+      models.length < 2 || models.length > 5 ? 'Choose 2 to 5 judges' :
+      costs.includes(null) ? 'Price unavailable' :
+      '$' + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + ' per 1,000 items'
+    );
+  }
+
   function renderPanelSummary() {
     const models = selectedPanelModels();
+    filterPanel(models);
     const summaryEl = $('#experimentPanelSummary');
     if (summaryEl) {
       summaryEl.textContent = models.length
@@ -176,7 +207,7 @@
       return;
     }
     if ($('#experimentAllowSpend')?.checked !== true) {
-      statusEl.textContent = 'Tick "Allow spend" — runs call live judge APIs.';
+      statusEl.textContent = 'Select “Allow paid calls” to confirm that a live run can incur charges.';
       return;
     }
     const seedRaw = ($('#experimentSeed')?.value || '').trim();
@@ -620,12 +651,12 @@
     if (!el) return;
     const swatch = (dash) => `<svg class="chart-legend-swatch" width="18" height="6" aria-hidden="true">`
       + `<line x1="1" y1="3" x2="17" y2="3" stroke="${SYSTEM_COLOR}" stroke-width="2"${dash ? ' stroke-dasharray="4 3" opacity="0.7"' : ''}/></svg>`;
-    const bits = [`${swatch(false)} test — the run's fixed gate partition`];
-    if (showTrain) bits.push(`${swatch(true)} train mini-batch — a fresh sample each k`);
-    bits.push('▲ accepted → new policy version');
+    const bits = [`${swatch(false)} Selection set`];
+    if (showTrain) bits.push(`${swatch(true)} Training sample`);
+    bits.push('▲ Accepted');
     bits.push(xMode === 'steps'
-      ? '○ skipped candidate — sampling noise, no new tick (nothing was learned)'
-      : '○ skipped candidate’s score — the solid line holds the incumbent');
+      ? '○ Skipped candidate'
+      : '○ Skipped candidate');
     el.innerHTML = bits.join(' <span class="legend-sep">·</span> ');
   }
 
@@ -726,7 +757,11 @@
       ...(showTrain ? s.train.map((p) => p.v) : [])
     ]).concat(ghostPoints.map((p) => p.v));
     const [lo, hi] = niceDomain(allValues);
-    const W = 760; const H = 280; const padL = 52; const padR = 128; const padT = 14; const padB = 40;
+    const narrow = host.clientWidth > 0 && host.clientWidth < 620;
+    const ticks = xMode === 'steps' ? steps.length : kMax + 1;
+    const W = narrow ? Math.max(285, host.clientWidth - 24, ticks * 44 + 48) : Math.max(760, ticks * 54 + 180);
+    const H = 280, padL = 52, padR = narrow ? 23 : 164, padT = 14, padB = 40;
+    host.style.setProperty('--plot-width', W + 'px');
     const x = (k) => padL + (xOf(k) / xMax) * (W - padL - padR);
     const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
 
@@ -741,7 +776,7 @@
     // -- x axis ---------------------------------------------------------------
     if (xMode === 'steps') {
       steps.forEach((s) => {
-        svg += `<text x="${x(s.k)}" y="${H - padB + 16}" text-anchor="middle" font-size="10" fill="${s.k === 0 ? AXIS_TEXT : '#4de0a6'}">${esc(s.label)}</text>`
+        svg += `<text x="${x(s.k)}" y="${H - padB + 16}" text-anchor="middle" font-size="10" fill="${s.k === 0 ? AXIS_TEXT : '#106a54'}">${esc(s.label)}</text>`
           + `<text x="${x(s.k)}" y="${H - padB + 28}" text-anchor="middle" font-size="9" fill="${AXIS_TEXT}">k=${s.k}</text>`;
       });
       if (trailingGhosts) {
@@ -756,7 +791,7 @@
         svg += `<text x="${x(k)}" y="${H - padB + 16}" text-anchor="middle" font-size="10" fill="${AXIS_TEXT}">k=${k}</text>`;
       }
       cycles.filter((c) => c.status === 'accepted' && c.new_version).forEach((c) => {
-        svg += `<text x="${x(c.k)}" y="${H - padB + 28}" text-anchor="middle" font-size="9" fill="#4de0a6">${esc(c.new_version)}</text>`;
+        svg += `<text x="${x(c.k)}" y="${H - padB + 28}" text-anchor="middle" font-size="9" fill="#106a54">${esc(c.new_version)}</text>`;
       });
     }
 
@@ -784,7 +819,7 @@
         if (p.status === 'accepted') {
           svg += `<path d="M${x(p.k)},${y(p.v) - 5} l5,8 h-10 z" fill="${s.color}"><title>k=${p.k} accepted — ${(p.v * 100).toFixed(1)}%</title></path>`;
         } else if (p.status === 'skipped' || p.status === 'no_misalignments' || p.status === 'failed') {
-          svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="2.6" fill="#0a1020" stroke="${s.color}" stroke-width="1.5"/>`;
+          svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="2.6" fill="#fff" stroke="${s.color}" stroke-width="1.5"/>`;
         } else {
           svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="2.6" fill="${s.color}"/>`;
         }
@@ -816,14 +851,17 @@
       if (labels[i].y > limit) labels[i].y = limit;
       limit = labels[i].y - gap;
     }
-    labels.forEach((l) => {
+    if (!narrow) labels.forEach((l) => {
       if (Math.abs(l.y - l.anchorY) > 5) {
         svg += `<line x1="${W - padR + 1}" y1="${l.anchorY - 3}" x2="${W - padR + 6}" y2="${l.y - 3}" stroke="${l.color}" stroke-width="0.8" opacity="0.55"/>`;
       }
       svg += `<text x="${W - padR + 8}" y="${l.y}" font-size="10" fill="${l.color}">${esc(l.text)}</text>`;
     });
     svg += '</svg>';
-    host.innerHTML = svg;
+    const key = narrow ? `<div class="chart-series-key">${labels.map(l =>
+      `<span style="border-color:${l.color}">${esc(l.text)}</span>`
+    ).join('')}</div>` : '';
+    host.innerHTML = `<div class="plot-scroll" tabindex="0" role="region" aria-label="Decision quality chart">${svg}</div>${key}`;
   }
 
   function renderJudgeTable() {
@@ -891,6 +929,7 @@
       </table>
       <p class="legend-note">Δ chips = final vs k=0 on this run's fixed test partition; green is better
       (FPR/FNR improve downward). Recorded to the run's summary block at completion.</p>`;
+    mobileLabels(host);
   }
 
   // ---- gate ledger with expandable evidence ---------------------------------
@@ -1017,6 +1056,13 @@
     return state.detailCache[proposalId];
   }
 
+  function mobileLabels(host) {
+    const headings = Array.from(host.querySelectorAll('thead th'), th => th.textContent);
+    host.querySelectorAll('tbody tr:not(.experiment-detail-row)').forEach(row => {
+      Array.from(row.cells).forEach((td, i) => { td.dataset.heading = headings[i]; });
+    });
+  }
+
   function renderLedger() {
     const host = $('#experimentLedger');
     const exp = state.current;
@@ -1039,15 +1085,15 @@
         ? `<div class="experiment-rationale" title="${esc(gate.decided_by)}">${esc(gate.rationale)}</div>`
         : (c.error ? `<div class="experiment-rationale">${esc(c.error)}</div>` : '');
       const kgLink = (c.status === 'accepted' && c.new_version)
-        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}">View ${esc(c.new_version)} in graph ↓</button>`
+        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}">View ${esc(c.new_version)} ↓</button>`
         : '';
       const review = c.review
         ? `<span class="experiment-chip ${c.review.verdict === 'correct' ? 'experiment-chip--accepted' : (c.review.verdict === 'incorrect' ? 'experiment-chip--failed' : 'experiment-chip--neutral')}" title="${esc(c.review.comment || '')} — ${esc(c.review.reviewer)}">SME: ${esc(c.review.verdict)}</span>`
         : (c.gate ? `
           <span class="experiment-review-buttons" data-k="${c.k}">
-            <button type="button" data-verdict="correct" title="The gate decided correctly">✓</button>
-            <button type="button" data-verdict="incorrect" title="The gate decided incorrectly">✗</button>
-            <button type="button" data-verdict="unsure" title="Unsure">?</button>
+            <button type="button" data-verdict="correct" aria-label="Correct gate decision" title="The gate decided correctly">✓</button>
+            <button type="button" data-verdict="incorrect" aria-label="Incorrect gate decision" title="The gate decided incorrectly">✗</button>
+            <button type="button" data-verdict="unsure" aria-label="Unsure about the gate decision" title="Unsure">?</button>
           </span>` : '<span class="hint">—</span>');
       const expanded = state.expandedCycles.has(c.k);
       const detailButton = (c.proposal_id || (c.anchor_ids || []).length)
@@ -1082,6 +1128,7 @@
         <tbody>${rows}</tbody>
       </table>`;
 
+    mobileLabels(host);
     host.querySelectorAll('.experiment-detail-toggle').forEach((button) => {
       button.addEventListener('click', () => {
         const k = Number(button.dataset.k);
@@ -1667,6 +1714,29 @@
   function init() {
     if (!$('#experiment')) return;
     applyDemoFormDefaults();
+    const sampleDetails = $('#sampleSettings');
+    const sampleRow = $('#genaiSplitsRow');
+    const showSplits = () => { sampleDetails.hidden = sampleRow.hidden; };
+    new MutationObserver(showSplits).observe(sampleRow, {attributes:true, attributeFilter:['hidden']});
+    showSplits();
+    $('#judgeFilter')?.addEventListener('change',renderPanelSummary);
+    $('#editJudges')?.addEventListener('click', () => {
+      const filter = $('#judgeFilter');
+      filter.value = filter.value === 'selected' ? 'all' : 'selected';
+      renderPanelSummary();
+    });
+    if ('ResizeObserver' in window) {
+      let lastWidth = 0;
+      new ResizeObserver(([entry]) => {
+        const width = entry.contentRect.width;
+        if (width > 0 && width !== lastWidth) {
+          lastWidth = width;
+          renderChart();
+        }
+      }).observe($('#experimentChart'));
+    }
+    const picker = $('#runTriggerModels');
+    if (picker) new MutationObserver(renderPanelSummary).observe(picker, {childList:true});
     const metricSelect = $('#experimentMetric');
     metricSelect.innerHTML = METRICS.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join('');
     metricSelect.addEventListener('change', renderChart);

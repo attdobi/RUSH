@@ -5,12 +5,7 @@
   // (slow single-GPU models) routinely exceed 30 min, so keep it generous.
   const MAX_POLL_MS = 12 * 60 * 60 * 1000;
 
-  // Flat model list. The panel groups these by PROVIDER (see populateModels),
-  // ordering each family cheapest-first. Each row still shows its computed
-  // $/1k estimate PLUS a cost-tier badge (HIGH/MEDIUM/LOW/LOCAL) derived from
-  // that estimate via costTierFor, so relative cost stays visible at a glance.
-  // Default-checked = the single CHEAPEST hosted model per provider + BOTH free
-  // locals (Attila's init preference). Everything else off by default.
+  // Keep the July defaults while the new candidates are benchmarked.
   const MODEL_LIST = [
     { id: 'openai/gpt-5.5-xhigh', checked: false },
     { id: 'openai/gpt-5.5-high', checked: false },
@@ -26,10 +21,14 @@
     { id: 'openai/gpt-5.4-mini-high', checked: false },
     { id: 'openai/gpt-5.4-mini-medium', checked: false },
     { id: 'openai/gpt-5.4-mini-low', checked: true },
-    { id: 'google/gemini-3.5-flash', checked: false },
-    // gemini-3.1-flash (bare) REMOVED r56: it does not exist upstream — the
-    // live models.list() shows the 3.1 gen as Pro + Flash-Lite only; the
-    // full Flash is 3.5. The old registry entry 404'd on every call.
+    { id: 'openai/gpt-6-luna-low', checked: false },
+    { id: 'anthropic/claude-haiku-5-5-low', checked: false },
+    { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
+    { id: 'anthropic/claude-opus-5-5-medium', checked: false },
+    { id: 'google/gemini-3.6-flash', checked: false },
+    { id: 'google/gemini-3.5-flash-lite', checked: false },
+    { id: 'local/qwen3.8-27b', checked: false },
+    { id: 'local/qwen4-35b-a3b', checked: false },
     { id: 'google/gemini-3-flash-preview', checked: false },
     // Attila 2026-07-07: haiku out of the defaults (too expensive per
     // unit of quality on this task) — still selectable.
@@ -55,15 +54,7 @@
     return 'Local / Open';
   }
 
-  // ---- Measured-token cost model (mirror of pipeline/providers/pricing.py) ----
-  // Keep tokens/tiers/thresholds in EXACT sync with Python (sync-tested).
-  // The old "appetite" model was fantasy (heavy=11200 output tokens made
-  // gpt-5.4-mini-xhigh ~$10.6/1k). REAL data (data/runs/*/llm_outputs.jsonl):
-  // input ~6,300-8,200 (ontology prompt dominates, ~model-independent), output
-  // ~200-1,670 (grows modestly by effort tier). Cost is INPUT-DOMINATED.
-  //   estimate_$/1k = (input_rate*INPUT + output_rate*OUTPUT_BY_TIER[tier]) / 1000
-  // INPUT_TOKENS_PER_LABEL is the measured median; prompt-driven (grows with
-  // ontology size). OUTPUT_TOKENS_BY_TIER calibrated to the real gpt-5.5 family.
+  // July input and output profiles are planning assumptions for new judges.
   const INPUT_TOKENS_PER_LABEL = 7500;
   const OUTPUT_TOKENS_BY_TIER = { none: 300, low: 450, medium: 950, high: 1160, xhigh: 1670 };
   // Optional per-model measured medians; empty by default (anchor to tiers).
@@ -86,39 +77,78 @@
   const DEFAULT_COMPRESSED_MODELS = new Set(['local/qwen2.5-vl-7b']);
   const compressedPolicyOverrides = readCompressedPolicyOverrides();
 
-  // Mirror of pipeline/providers/pricing.py — keep in EXACT sync. GPT reasoning variants mirror their base model prices.
-  // Note: gpt-5.5 input of 1.25 looks like the cached-input rate.
+  // BEGIN generated rates (python -m scripts.sync_model_prices)
+  const REVIEW_DATE = '2026-12-18';
+  const FLASH_CHANGE_DATE = '2027-01-01';
   const PRICING_PER_MTOK = {
-    'openai/gpt-5.5': { input: 1.25, output: 10.0 },
-    'openai/gpt-5.5-xhigh': { input: 1.25, output: 10.0 },
-    'openai/gpt-5.5-high': { input: 1.25, output: 10.0 },
-    'openai/gpt-5.5-medium': { input: 1.25, output: 10.0 },
-    'openai/gpt-5.5-low': { input: 1.25, output: 10.0 },
-    'google/gemini-3.1-pro-preview': { input: 2.0, output: 12.0 },
-    // Opus 4.6 (dated but kept): verified 5 / 25 per Mtok.
-    'anthropic/claude-opus-4-6': { input: 5.0, output: 25.0 },
-    // Opus 4.7: same list price, but newer tokenizer emits ~30% more tokens (effective ~1.3x).
-    'anthropic/claude-opus-4-7': { input: 5.0, output: 25.0 },
-    'openai/gpt-5.4-mini': { input: 0.15, output: 0.60 },
-    'openai/gpt-5.4-mini-xhigh': { input: 0.15, output: 0.60 },
-    'openai/gpt-5.4-mini-high': { input: 0.15, output: 0.60 },
-    'openai/gpt-5.4-mini-medium': { input: 0.15, output: 0.60 },
-    'openai/gpt-5.4-mini-low': { input: 0.15, output: 0.60 },
-    'anthropic/claude-sonnet-4-6': { input: 3.0, output: 15.0 },
-    // Sonnet 5: INTRO 2.0/10.0 through 2026-08-31 (standard 3.0/15.0 after; +30% tokenizer).
-    'anthropic/claude-sonnet-5-low': { input: 2.0, output: 10.0 },
-    'anthropic/claude-sonnet-5-medium': { input: 2.0, output: 10.0 },
-    // Haiku 4.5: cheap/fast vision model.
-    'anthropic/claude-haiku-4-5-low': { input: 1.0, output: 5.0 },
-    'anthropic/claude-haiku-4-5-medium': { input: 1.0, output: 5.0 },
-    'google/gemini-3.5-flash': { input: 1.50, output: 9.0 },
-    'google/gemini-3-flash-preview': { input: 0.50, output: 3.0 },
-    'google/gemini-3.1-flash-lite': { input: 0.25, output: 1.50 },
-    'local/qwen3.6-27b': { input: 0.0, output: 0.0 },
-    'local/qwen3.6-27b-low': { input: 0.0, output: 0.0 },
-    'local/qwen3.6-35b-a3b': { input: 0.0, output: 0.0 },
-    'local/qwen2.5-vl-7b': { input: 0.0, output: 0.0 },
-    'local/gemma-4-26b-a4b-qat': { input: 0.0, output: 0.0 }
+    "anthropic/claude-haiku-4-5-low": {"input": 1.0, "output": 5.0},
+    "anthropic/claude-haiku-4-5-medium": {"input": 1.0, "output": 5.0},
+    "anthropic/claude-haiku-5-5-low": {"input": 0.1, "output": 0.5},
+    "anthropic/claude-opus-4-6": {"input": 5.0, "output": 25.0},
+    "anthropic/claude-opus-4-7": {"input": 5.0, "output": 25.0},
+    "anthropic/claude-opus-5-5-medium": {"input": 4.0, "output": 20.0},
+    "anthropic/claude-sonnet-4-6": {"input": 3.0, "output": 15.0},
+    "anthropic/claude-sonnet-5-5-medium": {"input": 2.0, "output": 10.0},
+    "anthropic/claude-sonnet-5-low": {"input": 2.0, "output": 10.0},
+    "anthropic/claude-sonnet-5-medium": {"input": 2.0, "output": 10.0},
+    "google/gemini-3-flash-preview": {"input": 0.5, "output": 3.0},
+    "google/gemini-3.1-flash-lite": {"input": 0.25, "output": 1.5},
+    "google/gemini-3.1-pro-preview": {"input": 2.0, "output": 12.0},
+    "google/gemini-3.5-flash": {"input": 0.75, "output": 3.75},
+    "google/gemini-3.5-flash-lite": {"input": 0.3, "output": 2.5},
+    "google/gemini-3.6-flash": {"input": 0.75, "output": 3.75},
+    "local/gemma-4-26b-a4b-qat": {"input": 0.0, "output": 0.0},
+    "local/qwen2.5-vl-7b": {"input": 0.0, "output": 0.0},
+    "local/qwen3.6-27b": {"input": 0.0, "output": 0.0},
+    "local/qwen3.6-27b-low": {"input": 0.0, "output": 0.0},
+    "local/qwen3.6-35b-a3b": {"input": 0.0, "output": 0.0},
+    "local/qwen3.8-27b": {"input": 0.0, "output": 0.0},
+    "local/qwen4-35b-a3b": {"input": 0.0, "output": 0.0},
+    "openai/gpt-5.4-mini": {"input": 0.75, "output": 4.5},
+    "openai/gpt-5.4-mini-high": {"input": 0.75, "output": 4.5},
+    "openai/gpt-5.4-mini-low": {"input": 0.75, "output": 4.5},
+    "openai/gpt-5.4-mini-medium": {"input": 0.75, "output": 4.5},
+    "openai/gpt-5.4-mini-xhigh": {"input": 0.75, "output": 4.5},
+    "openai/gpt-5.5": {"input": 5.0, "output": 30.0},
+    "openai/gpt-5.5-high": {"input": 5.0, "output": 30.0},
+    "openai/gpt-5.5-low": {"input": 5.0, "output": 30.0},
+    "openai/gpt-5.5-medium": {"input": 5.0, "output": 30.0},
+    "openai/gpt-5.5-xhigh": {"input": 5.0, "output": 30.0},
+    "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5}
+  };
+  const SCHEDULED_PRICES = {
+    "google/gemini-3.5-flash": {"input": 1.5, "output": 7.5},
+    "google/gemini-3.6-flash": {"input": 1.5, "output": 7.5}
+  };
+  const LONG_RATES = {
+    "anthropic/claude-haiku-5-5-low": {"limit": 100000, "input": 0.5, "output": 2.5},
+    "google/gemini-3.1-pro-preview": {"limit": 200000, "input": 4.0, "output": 18.0},
+    "openai/gpt-5.5": {"limit": 272000, "input": 10.0, "output": 45.0},
+    "openai/gpt-5.5-high": {"limit": 272000, "input": 10.0, "output": 45.0},
+    "openai/gpt-5.5-low": {"limit": 272000, "input": 10.0, "output": 45.0},
+    "openai/gpt-5.5-medium": {"limit": 272000, "input": 10.0, "output": 45.0},
+    "openai/gpt-5.5-xhigh": {"limit": 272000, "input": 10.0, "output": 45.0},
+    "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75}
+  };
+  // END generated rates
+
+  const scheduled = new Date().toISOString().slice(0, 10) >= FLASH_CHANGE_DATE;
+  if (scheduled) Object.assign(PRICING_PER_MTOK, SCHEDULED_PRICES);
+
+  function ratesFor(model, inputTokens = INPUT_TOKENS_PER_LABEL) {
+    const long = LONG_RATES[model];
+    if (long && inputTokens > long.limit) return { input: long.input, output: long.output };
+    return Object.hasOwn(PRICING_PER_MTOK, model) ? PRICING_PER_MTOK[model] : null;
+  }
+
+  window.RushCatalog = {
+    version: scheduled ? FLASH_CHANGE_DATE : REVIEW_DATE,
+    models: MODEL_LIST,
+    prices: PRICING_PER_MTOK,
+    inputTokens: INPUT_TOKENS_PER_LABEL,
+    outputTokens: estimateOutputTokensFor,
+    ratesFor,
+    estimate: estimatePerThousandLabels
   };
 
   const state = {
@@ -411,15 +441,14 @@
     return OUTPUT_TOKENS_BY_TIER[reasoningTierFor(model)];
   }
 
-  // Measured-token estimate: input ~constant (prompt-driven), output by tier.
-  // Cost is input-dominated.
-  function estimatePerThousandLabels(model) {
-    const pricing = PRICING_PER_MTOK[model];
-    if (!pricing) return null;
-    const outputTokens = estimateOutputTokensFor(model);
-    const perLabel = (pricing.input * INPUT_TOKENS_PER_LABEL
-      + pricing.output * outputTokens) / 1_000_000;
-    return perLabel * 1000;
+  // Standard list rates with no cache, one request per item.
+  function estimatePerThousandLabels(
+    model, inputTokens = INPUT_TOKENS_PER_LABEL, outputTokens = estimateOutputTokensFor(model)
+  ) {
+    const pricing = ratesFor(model, inputTokens);
+    if (!pricing || !Number.isFinite(inputTokens) || !Number.isFinite(outputTokens)
+      || inputTokens < 0 || outputTokens < 0) return null;
+    return (pricing.input * inputTokens + pricing.output * outputTokens) / 1000;
   }
 
   // Derive the display bucket from the computed estimate (Bug 2). Locals get
@@ -574,13 +603,15 @@
     const badgeTier = isLocal ? 'LOCAL' : costTierFor(model);
     let estimateText;
     if (isLocal) {
-      estimateText = '$0.00 / 1k labels · free';
+      estimateText = model === 'local/qwen4-35b-a3b'
+        ? '$0 API fees · test alone on both 3090s'
+        : '$0 API fees · hardware excluded';
     } else {
       const estimate = estimatePerThousandLabels(model);
       const tier = reasoningTierFor(model);
       estimateText = estimate === null
         ? 'estimate unavailable'
-        : `$${estimate.toFixed(2)} / 1k labels${tier === 'none' ? '' : ` (${tier} reasoning)`}`;
+        : `$${estimate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / 1k calls · est.${tier === 'none' ? '' : ` (${tier} reasoning)`}`;
     }
     // Measured throughput from this machine's recent runs, when we have it:
     // seconds/image (call latency) and output tokens/second.
@@ -596,7 +627,7 @@
       ? `<em class="model-speed" title="median over ${speed.samples} recent run(s) on this machine: seconds/image · tokens/second">${speedBits.join(' · ')}</em>`
       : '';
     const localClass = isLocal ? ' model-pick--local' : '';
-    const badge = `<span class="cost-badge cost-badge--${badgeTier.toLowerCase()}" title="Relative COST tier from the estimated $/1k labels${isLocal ? ' (local GPU: free)' : ''}">${esc(badgeTier)}</span>`;
+    const badge = `<span class="cost-badge cost-badge--${badgeTier.toLowerCase()}" title="Relative COST tier from the estimated $/1k labels${isLocal ? ' (local GPU, no API fee)' : ''}">${esc(badgeTier)}</span>`;
     const reasoningToggle = isLocal ? renderLocalReasoningToggle(model) : '';
     const policyToggle = renderCompressedPolicyToggle(model);
     return `
@@ -1050,16 +1081,20 @@
   // only; the model options are reasoning-capable steps up from the cheap
   // default panel (the first three are the planned next escalation tiers).
   const CASCADE_ESCALATE_OPTIONS = [
-    ['', 'None — cheap panel only'],
+    ['', 'None (panel only)'],
     ['openai/gpt-5.5-low', 'openai/gpt-5.5-low'],
-    ['google/gemini-3.5-flash', 'google/gemini-3.5-flash'],
+    ['google/gemini-3.6-flash', 'google/gemini-3.6-flash'],
+    ['anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-sonnet-5-5-medium'],
+    ['anthropic/claude-opus-5-5-medium', 'anthropic/claude-opus-5-5-medium'],
     ['anthropic/claude-sonnet-5-low', 'anthropic/claude-sonnet-5-low'],
     ['anthropic/claude-sonnet-5-medium', 'anthropic/claude-sonnet-5-medium'],
     ['anthropic/claude-haiku-4-5-medium', 'anthropic/claude-haiku-4-5-medium'],
     ['openai/gpt-5.5-medium', 'openai/gpt-5.5-medium'],
     ['google/gemini-3.1-pro-preview', 'google/gemini-3.1-pro-preview'],
     ['anthropic/claude-opus-4-7', 'anthropic/claude-opus-4-7'],
-    ['local/qwen3.6-35b-a3b', 'local/qwen3.6-35b-a3b — free, slow']
+    ['local/qwen3.8-27b', 'local/qwen3.8-27b'],
+    ['local/qwen4-35b-a3b', 'local/qwen4-35b-a3b (two GPUs)'],
+    ['local/qwen3.6-35b-a3b', 'local/qwen3.6-35b-a3b (local GPU)']
   ];
 
   function populateCascadeEscalate() {

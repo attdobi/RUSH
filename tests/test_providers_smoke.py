@@ -737,8 +737,8 @@ class TestAnthropicClient:
     def test_thinking_budget_enables_extended_thinking(self) -> None:
         client = AnthropicClient(
             config=AnthropicClientConfig(
-                model_name="claude-opus-4-7",
-                max_tokens=2000,
+                model_name="claude-opus-4-6",
+                max_tokens=33000,
                 thinking_budget_tokens=32000,
             ),
             client=object(),
@@ -1107,7 +1107,9 @@ class TestRegistry:
             client=_RecordingAnthropicClient(_fake_anthropic_response()),
         )
         assert isinstance(anthropic, AnthropicClient)
-        assert anthropic.config.thinking_budget_tokens == 32000
+        assert anthropic.config.thinking_budget_tokens is None
+        assert anthropic.config.thinking_effort == "high"
+        assert anthropic.config.max_tokens == 33000
 
         gemini = build_client(
             "google/gemini-3.1-pro-preview",
@@ -1304,3 +1306,70 @@ class TestGeminiChatTransport:
             _experiment_payload(gate_model="google/gemini-3.5-flash")
         )
         assert request["gate_model"] == "google/gemini-3.5-flash"
+
+
+@pytest.mark.parametrize("model,effort", [
+    ("claude-haiku-5-5", "low"),
+    ("claude-sonnet-5-5", "medium"),
+    ("claude-opus-5-5", "medium"),
+])
+def test_adaptive_benchmark_requests(model, effort, label_request):
+    from dataclasses import replace
+
+    model_id = f"anthropic/{model}-{effort}"
+    fake = _RecordingAnthropicClient(_fake_anthropic_response())
+    result = build_client(model_id, client=fake).label(replace(label_request, model_id=model_id))
+    assert result.error is None
+    request = fake.calls[0]
+    assert request["model"] == model
+    assert request["thinking"] == {"type": "adaptive"}
+    assert request["output_config"] == {"effort": effort}
+    assert "temperature" not in request
+
+
+@pytest.mark.parametrize("name", ["qwen3.8-27b", "qwen4-35b-a3b"])
+def test_local_benchmarks_use_lm_studio(name, label_request):
+    from dataclasses import replace
+
+    model_id = f"local/{name}"
+    fake = _RecordingOpenAIClient(_fake_openai_response())
+    result = build_client(model_id, client=fake).label(replace(label_request, model_id=model_id))
+    assert result.error is None and result.cost_usd == 0
+    request = fake.calls[0]
+    assert request["model"] == "qwen/" + name
+    assert request["response_format"] == {"type": "text"}
+    assert request["reasoning_effort"] == "none"
+
+
+@pytest.mark.parametrize("name", ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"])
+def test_gemini_benchmarks_include_thought_tokens(name, label_request):
+    from dataclasses import replace
+
+    model_id = f"google/{name}"
+    answer = _fake_gemini_response()
+    answer.usage_metadata.thoughts_token_count = 40
+    fake = _RecordingGeminiClient(answer)
+    result = build_client(model_id, client=fake).label(replace(label_request, model_id=model_id))
+    assert result.error is None
+    assert fake.calls[0]["model"] == name
+    assert {"temperature", "top_p", "top_k"}.isdisjoint(fake.calls[0]["config"])
+    assert result.output_tokens == 110
+
+
+def test_luna_keeps_context_tier_and_cache_writes_in_batch(label_request):
+    from dataclasses import replace
+
+    model_id = "openai/gpt-6-luna-low"
+    answer = _fake_openai_response('{"items":[' + VALID_JSON_RESPONSE + ',' + VALID_JSON_RESPONSE + ']}')
+    answer.usage.prompt_tokens = 300001
+    answer.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=5000, cache_write_tokens=1001)
+    fake = _RecordingOpenAIClient(answer)
+    batch = [replace(label_request, model_id=model_id, image_id=str(i)) for i in range(2)]
+    result = build_client(model_id, client=fake).batch_label(batch)
+    assert fake.calls[0]["model"] == "gpt-6-luna"
+    assert fake.calls[0]["reasoning_effort"] == "low"
+    assert all(item.request_input_tokens == 300001 for item in result)
+    assert sum(item.cache_creation_input_tokens for item in result) == 1001
+    assert sum(item.input_tokens for item in result) == 300001
+    expected = (294000 * .20 + 5000 * .02 + 1001 * .25 + 80 * .75) / 1e6
+    assert sum(item.cost_usd for item in result) == pytest.approx(expected)

@@ -319,6 +319,7 @@ class OpenAIClient(LabelClient):
         raw_payload = self._serialize_response(response, api_params)
         input_tokens, output_tokens = self._extract_usage_tokens(response)
         cached_tokens = self._extract_cached_tokens(response)
+        written_tokens = self._extract_cached_tokens(response, "cache_write_tokens")
         if input_tokens is None and output_tokens is None:
             logger.info("usage_unknown for %s", request.model_id)
         cost_usd = compute_call_cost(
@@ -327,6 +328,7 @@ class OpenAIClient(LabelClient):
             output_tokens,
             image_count=1,
             cached_input_tokens=cached_tokens,
+            cache_creation_input_tokens=written_tokens,
         )
 
         try:
@@ -368,6 +370,7 @@ class OpenAIClient(LabelClient):
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cached_input_tokens=cached_tokens,
+            cache_creation_input_tokens=written_tokens,
             cost_usd=cost_usd,
             is_boundary_between=fields["is_boundary_between"],
             policy_citations=fields["policy_citations"],
@@ -491,6 +494,7 @@ class OpenAIClient(LabelClient):
         raw_payload = self._serialize_response(response, api_params)
         input_tokens, output_tokens = self._extract_usage_tokens(response)
         cached_tokens = self._extract_cached_tokens(response)
+        written_tokens = self._extract_cached_tokens(response, "cache_write_tokens")
         if input_tokens is None and output_tokens is None:
             logger.info("usage_unknown for %s batch_size=%s", requests[0].model_id, len(requests))
         total_cost = compute_call_cost(
@@ -499,17 +503,17 @@ class OpenAIClient(LabelClient):
             output_tokens,
             image_count=len(requests),
             cached_input_tokens=cached_tokens,
+            cache_creation_input_tokens=written_tokens,
         )
         per_image_cost = None if total_cost is None else total_cost / len(requests)
-        per_image_input_tokens = (
-            None if input_tokens is None else int(input_tokens / len(requests))
-        )
-        per_image_output_tokens = (
-            None if output_tokens is None else int(output_tokens / len(requests))
-        )
-        per_image_cached_tokens = (
-            None if cached_tokens is None else int(cached_tokens / len(requests))
-        )
+
+        def allocate(count: int | None, index: int) -> int | None:
+            # Preserve remainder tokens in the ledger instead of truncating
+            # the batch total down to a multiple of the number of images.
+            if count is None:
+                return None
+            share, remainder = divmod(count, len(requests))
+            return share + int(index < remainder)
 
         try:
             parsed = parse_label_json(text)
@@ -566,9 +570,11 @@ class OpenAIClient(LabelClient):
                     prepared_image_height=prepared.height,
                     prepared_image_mime_type=prepared.mime_type,
                     prepared_image_byte_size=prepared.byte_size,
-                    input_tokens=per_image_input_tokens,
-                    output_tokens=per_image_output_tokens,
-                    cached_input_tokens=per_image_cached_tokens,
+                    input_tokens=allocate(input_tokens, idx),
+                    output_tokens=allocate(output_tokens, idx),
+                    cached_input_tokens=allocate(cached_tokens, idx),
+                    cache_creation_input_tokens=allocate(written_tokens, idx),
+                    request_input_tokens=input_tokens,
                     cost_usd=per_image_cost,
                     is_boundary_between=fields["is_boundary_between"],
                     policy_citations=fields["policy_citations"],
@@ -605,12 +611,8 @@ class OpenAIClient(LabelClient):
         return input_tokens, output_tokens
 
     @staticmethod
-    def _extract_cached_tokens(response: Any) -> int | None:
-        """Automatic-prefix-cache hit size (usage.prompt_tokens_details.cached_tokens).
-
-        OpenAI's ``prompt_tokens`` INCLUDES cached tokens; the cached share is
-        billed at a discount, so pricing needs it split out.
-        """
+    def _extract_cached_tokens(response: Any, field: str = "cached_tokens") -> int | None:
+        """Cache read or write tokens included in the OpenAI prompt total."""
         usage = getattr(response, "usage", None)
         if usage is None and isinstance(response, dict):
             usage = response.get("usage")
@@ -621,9 +623,9 @@ class OpenAIClient(LabelClient):
             details = usage.get("prompt_tokens_details")
         if details is None:
             return None
-        cached = getattr(details, "cached_tokens", None)
+        cached = getattr(details, field, None)
         if cached is None and isinstance(details, dict):
-            cached = details.get("cached_tokens")
+            cached = details.get(field)
         try:
             return int(cached) if cached is not None else None
         except (TypeError, ValueError):

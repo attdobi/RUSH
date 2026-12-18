@@ -157,8 +157,7 @@ class AnthropicClient(LabelClient):
             # "enabled"+budget_tokens config is a 400 on these models.
             params["thinking"] = {"type": "adaptive"}
             params["output_config"] = {"effort": str(self.config.thinking_effort)}
-            # Anthropic requires temperature=1 whenever thinking is on.
-            params["temperature"] = 1
+            # Do not send sampling controls with adaptive thinking.
         elif self.config.thinking_budget_tokens is not None and self.config.thinking_budget_tokens > 0:
             params["thinking"] = {
                 "type": "enabled",

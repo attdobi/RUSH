@@ -254,7 +254,7 @@ class TestCachedPricing:
         cost = compute_call_cost(model, 7000, 300, cached_input_tokens=6000)
         expected = (
             in_rate * (7000 - 6000) / 1e6
-            + in_rate * 6000 * 0.50 / 1e6
+            + in_rate * 6000 * 0.10 / 1e6
             + out_rate * 300 / 1e6
             + pricing["image_per_image"]
         )
@@ -268,7 +268,7 @@ class TestCachedPricing:
         cost = compute_call_cost(model, 7000, 300, cached_input_tokens=6000)
         expected = (
             in_rate * (7000 - 6000) / 1e6
-            + in_rate * 6000 * 0.25 / 1e6
+            + in_rate * 6000 * 0.10 / 1e6
             + out_rate * 300 / 1e6
             + pricing["image_per_image"]
         )
@@ -280,5 +280,5 @@ class TestCachedPricing:
         cost = compute_call_cost(model, 100, 0, cached_input_tokens=500)
         in_rate, _ = self._rate(model)
         pricing = PRICING[model]
-        expected = in_rate * 100 * 0.50 / 1e6 + pricing["image_per_image"]
+        expected = in_rate * 100 * 0.10 / 1e6 + pricing["image_per_image"]
         assert cost is not None and abs(cost - expected) < 1e-12

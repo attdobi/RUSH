@@ -1,0 +1,31 @@
+# Working on RUSH
+
+Use the current [README](README.md) as the entry point. Keep code, experiments, labels and keys local unless the user authorizes a specific destination. Check the active checkout and branch with `git status --short --branch` and `git worktree list`. Preserve other worktrees and pending edits. Keep environment files and secrets outside version control.
+
+## Split work by responsibility
+
+| Specialist | Files to own | Check before handoff |
+| --- | --- | --- |
+| Frontend | `web/about.js`, `web/reference.js`, `web/review.css`, `web/workspace.css`, `web/results-light.css`, `web/graph-light.css`, `web/review.svg`, `web/index.html`, `web/experiment.js` | Both demos, direct links, browser Back, narrow layouts, keyboard traversal and calculator reset. |
+| Models and billing | `pipeline/providers/`, `pipeline/policy_diff.py`, `pipeline/scoring/cost*.py`, `web/run-trigger.js` | Check provider docs, wire model parameters and test usage, tiers and cached billing. Regenerate rates. |
+| Experiment design | `pipeline/experiment/`, `scripts/run_experiment.py`, `sim/label-noise/` | Isolate feedback and selection. Log realized flips and seed. Keep the audit hidden. |
+| Data and Policy | `pipeline/policy_render.py`, `pipeline/labelstore/`, `policy-graph/`, `schemas/` | Pin data and policy versions, preserve history and separate adjudication from rule approval. |
+| Integration | `pipeline/web/`, `pipeline/runner.py`, `tests/` | Verify request validation, role eligibility, cached estimates, run ledgers and errors across surfaces. |
+
+Coordinate changes to selectors and IDs between frontend and models. The browser reads `window.RushCatalog`. Only edit the generated pricing block through `python -m scripts.sync_model_prices`. Check the next scheduled price transition before changing the review date. Bake no experimental result into the explainer. A checked judge still runs while hidden by a filter.
+
+## Verify locally
+
+Use the environment prepared in the README. The tests use temporary data and loopback sockets. A browser dry walkthrough needs no provider calls. Live execution requires configured models and authorized spend.
+
+```sh
+python -m scripts.sync_model_prices
+python -m pytest -q tests
+python scripts/validate_foundation.py
+node scripts/validate_web_sampler.js
+python scripts/rush_web_server.py --host 127.0.0.1 --port 8876
+```
+
+Check that `/` opens About and that Watch a Judge Learn targets the public ChatGPT demonstration. Start with `/web/?demo=genai#about` and switch to MNIST. Follow each stage. Try `#about-prices` with 10,000 input and 1,000 output tokens for 1,000 calls. GPT 5.5 should show $80 at the December rates. Confirm `#about-knobs` opens the parameter list. On Run, check the judge filters and Gemini text restriction without launching. Changing prices requires a worker restart and page reload.
+
+Report the base revision, files touched, commands run, sample scope, failed or skipped checks and remaining assumptions. Keep measured values separate from simulations, cost scenarios and future targets. The release decision belongs to Policy and the deployment owner.

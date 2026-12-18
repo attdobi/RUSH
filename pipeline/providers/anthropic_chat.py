@@ -154,10 +154,14 @@ def policy_chat_callable(
             "max_tokens": max_tokens,
             "messages": rest,
         }
+        effort = MODEL_REGISTRY[model_id].params.get("thinking_effort")
+        if effort:
+            params["thinking"] = {"type": "adaptive"}
+            params["output_config"] = {"effort": effort}
         if system is not None:
             # Block form with an ephemeral breakpoint: the system prompt is
             # identical across a run's drafter/gate calls, so repeats within
-            # the cache TTL read it at ~0.1x. Below the model's minimum
+            # the cache TTL use the model’s cache rate. Below the model's minimum
             # cacheable prefix this is a silent no-op (no extra cost). Callers
             # marking their own stable user blocks (e.g. the drafter's policy
             # bundle) extend the cached prefix further — user content is

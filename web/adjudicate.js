@@ -84,10 +84,10 @@
   }
 
   const TIER_LABEL = {
-    1: 'T1 · misaligned + high LLM-consensus — unanimous & wrong (worst)',
-    2: 'T2 · misaligned + low LLM-consensus — the panel split and missed',
-    3: 'T3 · aligned + low LLM-consensus — right, but the panel argued',
-    4: 'T4 · aligned + high LLM-consensus — unanimous & right (ideal)'
+    1: 'T1 · High consensus, low reference agreement',
+    2: 'T2 · Low consensus, low reference agreement',
+    3: 'T3 · Low consensus, high reference agreement',
+    4: 'T4 · High consensus, high reference agreement'
   };
 
   function tierBadge(tier) {
@@ -134,11 +134,11 @@
   // dir is the default direction when the column is first clicked.
   const COLUMNS = [
     { key: 'expand', label: '', sortable: false,
-      cell: (it, exp) => `<td><button type="button" class="experiment-detail-toggle" data-key="${esc(it.key || it.image_id)}" aria-expanded="${exp}">${exp ? '▾' : '▸'}</button></td>` },
+      cell: (it, exp) => `<td><button type="button" class="experiment-detail-toggle" data-key="${esc(it.key || it.image_id)}" aria-label="Review ${esc(it.image_id)}" aria-expanded="${exp}">${exp ? 'Close' : 'Review'}</button></td>` },
     { key: 'image', label: 'Image', dir: 1, get: (it) => String(it.image_id || ''),
       cell: (it) => {
         const img = it.repo_rel_path
-          ? `<img src="/api/thumbnail?path=${encodeURIComponent(it.repo_rel_path)}" alt="${esc(it.image_id)}" loading="lazy" class="adjudicate-thumb" data-evidence-key="${esc(it.key || it.image_id)}" title="Click for the full LLM evidence — per-judge justification, sub-category, boundary, difficulty, confidence" />` : '';
+          ? `<img src="/api/thumbnail?path=${encodeURIComponent(it.repo_rel_path)}" alt="${esc(it.image_id)}" loading="lazy" class="adjudicate-thumb" role="button" tabindex="0" aria-label="Full evidence for ${esc(it.image_id)}" data-evidence-key="${esc(it.key || it.image_id)}" title="Click for the full LLM evidence — per-judge justification, sub-category, boundary, difficulty, confidence" />` : '';
         return `<td>${img}<span class="hint">${esc(it.image_id)}<br/>${esc(it.split ?? '')}</span></td>`;
       } },
     { key: 'runs', label: 'Flagged by', dir: -1, get: (it) => it.n_runs || 0,
@@ -147,10 +147,10 @@
     { key: 'tier', label: 'Tier', dir: 1, get: (it) => currentTier(it) ?? 9,
       title: 'four-tier bucket — after an overturn, the tier RE-SCORED against the new golden label; else the worst tier the item hit. T1 misaligned+high-consensus is most important',
       cell: (it) => `<td>${tierBadge(currentTier(it))}</td>` },
-    { key: 'truth', label: 'SME truth', dir: 1, get: (it) => String(it.sme_truth || ''),
+    { key: 'truth', label: 'Reference', dir: 1, get: (it) => String(it.sme_truth || ''),
       title: 'the human (golden) label',
       cell: (it) => `<td><strong>${esc(it.sme_truth)}</strong></td>` },
-    { key: 'sme', label: 'SME agree', dir: 1, get: (it) => it.agg?.sme_fraction,
+    { key: 'sme', label: 'SME match', dir: 1, get: (it) => it.agg?.sme_fraction,
       title: 'LLM↔HUMAN: fraction of judges matching the SME label (m/N). Low = misaligned. Sorts ascending (most misaligned first).',
       cell: (it) => {
         const s = (it.latest || {}).sme_agreement || {};
@@ -159,14 +159,14 @@
         return `<td class="${isNum(frac) && frac < 0.5 ? 'adjudicate-misaligned' : ''}">${md} <span class="hint">${fmt(frac)}</span></td>`;
       } },
     { key: 'consensus', label: 'LLM consensus', dir: -1, get: (it) => it.agg?.consensus_fraction,
-      title: 'LLM↔LLM (SME-blind): fraction of judges on the modal label. High + misaligned = systematic error (worst).',
+      title: 'Share of judges on the most common label. This measure excludes the reference.',
       cell: (it) => {
         const c = (it.latest || {}).consensus || {};
         const frac = it.agg?.consensus_fraction;
         const md = c.decisive ? `${c.majority_count}/${c.decisive}${c.tie ? ' tie' : ''}` : '—';
         return `<td>${md} <span class="hint">${fmt(frac)}</span></td>`;
       } },
-    { key: 'conf', label: 'Avg conf', dir: -1, get: (it) => it.agg?.avg_confidence,
+    { key: 'conf', label: 'Confidence', dir: -1, get: (it) => it.agg?.avg_confidence,
       title: 'mean self-reported confidence across judges and runs',
       cell: (it) => `<td>${fmt(it.agg?.avg_confidence)}</td>` },
     { key: 'difficulty', label: 'Difficulty', dir: -1, get: (it) => it.agg?.difficulty_score,
@@ -193,7 +193,7 @@
   ];
 
   function runChip(run) {
-    const where = run.kind === 'train' ? `k${run.k} train`
+    const where = run.kind === 'train' ? (run.k == null ? 'train' : `k${run.k} train`)
       : run.kind === 'test' ? 'test' : run.kind;
     const title = `${run.policy || ''} · ${run.misalignment_type || ''} · majority ${run.majority_label ?? 'tie'}`;
     return `<span class="adjudicate-run-chip" title="${esc(title)}">#${esc(run.run_number ?? '?')} · ${esc(where)}</span>`;
@@ -249,12 +249,12 @@
       ? `<span class="hint">${r.count} SME action(s) · latest: ${esc(RESOLUTION_LABEL[r.resolution] || r.resolution)}${r.resolution === 'overturned' ? ` (${esc(r.overturned_from ?? '')}→${esc(r.effective_label ?? '')})` : ''}</span>`
       : '';
     return `<div class="adjudicate-action" data-action-key="${esc(key)}">
-      <strong>SME re-adjudication</strong>
-      <span class="hint">SME truth <strong>${esc(item.sme_truth)}</strong> · the panel's majority was ${esc(majority ?? 'tie')}.</span>
+      <strong>Review the reference label</strong>
+      <span class="hint">Reference <strong>${esc(item.sme_truth)}</strong> · Panel majority ${esc(majority ?? 'tie')}.</span>
       <div class="adjudicate-action-row">
-        <button type="button" class="adjudicate-btn adjudicate-btn--confirm" data-verdict="confirm" ${busy ? 'disabled' : ''} title="the golden label is right; the LLMs were wrong. Raises human confidence and fades this item.">Confirm label ${esc(item.sme_truth)}</button>
+        <button type="button" class="adjudicate-btn adjudicate-btn--confirm" data-verdict="confirm" ${busy ? 'disabled' : ''} title="Keep the reference label after checking the policy.">Confirm label ${esc(item.sme_truth)}</button>
         <span class="adjudicate-overturn">
-          <button type="button" class="adjudicate-btn adjudicate-btn--overturn" data-verdict="overturn" ${busy ? 'disabled' : ''} title="the golden label was wrong; re-score the panel against a new truth.">Overturn →</button>
+          <button type="button" class="adjudicate-btn adjudicate-btn--overturn" data-verdict="overturn" ${busy ? 'disabled' : ''} title="Replace the reference and rescore the panel.">Overturn →</button>
           <select class="adjudicate-newlabel" aria-label="new label">${opts}</select>
         </span>
         <button type="button" class="adjudicate-btn" data-verdict="uncertain" ${busy ? 'disabled' : ''} title="needs another SME / more review — stays in the queue.">Uncertain</button>
@@ -303,7 +303,7 @@
     state.loaded = true;
     state.expanded.clear();
     state.page = 0;
-    setStatus(`${state.items.length} item(s) awaiting SME re-adjudication`);
+    setStatus(`${state.items.length} items in the queue`);
     render();
   }
 
@@ -336,14 +336,14 @@
       const resolved = state.items.filter(isResolved).length;
       summaryHost.innerHTML = `<div class="experiment-summary-grid">
         <div><span>Open</span><strong>${state.items.length - resolved} item(s)</strong></div>
-        <div><span title="${esc(TIER_LABEL[1])}">Tier 1 — worst</span><strong>${byTier(1)}</strong></div>
+        <div><span title="${esc(TIER_LABEL[1])}">Tier 1</span><strong>${byTier(1)}</strong></div>
         <div><span title="${esc(TIER_LABEL[2])}">Tier 2</span><strong>${byTier(2)}</strong></div>
         <div><span title="SME confirmed or overturned">Resolved</span><strong>${resolved}</strong></div>
-        <div><span>Boundary-flagged</span><strong>${state.items.filter((it) => it.agg?.any_boundary && !isResolved(it)).length}</strong></div>
+        <div><span>Boundary flags</span><strong>${state.items.filter((it) => it.agg?.any_boundary && !isResolved(it)).length}</strong></div>
       </div>`;
     }
     if (!state.items.length) {
-      host.innerHTML = '<p class="hint">Nothing to adjudicate — no completed live run has left misalignments behind yet.</p>';
+      host.innerHTML = '<p class="hint">The queue is empty. Live runs with disagreements will appear here.</p>';
       return;
     }
     let items = [...state.items];
@@ -374,8 +374,10 @@
     const body = pageItems.map((item) => {
       const key = item.key || item.image_id;
       const expanded = state.expanded.has(key);
-      const row = `<tr>${COLUMNS.map((c) => c.cell(item, expanded)).join('')}</tr>`;
-      const detail = expanded ? `<tr><td colspan="${COLUMNS.length}">${detailBlock(item)}</td></tr>` : '';
+      const row = `<tr class="result-entry">${COLUMNS.map(c =>
+        c.cell(item, expanded).replace('<td', `<td data-field="${esc(c.label)}" data-col="${c.key}"`)
+      ).join('')}</tr>`;
+      const detail = expanded ? `<tr class="result-detail"><td colspan="${COLUMNS.length}">${detailBlock(item)}</td></tr>` : '';
       return row + detail;
     }).join('');
     const head = COLUMNS.map((c) => {
@@ -384,10 +386,35 @@
       const active = state.sortKey === c.key;
       const arrow = active ? (state.sortDir === -1 ? ' ▾' : ' ▴') : '';
       const tip = c.title ? ` data-tip="${esc(c.title)}"` : '';
-      return `<th class="adjudicate-sortable${active ? ' adjudicate-sorted' : ''}" data-sort="${c.key}"${tip}>${esc(c.label)}${arrow}</th>`;
+      return `<th class="adjudicate-sortable${active ? ' adjudicate-sorted' : ''}" tabindex="0" aria-sort="${active ? (state.sortDir === 1 ? 'ascending' : 'descending') : 'none'}" data-sort="${c.key}"${tip}>${esc(c.label)}${arrow}</th>`;
     }).join('');
-    host.innerHTML = `${pager}<div class="adjudicate-table-scroll"><table class="summary-table adjudicate-table">
+    // Keep every sort key available when column headers collapse on phones.
+    const mobileSort = `<div class="result-sort">
+      <label>Sort by<select id="queueSort">${COLUMNS.filter(c => c.get).map(c =>
+        `<option value="${c.key}"${c.key === state.sortKey ? ' selected' : ''}>${esc(c.label)}</option>`
+      ).join('')}</select></label>
+      <button type="button" id="queueOrder" aria-label="Reverse sort direction">${state.sortDir === 1 ? 'Ascending ↑' : 'Descending ↓'}</button>
+    </div>`;
+    host.innerHTML = `${mobileSort}${pager}<div class="adjudicate-table-scroll"><table class="summary-table adjudicate-table" aria-label="Cases for review">
       <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${pager}`;
+    function sortBy(key, focusSelector) {
+      const col = COLUMNS.find(c => c.key === key);
+      if (state.sortKey === key) state.sortDir = -state.sortDir;
+      else { state.sortKey = key; state.sortDir = col.dir; }
+      state.page = 0;
+      render();
+      host.querySelector(focusSelector)?.focus({ preventScroll: true });
+    }
+    $('#queueSort').addEventListener('change', e => sortBy(e.target.value, '#queueSort'));
+    $('#queueOrder').addEventListener('click', () => sortBy(state.sortKey, '#queueOrder'));
+    host.querySelectorAll('[data-evidence-key], [data-sort]').forEach(el => {
+      el.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          el.click();
+        }
+      });
+    });
     host.querySelectorAll('.adjudicate-page-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (btn.dataset.page !== undefined) state.page = Number(btn.dataset.page);
@@ -418,17 +445,12 @@
         const key = button.dataset.key;
         if (state.expanded.has(key)) state.expanded.delete(key); else state.expanded.add(key);
         render();
+        [...host.querySelectorAll('[data-key]')].find(el => el.dataset.key === key)
+          ?.focus({ preventScroll: true });
       });
     });
-    host.querySelectorAll('.adjudicate-sortable').forEach((th) => {
-      th.addEventListener('click', () => {
-        const k = th.dataset.sort;
-        const col = COLUMNS.find((c) => c.key === k);
-        if (state.sortKey === k) state.sortDir = -state.sortDir;
-        else { state.sortKey = k; state.sortDir = col?.dir ?? -1; }
-        state.page = 0;   // a new ranking starts back at the top
-        render();
-      });
+    host.querySelectorAll('.adjudicate-sortable').forEach(th => {
+      th.addEventListener('click', () => sortBy(th.dataset.sort, `[data-sort="${th.dataset.sort}"]`));
     });
     host.querySelectorAll('.adjudicate-action').forEach((panel) => {
       const key = panel.dataset.actionKey;

@@ -55,8 +55,8 @@ def test_manifest_records_priced_cost_block():
         # 6 images / batch_size 3 => 2 batches.
         assert len(cost["per_batch"]) == 2
         assert cost["priced_images"] == 6
-        # gpt-5.5: 1.25/Mtok in, 10/Mtok out. Per image = 1.25e-3 + 2e-3.
-        per_image = 1.25 * 1000 / 1e6 + 10.0 * 200 / 1e6
+        # gpt-5.5: 5/Mtok in, 30/Mtok out.
+        per_image = 5.0 * 1000 / 1e6 + 30.0 * 200 / 1e6
         assert abs(cost["total_cost_usd"] - per_image * 6) < 1e-9
         assert abs(cost["cost_per_image_usd"] - per_image) < 1e-9
         for batch in cost["per_batch"]:
