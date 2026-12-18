@@ -1312,6 +1312,7 @@ class TestGeminiChatTransport:
     ("claude-haiku-5-5", "low"),
     ("claude-sonnet-5-5", "medium"),
     ("claude-opus-5-5", "medium"),
+    ("claude-fable-5-2", "high"),
 ])
 def test_adaptive_benchmark_requests(model, effort, label_request):
     from dataclasses import replace
@@ -1373,3 +1374,67 @@ def test_luna_keeps_context_tier_and_cache_writes_in_batch(label_request):
     assert sum(item.input_tokens for item in result) == 300001
     expected = (294000 * .20 + 5000 * .02 + 1001 * .25 + 80 * .75) / 1e6
     assert sum(item.cost_usd for item in result) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("name,effort", [
+    ("gpt-6.1-terra", "low"),
+    ("gpt-6.2-sol", "medium"),
+    ("gpt-6.3-astra", "medium"),
+])
+def test_gpt6_tiers_send_an_explicit_effort(name, effort, label_request):
+    from dataclasses import replace
+
+    model_id = f"openai/{name}-{effort}"
+    fake = _RecordingOpenAIClient(_fake_openai_response())
+    result = build_client(model_id, client=fake).label(replace(label_request, model_id=model_id))
+    assert result.error is None
+    request = fake.calls[0]
+    assert request["model"] == name
+    # Sol and Astra reject "none", so no GPT-6 entry may fall back to it.
+    assert request["reasoning_effort"] == effort
+    assert "temperature" not in request
+
+
+@pytest.mark.parametrize("name,level,cap", [
+    ("gemini-helium", "low", 32768),
+    ("gemini-4-neon", "medium", 32768),
+    ("gemini-4-carbon", "medium", 32768),
+    ("gemini-3.8-flash", "low", 4000),
+])
+def test_gemini_levels_replace_budgets(name, level, cap, label_request):
+    from dataclasses import replace
+
+    model_id = f"google/{name}-{level}"
+    fake = _RecordingGeminiClient(_fake_gemini_response())
+    result = build_client(model_id, client=fake).label(replace(label_request, model_id=model_id))
+    assert result.error is None
+    assert fake.calls[0]["model"] == name
+    config = fake.calls[0]["config"]
+    assert config["thinking_config"] == {"thinking_level": level}
+    # Thinking counts toward the cap on Gemini 4 and Helium.
+    assert config["max_output_tokens"] == cap
+    assert {"temperature", "top_p", "top_k"}.isdisjoint(config)
+
+
+def test_gemini_level_reaches_the_drafter_transport(monkeypatch):
+    from pipeline.providers import gemini_chat
+
+    recorded = {}
+
+    class _Models:
+        def generate_content(self, **kwargs):
+            recorded.update(kwargs)
+            return {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}
+
+    class _Client:
+        models = _Models()
+
+    import google.genai as genai
+
+    monkeypatch.setattr(gemini_chat.auth, "get_secret", lambda name: "test-key")
+    monkeypatch.setattr(genai, "Client", lambda api_key: _Client())
+    chat = gemini_chat.policy_chat_callable("google/gemini-4-carbon-medium")
+    assert chat([{"role": "user", "content": "hi"}]) == "{}"
+    assert recorded["model"] == "gemini-4-carbon"
+    assert recorded["config"]["thinking_config"] == {"thinking_level": "medium"}
+    assert recorded["config"]["max_output_tokens"] == 32768

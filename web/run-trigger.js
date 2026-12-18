@@ -5,40 +5,55 @@
   // (slow single-GPU models) routinely exceed 30 min, so keep it generous.
   const MAX_POLL_MS = 12 * 60 * 60 * 1000;
 
-  // Keep the July defaults while the new candidates are benchmarked.
+  // Default panel, 18 December 2026: the cheapest current judge from each
+  // provider (the July rule, Attila 2026-07-06, without the local pair).
+  // Every earlier judge stays selectable so the July panel can be replayed.
   const MODEL_LIST = [
+    // Current generation
+    { id: 'openai/gpt-6-luna-low', checked: true },
+    { id: 'openai/gpt-6.1-terra-low', checked: false },
+    { id: 'openai/gpt-6.2-sol-medium', checked: false },
+    { id: 'openai/gpt-6.3-astra-medium', checked: false },
+    // Attila 2026-07-07 took Haiku 4.5 out of the defaults for cost. Haiku
+    // 5.5 lists at a tenth of that rate, so the Anthropic slot is back.
+    { id: 'anthropic/claude-haiku-5-5-low', checked: true },
+    { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
+    { id: 'anthropic/claude-opus-5-5-medium', checked: false },
+    { id: 'anthropic/claude-fable-5-2-high', checked: false },
+    // Helium costs about five times Flash-Lite per call at list rates, so it
+    // is the first Gemini judge to benchmark, not the default.
+    { id: 'google/gemini-3.5-flash-lite', checked: true },
+    { id: 'google/gemini-helium-low', checked: false },
+    { id: 'google/gemini-3.8-flash-low', checked: false },
+    { id: 'google/gemini-4-neon-medium', checked: false },
+    { id: 'google/gemini-4-carbon-medium', checked: false },
+    // Earlier models, kept for comparisons with the July and August runs
     { id: 'openai/gpt-5.5-xhigh', checked: false },
     { id: 'openai/gpt-5.5-high', checked: false },
     { id: 'openai/gpt-5.5-medium', checked: false },
     { id: 'openai/gpt-5.5-low', checked: false },
-    { id: 'anthropic/claude-opus-4-6', checked: false },
-    { id: 'anthropic/claude-opus-4-7', checked: false },
-    { id: 'google/gemini-3.1-pro-preview', checked: false },
-    { id: 'anthropic/claude-sonnet-4-6', checked: false },
-    { id: 'anthropic/claude-sonnet-5-low', checked: false },
-    { id: 'anthropic/claude-sonnet-5-medium', checked: false },
     { id: 'openai/gpt-5.4-mini-xhigh', checked: false },
     { id: 'openai/gpt-5.4-mini-high', checked: false },
     { id: 'openai/gpt-5.4-mini-medium', checked: false },
-    { id: 'openai/gpt-5.4-mini-low', checked: true },
-    { id: 'openai/gpt-6-luna-low', checked: false },
-    { id: 'anthropic/claude-haiku-5-5-low', checked: false },
-    { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
-    { id: 'anthropic/claude-opus-5-5-medium', checked: false },
-    { id: 'google/gemini-3.6-flash', checked: false },
-    { id: 'google/gemini-3.5-flash-lite', checked: false },
-    { id: 'local/qwen3.8-27b', checked: false },
-    { id: 'local/qwen4-35b-a3b', checked: false },
-    { id: 'google/gemini-3-flash-preview', checked: false },
-    // Attila 2026-07-07: haiku out of the defaults (too expensive per
-    // unit of quality on this task) — still selectable.
+    { id: 'openai/gpt-5.4-mini-low', checked: false },
+    { id: 'anthropic/claude-opus-4-6', checked: false },
+    { id: 'anthropic/claude-opus-4-7', checked: false },
+    { id: 'anthropic/claude-sonnet-4-6', checked: false },
+    { id: 'anthropic/claude-sonnet-5-low', checked: false },
+    { id: 'anthropic/claude-sonnet-5-medium', checked: false },
     { id: 'anthropic/claude-haiku-4-5-low', checked: false },
     { id: 'anthropic/claude-haiku-4-5-medium', checked: false },
-    { id: 'google/gemini-3.1-flash-lite', checked: true },
+    { id: 'google/gemini-3.1-pro-preview', checked: false },
+    { id: 'google/gemini-3.6-flash', checked: false },
+    { id: 'google/gemini-3-flash-preview', checked: false },
+    { id: 'google/gemini-3.1-flash-lite', checked: false },
+    // Local judges need LM Studio running, so they are opt-in.
+    { id: 'local/qwen3.8-27b', checked: false },
+    { id: 'local/qwen4-35b-a3b', checked: false },
     { id: 'local/qwen3.6-27b', checked: false },
     { id: 'local/qwen3.6-35b-a3b', checked: false },
-    { id: 'local/qwen2.5-vl-7b', checked: true },
-    { id: 'local/gemma-4-26b-a4b-qat', checked: true }
+    { id: 'local/qwen2.5-vl-7b', checked: false },
+    { id: 'local/gemma-4-26b-a4b-qat', checked: false }
   ];
 
   // Ordered PROVIDER display groups (Attila's reorg): scan by family, not by
@@ -81,6 +96,7 @@
   const REVIEW_DATE = '2026-12-18';
   const FLASH_CHANGE_DATE = '2027-01-01';
   const PRICING_PER_MTOK = {
+    "anthropic/claude-fable-5-2-high": {"input": 8.0, "output": 40.0},
     "anthropic/claude-haiku-4-5-low": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-4-5-medium": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-5-5-low": {"input": 0.1, "output": 0.5},
@@ -97,6 +113,10 @@
     "google/gemini-3.5-flash": {"input": 0.75, "output": 3.75},
     "google/gemini-3.5-flash-lite": {"input": 0.3, "output": 2.5},
     "google/gemini-3.6-flash": {"input": 0.75, "output": 3.75},
+    "google/gemini-3.8-flash-low": {"input": 0.75, "output": 3.75},
+    "google/gemini-4-carbon-medium": {"input": 4.0, "output": 20.0},
+    "google/gemini-4-neon-medium": {"input": 3.0, "output": 15.0},
+    "google/gemini-helium-low": {"input": 1.5, "output": 7.5},
     "local/gemma-4-26b-a4b-qat": {"input": 0.0, "output": 0.0},
     "local/qwen2.5-vl-7b": {"input": 0.0, "output": 0.0},
     "local/qwen3.6-27b": {"input": 0.0, "output": 0.0},
@@ -114,11 +134,15 @@
     "openai/gpt-5.5-low": {"input": 5.0, "output": 30.0},
     "openai/gpt-5.5-medium": {"input": 5.0, "output": 30.0},
     "openai/gpt-5.5-xhigh": {"input": 5.0, "output": 30.0},
-    "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5}
+    "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5},
+    "openai/gpt-6.1-terra-low": {"input": 1.0, "output": 5.0},
+    "openai/gpt-6.2-sol-medium": {"input": 2.0, "output": 10.0},
+    "openai/gpt-6.3-astra-medium": {"input": 8.0, "output": 40.0}
   };
   const SCHEDULED_PRICES = {
     "google/gemini-3.5-flash": {"input": 1.5, "output": 7.5},
-    "google/gemini-3.6-flash": {"input": 1.5, "output": 7.5}
+    "google/gemini-3.6-flash": {"input": 1.5, "output": 7.5},
+    "google/gemini-3.8-flash-low": {"input": 1.5, "output": 7.5}
   };
   const LONG_RATES = {
     "anthropic/claude-haiku-5-5-low": {"limit": 100000, "input": 0.5, "output": 2.5},
@@ -128,7 +152,10 @@
     "openai/gpt-5.5-low": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-medium": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-xhigh": {"limit": 272000, "input": 10.0, "output": 45.0},
-    "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75}
+    "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75},
+    "openai/gpt-6.1-terra-low": {"limit": 272000, "input": 2.0, "output": 7.5},
+    "openai/gpt-6.2-sol-medium": {"limit": 272000, "input": 4.0, "output": 15.0},
+    "openai/gpt-6.3-astra-medium": {"limit": 272000, "input": 16.0, "output": 60.0}
   };
   // END generated rates
 
@@ -1079,13 +1106,22 @@
 
   // Tier-2 judge choices for the run button. "None" runs the cheap panel
   // only; the model options are reasoning-capable steps up from the cheap
-  // default panel (the first three are the planned next escalation tiers).
+  // default panel. Current models come first, cheapest first, then the
+  // earlier models for replays.
   const CASCADE_ESCALATE_OPTIONS = [
     ['', 'None (panel only)'],
+    ['openai/gpt-6.1-terra-low', 'openai/gpt-6.1-terra-low'],
+    ['anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-sonnet-5-5-medium'],
+    ['google/gemini-helium-low', 'google/gemini-helium-low'],
+    ['openai/gpt-6.2-sol-medium', 'openai/gpt-6.2-sol-medium'],
+    ['google/gemini-4-neon-medium', 'google/gemini-4-neon-medium'],
+    ['openai/gpt-6.3-astra-medium', 'openai/gpt-6.3-astra-medium'],
+    ['anthropic/claude-opus-5-5-medium', 'anthropic/claude-opus-5-5-medium'],
+    ['google/gemini-4-carbon-medium', 'google/gemini-4-carbon-medium'],
+    ['anthropic/claude-fable-5-2-high', 'anthropic/claude-fable-5-2-high'],
+    ['google/gemini-3.8-flash-low', 'google/gemini-3.8-flash-low'],
     ['openai/gpt-5.5-low', 'openai/gpt-5.5-low'],
     ['google/gemini-3.6-flash', 'google/gemini-3.6-flash'],
-    ['anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-sonnet-5-5-medium'],
-    ['anthropic/claude-opus-5-5-medium', 'anthropic/claude-opus-5-5-medium'],
     ['anthropic/claude-sonnet-5-low', 'anthropic/claude-sonnet-5-low'],
     ['anthropic/claude-sonnet-5-medium', 'anthropic/claude-sonnet-5-medium'],
     ['anthropic/claude-haiku-4-5-medium', 'anthropic/claude-haiku-4-5-medium'],

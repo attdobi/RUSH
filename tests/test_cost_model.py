@@ -79,6 +79,15 @@ _TARGETS = {
     "openai/gpt-5.5-high": 72.30,
     "openai/gpt-5.5-xhigh": 87.6,
     "anthropic/claude-opus-4-7": 45.00,
+    # December 2026 additions
+    "openai/gpt-6.1-terra-low": 9.75,
+    "openai/gpt-6.2-sol-medium": 24.5,
+    "openai/gpt-6.3-astra-medium": 98.0,
+    "anthropic/claude-fable-5-2-high": 106.4,
+    "google/gemini-helium-low": 14.625,
+    "google/gemini-3.8-flash-low": 7.3125 if P.PRICING_VERSION == "2026-12-18" else 14.625,
+    "google/gemini-4-neon-medium": 36.75,
+    "google/gemini-4-carbon-medium": 49.0,
 }
 
 

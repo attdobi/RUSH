@@ -136,6 +136,9 @@ def policy_chat_callable(
             })
 
         config: dict[str, Any] = {"max_output_tokens": max_tokens}
+        level = MODEL_REGISTRY[model_id].params.get("thinking_level")
+        if level:
+            config["thinking_config"] = {"thinking_level": str(level)}
         if system is not None:
             config["system_instruction"] = system
         response = _ensure_client().models.generate_content(

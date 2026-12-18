@@ -62,6 +62,8 @@ class GeminiClientConfig(ClientConfig):
     api_key_env_var: str = auth.GEMINI_API_KEY_VAR
     response_mime_type: str = "application/json"
     thinking_budget_tokens: int | None = None
+    # Gemini 4 replaces the token budget with a named level (low/medium/high).
+    thinking_level: str | None = None
     max_output_tokens: int | None = LABELING_VISIBLE_OUTPUT_TOKENS
 
 
@@ -145,7 +147,11 @@ class GeminiClient(LabelClient):
         temperature = resolve_temperature(self.config.model_name)
         if temperature is not None:
             config["temperature"] = temperature
-        if self.config.thinking_budget_tokens is not None:
+        if self.config.thinking_level:
+            # Gemini 4 maps a legacy budget to the nearest level with a
+            # warning, so send only the level.
+            config["thinking_config"] = {"thinking_level": str(self.config.thinking_level)}
+        elif self.config.thinking_budget_tokens is not None:
             config["thinking_config"] = {
                 "thinking_budget": int(self.config.thinking_budget_tokens),
             }

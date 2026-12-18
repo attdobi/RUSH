@@ -86,7 +86,10 @@ def test_gemini_api_params_omit_temperature_when_resolution_is_none() -> None:
     assert "temperature" not in params["config"]
 
 
-@pytest.mark.parametrize("name", ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"])
+@pytest.mark.parametrize("name", [
+    "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash",
+    "gemini-3.8-flash", "gemini-helium", "gemini-4-neon", "gemini-4-carbon",
+])
 def test_gemini_omits_deprecated_sampling_overrides(name: str) -> None:
     assert resolve_temperature("google/" + name, override=0.33) is None
     client = GeminiClient(
@@ -132,3 +135,11 @@ def test_run_manifest_records_resolved_temperature_per_model() -> None:
         "openai/gpt-5.5": {"reasoning_effort": "xhigh"}
     }
     assert validate_record(manifest, RUN_MANIFEST_SCHEMA) == []
+
+
+@pytest.mark.parametrize("name", [
+    "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "claude-fable-5-2",
+])
+def test_december_reasoning_models_record_no_temperature(name: str) -> None:
+    assert resolve_temperature(name) is None
+

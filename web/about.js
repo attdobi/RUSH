@@ -66,7 +66,7 @@
         <table class="prices"><thead><tr><th>Judge</th><th>Input / 1M</th><th>Output / 1M</th><th id="estimate-label">Estimate</th></tr></thead><tbody></tbody></table>
       </div>
       <p id="price-status" role="status"></p>
-      <p class="rates-note">Standard API rates exclude caching, batch discounts, retries, drafting, review and infrastructure. The run form uses separate output budgets by reasoning level. Gemini 3.6 Flash has a scheduled rate change on 1 January 2027. Verify before a live run.</p>
+      <p class="rates-note">Standard API rates exclude caching, batch discounts, retries, drafting, review and infrastructure. The run form uses separate output budgets by reasoning level. Gemini 3.6 and 3.8 Flash rates double on 1 January 2027. Verify before a live run.</p>
       <div class="sources">Provider rates
         <a href="https://developers.openai.com/api/docs/pricing/">OpenAI ↗</a>
         <a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic ↗</a>
@@ -99,9 +99,10 @@
   next.addEventListener('click', () => selectStep((current+1)%steps.length));
   selectStep(0);
 
+  // The default panel, then the next tiers up to the OpenAI flagship.
   const comparison = new Set(['openai/gpt-6-luna-low', 'anthropic/claude-haiku-5-5-low',
-    'google/gemini-3.5-flash-lite', 'google/gemini-3.6-flash', 'openai/gpt-5.4-mini-low',
-    'openai/gpt-5.5-low','local/qwen3.8-27b','local/gemma-4-26b-a4b-qat']);
+    'google/gemini-3.5-flash-lite', 'google/gemini-helium-low', 'openai/gpt-6.1-terra-low',
+    'openai/gpt-6.2-sol-medium', 'anthropic/claude-opus-5-5-medium', 'openai/gpt-6.3-astra-medium']);
   const controls = [...host.querySelectorAll('.cost-controls input')];
   const choice = host.querySelector('#selection');
   const money = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD',maximumFractionDigits:4});

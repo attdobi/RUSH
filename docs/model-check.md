@@ -1,8 +1,43 @@
 # RUSH model selection and cost check
 
-18 December 2026 · Benchmark recommendation · No live model or GPU results
+18 December 2026 · Catalog and default recommendation · No live model or GPU results
 
-**Test Qwen3.8 27B in the Qwen2.5 VL 7B slot. Keep Gemma 4 on the second card.** The July GenAI run recorded 49 of 50 anchor votes in one class for the older Qwen with the full policy. That makes responsiveness to policy changes worth testing. Preserve the four existing panel defaults until the comparison is complete.
+**Use the cheapest current judge from each provider as the default panel, and draft with GPT 6.2 Sol.** The picker starts with `openai/gpt-6-luna-low`, `anthropic/claude-haiku-5-5-low` and `google/gemini-3.5-flash-lite`. Three votes cost about $4.95 per 1,000 images at list rates, against about $9.98 for the two hosted judges in the July panel. Prices and model names below were read from the provider pages on 18 December 2026. No call has been made to any of the December additions from this checkout, so treat request settings as unverified until the smoke test in the [handoff](ai-handoff/HANDOFF.md) passes.
+
+## What changed in the catalog
+
+| Provider | Added on 18 December 2026 | Role in RUSH |
+| --- | --- | --- |
+| OpenAI | `gpt-6.1-terra` (low), `gpt-6.2-sol` (medium), `gpt-6.3-astra` (medium). `gpt-6-luna` was added earlier the same day. | Luna is the default judge. Terra is the first escalation step. Sol is the default drafter. Astra is the flagship for arbitration. |
+| Anthropic | `claude-fable-5-2` (high). Haiku, Sonnet and Opus 5.5 were added earlier the same day. | Haiku 5.5 is the default judge. Sonnet 5.5 and Opus 5.5 are escalation and drafting options. Fable 5.2 is the top tier. |
+| Google | `gemini-3.8-flash` (low), `gemini-helium` (low), `gemini-4-neon` (medium), `gemini-4-carbon` (medium). | 3.5 Flash Lite is the default judge. Helium is the first Gemini judge to benchmark. Neon and Carbon are escalation and critic options. |
+
+Earlier models stay in the registry and the picker so July and August runs can be replayed and compared. GPT 5.5 and GPT 5.4 mini still have current model pages. The OpenAI pricing page no longer lists them, so their rates come from those model pages. Gemini 3.1 Flash Lite shuts down on 7 May 2027 and Google names 3.5 Flash Lite as its replacement. Google now routes `gemini-4-argon` to Carbon, so Argon was never added. Gemini 4 Hydrogen remains in the API. Helium was released on 18 December at the same price for the same high-volume work, so only Helium is wired.
+
+## Recommended defaults
+
+| Setting | July | Now | Reason |
+| --- | --- | --- | --- |
+| OpenAI judge | `gpt-5.4-mini-low` | `gpt-6-luna-low` | $0.975 against $7.65 per 1,000 calls. |
+| Anthropic judge | none | `claude-haiku-5-5-low` | Haiku 4.5 left the defaults in July at $9.75 per 1,000 calls. Haiku 5.5 costs $0.975. |
+| Gemini judge | `gemini-3.1-flash-lite` | `gemini-3.5-flash-lite` | $3.00 per 1,000 calls, and it is the named replacement for 3.1 Flash Lite. |
+| Local judges | Qwen2.5 VL 7B and Gemma 4 | opt-in | They need LM Studio. The Qwen3.8 and Qwen4 comparison below is still open. |
+| Drafter in the experiment form | `gpt-5.5` | `gpt-6.2-sol-medium` | Same transport, $2 and $10 against $5 and $30 per million tokens. |
+| Gate | metric rule only | metric rule only | Unchanged. |
+
+Helium at low thinking costs $14.63 per 1,000 calls at list rates, about five times Flash Lite and more than the Haiku 4.5 rate that was judged too expensive in July. It is the default Gemini judge in the build that was running on rush.attiladobi.com on 18 December 2026 (build `20261218-2315-4b36`, not in git). This branch keeps Flash Lite as the default until a paired run shows what Helium buys. Change one `checked` flag in `web/run-trigger.js` to switch.
+
+The policy propose button, the PDF build, the command line tools and API requests that name no model still use GPT 5.5. Those paths have no model selector, so they move after a live Sol call succeeds.
+
+## What to benchmark next
+
+Run each comparison on the same seeded split, policy version and prompt render, with the July panel as the control.
+
+1. **Cheap panel.** July panel against Luna, Haiku 5.5 and 3.5 Flash Lite. Report macro F1, false positive rate, recall, invalid replies and joint mistakes. In July Haiku 4.5 at low effort voted one class on 99 of 99 GenAI images in one failed run, so check Haiku 5.5 for the same collapse first.
+2. **Gemini slot.** 3.5 Flash Lite against Helium at low thinking and 3.8 Flash at low thinking. This decides the open default above.
+3. **Escalation judge.** Terra low, Sonnet 5.5 medium and Helium low on the images where the cheap panel splits.
+4. **Drafter.** GPT 5.5 against Sol medium, Opus 5.5 medium and Fable 5.2 high, scored by accepted edits and the change in held-out macro F1 per dollar.
+5. **Top tier arbitration.** Astra medium, Opus 5.5 medium and Carbon medium on unresolved cases only.
 
 ## Two RTX 3090 cards
 
@@ -20,7 +55,7 @@ The [Qwen3.8](https://huggingface.co/Qwen/Qwen3.8-27B), [Gemma](https://huggingf
 2. Verify [`/v1/models`](https://lmstudio.ai/docs/developer/openai-compat/models), image decoding, a valid JSON label, the reasoning toggle and the longest input. Reserve space for the response. Record any truncation, host offload or unsupported settings. The RUSH OpenAI compatible client requests `none` when reasoning is off. Confirm that the loaded template honors it.
 3. Hold the policy, cases, image encoding and decoding settings fixed. Compare full policy first. Test compression separately, including the historical Qwen 7B configuration. Use the same approved references and a separate evaluation set. Report paired change in false positive rate and recall, critical misses, invalid or missing replies, joint mistakes with Gemma, p95 latency, completed items per hour and wall energy per thousand. Preserve sampling weights. A model earns the slot only after meeting agreed quality and capacity limits.
 
-## Hosted benchmarks
+## Hosted rates
 
 Standard direct API rates in USD per million tokens, for short prompts with text or image input and text output. The last column is a constructed 1,000 call scenario, each with 7,500 uncached input and 450 output tokens including billed reasoning. It excludes cache writes, paid tools, storage, batch and regional adjustments, retries, human review and infrastructure.
 
@@ -31,14 +66,24 @@ Standard direct API rates in USD per million tokens, for short prompts with text
 | [gemini-3.1-flash-lite](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite) | $0.25 / $1.50 / $0.025 | $2.550 |
 | [gemini-3.5-flash-lite](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) | $0.30 / $2.50 / $0.03 | $3.375 |
 | [gemini-3.6-flash](https://aistudio.google.com/docs/pricing#gemini-3.6-flash) | $0.75 / $3.75 / $0.075 | $7.313 |
+| [gemini-3.8-flash](https://aistudio.google.com/docs/pricing) | $0.75 / $3.75 / $0.075 | $7.313 |
 | [gpt-5.4-mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) | $0.75 / $4.50 / $0.075 | $7.650 |
+| [gpt-6.1-terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | $1 / $5 / $0.05 | $9.750 |
+| [gemini-helium](https://aistudio.google.com/docs/pricing) | $1.50 / $7.50 / $0.075 | $14.625 |
 | [claude-sonnet-5-5](https://platform.claude.com/docs/en/about-claude/pricing) | $2 / $10 / $0.10 | $19.500 |
+| [gpt-6.2-sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) | $2 / $10 / $0.10 | $19.500 |
+| [gemini-4-neon](https://aistudio.google.com/docs/pricing) | $3 / $15 / $0.15 | $29.250 |
 | [claude-opus-5-5](https://platform.claude.com/docs/en/about-claude/pricing) | $4 / $20 / $0.20 | $39.000 |
+| [gemini-4-carbon](https://aistudio.google.com/docs/pricing) | $4 / $20 / $0.20 | $39.000 |
 | [gpt-5.5](https://developers.openai.com/api/docs/models/gpt-5.5) | $5 / $30 / $0.50 | $51.000 |
+| [claude-fable-5-2](https://platform.claude.com/docs/en/about-claude/pricing) | $8 / $40 / $0.20 | $78.000 |
+| [gpt-6.3-astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | $8 / $40 / $0.40 | $78.000 |
 
-**Rate changes.** [Google](https://aistudio.google.com/docs/deprecations) routes 3.5 Flash to 3.6 Flash. [The scheduled 3.6 rate](https://aistudio.google.com/docs/pricing#gemini-3.6-flash) rises to $1.50 / $7.50 / $0.15 on 1 January 2027. Refresh the browser and restart long running workers at that boundary. RUSH selects the schedule in UTC. The [Claude table](https://platform.claude.com/docs/en/about-claude/pricing) still lists Sonnet 5 at $2 / $10 with $0.20 reads. Do not apply the July code comment’s predicted price increase.
+**Rate changes.** [Google](https://aistudio.google.com/docs/deprecations) routes 3.5 Flash to 3.6 Flash. [Gemini 3.6 Flash and 3.8 Flash](https://aistudio.google.com/docs/pricing) rise to $1.50 / $7.50 / $0.15 on 1 January 2027. Refresh the browser and restart long running workers at that boundary. RUSH selects the schedule in UTC. From 12 January 2027 Gemini 4 cache writes cost 1.25 times the input rate. RUSH does not bill Gemini cache writes yet, so add that before the date if Gemini 4 judges are in use. The [Claude table](https://platform.claude.com/docs/en/about-claude/pricing) still lists Sonnet 5 at $2 / $10 with $0.20 reads. Do not apply the July code comment’s predicted price increase.
 
-**Long prompts and caching.** Use whole request counts. Above 272,000 input tokens [GPT-5.5 and Luna](https://developers.openai.com/api/docs/pricing.md) double input rates and multiply output by 1.5. Above 100,000 [Haiku 5.5](https://platform.claude.com/docs/en/models/haiku-5-5/overview) uses $0.50 / $2.50 / $0.05. Above 200,000 [Gemini 3.1 Pro Preview](https://aistudio.google.com/docs/pricing#gemini-3.1-pro-preview) uses $4 / $18 / $0.40. Claude counts separate read and write tokens as input for tiers. Its five minute writes and [Luna’s default 30 minute writes](https://developers.openai.com/api/docs/guides/prompt-caching) cost 1.25 times the input rate. OpenAI and Google report cache reads inside the input total.
+**Long prompts and caching.** Use whole request counts. Above 272,000 input tokens [GPT-5.5 and every GPT-6 tier](https://developers.openai.com/api/docs/pricing) double input rates and multiply output by 1.5. Above 100,000 [Haiku 5.5](https://platform.claude.com/docs/en/models/haiku-5-5/overview) uses $0.50 / $2.50 / $0.05. Above 200,000 [Gemini 3.1 Pro Preview](https://aistudio.google.com/docs/pricing#gemini-3.1-pro-preview) uses $4 / $18 / $0.40. Claude counts separate read and write tokens as input for tiers. Its five minute writes and the [default 30 minute writes on every GPT-6 tier](https://developers.openai.com/api/docs/guides/prompt-caching) cost 1.25 times the input rate. OpenAI and Google report cache reads inside the input total. Cache reads cost 10% of input unless noted, 5% on Sonnet 5.5, Opus 5.5, Terra, Sol, Astra, Helium, Neon and Carbon, and 2.5% on Fable 5.2.
+
+**Request settings to confirm on the first live call.** Sol and Astra reject `reasoning_effort` `none`, so every GPT-6 entry names an effort. Gemini 4 and Helium take a thinking level in place of a token budget, count thinking toward `max_output_tokens` (Google asks for at least 32,768), ignore sampling controls and reject explicit context caches. The Gemini 4 settings come from Google's Gemini 4 migration page, which was written for Argon. Fable 5.2 needs 30 day data retention on the Anthropic account and can stop with a refusal. RUSH records a refusal as an abstention and sends no fallback model, so each vote comes from the judge it names.
 
 ## Engineering handoff
 

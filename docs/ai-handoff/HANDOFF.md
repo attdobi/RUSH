@@ -1,5 +1,52 @@
 # RUSH — AI-to-AI Knowledge Transfer / Handoff
 
+## Current work: model catalog refresh (18 December 2026)
+
+> Newest notes first. Everything below the next horizontal rule is the July handoff and is historical.
+
+**Branch:** `claude/project-thread-g78v7o`, cut from `main` at `760841f`. Opened as a pull request. Not merged and not deployed.
+**Author:** Claude (Fable 5.2), working in a cloud checkout with no access to the Mac mini and no provider keys.
+
+### Read this first: the live site is ahead of git
+
+On 18 December 2026 at 23:15 UTC rush.attiladobi.com restarted on build `20261218-2315-4b36`. That build is not on `main` or on any pushed branch. Its served files show a dark theme, panel presets and a model refresh made on the Mac mini. This branch was written from `main` and then aligned with that build's model ids, read from its served `run-trigger.js`, `about.js` and `index.html`. The Python side of that build was not visible from here.
+
+| | Live build `20261218-2315-4b36` | This branch |
+| --- | --- | --- |
+| New model ids | `openai/gpt-6.1-terra-low`, `openai/gpt-6.2-sol-medium`, `openai/gpt-6.3-astra-medium`, `anthropic/claude-fable-5-2-high`, `google/gemini-helium-low`, `google/gemini-4-neon-medium`, `google/gemini-4-carbon-medium`, `google/gemini-3.8-flash-low` | The same eight ids |
+| List rates and long-context tiers for those ids | As served in the picker | Identical values, checked against the provider pages |
+| Default panel | Luna low, Haiku 5.5 low, **Helium low** | Luna low, Haiku 5.5 low, **Gemini 3.5 Flash Lite** |
+| Default drafter | `openai/gpt-6.2-sol-medium` | `openai/gpt-6.2-sol-medium` |
+| Local judges | unchecked | unchecked |
+| UI (dark theme, `panels`, `displayName`) | present | not included, this branch keeps the `main` UI |
+
+The one deliberate difference is the default Gemini judge. Reasons are in [the model note](../model-check.md). To reconcile, take the live build's UI files and keep this branch's `pipeline/providers/` changes and tests, then compare `registry.py` and `pricing.py` entry by entry.
+
+### What changed on this branch
+
+- `pipeline/providers/registry.py`: the eight ids above. Gemini entries carry `thinking_level`. Gemini 4 and Helium use `max_output_tokens` 32768.
+- `pipeline/providers/gemini_client.py`, `gemini_chat.py`: send `thinking_config.thinking_level` when an entry has one.
+- `pipeline/providers/_config.py`: no temperature for Gemini 3.8 Flash, Gemini 4, Helium and Fable.
+- `pipeline/providers/pricing.py`: rates, the 272,000 token tier for Terra, Sol and Astra, the 1 January 2027 change for 3.8 Flash, cache read factors (5% and 2.5%), and the 1.25x cache write for every GPT-6 tier.
+- `pipeline/policy_diff.py`: the new ids are allowed as drafters.
+- `web/run-trigger.js`: picker list, default checks, escalation list, regenerated rate block.
+- `web/index.html`, `web/experiment.js`, `web/reference.js`, `web/about.js`: drafter and gate options, default drafter, sample cost comparison, rate note.
+- `tests/`: default panel, rates, tiers, cache billing, request shapes for the new ids.
+- `README.md`, `AGENTS.md`, `docs/model-check.md`: catalog, defaults, verification steps, benchmark plan.
+
+Commands run here: `python -m scripts.sync_model_prices`, `python -m pytest -q tests` (711 passed, 3 skipped), `python scripts/validate_foundation.py`, `node scripts/validate_web_sampler.js`, and a headless browser pass over `#about-prices` and `#loop` on a local server with no console errors.
+
+### What is left
+
+1. **Live smoke test on the Mac mini.** Nothing here has called a provider. Before merging, plan and then run two images per new id, for example `python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-6.1-terra-low,google/gemini-helium-low --split dev_golden --limit 2 --live --allow-spend`. Watch for a 400 on `reasoning_effort`, `thinking_level` or `max_output_tokens`, and for `parse_failed`. Fable 5.2 needs 30 day data retention on the Anthropic account.
+2. **Reconcile with the live build** as described above, and decide the default Gemini judge.
+3. **Paths with no model selector still use GPT 5.5:** `DEFAULT_POLICY_MODEL` in `pipeline/policy_diff.py`, `web/policy-diff.js` and `web/policy-grow.js`, `DEFAULT_DRAFTER_MODEL` and `DEFAULT_GATE_MODEL` in `pipeline/experiment/__init__.py`, the fallbacks in `pipeline/web/_safety.py` and the script defaults. Move them to Sol after one live Sol draft succeeds.
+4. **1 January 2027:** 3.6 Flash and 3.8 Flash double. The schedule is in `pricing.py`. Restart workers and reload the page.
+5. **12 January 2027:** Gemini 4 starts charging for cache writes. `compute_call_cost` does not bill Gemini writes.
+6. **Benchmarks.** The five comparisons in [the model note](../model-check.md). Local model runs were deferred by Attila on 18 December.
+
+---
+
 > **Audience:** the next AI operators of this repo — **Claude-Code** and **Fable-5** (running locally with access to Gemma-embeddings on Attila's GPUs), plus any human reviewer.
 > **Author:** Pista (CEO agent, Claude Opus 4.8) with the OpenClaw office team (Theo/CTO, engineers X1–X3).
 > **Date:** 2026-07-05.

@@ -234,7 +234,7 @@
       gate_model: (gateMode === 'agent' || gateMode === 'agent_only')
         ? gateModel : 'openai/gpt-5.5',
       gate_persona: $('#experimentGatePersona')?.value || 'lenient',
-      drafter_model: $('#experimentDrafterModel')?.value || 'openai/gpt-5.5',
+      drafter_model: $('#experimentDrafterModel')?.value || 'openai/gpt-6.2-sol-medium',
       drafter_context: $('#experimentDrafterContext')?.value || 'text_only',
       compressed_models: selectedCompressedModels(models),
       // Cross-run label cache: only byte-identical prompts hit (v0
