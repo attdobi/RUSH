@@ -9,12 +9,13 @@ Written 2026-12-19 by a Claude cloud thread ("Add decision tree growth") for the
 
 ## Update, 19 December 2026 (thread "Set up tree versus graph experiment")
 
-- Branch: `claude/project-thread-8i5h30`. It is `main` at `695b00b` (site redesign, Prompt lab, December model catalog) merged with `claude/project-thread-3uzc1s`, the branch of this note. The merge had no conflict. `python -m pytest -q tests` gives 897 passed, 3 skipped.
+- Branch: `claude/project-thread-8i5h30`. It is `main` at `695b00b` (site redesign, Prompt lab, December model catalog) merged with `claude/project-thread-3uzc1s`, the branch of this note. The merge had no conflict. `python -m pytest -q tests` gives 898 passed, 3 skipped.
 - Request (Attila, 19 December): test with real data, cheaply. A lite Gemini and Luna as judges at low reasoning, GPT 6.3 Astra at medium as drafter and gate agent, local judges on two RTX 3090 cards in LM Studio, and a walk through the setup. Anthropic is paused. He named Gemini 3.1 Flash-Lite as the bare minimum for test runs.
 - **Still no live model call.** Paid calls wait for Attila's go-ahead.
 - New: [the runbook](../runbook-tree-vs-graph.md) with the order of steps, commands, the model table and the cost estimate. Start there for a run.
 - New: the two frozen split plans are committed in `data/split-plans/` (seed 42, 100 fit, 100 gate, 200 validation; fingerprints `b57732cd59de` for Generative_AI and `73bca514285b` for MNIST_Digits). The GenAI plan was drawn from the portable manifest, so set `RUSH_PORTABLE=1` on a machine that also holds the full source images.
 - Changed: `ask_many` in `pipeline/tree/answers.py` now gives every local model its own single worker and lets hosted routers share the `--concurrency` workers, the same rule as the labeling runner. Before, one pool served all routers, so a local model could hold every worker. Test: `test_ask_many_gives_each_local_model_its_own_single_worker`.
+- Fixed: the local (LM Studio) client used the OpenAI key as its bearer token whenever that key was set, so the key would have travelled to the address in `RUSH_LOCAL_BASE_URL` over plain http. `pipeline/providers/registry.py` and `openai_client.py` now send a placeholder, or `RUSH_LOCAL_API_KEY` if set. Test: `test_local_endpoint_never_receives_the_hosted_openai_key`. Pull this commit before a local model joins any run.
 - Checked offline with the chosen ids (`openai/gpt-6-luna-low`, `google/gemini-3.1-flash-lite` or `3.5`, `local/qwen3.8-27b`, drafter `openai/gpt-6.3-astra-medium`): `--estimate`, a simulated tree run, a graph dry run on the same plan and the comparison report. The rehearsal output was deleted.
 
 Left, in order:

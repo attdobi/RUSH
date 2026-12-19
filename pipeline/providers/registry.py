@@ -624,6 +624,7 @@ def build_client(
     if spec.provider == "local":
         # Local OpenAI-compatible endpoint (LM Studio). Reuse OpenAIClient with
         # a base_url override; auth is optional for local servers.
+        from pipeline.providers.auth import LOCAL_API_KEY_VAR
         from pipeline.providers.openai_client import (
             OpenAIClient,
             OpenAIClientConfig,
@@ -641,6 +642,8 @@ def build_client(
             reasoning_effort=configured_reasoning_effort,
             max_completion_tokens=max_completion_tokens,
             base_url=local_base_url(),
+            # Never the hosted OpenAI key (the config default): see auth.py.
+            api_key_env_var=LOCAL_API_KEY_VAR,
             # LM Studio rejects response_format={"type": "json_object"} with
             # HTTP 400 (only "json_schema" or "text" are accepted). Use "text";
             # the shared parse_label_json handles the fenced JSON these local

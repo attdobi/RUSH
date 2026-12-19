@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 897 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 898 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -59,7 +59,7 @@ curl -s $RUSH_LOCAL_BASE_URL/models          # must list both identifiers exactl
     --models local/qwen3.8-27b,local/gemma-4-26b-a4b-qat --live --allow-spend     # free: local calls cost $0
 ```
 
-`--live --allow-spend` is needed even for local models, because it is the switch for real clients. If an identifier differs, load the model under the registry's name (`lms load <key> --identifier qwen/qwen3.8-27b`).
+`--live --allow-spend` is needed even for local models, because it is the switch for real clients. The local server is never sent a hosted provider's key: it gets a placeholder, or the value of `RUSH_LOCAL_API_KEY` if the LM Studio server is set to require a token. If an identifier differs, load the model under the registry's name (`lms load <key> --identifier qwen/qwen3.8-27b`).
 
 Known gap: the registry sends `reasoning_effort` `none` to both local models, and neither experiment driver has a switch for it. That is right for MNIST. For Generative_AI the July decision was reasoning on for local judges. Add a `-low` registry id for Qwen3.8 once the endpoint is up and the accepted values can be probed.
 

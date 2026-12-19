@@ -110,11 +110,17 @@ class OpenAIClient(LabelClient):
         except ImportError as exc:  # pragma: no cover - env-dependent
             raise ProviderError("openai SDK not installed") from exc
         if self.config.base_url is not None:
-            # Local / self-hosted OpenAI-compatible endpoint. Do not hard-fail
-            # when the API key is absent; LM Studio and friends ignore it.
+            # Local / self-hosted OpenAI-compatible endpoint. The hosted
+            # OpenAI key is NEVER sent here: this request goes to another
+            # address (RUSH_LOCAL_BASE_URL), often over plain http. Only a
+            # token configured for the local server is used, else a
+            # placeholder; LM Studio ignores auth unless a token is set.
+            key_var = self.config.api_key_env_var
+            if key_var == auth.OPENAI_API_KEY_VAR:
+                key_var = auth.LOCAL_API_KEY_VAR
             api_key = (
-                auth.get_secret(self.config.api_key_env_var, required=False)
-                or "local-no-key"
+                auth.get_secret(key_var, required=False)
+                or auth.LOCAL_API_KEY_PLACEHOLDER
             )
             self._client = OpenAI(
                 api_key=api_key,

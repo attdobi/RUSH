@@ -35,6 +35,12 @@ DOTENV_PATH_ENV_VAR: Final[str] = "RUSH_DOTENV_PATH"
 OPENAI_API_KEY_VAR: Final[str] = "OPENAI_API_KEY"
 ANTHROPIC_API_KEY_VAR: Final[str] = "ANTHROPIC_API_KEY"
 GEMINI_API_KEY_VAR: Final[str] = "GEMINI_API_KEY"
+# Optional token for a local OpenAI-compatible server (LM Studio). A local
+# endpoint must never be handed a hosted provider's key: the request leaves
+# this machine for whatever address RUSH_LOCAL_BASE_URL names, often over
+# plain http. Unset, the local client sends a placeholder.
+LOCAL_API_KEY_VAR: Final[str] = "RUSH_LOCAL_API_KEY"
+LOCAL_API_KEY_PLACEHOLDER: Final[str] = "local-no-key"
 # Optional: Vertex/Google Cloud project for Gemini (informational; the genai
 # client supports both API-key and ADC paths — we default to API key).
 GOOGLE_CLOUD_PROJECT_VAR: Final[str] = "GOOGLE_CLOUD_PROJECT"

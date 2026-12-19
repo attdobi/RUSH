@@ -1042,6 +1042,49 @@ class TestRegistry:
         assert gemma_on_params["reasoning_effort"] == "medium"
         assert gemma_on_params["max_completion_tokens"] == 6000
 
+    def test_local_endpoint_never_receives_the_hosted_openai_key(self, monkeypatch) -> None:
+        """A local server is another address, often over plain http. The
+        OpenAI key must not be sent to it as the bearer token."""
+        import openai
+
+        from pipeline.providers import auth as _auth
+        from pipeline.providers.openai_client import OpenAIClientConfig
+
+        seen: list[dict[str, Any]] = []
+
+        class _FakeSDK:
+            def __init__(self, **kwargs: Any) -> None:
+                seen.append(kwargs)
+
+        monkeypatch.setattr(openai, "OpenAI", _FakeSDK)
+        monkeypatch.setattr(_auth, "_loaded", True)  # keep any real .env out of the test
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-hosted-secret")
+        monkeypatch.setenv("RUSH_LOCAL_BASE_URL", "http://workstation.example:1234/v1")
+        monkeypatch.delenv("RUSH_LOCAL_API_KEY", raising=False)
+
+        client = build_client("local/qwen3.8-27b")
+        assert client.config.api_key_env_var == _auth.LOCAL_API_KEY_VAR
+        client._ensure_client()
+        assert seen[-1]["base_url"] == "http://workstation.example:1234/v1"
+        assert seen[-1]["api_key"] == _auth.LOCAL_API_KEY_PLACEHOLDER
+
+        # A token set for the local server is used, and only that one.
+        monkeypatch.setenv("RUSH_LOCAL_API_KEY", "lm-studio-token")
+        build_client("local/gemma-4-26b-a4b-qat")._ensure_client()
+        assert seen[-1]["api_key"] == "lm-studio-token"
+
+        # Even a config that names the OpenAI variable cannot leak it to a base_url.
+        monkeypatch.delenv("RUSH_LOCAL_API_KEY", raising=False)
+        OpenAIClient(config=OpenAIClientConfig(
+            model_name="any", base_url="http://workstation.example:1234/v1",
+        ))._ensure_client()
+        assert seen[-1]["api_key"] == _auth.LOCAL_API_KEY_PLACEHOLDER
+        assert all(kwargs["api_key"] != "sk-hosted-secret" for kwargs in seen)
+
+        # The hosted path is unchanged: it still gets the OpenAI key and no base_url.
+        build_client("openai/gpt-6-luna-low")._ensure_client()
+        assert seen[-1]["api_key"] == "sk-hosted-secret" and "base_url" not in seen[-1]
+
     def test_local_base_url_env_override(self, monkeypatch) -> None:
         from pipeline.providers import registry as _registry
 
