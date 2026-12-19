@@ -16,6 +16,7 @@
     records: null,     // misalignment records of the selected child run
     recordsRunId: null,
     expanded: new Set(),
+    opened: null,      // row opened by the last click, so only it animates in
     loadToken: 0,
     expToken: 0        // orders overlapping /api/experiments/<id> loads
   };
@@ -34,14 +35,49 @@
     return (value === null || value === undefined) ? '—' : `${(value * 100).toFixed(digits)}%`;
   }
 
+  // ---- presentation helpers -------------------------------------------------
+
+  const ICON = {
+    chevron: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    boundary: '<svg class="glyph result-boundary-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="12" height="12" rx="2.5"/><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/></svg>',
+    runs: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15l3.5-4 3 2.5L19 8"/></svg>',
+    file: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9.5 14.5h5"/></svg>',
+    filter: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></svg>',
+    pick: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7m7-3 2 2-2 2m2-2h-5"/></svg>',
+    offline: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5m0 3.5v.5M4.5 19h15a1.5 1.5 0 0 0 1.3-2.25l-7.5-13a1.5 1.5 0 0 0-2.6 0l-7.5 13A1.5 1.5 0 0 0 4.5 19Z"/></svg>'
+  };
+
+  // A designed empty state. `action` is optional trusted markup (a link or button).
+  function emptyState(icon, title, text, action = '') {
+    return `<div class="ui-empty results-empty">${icon}<strong>${esc(title)}</strong><p>${esc(text)}</p>${action}</div>`;
+  }
+
+  function skeleton(label) {
+    return `<div class="results-skeleton" role="status"><span class="results-vh">${esc(label)}</span>${
+      '<span class="ui-skeleton" aria-hidden="true"></span>'.repeat(5)}</div>`;
+  }
+
+  // A reference or majority label. Labels can be a digit or a longer class name.
+  function labelToken(value, tone = '') {
+    return `<span class="result-label${tone ? ` result-label--${tone}` : ''}">${esc(value)}</span>`;
+  }
+
+  const shortModel = (id) => String(id || '').split('/').pop();
+
   // ---- pickers --------------------------------------------------------------
 
   async function loadRuns(preserve = true) {
     let payload;
+    const tableHost = $('#summaryTable');
+    if (tableHost && !state.records) tableHost.innerHTML = skeleton('Loading runs');
     try {
       payload = await window.rushApiGetJson('/api/experiments');
     } catch (err) {
       setStatus('Experiments API unavailable.');
+      if (tableHost && !state.records) {
+        tableHost.innerHTML = emptyState(ICON.offline, 'Runs could not be loaded',
+          'The experiments API did not respond. Select Refresh to try again.');
+      }
       return;
     }
     const area = activeArea();
@@ -56,7 +92,7 @@
       : '<option value="">No runs yet</option>';
     if (previous && state.list.some((e) => e.experiment_id === previous)) select.value = previous;
     if (select.value) await loadExperiment(select.value);
-    else { state.exp = null; renderAll(); }
+    else { state.exp = null; state.records = null; state.recordsRunId = null; renderAll(); }
   }
 
   async function loadExperiment(experimentId) {
@@ -67,7 +103,14 @@
     try {
       exp = await window.rushApiGetJson(`/api/experiments/${encodeURIComponent(experimentId)}`);
     } catch (err) {
-      if (token === state.expToken) setStatus(`Failed to load ${experimentId}.`);
+      if (token === state.expToken) {
+        setStatus(`Failed to load ${experimentId}.`);
+        const tableHost = $('#summaryTable');
+        if (tableHost && !state.records) {
+          tableHost.innerHTML = emptyState(ICON.offline, 'This run could not be loaded',
+            'The run record did not load. Select Refresh to try again.');
+        }
+      }
       return;
     }
     if (token !== state.expToken) return; // superseded by a newer selection
@@ -119,6 +162,8 @@
       return;
     }
     setStatus('Loading responses…');
+    const tableHost = $('#summaryTable');
+    if (tableHost) tableHost.innerHTML = skeleton('Loading responses');
     let records = null;
     try {
       // scoring/ carries the FULL audit trail (web/ exports truncate).
@@ -166,30 +211,58 @@
     if (!host) return;
     if (!exp || !cycle) { host.innerHTML = ''; return; }
     const gate = cycle.gate || {};
+    // The change in gate F1, in percentage points, shown beside the two recorded values.
+    let gateDelta = '';
+    if (typeof gate.value_before === 'number' && typeof gate.value_after === 'number') {
+      const pp = (gate.value_after - gate.value_before) * 100;
+      const tone = pp > 0.05 ? 'up' : (pp < -0.05 ? 'down' : 'flat');
+      gateDelta = `<span class="experiment-delta experiment-delta--${tone}">${pp > 0 ? '+' : ''}${pp.toFixed(1)}pp</span>`;
+    }
+    const statusTone = { accepted: 'accepted', skipped: 'skipped', failed: 'failed' }[cycle.status] || 'neutral';
     const items = [
-      ['Run', `#${esc(exp.run_number)} · seed ${esc(exp.seed)}`],
-      ['Cycle', cycle.k === 0 ? 'k=0 baseline' : `k=${cycle.k} · ${esc(cycle.status)}`],
-      ['Policy', `${esc(cycle.generator_before || exp.base_generator || '')}${cycle.status === 'accepted' ? ` → ${esc(cycle.new_version)}` : ''}`],
-      ['Gate F1', gate.value_before !== undefined ? `${fmtPct(gate.value_before)} → ${fmtPct(gate.value_after)}` : '—'],
-      ['Misaligned / anchors', cycle.n_misaligned !== undefined ? `${cycle.n_misaligned} / ${(cycle.anchor_ids || []).length}` : '—'],
-      ['Cycle cost', typeof cycle.cost_usd === 'number' ? `$${cycle.cost_usd.toFixed(2)}` : '—']
+      ['Run', `#${esc(exp.run_number)}`, `<span class="result-tile-note">seed ${esc(exp.seed)}</span>`],
+      ['Cycle', cycle.k === 0 ? 'k=0' : `k=${cycle.k}`,
+        `<span class="experiment-chip experiment-chip--${cycle.k === 0 ? 'neutral' : statusTone}">${esc(cycle.k === 0 ? 'baseline' : cycle.status)}</span>`],
+      ['Policy', `<span class="result-policy">${esc(cycle.generator_before || exp.base_generator || '')}${cycle.status === 'accepted' ? ` <span class="result-arrow" aria-hidden="true">→</span><span class="results-vh"> to </span> ${esc(cycle.new_version)}` : ''}</span>`, ''],
+      ['Gate F1', gate.value_before !== undefined
+        ? `${fmtPct(gate.value_before)} <span class="result-arrow" aria-hidden="true">→</span><span class="results-vh"> to </span> ${fmtPct(gate.value_after)}`
+        : '<span class="result-none">—</span>', gateDelta],
+      ['Misaligned / anchors', cycle.n_misaligned !== undefined
+        ? `${cycle.n_misaligned} / ${(cycle.anchor_ids || []).length}` : '<span class="result-none">—</span>', ''],
+      ['Cycle cost', typeof cycle.cost_usd === 'number' ? `$${cycle.cost_usd.toFixed(2)}` : '<span class="result-none">—</span>', '']
     ];
-    host.innerHTML = `<div class="experiment-summary-grid">${items.map(([k, v]) =>
-      `<div><span>${esc(k)}</span><strong>${v}</strong></div>`).join('')}</div>`;
+    host.innerHTML = `<div class="experiment-summary-grid">${items.map(([k, v, note]) =>
+      `<div><span>${esc(k)}</span><strong>${v}</strong>${note}</div>`).join('')}</div>`;
   }
 
   function voteChip(vote, truth) {
     const label = String(vote.label ?? '—');
-    const model = String(vote.model_id || vote.labeler_id || '').split('/').pop();
+    const model = shortModel(vote.model_id || vote.labeler_id);
     let cls = 'summary-vote';
     if (label === 'abstain') cls += ' summary-vote--abstain';
     else cls += String(label) === String(truth) ? ' summary-vote--right' : ' summary-vote--wrong';
-    const conf = (vote.confidence === null || vote.confidence === undefined) ? '' : ` · ${Number(vote.confidence).toFixed(2)}`;
-    const boundary = vote.is_boundary ? ' ⧉' : '';
+    const conf = (vote.confidence === null || vote.confidence === undefined) ? '' : Number(vote.confidence).toFixed(2);
     const pair = (vote.is_boundary_between || []).map(String).join('↔');
     const title = `${vote.model_id || vote.labeler_id} · confidence ${vote.confidence ?? '—'} · difficulty ${vote.difficulty ?? '—'}`
       + (vote.is_boundary ? ` · boundary${pair ? ` ${pair}` : ''}` : '');
-    return `<span class="${cls}" title="${esc(title)}">${esc(model)}: ${esc(label)}${esc(conf)}${boundary}</span>`;
+    return `<span class="${cls}" title="${esc(title)}"><span class="result-vote-model">${esc(model)}</span><span class="results-vh">: </span><strong class="result-vote-label">${esc(label)}</strong>${
+      conf ? `<span class="results-vh"> · </span><span class="result-vote-conf">${esc(conf)}</span>` : ''}${
+      vote.is_boundary ? `${ICON.boundary}<span class="results-vh"> boundary</span>` : ''}</span>`;
+  }
+
+  // Distinct policy nodes cited by any judge on this image, in first-seen order.
+  function citedRules(row) {
+    const seen = new Set();
+    (row.votes || []).forEach((vote) => (vote.policy_citations || []).forEach((c) => { if (c) seen.add(String(c)); }));
+    return [...seen];
+  }
+
+  // One dot per decisive vote. Filled dots are votes that differ from the reference.
+  function degreeMark(d) {
+    if (!d.decisive) return '';
+    const dots = Array.from({ length: d.decisive }, (_, i) =>
+      `<i class="${i < d.wrong ? 'is-wrong' : ''}"></i>`).join('');
+    return `<span class="summary-degree" title="decisive votes disagreeing with SME truth"><span class="summary-pips" aria-hidden="true">${dots}</span><span class="summary-degree-count">${d.wrong} / ${d.decisive}<span class="results-vh"> decisive votes misaligned</span></span></span>`;
   }
 
   // Keys the card lays out explicitly. Anything ELSE the parser kept from the
@@ -215,48 +288,102 @@
       }).join(' ');
   }
 
+  function fact(term, value) {
+    return `<div><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
+  }
+
   function justificationCards(row) {
     const cards = (row.votes || []).map((vote) => {
+      const label = String(vote.label ?? '—');
+      const tone = label === 'abstain' ? 'abstain' : (label === String(row.sme_truth) ? 'right' : 'wrong');
+      const fullId = String(vote.model_id || vote.labeler_id || 'model');
+      const provider = fullId.includes('/') ? fullId.split('/')[0] : '';
       const citations = (vote.policy_citations || []).map((c) =>
         `<span class="summary-citation">${esc(c)}</span>`).join('');
       const quotes = (vote.policy_quotes || []).map((q) =>
         `<blockquote class="summary-policy-quote">${esc(q)}</blockquote>`).join('');
       const pair = (vote.is_boundary_between || []).map(String).join(' ↔ ');
       const boundary = vote.is_boundary
-        ? `<span class="summary-flag summary-flag--boundary">Boundary ${esc(pair) || 'flagged'}</span>`
-        : '<span class="summary-flag">No boundary flagged</span>';
+        ? `<span class="summary-flag summary-flag--boundary">${ICON.boundary}Boundary ${esc(pair) || 'flagged'}</span>`
+        : '<span class="result-quiet">No boundary flagged</span>';
+      const conf = Number(vote.confidence);
+      const hasConf = vote.confidence !== null && vote.confidence !== undefined && Number.isFinite(conf);
       const tokens = (vote.input_tokens || vote.output_tokens)
-        ? `${vote.input_tokens ?? '—'} in / ${vote.output_tokens ?? '—'} out tok` : null;
-      const meta = [
-        `label <strong>${esc(vote.label ?? '—')}</strong>`,
-        vote.l2_label ? `node ${esc(vote.l2_label)}` : null,
-        `confidence ${esc(vote.confidence ?? '—')}`,
-        `difficulty ${esc(vote.difficulty ?? '—')}`,
-        boundary,
-        tokens,
-        vote.cost_usd ? `$${Number(vote.cost_usd).toFixed(4)}` : null
-      ].filter(Boolean).join(' · ');
+        ? `${esc(vote.input_tokens ?? '—')} in / ${esc(vote.output_tokens ?? '—')} out` : null;
+      const facts = [
+        fact('Confidence', hasConf
+          ? `<span class="result-meter result-meter--${tone}" style="--v:${Math.max(0, Math.min(1, conf)).toFixed(3)}" aria-hidden="true"><i></i></span>${esc(vote.confidence)}`
+          : esc(vote.confidence ?? '—')),
+        fact('Difficulty', esc(vote.difficulty || '—')),
+        fact('Boundary', boundary),
+        vote.l2_label ? fact('Node', `<code>${esc(vote.l2_label)}</code>`) : '',
+        tokens ? fact('Tokens', tokens) : '',
+        vote.cost_usd ? fact('Cost', `$${Number(vote.cost_usd).toFixed(4)}`) : ''
+      ].join('');
       const extras = extraFields(vote);
-      return `<div class="summary-justification-card">
-        <h5>${esc(vote.model_id || vote.labeler_id || 'model')}</h5>
-        <span class="hint">${meta}</span>
-        ${citations}
-        ${quotes}
-        ${vote.justification ? `<p>${esc(vote.justification)}</p>` : '<p class="hint">no justification returned</p>'}
+      return `<article class="summary-justification-card summary-justification-card--${tone}">
+        <header>
+          <h5>${provider ? `<span class="result-provider">${esc(provider)}</span>` : ''}${esc(shortModel(fullId))}</h5>
+          <span class="summary-vote summary-vote--${tone}"><span class="result-vote-model">label</span> <strong class="result-vote-label">${esc(label)}</strong></span>
+        </header>
+        <dl class="result-facts">${facts}</dl>
+        ${vote.justification ? `<p class="summary-justification-text">${esc(vote.justification)}</p>` : '<p class="hint">no justification returned</p>'}
         ${vote.justification_too_long ? '<p class="hint">justification_too_long: reply exceeded the ~1500-char budget (shown in full)</p>' : ''}
+        ${citations ? `<div class="summary-cited"><span class="ui-kicker">Cited rules</span><div class="summary-cites">${citations}</div></div>` : ''}
+        ${quotes}
         ${extras ? `<div class="summary-extra-fields">${extras}</div>` : ''}
-      </div>`;
+      </article>`;
     }).join('');
     return `<div class="summary-justifications">${cards}</div>`;
+  }
+
+  const TYPE_LABEL = {
+    all_agree: 'all agree', model_vs_sme: 'models ≠ SME',
+    model_vs_model: 'LLM split', consensus_wrong: 'majority ≠ SME'
+  };
+  const TYPE_TONE = { all_agree: 'good', model_vs_sme: 'warm', model_vs_model: 'cool', consensus_wrong: 'risk' };
+
+  // How the loaded images split by agreement type: a thin bar with its counts beside it.
+  function agreementBar(records, shown) {
+    const order = ['consensus_wrong', 'model_vs_sme', 'model_vs_model', 'all_agree'];
+    const counts = {};
+    records.forEach((r) => { const t = r.misalignment_type || 'other'; counts[t] = (counts[t] || 0) + 1; });
+    const parts = [...order.filter((t) => counts[t]), ...Object.keys(counts).filter((t) => !order.includes(t))];
+    const name = (t) => TYPE_LABEL[t] || (t === 'other' ? 'unclassified' : t);
+    const segments = parts.map((t) =>
+      `<i class="result-seg result-seg--${TYPE_TONE[t] || 'none'}" style="flex-grow:${counts[t]}"></i>`).join('');
+    const legend = parts.map((t) =>
+      `<li><i class="result-dot result-dot--${TYPE_TONE[t] || 'none'}" aria-hidden="true"></i>${esc(name(t))} <strong>${counts[t]}</strong></li>`).join('');
+    const total = records.length;
+    const showing = shown === total
+      ? `<strong>${total}</strong> image${total === 1 ? '' : 's'}`
+      : `Showing <strong>${shown}</strong> of <strong>${total}</strong> images`;
+    return `<div class="result-overview">
+      <p class="result-count">${showing}</p>
+      <div class="result-split">
+        <div class="result-segbar" aria-hidden="true">${segments}</div>
+        <ul class="result-legend" aria-label="Images by agreement type">${legend}</ul>
+      </div>
+    </div>`;
   }
 
   function renderTable() {
     const host = $('#summaryTable');
     if (!host) return;
     if (!state.records) {
-      host.innerHTML = state.exp
-        ? '<p class="hint">Pick a cycle and evaluation above.</p>'
-        : '<p class="hint">Select a run to see its evaluations.</p>';
+      const toRun = '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>';
+      if (!state.list.length) {
+        host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
+          'Start a run on the Run page. Each judge’s votes will be listed here for every cycle.', toRun);
+      } else if (!state.exp) {
+        host.innerHTML = emptyState(ICON.pick, 'Select a run', 'Select a run to see its evaluations.');
+      } else if (state.recordsRunId) {
+        host.innerHTML = emptyState(ICON.file, 'No scoring file for this evaluation',
+          'The run record lists this evaluation, but no scoring artifact for that child run is available yet. Try another cycle or evaluation.');
+      } else {
+        host.innerHTML = emptyState(ICON.pick, 'Pick a cycle and evaluation',
+          'Pick a cycle and evaluation above. A cycle with no child runs has nothing to list.');
+      }
       return;
     }
     const onlyMis = $('#summaryOnlyMisaligned')?.checked === true;
@@ -267,54 +394,76 @@
       || ((b.d.decisive ? b.d.wrong / b.d.decisive : 0) - (a.d.decisive ? a.d.wrong / a.d.decisive : 0))
       || String(a.r.image_id).localeCompare(String(b.r.image_id))
     ));
-    if (!ranked.length) {
-      host.innerHTML = '<p class="hint">No rows match the current filter.</p>';
+    if (!state.records.length) {
+      host.innerHTML = emptyState(ICON.file, 'No images in this evaluation', 'The scoring file for this evaluation lists no images.');
       return;
     }
-    const typeLabel = {
-      all_agree: 'all agree', model_vs_sme: 'models ≠ SME',
-      model_vs_model: 'LLM split', consensus_wrong: 'majority ≠ SME'
-    };
+    const overview = agreementBar(state.records, ranked.length);
+    if (!ranked.length) {
+      host.innerHTML = `${overview}${emptyState(ICON.filter, 'No rows match the current filter',
+        'No image in this evaluation is marked as misaligned.',
+        '<button type="button" class="ui-btn" data-summary-show-all>Show all images</button>')}`;
+      host.querySelector('[data-summary-show-all]')?.addEventListener('click', () => {
+        const box = $('#summaryOnlyMisaligned');
+        if (box) box.checked = false;
+        renderTable();
+        box?.focus({ preventScroll: true });
+      });
+      return;
+    }
     const body = ranked.map(({ r, d }) => {
       const expanded = state.expanded.has(r.image_id);
       const img = r.repo_rel_path
-        ? `<img src="/api/thumbnail?path=${encodeURIComponent(r.repo_rel_path)}" alt="${esc(r.image_id)}" loading="lazy" />`
+        ? `<button type="button" class="result-thumb" data-summary-evidence="${esc(r.image_id)}" aria-label="Full evidence for ${esc(r.image_id)}" title="Open the full record for this image"><img src="/api/thumbnail?path=${encodeURIComponent(r.repo_rel_path)}" alt="" loading="lazy" /></button>`
         : '';
       const votes = (r.votes || []).map((v) => voteChip(v, r.sme_truth)).join(' ');
-      const degree = d.decisive
-        ? `${d.wrong} / ${d.decisive}`
-        : '—';
-      const row = `<tr class="result-entry ${d.majorityWrong ? 'summary-row--majority-wrong' : ''}">
-        <td><button type="button" class="experiment-detail-toggle" data-image="${esc(r.image_id)}" aria-label="Judge responses for ${esc(r.image_id)}" aria-expanded="${expanded}">${expanded ? 'Close' : 'Details'}</button></td>
-        <td data-field="">${img}<span class="hint">${esc(r.image_id)}</span></td>
-        <td data-field="Reference"><strong>${esc(r.sme_truth)}</strong></td>
-        <td data-field="Majority">${esc(majorityLabel(r))}</td>
-        <td data-field="Judge responses">${votes}</td>
-        <td data-field="Misaligned">${esc(degree)}</td>
-        <td data-field="Agreement">${esc(typeLabel[r.misalignment_type] || r.misalignment_type || '—')}</td>
+      const rules = citedRules(r);
+      const cites = rules.length
+        ? `<div class="summary-cites" title="Policy rules cited by the judges"><span class="summary-cites-label">Cites<span class="results-vh"> rules: </span></span>${rules.map((c) => `<span class="summary-citation">${esc(c)}</span>`).join(' ')}</div>`
+        : '';
+      const majority = majorityLabel(r);
+      const majorityTone = majority === 'tie' ? 'tie' : (majority === '—' ? 'none' : (String(majority) === String(r.sme_truth) ? '' : 'wrong'));
+      const tone = d.majorityWrong ? 'summary-row--majority-wrong' : (d.wrong ? 'summary-row--split' : '');
+      const type = r.misalignment_type;
+      const row = `<tr class="result-entry ${tone}">
+        <td data-field="" data-col="image">${img}<span class="hint result-id">${esc(r.image_id)}</span></td>
+        <td data-field="Reference" data-col="truth">${labelToken(r.sme_truth)}</td>
+        <td data-field="Majority" data-col="majority">${majorityTone === 'none' ? '<span class="result-none">—</span>' : labelToken(majority, majorityTone)}</td>
+        <td data-field="Judge responses" data-col="votes"><div class="summary-votes">${votes}</div>${cites}</td>
+        <td data-field="Agreement" data-col="type">${type ? `<span class="ui-chip ui-chip--dot summary-type ${type === 'all_agree' ? 'summary-type--agree' : `ui-chip--${TYPE_TONE[type] || 'none'}`}">${esc(TYPE_LABEL[type] || type)}</span>` : ''}${degreeMark(d)}${!type && !d.decisive ? '<span class="result-none">—</span>' : ''}</td>
+        <td data-field="" data-col="expand"><button type="button" class="experiment-detail-toggle" data-image="${esc(r.image_id)}" aria-label="Judge responses for ${esc(r.image_id)}" aria-expanded="${expanded}">${expanded ? 'Close' : 'Details'}${ICON.chevron}</button></td>
       </tr>`;
       const detail = expanded
-        ? `<tr class="result-detail"><td colspan="7">${justificationCards(r)}</td></tr>`
+        ? `<tr class="result-detail${state.opened === r.image_id ? ' is-new' : ''}"><td colspan="6">${justificationCards(r)}</td></tr>`
         : '';
       return row + detail;
     }).join('');
-    host.innerHTML = `
-      <table class="summary-table" aria-label="Judge responses by image">
+    state.opened = null;
+    host.innerHTML = `${overview}
+      <div class="summary-table-wrap"><table class="summary-table" aria-label="Judge responses by image">
         <thead><tr>
-          <th></th><th>Image</th><th>Reference</th><th>Majority</th>
+          <th>Image</th><th>Reference</th><th>Majority</th>
           <th>Judge responses</th>
-          <th title="decisive votes disagreeing with SME truth">Misaligned</th><th>Agreement</th>
+          <th title="Agreement type, with the count of decisive votes disagreeing with SME truth">Agreement</th><th><span class="results-vh">Details</span></th>
         </tr></thead>
         <tbody>${body}</tbody>
-      </table>`;
+      </table></div>`;
     host.querySelectorAll('.experiment-detail-toggle').forEach((button) => {
       button.addEventListener('click', () => {
         const id = button.dataset.image;
         if (state.expanded.has(id)) state.expanded.delete(id);
-        else state.expanded.add(id);
+        else { state.expanded.add(id); state.opened = id; }
         renderTable();
         [...host.querySelectorAll('[data-image]')].find(el => el.dataset.image === id)
           ?.focus({ preventScroll: true });
+      });
+    });
+    // Thumbnail -> the full-evidence drawer, with the same record this row shows.
+    host.querySelectorAll('[data-summary-evidence]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const record = (state.records || []).find((r) => String(r.image_id) === button.dataset.summaryEvidence);
+        if (!record || typeof window.rushShowEvidence !== 'function') return;
+        window.rushShowEvidence({ ...record, run_id: state.recordsRunId });
       });
     });
   }
