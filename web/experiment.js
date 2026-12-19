@@ -555,7 +555,7 @@
       versionSelect.dispatchEvent(new Event('change'));
     }
     if (scroll) {
-      document.querySelector('#policyEvolution')?.scrollIntoView({ behavior: 'smooth' });
+      document.querySelector('#policyEvolution')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' });
     }
   }
 

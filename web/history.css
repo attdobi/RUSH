@@ -271,7 +271,7 @@ main #experiment .hx-ledger .hx-rec > .hx-rec-sme {grid-area:sme;display:flex;fl
 main #experiment .hx-ledger .hx-rec > :is(.hx-rec-more,.hx-rec-sme) {padding-block:10px;border-top:1px solid var(--hairline);align-self:stretch}
 main #experiment .hx-ledger .hx-rec > .hx-rec-sme::before {content:attr(data-heading);font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0}
 .hx-rec-by {font-size:12.5px;font-weight:450;color:var(--muted)}
-.hx-rec-error {margin:0 0 8px;color:var(--risk-ink)}
+main #experiment .hx-ledger .hx-rec-error {max-width:72ch;margin:0 0 9px;font-size:13px;line-height:1.5;color:var(--risk-ink)}
 .hx-discs {display:flex;flex-wrap:wrap;gap:6px}
 main #experiment .hx-ledger .experiment-kg-link {min-height:34px;padding:0 11px;font-size:13px;border-radius:var(--r-sm);gap:6px}
 main #experiment .hx-ledger .experiment-kg-link .hx-icon {width:14px;height:14px}
@@ -508,7 +508,8 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   main #experiment .experiment-judge-table td:first-child::before {content:none}
   main #experiment .experiment-judge-table .hx-n .hint {display:inline;margin-left:6px}
   main #experiment .experiment-judge-table tbody tr.experiment-judge-system {background:var(--tint);box-shadow:inset 3px 0 0 var(--nav-ink)}
-  main #experiment .experiment-judge-system td {background:none;border-top:0;box-shadow:none}
+  main #experiment .experiment-judge-system td,main #experiment .experiment-judge-system td:first-child {background:none;border-top:0;box-shadow:none}
+  main #experiment .experiment-judge-table tbody tr.experiment-judge-system:hover > td {background:none}
   .hx-metric {grid-template-columns:auto auto;justify-content:start;gap:6px}
   .hx-metric-val {text-align:left}
   main #experiment .hx-metric .experiment-delta {min-width:0}
@@ -523,6 +524,7 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
     content:attr(data-heading);display:block;flex-basis:100%;margin:0 0 5px;font:500 10.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
   }
   main #experiment .hx-ledger .hx-rec > .hx-rec-policy {justify-self:end}
+  main #experiment .hx-ledger .hx-rec > .hx-rec-policy--none {visibility:hidden}
   main #experiment .hx-ledger .hx-rec > .hx-rec-sme {justify-content:flex-start}
   main #experiment .hx-ledger .hx-rec > :is(.hx-rec-mis,.hx-rec-edit,.hx-rec-cost) {padding-top:2px}
 }
