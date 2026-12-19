@@ -5,13 +5,15 @@
   // (slow single-GPU models) routinely exceed 30 min, so keep it generous.
   const MAX_POLL_MS = 12 * 60 * 60 * 1000;
 
-  // One low-effort judge per provider. Keep earlier models available for replay.
+  // The cheapest current judge per provider. Keep earlier models available for replay.
+  // Attila 2026-12-18: Gemini 3.5 Flash-Lite by default, with Helium as an option.
+  // Swap the two checked flags to switch.
   const MODEL_LIST = [
     { id: 'openai/gpt-6.1-terra-low', checked: false },
     { id: 'openai/gpt-6.2-sol-medium', checked: false },
     { id: 'openai/gpt-6.3-astra-medium', checked: false },
     { id: 'anthropic/claude-fable-5-2-high', checked: false },
-    { id: 'google/gemini-helium-low', checked: true },
+    { id: 'google/gemini-helium-low', checked: false },
     { id: 'google/gemini-4-neon-medium', checked: false },
     { id: 'google/gemini-4-carbon-medium', checked: false },
     { id: 'google/gemini-3.8-flash-low', checked: false },
@@ -34,7 +36,7 @@
     { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
     { id: 'anthropic/claude-opus-5-5-medium', checked: false },
     { id: 'google/gemini-3.6-flash', checked: false },
-    { id: 'google/gemini-3.5-flash-lite', checked: false },
+    { id: 'google/gemini-3.5-flash-lite', checked: true },
     { id: 'local/qwen3.8-27b', checked: false },
     { id: 'local/qwen4-35b-a3b', checked: false },
     { id: 'google/gemini-3-flash-preview', checked: false },
@@ -782,7 +784,7 @@
       const entries = groups.get(group);
       if (!entries.length) return '';
       // Within each vendor, put the latest generation above legacy choices.
-      const current = id => /^(openai\/gpt-6|anthropic\/claude-\w+-5-[25]-|google\/gemini-(helium|4-|3\.8-))/.test(id);
+      const current = id => /^(openai\/gpt-6|anthropic\/claude-\w+-5-[25]-|google\/gemini-(helium|4-|3\.8-|3\.5-flash-lite))/.test(id);
       entries.sort((a, b) => Number(current(b.id)) - Number(current(a.id)) ||
         (estimatePerThousandLabels(a.id) || 0) - (estimatePerThousandLabels(b.id) || 0));
       const localClass = group === 'Local / Open' ? ' model-picker-provider--local' : '';

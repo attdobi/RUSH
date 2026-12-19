@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.providers.pricing import PRICING, compute_call_cost, price_for, pricing_snapshot
+from pipeline.providers.pricing import (
+    PRICING, PRICING_VERSION, compute_call_cost, price_for, pricing_snapshot,
+)
 from pipeline.providers.registry import MODEL_REGISTRY
 from scripts.sync_model_prices import updated_picker
 
@@ -122,7 +124,7 @@ def test_py_js_pricing_in_exact_sync() -> None:
     assert len(ids) == len(set(ids))
     assert set(ids) <= PRICING.keys() == MODEL_REGISTRY.keys()
     assert {key for key, checked in entries if checked == "true"} == {
-        "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low", "google/gemini-helium-low",
+        "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low", "google/gemini-3.5-flash-lite",
     }
 
 
@@ -151,6 +153,27 @@ def test_flash_rate_change_and_auto_routed_alias():
         assert row == sheet["google/gemini-3.5-flash"] == sheet["google/gemini-3.8-flash-low"]
         assert (row["input_per_mtok"], row["output_per_mtok"]) == pair
     assert old["google/gemini-3.5-flash-lite"] == new["google/gemini-3.5-flash-lite"]
+    # Only the two stable Flash models and the routed alias move on 1 January.
+    moved = {key for key in old if old[key] != new[key]}
+    assert moved == {
+        "google/gemini-3.5-flash", "google/gemini-3.6-flash", "google/gemini-3.8-flash-low",
+    }
+
+
+@pytest.mark.parametrize("model,rates", [
+    ("openai/gpt-6.1-terra-low", (1.0, 5.0)),
+    ("openai/gpt-6.2-sol-medium", (2.0, 10.0)),
+    ("openai/gpt-6.3-astra-medium", (8.0, 40.0)),
+    ("anthropic/claude-fable-5-2-high", (8.0, 40.0)),
+    ("google/gemini-3.8-flash-low", (0.75, 3.75) if PRICING_VERSION == "2026-12-18" else (1.5, 7.5)),
+    ("google/gemini-helium-low", (1.5, 7.5)),
+    ("google/gemini-4-neon-medium", (3.0, 15.0)),
+    ("google/gemini-4-carbon-medium", (4.0, 20.0)),
+])
+def test_december_2026_additions_priced(model, rates):
+    # Standard list rates checked against the provider pages on 18 December 2026.
+    row = price_for(model)
+    assert (row["input_per_mtok"], row["output_per_mtok"]) == rates
 
 
 def test_cache_billing_for_new_options() -> None:
@@ -171,3 +194,29 @@ def test_cache_billing_for_new_options() -> None:
     # Unlike Sonnet 5, these two API models charge 5% on cache reads.
     for model, rate in (("claude-sonnet-5-5-medium", .10), ("claude-opus-5-5-medium", .20)):
         assert compute_call_cost("anthropic/" + model, 0, 0, cached_input_tokens=1000) == pytest.approx(rate / 1000)
+
+    # Cache reads per million tokens for the December additions: Fable 5.2 at
+    # 2.5% of input, the GPT-6 tiers above Luna, Gemini 4 and Helium at 5%.
+    # OpenAI and Google report reads inside the prompt total. Claude reports
+    # them separately.
+    for model, rate in (
+        ("openai/gpt-6.1-terra-low", .05),
+        ("openai/gpt-6.2-sol-medium", .10),
+        ("openai/gpt-6.3-astra-medium", .40),
+        ("google/gemini-helium-low", .075),
+        ("google/gemini-4-neon-medium", .15),
+        ("google/gemini-4-carbon-medium", .20),
+    ):
+        assert compute_call_cost(model, 1000, 0, cached_input_tokens=1000) == pytest.approx(rate / 1000)
+    assert compute_call_cost(
+        "anthropic/claude-fable-5-2-high", 0, 0, cached_input_tokens=1000,
+    ) == pytest.approx(.20 / 1000)
+
+    # Every GPT-6 tier bills the default 30-minute cache write at 1.25x input.
+    assert compute_call_cost(
+        "openai/gpt-6.2-sol-medium", 7500, 0, cache_creation_input_tokens=2000,
+    ) == pytest.approx((5500 * 2.0 + 2000 * 2.5) / 1e6)
+    # GPT-5.5 has no write charge, so reported writes stay ordinary input.
+    assert compute_call_cost(
+        "openai/gpt-5.5-low", 7500, 0, cache_creation_input_tokens=2000,
+    ) == pytest.approx(7500 * 5.0 / 1e6)

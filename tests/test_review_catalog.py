@@ -52,7 +52,8 @@ def test_about_examples_are_in_the_judge_picker():
     about = (WEB / "about.js").read_text()
     examples = about.split("const comparison = new Set([", 1)[1].split("]);", 1)[0]
     featured = re.findall(r"'([^']+)'", examples)
-    assert len(featured) == 8
+    # Eight alternatives plus Helium, the other candidate for the Gemini default.
+    assert len(featured) == 9
     assert set(featured) <= set(ids)
 
 
