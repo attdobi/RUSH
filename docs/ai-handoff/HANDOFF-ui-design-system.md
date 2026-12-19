@@ -23,6 +23,8 @@ The base (`web/system.css`, `web/shell.js`, fonts, footer) was written first. Fi
 | Policy graph | `web/policy-graph.js`, `web/policy.css`, `web/graph-light.css`, `web/provenance.js`, graph part of `web/index.html` | Deterministic radial layout in place of the force simulation, shapes and colours by node type, neighbour highlight, zoom and pan controls, keyboard navigation, "new since" badges, details panel, provenance disclosure with "Copy prompt". |
 | Summary, Review, Benchmarks | `web/summary.js`, `web/adjudicate.js`, `web/benchmarks.js`, `web/justifications.js`, `web/results.css`, three sections of `web/index.html` | Shared toolbars, stat tiles, agreement bars, tier bar, pager, compact phone cards, benchmark rows with status chips, restyled evidence drawer with focus trap. `web/results-light.css` is now a three-line shell kept only because a test names it. |
 
+Screenshots of the final tree, taken in a clone, are in [screenshots/design-system/](screenshots/design-system/): eleven desktop views at 1440 wide and one sheet of six phone views at 390 wide. The Benchmarks one shows dashes for scores because a clone has no run outputs.
+
 ## How the styles are layered
 
 Order in `web/index.html`:
