@@ -98,6 +98,10 @@
     if (!inLab()) {
       history.pushState(null, '', MODE_HASH[target]);
       window.rushShowView?.('lab');
+    } else if (state.mode !== target) {
+      // A jump from one part to another (a related guideline in the sandbox) is a step that Back
+      // undoes. Choosing a part on the switch is not, and replaces the address.
+      history.pushState(null, '', MODE_HASH[target]);
     }
     setMode(target);
     if (scroll) window.requestAnimationFrame(() => host.scrollIntoView({ block: 'start' }));

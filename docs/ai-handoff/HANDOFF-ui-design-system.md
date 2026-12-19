@@ -42,7 +42,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r90`. Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r91`. Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`, `decision-tree.js`, `prompt-lab.js`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -286,9 +286,9 @@ Asked for by Attila on 2026-12-19 (about 18:04 UTC): "Once you finish, make sure
 
 ### Where the prototype came from
 
-The branch was not on GitHub. It was a local branch on the mini, made by another agent, in a repository whose history holds notes that are private to the mini. That history was not pushed. With Attila's yes (decision card, 2026-12-19 about 19:25 UTC) a clean copy goes to GitHub instead, as the branch `explore/prompt-lab`: the prototype's files as one commit on top of `claude/mini-live-build` at `07486c1`, plus its handoff note as a second commit. Its content is the same as `8016b7e`. Only the history differs.
+The branch was not on GitHub. It was a local branch on the mini, made by another agent, in a repository whose history holds notes that are private to the mini. That history was not pushed. With Attila's yes (decision card, 2026-12-19 about 19:25 UTC) a clean copy went to GitHub instead, as the branch `explore/prompt-lab` (tip `59e15be`): the prototype's files as one commit on top of `claude/mini-live-build` at `07486c1`, plus its handoff note as a second commit. Its content is the same as `8016b7e`. Only the history differs.
 
-State when this was written: the mini had been told to push that branch and it was not on GitHub yet. The ported code below is on this branch already, as a normal commit. Two things follow once `explore/prompt-lab` is on GitHub: a merge commit that names it as second parent, so that GitHub shows the prototype as merged, and with it the prototype's own two documents, `docs/prompt-lab.md` (a guide for reviewers) and `docs/ai-handoff/HANDOFF-prompt-lab.md`. If you read this and `git log --merges` on this branch shows no merge of `explore/prompt-lab`, that step is still open.
+On this branch the round is two commits. `7ab596b` carries the ported code, made while the clean copy was still on its way to GitHub. The merge commit after it names `explore/prompt-lab` as its second parent, so GitHub shows the prototype as merged, and brings the prototype's own two documents: [docs/prompt-lab.md](../prompt-lab.md), a guide for reviewers whose control names were updated for the merged page, and [HANDOFF-prompt-lab.md](HANDOFF-prompt-lab.md), its handoff note with a short preface.
 
 ### How "merge" was read
 
@@ -307,6 +307,8 @@ In git terms: the five files both branches changed (`web/index.html`, `web/exper
 - **"View vX" in a run's cycle ledger selects that cycle too**, so the graph does not open beside the changes of another cycle (`selectPolicyCycle` in `web/experiment.js`).
 - **A reply for the wrong policy is refused.** `loadGraph` in `web/policy-graph.js` checks the area and the version of the reply against what it asked for. A loaded version that the version list leaves out still gets an entry in the field.
 - `web/policy-graph.js` now sends a `rush-policy-graph-changed` event on `window` each time a graph is drawn or fails to load. The sandbox listens to it to show only guidelines that the loaded version has.
+- **A jump between lab parts can be undone with Back.** `rushLab.open()` in `web/lab.js` adds a history entry when it moves from one part to another inside the lab, so Back after "Related guidelines" returns to the sandbox. Choosing a part on the switch still replaces the address, as before.
+- `tests/prompt-lab.cjs`, the prototype's browser test, rewritten for the merged page. It keeps the prototype's exact expectations for the sandbox (the outcome of each case, the counts in a node, the unknown answer, the depth limit, the one changed label and its replay) and its check that a late graph reply for another version is not drawn. Its steps for the prototype's own graph view are replaced by the same intent on this branch's graph: a related guideline opens, the front matter shows, Back walks the trail, a traced path names its steps, and "View vX" selects its cycle where the open run has one.
 
 ### What did not come across, and why
 
@@ -326,7 +328,7 @@ In git terms: the five files both branches changed (`web/index.html`, `web/exper
 - `web/lab.js` knows the fifth part (`MODES`, `MODE_HASH`, `HASH_MODE`, `panes`). `web/lab.css` gives the switch room for five buttons. On a phone they sit two to a row and the fifth takes a full row.
 - With the API offline the lab shows its one notice and hides every part, the sandbox included, although the sandbox needs no API. Left as it was for now.
 
-Files: new `web/prompt-lab.js`, `web/prompt-lab.css`, `web/decision-tree.js`, `web/graph-path.js`, `tests/decision-tree.test.cjs`, `tests/graph-path.test.cjs`. Changed `web/index.html`, `web/lab.js`, `web/lab.css`, `web/experiment.js`, `web/policy-graph.js`, `web/graph-explorer.js`, `web/explorer.css`, `tests/smoke.cjs`, `tests/layout.cjs`, `AGENTS.md`.
+Files: new `web/prompt-lab.js`, `web/prompt-lab.css`, `web/decision-tree.js`, `web/graph-path.js`, `tests/decision-tree.test.cjs`, `tests/graph-path.test.cjs`, `tests/prompt-lab.cjs`, `docs/prompt-lab.md`, `docs/ai-handoff/HANDOFF-prompt-lab.md`. Changed `web/index.html`, `web/lab.js`, `web/lab.css`, `web/experiment.js`, `web/policy-graph.js`, `web/graph-explorer.js`, `web/explorer.css`, `tests/smoke.cjs`, `tests/layout.cjs`, `AGENTS.md`.
 
 Screenshots: `screenshots/design-system/sandbox-desktop.jpg`, `sandbox-edited.jpg`, `sandbox-light.jpg` and `sandbox-phone.jpg`.
 
@@ -340,7 +342,7 @@ Screenshots: `screenshots/design-system/sandbox-desktop.jpg`, `sandbox-edited.jp
 
 ### Checks for the fifth round
 
-Run on the tree of this round's commit in a cloud clone, Chromium through Playwright.
+Run on the tree of this round's merge commit in a cloud clone, Chromium through Playwright.
 
 | Check | Result |
 | --- | --- |
@@ -349,6 +351,7 @@ Run on the tree of this round's commit in a cloud clone, Chromium through Playwr
 | `validate_foundation.py`, `validate_web_sampler.js`, `node --check` on every `web/*.js`, `tests/*.cjs` and `scripts/*.js` | Passed. |
 | The four ported files against the prototype (`web/decision-tree.js`, `web/graph-path.js` and their two tests) | Same SHA-256 as on the mini. |
 | `tests/smoke.cjs` at 390 and 1440 wide with `RUSH_SMOKE_NO_RUN_DATA=1` | Passed. It now also opens the sandbox, checks its address and its synthetic notice, changes a label count with a real selection, waits for the tree to refit, replays the changed decision and restores the examples. The test fails on any request that is not a GET, so it also shows the sandbox sends nothing. |
+| `tests/prompt-lab.cjs` (`RUSH_BASE_URL=http://127.0.0.1:8876 node tests/prompt-lab.cjs`) | Passed for both demos, and the late reply check passed. On MNIST it clicked "View v7.1" on a recorded run and found cycle 1 selected. It found that Back did not return from a related guideline to the sandbox, which is what the `rushLab.open()` change above fixes. |
 | `tests/layout.cjs` | Widths 320 to 1366 pass with the sandbox added to the lab parts, then the expected stop at the Summary detail row. |
 | Overflow, clipped boxes, split words and overlapping tree nodes in the sandbox: 10 widths from 320 to 1440, both demos, four states (start, a changed label, a node opened, depth 1) | None. No page errors. |
 | The earlier sweeps again, because `lab.css` and `explorer.css` changed: the lab parts at 11 widths, and the explorer and tree states at 320, 402, 768 and 1280 | None. |
@@ -360,7 +363,7 @@ Run on the tree of this round's commit in a cloud clone, Chromium through Playwr
 
 ### Left for the next round
 
-1. The sandbox learns from examples written into `web/prompt-lab.js`. Learning from real labels and an independent validation are future work, as the prototype's own notes say. The prototype's `docs/prompt-lab.md` lists the checks it proposes before any production use.
+1. The sandbox learns from examples written into `web/prompt-lab.js`. Learning from real labels and an independent validation are future work, as the prototype's own notes say. [docs/prompt-lab.md](../prompt-lab.md) lists the checks the prototype proposes before any production use.
 2. The sandbox and the decision tree part are two different things with similar pictures: one fits a toy tree in the page, the other shows the tree a run grew. If the sandbox stays, it could start from a real run's fit answers once a tree run is on disk.
 3. The sandbox is hidden with the rest of the lab when the API is offline.
 4. Items 2 to 4 under "For Attila to decide".
