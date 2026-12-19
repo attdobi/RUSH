@@ -212,7 +212,8 @@
     let cut = false;
     for (const word of words) {
       const next = line ? `${line} ${word}` : word;
-      if (!line || next.length <= maxChars) {
+      // A stranded short word ("or", "and") stays with the word after it.
+      if (!line || next.length <= maxChars || (line.length <= 3 && next.length <= maxChars + 4)) {
         line = next;
         continue;
       }
@@ -227,7 +228,7 @@
     if (line) lines.push(line);
     return lines.map((value, index) => {
       const last = index === lines.length - 1;
-      if (value.length <= maxChars + 1 && !(last && cut)) return value;
+      if (value.length <= maxChars + 4 && !(last && cut)) return value;
       return `${value.slice(0, maxChars).replace(/[\s,;:(–—-]+$/, '')}…`;
     });
   }
@@ -871,13 +872,18 @@
         const h = node.labelHeight + (node.plate ? 8 : 0);
         const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + (node.plate ? 8 : 6);
         const side = dir => ({ anchor: dir > 0 ? 'start' : 'end', x0: dir > 0 ? at.x + reach : at.x - reach - w, y0: at.y - h / 2 });
-        const stack = dir => ({ anchor: 'middle', x0: at.x - w / 2, y0: dir > 0 ? at.y + reach : at.y - reach - h });
+        // Above or below the node: centred, or shifted to start or end at the node.
+        const stack = (dir, lean = 0) => ({
+          anchor: lean > 0 ? 'start' : lean < 0 ? 'end' : 'middle',
+          x0: lean > 0 ? at.x - 5 : lean < 0 ? at.x + 5 - w : at.x - w / 2,
+          y0: dir > 0 ? at.y + reach : at.y - reach - h
+        });
         const sideFirst = Math.abs(cos) >= 0.42;
         const horizontal = cos >= 0 ? 1 : -1;
         const vertical = sin >= 0 ? 1 : -1;
         const options = sideFirst
-          ? [side(horizontal), stack(vertical), stack(-vertical), side(-horizontal)]
-          : [stack(vertical), side(horizontal), side(-horizontal), stack(-vertical)];
+          ? [side(horizontal), stack(vertical, horizontal), stack(vertical), stack(-vertical, horizontal), stack(-vertical), side(-horizontal)]
+          : [stack(vertical), stack(vertical, horizontal), stack(vertical, -horizontal), side(horizontal), side(-horizontal), stack(-vertical)];
         let best = null;
         let bestCost = Infinity;
         options.forEach((option, index) => {
@@ -887,10 +893,10 @@
             if (id === node.id) return;
             const px = Math.max(box.x0, Math.min(other.x, box.x1));
             const py = Math.max(box.y0, Math.min(other.y, box.y1));
-            if ((px - other.x) ** 2 + (py - other.y) ** 2 < (other.r + 5) ** 2) cost += 14;
+            if ((px - other.x) ** 2 + (py - other.y) ** 2 < (other.r + 5) ** 2) cost += 30;
           });
           placed.forEach(other => {
-            if (box.x0 < other.x1 + 3 && box.x1 > other.x0 - 3 && box.y0 < other.y1 + 2 && box.y1 > other.y0 - 2) cost += 18;
+            if (box.x0 < other.x1 + 4 && box.x1 > other.x0 - 4 && box.y0 < other.y1 + 2 && box.y1 > other.y0 - 2) cost += 60;
           });
           samples.forEach(point => {
             if (point.x > box.x0 && point.x < box.x1 && point.y > box.y0 && point.y < box.y1) cost += node.plate ? 0.35 : 1;
