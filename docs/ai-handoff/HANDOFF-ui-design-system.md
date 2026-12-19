@@ -6,7 +6,7 @@ Written 2026-12-19 by Claude (cloud thread "Revamp RUSH website UI") for Attila 
 
 - Branch: `claude/project-thread-q6v8xe`.
 - Base: `claude/mini-live-build` at `07486c1`, the dark build that is live on the mini. The pull request targets that branch, not `main`.
-- Nothing here has been deployed. The site runs from the mini, so the mini has to test this branch with real run data and then cut a release as [HANDOFF-mac-mini-rush-ui.md](HANDOFF-mac-mini-rush-ui.md) describes.
+- Deployed. PR 4 at `97feb7e` went live on rush.attiladobi.com on 2026-12-19 at 12:36 Pacific as build `20261219-2036-14f4`, after the mini tested it with real run data, and `main` was fast-forwarded to this branch the same day. The earlier lines of this note that say "not deployed" describe the state before that. The release itself is recorded in the mini's local RUSH-ui handoff. Commits after `97feb7e` (the sixth and seventh rounds below) need their own release on the mini.
 - The second round (below, "Second round: decision tree view and a more interactive graph") added two read-only GET routes to the web server, so the mini has to restart the web service when it takes this branch. Before that round the branch was front end only.
 - The third round (below, "Third round: Prompt lab tab and phone polish") moved the policy views into a new Prompt lab tab. It is front end only.
 - The fourth round (below, "Fourth round: explorer views for the graph and the tree") added an Explore view, a Records table, metadata cards, a path finder and foldable tree branches. It is front end only and reads the same GET routes.
@@ -43,7 +43,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r91`. Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r92`. Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`, `decision-tree.js`, `prompt-lab.js`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -393,6 +393,24 @@ Left as it is, on purpose:
 - The names "Mac mini" and "RUSH-ui", commit hashes and build ids in the handoffs.
 
 Checks, cloud clone: `RUSH_PORTABLE=1 pytest -q tests` gave 721 passed, 3 skipped and the one known failure in `tests/test_panel_defaults.py`. A job file placed in `data/runs/_jobs/` answered 404 as a file while `/api/jobs` and the run status still listed it with `<repo>` in place of the folder. A sweep of every GET route found no absolute path in any response. `tests/smoke.cjs` passed for both datasets at 390 and 1440 pixels. Not checked: responses on the mini with real run data, and the launch configurations on Attila's MacBook.
+
+## Seventh round: what the first test on real data found
+
+The mini tested `97feb7e` with real run data before the release. All tests passed and every number matched the previous build. Its readers found four faults that a cloud clone could not show, because the clone has no GenAI anchors and no Summary rows. Fixed in the commit after `6966c9e`:
+
+- **Version history, phone.** The "Anchors by class" chips broke words in the middle (a long GenAI class does not fit one line at 402 pixels). The chip now wraps between its parts and never inside a word (`web/history.css`).
+- **Summary, judge card.** A long node id ran out of the card. The Node fact now takes the full row and may wrap (`fact(term, value, wide)` in `web/summary.js`, `.result-fact--wide` in `web/results.css`).
+- **Summary, phone.** The Cycle and Evaluation pickers sat side by side and cut off their text. At 520 pixels and below each picker has its own row.
+- **Font downloaded twice.** The server adds a build version to every quoted local address in `index.html`, the stylesheet asks for the font without one, so the preloaded copy was never used. The preload address is written without quotes on purpose, with a comment, so the server leaves it alone.
+- Asset string `rush-ui-r92`.
+
+Checked in a cloud clone with stand-in content (long class names put into the chips, a hand-built judge card, long picker texts): no split word and no overflow from 320 to 1440 pixels, one request per font. `tests/smoke.cjs` passed at 390 and 1440. Not checked: the same pages with real data, which only the mini has.
+
+Still open from that test:
+
+- `GET /api/tree-experiments/<id>` builds only part of its answer from an allow list: cycles, the splits inside a cycle, drafter rows and the tree files pass mostly whole. Nothing is exposed today, because the mini has no tree run, and absolute paths are now replaced by the response filter. Tighten it before the first tree run lands on the mini.
+- Older than this branch: "Read the prompt template" and "Read the specification" lead to a 404 page. The MNIST Prompt lab opens on a run at v0.1 while the graph and the compiled policy show v9.2. The "majority ≠ SME" count means "every judge wrong". Refresh on Summary resets the cycle and the evaluation.
+- A preview server started from another folder answers 404 on `/api/insights` and `/api/decision-quality`, because those two read `data/runs` relative to the working folder. Start a preview from the checkout.
 
 ## Checks
 

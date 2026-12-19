@@ -288,8 +288,8 @@
       }).join(' ');
   }
 
-  function fact(term, value) {
-    return `<div><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
+  function fact(term, value, wide = false) {
+    return `<div${wide ? ' class="result-fact--wide"' : ''}><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
   }
 
   function justificationCards(row) {
@@ -316,7 +316,7 @@
           : esc(vote.confidence ?? '—')),
         fact('Difficulty', esc(vote.difficulty || '—')),
         fact('Boundary', boundary),
-        vote.l2_label ? fact('Node', `<code>${esc(vote.l2_label)}</code>`) : '',
+        vote.l2_label ? fact('Node', `<code>${esc(vote.l2_label)}</code>`, true) : '',
         tokens ? fact('Tokens', tokens) : '',
         vote.cost_usd ? fact('Cost', `$${Number(vote.cost_usd).toFixed(4)}`) : ''
       ].join('');
