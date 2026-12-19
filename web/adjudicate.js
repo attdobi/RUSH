@@ -321,7 +321,7 @@
           <span class="hint">Replace the reference and rescore the panel.</span>
         </div>
         <div class="review-choice">
-          <button type="button" class="adjudicate-btn adjudicate-btn--uncertain" data-verdict="uncertain" ${busy ? 'disabled' : ''} title="needs another SME / more review — stays in the queue.">Uncertain</button>
+          <button type="button" class="adjudicate-btn adjudicate-btn--uncertain" data-verdict="uncertain" ${busy ? 'disabled' : ''} title="Needs another SME or more review. The item stays in the queue.">Uncertain</button>
           <span class="hint">Needs another SME or more review. The item stays in the queue.</span>
         </div>
         ${busy ? '<span class="hint review-state" role="status">saving…</span>' : (done ? `<div class="review-state">${done}</div>` : '')}
@@ -398,10 +398,51 @@
     };
   }
 
+  // A re-render replaces the table. These two keep the keyboard user on the
+  // control they were using instead of dropping focus back to the page.
+  function rememberFocus(host) {
+    const el = document.activeElement;
+    if (!el || el === document.body || !host.contains(el)) return null;
+    return {
+      id: el.id || '',
+      sort: el.dataset.sort || '',
+      toggleKey: el.classList.contains('experiment-detail-toggle') ? (el.dataset.key || '') : '',
+      evidenceKey: el.dataset.evidenceKey || '',
+      preview: el.classList.contains('review-preview'),
+      pager: !!el.closest('.adjudicate-pager'),
+      page: el.dataset.page,
+      pageDelta: el.dataset.pageDelta
+    };
+  }
+
+  function restoreFocus(host, was) {
+    if (!was || host.contains(document.activeElement)) return;
+    const all = (selector) => [...host.querySelectorAll(selector)];
+    let el = null;
+    if (was.id) el = document.getElementById(was.id);
+    else if (was.sort) el = all('th[data-sort]').find((th) => th.dataset.sort === was.sort);
+    else if (was.toggleKey) el = all('.experiment-detail-toggle').find((b) => b.dataset.key === was.toggleKey);
+    else if (was.evidenceKey) {
+      el = all('[data-evidence-key]').find((b) => b.dataset.evidenceKey === was.evidenceKey
+        && b.classList.contains('review-preview') === was.preview);
+    } else if (was.pager) {
+      // The view returns to the top of the table, so focus goes to the top pager.
+      const pager = host.querySelector('.adjudicate-pager');
+      el = (was.pageDelta !== undefined && pager?.querySelector(`[data-page-delta="${was.pageDelta}"]:not(:disabled)`))
+        || pager?.querySelector('[aria-current="page"]');
+    }
+    if (el && host.contains(el)) el.focus({ preventScroll: true });
+  }
+
   function render() {
     const host = $('#adjudicateTable');
     const summaryHost = $('#adjudicateSummary');
     if (!host) return;
+    const focusWas = rememberFocus(host);
+    try { renderInto(host, summaryHost); } finally { restoreFocus(host, focusWas); }
+  }
+
+  function renderInto(host, summaryHost) {
     if (!state.items) {
       host.innerHTML = `<div class="results-skeleton" role="status"><span class="results-vh">Loading…</span>${
         '<span class="ui-skeleton" aria-hidden="true"></span>'.repeat(5)}</div>`;
@@ -493,12 +534,12 @@
     }).join('');
     state.opened = null;
     const head = COLUMNS.map((c) => {
-      if (!c.sortable && c.sortable !== undefined) return `<th><span class="results-vh">Review</span></th>`;
-      if (c.get === undefined) return `<th>${esc(c.label)}</th>`;
+      if (!c.sortable && c.sortable !== undefined) return `<th scope="col"><span class="results-vh">Review</span></th>`;
+      if (c.get === undefined) return `<th scope="col">${esc(c.label)}</th>`;
       const active = state.sortKey === c.key;
       const arrow = `<span class="adjudicate-sort-arrow" aria-hidden="true">${active ? (state.sortDir === -1 ? '▾' : '▴') : ''}</span>`;
       const tip = c.title ? ` data-tip="${esc(c.title)}"` : '';
-      return `<th class="adjudicate-sortable${active ? ' adjudicate-sorted' : ''}" tabindex="0" aria-sort="${active ? (state.sortDir === 1 ? 'ascending' : 'descending') : 'none'}" data-sort="${c.key}" data-col="${c.key}"${tip}>${esc(c.label)}${arrow}</th>`;
+      return `<th scope="col" class="adjudicate-sortable${active ? ' adjudicate-sorted' : ''}" tabindex="0" aria-sort="${active ? (state.sortDir === 1 ? 'ascending' : 'descending') : 'none'}" data-sort="${c.key}" data-col="${c.key}"${tip}>${esc(c.label)}${arrow}</th>`;
     }).join('');
     // Keep every sort key available when column headers collapse on phones.
     const mobileSort = `<div class="result-sort">
