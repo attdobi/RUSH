@@ -1,171 +1,109 @@
-/* Overview and example */
-.view-about main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
-#aboutContent {font-size:16px;line-height:1.57}
-.intro-spread {display:grid;grid-template-columns:1.12fr 1fr;align-items:center;padding:clamp(42px,4vw,62px) 0;position:relative}
-.intro-copy {position:relative;z-index:1;pointer-events:none}
-.intro-copy > * {pointer-events:auto}
-.loop-field {min-width:0;width:111%;margin-left:-7%;pointer-events:none}
-#loopArt {width:100%;aspect-ratio:3/2;display:block}
-.intro-spread .loop-hero {width:100%;min-width:0}
-.overline,.decision small {font:600 12px/1.4 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--nav-ink)}
-.overline {display:flex;align-items:center;gap:12px;margin-bottom:22px}
-.overline::before {content:'';width:26px;height:2px;background:currentColor}
-.intro-spread h1 {font-size:clamp(38px,4.38vw,59px);font-weight:640;letter-spacing:-.032em;line-height:1.08;margin-bottom:22px;text-wrap:balance}
-.intro-spread h1 span {color:var(--nav-ink)}
-.intro-text {font-size:clamp(16px,1.36vw,18px);letter-spacing:-.008em;line-height:1.62;max-width:50ch;margin:0;color:var(--muted)}
-.intro-actions,.case-actions,.topic-head,.end-links,.sources,.context-note,.about-jumps,.about-jumps a {display:flex;align-items:center;flex-wrap:wrap;gap:15px}
-.intro-actions {margin-top:32px;gap:14px}
-.intro-actions a,.case-actions button,.end-links a,.cost-controls button {
-  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;gap:10px;padding:0 18px;
-  border-radius:8px;border:1px solid var(--edge);color:var(--text);background:var(--panel);
-  min-height:46px;font-size:14px;font-weight:600;letter-spacing:-.006em;
+/* Technical reference on the Overview page: the long-form content that reference.js puts
+   inside the folds (prose, formulas, tables, code and the architecture diagram).
+   The page layout, the fold shells and every control are in overview.css.
+   Colours come from the tokens in interface.css and system.css, so both themes follow. */
+
+/* Reading column */
+.about-doc .about-columns {columns:auto}
+.about-doc .about-section {margin:0;padding:0;border:0;background:none;box-shadow:none;break-inside:auto}
+.about-doc .about-section + .about-section {margin-top:36px}
+.about-doc :is(p,h3,h4,ul) {max-width:78ch}
+.about-doc :is(.about-eq,.about-tier-table) {max-width:860px}
+.about-doc h3 {
+  margin:0 0 10px;font-size:19px;font-weight:630;line-height:1.3;letter-spacing:-.015em;color:var(--text);text-wrap:balance;
 }
-.intro-actions .glyph,.case-actions .glyph,.end-links .glyph {width:17px;height:17px}
-.intro-actions a:hover,.case-actions button:hover,.cost-controls button:hover,.end-links a:hover {background:var(--hover);border-color:var(--muted)}
-.intro-actions a.demo-action {background:var(--action);color:var(--on-action);border-color:transparent;font-weight:650}
-.intro-actions a.demo-action:hover {filter:brightness(1.07)}
-.about-jumps {border-block:1px solid var(--line);gap:clamp(24px,4vw,62px)}
-.about-jumps a {gap:10px;font-size:14px;font-weight:550;color:var(--muted);min-height:60px}
-.about-jumps a .glyph {width:17px;height:17px}
-.about-jumps a .glyph:last-child {width:14px;height:14px}
-.about-jumps a:hover {color:var(--nav-ink)}
-.topic {padding:44px 0 50px;scroll-margin-top:0}
-.topic+.topic,.end-links {border-top:1px solid var(--line)}
-.topic-head,.end-links {justify-content:space-between}
-.topic-head {margin-bottom:22px}
-.topic-head h2 {font-size:clamp(27px,2.45vw,34px);font-weight:630;line-height:1.18;letter-spacing:-.025em;margin:0}
-.context-note,.sources,#price-status,.topic .rates-note {font-size:14px;color:var(--muted)}
-.context-note {gap:8px}
-.context-note i {display:inline-block;width:3px;height:3px;border-radius:50%;background:var(--muted);margin:0 3px}
-.context-note .glyph,.judge-icon .glyph {width:17px;height:17px}
-.topic > p {max-width:84ch;color:var(--muted)}
-.walkthrough {background:var(--panel);border-radius:14px;border:1px solid var(--line);overflow:hidden;display:grid;grid-template-columns:1.1fr 1fr;column-gap:6%}
-.stages {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-column:1/-1}
-.stages button {display:flex;align-items:center;justify-content:center;background:var(--well);color:var(--muted);font-size:15px;font-weight:550;border:0;border-bottom:1px solid var(--line);gap:12px;min-height:68px;cursor:pointer}
-.stages button+button {border-left:1px solid var(--line)}
-.stages button:hover {color:var(--text);background:var(--hover)}
-.stages button[aria-pressed=true] {color:var(--nav-ink);background:var(--active);box-shadow:inset 0 -2px var(--nav-ink)}
-.stages button:focus-visible {outline-offset:-5px}
-#case-body {display:contents}
-#case-body > div:first-child {padding:36px 0 0 7%}
-#case-body h3 {font-size:clamp(21px,1.95vw,26px);letter-spacing:-.02em;font-weight:620;line-height:1.3;margin:0 0 12px}
-#case-body p {color:var(--muted);margin:0;line-height:1.65}
-.evidence {grid-column:2;grid-row:2/4;display:grid;align-items:center;padding:28px 8% 28px 0}
-.decision,.votes {background:var(--well);border:1px solid var(--line);border-radius:10px}
-.decision {padding:24px}
-.decision strong {display:block;font-size:19px;font-weight:600;line-height:1.35;letter-spacing:-.02em;margin:8px 0}
-.decision p {font-size:14px}
-.stage-3 small {color:var(--gold)}
-.votes > div {display:flex;align-items:center;gap:10px;padding:13px 20px;font-size:15px}
-.votes > div+div {border-top:1px solid var(--line)}
-.judge-icon {color:var(--muted);display:flex}
-.votes b {margin-left:auto;background:var(--cool-fill);color:var(--cool-ink);padding:3px 10px;border-radius:5px;font-weight:550;font-size:13px}
-.votes b.agree {background:var(--good-fill);color:var(--good-ink)}
-.case-actions {padding:24px 0 36px 7%;gap:20px}
-.case-actions button {background:var(--panel-2);min-height:40px;padding:0 14px}
-#step-count {color:var(--muted);font:13px var(--mono)}
-.end-links {padding-top:24px}
-.end-links a:first-child {background:none;border:none;color:var(--muted);padding-left:0}
-@media(max-width:920px) {
-  .intro-spread {grid-template-columns:1.3fr 1fr}
-  .intro-actions {gap:9px}
-  .intro-actions a {padding:0 12px;font-size:13px;gap:7px}
-  .loop-field {margin-left:-6%;width:112%}
-  .stages button {font-size:14px;gap:8px}
-}
-@media(max-width:760px) {
-  .intro-spread {grid-template-columns:1fr;gap:0;padding:38px 0 6px}
-  .intro-spread h1 {font-size:clamp(29px,8.6vw,48px);line-height:1.1;margin-bottom:16px}
-  .intro-text {font-size:16px;line-height:1.54;max-width:52ch}
-  .intro-actions {margin-top:22px}
-  .overline {font-size:11px;margin-bottom:15px}
-  .loop-field {width:100%;max-width:414px;margin:15px auto 8px}
-  .intro-spread .loop-hero {max-width:440px;margin:22px auto 8px}
-  .about-jumps {gap:8px;justify-content:space-between}
-  .about-jumps a {gap:3px;min-height:52px;font-size:clamp(11.5px,3.25vw,14px)}
-  .about-jumps a .glyph:first-child {display:none}
-  .topic {padding:30px 0 34px}
-  .topic-head {gap:9px;margin-bottom:18px}
-  .context-note {font-size:13px}
-  .walkthrough {display:block}
-  .stages {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .stages button {justify-content:start;padding:0 12px;font-size:clamp(12px,3.4vw,15px);min-height:54px}
-  .stages .glyph {width:17px;height:17px}
-  #case-body > div:first-child {padding:22px 18px 0}
-  .evidence {padding:18px 18px 0}
-  .decision {padding:16px}
-  .votes > div {padding:11px 14px;font-size:14px}
-  .case-actions {padding:20px 18px}
-  #case-body p {font-size:15px}
-  .end-links a {font-size:13px;padding-inline:10px}
-}
-@media(max-width:435px) {
-  .intro-actions a {padding:0 10px;font-size:clamp(11.5px,3.3vw,14px);gap:6px}
-  .intro-actions .demo-action .glyph {display:none}
-}
-@media(max-width:365px) {
-  .intro-actions a {padding:0 8px}
-  .about-jumps .glyph {display:none}
-  .stages button {gap:6px;padding:0 8px}
+.about-doc h4 {margin:26px 0 8px;font:600 12px/1.4 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--text)}
+.about-doc p {margin:0 0 12px;font-size:15.5px;line-height:1.68;color:var(--muted);text-wrap:pretty}
+.about-doc .doc-body > :last-child,.about-doc .about-section > :last-child {margin-bottom:0}
+.about-doc strong {font-weight:600;color:var(--text)}
+.about-doc em {color:var(--text)}
+.about-doc var {font-style:italic;color:var(--text)}
+.about-doc a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
+.about-doc a:hover {text-decoration-thickness:2px}
+.about-doc code {
+  padding:1px 6px;border-radius:var(--r-xs);background:color-mix(in srgb,var(--blue) 13%,transparent);color:var(--text);
+  font:450 .86em/1.5 var(--mono);overflow-wrap:anywhere;
 }
 
-/* Cost calculator and technical reference */
-.cost-controls {display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 1.25fr auto;gap:16px;margin:28px 0 18px}
-.cost-controls label {display:grid;grid-template-rows:1fr auto;gap:6px;font-size:14px;font-weight:550;min-width:0}
-.cost-controls input,.cost-controls select,.cost-controls button {padding:10px;border:1px solid var(--edge);color:var(--text);border-radius:7px;background:var(--panel);font:400 15px var(--font-sans,system-ui);width:100%;height:44px;min-height:44px;min-width:0}
-.cost-controls button {align-self:end;padding-inline:20px;font-weight:550}
-.cost-controls input:invalid {border-color:var(--red)}
-.price-scroll {overflow:auto;max-height:490px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
-.prices {width:100%;display:table;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
-.prices td,.prices th {padding:12px 18px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
-.prices th:first-child {text-align:left}
-.prices thead th {position:sticky;top:0;background:var(--panel-2);color:var(--muted);font-size:13px;font-weight:600}
-.prices tbody th {font:14px var(--mono)}
-.prices td:last-child {font-weight:600;color:var(--nav-ink)}
-.prices td[colspan] {font-size:14px;color:var(--muted);font-weight:400}
-#price-status {margin:12px 0}
-.sources a,.hardware a,.about-doc a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
-.hardware {margin-top:26px;color:var(--muted);font-size:15px}
-.hardware summary {cursor:pointer;font-weight:550;color:var(--text)}
-.hardware p {margin:12px 0}
-#about .about-doc {margin-top:28px}
-.about-doc details {border-top:1px solid var(--line)}
-.about-doc summary {display:flex;justify-content:space-between;align-items:center;gap:10px;padding:18px 0;font-size:18px;font-weight:550;cursor:pointer;list-style:none}
-.about-doc summary::-webkit-details-marker {display:none}
-.about-doc summary:after {content:'+';font-size:22px;color:var(--nav-ink)}
-.about-doc details[open] summary:after {content:'−'}
-.about-doc summary:hover,.about-doc details[open] summary {color:var(--nav-ink)}
-.about-doc details[open] {padding-bottom:28px}
-.about-doc .about-section {margin:0 0 24px;padding:0;box-shadow:none;border:none;background:none}
-.about-doc .about-columns {columns:auto;max-width:860px}
-.about-doc :is(.about-eq,.about-formula,.about-knob-table tr) {background:var(--panel);color:var(--text)}
-.about-doc .about-knob-table td {white-space:normal}
-.about-doc .arch-scroll {background:var(--panel)}
-.about-doc .arch-scroll rect[fill^="rgba"] {fill:var(--panel-2)}
-.about-doc .arch-scroll path[stroke^="rgba"] {stroke:var(--edge)}
-.about-doc .arch-scroll text[fill^="rgba"] {fill:var(--muted)}
-.about-doc .about-tier-table span {color:var(--text);background:var(--panel-2)}
-@media(max-width:820px) {
-  .cost-controls {grid-template-columns:1fr 1fr;gap:12px}
-  .cost-controls :is(input,select) {font-size:16px}
-  .cost-controls button {justify-self:end;width:auto}
+/* Formulas: left side, operator, right side and a note per row */
+.about-doc .about-eq {
+  gap:9px 12px;margin:16px 0;padding:15px 18px;border:1px solid var(--line);border-radius:var(--r-md);
+  background:var(--well);color:var(--text);box-shadow:inset 0 1px 2px var(--hairline);
 }
-@media(max-width:620px) {
-  .about-doc summary {font-size:16px}
+.about-doc .about-eq :is(.eq-l,.eq-r) {font:500 14px/1.55 var(--mono);letter-spacing:0;color:var(--text)}
+.about-doc .about-eq var {font-family:var(--mono);font-style:italic}
+.about-doc .about-eq .eq-op {font:400 14px/1.55 var(--mono);color:var(--muted)}
+.about-doc .about-eq .eq-note {padding-left:8px;font-size:13px;line-height:1.5;color:var(--muted)}
+.about-doc .about-eq .eq-note :is(var,strong) {color:var(--text)}
+.about-doc .about-eq .eq-note var {font-family:var(--font-sans)}
+.about-doc .about-eq-span {margin-top:4px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px;line-height:1.5;color:var(--muted)}
+.about-doc .about-eq :is(sub,sup) {font-size:.72em;line-height:0}
+
+/* Tables: the same look as the tables in the tool views */
+.about-doc table {
+  width:100%;margin:16px 0;border:1px solid var(--line);border-radius:var(--r-md);border-collapse:separate;border-spacing:0;
+  background:var(--well);font-size:13.5px;line-height:1.55;break-inside:auto;
+}
+.about-doc :is(th,td) {padding:11px 14px;border:0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:break-word}
+.about-doc thead th {
+  background:var(--panel-2);color:var(--muted);font:500 11px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;
+}
+.about-doc thead th:first-child {border-top-left-radius:calc(var(--r-md) - 1px)}
+.about-doc thead th:last-child {border-top-right-radius:calc(var(--r-md) - 1px)}
+.about-doc tbody tr:last-child td {border-bottom:0}
+.about-doc td {color:var(--muted)}
+.about-doc td:first-child {color:var(--text);font-weight:600}
+.about-doc .about-tier-table td:first-child {white-space:nowrap}
+.about-doc .about-tier-table .ui-chip {font-weight:650}
+.about-doc .about-knob-table td:nth-child(2) {min-width:11ch;max-width:30ch;white-space:normal;color:var(--text);font-variant-numeric:tabular-nums}
+.about-doc .about-knob-table td:last-child {min-width:32ch}
+
+/* Architecture diagram. The boxes and labels take their fills from the tokens. */
+.about-doc .about-arch {margin:0 0 36px}
+#about .about-arch .arch-scroll {
+  overflow-x:auto;margin:14px 0 0;padding:14px 10px 6px;border:1px solid var(--line);border-radius:var(--r-md);
+  background:radial-gradient(circle,var(--grid-dot) 1px,transparent 1.6px) 0 0/22px 22px,var(--well);
+}
+.about-doc :is(.arch-svg,.arch-svg-mobile) text {font-family:var(--font-sans)}
+.about-doc .arch-node {fill:var(--panel)}
+.about-doc .arch-pill {fill:color-mix(in srgb,var(--blue) 15%,var(--panel))}
+/* Labels that sit on a connector get a halo, so the line never runs through the words. */
+.about-doc .arch-flow {paint-order:stroke;stroke:var(--well);stroke-width:5px;stroke-linejoin:round}
+
+@media(max-width:720px) {
+  .about-doc .about-section + .about-section {margin-top:30px}
   .about-doc,.about-doc .about-section {overflow-wrap:anywhere}
-  .about-doc .about-eq {overflow:auto}
-  .about-doc .arch-scroll {margin:0;padding:4px}
-  .sources {gap:8px;font-size:13px}
-  .price-scroll {max-height:540px}
-  .prices {display:block}
-  .prices thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
-  .prices tbody {display:block}
-  .prices tr {display:grid;grid-template-columns:repeat(3,1fr);padding:12px;gap:6px;border-bottom:1px solid var(--line)}
-  .prices th:first-child,.prices td[colspan] {grid-column:1/-1;padding:0;text-align:left;white-space:normal;border:0}
-  .prices td {padding:0;border:0;text-align:left;white-space:normal;overflow-wrap:anywhere}
-  .prices td:not([colspan])::before {display:block;font-size:11px;color:var(--muted);font-weight:400}
-  .prices td:nth-child(2)::before {content:'Input / 1M'}
-  .prices td:nth-child(3)::before {content:'Output / 1M'}
-  .prices td:nth-child(4)::before {content:'Total USD'}
-  .prices tbody th {font-weight:550;font-size:13px}
+  .about-doc p {font-size:15px}
+  /* Formulas read as lines of text on a phone: the equation wraps, its note follows. */
+  .about-doc .about-eq {display:block;padding:13px 14px}
+  .about-doc .about-eq :is(.eq-l,.eq-op,.eq-r) {display:inline}
+  .about-doc .about-eq .eq-op {margin:0 .55em}
+  .about-doc .about-eq .eq-note,.about-doc .about-eq .eq-note:empty {display:block;margin:3px 0 12px;padding:0}
+  .about-doc .about-eq .eq-note:last-of-type {margin-bottom:0}
+  .about-doc .about-eq-span {display:block;margin-top:12px}
+  .about-doc .about-tier-table {overflow-x:auto}
+  /* The four priority levels become cards: tier, the two signals, then the meaning. */
+  .about-doc .about-tier-table--levels {border:0;border-radius:0;background:none;overflow:visible}
+  .about-doc .about-tier-table--levels thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .about-doc .about-tier-table--levels tbody {display:grid;gap:10px}
+  .about-doc .about-tier-table--levels tr {
+    display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.3fr);align-items:center;gap:8px 14px;
+    padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--well);
+  }
+  .about-doc .about-tier-table--levels td {display:block;padding:0;border:0;color:var(--text)}
+  .about-doc .about-tier-table--levels td:is(:nth-child(2),:nth-child(3))::before {
+    display:block;margin-bottom:2px;font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
+  }
+  .about-doc .about-tier-table--levels td:nth-child(2)::before {content:'Alignment'}
+  .about-doc .about-tier-table--levels td:nth-child(3)::before {content:'LLM consensus'}
+  .about-doc .about-tier-table--levels td:last-child {grid-column:1/-1;color:var(--muted)}
+  #about .about-arch .arch-scroll {margin-inline:-6px;padding:8px 2px 4px;background:var(--well)}
+  /* Each run setting becomes a card: name, default, then what it does. */
+  .about-doc .about-knob-table {border:0;border-radius:0;background:none}
+  .about-doc .about-knob-table tr {margin:0 0 10px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--well)}
+  .about-doc .about-knob-table tr:last-child {margin-bottom:0}
+  .about-doc .about-knob-table td {min-width:0;max-width:none;padding:0;border:0}
+  .about-doc .about-knob-table td:first-child {font-size:14px;white-space:normal}
+  .about-doc .about-knob-table td:nth-child(2) {margin:3px 0 7px;font-size:13px;color:var(--nav-ink)}
+  .about-doc .about-knob-table td:nth-child(2)::before {font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;color:var(--muted)}
 }
