@@ -311,9 +311,16 @@
       const before = /[(\[`'"*]{1,2}$/.exec(parts[i - 1].slice(-2));
       const after = /^[,;:!?)\]`'"*]{1,3}/.exec(parts[i + 1].slice(0, 3));
       const lead = before ? before[0] : '';
-      const trail = match[2] + (after ? after[0] : '');
+      let trail = match[2] + (after ? after[0] : '');
       if (lead) parts[i - 1] = parts[i - 1].slice(0, -lead.length);
       if (after) parts[i + 1] = parts[i + 1].slice(after[0].length);
+      // A full stop after a closing quote or bracket ("`GA.x.y`." or
+      // "(GA.x.y).") is a token of its own for the split. Keep it in the
+      // block too, or it can stand alone at the start of the next line.
+      if (after && parts[i + 1] === '' && /^\.+$/.test(parts[i + 2] || '')) {
+        trail += parts[i + 2];
+        parts[i + 2] = '';
+      }
       parts[i] = { html: `<span class="summary-id-run">${esc(lead)}${idText(match[1])}${esc(trail)}</span>` };
     }
     return parts.map((part) => (typeof part === 'string' ? esc(part) : part.html)).join('');
