@@ -5,26 +5,35 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Default init = the cheapest current judge per provider (Attila's 2026-07-06
-# rule, reapplied to the 18 December 2026 catalog): gpt-6-luna-low,
-# claude-haiku-5-5-low and gemini-3.5-flash-lite. The build that went live on
-# 18 December checked gemini-helium-low in the Gemini slot instead, at about
-# five times the price per call. Attila 2026-12-18: Flash-Lite by default,
-# with Helium as an option, so Helium stays in the picker, unchecked.
+# Default init = the cheapest judge per provider (Attila's 2026-07-06 rule,
+# reapplied to the December 2026 catalog): gpt-6-luna-low,
+# claude-haiku-5-5-low and gemini-3.1-flash-lite.
+# The Gemini slot moved twice in two days. The build that went live on
+# 18 December checked gemini-helium-low, which Attila called far too pricey
+# for a default. He first picked gemini-3.5-flash-lite, then on 2026-12-19
+# asked for gemini-3.1-flash-lite, "the bare minimum to start testing". It is
+# also the July Gemini default. Google shuts it down on 2027-05-07 and names
+# 3.5 Flash-Lite as the successor, so both stay in the picker, with Helium.
 # Attila 2026-07-07 dropped Haiku 4.5 for cost. Haiku 5.5 lists at a tenth of
 # that rate, so the Anthropic slot is back. The local pair is opt-in because
-# it needs LM Studio. The July picks stay selectable for replays.
+# it needs LM Studio. The other July picks stay selectable for replays.
 EXPECTED_DEFAULT_CHECKED = {
     "openai/gpt-6-luna-low",
     "anthropic/claude-haiku-5-5-low",
-    "google/gemini-3.5-flash-lite",
+    "google/gemini-3.1-flash-lite",
 }
 
+# July defaults that are no longer checked. Gemini 3.1 Flash-Lite was the
+# fourth and is checked again.
 JULY_DEFAULTS = {
     "openai/gpt-5.4-mini-low",
-    "google/gemini-3.1-flash-lite",
     "local/qwen2.5-vl-7b",
     "local/gemma-4-26b-a4b-qat",
+}
+
+GEMINI_ALTERNATIVES = {
+    "google/gemini-3.5-flash-lite",
+    "google/gemini-helium-low",
 }
 
 UNCHECKED_REASONING_VARIANTS = {
@@ -84,8 +93,8 @@ def test_run_trigger_default_panel_is_diverse_low_reasoning() -> None:
 
     assert {model_id for model_id, checked in entries.items() if checked} == EXPECTED_DEFAULT_CHECKED
     assert NEW_PANEL_IDS <= set(entries)
-    assert JULY_DEFAULTS <= set(entries)
-    assert not any(entries[model_id] for model_id in JULY_DEFAULTS)
+    assert JULY_DEFAULTS | GEMINI_ALTERNATIVES <= set(entries)
+    assert not any(entries[model_id] for model_id in JULY_DEFAULTS | GEMINI_ALTERNATIVES)
     assert "anthropic/claude-sonnet-5" not in entries
     assert "anthropic/claude-haiku-4-5" not in entries
 

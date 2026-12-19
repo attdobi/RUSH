@@ -371,7 +371,7 @@
       <table class="about-knob-table">
         <thead><tr><th>Knob</th><th>Default</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td>Judges</td><td>GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.5 Flash-Lite</td><td>Each judge receives the same examples. The default uses the lowest-cost current judge from each of three providers. Change the panel to compare two to five models.</td></tr>
+          <tr><td>Judges</td><td>GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.1 Flash-Lite</td><td>Each judge receives the same examples. The default uses the lowest-cost judge from each of three providers. Change the panel to compare two to five models.</td></tr>
           <tr><td>Cycles <var>k</var></td><td>5</td><td>Optimization steps per run — each cycle proposes at most one policy edit. Accepted edits mint version <code>v&lt;run&gt;.&lt;k&gt;</code>.</td></tr>
           <tr><td>Train batch <var>N</var></td><td>20</td><td>Fresh seeded mini-batch labeled every cycle. Its misalignments are the raw gradient signal.</td></tr>
           <tr><td>Selection set size <var>T</var></td><td>100</td><td>The run's fixed test partition, drawn once at k=0 and reused all run — the gate's yardstick.</td></tr>
