@@ -99,7 +99,7 @@
 #policyGraphSvgWrap .policy-ring {fill:none;stroke:color-mix(in srgb,var(--text) 9%,transparent);stroke-width:1;stroke-dasharray:2 7;pointer-events:none}
 #policyGraphSvgWrap .policy-link {
   fill:none;pointer-events:none;stroke-linecap:round;stroke-width:1.3;stroke-dasharray:none;opacity:1;
-  stroke:color-mix(in srgb,var(--link-color) 46%,transparent);
+  stroke:color-mix(in srgb,var(--link-color) 72%,transparent);
 }
 #policyGraphSvgWrap .policy-link.same-family {stroke-width:1.6;stroke:color-mix(in srgb,var(--link-color) 66%,transparent)}
 #policyGraphSvgWrap .policy-link.cross-family {stroke-dasharray:7 5;stroke:color-mix(in srgb,var(--link-color) 72%,transparent)}
