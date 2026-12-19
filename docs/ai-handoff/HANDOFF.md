@@ -4,7 +4,7 @@
 
 > Newest notes first. Everything below the next horizontal rule is the July handoff and is historical.
 
-**Branch:** `claude/project-thread-g78v7o`, pull request 2 into `main`. Not merged and not deployed.
+**Branch:** `claude/project-thread-g78v7o`, pull request 2. Merged into `main` on 19 December 2026 as `695b00b`, at Attila's word. Not deployed: the site still serves the earlier build with Helium as the default Gemini judge.
 **Base:** `main` at `9adf51a`, merged in on 19 December. That is the Mac mini's dark build (`claude/mini-live-build` at `07486c1`) plus the site redesign, the Prompt lab and the public-repository scrub. Read [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) for the front end and [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md) for how the tree relates to the Mac mini.
 **Author:** Claude (Fable 5.2), working in a cloud checkout with no access to the Mac mini and no provider keys. No provider was called.
 
@@ -49,7 +49,7 @@ All on the tree merged with `main` at `9adf51a`, in a cloud clone with no run hi
 1. **Default Gemini judge: decided.** Attila chose Flash-Lite on 18 December 2026 (Pacific), with Helium kept as an option in the picker. That is what this branch ships. The site still serves Helium as the default until this branch is deployed.
 2. **Live smoke test on the Mac mini, after Attila allows paid calls.** Plan and then run two images per new id, for example `python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-6.1-terra-low,google/gemini-helium-low --split dev_golden --limit 2 --live --allow-spend`. Watch for a 400 on `reasoning_effort`, `thinkingLevel`, `cacheControl` or `max_output_tokens`, for `MAX_TOKENS` finishes and for `parse_failed`. Fable 5.2 needs 30 day data retention on the Anthropic account.
 3. **Rerun `tests/smoke.cjs` and `tests/layout.cjs` on the mini with real run history.** Long real labels and Summary rows cannot be checked in a clone.
-4. **Merge and release.** Pull request 2 targets `main` and merges cleanly. Merging does not change the site. The site changes only when the mini cuts a release, and each release needs Attila's go-ahead. The release must carry `pipeline/providers/registry.py` as well as the three web files, or the output cap change stays behind.
+4. **Release.** Pull request 2 is merged, which does not change the site. The site changes only when the mini cuts a release, and each release needs Attila's go-ahead. The release must carry `pipeline/providers/registry.py` as well as the three web files, or the output cap change stays behind.
 5. **Paths with no model selector still use GPT 5.5:** `DEFAULT_POLICY_MODEL` in `pipeline/policy_diff.py`, `web/policy-diff.js` and `web/policy-grow.js`, `DEFAULT_DRAFTER_MODEL` and `DEFAULT_GATE_MODEL` in `pipeline/experiment/__init__.py`, the fallbacks in `pipeline/web/_safety.py` and the script defaults. Move them to Sol after one live Sol draft succeeds.
 6. **1 January 2027:** 3.6 Flash and 3.8 Flash double. The schedule is in `pricing.py`. Restart workers and reload the page.
 7. **Gemini 4 caching.** Helium, Neon and Carbon opt out of cache writes, so the 12 January 2027 write charge does not apply and nothing is read from cache either. Measure whether caching a shared policy prefix would be cheaper for bulk runs before removing the opt-out.
