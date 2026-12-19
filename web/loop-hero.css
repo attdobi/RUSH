@@ -125,7 +125,7 @@
 .lh-station[data-station="0"] .lh-votes { display: inline-flex; }
 .lh-votes b { width: 7px; height: 7px; border-radius: 50%; background: var(--lh-violet); }
 .lh-votes b[data-vote="b"] { background: var(--lh-mint); }
-.lh-caption { margin: 12px 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--muted, #93a0b4); max-width: 62ch; }
+.lh-caption { margin: 12px 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 62ch; }
 
 /* Narrow hosts: square stage, one readout line beneath it. */
 .loop-hero.is-compact .lh-stage { aspect-ratio: 1; border-radius: 22px; }
