@@ -11,6 +11,7 @@ Written 2026-12-19 by Claude (cloud thread "Revamp RUSH website UI") for Attila 
 - The third round (below, "Third round: Prompt lab tab and phone polish") moved the policy views into a new Prompt lab tab. It is front end only.
 - The fourth round (below, "Fourth round: explorer views for the graph and the tree") added an Explore view, a Records table, metadata cards, a path finder and foldable tree branches. It is front end only and reads the same GET routes.
 - The fifth round (below, "Fifth round: the Prompt lab prototype merged in") merged the branch `explore/prompt-lab` into this one. It added a learning sandbox as a fifth part of the Prompt lab. It is front end only and sends no request of its own.
+- The sixth round (below, "Sixth round: nothing machine-specific in public") took home folders, user names, the service label and host commands out of the tracked files and out of what the web server returns. It changes `pipeline/web/handlers_runs.py` and `pipeline/web/handlers_experiment.py`, so it reaches the live site only with a release that carries those two files.
 - Release rule from Attila, 2026-12-19: he asked by voice for finished work to be pushed to main and deployed so he can see it, then chose "Do not release yet" for this pull request. Nothing from this branch goes to `main` or to the site until he says so. `main` (`760841f`) is an ancestor of this branch, so it can be fast-forwarded when he does.
 
 ## What this round did
@@ -367,6 +368,30 @@ Run on the tree of this round's merge commit in a cloud clone, Chromium through 
 2. The sandbox and the decision tree part are two different things with similar pictures: one fits a toy tree in the page, the other shows the tree a run grew. If the sandbox stays, it could start from a real run's fit answers once a tree run is on disk.
 3. The sandbox is hidden with the rest of the lab when the API is offline.
 4. Items 2 to 4 under "For Attila to decide".
+
+## Sixth round: nothing machine-specific in public
+
+Attila, 2026-12-19: "Scrub anything that's not needed in public. Internal local paths can remain in notes on our machine with a git ignore". Same branch, one commit after the merge commit `97feb7e`. Published git history was not rewritten, so earlier commits still contain what this round removed. Rewriting history is a separate decision for Attila: it would break the open pull requests and every clone, including the checkout the live site runs on, and nothing removed here is a secret.
+
+The rule, now in `AGENTS.md`: tracked files and API responses carry no absolute path, home folder, user name, host name or service label, and no commands for operating a host. Machine notes go in `local-notes/` or a `*.local.md` file, both ignored by git.
+
+What changed:
+
+- **What the site returns.** `GET /api/health` no longer has `repo_root` (nothing read it). `GET /api/area-stats` gives `manifest` relative to the repository root; the Run page only tests how that value ends. Every JSON response now passes through `public_text` in `pipeline/web/handlers_runs.py`, which replaces the repository root with `<repo>` and the home folder with `~`. That covers the `log_tail` in run status, error messages built from exceptions, and anything a stored run file may hold. It skips a home folder such as `/root`, which is too short to replace safely.
+- **Files.** Absolute paths were replaced in `pipeline/providers/openai_client.py` (a docstring), `docs/web/api-contract.md`, `docs/EXECUTION-PLAN-bulk-labeling-v1.md`, `docs/openai-labeling-source-review.md`, `docs/ai-handoff/SESSION-2026-07-05-fable5.md`, `data/images/genai-classification/README.md` and the first line of `tests/smoke.cjs`. `.claude/launch.json` now starts its five preview servers with paths relative to the project folder, which is the folder Claude Code starts them in, and leaves out `--repo-root`, which defaults to the checkout.
+- **Handoffs.** `HANDOFF-mac-mini-rush-ui.md`, `HANDOFF-mini-live-build.md`, `HANDOFF-prompt-lab.md` and `HANDOFF.md` no longer give the mini's folder layout, the launch agent's label or the commands for checking, switching and rolling back the service. They say what each step is and point to the machine notes. The full text is still in the mini's local RUSH-ui handoff, which was never pushed.
+- **Two tests that always failed on the mini.** `tests/test_run_registry.py` named the mini's home folder to prove the runner path is not hardcoded, so both tests failed whenever pytest ran from that folder. They now check that the interpreter is the checkout's or the running one. Not yet run on the mini.
+- **Guard.** `tests/test_public_hygiene.py` scans every tracked text file for a home folder with a user name, the GitHub folder under a home directory, the macOS private temporary folder and a launch agent label (the patterns are at the top of the test), checks that the notes folder is ignored, checks the `manifest` value, and checks the response filter. Placeholders such as `/Users/someone` pass.
+- **The memory index.** Four chunks of `docs/ai-handoff/memory-embeddings/index.jsonl` had their text patched by hand. Their vectors are unchanged, because the embedding model is not available in a cloud clone. Rebuild with `scripts/build_memory_embeddings.py` on a machine that has it.
+
+Left as it is, on purpose:
+
+- `postgresql:///adobi`, the default label store address in `pipeline/labelstore/__init__.py` and `pipeline/label_cache.py`. It is a working default, and changing it could point a machine at another database. `RUSH_DB_URL` overrides it.
+- `~/Downloads/mnist_png`, a default source folder in two scripts and the MNIST notes. It names no user.
+- The loopback port 8766, which is the web server's default in code.
+- The names "Mac mini" and "RUSH-ui", commit hashes and build ids in the handoffs.
+
+Checks, cloud clone: `RUSH_PORTABLE=1 pytest -q tests` gave 720 passed, 3 skipped and the one known failure in `tests/test_panel_defaults.py`. A sweep of every GET route found no absolute path in any response. `tests/smoke.cjs` passed for both datasets at 390 and 1440 pixels. Not checked: responses on the mini with real run data, and the launch configurations on Attila's MacBook.
 
 ## Checks
 

@@ -153,7 +153,11 @@ def handle_area_stats(
     portable sample on sparse clones, the full manifest where the source
     image tree exists.
     """
-    from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default
+    from pipeline.io_paths import (
+        MNIST_SAMPLE_MANIFEST,
+        REPO_ROOT,
+        genai_manifest_default,
+    )
     from pipeline.manifest import load_records
 
     from .demo_area import MNIST_POLICY_AREA, area_from_query
@@ -184,12 +188,26 @@ def handle_area_stats(
             sampling_seed = None
     return 200, {
         "area": area,
-        "manifest": str(manifest),
+        "manifest": _public_manifest_path(manifest, REPO_ROOT),
         "splits": splits,
         "total": sum(splits.values()),
         "sampling_seed": sampling_seed,
         "mint_running": (area != MNIST_POLICY_AREA) and _mint_status() is not None,
     }
+
+
+def _public_manifest_path(manifest: Path, repo_root: Path) -> str:
+    """Name a manifest for a public response without the host's folders.
+
+    The site is public, so a response never carries an absolute path. Inside
+    the repository the path is given relative to its root; anywhere else only
+    the file name is kept.
+    """
+    resolved = Path(manifest).resolve()
+    try:
+        return resolved.relative_to(Path(repo_root).resolve()).as_posix()
+    except ValueError:
+        return resolved.name
 
 
 def handle_get_experiment(

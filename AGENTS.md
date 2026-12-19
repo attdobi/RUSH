@@ -2,6 +2,8 @@
 
 Use the current [README](README.md) as the entry point. Keep code, experiments, labels and keys local unless the user authorizes a specific destination. Check the active checkout and branch with `git status --short --branch` and `git worktree list`. Preserve other worktrees and pending edits. Keep environment files and secrets outside version control.
 
+This repository and the site are public. Tracked files and API responses carry no absolute path, home folder, user name, host name or service label, and no commands for operating a host. Write paths relative to the repository root, or use a placeholder such as `<path-to-RUSH>`. Machine notes go in `local-notes/` (or any `*.local.md` file), which git ignores, so they stay on the machine that needs them. `tests/test_public_hygiene.py` checks the tracked files and the two responses that used to carry a path.
+
 ## Split work by responsibility
 
 | Specialist | Files to own | Check before handoff |

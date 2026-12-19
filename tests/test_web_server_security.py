@@ -91,7 +91,10 @@ def test_api_health_still_works(secure_web_server) -> None:
     status, body, _headers = _request(secure_web_server, "GET", "/api/health")
 
     assert status == 200
-    assert json.loads(body.decode("utf-8"))["status"] == "ok"
+    payload = json.loads(body.decode("utf-8"))
+    assert payload["status"] == "ok"
+    # The site is public: the health response names no folder on the host.
+    assert set(payload) == {"status", "server_version", "started_at"}
 
 
 def test_whitelisted_policy_graph_file_served(secure_web_server) -> None:

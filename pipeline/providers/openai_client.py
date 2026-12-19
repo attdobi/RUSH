@@ -1,8 +1,8 @@
 """OpenAI vision labeler.
 
 Uses the ``openai`` SDK's chat-completions API in the GPT-5 reasoning
-shape we know works (see ``/Users/sacsimoto/GitHub/d-ai-trader/config.py::
-ask_openai`` for the reference pattern). We do NOT import or couple to
+shape we know works (see ``config.py::ask_openai`` in the d-ai-trader
+repository for the reference pattern). We do NOT import or couple to
 d-ai-trader; we only mirror the request shape:
 
 * system message + user content array (text + ``image_url``);

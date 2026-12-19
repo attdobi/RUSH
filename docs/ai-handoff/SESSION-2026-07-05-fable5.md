@@ -34,7 +34,7 @@ The GPUs live on **DESKTOP-RTX** (2× RTX 3090, 48 GB VRAM) and the mac mini, sh
 
 ## 3. Code shipped this session (branch `feat/fable-polish-high-priority`, not yet merged)
 
-- **P0 unblock — web runs work off the Mac mini.** `pipeline/web/run_registry.py` hardcoded `/Users/sacsimoto/GitHub/RUSH/.venv/bin/python` as the runner interpreter → `FileNotFoundError` on any other checkout. Replaced with `_runner_python(repo_root)` (prefers repo `.venv`, falls back to `sys.executable`), wrapped `Popen` to clean up + raise a clean `APIError` on spawn failure, and added a catch-all in `handlers_runs.py:handle_api` so non-APIError exceptions return JSON 500 instead of dropping the socket. +2 tests → **421 passing**. Verified end-to-end: `POST /api/runs/start` now spawns with the repo venv.
+- **P0 unblock — web runs work off the Mac mini.** `pipeline/web/run_registry.py` hardcoded the absolute path of the Mac mini's `.venv/bin/python` as the runner interpreter → `FileNotFoundError` on any other checkout. Replaced with `_runner_python(repo_root)` (prefers repo `.venv`, falls back to `sys.executable`), wrapped `Popen` to clean up + raise a clean `APIError` on spawn failure, and added a catch-all in `handlers_runs.py:handle_api` so non-APIError exceptions return JSON 500 instead of dropping the socket. +2 tests → **421 passing**. Verified end-to-end: `POST /api/runs/start` now spawns with the repo venv.
 - **`RUSH_LOCAL_BASE_URL` in the memory scripts** (see §2).
 - **README:** added the escalation-cascade section + enterprise positioning; fixed the broken "Run the web interface" instructions (they pointed at a dead static-server path).
 

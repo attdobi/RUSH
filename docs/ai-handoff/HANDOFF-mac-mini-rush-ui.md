@@ -1,6 +1,6 @@
 # RUSH on the Mac mini
 
-> Public copy of `~/GitHub/RUSH-ui/HANDOFF.md` from the Mac mini as of its local commit `729cfd5` (18 December 2026, 16:50 Pacific). Two passages were shortened before publishing because this repository is public: the name of a private planning folder, and the steps for restoring the original launcher, which say where protected files are kept on the mini. Each is marked "shortened for the public copy". Everything else is unchanged, and the full text is on the mini. Statements such as "No GitHub push was requested" and "No code was pushed" describe the earlier releases. Later that day Attila asked for the live build to be put on GitHub, and it went up as the branch that holds this file. The RUSH-ui repository itself was not pushed.
+> Public copy of the handoff in the Mac mini's local RUSH-ui repository as of its local commit `729cfd5` (18 December 2026, 16:50 Pacific). Two passages were shortened before publishing because this repository is public: the name of a private planning folder, and the steps for restoring the original launcher, which say where protected files are kept on the mini. Each is marked "shortened for the public copy". Everything else is unchanged, and the full text is on the mini. Statements such as "No GitHub push was requested" and "No code was pushed" describe the earlier releases. Later that day Attila asked for the live build to be put on GitHub, and it went up as the branch that holds this file. The RUSH-ui repository itself was not pushed. On 19 December 2026, at Attila's request, the host's folder layout, the service label, the loopback addresses and the commands for checking, switching, rolling back and restoring the service were taken out of this copy as well. They are kept in the machine notes on the mini (`local-notes/`, which git ignores). Where this copy says "the original RUSH checkout" or "RUSH-ui", the full text gives the folder.
 
 Finish every change with a current HANDOFF.md and a local commit on main. Record the actual deployed revision and build separately from subsequent documentation commits. Preserve the original RUSH checkout and its local HTTP queue change. Keep releases and data on the Mac. No GitHub push was requested.
 
@@ -10,7 +10,7 @@ Finish every change with a current HANDOFF.md and a local commit on main. Record
 
 ### Verified deployment
 
-At 16:48 Pacific, December 18, 2026, the service moved to release `a612eb148709588e2ec6097e4958a3c3b9fb55fb` from local `main`, build `20261219-0048-97cc`. Attila asked for the update in the project thread after noticing the new UI was missing from the public site. The next commit records this verification only. The launch agent still points to `~/GitHub/RUSH-ui/current/serve.py`. Rollback target is `releases/1dfe69d9dd79ef6fdc6a6b9400a9bdf4fb2343c8`, the hosted model release, which served as build `20261218-2315-4b36`. Its record is kept as `state/release-20261218-2315-4b36.json`. The first dark release is still in `releases/43cfff78cdc01e0f05d791496f2de6a4d94a1bd4`.
+At 16:48 Pacific, December 18, 2026, the service moved to release `a612eb148709588e2ec6097e4958a3c3b9fb55fb` from local `main`, build `20261219-0048-97cc`. Attila asked for the update in the project thread after noticing the new UI was missing from the public site. The next commit records this verification only. The launch agent still points to `current/serve.py` in RUSH-ui. Rollback target is `releases/1dfe69d9dd79ef6fdc6a6b9400a9bdf4fb2343c8`, the hosted model release, which served as build `20261218-2315-4b36`. Its record is kept as `state/release-20261218-2315-4b36.json`. The first dark release is still in `releases/43cfff78cdc01e0f05d791496f2de6a4d94a1bd4`.
 
 ### What changed
 
@@ -37,16 +37,7 @@ Open points. The second card links Attila's public Claude artifact `https://clau
 
 ### Switching and rolling back
 
-The switch renamed a new symlink over `current` and restarted the agent with `launchctl kickstart -k`. To go back to the hosted model release:
-
-```sh
-cd ~/GitHub/RUSH-ui
-curl -fsS 'http://127.0.0.1:8766/api/jobs?running=1'
-ln -s releases/1dfe69d9dd79ef6fdc6a6b9400a9bdf4fb2343c8 current.next && mv -fh current.next current
-launchctl kickstart -k "gui/$(id -u)/com.attdobi.rush-web"
-curl -fsS http://127.0.0.1:8766/api/build-id
-curl -fsS https://rush.attiladobi.com/api/build-id
-```
+The switch renamed a new symlink over `current` and restarted the launch agent. Going back to the hosted model release is the same in reverse: check that no job is running, point `current` at release `1dfe69d9dd79ef6fdc6a6b9400a9bdf4fb2343c8`, restart the agent and compare the loopback and public build IDs. The commands for this are in the machine notes on the mini (`local-notes/`, which git ignores), not in this public repository.
 
 Continue only if the job list is empty. A restart always produces a new build ID.
 
@@ -54,11 +45,11 @@ Continue only if the job list is empty. A restart always produces a new build ID
 
 [Run configuration](https://rush.attiladobi.com/?demo=genai#loop) · [Calculator](https://rush.attiladobi.com/?demo=genai#about-prices)
 
-The working repository is `~/GitHub/RUSH-ui`, local branch `main`, created from branch `ui` at `7a49831`. The earlier live release was `43cfff7` with build `20261218-2246-0c50`. The original RUSH backend is at `760841f2` with the existing queue change. `051603b` captured upstream files before local changes. Compare the active release to that baseline for provider changes and to `7a49831` for UI changes.
+The working repository is RUSH-ui, local branch `main`, created from branch `ui` at `7a49831`. The earlier live release was `43cfff7` with build `20261218-2246-0c50`. The original RUSH backend is at `760841f2` with the existing queue change. `051603b` captured upstream files before local changes. Compare the active release to that baseline for provider changes and to `7a49831` for UI changes.
 
 ### Verified deployment
 
-At 15:16 Pacific, December 18, 2026, the service was running release `1dfe69d9dd79ef6fdc6a6b9400a9bdf4fb2343c8` from local `main`, build `20261218-2315-4b36`. The next commit records this verification only. The launch agent still points to `~/GitHub/RUSH-ui/current/serve.py`. Rollback target is `releases/43cfff78cdc01e0f05d791496f2de6a4d94a1bd4`. The previous release and its metadata were retained. GitHub main and the protected source download still reference the original backend checkout.
+At 15:16 Pacific, December 18, 2026, the service was running release `1dfe69d9dd79ef6fdc6a6b9400a9bdf4fb2343c8` from local `main`, build `20261218-2315-4b36`. The next commit records this verification only. The launch agent still points to `current/serve.py` in RUSH-ui. Rollback target is `releases/43cfff78cdc01e0f05d791496f2de6a4d94a1bd4`. The previous release and its metadata were retained. GitHub main and the protected source download still reference the original backend checkout.
 
 The public and loopback build IDs, HTML and four versioned assets matched. The public browser walkthrough passed both datasets at both sizes. Each session encountered one missing optional historical result file. Eight screenshots of Default, Extended, Frontier and Current picks matched the preview byte for byte. The original checkout's Git status and inventories of scripts served from web, server, experiments, proposals, runs, policies, seed and image data were unchanged. No active jobs were present before or after the release. No external Git remote is configured here.
 
@@ -90,17 +81,9 @@ Refresh the worker and browser on January 1, 2027 UTC for the scheduled Gemini 3
 - The isolated backend copy passed 431 tests covering web, provider, pricing, cost, runner, caching, experiment and chat paths with the portable manifest. The local suite separately passed 47 tests including overlapping pricing checks. SDK calls used mock transports and synthetic inputs. The installed Google SDK emitted a Python 3.17 deprecation warning. The foundation validator, web sampler, price regeneration check and JavaScript syntax checks passed.
 - The browser walkthrough checks both datasets, theme persistence, direct links, calculator, all three presets and all five views at 390 × 844 and 1440 × 950. The local layout test spans 320 to 1366 pixels. Chromium simulates the phone layout. Physical iPhone Safari was not tested.
 
-```sh
-cd ~/GitHub/RUSH-ui
-git status --short --branch
-readlink current
-cat state/release.json
-~/GitHub/RUSH/.venv/bin/python -B sync_prices.py --check
-RUSH_PORTABLE=1 PYTHONPATH="$PWD/runtime:$HOME/GitHub/RUSH" ~/GitHub/RUSH/.venv/bin/python -B -m pytest -q tests/
-~/GitHub/RUSH/.venv/bin/python -B serve.py --host 127.0.0.1 --port 8876 --repo-root "$HOME/GitHub/RUSH"
-```
+To check a revision, run the price check and the local suite from RUSH-ui with the original checkout's interpreter, then start `serve.py` as a preview on port 8876 with the original checkout as `--repo-root`. The commands for this are in the machine notes on the mini (`local-notes/`, which git ignores), not in this public repository.
 
-Use `node tests/smoke.cjs http://127.0.0.1:8876 /private/tmp/rush-preview` and `node tests/layout.cjs` while the preview runs. Stop the preview when done. Before an authorized deployment confirm an empty active job list and matching build IDs. Export `web`, `runtime` and `serve.py` together with `git archive` into a fresh release directory named by commit. Switch `current` atomically and restart `com.attdobi.rush-web` with launchctl. Verify the build, versioned assets, health and browser flows before recording the result. To revert, restore the prior symlink target and restart after confirming no jobs are active. The first dark release has its own launcher and needs no runtime directory.
+Use `node tests/smoke.cjs http://127.0.0.1:8876 <screenshot-folder>` and `node tests/layout.cjs` while the preview runs. Stop the preview when done. Before an authorized deployment confirm an empty active job list and matching build IDs. Export `web`, `runtime` and `serve.py` together with `git archive` into a fresh release directory named by commit. Switch `current` atomically and restart the launch agent. Verify the build, versioned assets, health and browser flows before recording the result. To revert, restore the prior symlink target and restart after confirming no jobs are active. The first dark release has its own launcher and needs no runtime directory.
 
 ## Earlier dark-mode release · historical record
 
@@ -111,10 +94,10 @@ Use `node tests/smoke.cjs http://127.0.0.1:8876 /private/tmp/rush-preview` and `
 
 | Component | Source |
 | --- | --- |
-| Backend, secrets, data and jobs | `~/GitHub/RUSH` on `main` at [760841f2](https://github.com/attdobi/RUSH/commit/760841f23a8f83c39b147d69b0bed0a1f7643f38) plus the local HTTP queue fix. The verified server file SHA-256 is `f534453487b7b77871cd239b4e67cb9122ecd5361c7416607898e403f0a5e412`. Preserve the existing untracked experiment and policy directories. |
-| UI source | `~/GitHub/RUSH-ui`, local branch `ui` with no remote. The first commit `e906622` is a snapshot of the upstream web directory. Use `git diff e906622 HEAD -- web` for the UI delta. |
-| UI in production | The LaunchAgent points at `~/GitHub/RUSH-ui/current/serve.py`. Check `readlink current` for the deployed commit and `state/release.json` for the launch record. The source tree is separate from the deployed snapshot. |
-| Earlier release | Original web directory under `~/GitHub/RUSH`, build `20261218-2205-7e79`. A restart generates a fresh build ID even after rollback. |
+| Backend, secrets, data and jobs | The original RUSH checkout on `main` at [760841f2](https://github.com/attdobi/RUSH/commit/760841f23a8f83c39b147d69b0bed0a1f7643f38) plus the local HTTP queue fix. The verified server file SHA-256 is `f534453487b7b77871cd239b4e67cb9122ecd5361c7416607898e403f0a5e412`. Preserve the existing untracked experiment and policy directories. |
+| UI source | RUSH-ui, a local repository, branch `ui` with no remote. The first commit `e906622` is a snapshot of the upstream web directory. Use `git diff e906622 HEAD -- web` for the UI delta. |
+| UI in production | The LaunchAgent points at `current/serve.py` in RUSH-ui. Check `readlink current` for the deployed commit and `state/release.json` for the launch record. The source tree is separate from the deployed snapshot. |
+| Earlier release | Original web directory of the original RUSH checkout, build `20261218-2205-7e79`. A restart generates a fresh build ID even after rollback. |
 | Planning notes | A private folder outside this repository (path shortened for the public copy). Keep private planning and the RUSH code separate. |
 
 The launcher changes the static web root only. It imports the original server and keeps the existing loopback binding, request queue, API, allowlisted data paths and job registry. The original GitHub and source download links still reference the backend checkout. No code was pushed. Reconcile the web diff before replacing this release with another branch. Inspect the backend diff and worktrees before any update.
@@ -130,19 +113,9 @@ The launcher changes the static web root only. It imports the original server an
 
 Use the Mac mini's existing RUSH interpreter. Files in the UI release include the web assets, launcher and read-only browser tests. The local Chromium tests use Playwright from the existing Mac npm cache. Only run the extra layout check against the loopback preview.
 
-```sh
-cd ~/GitHub/RUSH-ui
-git status --short --branch
-git log -2 --oneline
-readlink current
-launchctl print "gui/$(id -u)/com.attdobi.rush-web" | grep -E 'state =|pid =|working directory ='
-curl -fsS http://127.0.0.1:8766/api/build-id
-curl -fsS https://rush.attiladobi.com/api/build-id
-curl -fsS 'http://127.0.0.1:8766/api/jobs?running=1'
-~/GitHub/RUSH/.venv/bin/python -B serve.py --host 127.0.0.1 --port 8876 --repo-root "$HOME/GitHub/RUSH"
-```
+Before and after a change, check the RUSH-ui status and log, where `current` points, the launch agent's state, the loopback and public build IDs and the running job list. The commands for this are in the machine notes on the mini (`local-notes/`, which git ignores), not in this public repository.
 
-In another terminal, run `node tests/smoke.cjs http://127.0.0.1:8876 /private/tmp/rush-preview` and `node tests/layout.cjs`. Stop only the preview after testing. The smoke script accepts the public origin for a read-only post-release check. It excludes third-party requests and tolerates missing optional cascade and error logs in historical runs.
+While a preview runs, run `node tests/smoke.cjs http://127.0.0.1:8876 <screenshot-folder>` and `node tests/layout.cjs`. Stop only the preview after testing. The smoke script accepts the public origin for a read-only post-release check. It excludes third-party requests and tolerates missing optional cascade and error logs in historical runs.
 
 The isolated test copy contained the backend with the local queue fix and the new UI. The foundation check, sampler, JavaScript syntax checks and regenerated price comparison passed. The web, review catalog, pricing, cost and cache tests passed 188 checks with the portable manifest. Desktop and phone checks covered both datasets, four review stages, browser Back, theme persistence, direct links, selection and reset, provider filters, Gemini text-only drafting, and the $80 calculator case. Additional local layout checks spanned 320 to 1366 CSS pixels. These checks use existing records without launching work.
 

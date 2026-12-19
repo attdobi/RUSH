@@ -103,7 +103,7 @@ Implementation details:
 - Token budget reference: OpenAI high@1024² ≈ 765 tokens; Anthropic @768² ≈ 600 tokens; Gemini @768² ≈ 1032 tokens. The shared 1024px cap is the cross-provider default for auditability and cost control.
 - These prepared-image metadata fields must be persisted into each label/vote record so downstream scoring/web surfaces can audit cost/quality without embedding image bytes.
 
-OpenAI implementation note: X1 should reference `/Users/sacsimoto/GitHub/d-ai-trader/config.py::ask_openai` for the working GPT-5 vision pattern (system message, user content array with text + base64 `image_url` blocks, `reasoning_effort` handling, JSON `response_format`). Do **not** import or couple to `d-ai-trader`; copy only the clean request-pattern ideas into RUSH.
+OpenAI implementation note: X1 should reference `config.py::ask_openai` in the d-ai-trader repository for the working GPT-5 vision pattern (system message, user content array with text + base64 `image_url` blocks, `reasoning_effort` handling, JSON `response_format`). Do **not** import or couple to `d-ai-trader`; copy only the clean request-pattern ideas into RUSH.
 
 ### .gitignore additions (X2 owns)
 ```

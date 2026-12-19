@@ -1,4 +1,4 @@
-// node smoke.cjs http://127.0.0.1:8876 /private/tmp/rush-preview
+// node smoke.cjs http://127.0.0.1:8876 <screenshot-folder-prefix>
 // Open the UI only. No model providers, writes, or experiment launches.
 'use strict';
 const assert = require('node:assert/strict');
