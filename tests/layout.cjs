@@ -53,6 +53,10 @@ const assert = require('node:assert/strict');
       for(const part of ['tree','history','prompt','graph']){
        await page.click('#policyMode [data-policy-mode="'+part+'"]');await page.waitForTimeout(350);await fit('lab '+part);
       }
+      // So must the graph's Explore and Records views.
+      for(const mode of ['explore','records','map']){
+       await page.click('.pgx-modes [data-graph-mode="'+mode+'"]');await page.waitForTimeout(350);await fit('lab graph '+mode);
+      }
      }
     }
     console.log('Checked',w);

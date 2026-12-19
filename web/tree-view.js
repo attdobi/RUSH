@@ -86,7 +86,9 @@
     graphPick: 0,
     lastPos: new Map(),
     geometry: null,
-    chartIndex: null
+    chartIndex: null,
+    // Questions whose branches are folded away in the diagram.
+    folded: new Set()
   };
   let els = null;
   let measureContext = null;
@@ -204,10 +206,40 @@
       if (node.kind === 'question') { walk(node.yes); walk(node.no); }
     })(root);
     const list = [...reachable.values()];
+    // What lies under each node, and how many fit answers reached it. A run records the
+    // counts on its leaves, so a question's count is the sum over the leaves under it.
+    (function measure(node) {
+      if (!node) return null;
+      if (node.kind !== 'question') {
+        const counts = node.stats?.class_counts && typeof node.stats.class_counts === 'object' ? node.stats.class_counts : null;
+        const total = counts ? Object.values(counts).reduce((sum, value) => sum + (Number(value) || 0), 0) : 0;
+        const n = isNum(node.stats?.n_samples) ? node.stats.n_samples : total;
+        node.below = { leaves: 1, questions: 0, height: 0, labels: new Set([node.label]) };
+        node.flow = n > 0 ? { n, counts: counts || {} } : null;
+        return node;
+      }
+      const sides = [measure(node.yes), measure(node.no)];
+      node.below = {
+        leaves: sides[0].below.leaves + sides[1].below.leaves,
+        questions: 1 + sides[0].below.questions + sides[1].below.questions,
+        height: 1 + Math.max(sides[0].below.height, sides[1].below.height),
+        labels: new Set([...sides[0].below.labels, ...sides[1].below.labels])
+      };
+      if (sides[0].flow && sides[1].flow) {
+        const counts = {};
+        sides.forEach(side => Object.entries(side.flow.counts).forEach(([label, value]) => { counts[label] = (counts[label] || 0) + (Number(value) || 0); }));
+        node.flow = { n: sides[0].flow.n + sides[1].flow.n, counts };
+      } else {
+        node.flow = null;
+      }
+      return node;
+    })(root);
     return {
       version: String(raw?.version || ''),
       root,
       nodes: reachable,
+      // True when every leaf carries its count, so branch widths can show where the answers went.
+      hasFlow: !!root?.flow && root.kind === 'question',
       leaves: list.filter(node => node.kind === 'leaf').length,
       questions: list.filter(node => node.kind === 'question').length,
       depth: list.reduce((max, node) => Math.max(max, node.depth), 0)
@@ -312,7 +344,7 @@
             <div class="tv-canvas" id="tvCanvas">
               <svg id="tvSvg" role="group" aria-label="Decision tree" aria-describedby="tvKeys"></svg>
               <div class="tv-tip" id="tvTip" hidden></div>
-              <p class="ui-sr" id="tvKeys">Arrow keys move between questions and leaves. Y and N follow the yes and no branch. Enter opens one. Escape clears the selection.</p>
+              <p class="ui-sr" id="tvKeys">Arrow keys move between questions and leaves. Y and N follow the yes and no branch. Enter opens one. F folds or opens the branch under a question. Escape clears the selection.</p>
             </div>
             <div class="tv-outline" id="tvOutline" hidden></div>
             <div class="tv-key" id="tvKey"></div>
@@ -353,6 +385,13 @@
       else if (target.id === 'tvPlay') togglePlay();
     });
     els.panel.addEventListener('click', onPanelClick);
+    els.key.addEventListener('click', event => {
+      const button = event.target instanceof Element ? event.target.closest('[data-tv-action="unfold"]') : null;
+      if (!button) return;
+      state.folded.clear();
+      renderTree(true);
+      renderPanel();
+    });
     els.outline.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target.closest('[data-tv-node]') : null;
       if (target) select(target.dataset.tvNode);
@@ -544,41 +583,84 @@
 
   // ---- render: the tree ------------------------------------------------------
 
+  // The share of a leaf's fit answers that carry the leaf's own label. Null without counts.
+  function leafPurity(node) {
+    if (!node.flow || !node.flow.n || !Object.keys(node.flow.counts).length) return null;
+    return Math.max(0, Math.min(1, (Number(node.flow.counts[node.label]) || 0) / node.flow.n));
+  }
+
+  function labelList(labels, most = 3) {
+    const names = [...labels].map(fullLabel);
+    return names.length > most ? `${names.slice(0, most).join(', ')} and ${names.length - most} more` : names.join(', ');
+  }
+
+  // Opens every folded question above a node. Returns true when the picture has to be drawn again.
+  function unfoldTo(id) {
+    let changed = false;
+    pathTo(id).slice(0, -1).forEach(at => { changed = state.folded.delete(at) || changed; });
+    return changed;
+  }
+
+  function toggleFold(id) {
+    const node = current()?.tree.nodes.get(id);
+    if (!node || node.kind !== 'question') return;
+    if (state.folded.has(id)) {
+      state.folded.delete(id);
+    } else {
+      state.folded.add(id);
+      // A selection or a walk inside the branch moves up to the question that now hides it.
+      if (state.selected && state.selected.startsWith(`${id}.`)) state.selected = id;
+      if (state.trace && state.trace.path.some(at => at.startsWith(`${id}.`))) state.trace.path = pathTo(id);
+    }
+    state.hover = null;
+    renderTree(true);
+    renderPanel();
+  }
+
   function nodeText(node) {
     return node.kind === 'question' ? `Q${state.qNumber.get(node.id) || ''}` : shortLabel(node.label);
   }
 
   function computeGeometry(tree, width) {
     const d3 = window.d3;
-    const root = d3.hierarchy(tree.root, node => (node.kind === 'question' ? [node.yes, node.no] : null));
-    const vertical = tree.leaves * MIN_DX + PAD * 2 <= width;
+    const root = d3.hierarchy(tree.root, node => (node.kind === 'question' && !state.folded.has(node.id) ? [node.yes, node.no] : null));
+    // With folded branches the picture has fewer ends and may be shallower than the tree.
+    const ends = root.leaves().length;
+    const deep = root.height;
+    const vertical = ends * MIN_DX + PAD * 2 <= width;
     let size;
     if (vertical) {
-      const dx = Math.max(MIN_DX, Math.min(MAX_DX, (width - PAD * 2) / Math.max(1, tree.leaves)));
+      const dx = Math.max(MIN_DX, Math.min(MAX_DX, (width - PAD * 2) / Math.max(1, ends)));
       d3.tree().nodeSize([dx, DY]).separation(() => 1)(root);
       let min = Infinity;
       let max = -Infinity;
       root.each(d => { min = Math.min(min, d.x); max = Math.max(max, d.x); });
       const offset = (width - (max - min)) / 2 - min;
       root.each(d => { d.px = d.x + offset; d.py = 40 + d.y; });
-      size = { width, height: 40 + tree.depth * DY + 44 };
+      size = { width, height: 40 + deep * DY + 44 };
     } else {
-      const step = Math.max(58, Math.min(132, (width - 64 - 78) / Math.max(1, tree.depth)));
+      const step = Math.max(58, Math.min(132, (width - 64 - 78) / Math.max(1, deep)));
       d3.tree().nodeSize([ROW, step]).separation(() => 1)(root);
       let min = Infinity;
       let max = -Infinity;
       root.each(d => { min = Math.min(min, d.x); max = Math.max(max, d.x); });
       root.each(d => { d.px = 38 + d.y; d.py = 30 + d.x - min; });
-      size = { width: Math.max(width, 38 + tree.depth * step + 78), height: 30 + (max - min) + 30 };
+      size = { width: Math.max(width, 38 + deep * step + 78), height: 30 + (max - min) + 30 };
     }
     const nodes = root.descendants().map(d => {
       const node = d.data;
       const text = nodeText(node);
       const w = node.kind === 'question' ? Math.max(36, textWidth(text) + 18) : Math.max(32, textWidth(text) + 20);
-      return { id: node.id, node, x: d.px, y: d.py, w, h: 30, text, parent: d.parent ? d.parent.data.id : null };
+      const folded = node.kind === 'question' && state.folded.has(node.id);
+      return { id: node.id, node, x: d.px, y: d.py, w, h: 30, text, folded, parent: d.parent ? d.parent.data.id : null };
     });
+    const total = tree.hasFlow ? tree.root.flow.n : 0;
     const at = new Map(nodes.map(item => [item.id, item]));
-    const links = nodes.filter(item => item.parent).map(item => ({ id: item.id, from: at.get(item.parent), to: item, branch: branchOf(item.id) }));
+    const links = nodes.filter(item => item.parent).map(item => ({
+      id: item.id, from: at.get(item.parent), to: item, branch: branchOf(item.id),
+      // The share of all fit answers that took this branch, where the run recorded the counts.
+      share: total && item.node.flow ? item.node.flow.n / total : null
+    }));
     return { vertical, nodes, links, at, ...size };
   }
 
@@ -644,7 +726,9 @@
     });
     linkEnter.append('text').attr('class', 'tv-branch').attr('text-anchor', 'middle').attr('dy', '.35em');
     if (moving) linkEnter.attr('opacity', 0);
-    const allLinks = linkEnter.merge(link).attr('class', d => `tv-link is-${d.branch}`);
+    const allLinks = linkEnter.merge(link).attr('class', d => `tv-link is-${d.branch}`)
+      .style('--tv-w', d => (d.share == null ? null : `${(1.4 + d.share * 9).toFixed(2)}px`));
+    svg.classed('has-flow', version.tree.hasFlow);
     glide(allLinks.select('path')).attr('d', d => linkPath(d.from, d.to, geometry.vertical));
     allLinks.select('text')
       .each(function(d) {
@@ -667,14 +751,20 @@
     nodeEnter.append('rect').attr('class', 'tv-node-shape');
     nodeEnter.append('text').attr('class', 'tv-node-text').attr('text-anchor', 'middle').attr('dy', '.36em');
     nodeEnter.append('circle').attr('class', 'tv-node-new').attr('r', 4.5);
+    nodeEnter.append('rect').attr('class', 'tv-node-track').attr('height', 3).attr('rx', 1.5);
+    nodeEnter.append('rect').attr('class', 'tv-node-meter').attr('height', 3).attr('rx', 1.5);
+    const foldEnter = nodeEnter.append('g').attr('class', 'tv-fold');
+    foldEnter.append('rect').attr('height', 16).attr('rx', 8).attr('y', -8);
+    foldEnter.append('text').attr('text-anchor', 'middle').attr('dy', '.35em');
     nodeEnter
       .on('pointerenter', (event, d) => { if (event.pointerType !== 'touch') setHover(d.id); })
       .on('pointerleave', () => setHover(null))
       .on('focus', function(event, d) { if (this.matches(':focus-visible')) setHover(d.id); })
       .on('blur', () => setHover(null))
-      .on('click', (event, d) => { event.stopPropagation(); select(d.id); });
+      .on('click', (event, d) => { event.stopPropagation(); select(d.id); })
+      .on('dblclick', (event, d) => { event.stopPropagation(); toggleFold(d.id); });
     const allNodes = nodeEnter.merge(node)
-      .attr('class', d => `tv-node kind-${d.node.kind}${version.added.has(d.id) || version.split === d.id ? ' is-new' : ''}`)
+      .attr('class', d => `tv-node kind-${d.node.kind}${version.added.has(d.id) || version.split === d.id ? ' is-new' : ''}${d.folded ? ' is-folded' : ''}`)
       .attr('aria-label', d => nodeAria(d.node));
     allNodes.each(function(d) {
       const group = d3.select(this);
@@ -684,6 +774,18 @@
       group.select('.tv-node-shape').attr('x', -d.w / 2).attr('y', -d.h / 2).attr('width', d.w).attr('height', d.h).attr('rx', round);
       group.select('.tv-node-text').text(d.text);
       group.select('.tv-node-new').attr('cx', d.w / 2 - 2).attr('cy', -d.h / 2 + 2);
+      // Under a leaf: the share of its fit answers that carry the leaf's own label.
+      const purity = d.node.kind === 'leaf' ? leafPurity(d.node) : null;
+      group.select('.tv-node-track').attr('x', -d.w / 2 + 4).attr('y', d.h / 2 + 4).attr('width', purity == null ? 0 : d.w - 8);
+      group.select('.tv-node-meter').attr('x', -d.w / 2 + 4).attr('y', d.h / 2 + 4).attr('width', purity == null ? 0 : Math.max(2, (d.w - 8) * purity));
+      const fold = group.select('.tv-fold').style('display', d.folded ? null : 'none');
+      if (d.folded) {
+        const words = `+${d.node.below.leaves}`;
+        const width = 12 + words.length * 6.4;
+        fold.attr('transform', geometry.vertical ? `translate(0,${d.h / 2 + 12})` : `translate(${d.w / 2 + width / 2 + 4},0)`);
+        fold.select('rect').attr('x', -width / 2).attr('width', width);
+        fold.select('text').text(words);
+      }
     });
     glide(allNodes).attr('transform', d => `translate(${d.x},${d.y})`);
     if (moving) allNodes.transition('fade').duration(420).attr('opacity', 1).on('end', function() { this.removeAttribute('opacity'); });
@@ -694,6 +796,7 @@
   }
 
   function nodeAria(node) {
+    if (node.kind === 'question' && state.folded.has(node.id)) return `Question ${state.qNumber.get(node.id) || ''}: ${node.question}. Folded, ${plural(node.below.leaves, 'leaf', 'leaves')} hidden.`;
     if (node.kind === 'question') return `Question ${state.qNumber.get(node.id) || ''}: ${node.question}`;
     return `Leaf, decides ${fullLabel(node.label)}`;
   }
@@ -725,17 +828,31 @@
     const item = id ? state.geometry?.at.get(id) : null;
     if (!item || els.canvas.hidden) { els.tip.hidden = true; return; }
     const node = item.node;
-    els.tip.replaceChildren();
-    const head = document.createElement('b');
-    head.textContent = node.kind === 'question' ? `Question ${state.qNumber.get(node.id) || ''}` : `Leaf · ${fullLabel(node.label)}`;
-    const body = document.createElement('span');
-    body.textContent = node.kind === 'question'
-      ? node.question
-      : (node.stats?.n_samples != null ? `${plural(node.stats.n_samples, 'fit answer')} ended here` : `Decides ${fullLabel(node.label)}`);
-    els.tip.append(head, body);
+    const tree = current().tree;
+    const question = node.kind === 'question';
+    const where = node.depth ? `${plural(node.depth, 'answer')} in` : 'the start';
+    const rows = [];
+    if (question) rows.push(['Leads to', `${plural(node.below.leaves, 'leaf', 'leaves')}: ${labelList(node.below.labels)}`]);
+    if (node.flow && tree.root.flow) rows.push(['Fit answers', `${node.flow.n} of ${tree.root.flow.n} (${pct(node.flow.n / tree.root.flow.n, 0)})`]);
+    const purity = question ? null : leafPurity(node);
+    if (purity != null) rows.push(['Own label', `${pct(purity, 0)} of them`]);
+    const p = node.provenance;
+    if (question && p) {
+      if (p.cycle != null) rows.push(['Accepted in', `cycle ${p.cycle}`]);
+      if (isNum(p.gain)) rows.push(['Impurity drop', p.gain.toFixed(3)]);
+      if (isNum(p.router_agreement)) rows.push(['Routers agree', pct(p.router_agreement, 0)]);
+    }
+    const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const hint = !question ? '' : state.folded.has(node.id)
+      ? `Folded. ${fine ? 'Double-click' : 'Use the panel'} to open the branch.`
+      : fine ? 'Double-click to fold this branch.' : '';
+    els.tip.innerHTML = `<b>${question ? `Question ${state.qNumber.get(node.id) || ''}` : 'Leaf'} · ${esc(where)}</b>
+      <span>${esc(question ? node.question : `Decides ${fullLabel(node.label)}`)}</span>
+      ${rows.length ? `<dl>${rows.map(([term, value]) => `<div><dt>${esc(term)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>` : ''}
+      ${hint ? `<em>${esc(hint)}</em>` : ''}`;
     els.tip.hidden = false;
     const box = els.canvas;
-    const tipWidth = Math.min(280, box.clientWidth - 16);
+    const tipWidth = Math.min(300, box.clientWidth - 16);
     els.tip.style.width = `${tipWidth}px`;
     const left = Math.max(8, Math.min(box.clientWidth - tipWidth - 8, item.x - box.scrollLeft - tipWidth / 2));
     const height = els.tip.offsetHeight;
@@ -774,9 +891,15 @@
     let go = null;
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(datum.id); return; }
     if (event.key === 'Escape') { event.preventDefault(); if (state.trace) endTrace(); else select(null); return; }
+    if ((event.key === 'f' || event.key === 'F') && node.kind === 'question') {
+      event.preventDefault();
+      toggleFold(datum.id);
+      focusNode(datum.id);
+      return;
+    }
     if (event.key === keys.up) go = parentId(datum.id);
-    else if (event.key === keys.down || event.key === 'y' || event.key === 'Y') go = node.kind === 'question' ? node.yes.id : null;
-    else if (event.key === 'n' || event.key === 'N') go = node.kind === 'question' ? node.no.id : null;
+    else if (event.key === keys.down || event.key === 'y' || event.key === 'Y') go = node.kind === 'question' && !datum.folded ? node.yes.id : null;
+    else if (event.key === 'n' || event.key === 'N') go = node.kind === 'question' && !datum.folded ? node.no.id : null;
     else if (event.key === keys.before) go = sameDepth[position - 1]?.id;
     else if (event.key === keys.after) go = sameDepth[position + 1]?.id;
     else if (event.key === 'Home') go = 'r';
@@ -794,7 +917,10 @@
       <span class="tv-key-item"><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="tv-node-shape tv-key-leaf" x="3" y="2" width="24" height="14" rx="7"/></svg>leaf with its label</span>
       <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-yes" d="M1,4H29"/></svg>yes</span>
       <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-no" d="M1,4H29"/></svg>no</span>
-      ${fresh}`;
+      ${version.tree.hasFlow ? `<span class="tv-key-item"><svg class="tv-key-line tv-key-flow" viewBox="0 0 30 8" aria-hidden="true"><path d="M3,4H27"/></svg>wider branch, more fit answers</span>
+      <span class="tv-key-item"><i class="tv-key-meter" aria-hidden="true"><i></i></i>share of a leaf's answers with its label</span>` : ''}
+      ${fresh}
+      ${state.folded.size && [...state.folded].some(id => version.tree.nodes.get(id)?.kind === 'question') ? '<button type="button" class="tv-unfold" data-tv-action="unfold">Open all branches</button>' : ''}`;
   }
 
   // ---- render: outline -------------------------------------------------------
@@ -846,15 +972,26 @@
       </div>`;
   }
 
+  // What is recorded about a node: where it sits, what lies under it, how many fit answers
+  // reached it, and for a question the numbers of the split that was accepted.
   function provenance(node) {
+    const tree = current().tree;
+    const cells = [['Depth', node.depth ? `${plural(node.depth, 'answer')} from the first question` : 'The first node']];
+    if (node.kind === 'question') {
+      cells.push(['Leaves under it', String(node.below.leaves)]);
+      cells.push(['Longest path below', plural(node.below.height, 'question')]);
+      cells.push(['Can end in', esc(labelList(node.below.labels, 4))]);
+    }
+    if (node.flow && tree.root.flow) cells.push(['Fit answers here', `${node.flow.n} of ${tree.root.flow.n} (${pct(node.flow.n / tree.root.flow.n, 0)})`]);
+    const purity = node.kind === 'leaf' ? leafPurity(node) : null;
+    if (purity != null) cells.push(['Answers with this label', pct(purity, 0)]);
     const p = node.provenance;
-    if (!p) return '';
-    const cells = [];
-    if (p.cycle != null) cells.push(['Accepted in', `cycle ${esc(p.cycle)}`]);
-    if (isNum(p.gain)) cells.push([`Impurity drop${p.criterion ? ` (${esc(p.criterion)})` : ''}`, p.gain.toFixed(3)]);
-    if (isNum(p.p_value)) cells.push(['Permutation p-value', p.p_value < 0.001 ? 'below 0.001' : p.p_value.toFixed(3)]);
-    if (isNum(p.router_agreement)) cells.push(['Routers giving the same answer', pct(p.router_agreement, 0)]);
-    if (!cells.length) return '';
+    if (p) {
+      if (p.cycle != null) cells.push(['Accepted in', `cycle ${esc(p.cycle)}`]);
+      if (isNum(p.gain)) cells.push([`Impurity drop${p.criterion ? ` (${esc(p.criterion)})` : ''}`, p.gain.toFixed(3)]);
+      if (isNum(p.p_value)) cells.push(['Permutation p-value', p.p_value < 0.001 ? 'below 0.001' : p.p_value.toFixed(3)]);
+      if (isNum(p.router_agreement)) cells.push(['Routers giving the same answer', pct(p.router_agreement, 0)]);
+    }
     return `<dl class="tv-meta">${cells.map(([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
   }
 
@@ -900,9 +1037,10 @@
       els.panel.innerHTML = `${top}
         <h4>${esc(node.question)}</h4>
         <div class="tv-nexts">${childChip(node.yes, 'yes')}${childChip(node.no, 'no')}</div>
+        ${state.layout === 'diagram' ? `<div class="tv-fold-row"><button type="button" class="tv-quiet" data-tv-action="fold" aria-pressed="${state.folded.has(node.id)}">${state.folded.has(node.id) ? `Open this branch (${plural(node.below.leaves, 'leaf', 'leaves')})` : 'Fold this branch'}</button></div>` : ''}
         ${node.defaultBranch ? `<p class="tv-fine">When a router gives no usable answer, the tree follows the <b>${esc(node.defaultBranch)}</b> branch.</p>` : ''}
         ${provenance(node)}
-        ${classMix(node.stats)}
+        ${classMix(node.stats || (node.flow ? { class_counts: node.flow.counts } : null))}
         ${node.depth ? `<div class="tv-block"><h5>How an image gets here</h5>${pathList(node.id)}</div>` : ''}`;
       return;
     }
@@ -953,6 +1091,10 @@
       return;
     }
     if (action === 'clear') select(null);
+    else if (action === 'fold') {
+      if (state.selected) toggleFold(state.selected);
+      els.panel.querySelector('[data-tv-action="fold"]')?.focus({ preventScroll: true });
+    }
     else if (action === 'walk') startTrace();
     else if (action === 'trace-end') endTrace();
     else if (action === 'trace-restart') { state.trace.path = ['r']; afterTrace(); }
@@ -966,6 +1108,7 @@
 
   function afterTrace() {
     state.hover = null;
+    if (unfoldTo(state.trace.path[state.trace.path.length - 1])) renderTree(true);
     renderPanel();
     paint();
     const focusTarget = els.panel.querySelector('.tv-answer-btn, [data-tv-action="trace-restart"]:not(:disabled), [data-tv-action="trace-end"]');
@@ -994,6 +1137,7 @@
     const tree = current().tree;
     if (state.trace) { state.trace = null; els.walk.setAttribute('aria-pressed', 'false'); }
     state.selected = id && tree.nodes.has(id) ? id : null;
+    if (state.selected && unfoldTo(state.selected)) renderTree(true);
     renderPanel();
     paint();
   }

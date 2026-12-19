@@ -31,7 +31,9 @@
 
   const MODES = ['graph', 'tree', 'history', 'prompt'];
   const MODE_HASH = { graph: '#lab', tree: '#policy-tree', history: '#lab-history', prompt: '#lab-prompt' };
-  const HASH_MODE = { '#lab-graph': 'graph', '#policy-tree': 'tree', '#lab-history': 'history', '#lab-prompt': 'prompt' };
+  const HASH_MODE = { '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-history': 'history', '#lab-prompt': 'prompt' };
+  // The knowledge graph has three views of its own (graph-explorer.js). Two of them have an address.
+  const GRAPH_VIEW = { '#lab-graph': 'map', '#lab-explore': 'explore', '#lab-records': 'records' };
   const panes = { tree: byId('policy-tree'), history: byId('lab-history'), prompt: byId('lab-prompt') };
   const provenance = byId('provenance');
 
@@ -77,6 +79,7 @@
     const mode = modeForHash(hash);
     if (!mode) return;
     setMode(mode, { hash: false });
+    if (GRAPH_VIEW[hash]) window.rushGraphExplorer?.setMode(GRAPH_VIEW[hash], { hash: false });
     if (hash === '#provenance' && provenance) provenance.open = true;
     const part = Boolean(HASH_MODE[hash]);
     window.requestAnimationFrame(() => {

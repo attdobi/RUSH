@@ -9,6 +9,7 @@ Written 2026-12-19 by Claude (cloud thread "Revamp RUSH website UI") for Attila 
 - Nothing here has been deployed. The site runs from the mini, so the mini has to test this branch with real run data and then cut a release as [HANDOFF-mac-mini-rush-ui.md](HANDOFF-mac-mini-rush-ui.md) describes.
 - The second round (below, "Second round: decision tree view and a more interactive graph") added two read-only GET routes to the web server, so the mini has to restart the web service when it takes this branch. Before that round the branch was front end only.
 - The third round (below, "Third round: Prompt lab tab and phone polish") moved the policy views into a new Prompt lab tab. It is front end only.
+- The fourth round (below, "Fourth round: explorer views for the graph and the tree") added an Explore view, a Records table, metadata cards, a path finder and foldable tree branches. It is front end only and reads the same GET routes.
 - Release rule from Attila, 2026-12-19: he asked by voice for finished work to be pushed to main and deployed so he can see it, then chose "Do not release yet" for this pull request. Nothing from this branch goes to `main` or to the site until he says so. `main` (`760841f`) is an ancestor of this branch, so it can be fast-forwarded when he does.
 
 ## What this round did
@@ -40,8 +41,8 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r88`. Bump it with any asset change.
-- `tree.css` comes after `results.css`, and `lab.css` is the last sheet. `tree-view.js` loads after `policy-graph.js`, and `lab.js` after `tree-view.js`.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r89`. Bump it with any asset change.
+- `tree.css` comes after `results.css`, then `lab.css`, and `explorer.css` is the last sheet. Scripts load in this order: `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`.
 
 ## Copy and behaviour changes that need Attila's yes
 
@@ -209,6 +210,74 @@ Screenshots: `screenshots/design-system/prompt-lab-graph.jpg`, `prompt-lab-judge
 2. The Judge prompt part shows the policy text. The instruction template around it is shown only for MNIST (in the origin fold); for GenAI the fold links to `docs/llm-prompt-template.md`, which the server does not serve (already item 5 under "What is left").
 3. `styles.css` still has the old rules that hide `#provenance` in four views. `lab.css` now covers every view, so they can go.
 4. Proposing and approving policy edits from the lab (d-ai-trader's "Update prompts" flow) was left out on purpose: it would post to the API and can cost money.
+
+## Fourth round: explorer views for the graph and the tree
+
+Asked for by Attila on 2026-12-19 (about 16:23 UTC): "we can up our visualization game for the KG and trees. Make it epic!! Like the exploration of the Panama papers back in the day, with meta data and everything".
+
+How that was read: the Panama Papers explorer (ICIJ Offshore Leaks) starts from one entity, opens its connections on a double-click, shows extra facts on hover and keeps a record page for each entity. So this round adds that way of reading the policy next to the fixed map, and gives every guideline, link, question and leaf a record made only of data the site already has. Nothing here is a result: no score, no measured value and no fixture number was added.
+
+### Knowledge graph
+
+The graph block now has three views, switched by "Map", "Explore" and "Records" above the canvas. Addresses: `#lab` (map), `#lab-explore`, `#lab-records`.
+
+- **Explore.** Starts from one guideline (the root, or the selected one) with its direct connections. A double-click, the "+N" badge on a node, or the E key opens the connections that are still hidden, and the same action folds them away again. "Open all" shows everything, "Start over" goes back to the seed. Nodes can be dragged and stay where they are put until Reset. The layout is a d3 force simulation with a box collision on the labels, so it is not the same picture every time. The map stays deterministic.
+- **Size by.** In Explore a node's size can show its number of connections, the length of its text, the number of versions that edited it, or nothing. The line under the canvas says which.
+- **Metadata card.** Hovering a node (or moving keyboard focus to it) in the map or in Explore shows a card: type and polarity, title, id, link counts by kind, the version it joined the policy and the version that last edited it, text length and status. Hovering a link in Explore shows its type and, where the edge file records them, confidence, source and version. On a canvas narrower than 430px the card is a strip at the foot of the canvas.
+- **Record in the details panel.** Under the title: a facts grid (links, in the policy since, last edited, length, status, coverage weight), "Explore from here", "Trace a path to…", and three folds. "Connection records" has one row per recorded edge with its direction, confidence, source and version. "History" has one bar per policy version by the length of the guideline, and a list of the versions that added, edited or removed it. A bar or a version button switches the whole view to that version. "Coverage and sources" shows the coverage targets and source anchors from the guideline file.
+- **Path finder.** Shift-click a second node, or use "Trace a path to…" in the record. The shortest path through the links that are switched on in the legend is drawn in the map and in Explore, with moving dots along it, and listed in a bar above the canvas. "Avoid the root" looks for a path that does not pass through the root, which is usually the more telling one. "Clear path" removes it.
+- **Records.** Every guideline in a sortable table: key, name and id, type, links, since, edits, characters. Search and the legend switches filter it, and a row opens the record. On a narrow canvas it keeps key, name and links.
+- Search, the version picker, playback, the legend switches and the full window work in all three views. A search hit that is still hidden in Explore is brought into the picture.
+
+Where the history comes from: one `GET /api/policy/render?area=&version=&render=full` per stored version (nine requests for the two demos together), fetched the first time a card or a record needs it, four at a time, and kept for the session. The text of each guideline is compared between versions in the browser. Edges with no confidence or source say so ("no confidence or source recorded"). A parent named in a guideline file with no edge behind it is labelled "child of, inferred".
+
+### Decision tree
+
+- **Hover card.** A question shows what it leads to (number of leaves and the labels they can end in) and, where a run recorded them, the fit answers that reached it, the cycle that accepted it, the impurity drop and router agreement. A leaf shows its label and the answers that reached it.
+- **Record in the panel.** Depth, leaves under it, longest path below, labels it can end in, and the run's own provenance fields.
+- **Folding.** A double-click on a question, the F key, or "Fold this branch" in the panel folds a branch into its question, which then carries a "+N" badge with the number of leaves inside. "Open all branches" in the legend opens everything. Selecting a node or walking a decision opens whatever is in the way.
+- **Flow.** Only when a run recorded fit counts on its leaves: branches are drawn wider where more fit answers went, and each leaf has a small meter for the share of its answers that carry the leaf's own label. The hand-written example has no counts, so it keeps plain branches and no meters. That was checked with the two offline simulated runs from the second round (PR 3's `--simulate-accuracy` in dry run mode). They were never committed and carry the dry run banner in the view.
+
+### How it is built
+
+- `web/graph-explorer.js` (new) holds everything above for the graph. `web/policy-graph.js` stays the owner of the data, the map and the panel. It calls optional hooks on `window.rushGraphExplorer` (`shell`, `drawn`, `painted`, `panel`, `zoom`, `pathTo`, `linksMoved`) and shares its state and helpers as `window.rushPolicyGraph`. If `graph-explorer.js` is not loaded the map works as before.
+- `web/explorer.css` (new, last sheet). The canvas that shows is chosen by `#policyGraphSvgWrap[data-graph-mode]`.
+- `web/tree-view.js` and `web/tree.css` carry the tree changes. `web/lab.js` knows the two new addresses.
+- No Python file changed and no route was added. Every request is a GET that existed before.
+
+Things worth knowing before editing:
+
+- The details panel carries `data-node-id` for its own node. The panel's click handler now ignores a click that resolves to the panel itself. Before, every click inside the panel filled it again, which closed a fold the moment it opened. Do not put `data-node-id` on a wrapper inside the panel unless a click on it should jump to that node.
+- In `graph-explorer.js` the policy history object is named `history`, so the browser's is written `window.history`.
+- A `toggle` event does not bubble and arrives after the fold has moved. The open folds are read from the page before the record is filled again.
+- Link widths are set through the CSS variable `--pgx-w` (and `--tv-w` in the tree) so the path and trace styles can still override them.
+
+Files: new `web/graph-explorer.js`, `web/explorer.css`. Changed `web/policy-graph.js`, `web/tree-view.js`, `web/tree.css`, `web/lab.js`, `web/index.html`, `tests/smoke.cjs`, `tests/layout.cjs`.
+
+Screenshots: `screenshots/design-system/explorer-start.jpg`, `explorer-hover-card.jpg`, `explorer-record-and-path.jpg`, `explorer-records.jpg`, `explorer-light.jpg`, `explorer-phones.jpg`, `tree-hover-card.jpg` and `tree-folded-branch.jpg`. The tree ones show the hand-written example.
+
+### Checks for the fourth round
+
+| Check | Result |
+| --- | --- |
+| `RUSH_PORTABLE=1 python -m pytest -q tests` | 716 passed, 3 skipped, 1 failed (the same known failure as before). |
+| `validate_foundation.py`, `validate_web_sampler.js`, `node --check` on every `web/*.js` and both browser tests | Passed. |
+| `tests/smoke.cjs` at 390 and 1440 wide with `RUSH_SMOKE_NO_RUN_DATA=1` | Passed. It now also opens Explore, opens everything and starts over, sorts Records, opens a record and its History fold with a real click, traces a path, checks it on the map, clears it, and folds and reopens a tree branch. The real click is what found the fold bug described above. |
+| `tests/layout.cjs` | Widths 320 to 1366 pass with the three graph views added, then the expected stop at the Summary detail row. |
+| Overflow and split-word sweep: 11 widths from 320 to 1440, both demos, Explore with everything open, a record with every fold open, a traced path, Records, the map, a tree question, a folded branch and a leaf | None. No page errors. |
+| Scripted walk of the graph at 1280 and 402 wide: direct address, double-click and badge, hover cards, record facts and folds, version buttons, shift-click path, "Avoid the root", path on the map, size by, search, keyboard, drag and Reset, Records sort, row and search, dataset switch | All as expected. No request other than GET was sent. |
+| Scripted walk of the tree at 1280 and 402 wide on the example and on the two local simulated runs: hover card, fold by double-click, F and the panel button, "Open all branches", a walk through a folded branch, flow widths and meters only where counts exist | All as expected. |
+| Playback in Explore, and the three addresses with the API blocked | Playback steps through the versions and marks new nodes. With the API blocked each view shows one notice and no page error. |
+| Label overlap in Explore with everything open, both demos, at 1440, 1024 and 402 wide | None. |
+| Both themes, desktop and phone, by eye | Fine. |
+
+### Left for the next round
+
+1. Explore positions are not saved. A reload or a version change lays the picture out again.
+2. The history is compared in the browser from the full render of every version. With many versions that is one request each. A small server route that returns per-guideline history would be cheaper, and could carry the proposal that made each edit.
+3. Most edges in the two demo policies record no confidence or source, so the link cards and the connection records are thin until the drafter writes those fields.
+4. The tree's flow widths and meters have only been seen on simulated runs. Look at them again when the first real tree run is on disk.
+5. Touch has no hover, so on a phone the card appears for the selected node only, and folding in Explore is a double-tap or the badge.
 
 ## Checks
 

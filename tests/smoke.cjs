@@ -227,11 +227,58 @@ async function testScreen(browser, width, height) {
     await fit('graph full window');
     await page.keyboard.press('Escape');
     await at('.policy-graph-block.is-expanded').waitFor({state:'detached'});
+    // The graph has two more views. Explore starts from one guideline and opens outward. Records
+    // lists every guideline with its metadata. A traced path shows in all of them.
+    const guidelines = await at('#policyGraphSvg g.policy-node').count();
+    const explored = count => page.waitForFunction(n => document.querySelectorAll('#policyExploreSvg g.pgx-node').length === n, count);
+    await at('.pgx-modes [data-graph-mode="explore"]').click();
+    await at('#policyExploreSvg g.pgx-node').first().waitFor();
+    assert.equal(await at('#policyGraphSvg').isVisible(), false, 'Explore replaces the map');
+    assert.equal(await page.evaluate(() => location.hash), '#lab-explore');
+    const seeded = await at('#policyExploreSvg g.pgx-node').count();
+    assert.ok(seeded > 1 && seeded < guidelines, 'Explore starts from one guideline and its connections, ' + seeded + ' of ' + guidelines);
+    await at('#pgxExpandAll').click();
+    await explored(guidelines);
+    await fit('graph explore');
+    await shot('explore');
+    await at('#pgxRestart').click();
+    await explored(seeded);
+    await at('.pgx-modes [data-graph-mode="records"]').click();
+    assert.equal(await at('.pgx-table tbody tr').count(), guidelines, 'Records has one row for each guideline');
+    await at('.pgx-table [data-sort="links"]').click();
+    await at('.pgx-table th.pgx-col-links[aria-sort]').waitFor();
+    await at('.pgx-table .pgx-row-open').first().click();
+    await at('#policyNodeRecord .pgx-facts').waitFor();
+    assert.ok(await at('#policyNodeRecord details.pgx-fold').count() >= 2, 'The record lists its links and its history');
+    await at('#policyNodeRecord details[data-fold="history"] summary').click();
+    await at('#policyNodeRecord .pgx-spark-bar, #policyNodeRecord details[data-fold="history"] .pgx-quiet').first().waitFor();
+    const far = await at('#pgxPathTo option').evaluateAll(options => options.map(option => option.value).filter(Boolean).pop());
+    await at('#pgxPathTo').selectOption(far);
+    await at('.pgx-path:not([hidden])').waitFor();
+    await fit('graph records');
+    await shot('records');
+    await at('.pgx-modes [data-graph-mode="map"]').click();
+    assert.ok(await at('#policyGraphSvg').isVisible());
+    assert.ok(await at('#policyGraphSvg g.policy-node.on-path').count() >= 2, 'The traced path shows on the map');
+    await at('#pgxPathClear').click();
+    await at('.pgx-path').waitFor({state:'hidden'});
+    assert.equal(await at('#policyGraphSvg .on-path').count(), 0);
     await at('#policyMode [data-policy-mode="tree"]').click();
     await at('#policy-tree:not([hidden]) #tvSvg g.tv-node').first().waitFor();
     assert.equal(await at('.policy-graph-block').isVisible(), false);
     await fit('decision tree');
     await shot('tree');
+    // A branch folds into its question and opens again.
+    const treeNodes = await at('#tvSvg g.tv-node').count();
+    if (await at('#tvSvg g.tv-node.kind-question').count()) {
+      await at('#tvSvg g.tv-node.kind-question').first().dispatchEvent('click');
+      await at('#tvPanel [data-tv-action="fold"]').click();
+      await at('#tvSvg g.tv-node.is-folded .tv-fold').waitFor();
+      assert.ok(await at('#tvSvg g.tv-node').count() < treeNodes, 'Folding hides the branch');
+      await fit('decision tree folded');
+      await at('#tvKey [data-tv-action="unfold"]').click();
+      await page.waitForFunction(n => document.querySelectorAll('#tvSvg g.tv-node').length === n, treeNodes);
+    }
     await at('#policyMode [data-policy-mode="history"]').click();
     await at('#lab-history').waitFor();
     await at('#policy-tree').waitFor({state:'hidden'});
@@ -253,7 +300,7 @@ async function testScreen(browser, width, height) {
     await at('#lab-prompt').waitFor({state:'hidden'});
     assert.ok(await at('.policy-graph-block').isVisible());
     assert.equal(await at('#provenance').isVisible(), false);
-    console.log(width, 'prompt lab passed: graph search, full window, decision tree, version history and compiled policy');
+    console.log(width, 'prompt lab passed: graph search, full window, explore, records, path, decision tree with a folded branch, version history and compiled policy');
     for (const name of ['summary','adjudicate','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);

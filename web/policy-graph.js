@@ -49,6 +49,19 @@
   const play = { on: false, timer: 0, internal: false };
   const PLAY_STEP_MS = 1900;
 
+  // graph-explorer.js adds the metadata cards, the guideline record, path tracing and the
+  // Explore and Records views. It is optional: without it every hook below returns undefined.
+  function hook(name, ...args) {
+    const target = window.rushGraphExplorer;
+    if (!target || typeof target[name] !== 'function') return undefined;
+    try {
+      return target[name](...args);
+    } catch (error) {
+      console.error(`graph explorer ${name} failed`, error);
+      return undefined;
+    }
+  }
+
   function activeDemo() {
     return typeof window.rushActiveDemo === 'function' ? window.rushActiveDemo() : null;
   }
@@ -611,6 +624,7 @@
         ${linkedGroups(node)}
         ${healthRow}
       </dl>
+      <div id="policyNodeRecord" class="policy-node-record"></div>
       <div id="policyNodeMarkdown" class="policy-node-markdown">${markdownHtml}</div>
       <p class="policy-node-file">Source: <a href="${esc(sourceHref(node))}" target="_blank" rel="noopener"><code>${esc(node.id)}.md</code></a> in the versioned policy folder.</p>`;
   }
@@ -636,6 +650,7 @@
     panel.innerHTML = panelShell(node, initialMarkdown);
     panel.scrollTop = 0;
     panel.dataset.nodeId = node.id;
+    hook('panel', node);
     // Keep slow responses attached to their own selection, even after a second tap.
     const body = panel.querySelector('#policyNodeMarkdown');
     if (hasMarkdown || localMarkdownMissing) return;
@@ -652,6 +667,7 @@
       const markdown = await response.text();
       node.markdown = markdown;
       if (body) body.innerHTML = renderGuideline(node);
+      if (panel.dataset.nodeId === node.id) hook('panel', node);
     } catch (error) {
       if (body) body.innerHTML = `<p class="muted">${esc(error.message)}</p>`;
     }
@@ -1191,6 +1207,7 @@
 
     wrap.querySelectorAll('[data-scale]').forEach(button => button.addEventListener('click', () => {
       if (view !== fresh) return;
+      if (hook('zoom', button.dataset.scale)) return;
       if (button.dataset.scale === 'reset') {
         fresh.pinned.clear();
         draw({ animate: true });
@@ -1213,8 +1230,10 @@
         fresh.nodes.selectAll('g.policy-node').filter(d => d.id === fresh.layout?.rootId).each(function() { this.focus({ preventScroll: true }); });
         return;
       }
+      // The panel carries the id of its own node, so a click that lands on nothing else is not a jump.
+      // Without this every click filled the panel again and closed a fold that had just been opened.
       const jump = target?.closest('[data-node-id]');
-      if (jump) applySelection(jump.dataset.nodeId);
+      if (jump && jump !== event.currentTarget) applySelection(jump.dataset.nodeId);
     });
     svgNode.addEventListener('keydown', onGraphKey);
 
@@ -1295,6 +1314,7 @@
     }
     // Label widths are measured before the web font arrives. Lay out once more when it has.
     document.fonts?.ready?.then(() => { if (view === fresh && currentPayload) draw({ animate: false }); });
+    hook('shell', fresh);
     return fresh;
   }
 
@@ -1439,6 +1459,8 @@
       .on('blur', () => setKeyFocus(null))
       .on('click', (event, d) => {
         event.stopPropagation();
+        // Shift and a click on a second guideline traces the shortest path between the two.
+        if (event.shiftKey && currentFocus && currentFocus !== d.id && hook('pathTo', d.id)) return;
         applySelection(d.id);
       })
       .on('dblclick', (event, d) => {
@@ -1502,6 +1524,7 @@
     else allNodes.interrupt('layout').attr('transform', d => `translate(${d.x},${d.y})`).attr('opacity', null);
 
     v.last = new Map(model.nodes.map(d => [d.id, { x: d.x, y: d.y }]));
+    hook('drawn', v);
     paintState();
 
     const pulse = model.nodes.map(d => d.id).filter(id => pendingPulseNodeIds.has(id));
@@ -1520,6 +1543,7 @@
       .filter(d => d.sourceId === id || d.targetId === id)
       .interrupt('layout')
       .attr('d', d => { d.d = linkPath(d, byId.get(d.sourceId), byId.get(d.targetId), v.layout); return d.d; });
+    hook('linksMoved');
   }
 
   // ---- selection, hover and keyboard ----------------------------------------
@@ -1576,7 +1600,9 @@
     v.svg.classed('has-selection', !!id).classed('has-hover', !!lit).classed('has-search', !!hits).classed('is-new-only', v.newOnly);
     if (v.focusButton) v.focusButton.disabled = !id;
     updateSearchCount();
-    showCallout(lit || (model.compact ? id : null));
+    // The explorer shows its own card with the node's metadata. Without it the small callout stays.
+    const carded = hook('painted', { id, lit, hits, goneIds, fadedIds, near, related });
+    showCallout(carded ? null : (lit || (model.compact ? id : null)));
   }
 
   // ---- search, zoom to the selection and the full window -----------------------
@@ -1907,6 +1933,44 @@
   }
 
   window.rushOpenPolicyNode = openPolicyNodeById;
+
+  // What graph-explorer.js reads and calls. Everything here is the graph's own state and helpers.
+  window.rushPolicyGraph = {
+    get payload() { return currentPayload; },
+    get version() { return currentVersion; },
+    get focus() { return currentFocus; },
+    get versions() { return availableVersions.slice(); },
+    get view() { return view; },
+    area: policyGraphArea,
+    offline: demoUsesLocalPolicyGraph,
+    select: applySelection,
+    pickVersion,
+    setHover,
+    setKeyFocus,
+    repaint: paintState,
+    stepSearchHit,
+    goHome,
+    zoomToSelection,
+    nodeKind,
+    kindLabel,
+    shapePath,
+    linkClass,
+    edgeSource,
+    edgeTarget,
+    nodeChip,
+    wrapLabel,
+    textWidth,
+    truncate,
+    esc,
+    motionOk,
+    isShown,
+    naturalCompare,
+    stripLeadingMarkers,
+    LINK_KINDS,
+    NODE_KINDS,
+    ICONS,
+    LABEL_FONT
+  };
 
   // Defensive backfill: ensure every node has a path to GA.root so the d3 view
   // never shows orphaned floats when a proposal-added node lands without an

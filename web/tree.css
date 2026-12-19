@@ -106,8 +106,17 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-canvas[hidden] {display:none}
 #policy-tree #tvSvg {display:block;max-width:none;outline:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 
-#tvSvg .tv-link path {fill:none;stroke:color-mix(in srgb,var(--muted) 62%,transparent);stroke-width:1.6;stroke-linecap:round}
+#tvSvg .tv-link path {fill:none;stroke:color-mix(in srgb,var(--muted) 62%,transparent);stroke-width:var(--tv-w,1.6px);stroke-linecap:round}
 #tvSvg .tv-link.is-no path {stroke-dasharray:2 5}
+/* Where a run recorded how many fit answers reached each leaf, a branch is as wide as its share. */
+#tvSvg.has-flow .tv-link path {stroke:color-mix(in srgb,var(--muted) 44%,transparent);stroke-linecap:butt}
+#tvSvg.has-flow .tv-link.is-no path {stroke-dasharray:7 4}
+#tvSvg .tv-node-track {fill:color-mix(in srgb,var(--muted) 30%,transparent);pointer-events:none}
+#tvSvg .tv-node-meter {fill:var(--tv-leaf);pointer-events:none}
+#tvSvg .tv-fold {pointer-events:none}
+#tvSvg .tv-fold rect {fill:var(--nav-ink);stroke:var(--tv-canvas);stroke-width:2}
+#tvSvg .tv-fold text {fill:var(--on-action);stroke:none;font:700 10px/1 var(--mono)}
+#tvSvg .tv-node.is-folded .tv-node-shape {stroke-dasharray:5 3}
 #tvSvg .tv-branch {
   font:560 11px/1 var(--mono);letter-spacing:.04em;fill:var(--muted);
   paint-order:stroke;stroke:var(--tv-canvas);stroke-width:5px;stroke-linejoin:round;pointer-events:none;
@@ -125,7 +134,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 
 #tvSvg.has-path .tv-node:not(.is-path) {opacity:.4}
 #tvSvg.has-path .tv-link:not(.is-path) {opacity:.22}
-#tvSvg .tv-link.is-path path {stroke:var(--nav-ink);stroke-width:2.6}
+#tvSvg .tv-link.is-path path {stroke:var(--nav-ink);stroke-width:max(2.6px,var(--tv-w,0px))}
 #tvSvg .tv-link.is-path .tv-branch {fill:var(--text)}
 #tvSvg .tv-node.is-path .tv-node-shape {stroke-width:2.6}
 #tvSvg .kind-question.is-selected .tv-node-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--tv-question) 36%,var(--panel))}
@@ -138,6 +147,11 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 }
 #policy-tree .tv-tip[hidden] {display:none}
 #policy-tree .tv-tip b {font:500 11px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-tip dl {display:grid;gap:4px;margin:4px 0 0;padding-top:7px;border-top:1px solid var(--line)}
+#policy-tree .tv-tip dl > div {display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:baseline}
+#policy-tree .tv-tip dt {font:500 10.5px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-tip dd {margin:0;font-size:12.5px;line-height:1.45;font-variant-numeric:tabular-nums;color:var(--text)}
+#policy-tree .tv-tip em {font-style:normal;font-size:12px;color:var(--nav-ink)}
 
 /* 6. Outline: the same tree as nested text */
 #policy-tree .tv-outline {min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--tv-canvas)}
@@ -173,6 +187,11 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-key-item svg.tv-key-line {height:8px}
 #policy-tree .tv-key-line path {fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round}
 #policy-tree .tv-key-no {stroke-dasharray:2 5}
+#policy-tree .tv-key-flow path {stroke-width:6;stroke-linecap:butt;stroke:color-mix(in srgb,var(--muted) 60%,transparent)}
+#policy-tree .tv-key-meter {display:block;flex:none;width:26px;height:3px;margin:0 2px;border-radius:2px;background:color-mix(in srgb,var(--muted) 30%,transparent)}
+#policy-tree .tv-key-meter i {display:block;width:70%;height:100%;border-radius:2px;background:var(--tv-leaf)}
+#policy-tree .tv-key .tv-unfold {min-height:30px;min-width:0;margin-left:auto;padding:0 12px;border-radius:999px;font-size:13px;color:var(--nav-ink);box-shadow:none}
+#policy-tree .tv-fold-row {display:flex;margin-top:12px}
 #policy-tree .tv-key-new {display:block;width:8px;height:8px;margin:0 4px;border-radius:50%;background:var(--good-ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--good-ink) 26%,transparent)}
 
 /* 7. Details panel */
