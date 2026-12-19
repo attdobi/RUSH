@@ -31,7 +31,7 @@ main :is(#summary,#adjudicate,#benchmarks) .results-skeleton .ui-skeleton:first-
 }
 .result-label--wrong {background:var(--risk-fill);border-color:color-mix(in srgb,var(--risk-ink) 42%,transparent);color:var(--risk-ink)}
 .result-label--tie {background:var(--warm-fill);border-color:color-mix(in srgb,var(--warm-ink) 42%,transparent);color:var(--warm-ink)}
-.result-none {color:var(--muted);opacity:.7}
+.result-none {color:var(--muted)}
 .result-quiet {color:var(--muted)}
 .result-arrow {color:var(--muted);font-weight:400}
 .result-provider {color:var(--muted);font-weight:450}
@@ -109,6 +109,7 @@ main :is(#summary,#adjudicate,#benchmarks) .results-toolbar .status-line:not(:em
 }
 main :is(#summary,#adjudicate,#benchmarks) .results-toolbar .status-line:empty {display:none}
 main #summary .results-toolbar {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.2fr) auto auto}
+main #summary .results-toolbar select:not(:has(option)) {opacity:.5;pointer-events:none}
 main #summary .results-toolbar .status-line {grid-column:1/-1;padding-top:12px;border-top:1px solid var(--hairline)}
 main #adjudicate .results-toolbar {grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 14px}
 main #adjudicate .results-toolbar .status-line {grid-area:1/1;color:var(--text);font-weight:560}
@@ -210,6 +211,8 @@ main #summary .summary-justification-card header {display:flex;align-items:cente
 main #summary .summary-justification-card h5 {margin:0;font-size:14.5px;font-weight:620;letter-spacing:-.01em;color:var(--text)}
 main #summary .summary-justification-card .summary-vote .result-vote-model {font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase}
 main #summary .summary-justification-card .result-facts {padding:12px 0;border-block:1px solid var(--hairline)}
+main #summary .result-facts .summary-flag {max-width:100%;height:auto;padding-block:4px;white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+main #summary .result-facts .summary-flag .glyph {flex:none}
 main #summary .summary-justification-card p {margin:0;color:var(--text);font-size:14px;line-height:1.6}
 main #summary .summary-justification-card p.hint {color:var(--muted);font-size:13px}
 main #summary .summary-cited {display:grid;gap:7px}
@@ -300,6 +303,7 @@ main #benchmarks .benchmarks-table {min-width:0}
 main #benchmarks tr.benchmarks-row--none td {opacity:1}
 main #benchmarks .benchmarks-table td .hint {display:block;margin-top:3px;font-size:12px}
 main #benchmarks .benchmarks-table td .hint .hint {display:inline;margin:0}
+main #benchmarks .benchmarks-table td .benchmarks-acc {display:grid;gap:1px;white-space:nowrap}
 main #benchmarks .benchmarks-run {display:flex;align-items:baseline;gap:8px;white-space:nowrap}
 main #benchmarks .benchmarks-run strong {font-size:15px;font-weight:650;letter-spacing:-.01em}
 main #benchmarks .benchmarks-seed {font:500 12px/1.4 var(--mono);color:var(--muted)}
@@ -312,7 +316,11 @@ main #benchmarks .result-policy-links {display:flex;flex-wrap:wrap;gap:0 12px;ma
 main #benchmarks .result-policy-links a {display:inline-flex;align-items:center;min-height:26px;color:var(--nav-ink);font-size:13px;font-weight:560;white-space:nowrap}
 main #benchmarks .result-policy-links a:hover {text-decoration:underline;text-underline-offset:3px}
 main #benchmarks td[data-col=gate] strong {font-weight:560}
-main #benchmarks .benchmarks-setup > summary {color:var(--nav-ink);font-weight:560;white-space:nowrap;padding:4px 0}
+main #benchmarks .benchmarks-setup > summary {display:flex;align-items:center;gap:6px;min-height:28px;list-style:none;color:var(--nav-ink);font-weight:560;white-space:nowrap;cursor:pointer;border-radius:var(--r-sm)}
+main #benchmarks .benchmarks-setup > summary::-webkit-details-marker {display:none}
+main #benchmarks .benchmarks-setup > summary::before {content:'';flex:none;width:14px;height:14px;background:var(--chevron) center/14px no-repeat;transform:rotate(-90deg)}
+main #benchmarks .benchmarks-setup[open] > summary::before {transform:none}
+main #benchmarks .benchmarks-setup > summary:hover {text-decoration:underline;text-underline-offset:3px}
 main #benchmarks .benchmarks-setup .result-facts {grid-template-columns:minmax(0,1fr);gap:10px;margin-top:8px;padding:12px 14px;background:var(--well);border:1px solid var(--line);border-radius:var(--r-md)}
 main #benchmarks .benchmarks-setup .result-facts > div {grid-template-columns:minmax(0,1fr);gap:3px}
 main #benchmarks .benchmarks-setup .result-facts > div:nth-child(n+3) {grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px}
@@ -325,7 +333,12 @@ main #benchmarks :is(td,th)[data-col=cost] {text-align:right;white-space:nowrap}
 main #benchmarks td[data-col=cost] {font-weight:600}
 @media(min-width:1251px) {
   main #benchmarks .benchmarks-table td {padding-block:14px;vertical-align:top}
-  main #benchmarks .benchmarks-table td:is([data-col=status],[data-col=gate]) {white-space:nowrap}
+  main #benchmarks .benchmarks-table :is(td,th):not(:first-child) {padding-left:12px}
+  main #benchmarks .benchmarks-table :is(td,th):not(:last-child) {padding-right:12px}
+  main #benchmarks .benchmarks-table td[data-col=gate] {white-space:nowrap}
+  main #benchmarks .benchmarks-table td[data-col=status] .experiment-chip {white-space:nowrap}
+  main #benchmarks .result-policy-links {gap:0 10px}
+  main #benchmarks .result-policy-links a {font-size:12.5px}
   main #benchmarks td:is([data-col=run],[data-col=status],[data-col=gate],[data-col=setup],[data-col=cost]) {width:1%}
   main #benchmarks td[data-col=setup]:has(details[open]) {min-width:200px}
 }
@@ -417,15 +430,26 @@ main #benchmarks td[data-col=cost] {font-weight:600}
   main #benchmarks .result-entry > td[data-col=policy] {grid-column:span 5}
   main #benchmarks .result-entry > td[data-col=gate] {grid-column:span 3}
   main #benchmarks .result-entry > td:is([data-col=setup],[data-col=cost]) {grid-column:span 2}
-  main #benchmarks .result-entry > td:is([data-col=policy],[data-col=gate],[data-col=setup],[data-col=cost]) {order:1;padding-top:12px;border-top:1px solid var(--hairline);align-self:stretch}
-  main #benchmarks .result-entry > td[data-col=setup]:has(details[open]) {grid-column:1/-1;order:2;padding-top:0;border-top:0}
+  main #benchmarks .result-entry > td:is([data-col=policy],[data-col=gate],[data-col=setup],[data-col=cost]) {order:2}
+  main #benchmarks .result-entry > td[data-col=cost] {grid-column:span 2 / -1}
+  main #benchmarks .result-entry::before {content:'';order:1;grid-column:1/-1;border-top:1px solid var(--hairline)}
+  main #benchmarks .result-entry > td[data-col=setup]:has(details[open]) {grid-column:1/-1;order:3}
   main #benchmarks .result-policy-links a {min-height:44px}
-  main #benchmarks .benchmarks-setup > summary {min-height:32px;display:flex;align-items:center;gap:6px;list-style:none}
-  main #benchmarks .benchmarks-setup > summary::before {content:'';width:14px;height:14px;background:var(--chevron) center/14px no-repeat;transform:rotate(-90deg)}
-  main #benchmarks .benchmarks-setup[open] > summary::before {transform:none}
-  main #benchmarks .benchmarks-setup > summary::-webkit-details-marker {display:none}
-  main #benchmarks .benchmarks-setup .result-facts {grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 20px}
+  /* A 44px target whose text still lines up with the cells beside it. */
+  main #benchmarks .benchmarks-setup > summary {min-height:44px;margin-block:-11px}
+  main #benchmarks .benchmarks-setup[open] > summary {margin-bottom:0}
+  main #benchmarks .benchmarks-setup .result-facts {grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) repeat(3,auto);gap:10px 24px}
+  main #benchmarks .benchmarks-setup .result-facts > div:nth-child(n+3) {grid-template-columns:minmax(0,1fr);gap:3px}
   main #benchmarks .benchmarks-setup .result-facts > div:nth-child(3) {padding-top:0;border-top:0}
+}
+@media(min-width:700px) and (max-width:1250px) {
+  /* Review card on a tablet: two lines beside the image, then the metrics. */
+  main #adjudicate .result-entry .result-id {flex:0 0 auto;margin:0 0 0 58px}
+  main #adjudicate .result-entry > td[data-col=tier] {margin-left:0}
+  main #adjudicate .result-entry > td[data-col=status] {margin-right:112px}
+  main #adjudicate .result-entry > td[data-col=truth] {margin-left:58px}
+  main #adjudicate .result-entry > td[data-col=importance] {margin-right:112px}
+  main #adjudicate .result-entry > td[data-col=expand] {top:18px}
 }
 @media(max-width:699px) {
   main :is(#summary,#adjudicate,#benchmarks) .results-toolbar {padding:12px}
@@ -472,7 +496,11 @@ main #benchmarks td[data-col=cost] {font-weight:600}
   main #benchmarks .result-entry > td[data-col=status] .experiment-chip {margin-left:auto}
   main #benchmarks .result-entry > td:is([data-col=benchmark],[data-col=holdout]) {grid-column:span 3}
   main #benchmarks .result-entry > td[data-col=policy] {grid-column:1/-1}
-  main #benchmarks .result-entry > td:is([data-col=gate],[data-col=setup],[data-col=cost]) {grid-column:span 2;padding-top:0;border-top:0}
+  main #benchmarks .result-entry > td:is([data-col=gate],[data-col=setup]) {grid-column:span 2}
+  main #benchmarks .result-entry > td[data-col=setup]:has(details[open]) {grid-column:1/-1}
+  main #benchmarks .benchmarks-setup .result-facts {grid-template-columns:minmax(0,1fr);gap:10px}
+  main #benchmarks .benchmarks-setup .result-facts > div:nth-child(n+3) {grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px}
+  main #benchmarks .benchmarks-setup .result-facts > div:nth-child(3) {padding-top:10px;border-top:1px solid var(--hairline)}
   main #benchmarks .result-entry > td:is(.benchmarks-score--none) {display:flex;align-items:baseline;gap:8px}
   main #benchmarks .result-entry > td:is(.benchmarks-score--none)::before {margin:0}
 }
@@ -497,7 +525,8 @@ html[data-theme] .justifications-drawer .justifications-head code {font:600 17px
 html[data-theme] .justifications-drawer .justifications-close {flex:none;width:44px;min-width:44px;min-height:44px;padding:0;background:var(--panel-2);border-color:var(--edge);color:var(--muted)}
 html[data-theme] .justifications-drawer .justifications-close:hover {color:var(--text);background:var(--hover)}
 html[data-theme] .justifications-drawer .justifications-close .glyph {width:18px;height:18px}
-html[data-theme] .justifications-drawer .justifications-body {flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:18px;align-content:start;padding:18px 20px 32px}
+html[data-theme] .justifications-drawer .justifications-body {flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:18px;padding:18px 20px 32px}
+html[data-theme] .justifications-drawer .justifications-body > * {flex:none;margin:0;padding:0}
 html[data-theme] .justifications-drawer .justifications-hero {display:grid;grid-template-columns:132px minmax(0,1fr);gap:16px;align-items:center}
 html[data-theme] .justifications-drawer .justifications-image {
   display:grid;place-items:center;width:100%;aspect-ratio:1;min-height:0;margin:0;overflow:hidden;
@@ -511,7 +540,7 @@ html[data-theme] .justifications-drawer .justifications-meta code {font:500 12.5
 html[data-theme] .justifications-drawer .justifications-cost {
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:0;background:var(--line);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;
 }
-html[data-theme] .justifications-drawer .justifications-cost > div {display:grid;gap:6px;padding:12px 14px;background:var(--panel);border:0;border-radius:0}
+html[data-theme] .justifications-drawer .justifications-cost > div {display:grid;gap:6px;align-content:space-between;padding:12px 14px;background:var(--panel);border:0;border-radius:0}
 html[data-theme] .justifications-drawer .justifications-cost span {font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 html[data-theme] .justifications-drawer .justifications-cost strong {margin:0;font-size:16px;font-weight:620;font-variant-numeric:tabular-nums;color:var(--text)}
 html[data-theme] .justifications-drawer .justifications-votes {display:grid;gap:12px;margin:0}
