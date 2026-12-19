@@ -6,51 +6,11 @@
 // window.rushShowEvidence(record).
 (() => {
   const DRAWER_ID = 'justificationsDrawer';
-  const STYLE_ID = 'justificationsDrawerStyles';
+  // Styles live in results.css (.justifications-*). This file renders markup only.
 
   const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
   const attr = esc;
   const isNumber = value => typeof value === 'number' && Number.isFinite(value);
-
-  function injectStyles() {
-    if (document.getElementById(STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = `
-      .justifications-backdrop { position: fixed; inset: 0; z-index: 99; background: rgba(2, 6, 23, 0.45); backdrop-filter: blur(2px); }
-      .justifications-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 100; width: min(480px, 94vw); overflow-y: auto; background: #0f172a; color: #e5edf8; border-left: 1px solid rgba(148, 163, 184, 0.28); box-shadow: -28px 0 60px rgba(0, 0, 0, 0.45); padding: 18px; }
-      .justifications-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-      .justifications-head h2 { margin: 0; font-size: 1.1rem; }
-      .justifications-head code, .justifications-drawer code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #bfdbfe; }
-      .justifications-close { border: 1px solid rgba(148, 163, 184, 0.4); background: rgba(15, 23, 42, 0.8); color: #e5edf8; border-radius: 10px; padding: 6px 10px; cursor: pointer; }
-      .justifications-image { width: 100%; display: grid; place-items: center; border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 16px; background: rgba(2, 6, 23, 0.45); min-height: 120px; margin-bottom: 14px; overflow: hidden; }
-      .justifications-image img { max-width: 320px; max-height: 320px; width: auto; height: auto; display: block; }
-      .justifications-inline-image { border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px; background: rgba(2, 6, 23, 0.45); padding: 6px; display: grid; place-items: center; }
-      .justifications-inline-image img { max-width: 160px; max-height: 160px; width: auto; height: auto; display: block; border-radius: 8px; }
-      .justifications-meta { display: grid; gap: 8px; margin-bottom: 14px; }
-      .justifications-pill { display: inline-flex; align-items: center; width: fit-content; gap: 6px; border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 999px; padding: 4px 9px; background: rgba(30, 41, 59, 0.78); font-size: 0.8rem; color: #dbeafe; }
-      .justifications-cost { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
-      .justifications-cost div, .justifications-vote { border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 14px; background: rgba(15, 23, 42, 0.72); padding: 10px; }
-      .justifications-cost span, .justifications-vote span { display: block; color: #94a3b8; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
-      .justifications-cost strong { display: block; margin-top: 4px; color: #f8fafc; }
-      .justifications-votes { display: grid; gap: 10px; margin-top: 12px; }
-      .justifications-vote header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 8px; }
-      .justifications-vote h3 { margin: 0; font-size: 0.95rem; color: #f8fafc; }
-      .justifications-vote p { margin: 8px 0 0; line-height: 1.45; color: #dbeafe; }
-      .justifications-vote dl { display: grid; grid-template-columns: 92px 1fr; gap: 4px 8px; margin: 0; font-size: 0.85rem; }
-      .justifications-citations { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-      .justifications-citation { border: 1px solid rgba(147, 197, 253, 0.35); border-radius: 999px; background: rgba(30, 64, 175, 0.32); color: #bfdbfe; cursor: pointer; padding: 3px 7px; font: 600 0.75rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-      .justifications-quote { margin: 8px 0 0; border-left: 3px solid rgba(147, 197, 253, 0.45); padding-left: 9px; color: #bfdbfe; font-style: italic; }
-      .justifications-vote dt { color: #94a3b8; }
-      .justifications-vote dd { margin: 0; color: #e5edf8; }
-      .justifications-actions { display: flex; gap: 8px; align-items: center; margin: 14px 0; flex-wrap: wrap; }
-      .justifications-actions button { border: 0; border-radius: 12px; padding: 9px 12px; cursor: pointer; color: #06121f; background: #93c5fd; font-weight: 700; }
-      .justifications-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
-      .justifications-status { color: #bfdbfe; font-size: 0.82rem; }
-      .justifications-muted { color: #94a3b8; }
-    `;
-    document.head.appendChild(style);
-  }
 
   function recordsFromBorderline(groups) {
     if (Array.isArray(groups)) return groups.flatMap(group => Array.isArray(group?.items) ? group.items : []);
@@ -113,27 +73,45 @@
       ? record.is_boundary_between
       : null;
     if (!pair) return '';
-    return `<span class="boundary-pair-chip" title="boundary pair">${esc(pair[0])} ↔ ${esc(pair[1])}</span>`;
+    return ` <span class="ui-chip ui-chip--warm" title="boundary pair">${esc(pair[0])} ↔ ${esc(pair[1])}</span>`;
   }
 
-  function renderVote(vote) {
+  const fact = (term, value) => `<div><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
+  const hasValue = value => value !== null && value !== undefined && value !== '';
+
+  function renderVote(vote, truth) {
     const stats = voteStats(vote);
-    const model = vote.labeler_id || vote.model_id || 'unknown model';
+    const model = String(vote.labeler_id || vote.model_id || vote.model || 'unknown model');
+    const provider = model.includes('/') ? model.split('/')[0] : '';
+    const name = model.includes('/') ? model.split('/').slice(1).join('/') : model;
+    const label = hasValue(vote.label) ? String(vote.label) : '—';
+    const tone = label === 'abstain' || label === '—' || !hasValue(truth) ? 'plain'
+      : (label === String(truth) ? 'good' : 'risk');
     const conf = isNumber(vote.confidence) ? vote.confidence.toFixed(2) : '—';
     const boundary = vote.is_boundary ? 'yes' : (vote.is_boundary === false ? 'no' : '—');
     const citations = Array.isArray(vote.policy_citations) ? vote.policy_citations.filter(Boolean) : [];
     const quotes = Array.isArray(vote.policy_quotes) ? vote.policy_quotes.filter(Boolean) : [];
-    return `<article class="justifications-vote">
-      <header><h3>${esc(model)}</h3><span>${formatCost(stats.cost)}</span></header>
-      ${citations.length ? `<div class="justifications-citations">${citations.map(id => `<button type="button" class="justifications-citation" data-policy-node-id="${attr(id)}">${esc(id)}</button>`).join('')}</div>` : ''}
-      <dl>
-        <dt>label</dt><dd>${esc(vote.label || '—')}</dd>
-        <dt>confidence</dt><dd>${esc(conf)}</dd>
-        <dt>l2_label</dt><dd><code>${esc(vote.l2_label || '—')}</code></dd>
-        <dt>boundary</dt><dd>${esc(boundary)}${boundaryPairChip(vote)}</dd>
-        <dt>tokens</dt><dd>${esc(stats.total ?? '—')} total (${esc(stats.input ?? '—')} in / ${esc(stats.output ?? '—')} out)</dd>
-      </dl>
-      <p>${esc(vote.justification || 'No justification text available for this vote.')}</p>
+    const hasTokens = stats.total !== null || stats.input !== null || stats.output !== null;
+    const facts = [
+      fact('confidence', isNumber(vote.confidence)
+        ? `<span class="result-meter result-meter--${tone}" style="--v:${Math.max(0, Math.min(1, vote.confidence)).toFixed(3)}" aria-hidden="true"><i></i></span>${esc(conf)}`
+        : esc(conf)),
+      hasValue(vote.difficulty) ? fact('difficulty', esc(vote.difficulty)) : '',
+      fact('boundary', `${esc(boundary)}${boundaryPairChip(vote)}`),
+      hasValue(vote.l2_label) ? fact('l2_label', `<code>${esc(vote.l2_label)}</code>`) : '',
+      hasTokens ? fact('tokens', `${esc(stats.total ?? '—')} total (${esc(stats.input ?? '—')} in / ${esc(stats.output ?? '—')} out)`) : '',
+      isNumber(stats.cost) ? fact('cost', formatCost(stats.cost)) : ''
+    ].join('');
+    return `<article class="justifications-vote justifications-vote--${tone}">
+      <header>
+        <h3>${provider ? `<span class="result-provider">${esc(provider)}</span>` : ''}${esc(name)}</h3>
+        <span class="ui-chip${tone === 'plain' ? '' : ` ui-chip--${tone}`}"><span class="justifications-vote-kicker">label</span> <strong>${esc(label)}</strong></span>
+      </header>
+      <dl class="result-facts">${facts}</dl>
+      ${vote.justification
+        ? `<p class="justifications-text">${esc(vote.justification)}</p>`
+        : '<p class="justifications-muted">No justification text available for this vote.</p>'}
+      ${citations.length ? `<div class="justifications-cited"><span class="ui-kicker">Cited rules</span><div class="justifications-citations">${citations.map(id => `<button type="button" class="justifications-citation" data-policy-node-id="${attr(id)}">${esc(id)}</button>`).join('')}</div></div>` : ''}
       ${quotes.map(quote => `<blockquote class="justifications-quote">${esc(quote)}</blockquote>`).join('')}
     </article>`;
   }
@@ -148,14 +126,20 @@
     }, { input: 0, output: 0, cost: 0 });
   }
 
+  // The element that opened the drawer. Focus returns to it on close.
+  let opener = null;
+
   function renderDrawer(record) {
-    injectStyles();
-    closeDrawer();
+    const previous = opener || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    closeDrawer({ restoreFocus: false });
+    opener = previous;
     const imageId = record.image_id || record.sample_id || '';
     const votes = Array.isArray(record.votes) ? record.votes : (Array.isArray(record.voters) ? record.voters : []);
     const total = totals(votes);
     const image = sourceImageSrc(record);
-    const runId = window.runState?.selectedRunId || record.run_id || '';
+    const runId = record.run_id || window.runState?.selectedRunId || '';
+    const truth = record.sme_truth || record.truth;
+    const anyUsage = Boolean(total.input || total.output || total.cost);
 
     const backdrop = document.createElement('div');
     backdrop.className = 'justifications-backdrop';
@@ -167,33 +151,44 @@
     drawer.setAttribute('role', 'dialog');
     drawer.setAttribute('aria-modal', 'true');
     drawer.setAttribute('aria-label', `Evidence for ${imageId}`);
+    drawer.tabIndex = -1;
     drawer.innerHTML = `
-      <div class="justifications-head">
-        <div><span class="justifications-pill">image evidence</span><h2><code>${esc(imageId)}</code></h2></div>
-        <button class="justifications-close" type="button" data-justifications-close="true" aria-label="Close">×</button>
+      <header class="justifications-head">
+        <div><span class="ui-kicker">Image evidence</span><h2><code>${esc(imageId)}</code></h2></div>
+        <button class="justifications-close ui-btn" type="button" data-justifications-close="true" aria-label="Close" title="Close (Esc)"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="justifications-body">
+        <div class="justifications-hero">
+          <div class="justifications-image">${image ? `<img src="${attr(image)}" alt="${attr(imageId)}" title="${attr(record.repo_rel_path || imageId)}" loading="lazy" decoding="async" />` : '<span class="justifications-muted">No source image path available.</span>'}</div>
+          <dl class="justifications-meta">
+            <div><dt class="ui-kicker">Reference label</dt><dd><span class="result-label">${esc(truth || '—')}</span></dd></div>
+            <div><dt class="ui-kicker">Run</dt><dd><code>${esc(runId || '—')}</code></dd></div>
+          </dl>
+        </div>
+        ${anyUsage ? `<section class="justifications-cost" aria-label="Token and cost breakdown">
+          <div><span>input tokens</span><strong>${esc(total.input || '—')}</strong></div>
+          <div><span>output tokens</span><strong>${esc(total.output || '—')}</strong></div>
+          <div><span>total cost</span><strong>${formatCost(total.cost || null)}</strong></div>
+        </section>` : ''}
+        <section class="justifications-votes" aria-label="Votes by judge">
+          <h3 class="ui-kicker">Votes by judge</h3>
+          ${votes.length ? votes.map(vote => renderVote(vote, truth)).join('') : '<div class="justifications-vote justifications-muted">No per-model vote details available for this row.</div>'}
+        </section>
       </div>
-      <div class="justifications-image">${image ? `<img src="${attr(image)}" alt="${attr(imageId)}" loading="lazy" decoding="async" />` : '<span class="justifications-muted">No source image path available.</span>'}</div>
-      <div class="justifications-meta">
-        <div><span class="justifications-pill">SME truth: ${esc(record.sme_truth || record.truth || '—')}</span></div>
-        <div><span class="justifications-pill">run: <code>${esc(runId || '—')}</code></span></div>
-        ${image ? `<div class="justifications-inline-image"><img src="${attr(image)}" alt="${attr(record.repo_rel_path || imageId)}" title="${attr(record.repo_rel_path || imageId)}" loading="lazy" decoding="async" /></div>` : ''}
-      </div>
-      <section class="justifications-cost" aria-label="Token and cost breakdown">
-        <div><span>input tokens</span><strong>${esc(total.input || '—')}</strong></div>
-        <div><span>output tokens</span><strong>${esc(total.output || '—')}</strong></div>
-        <div><span>total cost</span><strong>${formatCost(total.cost || null)}</strong></div>
-      </section>
-      <section class="justifications-votes">
-        ${votes.length ? votes.map(renderVote).join('') : '<div class="justifications-vote">No per-model vote details available for this row.</div>'}
-      </section>
     `;
     document.body.append(backdrop, drawer);
+    document.documentElement.classList.add('justifications-open');
     drawer.querySelector('.justifications-close')?.focus();
   }
 
-  function closeDrawer() {
-    document.getElementById(DRAWER_ID)?.remove();
+  function closeDrawer({ restoreFocus = true } = {}) {
+    const drawer = document.getElementById(DRAWER_ID);
+    drawer?.remove();
     document.querySelector('.justifications-backdrop')?.remove();
+    document.documentElement.classList.remove('justifications-open');
+    const target = opener;
+    opener = null;
+    if (drawer && restoreFocus && target && target.isConnected) target.focus({ preventScroll: true });
   }
 
   document.addEventListener('click', event => {
@@ -207,7 +202,7 @@
     const policyNode = target.closest('[data-policy-node-id]');
     if (policyNode) {
       const opened = typeof window.rushOpenPolicyNode === 'function' && window.rushOpenPolicyNode(policyNode.dataset.policyNodeId || '');
-      if (opened) closeDrawer();
+      if (opened) closeDrawer({ restoreFocus: false });
       return;
     }
     const explicitOpen = target.closest('[data-open-justifications]');
@@ -222,7 +217,22 @@
   });
 
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') closeDrawer();
+    const drawer = document.getElementById(DRAWER_ID);
+    if (!drawer) return;
+    if (event.key === 'Escape') {
+      closeDrawer();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    // Keep keyboard focus inside the dialog while it is open.
+    const stops = [...drawer.querySelectorAll('a[href], button:not([disabled]), select, input, textarea, [tabindex]:not([tabindex="-1"])')];
+    if (!stops.length) { event.preventDefault(); drawer.focus(); return; }
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const active = document.activeElement;
+    if (!drawer.contains(active)) { event.preventDefault(); first.focus(); }
+    else if (event.shiftKey && active === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
   });
 
   // Public entry point: pass a full record ({image_id, repo_rel_path,
