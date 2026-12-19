@@ -26,6 +26,20 @@ def download_repo(tmp_path: Path) -> Path:
     (tmp_path / "data" / "images" / "foo.jpg").write_bytes(b"fake image")
     (tmp_path / "data" / "runs").mkdir(parents=True)
     (tmp_path / "data" / "runs" / "keepme.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "data" / "runs" / "run-1").mkdir()
+    (tmp_path / "data" / "runs" / "run-1" / "run_manifest.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "data" / "runs" / "_jobs").mkdir()
+    (tmp_path / "data" / "runs" / "_jobs" / "job-a.json").write_text(
+        '{"argv": ["/somewhere/on/this/host/python"]}\n', encoding="utf-8"
+    )
+    (tmp_path / "data" / "runs" / "_jobs" / "job-a.log").write_text("log\n", encoding="utf-8")
+    (tmp_path / "data" / "runs" / "_archive-1").mkdir()
+    (tmp_path / "data" / "runs" / "_archive-1" / "run_manifest.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "local-notes").mkdir()
+    (tmp_path / "local-notes" / "host.md").write_text("machine notes\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "host.local.md").write_text("machine notes\n", encoding="utf-8")
+    (tmp_path / "docs" / "guide.md").write_text("public notes\n", encoding="utf-8")
     (tmp_path / "some_file.py").write_text("print('keep me')\n", encoding="utf-8")
     (tmp_path / "__pycache__").mkdir()
     (tmp_path / "__pycache__" / "x.pyc").write_bytes(b"compiled")
@@ -110,6 +124,13 @@ def test_download_with_correct_credentials_returns_filtered_zip(web_server, conf
     assert not any(name.endswith("/.git/HEAD") for name in names)
     assert not any(name.endswith("/data/images/foo.jpg") for name in names)
     assert not any(name.endswith("/__pycache__/x.pyc") for name in names)
+    # Runs and public docs ship. The server's job files, archives and the
+    # machine notes do not.
+    assert any(name.endswith("/data/runs/run-1/run_manifest.json") for name in names)
+    assert any(name.endswith("/docs/guide.md") for name in names)
+    assert not any("/data/runs/_" in name for name in names)
+    assert not any("/local-notes/" in name for name in names)
+    assert not any(name.endswith(".local.md") for name in names)
 
 
 def test_download_env_unset_returns_disabled(web_server, monkeypatch: pytest.MonkeyPatch) -> None:

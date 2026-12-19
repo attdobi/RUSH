@@ -1,8 +1,8 @@
 # RUSH model selection and cost check
 
-18 December 2026 · Catalog and default recommendation · No live model or GPU results
+18 December 2026, default panel updated 19 December · Catalog and default recommendation · No live model or GPU results
 
-**Use the cheapest current judge from each provider as the default panel, and draft with GPT 6.2 Sol.** The picker starts with `openai/gpt-6-luna-low`, `anthropic/claude-haiku-5-5-low` and `google/gemini-3.5-flash-lite`. Three votes cost about $4.95 per 1,000 images at list rates, against about $9.98 for the two hosted judges in the July panel. Prices and model names below were read from the provider pages on 18 December 2026. No call has been made to any of the December additions from this checkout, so treat request settings as unverified until the smoke test in the [handoff](ai-handoff/HANDOFF.md) passes.
+**Use the cheapest judge from each provider as the default panel, and draft with GPT 6.2 Sol.** The picker starts with `openai/gpt-6-luna-low`, `anthropic/claude-haiku-5-5-low` and `google/gemini-3.1-flash-lite`. Three votes cost about $4.28 per 1,000 images at list rates, against about $9.98 for the two hosted judges in the July panel. Prices and model names below were read from the provider pages on 18 December 2026. No call has been made to any of the December additions from this checkout, so treat request settings as unverified until the smoke test in the [handoff](ai-handoff/HANDOFF.md) passes.
 
 ## What changed in the catalog
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | OpenAI | `gpt-6.1-terra` (low), `gpt-6.2-sol` (medium), `gpt-6.3-astra` (medium). `gpt-6-luna` was added earlier the same day. | Luna is the default judge. Terra is the first escalation step. Sol is the default drafter. Astra is the flagship for arbitration. |
 | Anthropic | `claude-fable-5-2` (high). Haiku, Sonnet and Opus 5.5 were added earlier the same day. | Haiku 5.5 is the default judge. Sonnet 5.5 and Opus 5.5 are escalation and drafting options. Fable 5.2 is the top tier. |
-| Google | `gemini-3.8-flash` (low), `gemini-helium` (low), `gemini-4-neon` (medium), `gemini-4-carbon` (medium). | 3.5 Flash Lite is the default judge. Helium is the first Gemini judge to benchmark. Neon and Carbon are escalation and critic options. |
+| Google | `gemini-3.8-flash` (low), `gemini-helium` (low), `gemini-4-neon` (medium), `gemini-4-carbon` (medium). | 3.1 Flash Lite, already in the catalog since July, is the default judge. 3.5 Flash Lite and Helium are the first Gemini judges to benchmark against it. Neon and Carbon are escalation and critic options. |
 
 Earlier models stay in the registry and the picker so July and August runs can be replayed and compared. GPT 5.5 and GPT 5.4 mini still have current model pages. The OpenAI pricing page no longer lists them, so their rates come from those model pages. Gemini 3.1 Flash Lite shuts down on 7 May 2027 and Google names 3.5 Flash Lite as its replacement. Google now routes `gemini-4-argon` to Carbon, so Argon was never added. Gemini 4 Hydrogen remains in the API. Helium was released on 18 December at the same price for the same high-volume work, so only Helium is wired.
 
@@ -20,14 +20,14 @@ Earlier models stay in the registry and the picker so July and August runs can b
 | --- | --- | --- | --- |
 | OpenAI judge | `gpt-5.4-mini-low` | `gpt-6-luna-low` | $0.975 against $7.65 per 1,000 calls. |
 | Anthropic judge | none | `claude-haiku-5-5-low` | Haiku 4.5 left the defaults in July at $9.75 per 1,000 calls. Haiku 5.5 costs $0.975. |
-| Gemini judge | `gemini-3.1-flash-lite` | `gemini-3.5-flash-lite` | $3.00 per 1,000 calls, and it is the named replacement for 3.1 Flash Lite. |
+| Gemini judge | `gemini-3.1-flash-lite` | `gemini-3.1-flash-lite` | Unchanged at Attila's request on 19 December 2026: the bare minimum to start testing, $2.33 per 1,000 calls, and directly comparable with the July runs. Google shuts it down on 7 May 2027 and names `gemini-3.5-flash-lite` ($3.00 per 1,000 calls) as the successor, so move the default before then. |
 | Local judges | Qwen2.5 VL 7B and Gemma 4 | opt-in | They need LM Studio. The Qwen3.8 and Qwen4 comparison below is still open. |
 | Drafter in the experiment form | `gpt-5.5` | `gpt-6.2-sol-medium` | Same transport, $2 and $10 against $5 and $30 per million tokens. |
 | Gate | metric rule only | metric rule only | Unchanged. |
 
-Helium at low thinking costs $14.63 per 1,000 calls at list rates, about five times Flash Lite and more than the Haiku 4.5 rate that was judged too expensive in July. It is the default Gemini judge in the build that went live on rush.attiladobi.com on 18 December 2026, which is now part of `main`. Attila chose Flash Lite as the default on 18 December 2026, with Helium kept as an option in the picker, so Flash Lite is the checked judge. The Gemini slot comparison below still decides whether Helium earns the slot later. To switch later, swap the two `checked` flags in `web/run-trigger.js` and update the tests that pin the default. The commit named "Keep Gemini 3.5 Flash-Lite as the default Gemini judge" shows every file involved.
+Helium at low thinking costs $14.63 per 1,000 calls at list rates, about six times 3.1 Flash Lite and more than the Haiku 4.5 rate that was judged too expensive in July. It was the default Gemini judge in the build that went live on rush.attiladobi.com on 18 December 2026. Attila called it far too pricey for a default. He first chose 3.5 Flash Lite, the newest Flash Lite, and on 19 December asked for 3.1 Flash Lite as the site default. Google's pages list no 3.8 or 4 Flash Lite as of that day. 3.5 Flash Lite and Helium stay in the picker and in the Model costs comparison. The Gemini slot comparison below decides whether either earns the slot later. To switch, swap the `checked` flags in `web/run-trigger.js` and update the tests that pin the default. The commit named "Make Gemini 3.1 Flash-Lite the default Gemini judge" shows every file involved.
 
-The picker and the About calculator give slightly different totals for the default panel. The picker adds each judge's own estimate, which counts 300 output tokens for Flash Lite because it runs without a thinking level, and shows $4.95 per 1,000 images. The About calculator applies one output size to every row, 450 tokens by default, and shows $5.33.
+The Run page and the Model costs calculator give slightly different totals for the default panel. The Run page adds each judge's own estimate, which counts 300 output tokens for Flash Lite because it runs without a thinking level, and shows $4.275 per 1,000 images. The calculator applies one output size to every row, 450 tokens by default, and shows $4.50.
 
 The policy propose button, the PDF build, the command line tools and API requests that name no model still use GPT 5.5. Those paths have no model selector, so they move after a live Sol call succeeds.
 
@@ -35,8 +35,8 @@ The policy propose button, the PDF build, the command line tools and API request
 
 Run each comparison on the same seeded split, policy version and prompt render, with the July panel as the control.
 
-1. **Cheap panel.** July panel against Luna, Haiku 5.5 and 3.5 Flash Lite. Report macro F1, false positive rate, recall, invalid replies and joint mistakes. In July Haiku 4.5 at low effort voted one class on 99 of 99 GenAI images in one failed run, so check Haiku 5.5 for the same collapse first.
-2. **Gemini slot.** 3.5 Flash Lite against Helium at low thinking and 3.8 Flash at low thinking. This decides the open default above.
+1. **Cheap panel.** July panel against Luna, Haiku 5.5 and 3.1 Flash Lite. The Gemini judge is the same in both, so this isolates the OpenAI and Anthropic slots. Report macro F1, false positive rate, recall, invalid replies and joint mistakes. In July Haiku 4.5 at low effort voted one class on 99 of 99 GenAI images in one failed run, so check Haiku 5.5 for the same collapse first.
+2. **Gemini slot.** 3.1 Flash Lite against 3.5 Flash Lite, Helium at low thinking and 3.8 Flash at low thinking. This decides what replaces 3.1 Flash Lite before its shutdown.
 3. **Escalation judge.** Terra low, Sonnet 5.5 medium and Helium low on the images where the cheap panel splits.
 4. **Drafter.** GPT 5.5 against Sol medium, Opus 5.5 medium and Fable 5.2 high, scored by accepted edits and the change in held-out macro F1 per dollar.
 5. **Top tier arbitration.** Astra medium, Opus 5.5 medium and Carbon medium on unresolved cases only.

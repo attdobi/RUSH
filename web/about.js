@@ -243,7 +243,7 @@
     ...catalog.panels.default,
     'openai/gpt-6.1-terra-low', 'openai/gpt-6.2-sol-medium', 'openai/gpt-6.3-astra-medium',
     'anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-opus-5-5-medium', 'anthropic/claude-fable-5-2-high',
-    'google/gemini-helium-low', 'google/gemini-4-neon-medium', 'google/gemini-4-carbon-medium'
+    'google/gemini-3.5-flash-lite', 'google/gemini-helium-low', 'google/gemini-4-neon-medium', 'google/gemini-4-carbon-medium'
   ]);
   const controls = [...host.querySelectorAll('.cost-controls input')];
   const choice = host.querySelector('#selection');

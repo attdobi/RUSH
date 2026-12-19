@@ -288,6 +288,44 @@
       }).join(' ');
   }
 
+  // Rule and node ids are long dotted names. Offer the browser a place to
+  // break after each dot and underscore, so a narrow card wraps them there
+  // instead of in the middle of a word.
+  function idText(value) {
+    return esc(value).replace(/([._])(?=[^\s])/g, '$1<wbr>');
+  }
+
+  // A judge's prose names rule ids too. An id-like word (a letter first, at
+  // least two dots or underscores inside) becomes one inline block: it moves
+  // to the next line whole when it fits there, and only an id wider than the
+  // line wraps, after a dot or underscore. Ordinary words, numbers and "e.g."
+  // stay plain text. Punctuation that touches the id travels with it, because
+  // a line may always break next to an inline block. The text is split first
+  // and escaped piece by piece, so every step is linear in its length.
+  const ID_LIKE = /^([A-Za-z][A-Za-z0-9]*(?:[._]+[A-Za-z0-9]+){2,})([._]*)$/;
+  function proseText(value) {
+    const parts = String(value ?? '').split(/([A-Za-z0-9._]+)/);
+    for (let i = 1; i < parts.length; i += 2) {
+      const match = ID_LIKE.exec(parts[i]);
+      if (!match) continue;
+      const before = /[(\[`'"*]{1,2}$/.exec(parts[i - 1].slice(-2));
+      const after = /^[,;:!?)\]`'"*]{1,3}/.exec(parts[i + 1].slice(0, 3));
+      const lead = before ? before[0] : '';
+      let trail = match[2] + (after ? after[0] : '');
+      if (lead) parts[i - 1] = parts[i - 1].slice(0, -lead.length);
+      if (after) parts[i + 1] = parts[i + 1].slice(after[0].length);
+      // A full stop after a closing quote or bracket ("`GA.x.y`." or
+      // "(GA.x.y).") is a token of its own for the split. Keep it in the
+      // block too, or it can stand alone at the start of the next line.
+      if (after && parts[i + 1] === '' && /^\.+$/.test(parts[i + 2] || '')) {
+        trail += parts[i + 2];
+        parts[i + 2] = '';
+      }
+      parts[i] = { html: `<span class="summary-id-run">${esc(lead)}${idText(match[1])}${esc(trail)}</span>` };
+    }
+    return parts.map((part) => (typeof part === 'string' ? esc(part) : part.html)).join('');
+  }
+
   function fact(term, value, wide = false) {
     return `<div${wide ? ' class="result-fact--wide"' : ''}><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
   }
@@ -299,9 +337,9 @@
       const fullId = String(vote.model_id || vote.labeler_id || 'model');
       const provider = fullId.includes('/') ? fullId.split('/')[0] : '';
       const citations = (vote.policy_citations || []).map((c) =>
-        `<span class="summary-citation">${esc(c)}</span>`).join('');
+        `<span class="summary-citation"><span>${idText(c)}</span></span>`).join('');
       const quotes = (vote.policy_quotes || []).map((q) =>
-        `<blockquote class="summary-policy-quote">${esc(q)}</blockquote>`).join('');
+        `<blockquote class="summary-policy-quote">${proseText(q)}</blockquote>`).join('');
       const pair = (vote.is_boundary_between || []).map(String).join(' ↔ ');
       const boundary = vote.is_boundary
         ? `<span class="summary-flag summary-flag--boundary">${ICON.boundary}Boundary ${esc(pair) || 'flagged'}</span>`
@@ -316,7 +354,7 @@
           : esc(vote.confidence ?? '—')),
         fact('Difficulty', esc(vote.difficulty || '—')),
         fact('Boundary', boundary),
-        vote.l2_label ? fact('Node', `<code>${esc(vote.l2_label)}</code>`, true) : '',
+        vote.l2_label ? fact('Node', `<code>${idText(vote.l2_label)}</code>`, true) : '',
         tokens ? fact('Tokens', tokens) : '',
         vote.cost_usd ? fact('Cost', `$${Number(vote.cost_usd).toFixed(4)}`) : ''
       ].join('');
@@ -327,7 +365,7 @@
           <span class="summary-vote summary-vote--${tone}"><span class="result-vote-model">label</span> <strong class="result-vote-label">${esc(label)}</strong></span>
         </header>
         <dl class="result-facts">${facts}</dl>
-        ${vote.justification ? `<p class="summary-justification-text">${esc(vote.justification)}</p>` : '<p class="hint">no justification returned</p>'}
+        ${vote.justification ? `<p class="summary-justification-text">${proseText(vote.justification)}</p>` : '<p class="hint">no justification returned</p>'}
         ${vote.justification_too_long ? '<p class="hint">justification_too_long: reply exceeded the ~1500-char budget (shown in full)</p>' : ''}
         ${citations ? `<div class="summary-cited"><span class="ui-kicker">Cited rules</span><div class="summary-cites">${citations}</div></div>` : ''}
         ${quotes}
@@ -419,7 +457,7 @@
       const votes = (r.votes || []).map((v) => voteChip(v, r.sme_truth)).join(' ');
       const rules = citedRules(r);
       const cites = rules.length
-        ? `<div class="summary-cites" title="Policy rules cited by the judges"><span class="summary-cites-label">Cites<span class="results-vh"> rules: </span></span>${rules.map((c) => `<span class="summary-citation">${esc(c)}</span>`).join(' ')}</div>`
+        ? `<div class="summary-cites" title="Policy rules cited by the judges"><span class="summary-cites-label">Cites<span class="results-vh"> rules: </span></span>${rules.map((c) => `<span class="summary-citation"><span>${idText(c)}</span></span>`).join(' ')}</div>`
         : '';
       const majority = majorityLabel(r);
       const majorityTone = majority === 'tie' ? 'tie' : (majority === '—' ? 'none' : (String(majority) === String(r.sme_truth) ? '' : 'wrong'));

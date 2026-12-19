@@ -21,9 +21,15 @@ _EXCLUDED_COMPONENTS = {
     "__pycache__",
     "node_modules",
     ".attila-notes",
+    # Machine notes (see AGENTS.md): they stay on the machine.
+    "local-notes",
 }
-_EXCLUDED_PATH_GLOBS = ("data/images", "data/images/*")
-_EXCLUDED_FILENAME_GLOBS = ("*.pyc", ".DS_Store", ".env", ".env.*")
+# "data/runs/_*" covers the server's own working files: the job state files and
+# job logs in data/runs/_jobs record command lines and absolute paths of this
+# host, and the other "_" entries there are archives. The static file routes
+# refuse the same entries (see _safety.py).
+_EXCLUDED_PATH_GLOBS = ("data/images", "data/images/*", "data/runs/_*")
+_EXCLUDED_FILENAME_GLOBS = ("*.pyc", ".DS_Store", ".env", ".env.*", "*.local.md")
 
 
 def handle_download_request(handler, *, method: str) -> bool:

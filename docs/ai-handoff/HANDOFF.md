@@ -4,9 +4,22 @@
 
 > Newest notes first. Everything below the next horizontal rule is the July handoff and is historical.
 
-**Branch:** `claude/project-thread-g78v7o`, pull request 2 into `main`. Not merged and not deployed.
+**Branch:** `claude/project-thread-g78v7o`, pull request 2. Merged into `main` on 19 December 2026 as `695b00b`, at Attila's word. Not deployed: the site still serves the earlier build with Helium as the default Gemini judge.
 **Base:** `main` at `9adf51a`, merged in on 19 December. That is the Mac mini's dark build (`claude/mini-live-build` at `07486c1`) plus the site redesign, the Prompt lab and the public-repository scrub. Read [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) for the front end and [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md) for how the tree relates to the Mac mini.
 **Author:** Claude (Fable 5.2), working in a cloud checkout with no access to the Mac mini and no provider keys. No provider was called.
+
+### Latest: Gemini 3.1 Flash-Lite is the default Gemini judge (19 December 2026)
+
+Attila looked at the live site, which still showed Helium, and wrote that Helium is far too pricey for a default. He asked for the best Flash-Lite, then for 3.1 Flash-Lite as "the bare minimum to start testing", then: "make 3.1 the site default". This follow-up to pull request 2 does that, on the same branch, restarted from `main` at `695b00b`.
+
+- Default panel: `openai/gpt-6-luna-low`, `anthropic/claude-haiku-5-5-low`, `google/gemini-3.1-flash-lite`. The Run page shows $4.275 per 1,000 items and Model costs shows $4.50 at 7,500 input and 450 output tokens.
+- `google/gemini-3.5-flash-lite` and `google/gemini-helium-low` are unchecked and stay in the picker. Model costs lists both, thirteen rows in all. Both Flash-Lite models sort with the current generation in the Gemini group.
+- Files: `web/run-trigger.js` (two flags, the sort rule, the comment), `web/about.js` (3.5 Flash-Lite joins the comparison), `web/reference.js` (defaults table), `tests/smoke.cjs`, `tests/test_panel_defaults.py`, `tests/test_pricing.py`, `tests/test_catalog.py`, `tests/test_review_catalog.py`, `README.md`, `AGENTS.md`, `docs/model-check.md`. No provider code changed. 3.1 Flash-Lite was already in the registry and the price table.
+- Checked on Google's pricing and deprecations pages on 19 December: 3.5 Flash-Lite (July 2026) is the newest text Flash-Lite. There is no 3.8 or 4 Flash-Lite. 3.1 Flash-Lite is stable until its shutdown, 7 May 2027 at the earliest, and 3.5 Flash-Lite is the named successor. **Move the default before that date.**
+- Checks here: `python -m pytest -q tests` gave 754 passed, 3 skipped. `RUSH_SMOKE_NO_RUN_DATA=1 node tests/smoke.cjs` passed at 390 and 1440 pixels with the new figures.
+- Not deployed. A release from the mini needs the three web files. The registry change from pull request 2 (output cap 32,768 for Helium, Neon and Carbon) still needs to go out with it if it has not yet.
+
+The rest of this section describes pull request 2 as it was merged. Where it names 3.5 Flash-Lite as the default, the lines above replace it.
 
 ### How the two refreshes were reconciled
 
@@ -34,7 +47,7 @@ Pricing needed no choice. Base rates, the 272,000 token tier for Terra, Sol and 
 
 Later on 19 December `main` moved to `9adf51a` with the site redesign, and it was merged into this branch. Only `AGENTS.md` conflicted, in the manual check paragraph, and both sides' sentences were kept. `web/about.js`, `web/reference.js`, `web/run-trigger.js` and `tests/smoke.cjs` merged without conflict. Against `main`, this branch still differs only by the three changes in the table above and the docs.
 
-### Checks run here
+### Checks run for pull request 2
 
 All on the tree merged with `main` at `9adf51a`, in a cloud clone with no run history and no provider keys.
 
@@ -46,10 +59,10 @@ All on the tree merged with `main` at `9adf51a`, in a cloud clone with no run hi
 
 ### What is left
 
-1. **Default Gemini judge: decided.** Attila chose Flash-Lite on 18 December 2026 (Pacific), with Helium kept as an option in the picker. That is what this branch ships. The site still serves Helium as the default until this branch is deployed.
+1. **Default Gemini judge: decided.** Attila chose Gemini 3.1 Flash-Lite on 19 December 2026, after first choosing 3.5 Flash-Lite the evening before. 3.5 Flash-Lite and Helium stay options in the picker. The site still serves Helium as the default until a release goes out.
 2. **Live smoke test on the Mac mini, after Attila allows paid calls.** Plan and then run two images per new id, for example `python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-6.1-terra-low,google/gemini-helium-low --split dev_golden --limit 2 --live --allow-spend`. Watch for a 400 on `reasoning_effort`, `thinkingLevel`, `cacheControl` or `max_output_tokens`, for `MAX_TOKENS` finishes and for `parse_failed`. Fable 5.2 needs 30 day data retention on the Anthropic account.
 3. **Rerun `tests/smoke.cjs` and `tests/layout.cjs` on the mini with real run history.** Long real labels and Summary rows cannot be checked in a clone.
-4. **Merge and release.** Pull request 2 targets `main` and merges cleanly. Merging does not change the site. The site changes only when the mini cuts a release, and each release needs Attila's go-ahead. The release must carry `pipeline/providers/registry.py` as well as the three web files, or the output cap change stays behind.
+4. **Release.** Pull request 2 is merged, which does not change the site. The site changes only when the mini cuts a release, and each release needs Attila's go-ahead. The release must carry `pipeline/providers/registry.py` as well as the three web files, or the output cap change stays behind.
 5. **Paths with no model selector still use GPT 5.5:** `DEFAULT_POLICY_MODEL` in `pipeline/policy_diff.py`, `web/policy-diff.js` and `web/policy-grow.js`, `DEFAULT_DRAFTER_MODEL` and `DEFAULT_GATE_MODEL` in `pipeline/experiment/__init__.py`, the fallbacks in `pipeline/web/_safety.py` and the script defaults. Move them to Sol after one live Sol draft succeeds.
 6. **1 January 2027:** 3.6 Flash and 3.8 Flash double. The schedule is in `pricing.py`. Restart workers and reload the page.
 7. **Gemini 4 caching.** Helium, Neon and Carbon opt out of cache writes, so the 12 January 2027 write charge does not apply and nothing is read from cache either. Measure whether caching a shared policy prefix would be cheaper for bulk runs before removing the opt-out.
