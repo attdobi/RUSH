@@ -715,12 +715,35 @@ def known_router_ids() -> list[str]:
 # Dispatch
 
 
+# A local model (LM Studio) sits on its own GPU card and answers one request
+# at a time, so each local model id is its own lane with this many workers.
+# Hosted routers share one lane of ``concurrency`` workers. Same rule as the
+# labeling runner (``pipeline.runner.LOCAL_MODEL_MAX_CONCURRENCY``); without
+# it a slow local model would hold every worker and hosted calls would queue
+# behind the GPU.
+LOCAL_ROUTER_PREFIX = "local/"
+LOCAL_ROUTER_MAX_CONCURRENCY = 1
+
+
+def router_lane(router: Router) -> str | None:
+    """Lane key of a router: its model id for a local model, None for hosted."""
+    model_id = str(getattr(router, "model_id", "") or "")
+    if getattr(router, "provider", None) == "local" or model_id.startswith(LOCAL_ROUTER_PREFIX):
+        return model_id
+    return None
+
+
 def ask_many(
     jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
     *,
     concurrency: int = 4,
 ) -> list[RouterCall]:
-    """Run router jobs in a thread pool; results come back in job order."""
+    """Run router jobs in per-lane thread pools; results come back in job order.
+
+    Hosted routers share ``concurrency`` workers. Every local model gets its
+    own lane of ``LOCAL_ROUTER_MAX_CONCURRENCY`` workers, and the lanes run
+    side by side.
+    """
     if not jobs:
         return []
 
@@ -733,11 +756,31 @@ def ask_many(
         ).hexdigest()[:16]
         return call
 
-    workers = max(1, min(int(concurrency), len(jobs)))
-    if workers == 1:
-        return [_run(item) for item in enumerate(jobs)]
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tree-router") as pool:
-        return list(pool.map(_run, enumerate(jobs)))
+    lanes: dict[str | None, list[tuple[int, tuple[Router, ImageRef, Sequence[Question]]]]] = {}
+    for item in enumerate(jobs):
+        lanes.setdefault(router_lane(item[1][0]), []).append(item)
+    results: list[RouterCall | None] = [None] * len(jobs)
+
+    def _run_lane(lane: str | None) -> None:
+        items = lanes[lane]
+        limit = int(concurrency) if lane is None else LOCAL_ROUTER_MAX_CONCURRENCY
+        workers = max(1, min(limit, len(items)))
+        if workers == 1:
+            calls = [_run(item) for item in items]
+        else:
+            with ThreadPoolExecutor(max_workers=workers,
+                                    thread_name_prefix="tree-router") as pool:
+                calls = list(pool.map(_run, items))
+        for (index, _job), call in zip(items, calls):
+            results[index] = call
+
+    if len(lanes) == 1:
+        _run_lane(next(iter(lanes)))
+    else:
+        with ThreadPoolExecutor(max_workers=len(lanes),
+                                thread_name_prefix="tree-lane") as lane_pool:
+            list(lane_pool.map(_run_lane, list(lanes)))
+    return [call for call in results if call is not None]
 
 
 def answers_by_pair(
@@ -761,6 +804,8 @@ __all__ = [
     "DecisionsRouter",
     "FakeRouter",
     "ImageRef",
+    "LOCAL_ROUTER_MAX_CONCURRENCY",
+    "LOCAL_ROUTER_PREFIX",
     "Question",
     "RegistryRouter",
     "Router",
@@ -774,5 +819,6 @@ __all__ = [
     "known_router_ids",
     "parse_router_answers",
     "render_questions_block",
+    "router_lane",
     "router_ontology",
 ]

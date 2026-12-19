@@ -1,0 +1,173 @@
+# Runbook: decision tree versus knowledge graph
+
+Written 19 December 2026. Read the [decision tree handoff](ai-handoff/HANDOFF-decision-trees.md) for the design. This page is the order of operations for one run of the comparison, with the commands.
+
+Nothing below spends money until a command carries `--live --allow-spend`. Every paid step is marked **paid**. Dollar figures are estimates from assumed token counts. None is a measurement yet.
+
+## What gets compared
+
+Two ways of holding a labeling policy, taught on the same images with the same judges, drafter and accept rule:
+
+- **Knowledge graph arm** (`scripts/run_experiment.py`): the judges read the policy graph and label the image. A drafter edits the graph. An edit is kept only if the panel's macro F1 on the gate images improves.
+- **Decision tree arm** (`scripts/run_tree_experiment.py`): the judges answer one yes or no question per call and code turns the answers into the label. A drafter proposes the next question. A split is kept under the same rule.
+
+Both arms read one frozen split plan: 100 fit images, 100 gate images and 200 locked validation images per golden set. Validation is scored once, after both policies are frozen.
+
+## Roles and models
+
+| Role | Model id | Notes |
+| --- | --- | --- |
+| Judge, OpenAI | `openai/gpt-6-luna-low` | $0.10 in, $0.50 out per million tokens. Luna is the smallest GPT 6 tier. There is no mini. |
+| Judge, Gemini | `google/gemini-3.1-flash-lite` for test runs, `google/gemini-3.5-flash-lite` for runs that will be reported | 3.1 costs $0.25 and $1.50, 3.5 costs $0.30 and $2.50. 3.5 is the newest Flash-Lite. 3.1 shuts down on 7 May 2027, so a result measured on it cannot be rerun after that. |
+| Judge, third vote | `local/qwen3.8-27b` | Free. Needs LM Studio (below). Two voters tie on every disagreement and a tie counts as no decision, so use three. |
+| Judge, optional | `anthropic/claude-haiku-5-5-low` | Same price as Luna. Use it as the third vote when no local model is up. |
+| Drafter | `openai/gpt-6.3-astra-medium` | $8 in, $40 out. A run makes 5 to 15 drafter calls per arm. |
+| Accept rule | metric only, both arms | The tree arm has no gate agent. A graph run with `--gate-mode agent --gate-model openai/gpt-6.3-astra-medium` is a separate arm, not part of the head to head. |
+
+Reasoning effort. The judges run at low. A tree question is a narrow yes or no about what is visible, which suits low. A graph judge also has to read the policy, so watch each judge's class balance in the first run: a judge that answers one class for almost every image is not reading the policy. Raise that judge one level before dropping it. Both arms must use the same ids, since the effort is part of the id.
+
+## 0. Prepare the checkout
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pytest -q tests          # 897 passed, 3 skipped on this branch
+export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
+```
+
+Keys are read from the environment or from a `.env` file in the working directory: `OPENAI_API_KEY`, `GEMINI_API_KEY`, and `ANTHROPIC_API_KEY` only if Haiku joins. Keep `.env` out of git.
+
+`RUSH_PORTABLE=1` matters. The frozen GenAI plan below was drawn from the committed portable manifest. On a machine that also holds the full source images the default manifest is a different one, and the plan is then refused on load.
+
+## 1. Local judges in LM Studio (two RTX 3090 cards)
+
+| Card | Model | LM Studio identifier | Files |
+| --- | --- | --- | --- |
+| First | Qwen3.8 27B, Q4_K_M | `qwen/qwen3.8-27b` | 16.8 GB plus a 931 MB vision projector |
+| Second | Gemma 4 26B A4B QAT, Q4_0 | `google/gemma-4-26b-a4b-qat` | 14.4 GB plus a 1.19 GB vision projector |
+
+Qwen3.8 27B (August 2026) replaces Qwen3.6 27B and Qwen2.5 VL 7B. Gemma 4 26B A4B stays: it is the current Gemma, it is fast, and a second model family makes the panel's mistakes less alike. Qwen4 35B A3B (December 2026) is faster than Qwen3.8, but its Q4_K_M download is 36.1 GB with the embedding table, so it needs both cards, and support for it in the runtimes is about two weeks old. Try it alone, after the first run.
+
+Settings per model: context length 16,384, GPU offload at maximum, and "Limit Model Offload to Dedicated GPU Memory" on, so a model that does not fit cannot spill into shared memory and slow down unnoticed. RUSH sends each local model one request at a time. Load one model per card with the GPU controls: switch the second card off, load Qwen, then switch the first card off and the second on and load Gemma. Check with `nvidia-smi` that each card holds one model and that no layer sits on the CPU. Turn on "Serve on Local Network" in the server settings so another machine can reach port 1234.
+
+From the machine that runs RUSH:
+
+```sh
+export RUSH_LOCAL_BASE_URL=http://<workstation-address>:1234/v1
+curl -s $RUSH_LOCAL_BASE_URL/models          # must list both identifiers exactly as in the table
+.venv/bin/python scripts/run_bulk_labeling.py --area Generative_AI --split dev_golden --limit 2 \
+    --models local/qwen3.8-27b,local/gemma-4-26b-a4b-qat --live --allow-spend     # free: local calls cost $0
+```
+
+`--live --allow-spend` is needed even for local models, because it is the switch for real clients. If an identifier differs, load the model under the registry's name (`lms load <key> --identifier qwen/qwen3.8-27b`).
+
+Known gap: the registry sends `reasoning_effort` `none` to both local models, and neither experiment driver has a switch for it. That is right for MNIST. For Generative_AI the July decision was reasoning on for local judges. Add a `-low` registry id for Qwen3.8 once the endpoint is up and the accepted values can be probed.
+
+## 2. Smoke test the hosted models (**paid**, well under $1)
+
+No December model has answered a live call from this repository yet. Two images per judge, then one text call to the drafter:
+
+```sh
+.venv/bin/python scripts/run_bulk_labeling.py --area Generative_AI --split dev_golden --limit 2 \
+    --models openai/gpt-6-luna-low,google/gemini-3.1-flash-lite,google/gemini-3.5-flash-lite \
+    --live --allow-spend
+.venv/bin/python scripts/compile_policy_tree.py --area Generative_AI --policy-version v0.1 \
+    --model openai/gpt-6.3-astra-medium --live --allow-spend
+```
+
+Read the run folder under `data/runs/` for `errors.jsonl`, `parse_failed`, a 400 on `reasoning_effort` and token counts. The second command sends the v0.1 policy text (about 6,700 tokens, no image, no label) and writes `data/seed-trees/Generative_AI.v0.1.tree.json`, which step 5 can start from.
+
+## 3. The frozen split plans (done, committed)
+
+```sh
+.venv/bin/python scripts/build_split_plan.py --area Generative_AI --seed 42   # fingerprint b57732cd59de
+.venv/bin/python scripts/build_split_plan.py --area MNIST_Digits  --seed 42   # fingerprint 73bca514285b
+```
+
+Both files are in `data/split-plans/`. Rerunning the command on an unchanged manifest reproduces the same file. The script refuses to overwrite a plan whose fingerprint would change.
+
+## 4. Estimate and rehearse (free)
+
+```sh
+M=openai/gpt-6-luna-low,google/gemini-3.1-flash-lite,local/qwen3.8-27b
+D=openai/gpt-6.3-astra-medium
+PLAN=data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json
+
+# Worst-case calls and a cost bound for the tree arm
+.venv/bin/python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --drafter-model $D --validation-final --flip-repeats 3 --flip-n 100 --document-final --estimate
+
+# Offline rehearsal of both arms on the same plan, then the report
+.venv/bin/python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --drafter-model $D --validation-final --simulate-accuracy 0.9
+.venv/bin/python scripts/run_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --drafter-model $D --gate-mode metric_only --validation-final
+.venv/bin/python scripts/compare_policy_arms.py --tree <texp-id> --graph <exp-id>
+```
+
+The graph rehearsal writes a run folder into the tracked `data/experiments/` folder and the tree rehearsal into `data/tree-experiments/`, which the site's decision tree view lists. Delete both run folders afterwards. The report opens with "NOT A MEASUREMENT" for a rehearsal.
+
+Estimated cost per golden set, both arms, with a free local third vote:
+
+| | Gemini 3.1 Flash-Lite | Gemini 3.5 Flash-Lite |
+| --- | --- | --- |
+| Tree arm, assumed | $7.70 | $9.20 |
+| Tree arm, upper bound | $14.80 | $17.30 |
+| Graph arm, judges (1,100 calls per judge) | $3.60 | $4.40 |
+| Graph arm, drafter (5 calls, up to 15 with re-asks) | $1.80 to $5.40 | $1.80 to $5.40 |
+| Both arms, assumed | about $13 | about $15 |
+| Both arms, upper bound | about $24 | about $27 |
+
+Haiku 5.5 as a fourth or replacement vote adds about $3 assumed and $5 upper bound per golden set. The tree figures are worst-case call counts (10,800 router calls) at assumed token sizes. The offline rehearsal made 3,739. The MNIST tree arm is about $1.50 lower. A local judge adds no dollars but sets the wall time: plan for hours.
+
+## 5. The live pair (**paid**), ai_gen_image first
+
+Start with a small test run to replace the assumed token counts with measured ones. Estimate for both arms together: about $3.30 assumed, about $5 upper bound.
+
+```sh
+.venv/bin/python scripts/build_split_plan.py --area Generative_AI --seed 42 --fit-n 40 --gate-n 40 --validation-n 80
+SMALL=data/split-plans/Generative_AI.seed42.fit40.gate40.val80.json
+
+.venv/bin/python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $SMALL \
+    --drafter-model $D --k-max 2 --batch-n 20 --validation-final \
+    --live --allow-spend --max-cost-usd 3
+.venv/bin/python scripts/run_experiment.py --area Generative_AI --models $M --split-plan $SMALL \
+    --drafter-model $D --k-max 2 --batch-n 20 --gate-mode metric_only --validation-final \
+    --live --allow-spend
+```
+
+Then the pilot on the 100, 100 and 200 plan:
+
+```sh
+# Tree arm. Add --init-tree data/seed-trees/Generative_AI.v0.1.tree.json to start from the same
+# v0.1 text as the graph arm. Without it the tree starts from one leaf and labels alone.
+.venv/bin/python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --drafter-model $D --k-max 5 --batch-n 20 --validation-final --flip-repeats 3 --flip-n 100 \
+    --document-final --live --allow-spend --max-cost-usd 15
+
+# Graph arm on the same items
+.venv/bin/python scripts/run_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --drafter-model $D --k-max 5 --batch-n 20 --gate-mode metric_only --validation-final \
+    --live --allow-spend
+```
+
+The tree run stops before the call that would pass `--max-cost-usd` and keeps what it has. The graph driver has no cap flag. Its spend is bounded by its fixed call count.
+
+## 6. Report
+
+```sh
+.venv/bin/python scripts/compare_policy_arms.py --tree <texp-id> --graph <exp-id> --out report.md
+```
+
+Check the fairness block first: same split plan fingerprint, same gate items, same panel, same drafter, both live. Then read macro F1 and accuracy on locked validation side by side, total spend, serving cost per 1,000 decisions, cycles and accepted changes, and the tree's flip rate.
+
+## MNIST, second
+
+A tree needs nine accepted splits to give each digit a leaf, and five cycles of one split give at most six leaves. Run the MNIST tree with `--splits-per-cycle 3` or from a seed tree. The graph arm already scores 0.96 to 1.00 on MNIST at the start, so there is little room to show learning there. ai_gen_image is the informative set.
+
+## Open choices
+
+1. Tree start: one leaf and labels alone, or a seed tree compiled from v0.1 (one Astra text call). The second is the like for like start.
+2. Third vote while no local model is reachable: Haiku 5.5 at low, or wait for LM Studio.
+3. Gemini judge for the reported runs: 3.5 Flash-Lite is proposed.
+4. Whether to add a graph run with the Astra gate agent as an extra arm.

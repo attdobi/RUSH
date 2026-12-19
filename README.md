@@ -176,6 +176,7 @@ Foundation validation checks graph IDs, single `GA.root`, parent chains, edges, 
 - [Repository map and historical handoff](docs/ai-handoff/HANDOFF.md)
 - [Decision-tree policies and the tree vs graph comparison](docs/ai-handoff/HANDOFF-decision-trees.md)
 - [Bulk labeling runbook](docs/runbook-bulk-labeling.md)
+- [Tree versus knowledge graph runbook](docs/runbook-tree-vs-graph.md)
 - [Original demo walkthrough](docs/DEMO-FLOW.md)
 - [Technical report](docs/TECHNICAL-REPORT.md)
 - [Specialist ownership and verification](AGENTS.md)

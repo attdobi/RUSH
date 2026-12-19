@@ -7,6 +7,25 @@ Written 2026-12-19 by a Claude cloud thread ("Add decision tree growth") for the
 - **No live model call was made by this work.** Everything below was checked with offline fakes only. The first paid call is Attila's decision.
 - The research plan for the comparison is a separate Google Doc ("RUSH trees versus knowledge graphs from binary labels | KDD 2027 research plan"); its session note is `docs/ai-handoff/SESSION-2026-12-18-trees-vs-graphs-plan.md` on branch `claude/project-thread-sm1qim`.
 
+## Update, 19 December 2026 (thread "Set up tree versus graph experiment")
+
+- Branch: `claude/project-thread-8i5h30`. It is `main` at `695b00b` (site redesign, Prompt lab, December model catalog) merged with `claude/project-thread-3uzc1s`, the branch of this note. The merge had no conflict. `python -m pytest -q tests` gives 897 passed, 3 skipped.
+- Request (Attila, 19 December): test with real data, cheaply. A lite Gemini and Luna as judges at low reasoning, GPT 6.3 Astra at medium as drafter and gate agent, local judges on two RTX 3090 cards in LM Studio, and a walk through the setup. Anthropic is paused. He named Gemini 3.1 Flash-Lite as the bare minimum for test runs.
+- **Still no live model call.** Paid calls wait for Attila's go-ahead.
+- New: [the runbook](../runbook-tree-vs-graph.md) with the order of steps, commands, the model table and the cost estimate. Start there for a run.
+- New: the two frozen split plans are committed in `data/split-plans/` (seed 42, 100 fit, 100 gate, 200 validation; fingerprints `b57732cd59de` for Generative_AI and `73bca514285b` for MNIST_Digits). The GenAI plan was drawn from the portable manifest, so set `RUSH_PORTABLE=1` on a machine that also holds the full source images.
+- Changed: `ask_many` in `pipeline/tree/answers.py` now gives every local model its own single worker and lets hosted routers share the `--concurrency` workers, the same rule as the labeling runner. Before, one pool served all routers, so a local model could hold every worker. Test: `test_ask_many_gives_each_local_model_its_own_single_worker`.
+- Checked offline with the chosen ids (`openai/gpt-6-luna-low`, `google/gemini-3.1-flash-lite` or `3.5`, `local/qwen3.8-27b`, drafter `openai/gpt-6.3-astra-medium`): `--estimate`, a simulated tree run, a graph dry run on the same plan and the comparison report. The rehearsal output was deleted.
+
+Left, in order:
+
+1. Attila's go-ahead, then the smoke test in the runbook (two images per judge and one Astra text call).
+2. LM Studio on the workstation: load Qwen3.8 27B and Gemma 4 26B A4B QAT, one per card, and confirm the RUSH machine reaches it through `RUSH_LOCAL_BASE_URL`.
+3. Local judges run with reasoning off in both drivers (registry default, no switch). For Generative_AI add a `-low` registry id for Qwen3.8 once the endpoint can be probed, with its price row, picker entry and tests.
+4. The small test run, then the ai_gen_image pilot, then MNIST with `--splits-per-cycle 3` or a seed tree.
+5. `scripts/run_experiment.py` has no `--estimate` and no spend cap. Its cost in the runbook is call count times the per-label estimate.
+6. The tree drafter passes `reasoning_effort="high"`, and the OpenAI chat path replaces it with the effort in the registry id, so Astra runs at medium. Confirm in the first live `calls.jsonl`.
+
 ## What a tree policy is here
 
 The policy is a binary decision tree. Every internal node asks one yes/no question about what is visible in the image. Every leaf carries a label (ten leaves or more for MNIST, two or more for ai_gen_image). A router model answers the questions; **code** turns the answers into the label (`DecisionTree.decide`). Given the same answers the decision is always the same, and the path that produced it is recorded. What can still vary between two runs is a router's answer to one question, which the flip-rate readout measures.

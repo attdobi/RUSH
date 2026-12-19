@@ -3,6 +3,8 @@ in this file opens a network connection."""
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -116,6 +118,45 @@ def test_ask_many_keeps_job_order_and_stamps_call_ids(image: ans.ImageRef) -> No
     assert [c.model_id for c in calls] == [f"m{i}" for i in range(6)]
     assert len({c.call_id for c in calls}) == 6 and all(c.call_id for c in calls)
     assert ans.ask_many([]) == []
+
+
+def test_ask_many_gives_each_local_model_its_own_single_worker(image: ans.ImageRef) -> None:
+    """A local model answers one request at a time on its card, while hosted
+    routers and the other local model keep running beside it."""
+    lock = threading.Lock()
+    inflight: dict[str, int] = {}
+    peak: dict[str, int] = {}
+    overlap = {"hosted_with_local": False, "local_with_local": False}
+
+    class _Tracked(ans.FakeRouter):
+        def ask(self, image: ans.ImageRef, questions: Any) -> ans.RouterCall:
+            with lock:
+                inflight[self.model_id] = inflight.get(self.model_id, 0) + 1
+                peak[self.model_id] = max(peak.get(self.model_id, 0), inflight[self.model_id])
+                busy = {m for m, n in inflight.items() if n > 0}
+                local_busy = {m for m in busy if m.startswith("local/")}
+                if local_busy and busy - local_busy:
+                    overlap["hosted_with_local"] = True
+                if len(local_busy) > 1:
+                    overlap["local_with_local"] = True
+            time.sleep(0.02)
+            try:
+                return super().ask(image, questions)
+            finally:
+                with lock:
+                    inflight[self.model_id] -= 1
+
+    routers = [_Tracked("openai/hosted-a"), _Tracked("local/card-one"),
+               _Tracked("google/hosted-b"), _Tracked("local/card-two")]
+    jobs = [(router, image, [Q1]) for _ in range(6) for router in routers]
+    calls = ans.ask_many(jobs, concurrency=4)
+
+    assert [c.model_id for c in calls] == [router.model_id for router, _, _ in jobs]
+    assert len({c.call_id for c in calls}) == len(jobs)
+    assert peak["local/card-one"] == 1 and peak["local/card-two"] == 1
+    assert overlap == {"hosted_with_local": True, "local_with_local": True}
+    assert ans.router_lane(routers[0]) is None
+    assert ans.router_lane(routers[1]) == "local/card-one"
 
 
 # ---------------------------------------------------------------------------
