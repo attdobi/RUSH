@@ -58,7 +58,7 @@ main #experiment .preset-actions button {
   min-height:36px;min-width:0;padding:0 16px;gap:9px;border-color:transparent;border-radius:calc(var(--r-md) - 3px);
   background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:560;
 }
-main #experiment .preset-actions button small {font:500 11px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:inherit;opacity:.82}
+main #experiment .preset-actions button small {font:500 11px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:inherit}
 main #experiment .preset-actions button:hover:not(:disabled) {background:var(--hover);border-color:transparent;color:var(--text)}
 main #experiment .preset-actions button[aria-pressed=true],
 main #experiment .preset-actions button[aria-pressed=true]:hover:not(:disabled) {
@@ -282,7 +282,7 @@ main #experiment #runTriggerModels .local-reasoning-switch input[type=checkbox] 
 #experiment .experiment-config-row .checkbox-label {align-self:center;gap:10px;min-height:var(--control-h);padding:0;color:var(--text);font-size:14px;font-weight:500}
 #experiment .experiment-config-row .checkbox-label[title] {cursor:help}
 #experiment .experiment-config-row--checks .run-fields {grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:2px 20px}
-#experiment .experiment-benchmark-note {grid-column:1/-1;max-width:none;margin:4px 0 0;font-size:12.5px;line-height:1.5;color:var(--warm-ink)}
+#experiment .experiment-benchmark-note {grid-column:1/-1;max-width:none;margin:4px 0 0;font-size:12.5px;line-height:1.5}
 
 /* 6. Folds */
 #experiment .run-folds {border:1px solid var(--line);border-radius:var(--r-lg);background:var(--well);overflow:hidden}
@@ -335,6 +335,7 @@ main #experiment #runTriggerModels .local-reasoning-switch input[type=checkbox] 
 #experiment .spend-copy > span {font-size:14.5px;font-weight:600;line-height:1.35;color:var(--text)}
 #experiment .spend-copy > small {font-size:12.5px;font-weight:450;line-height:1.45;color:var(--muted)}
 #experiment .experiment-start-row .experiment-launch-pin-label {min-width:0}
+#experiment #experimentLaunchPin::placeholder {color:var(--muted);opacity:1}
 main #experiment .run-controls #experimentStart {min-height:48px;padding:0 26px;font-size:15.5px;border-radius:var(--r-md)}
 /* The button lights up once paid calls are allowed and a code is entered. It stays clickable
    before that, so the form can say what is missing. */
@@ -433,6 +434,11 @@ main #experiment .experiment-live-card .experiment-live-table .experiment-live-r
   #experiment .panel-bar-in {grid-template-columns:minmax(0,1fr);align-items:stretch}
   #experiment .panel-filter {justify-content:stretch}
   #experiment .panel-filter label {flex:1 1 auto}
+  /* The bar follows the long list on a small screen, so it keeps only the estimate and the filter. */
+  #experiment .model-picker:has(#runTriggerModels:not(.show-panel)) .panel-bar-in {gap:10px;padding:12px 14px}
+  #experiment .model-picker:has(#runTriggerModels:not(.show-panel)) .panel-pricing :is(.ui-kicker,#panelBudget,.panel-pricing-note),
+  #experiment .model-picker:has(#runTriggerModels:not(.show-panel)) .panel-filter .field-label {display:none}
+  #experiment .model-picker:has(#runTriggerModels:not(.show-panel)) .panel-readout strong {font-size:24px}
   #experiment .run-fields,
   #experiment #genaiSplitsRow .run-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
   #experiment .experiment-config-row[aria-label="Loop parameters"] .run-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -443,11 +449,16 @@ main #experiment .experiment-live-card .experiment-live-table .experiment-live-r
   /* Rows stack: name and badge, then price and note. The switches of a judge show once it is selected. */
   #experiment #runTriggerModels:not(.show-panel) .model-pick-select,
   #experiment #runTriggerModels:not(.show-panel) .model-pick--local .model-pick-select {
-    flex:1 1 100%;grid-template-columns:20px auto minmax(0,1fr) auto;gap:3px 12px;padding:12px 14px;min-height:60px;
-    grid-template-areas:"check name name badge" ". price note note";
+    flex:1 1 100%;grid-template-columns:20px minmax(0,1fr) auto;gap:0 12px;padding:12px 14px;min-height:60px;
+    grid-template-areas:"check body badge";align-items:start;
   }
-  #experiment #runTriggerModels:not(.show-panel) .model-pick .model-note::before {content:'·';margin-right:10px}
-  #experiment #runTriggerModels:not(.show-panel) .model-pick .model-note {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #experiment #runTriggerModels:not(.show-panel) .model-pick-body {
+    grid-area:body;display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;min-width:0;min-height:0;
+  }
+  #experiment #runTriggerModels:not(.show-panel) .model-pick strong {flex:1 1 100%}
+  #experiment #runTriggerModels:not(.show-panel) .model-pick .rough-estimate {order:1}
+  #experiment #runTriggerModels:not(.show-panel) .model-pick .model-note {order:2;white-space:nowrap}
+  #experiment #runTriggerModels:not(.show-panel) .model-pick .model-select-input {margin-top:1px}
   #experiment #runTriggerModels:not(.show-panel) .model-pick-options,
   #experiment #runTriggerModels:not(.show-panel) .model-pick--local .model-pick-options {
     flex:1 1 100%;width:auto;justify-content:flex-start;gap:0 24px;padding:0 14px 4px 46px;margin-top:-6px;flex-wrap:wrap;
@@ -476,6 +487,8 @@ main #experiment .experiment-live-card .experiment-live-table .experiment-live-r
 }
 @media(pointer:coarse) {
   .hero .run-jumps a {min-height:44px}
+  /* Links inside a sentence keep their line height and gain a taller touch area. */
+  #experiment .experiment-config .inline-link {padding-block:14px}
   main #experiment .preset-actions button {min-height:44px}
   main #experiment .experiment-live-card .experiment-live-cancel {min-height:44px}
 }
