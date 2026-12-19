@@ -454,6 +454,8 @@ He was first shown three colour and font variants of the same layout and rejecte
   - The sentence under the title is hidden from 901 px up, because the empty details panel says the same. Phones keep it, shortened, for the hint about node labels.
 - **One graph view.** Map and Explore are merged. `MODES` in `web/graph-explorer.js` is `['map', 'records']`, the first button reads "Graph", the Explore button and "Explore from here" are gone, and the address `#lab-explore` opens the graph (`GRAPH_VIEW` in `web/lab.js`).
 
+Pictures of this round are in `docs/ai-handoff/screenshots/design-system/`, with names that start with `r8-`: the home page, the Prompt lab in light, in dark and on a phone, and the Results pages.
+
 ### Left in the code on purpose
 
 The Explore renderer is still in `web/graph-explorer.js` and its rules are still in `web/explorer.css`: `renderExplore`, the second canvas `#policyExploreSvg`, the size-by picker, "Open all", "Start over" and the delegated click for "Explore from here". None of it can be reached from the page. It was left so that this round stays easy to review and to undo. Deleting it is the first clean-up for the next round.
