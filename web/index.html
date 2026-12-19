@@ -196,6 +196,22 @@
                 </div>
               </div>
             </details>
+            <details class="run-fold run-fold--splits" id="sampleSettings">
+              <summary><span>Dataset splits</span><small>Sampling seed and pool sizes</small></summary>
+              <div class="run-fold-body">
+                <div class="run-controls experiment-config-row" id="genaiSplitsRow" role="group" aria-label="GenAI data splits" hidden>
+                  <span class="experiment-group-label">Splits</span>
+                  <div class="run-fields">
+                    <label title="The split-assignment seed — the alignment contract between machines: the same seed + sizes over the same source tree produces byte-identical dev/holdout/benchmark manifests everywhere. Change it only to deliberately re-deal the splits (prior runs' benchmark numbers stop being same-images-comparable)."><span class="field-label">Split seed</span><input id="genaiSplitSeed" type="number" value="20260510"></label>
+                    <label title="dev_golden pool size — the only split runs sample from (per-run test partition + train batches)"><span class="field-label">Dev</span><input id="genaiSplitDev" type="number" value="2000" min="10" max="10000"></label>
+                    <label title="Locked holdout size — scored only start/final with --holdout-final"><span class="field-label">Holdout</span><input id="genaiSplitHoldout" type="number" value="1000" min="10" max="10000"></label>
+                    <label title="Fixed cross-run benchmark size — the same images every run (0 = none)"><span class="field-label">Benchmark</span><input id="genaiSplitValidation" type="number" value="200" min="0" max="10000"></label>
+                    <button id="genaiSplitsMint" type="button">Mint splits</button>
+                    <span id="genaiSplitsStatus" class="status-line" role="status"></span>
+                  </div>
+                </div>
+              </div>
+            </details>
             <details class="run-fold run-fold--gate" id="gateSettings">
               <summary><span>Evaluation and label noise</span><small>Acceptance rule, caching and benchmark</small></summary>
               <div class="run-fold-body">
@@ -281,22 +297,6 @@
                         <option value="anchors">k=0 misaligned (anchors)</option>
                       </select>
                     </label>
-                  </div>
-                </div>
-              </div>
-            </details>
-            <details class="run-fold run-fold--splits" id="sampleSettings">
-              <summary><span>Dataset splits</span><small>Sampling seed and pool sizes</small></summary>
-              <div class="run-fold-body">
-                <div class="run-controls experiment-config-row" id="genaiSplitsRow" role="group" aria-label="GenAI data splits" hidden>
-                  <span class="experiment-group-label">Splits</span>
-                  <div class="run-fields">
-                    <label title="The split-assignment seed — the alignment contract between machines: the same seed + sizes over the same source tree produces byte-identical dev/holdout/benchmark manifests everywhere. Change it only to deliberately re-deal the splits (prior runs' benchmark numbers stop being same-images-comparable)."><span class="field-label">Split seed</span><input id="genaiSplitSeed" type="number" value="20260510"></label>
-                    <label title="dev_golden pool size — the only split runs sample from (per-run test partition + train batches)"><span class="field-label">Dev</span><input id="genaiSplitDev" type="number" value="2000" min="10" max="10000"></label>
-                    <label title="Locked holdout size — scored only start/final with --holdout-final"><span class="field-label">Holdout</span><input id="genaiSplitHoldout" type="number" value="1000" min="10" max="10000"></label>
-                    <label title="Fixed cross-run benchmark size — the same images every run (0 = none)"><span class="field-label">Benchmark</span><input id="genaiSplitValidation" type="number" value="200" min="0" max="10000"></label>
-                    <button id="genaiSplitsMint" type="button">Mint splits</button>
-                    <span id="genaiSplitsStatus" class="status-line" role="status"></span>
                   </div>
                 </div>
               </div>
