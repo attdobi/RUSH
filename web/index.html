@@ -395,24 +395,25 @@
         <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's cycles"></div>
 <div class="policy-graph-block policy-graph-spotlight">
         <div class="policy-graph-copy">
-          <div>
+          <div class="policy-graph-heading">
             <h3 id="policyGraphTitle">Policy graph v_n</h3>
             <p class="body-copy" id="policyGraphBlurb">Select a node to read the rule and trace related clauses.</p>
           </div>
-          <div class="run-controls compact-run-controls policy-graph-version-controls" aria-label="Policy version picker">
-            <label>Policy version
-              <select id="policyGraphVersion"></select>
-            </label>
+          <div class="policy-graph-version-controls" role="group" aria-label="Policy version picker">
+            <label class="ui-kicker" for="policyGraphVersion">Policy version</label>
             <div class="policy-graph-version-stepper" aria-label="Policy version stepper">
               <button id="policyGraphPrevVersion" type="button" disabled>Previous</button>
-              <button id="policyGraphNextVersion" type="button" disabled>Next version</button>
-              <span id="policyGraphNextNote">accept a proposal to create the next version</span>
+              <select id="policyGraphVersion"></select>
+              <button id="policyGraphNextVersion" type="button" disabled>Next</button>
             </div>
-            <span id="policyGraphStatus" class="status-line" role="status"></span>
+            <span id="policyGraphNextNote">Accept a proposal to create the next version.</span>
           </div>
         </div>
         <div id="policyGraphSvgWrap" class="policy-graph-wrap"></div>
-        <p class="fineprint">Policy truth lives in Markdown nodes and <code>edges.json</code>.</p>
+        <div class="policy-graph-foot">
+          <span id="policyGraphStatus" class="status-line" role="status"></span>
+          <p class="fineprint">Policy truth lives in Markdown nodes and <code>edges.json</code>.</p>
+        </div>
       </div>
         <h3 class="experiment-block-title">Changes since the first cycle</h3>
         <div id="experimentPolicyChanges"></div>
@@ -477,12 +478,14 @@
       <div id="aboutContent"></div>
     </section>
     <details id="provenance" class="section provenance-section">
-      <summary>Policy origin and initial prompt</summary>
-      <div class="section-head compact">
-        <p class="eyebrow">Provenance</p>
-        <h2>How this policy was created</h2>
+      <summary><span class="provenance-summary-title">Policy origin and initial prompt</span><span class="provenance-summary-note">Starting rules, drafting model and labeling prompt</span></summary>
+      <div class="provenance-body">
+        <div class="section-head compact">
+          <p class="eyebrow">Provenance</p>
+          <h2>How this policy was created</h2>
+        </div>
+        <div id="provenancePanel" class="provenance-panel" aria-live="polite"></div>
       </div>
-      <div id="provenancePanel" class="provenance-panel" aria-live="polite"></div>
     </details>
   </main>
 

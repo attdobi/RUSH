@@ -61,30 +61,36 @@ Return EXACTLY this JSON shape and no extra text:
       : { id: 'genai', title: 'GenAI Image Classification' };
   }
 
+  const OUT = '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>';
+  const COPY = '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="10" height="10" rx="2"/><path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg>';
+
   function renderMnist() {
     return `
       <article class="provenance-card">
         <div class="provenance-card-head">
           <div>
-            <p class="provenance-kicker">Initial policy</p>
+            <p class="provenance-kicker ui-kicker">Initial policy</p>
             <h3>MNIST digits</h3>
           </div>
-          <span class="provenance-status">Version 0.1</span>
+          <span class="provenance-status ui-chip ui-chip--good">Version 0.1</span>
         </div>
         <div class="provenance-grid">
           <section class="provenance-subsection">
-            <h4>Starting rules</h4>
+            <h4 class="ui-kicker">Starting rules</h4>
             <p>The first guidelines describe strokes, loops and pairs of digits that are easy to confuse, including 4 and 9, 3 and 5, 7 and 1, and 8 and 3.</p>
           </section>
           <section class="provenance-subsection">
-            <h4>Drafting model</h4>
+            <h4 class="ui-kicker">Drafting model</h4>
             <p>The original prompt specification credits an agent using <strong>Claude Opus 4-8</strong>. The agent used knowledge of digit shapes before image labeling began.</p>
           </section>
         </div>
         <section class="provenance-subsection provenance-prompt-block">
           <div class="provenance-subsection-head">
-            <h4>Initial labeling prompt</h4>
-            <a href="../docs/mnist-prompt-v0.md">Read the specification</a>
+            <h4 class="ui-kicker">Initial labeling prompt</h4>
+            <div class="provenance-actions">
+              <button type="button" class="ui-btn ui-btn--sm provenance-copy" data-copy-prompt>${COPY}<span>Copy prompt</span></button>
+              <a class="ui-btn ui-btn--sm" href="../docs/mnist-prompt-v0.md">Read the specification${OUT}</a>
+            </div>
           </div>
           <pre tabindex="0" aria-label="MNIST prompt text"><code>${esc(MNIST_PROMPT)}</code></pre>
         </section>
@@ -96,26 +102,45 @@ Return EXACTLY this JSON shape and no extra text:
       <article class="provenance-card">
         <div class="provenance-card-head">
           <div>
-            <p class="provenance-kicker">Policy source</p>
+            <p class="provenance-kicker ui-kicker">Policy source</p>
             <h3>GenAI image classification</h3>
           </div>
         </div>
         <div class="provenance-grid">
           <section class="provenance-subsection">
-            <h4>Starting rules</h4>
+            <h4 class="ui-kicker">Starting rules</h4>
             <p>The original RUSH demo uses the Generative_AI policy graph. Choose a version in Policy evolution to inspect the guidelines for that version.</p>
           </section>
           <section class="provenance-subsection">
-            <h4>Default drafting model</h4>
+            <h4 class="ui-kicker">Default drafting model</h4>
             <p>Policy proposals default to <strong>${esc(DEFAULT_GROW_MODEL)}</strong>. Check the run record for the model that drafted a specific edit.</p>
           </section>
         </div>
         <section class="provenance-subsection provenance-reference-block">
-          <h4>Labeling prompt</h4>
+          <h4 class="ui-kicker">Labeling prompt</h4>
           <p>The prompt template defines the two image classes and how judges should justify their decisions using policy evidence.</p>
-          <a href="../docs/llm-prompt-template.md">Read the prompt template</a>
+          <a class="ui-btn ui-btn--sm" href="../docs/llm-prompt-template.md">Read the prompt template${OUT}</a>
         </section>
       </article>`;
+  }
+
+  // Copies the prompt text shown on the page. Nothing leaves the browser.
+  async function copyPrompt(button) {
+    const label = button.querySelector('span');
+    let done = false;
+    try {
+      await navigator.clipboard.writeText(MNIST_PROMPT);
+      done = true;
+    } catch (error) {
+      done = false;
+    }
+    if (!label) return;
+    label.textContent = done ? 'Copied' : 'Copy failed';
+    button.toggleAttribute('data-copied', done);
+    window.setTimeout(() => {
+      label.textContent = 'Copy prompt';
+      button.removeAttribute('data-copied');
+    }, 1800);
   }
 
   function renderProvenance() {
@@ -123,6 +148,7 @@ Return EXACTLY this JSON shape and no extra text:
     if (!panel) return;
     const demo = activeDemo();
     panel.innerHTML = demo?.id === 'mnist' ? renderMnist() : renderGenai();
+    panel.querySelector('[data-copy-prompt]')?.addEventListener('click', event => copyPrompt(event.currentTarget));
   }
 
   if (document.readyState === 'loading') {
