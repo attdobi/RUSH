@@ -348,30 +348,47 @@
         <button id="experimentRefresh" type="button">Refresh</button>
         <span id="experimentStatusLine" class="status-line" role="status" aria-live="polite"></span>
       </div>
-      <div id="experimentSummary" class="experiment-summary"></div>
-
-      <h3 class="experiment-block-title">Learning curve</h3>
-      <div class="run-controls experiment-chart-controls" aria-label="Trajectory controls">
-        <label>Metric
-          <select id="experimentMetric"></select>
-        </label>
-        <label>X axis
-          <select id="experimentXAxis">
-            <option value="steps" selected>Accepted steps — learning only</option>
-            <option value="cycles">Every cycle k</option>
-          </select>
-        </label>
-        <label class="checkbox-label chart-train-toggle"><input id="experimentShowTrain" type="checkbox" /> train batches</label>
-        <span class="legend-note" id="experimentChartLegend"></span>
+      <div id="experimentSummary" class="experiment-summary">
+        <div class="hx-skeleton" role="status" aria-label="Loading runs">
+          <i class="ui-skeleton"></i><i class="ui-skeleton"></i><i class="ui-skeleton"></i><i class="ui-skeleton"></i>
+          <i class="ui-skeleton"></i><i class="ui-skeleton"></i><i class="ui-skeleton"></i><i class="ui-skeleton"></i>
+        </div>
       </div>
-      <div id="experimentChart" class="api-panel experiment-chart"></div>
 
-      <h3 class="experiment-block-title">Judge performance</h3>
-      <div id="experimentJudgeTable"></div>
+      <section class="hx-block" data-run-block aria-labelledby="hxCurveTitle">
+        <h3 class="experiment-block-title" id="hxCurveTitle">Learning curve</h3>
+        <div class="lc-card ui-card">
+          <div class="run-controls experiment-chart-controls" aria-label="Trajectory controls">
+            <label>Metric
+              <select id="experimentMetric"></select>
+            </label>
+            <label>X axis
+              <select id="experimentXAxis">
+                <option value="steps" selected>Accepted steps (learning only)</option>
+                <option value="cycles">Every cycle k</option>
+              </select>
+            </label>
+            <label class="checkbox-label chart-train-toggle"><input id="experimentShowTrain" type="checkbox" /> Train batches</label>
+          </div>
+          <div id="experimentChart" class="experiment-chart"></div>
+          <p class="legend-note" id="experimentChartLegend"></p>
+          <details class="lc-data" id="experimentChartData">
+            <summary>Data table</summary>
+            <div class="lc-data-scroll" tabindex="0" role="region" aria-label="Learning curve values"></div>
+          </details>
+        </div>
+      </section>
 
-      <h3 class="experiment-block-title">Gate decisions</h3>
-      <div id="experimentLedger"></div>
-      <div id="experimentHoldout"></div>
+      <section class="hx-block" data-run-block aria-labelledby="hxJudgesTitle">
+        <h3 class="experiment-block-title" id="hxJudgesTitle">Judge performance</h3>
+        <div id="experimentJudgeTable"></div>
+      </section>
+
+      <section class="hx-block" data-run-block aria-labelledby="hxGateTitle">
+        <h3 class="experiment-block-title" id="hxGateTitle">Gate decisions</h3>
+        <div id="experimentLedger"></div>
+        <div id="experimentHoldout"></div>
+      </section>
 
       <div id="policyEvolution">
         <h3 class="experiment-block-title">Policy evolution</h3>
@@ -401,8 +418,10 @@
         <div id="experimentPolicyChanges"></div>
       </div>
 
-      <h3 class="experiment-block-title">Classification errors</h3>
-      <div id="experimentConfusion"></div>
+      <section class="hx-block" data-run-block aria-labelledby="hxErrorsTitle">
+        <h3 class="experiment-block-title" id="hxErrorsTitle">Classification errors</h3>
+        <div id="experimentConfusion"></div>
+      </section>
     </section>
     <section id="summary" data-view="summary" class="section api-section">
       <div class="section-head compact">
