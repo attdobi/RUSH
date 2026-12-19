@@ -27,7 +27,7 @@ RATES = {
     "google/gemini-4-neon-medium": (3,15,.15),
     "google/gemini-4-carbon-medium": (4,20,.2),
 }
-CORE = ["openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low", "google/gemini-helium-low"]
+CORE = ["openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low", "google/gemini-3.5-flash-lite"]
 MODELS = [*RATES,"google/gemini-3.8-flash-low"]
 
 
@@ -43,7 +43,10 @@ def test_rates_and_usage(key):
 
 
 def test_panel():
-    assert sum(map(estimate_per_thousand_labels,CORE)) == pytest.approx(16.575)
+    assert sum(map(estimate_per_thousand_labels,CORE)) == pytest.approx(4.95)
+    # The same panel with Helium in the Gemini slot, as first shipped on 18 December.
+    helium = [*CORE[:2],"google/gemini-helium-low"]
+    assert sum(map(estimate_per_thousand_labels,helium)) == pytest.approx(16.575)
 
 
 @pytest.mark.parametrize("key", MODELS)
