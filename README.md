@@ -8,7 +8,7 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 ## Website and demos
 
-The overview is the default landing page. It opens in dark mode, and the header toggle switches to light mode and remembers the choice. Open [Watch a Judge Learn](https://judge-learning-loop.adobi.chatgpt.site/) for the interactive RUSH demo hosted on ChatGPT. On small screens the Run view starts with selected judges, and the advanced controls expand on demand. The About view walks through a disputed example in both the GenAI image and MNIST digit demos. Switch demos to change the example. The walkthrough is illustrative. It cannot change a label, approve a release or start a paid run.
+The overview is the default landing page. It opens in light mode, and the header toggle switches to dark mode and remembers the choice. The menu has four items: Overview, Prompt lab, Run and Results, with Summary, Review and Benchmarks under Results. Open [Watch a Judge Learn](https://judge-learning-loop.adobi.chatgpt.site/) for the interactive RUSH demo hosted on ChatGPT. On small screens the Run view starts with selected judges, and the advanced controls expand on demand. The About view walks through a disputed example in both the GenAI image and MNIST digit demos. Switch demos to change the example. The walkthrough is illustrative. It cannot change a label, approve a release or start a paid run.
 
 | Where to start | What to do |
 | --- | --- |

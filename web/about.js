@@ -98,16 +98,17 @@
   host.innerHTML = `
     <div class="intro-spread">
       <div class="intro-copy">
-        <p class="overline">AI judge optimization</p>
-        <h1>How AI judges learn<br>from human feedback<span>.</span></h1>
+        <p class="intro-chip"><i aria-hidden="true"></i>AI judge optimization</p>
+        <h1>How AI judges learn <br>from <em>human feedback</em></h1>
         <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
         <div class="intro-actions">
-          <a class="demo-action ui-btn ui-btn--primary" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer" aria-label="Watch a Judge Learn, interactive demo on ChatGPT, opens a new tab">
+          <a class="ui-btn ui-btn--primary intro-main" href="#lab">Open Prompt lab ${right}</a>
+          <a class="demo-action ui-btn" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer" aria-label="Watch a Judge Learn, interactive demo on ChatGPT, opens a new tab">
             <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15"><path d="M4 2.8a1 1 0 0 1 1.5-.9l12 7.2a1 1 0 0 1 0 1.8l-12 7.2a1 1 0 0 1-1.5-.9z" fill="currentColor"/></svg>
             Watch a Judge Learn ${external}
           </a>
-          <a class="ui-btn" href="#loop">Configure a run ${right}</a>
         </div>
+        <p class="intro-also">or <a href="#loop">configure a run ${right}</a></p>
       </div>
       <figure data-loop-hero></figure>
     </div>

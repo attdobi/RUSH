@@ -87,8 +87,13 @@
 
   function applyView(view) {
     VIEWS.forEach((v) => document.body.classList.toggle(`view-${v}`, view === v));
+    // "Results" stands for three views; the row under the bar picks one of them.
     document.querySelectorAll('#viewSwitcher .view-switcher-option').forEach((button) => {
-      button.setAttribute('aria-pressed', String(button.dataset.view === view));
+      const views = (button.dataset.views || button.dataset.view).split(' ');
+      button.setAttribute('aria-pressed', String(views.includes(view)));
+    });
+    document.querySelectorAll('#resultsNav [data-view-link]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.viewLink === view));
     });
     if (view === 'loop' && state.current) renderChart();
     window.dispatchEvent(new CustomEvent('rush-view-changed', { detail: { view } }));
@@ -109,11 +114,15 @@
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
       else if (view === 'loop') document.getElementById(anchor)?.scrollIntoView();
     }
+    const go = (view) => {
+      if (location.hash === '#' + view) route();
+      else location.hash = view;
+    };
     switcher.querySelectorAll('.view-switcher-option').forEach((button) => {
-      button.addEventListener('click', () => {
-        if (location.hash === '#' + button.dataset.view) route();
-        else location.hash = button.dataset.view;
-      });
+      button.addEventListener('click', () => go(button.dataset.view));
+    });
+    document.querySelectorAll('#resultsNav [data-view-link]').forEach((button) => {
+      button.addEventListener('click', () => go(button.dataset.viewLink));
     });
     route();
     window.addEventListener('hashchange', route);

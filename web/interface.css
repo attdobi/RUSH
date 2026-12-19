@@ -15,10 +15,10 @@ html[data-theme] {
 }
 html[data-theme="light"] {
   color-scheme:light;
-  --bg:#f7f9fb; --panel:white; --panel-2:#eef3f7; --well:#f7f9fb;
-  --text:#101e31; --muted:#526277; --line:#d9e1e8; --edge:#b9c6d3;
-  --nav-ink:#006e61; --action:#007567; --on-action:white; --active:#e1f5f0;
-  --hover:#eef3f7; --selected:#7cb9ad; --blue:#22599e; --purple:#714bb8;
+  --bg:#f7f5f0; --panel:#ffffff; --panel-2:#f1eee7; --well:#f4f1ea;
+  --text:#14141b; --muted:#5d5c67; --line:#e5e1d8; --edge:#cdc7ba;
+  --nav-ink:#4330e8; --action:#4330e8; --on-action:#ffffff; --active:#eceaff;
+  --hover:#efece5; --selected:#a79dff; --blue:#22599e; --purple:#714bb8;
   --green:#09664d; --red:#aa3043; --gold:#89521d;
   --good-ink:#116149; --good-fill:#e5f5ee; --risk-ink:#922744; --risk-fill:#fcecf0;
   --warm-ink:#78520c; --warm-fill:#fff3d4; --cool-ink:#53448b; --cool-fill:#f0edfb;

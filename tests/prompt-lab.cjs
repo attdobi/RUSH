@@ -115,9 +115,10 @@ async function checkDataset(page, demo, label, other, source) {
   await page.goBack();
   await at('#lab-sandbox:not([hidden]) #labDiagram .lab-node').first().waitFor();
   await at('#themeToggle').click();
-  await at('html[data-theme="light"]').waitFor();
-  await shot('light');
+  await at('html[data-theme="dark"]').waitFor();
+  await shot('dark');
   await at('#themeToggle').click();
+  await at('html[data-theme="light"]').waitFor();
 
   // A ledger's "View vX" opens the graph on that version with its own cycle selected.
   // Only where the open run has an accepted cycle (a clone has recorded runs for MNIST only).

@@ -9,6 +9,7 @@ Written 2026-12-19 by Claude (cloud thread "Revamp RUSH website UI") for Attila 
 - Deployed. PR 4 at `97feb7e` went live on rush.attiladobi.com on 2026-12-19 at 12:36 Pacific as build `20261219-2036-14f4`, after the mini tested it with real run data, and `main` was fast-forwarded to this branch the same day. The earlier lines of this note that say "not deployed" describe the state before that. The release itself is recorded in the mini's local RUSH-ui handoff. Commits after `97feb7e` (the sixth and seventh rounds below) need their own release on the mini.
 - The second round (below, "Second round: decision tree view and a more interactive graph") added two read-only GET routes to the web server, so the mini has to restart the web service when it takes this branch. Before that round the branch was front end only.
 - The third round (below, "Third round: Prompt lab tab and phone polish") moved the policy views into a new Prompt lab tab. It is front end only.
+- The eighth round (below, "Eighth round: a new look and simpler pages") is the current state of the front end: light by default, new headline type, a four-item menu, one graph view. It is front end only, on this branch restarted from `main` at `2f9c677`, in a new pull request, and not released.
 - The fourth round (below, "Fourth round: explorer views for the graph and the tree") added an Explore view, a Records table, metadata cards, a path finder and foldable tree branches. It is front end only and reads the same GET routes.
 - The fifth round (below, "Fifth round: the Prompt lab prototype merged in") merged the branch `explore/prompt-lab` into this one. It added a learning sandbox as a fifth part of the Prompt lab. It is front end only and sends no request of its own.
 - The sixth round (below, "Sixth round: nothing machine-specific in public") took home folders, user names, the service label and host commands out of the tracked files and out of what the web server returns. It changes `pipeline/web/handlers_runs.py` and `pipeline/web/handlers_experiment.py`, so it reaches the live site only with a release that carries those two files.
@@ -43,7 +44,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r93`. Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r94` (eighth round). Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`, `decision-tree.js`, `prompt-lab.js`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -426,6 +427,64 @@ Still open from that test:
 - `GET /api/tree-experiments/<id>` builds only part of its answer from an allow list: cycles, the splits inside a cycle, drafter rows and the tree files pass mostly whole. Nothing is exposed today, because the mini has no tree run, and absolute paths are now replaced by the response filter. Tighten it before the first tree run lands on the mini.
 - Older than this branch: "Read the prompt template" and "Read the specification" lead to a 404 page. The MNIST Prompt lab opens on a run at v0.1 while the graph and the compiled policy show v9.2. The "majority ≠ SME" count means "every judge wrong". Refresh on Summary resets the cycle and the evaluation.
 - A preview server started from another folder answers 404 on `/api/insights` and `/api/decision-quality`, because those two read `data/runs` relative to the working folder. Start a preview from the checkout.
+
+## Eighth round: a new look and simpler pages
+
+2026-12-19, branch `claude/project-thread-q6v8xe`, restarted from `main` at `2f9c677` after PR 6 merged. A new pull request into `main`. Front end only: no server file, no route, no data file changed. Not released. A release needs Attila's own word and a test with real data on the mini first.
+
+### Why
+
+Attila, after PR 4 and PR 6 went live: "\"map\" and \"Explore\" don't seem to be very different. I feel like we need to revamp the font and display. Maybe make dark mode optional - keep it light or something more catchy. The UX needs to be simplified. I love prompt lab, that is a core element".
+
+He was first shown three colour and font variants of the same layout and rejected all three ("something between paper and electric", then "they are all bad"). The lesson: a new palette on the old layout reads as the same page. The layout and the type were then redone, and he gave the new home page a thumbs up. That page is the reference for the look.
+
+### What changed
+
+- **Theme.** Light is the default. The sun and moon switch in the header turns on the dark theme, and the choice is kept under the same `rush-theme` key. `web/theme.js` applies dark only when that key says so. The dark palette is unchanged (mint accent).
+- **Light palette** (`html[data-theme="light"]` in `web/interface.css`): warm white page `#f7f5f0`, white panels, near-black text `#14141b`, one electric indigo accent `#4330e8` for links, the main button and the pressed state.
+- **Type.** Headlines use Bricolage Grotesque (variable weight 200 to 800) through `--font-display`. The phrase a title stresses is an `<em>` and is set in Instrument Serif italic through `--font-accent`. Body text stays Geist and code stays Geist Mono, so no measured width in the tool views moved. Both new fonts are under the SIL Open Font License. The files and their licence texts are in `web/vendor/fonts/`. The tokens `--display-weight`, `--display-tracking`, `--display-scale` and `--display-leading` in `web/system.css` tune every page title at once.
+- **Menu.** Four pills: Overview, Prompt lab, Run, Results. Summary, Review and Benchmarks are the three pages under Results. The Results button carries `data-view="summary"` and `data-views="summary adjudicate benchmarks"`, and a row `#resultsNav` with three `data-view-link` buttons shows on those three pages only. The addresses did not change (`#summary`, `#adjudicate`, `#benchmarks`). `applyView` and `initViewSwitcher` in `web/experiment.js` keep both sets of buttons in step.
+- **Home page.** One centred column: a chip, the headline, one sentence, the actions, then the animated stage. The main button is "Open Prompt lab" (class `intro-main`). "Watch a Judge Learn" is the second button with the same link as before. "configure a run" is a text link.
+- **Prompt lab.**
+  - The hero is the title and one line.
+  - The five parts have short names: Graph, Tree, Sandbox, History, Prompt. The full names are in each button's `aria-label` and `title`. On phones the five sit in one row.
+  - With the graph, the run picker sits on the same row as the parts and is only the picker and the "Run results" link. The status and the two facts show with the History part. A dry run keeps its chip in both. With no run there is one quiet line in place of the picker.
+  - The "Policy by cycle" strip (`#experimentKgCycles`) is no longer shown. It stepped the graph through a run's cycles, which the version stepper in the graph card also does. The element and its code are still there, and "View vX" in a ledger still selects its cycle.
+  - The graph card's header is one line: the title, the Graph and Records switch, "Version n of m", Play, two chevrons and the version picker. `web/graph-explorer.js` puts the switch (`.pgx-bar`) into the header, so its rules in `web/explorer.css` now start with `#policyEvolution`. The Previous and Next buttons are chevrons at every width, with their names in the tooltip and the accessible name. The note under the stepper is split in two spans. Only "Version n of m" is shown, and the rest is left to screen readers.
+  - The sentence under the title is hidden from 901 px up, because the empty details panel says the same. Phones keep it, shortened, for the hint about node labels.
+- **One graph view.** Map and Explore are merged. `MODES` in `web/graph-explorer.js` is `['map', 'records']`, the first button reads "Graph", the Explore button and "Explore from here" are gone, and the address `#lab-explore` opens the graph (`GRAPH_VIEW` in `web/lab.js`).
+
+### Left in the code on purpose
+
+The Explore renderer is still in `web/graph-explorer.js` and its rules are still in `web/explorer.css`: `renderExplore`, the second canvas `#policyExploreSvg`, the size-by picker, "Open all", "Start over" and the delegated click for "Explore from here". None of it can be reached from the page. It was left so that this round stays easy to review and to undo. Deleting it is the first clean-up for the next round.
+
+### Tests changed
+
+- `tests/smoke.cjs`: light at the start and dark after one press of the switch, four menu items, the main button of the home page, the results row, two graph views with the switch in the card header, the old Explore address, the hidden cycle strip. The Explore walk-through is removed.
+- `tests/layout.cjs`: the theme order, Review and Benchmarks reached through the results row, Records as the only extra graph view.
+- `tests/prompt-lab.cjs`: the theme order.
+
+### Checks for the eighth round
+
+Cloud clone, Chromium through Playwright, MNIST and GenAI datasets, no run started and nothing posted to the API.
+
+- `pytest tests -q`: 754 passed, 3 skipped.
+- `tests/smoke.cjs` at 390 and 1440: passed.
+- `tests/layout.cjs` with MNIST: every page and every lab part fits at 320, 360, 390, 430, 768, 850, 1024, 1252, 1280 and 1366. It then stops at the Summary detail row, which a clone has no data for, as in earlier rounds.
+- `tests/prompt-lab.cjs`, `tests/decision-tree.test.cjs`, `tests/graph-path.test.cjs`: passed.
+- A separate sweep of eleven addresses (home, the five lab parts, Records, Run, Summary, Review, Benchmarks) at 320, 360, 402, 768, 1024 and 1440 in light, and at 402 and 1440 in dark: no page wider than its screen and no script error. The sweep found one fault, fixed in this round: the glow behind the home headline made the page 9 to 23 px wider than the screen.
+
+### Not checked
+
+- Real run data. Summary rows, review cards, benchmark scores and long GenAI ids were not seen with the new type. Page titles changed font, body text did not, so the risk sits in the titles and the menu.
+- Firefox, Safari and a real phone.
+- The contrast of the indigo accent on the warm white was judged by eye, not measured against a target.
+
+### For Attila to decide
+
+1. Whether the look is right on every page. He has seen the home page and the Prompt lab in pictures.
+2. Whether hiding the "Policy by cycle" strip is fine.
+3. Whether the Explore code should be deleted for good.
 
 ## Checks
 

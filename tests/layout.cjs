@@ -36,13 +36,16 @@ const assert = require('node:assert/strict');
   // The policy graph is in the Prompt lab, which shows the Run section's policy block on its own.
   await page.click('button[data-view="lab"]');await page.waitForSelector('body.view-lab #policyGraphSvg g.policy-node');
   await snap('graph','#policyEvolution');
-  await page.click('#themeToggle');await snap('graph-light','#policyEvolution');
-  await page.click('button[data-view="loop"]');await page.waitForSelector('body.view-loop');await snap('history-light','#run-history');
-  await page.click('#themeToggle');
+  // Light is the default. One click on the switch shows the dark theme, a second one goes back.
+  await page.click('#themeToggle');await page.waitForSelector('html[data-theme="dark"]');await snap('graph-dark','#policyEvolution');
+  await page.click('button[data-view="loop"]');await page.waitForSelector('body.view-loop');await snap('history-dark','#run-history');
+  await page.click('#themeToggle');await page.waitForSelector('html[data-theme="light"]');
   for(const w of [320,360,390,430,768,850,1024,1252,1280,1366]){
     await page.setViewportSize({width:w,height:910});
     for(const view of ['about','loop','lab','summary','adjudicate','benchmarks']){
-     await page.locator('button[data-view="'+view+'"]').click();
+     // Review and Benchmarks are reached from the row under Results, which opens on Summary.
+     if(['adjudicate','benchmarks'].includes(view)) await page.click('#resultsNav [data-view-link="'+view+'"]');
+     else await page.locator('#viewSwitcher button[data-view="'+view+'"]').click();
      await page.waitForSelector('body.view-'+view);
      await fit(view);
      if (w===320 && ['about','loop'].includes(view)) await snap('small-'+view,'.hero');
@@ -53,8 +56,8 @@ const assert = require('node:assert/strict');
       for(const part of ['tree','sandbox','history','prompt','graph']){
        await page.click('#policyMode [data-policy-mode="'+part+'"]');await page.waitForTimeout(350);await fit('lab '+part);
       }
-      // So must the graph's Explore and Records views.
-      for(const mode of ['explore','records','map']){
+      // So must the graph's Records view.
+      for(const mode of ['records','map']){
        await page.click('.pgx-modes [data-graph-mode="'+mode+'"]');await page.waitForTimeout(350);await fit('lab graph '+mode);
       }
      }
@@ -63,7 +66,7 @@ const assert = require('node:assert/strict');
   }
   await page.setViewportSize({width:1440,height:950});
   for(const view of ['benchmarks','summary','adjudicate']){
-   await page.click('button[data-view="'+view+'"]');
+   await page.click('#resultsNav [data-view-link="'+view+'"]');await page.waitForSelector('body.view-'+view);
    const button=view==='benchmarks'?'#benchmarksTable details summary':'#'+view+'Table .experiment-detail-toggle';
    await page.locator(button).first().click();
    await snap('open-'+view,view==='benchmarks'?'#benchmarksTable':('#'+view+'Table .result-detail'));

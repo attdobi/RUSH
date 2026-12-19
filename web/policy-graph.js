@@ -406,10 +406,21 @@
       next.setAttribute('aria-label', hasNext ? `Load policy version ${list[index + 1]}` : 'Accept a proposal to create the next policy version');
     }
     if (note) {
-      const place = index >= 0 && list.length > 1 ? `Version ${index + 1} of ${list.length}. ` : '';
-      note.textContent = hasNext
-        ? `${place}Next: ${list[index + 1]}.`
-        : `${place}Accept a proposal to create the next version.`;
+      // Two parts, so a tight header can show the place alone. The rest is also the Next
+      // button's tooltip and accessible name.
+      const place = index >= 0 && list.length > 1 ? `Version ${index + 1} of ${list.length}` : '';
+      const rest = hasNext ? `Next: ${list[index + 1]}.` : 'Accept a proposal to create the next version.';
+      note.replaceChildren();
+      if (place) {
+        const where = document.createElement('span');
+        where.className = 'policy-graph-place';
+        where.textContent = place;
+        note.append(where);
+      }
+      const more = document.createElement('span');
+      more.className = 'policy-graph-next-hint';
+      more.textContent = place ? `. ${rest}` : rest;
+      note.append(more);
     }
   }
 
@@ -1341,7 +1352,7 @@
     qs('#policyGraphTitle').textContent = payload.title || promptVersionLabel();
     // The hint about node keys only applies where the nodes show keys instead of titles.
     qs('#policyGraphBlurb').textContent = model.compact
-      ? 'Select a node to trace its connections and read the guideline. Match the node labels to the list. R marks the root.'
+      ? 'Select a node to read its guideline. The node labels match the list. R marks the root.'
       : 'Select a node to trace its connections and read the guideline.';
     v.svg.attr('aria-label', `Policy graph ${payload.version || ''}`.trim());
 

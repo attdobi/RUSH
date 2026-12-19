@@ -67,12 +67,22 @@ async function testScreen(browser, width, height) {
     await checkTheme(theme);
     await fit(theme);
   };
+  // The menu has four items. Summary, Review and Benchmarks are the three pages under Results,
+  // and the row that switches between them shows on those pages only.
+  const RESULTS = ['summary','adjudicate','benchmarks'];
   const view = async name => {
-    const choice = at('#viewSwitcher [data-view="' + name + '"]');
-    await choice.click();
+    const under = RESULTS.includes(name);
+    const top = at('#viewSwitcher [data-view="' + (under ? 'summary' : name) + '"]');
+    if (!under || !(await at('#resultsNav').isVisible())) await top.click();
+    const choice = under ? at('#resultsNav [data-view-link="' + name + '"]') : top;
+    if (under) {
+      await choice.click();
+      assert.equal(await top.getAttribute('aria-pressed'), 'true', 'Results stays pressed on ' + name);
+    }
     // The Prompt lab is the policy block of the Run section, shown on its own.
     await at(name === 'lab' ? 'body.view-lab #policyEvolution' : 'body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
+    assert.equal(await at('#resultsNav').isVisible(), under, 'The results row shows on the results pages only');
     const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
     await at(target).first().waitFor();
     await fit(name);
@@ -82,7 +92,10 @@ async function testScreen(browser, width, height) {
   const spendOff = async () => assert.equal(await at('#experimentAllowSpend').isChecked(), false);
   try {
     await go('/');
-    await checkTheme('dark');
+    // Light is the default. The switch in the header turns on the dark theme and the choice is kept.
+    await checkTheme('light');
+    assert.equal(await at('#viewSwitcher [data-view]').count(), 4, 'The menu has four items');
+    assert.equal(await at('.intro-main').getAttribute('href'), '#lab', 'The main button on the home page opens the Prompt lab');
     await at('body.view-about .demo-action').first().waitFor();
     assert.equal(await at('.demo-action').first().getAttribute('href'), 'https://judge-learning-loop.adobi.chatgpt.site/');
     console.log(width, 'build', await at('meta[name="build-id"]').getAttribute('content'));
@@ -92,12 +105,12 @@ async function testScreen(browser, width, height) {
     assert.ok(await page.evaluate(() => document.activeElement.matches('a, button, select, input, [tabindex]')));
     await at('#themeToggle').focus();
     await page.keyboard.press('Enter');
-    await checkTheme('light');
+    await checkTheme('dark');
     await go('/web/?demo=genai#about');
-    await checkTheme('light');
-    await fit('home light');
-    await shot('home-light');
-    await changeTheme('dark');
+    await checkTheme('dark');
+    await fit('home dark');
+    await shot('home-dark');
+    await changeTheme('light');
     const examples = new Set();
     for (const dataset of ['genai','mnist']) {
       if (dataset === 'mnist') {
@@ -105,7 +118,7 @@ async function testScreen(browser, width, height) {
           at('#demoSelector').selectOption(dataset)]);
       }
       await at('body[data-rush-demo="' + dataset + '"]').waitFor();
-      await checkTheme('dark');
+      await checkTheme('light');
       assert.equal(await at('#demoSelector').inputValue(), dataset);
       await at('a[href="#about-example"]:visible').first().click();
       await page.waitForURL(/#about-example$/);
@@ -170,9 +183,9 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('#judgeFilter').inputValue(), 'selected');
     assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
     await shot('run');
-    await changeTheme('light');
-    await shot('run-light');
     await changeTheme('dark');
+    await shot('run-dark');
+    await changeTheme('light');
     await at('#editJudges').click();
     assert.ok((await checks(true)).length > selected.length);
     for (const group of ['google','anthropic','openai','local']) {
@@ -227,22 +240,16 @@ async function testScreen(browser, width, height) {
     await fit('graph full window');
     await page.keyboard.press('Escape');
     await at('.policy-graph-block.is-expanded').waitFor({state:'detached'});
-    // The graph has two more views. Explore starts from one guideline and opens outward. Records
-    // lists every guideline with its metadata. A traced path shows in all of them.
+    // The graph has one more view. Records lists every guideline with its metadata. A traced path
+    // shows in both. The address of the retired Explore view opens the graph.
     const guidelines = await at('#policyGraphSvg g.policy-node').count();
-    const explored = count => page.waitForFunction(n => document.querySelectorAll('#policyExploreSvg g.pgx-node').length === n, count);
-    await at('.pgx-modes [data-graph-mode="explore"]').click();
-    await at('#policyExploreSvg g.pgx-node').first().waitFor();
-    assert.equal(await at('#policyGraphSvg').isVisible(), false, 'Explore replaces the map');
-    assert.equal(await page.evaluate(() => location.hash), '#lab-explore');
-    const seeded = await at('#policyExploreSvg g.pgx-node').count();
-    assert.ok(seeded > 1 && seeded < guidelines, 'Explore starts from one guideline and its connections, ' + seeded + ' of ' + guidelines);
-    await at('#pgxExpandAll').click();
-    await explored(guidelines);
-    await fit('graph explore');
-    await shot('explore');
-    await at('#pgxRestart').click();
-    await explored(seeded);
+    assert.equal(await at('.pgx-modes [data-graph-mode]').count(), 2, 'The graph has two views, Graph and Records');
+    assert.equal(await at('.policy-graph-copy .pgx-modes').count(), 1, 'The view switch sits in the header of the graph card');
+    await page.evaluate(() => { location.hash = '#lab-explore'; });
+    await page.waitForTimeout(250);
+    assert.ok(await at('#policyGraphSvg').isVisible(), 'The old Explore address opens the graph');
+    assert.equal(await at('.pgx-modes [data-graph-mode="map"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await at('#experimentKgCycles').isVisible(), false, 'The cycle strip is not shown in the lab');
     await at('.pgx-modes [data-graph-mode="records"]').click();
     assert.equal(await at('.pgx-table tbody tr').count(), guidelines, 'Records has one row for each guideline');
     await at('.pgx-table [data-sort="links"]').click();
@@ -322,12 +329,12 @@ async function testScreen(browser, width, height) {
     await at('#lab-prompt').waitFor({state:'hidden'});
     assert.ok(await at('.policy-graph-block').isVisible());
     assert.equal(await at('#provenance').isVisible(), false);
-    console.log(width, 'prompt lab passed: graph search, full window, explore, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
+    console.log(width, 'prompt lab passed: graph search, full window, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
     for (const name of ['summary','adjudicate','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);
     }
-    await checkTheme('dark');
+    await checkTheme('light');
     console.log(width, 'views passed, optional history files absent', missing.size);
     assert.deepEqual([...problems], []);
   } catch (error) {

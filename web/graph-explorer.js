@@ -13,7 +13,10 @@
   if (!G || !window.d3) return;
   const { esc } = G;
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const MODES = ['map', 'explore', 'records'];
+  // The page offers two views: the graph and the records. The Explore view (start from one
+  // guideline and open its connections) was retired from the page on 2026-12-19 because it
+  // looked too much like the graph. Its renderer below is no longer reachable.
+  const MODES = ['map', 'records'];
   // The history reads one compiled policy per version. This many of the newest versions are read.
   const HISTORY_CAP = 60;
   const EDGE_LABELS = {
@@ -415,8 +418,7 @@
     const bar = document.createElement('div');
     bar.className = 'pgx-bar';
     bar.innerHTML = `<div class="pgx-modes" role="group" aria-label="Graph view">
-        <button type="button" data-graph-mode="map" aria-pressed="true" title="Every guideline in a fixed layout">Map</button>
-        <button type="button" data-graph-mode="explore" aria-pressed="false" title="Start from one guideline and open its connections">Explore</button>
+        <button type="button" data-graph-mode="map" aria-pressed="true" title="Every guideline and how they connect">Graph</button>
         <button type="button" data-graph-mode="records" aria-pressed="false" title="Every guideline as a table with its metadata">Records</button>
       </div>
       <div class="pgx-explore-tools">
@@ -426,7 +428,15 @@
         <button type="button" id="pgxExpandAll" title="Show every guideline">Open all</button>
         <button type="button" id="pgxRestart" title="Go back to one guideline and its connections">Start over</button>
       </div>`;
-    stage.insertBefore(bar, tools);
+    // The switch sits in the card's header, between the title and the version stepper, so the
+    // row above the canvas holds only the search, the picker and the zoom buttons.
+    const head = v.wrap.closest('.policy-graph-block')?.querySelector('.policy-graph-copy');
+    if (head) {
+      head.querySelectorAll('.pgx-bar').forEach(old => old.remove());
+      head.insertBefore(bar, head.querySelector('.policy-graph-version-controls'));
+    } else {
+      stage.insertBefore(bar, tools);
+    }
 
     const pathBar = document.createElement('div');
     pathBar.className = 'pgx-path';
@@ -1543,7 +1553,7 @@
     slot.innerHTML = `<dl class="pgx-facts">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${value}</dd></div>`).join('')}</dl>
       <div class="pgx-actions">
         ${backId ? `<button type="button" id="pgxBack" data-back="${esc(backId)}" title="Back to ${esc(g.byId.get(backId).title)}">\u2190 Back</button>` : ''}
-        <button type="button" id="pgxExploreHere" title="Open the Explore view on this guideline and its connections">Explore from here</button>
+
         <select id="pgxPathTo" aria-label="Trace the shortest path from this guideline to another">
           <option value="">Trace a path to…</option>
           ${others.map(item => `<option value="${esc(item.id)}"${item.id === pathTo ? ' selected' : ''}>${esc(item.key)} · ${esc(item.title)}</option>`).join('')}

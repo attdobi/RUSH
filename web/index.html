@@ -1,37 +1,38 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8" />
-  <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#090e14">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f5f0">
   <meta name="description" content="Follow a disputed label from model votes to expert review. Compare judging rules, inspect costs and explore the interactive RUSH demo.">
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r93"></script>
+  <script src="theme.js?v=rush-ui-r94"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r93" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r93" />
-  <script src="demos.js?v=rush-ui-r93"></script>
+  <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r94" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r94" />
+  <script src="demos.js?v=rush-ui-r94"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -41,11 +42,9 @@
       </a>
       <div class="view-switcher" id="viewSwitcher" role="group" aria-label="View">
         <button class="view-switcher-option" type="button" data-view="about" aria-pressed="true">Overview</button>
+        <button class="view-switcher-option" type="button" data-view="lab" aria-pressed="false">Prompt lab</button>
         <button class="view-switcher-option" type="button" data-view="loop" aria-pressed="false">Run</button>
-        <button class="view-switcher-option" type="button" data-view="lab" aria-pressed="false" aria-label="Prompt lab"><span class="nav-full">Prompt lab</span><span class="nav-short">Lab</span></button>
-        <button class="view-switcher-option" type="button" data-view="summary" aria-pressed="false">Summary</button>
-        <button class="view-switcher-option" type="button" data-view="adjudicate" aria-pressed="false">Review</button>
-        <button class="view-switcher-option" type="button" data-view="benchmarks" aria-pressed="false">Benchmarks</button>
+        <button class="view-switcher-option" type="button" data-view="summary" data-views="summary adjudicate benchmarks" aria-pressed="false">Results</button>
       </div>
       <div class="tools">
         <label class="demo-menu">
@@ -56,7 +55,7 @@
           </select>
           <svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </label>
-        <button class="icon-link" id="themeToggle" type="button" aria-label="Switch to light mode">
+        <button class="icon-link" id="themeToggle" type="button" aria-label="Switch to dark mode">
           <svg viewBox="0 0 24 24" class="glyph sun" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
           <svg viewBox="0 0 24 24" class="glyph moon" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z"/></svg>
         </button>
@@ -75,9 +74,8 @@
     </section>
     <section class="hero-grid hero-grid--compact" data-hero="lab">
       <div class="hero-copy">
-        <p class="eyebrow">Prompt lab</p>
-        <h1>The policy the judges read</h1>
-        <p class="lede">Every judge labels from the same written policy. Read it as a knowledge graph or as a tree of yes or no questions, see how one changed label refits a tree, step through its versions, and read the policy text exactly as it goes into a judge's prompt.</p>
+        <h1>The policy the judges <em>read</em></h1>
+        <p class="lede">One written policy. Read it as a graph or a tree, change a label and watch it refit, step through its versions, or read the exact prompt.</p>
       </div>
     </section>
   </header>
@@ -415,11 +413,11 @@
         <div class="policy-mode-head">
           <h2 class="hx-sr" id="labTitle">Prompt lab</h2>
           <div class="policy-mode" id="policyMode" role="group" aria-label="Prompt lab section">
-            <button type="button" data-policy-mode="graph" aria-pressed="true">Knowledge graph</button>
-            <button type="button" data-policy-mode="tree" aria-pressed="false">Decision tree</button>
-            <button type="button" data-policy-mode="sandbox" aria-pressed="false">Learning sandbox</button>
-            <button type="button" data-policy-mode="history" aria-pressed="false">Version history</button>
-            <button type="button" data-policy-mode="prompt" aria-pressed="false">Judge prompt</button>
+            <button type="button" data-policy-mode="graph" aria-pressed="true" aria-label="Knowledge graph" title="Knowledge graph">Graph</button>
+            <button type="button" data-policy-mode="tree" aria-pressed="false" aria-label="Decision tree" title="Decision tree">Tree</button>
+            <button type="button" data-policy-mode="sandbox" aria-pressed="false" aria-label="Learning sandbox" title="Learning sandbox">Sandbox</button>
+            <button type="button" data-policy-mode="history" aria-pressed="false" aria-label="Version history" title="Version history">History</button>
+            <button type="button" data-policy-mode="prompt" aria-pressed="false" aria-label="Judge prompt" title="Judge prompt">Prompt</button>
           </div>
         </div>
         <div class="lab-run" id="labRun">
@@ -477,6 +475,11 @@
         <div id="experimentConfusion"></div>
       </section>
     </section>
+    <nav class="results-nav" id="resultsNav" aria-label="Results pages">
+      <button type="button" data-view-link="summary" aria-pressed="false">Summary</button>
+      <button type="button" data-view-link="adjudicate" aria-pressed="false">Review</button>
+      <button type="button" data-view-link="benchmarks" aria-pressed="false">Benchmarks</button>
+    </nav>
     <section id="summary" data-view="summary" class="section api-section">
       <div class="section-head compact">
         <p class="eyebrow">Run summary</p>
@@ -560,26 +563,26 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r93"></script>
-  <script src="genai-sampler.js?v=rush-ui-r93"></script>
-  <script src="app.js?v=rush-ui-r93"></script>
-  <script src="run-trigger.js?v=rush-ui-r93"></script>
-  <script src="experiment.js?v=rush-ui-r93"></script>
-  <script src="summary.js?v=rush-ui-r93"></script>
-  <script src="adjudicate.js?v=rush-ui-r93"></script>
-  <script src="benchmarks.js?v=rush-ui-r93"></script>
-  <script src="reference.js?v=rush-ui-r93"></script>
-  <script src="loop-hero.js?v=rush-ui-r93"></script>
-  <script src="about.js?v=rush-ui-r93"></script>
-  <script src="provenance.js?v=rush-ui-r93"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r93"></script>
-  <script src="graph-path.js?v=rush-ui-r93"></script>
-  <script src="policy-graph.js?v=rush-ui-r93"></script>
-  <script src="graph-explorer.js?v=rush-ui-r93"></script>
-  <script src="tree-view.js?v=rush-ui-r93"></script>
-  <script src="lab.js?v=rush-ui-r93"></script>
-  <script src="decision-tree.js?v=rush-ui-r93"></script>
-  <script src="prompt-lab.js?v=rush-ui-r93"></script>
-  <script src="justifications.js?v=rush-ui-r93"></script>
+  <script src="shell.js?v=rush-ui-r94"></script>
+  <script src="genai-sampler.js?v=rush-ui-r94"></script>
+  <script src="app.js?v=rush-ui-r94"></script>
+  <script src="run-trigger.js?v=rush-ui-r94"></script>
+  <script src="experiment.js?v=rush-ui-r94"></script>
+  <script src="summary.js?v=rush-ui-r94"></script>
+  <script src="adjudicate.js?v=rush-ui-r94"></script>
+  <script src="benchmarks.js?v=rush-ui-r94"></script>
+  <script src="reference.js?v=rush-ui-r94"></script>
+  <script src="loop-hero.js?v=rush-ui-r94"></script>
+  <script src="about.js?v=rush-ui-r94"></script>
+  <script src="provenance.js?v=rush-ui-r94"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r94"></script>
+  <script src="graph-path.js?v=rush-ui-r94"></script>
+  <script src="policy-graph.js?v=rush-ui-r94"></script>
+  <script src="graph-explorer.js?v=rush-ui-r94"></script>
+  <script src="tree-view.js?v=rush-ui-r94"></script>
+  <script src="lab.js?v=rush-ui-r94"></script>
+  <script src="decision-tree.js?v=rush-ui-r94"></script>
+  <script src="prompt-lab.js?v=rush-ui-r94"></script>
+  <script src="justifications.js?v=rush-ui-r94"></script>
 </body>
 </html>
