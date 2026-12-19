@@ -71,7 +71,7 @@ Open points. `web/loop-art.js` and the `.loop-field` rules are still in the tree
 ## What is left
 
 - **Reconcile the model refresh pull request** (`claude/project-thread-g78v7o`) with this branch. Done on that branch on 19 December 2026: see the top section of [HANDOFF.md](HANDOFF.md) for what was kept from each side. The item as first written: a trial merge conflicts in nine files: `pipeline/providers/{_config,gemini_chat,pricing,registry}.py`, `tests/test_pricing.py` and `web/{about.js,index.html,reference.js,run-trigger.js}`. Both sides add the same eight model IDs with the same base rates. They differ in parameters, code layout and the default panel, so compare model by model instead of taking one side.
-- **Settle the default panel**, then update `tests/test_panel_defaults.py` to match.
+- **Settle the default panel**, then update `tests/test_panel_defaults.py` to match. Settled on 18 December 2026: Attila chose Gemini 3.5 Flash-Lite as the default with Helium as an option. The model refresh branch carries the change and the test.
 - **Docs still describe the older site.** `README.md` says the light overview is the default landing page and that the four prior selections remain the default, and `docs/model-check.md` says to preserve the four existing panel defaults. The releases did not touch them. The model refresh pull request rewrites both.
 - **The browser checks are tied to the mini.** `tests/smoke.cjs` and `tests/layout.cjs` load Playwright from a folder in the mini's npm cache.
 - **Scheduled provider changes.** The 15:15 release notes a Gemini 3.6 and 3.8 Flash price change on 1 January 2027 UTC and a Gemini 4 cache-write change on 12 January 2027. See the copied handoff.
