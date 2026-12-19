@@ -854,25 +854,34 @@
         const b = pos.get(link.targetId);
         if (!a || !b) return;
         const c = linkCurve(link, a, b, frame);
-        for (let t = 0.06; t < 0.95; t += 0.074) {
+        // One sample about every 9px, so a label pays for the length of link it would cover.
+        const steps = Math.max(6, Math.round((Math.hypot(c.x - a.x, c.y - a.y) + Math.hypot(b.x - c.x, b.y - c.y)) / 9));
+        for (let i = 1; i < steps; i += 1) {
+          const t = i / steps;
           const u = 1 - t;
           samples.push({ x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y });
         }
       });
 
       // Labels go on the outward side of a node first. Each candidate is scored against
-      // the nodes, the links and the labels already placed.
-      const placed = [];
+      // the nodes, the links and the other labels. After a first pass in order, two more
+      // passes let every label move once it knows where its neighbours ended up.
+      const chosen = new Map();
       const labelOrder = nodes.filter(node => node.lines.length && pos.has(node.id))
         .sort((a, b) => Number(b.plate) - Number(a.plate) || pos.get(a.id).angle - pos.get(b.id).angle);
-      labelOrder.forEach(node => {
+      const choose = node => {
         const at = pos.get(node.id);
         const cos = node.id === rootId ? 0 : Math.cos(at.angle);
         const sin = node.id === rootId ? 1 : Math.sin(at.angle);
         const w = node.labelWidth + (node.plate ? 14 : 0);
         const h = node.labelHeight + (node.plate ? 8 : 0);
         const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + (node.plate ? 8 : 6);
-        const side = dir => ({ anchor: dir > 0 ? 'start' : 'end', x0: dir > 0 ? at.x + reach : at.x - reach - w, y0: at.y - h / 2 });
+        // Beside the node: level with it, or raised or lowered so only one corner meets it.
+        const side = (dir, drop = 0) => ({
+          anchor: dir > 0 ? 'start' : 'end',
+          x0: dir > 0 ? at.x + reach : at.x - reach - w,
+          y0: drop > 0 ? at.y - 9 : drop < 0 ? at.y + 9 - h : at.y - h / 2
+        });
         // Above or below the node: centred, or shifted to start or end at the node.
         const stack = (dir, lean = 0) => ({
           anchor: lean > 0 ? 'start' : lean < 0 ? 'end' : 'middle',
@@ -883,7 +892,7 @@
         const horizontal = cos >= 0 ? 1 : -1;
         const vertical = sin >= 0 ? 1 : -1;
         const options = node.id === rootId ? [stack(1), stack(-1)] : sideFirst
-          ? [side(horizontal), stack(vertical, horizontal), stack(vertical), stack(-vertical, horizontal), stack(-vertical), stack(vertical, -horizontal), side(-horizontal)]
+          ? [side(horizontal), side(horizontal, vertical), side(horizontal, -vertical), stack(vertical, horizontal), stack(vertical), stack(-vertical, horizontal), stack(-vertical), stack(vertical, -horizontal), side(-horizontal)]
           : [stack(vertical), stack(vertical, horizontal), stack(vertical, -horizontal), side(horizontal), side(-horizontal), stack(-vertical)];
         let best = null;
         let bestCost = Infinity;
@@ -897,26 +906,36 @@
             if (id === node.id) return;
             const px = Math.max(box.x0, Math.min(other.x, box.x1));
             const py = Math.max(box.y0, Math.min(other.y, box.y1));
-            if ((px - other.x) ** 2 + (py - other.y) ** 2 < (other.r + 5) ** 2) cost += 30;
+            const gap2 = (px - other.x) ** 2 + (py - other.y) ** 2;
+            if (gap2 < (other.r + 5) ** 2) cost += 30;
+            else if (gap2 < (other.r + 14) ** 2) cost += 4;
           });
-          placed.forEach(other => {
-            if (box.x0 < other.x1 + 4 && box.x1 > other.x0 - 4 && box.y0 < other.y1 + 2 && box.y1 > other.y0 - 2) cost += 60;
+          chosen.forEach((pick, id) => {
+            const other = pick.box;
+            if (id !== node.id && box.x0 < other.x1 + 4 && box.x1 > other.x0 - 4 && box.y0 < other.y1 + 2 && box.y1 > other.y0 - 2) cost += 60;
           });
           samples.forEach(point => {
-            if (point.x > box.x0 && point.x < box.x1 && point.y > box.y0 && point.y < box.y1) cost += node.plate ? 0.35 : 1;
+            if (point.x > box.x0 && point.x < box.x1 && point.y > box.y0 && point.y < box.y1) cost += node.plate ? 0.1 : 0.55;
           });
           if (cost < bestCost) {
             bestCost = cost;
             best = { ...option, box };
           }
         });
-        placed.push(best.box);
+        chosen.set(node.id, { ...best, w, h });
+      };
+      for (let round = 0; round < 3; round += 1) labelOrder.forEach(choose);
+      const placed = [];
+      labelOrder.forEach(node => {
+        const at = pos.get(node.id);
+        const best = chosen.get(node.id);
         const pad = node.plate ? 7 : 0;
+        placed.push(best.box);
         at.label = {
           anchor: best.anchor,
           x: (best.anchor === 'start' ? best.box.x0 + pad : best.anchor === 'end' ? best.box.x1 - pad : (best.box.x0 + best.box.x1) / 2) - at.x,
           y: best.box.y0 + (node.plate ? 4 : 0) + 11 - at.y,
-          box: { x: best.box.x0 - at.x, y: best.box.y0 - at.y, w, h }
+          box: { x: best.box.x0 - at.x, y: best.box.y0 - at.y, w: best.w, h: best.h }
         };
       });
 
