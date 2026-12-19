@@ -1,49 +1,54 @@
 # RUSH — AI-to-AI Knowledge Transfer / Handoff
 
-## Current work: model catalog refresh (18 December 2026)
+## Current work: model catalog refresh on the live build (19 December 2026)
 
 > Newest notes first. Everything below the next horizontal rule is the July handoff and is historical.
 
-**Branch:** `claude/project-thread-g78v7o`, cut from `main` at `760841f`. Opened as a pull request. Not merged and not deployed.
-**Author:** Claude (Fable 5.2), working in a cloud checkout with no access to the Mac mini and no provider keys.
+**Branch:** `claude/project-thread-g78v7o`, pull request 2. Not merged and not deployed.
+**Base:** `claude/mini-live-build` at `07486c1`, the build that serves rush.attiladobi.com. Read [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md) first for how that branch relates to the Mac mini.
+**Author:** Claude (Fable 5.2), working in a cloud checkout with no access to the Mac mini and no provider keys. No provider was called.
 
-### Read this first: the live site is ahead of git
+### How the two refreshes were reconciled
 
-On 18 December 2026 at 23:15 UTC rush.attiladobi.com restarted on build `20261218-2315-4b36`. That build is not on `main` or on any pushed branch. Its served files show a dark theme, panel presets and a model refresh made on the Mac mini. This branch was written from `main` and then aligned with that build's model ids, read from its served `run-trigger.js`, `about.js` and `index.html`. The Python side of that build was not visible from here.
+This branch was first written from `main` at `760841f` on 18 December, while the live build existed only on the mini. Both sides then added the same eight model ids with the same list rates. On 19 December the live build was merged in. Wherever the two overlapped the live build's code was taken, so after the merge commit `pipeline/` and `web/` are byte-identical to `claude/mini-live-build`. This branch's own registry, pricing, Gemini client and web edits were dropped. Two differences were then re-applied as separate commits, so each can be judged or reverted alone.
 
-| | Live build `20261218-2315-4b36` | This branch |
+| Commit | Difference from the live build | Reason |
 | --- | --- | --- |
-| New model ids | `openai/gpt-6.1-terra-low`, `openai/gpt-6.2-sol-medium`, `openai/gpt-6.3-astra-medium`, `anthropic/claude-fable-5-2-high`, `google/gemini-helium-low`, `google/gemini-4-neon-medium`, `google/gemini-4-carbon-medium`, `google/gemini-3.8-flash-low` | The same eight ids |
-| List rates and long-context tiers for those ids | As served in the picker | Identical values, checked against the provider pages |
-| Default panel | Luna low, Haiku 5.5 low, **Helium low** | Luna low, Haiku 5.5 low, **Gemini 3.5 Flash Lite** |
-| Default drafter | `openai/gpt-6.2-sol-medium` | `openai/gpt-6.2-sol-medium` |
-| Local judges | unchecked | unchecked |
-| UI (dark theme, `panels`, `displayName`) | present | not included, this branch keeps the `main` UI |
+| `58e68c5` Merge the Mac mini's live build into the model refresh | None under `pipeline/` or `web/`. Adds tests for rates, long-prompt tiers, cache billing, cost estimates, temperature handling and request shapes of the new ids, plus this note, the model note and the README and AGENTS updates. | The live build's code was already checked against what the site serves. |
+| `183abcc` Keep Gemini 3.5 Flash-Lite as the default Gemini judge | Flash-Lite is the checked Gemini judge and Helium is unchecked. Flash-Lite sorts with the current generation. The About comparison lists Helium as a ninth alternative, twelve rows in all. The defaults table, `tests/smoke.cjs`, `tests/test_catalog.py` and three other tests follow. | About $4.95 per 1,000 images against $16.58. **This is Attila's open choice.** `git revert 183abcc` restores the live Helium default together with its tests, and the suite passes either way. |
+| `eb88327` Give Gemini 4 and Helium Google's minimum output cap | `max_output_tokens` is 32,768 for Helium, Neon and Carbon, where the live build has 4,000, 8,000 and 8,000. | On these models the cap covers thinking and the reply together, and a level does not bound thinking. Google staff recommend at least 32,768. Details and link in [the model note](../model-check.md). |
 
-The one deliberate difference is the default Gemini judge. Reasons are in [the model note](../model-check.md). To reconcile, take the live build's UI files and keep this branch's `pipeline/providers/` changes and tests, then compare `registry.py` and `pricing.py` entry by entry.
+Per model, the registry now holds:
 
-### What changed on this branch
+| Model id | First version of this branch | Live build | Kept |
+| --- | --- | --- | --- |
+| `openai/gpt-6.1-terra-low` | cap 2,000 | cap 4,000 | Live build |
+| `openai/gpt-6.2-sol-medium` | cap 2,000 | cap 6,000 | Live build |
+| `openai/gpt-6.3-astra-medium` | cap 2,000 | cap 8,000 | Live build |
+| `anthropic/claude-fable-5-2-high` | 8,000, effort high | the same | Either |
+| `google/gemini-3.8-flash-low` | level low, cap 4,000 | level LOW, cap 4,000 | Live build |
+| `google/gemini-helium-low` | level low, cap 32,768 | level LOW, cap 4,000, cache writes off | Live build with cap 32,768 |
+| `google/gemini-4-neon-medium`, `google/gemini-4-carbon-medium` | level medium, cap 32,768 | level MEDIUM, cap 8,000, cache writes off | Live build with cap 32,768 |
 
-- `pipeline/providers/registry.py`: the eight ids above. Gemini entries carry `thinking_level`. Gemini 4 and Helium use `max_output_tokens` 32768.
-- `pipeline/providers/gemini_client.py`, `gemini_chat.py`: send `thinking_config.thinking_level` when an entry has one.
-- `pipeline/providers/_config.py`: no temperature for Gemini 3.8 Flash, Gemini 4, Helium and Fable.
-- `pipeline/providers/pricing.py`: rates, the 272,000 token tier for Terra, Sol and Astra, the 1 January 2027 change for 3.8 Flash, cache read factors (5% and 2.5%), and the 1.25x cache write for every GPT-6 tier.
-- `pipeline/policy_diff.py`: the new ids are allowed as drafters.
-- `web/run-trigger.js`: picker list, default checks, escalation list, regenerated rate block.
-- `web/index.html`, `web/experiment.js`, `web/reference.js`, `web/about.js`: drafter and gate options, default drafter, sample cost comparison, rate note.
-- `tests/`: default panel, rates, tiers, cache billing, request shapes for the new ids.
-- `README.md`, `AGENTS.md`, `docs/model-check.md`: catalog, defaults, verification steps, benchmark plan.
+Pricing needed no choice. Base rates, the 272,000 token tier for Terra, Sol and Astra, the cache read factors, the 1.25x GPT-6 cache write and the 1 January change for 3.8 Flash were the same on both sides.
 
-Commands run here: `python -m scripts.sync_model_prices`, `python -m pytest -q tests` (711 passed, 3 skipped), `python scripts/validate_foundation.py`, `node scripts/validate_web_sampler.js`, and a headless browser pass over `#about-prices` and `#loop` on a local server with no console errors.
+### Checks run here
+
+- `python -m pytest -q tests`: 735 passed, 3 skipped. With `183abcc` reverted in a scratch worktree: also 735 passed, 3 skipped.
+- `python scripts/validate_foundation.py` and `node scripts/validate_web_sampler.js` passed. `python -m scripts.sync_model_prices` left the price block unchanged.
+- Headless browser on a local server, dark theme, no page errors: the picker checks Luna, Haiku 5.5 and Flash-Lite and shows "3 selected · $4.95 per 1,000 items", the drafter default is Sol medium, the gate default is the metric rule, and `#about-prices` lists twelve models with a default panel of $5.325 at 7,500 input and 450 output tokens.
+- `tests/smoke.cjs` at 1440 pixels passed every model, preset and price assertion, then stopped on two run-history files under `data/runs/` that exist only on the mini. `tests/layout.cjs` passed its judge-count checks, then timed out waiting for an experiment chart that needs the mini's experiment data. Both need a rerun on the mini.
 
 ### What is left
 
-1. **Live smoke test on the Mac mini.** Nothing here has called a provider. Before merging, plan and then run two images per new id, for example `python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-6.1-terra-low,google/gemini-helium-low --split dev_golden --limit 2 --live --allow-spend`. Watch for a 400 on `reasoning_effort`, `thinking_level` or `max_output_tokens`, and for `parse_failed`. Fable 5.2 needs 30 day data retention on the Anthropic account.
-2. **Reconcile with the live build** as described above, and decide the default Gemini judge.
-3. **Paths with no model selector still use GPT 5.5:** `DEFAULT_POLICY_MODEL` in `pipeline/policy_diff.py`, `web/policy-diff.js` and `web/policy-grow.js`, `DEFAULT_DRAFTER_MODEL` and `DEFAULT_GATE_MODEL` in `pipeline/experiment/__init__.py`, the fallbacks in `pipeline/web/_safety.py` and the script defaults. Move them to Sol after one live Sol draft succeeds.
-4. **1 January 2027:** 3.6 Flash and 3.8 Flash double. The schedule is in `pricing.py`. Restart workers and reload the page.
-5. **12 January 2027:** Gemini 4 starts charging for cache writes. `compute_call_cost` does not bill Gemini writes.
-6. **Benchmarks.** The five comparisons in [the model note](../model-check.md). Local model runs were deferred by Attila on 18 December.
+1. **Attila picks the default Gemini judge.** Flash-Lite as on this branch, or Helium as on the live build (`git revert 183abcc`).
+2. **Live smoke test on the Mac mini, after Attila allows paid calls.** Plan and then run two images per new id, for example `python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-6.1-terra-low,google/gemini-helium-low --split dev_golden --limit 2 --live --allow-spend`. Watch for a 400 on `reasoning_effort`, `thinkingLevel`, `cacheControl` or `max_output_tokens`, for `MAX_TOKENS` finishes and for `parse_failed`. Fable 5.2 needs 30 day data retention on the Anthropic account.
+3. **Rerun `tests/smoke.cjs` and `tests/layout.cjs` on the mini**, where the run history and Playwright path they expect exist.
+4. **Merge order.** Pull request 2 targets `claude/mini-live-build`. That branch then goes to `main`. Deploying is a separate step on the mini, described in [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md), and needs Attila's go-ahead.
+5. **Paths with no model selector still use GPT 5.5:** `DEFAULT_POLICY_MODEL` in `pipeline/policy_diff.py`, `web/policy-diff.js` and `web/policy-grow.js`, `DEFAULT_DRAFTER_MODEL` and `DEFAULT_GATE_MODEL` in `pipeline/experiment/__init__.py`, the fallbacks in `pipeline/web/_safety.py` and the script defaults. Move them to Sol after one live Sol draft succeeds.
+6. **1 January 2027:** 3.6 Flash and 3.8 Flash double. The schedule is in `pricing.py`. Restart workers and reload the page.
+7. **Gemini 4 caching.** Helium, Neon and Carbon opt out of cache writes, so the 12 January 2027 write charge does not apply and nothing is read from cache either. Measure whether caching a shared policy prefix would be cheaper for bulk runs before removing the opt-out.
+8. **Benchmarks.** The five comparisons in [the model note](../model-check.md). Local model runs were deferred by Attila on 18 December.
 
 ---
 
