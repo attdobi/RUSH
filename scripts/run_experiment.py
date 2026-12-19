@@ -482,6 +482,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "same images every run) under start + final versions — the "
                          "benchmark numbers for comparing run numbers/strategies.")
     ap.add_argument("--manifest", type=Path, default=None)
+    ap.add_argument("--split-plan", type=Path, default=None,
+                    help="Frozen fit/gate/validation plan (scripts/build_split_plan.py). "
+                         "The plan's gate ids become the test partition, its fit ids the "
+                         "train pool and its validation ids the --validation-final "
+                         "readout, so this run and a tree run "
+                         "(scripts/run_tree_experiment.py) see the same items in the "
+                         "same roles. Overrides --test-n; the seed defaults to the "
+                         "plan's seed.")
     return ap.parse_args(argv)
 
 
@@ -556,26 +564,68 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[experiment] no such policy version: {area}/{base_version}", file=sys.stderr)
         return 2
 
+    # ---- optional frozen split plan (tree-vs-graph comparisons). Validated
+    # BEFORE any state is written so a bad plan never leaves a run record.
+    split_plan: dict[str, Any] | None = None
+    if args.split_plan is not None:
+        from pipeline.experiment.split_plan import load_split_plan
+
+        if args.test_mode == "resample":
+            print("[experiment] --split-plan fixes the gate items; it cannot be "
+                  "combined with --test-mode resample", file=sys.stderr)
+            return 2
+        if args.holdout_final:
+            print("[experiment] --split-plan: use --validation-final (the plan's locked "
+                  "validation ids); --holdout-final would also score the reserve",
+                  file=sys.stderr)
+            return 2
+        try:
+            split_plan = load_split_plan(args.split_plan, load_records(manifest))
+        except (OSError, ValueError) as exc:
+            print(f"[experiment] bad --split-plan: {exc}", file=sys.stderr)
+            return 2
+        if split_plan.get("area") != area:
+            print(f"[experiment] the split plan is for area {split_plan.get('area')!r}, "
+                  f"not {area!r}", file=sys.stderr)
+            return 2
+        args.test_n = len(split_plan["gate_ids"])
+
     import secrets as _secrets
 
-    seed = args.seed if args.seed is not None else _secrets.randbits(32)
+    if args.seed is not None:
+        seed = args.seed
+    elif split_plan is not None:
+        seed = int(split_plan["seed"])
+    else:
+        seed = _secrets.randbits(32)
     experiment_id = exp.mint_experiment_id()
     exp_dir = exp.experiment_dir(ROOT, experiment_id)
     exp_dir.mkdir(parents=True, exist_ok=True)
 
     records = load_records(manifest)
-    try:
-        test_ids, train_pool = exp.partition_test_train(
-            records, seed=seed, test_n=args.test_n
-        )
-    except ValueError as exc:
-        # E.g. --test-n 100 against the 40-image GenAI dev_golden pool. Exit
-        # cleanly BEFORE any state/spend so a UI launch surfaces a real error
-        # instead of a driver traceback with no experiment record.
-        print(f"[experiment] invalid --test-n for area {area}: {exc}", file=sys.stderr)
-        return 2
+    if split_plan is not None:
+        # Same items, same roles as the tree arm: gate -> test, fit -> train pool.
+        test_ids = sorted(split_plan["gate_ids"])
+        train_pool = sorted(split_plan["fit_ids"])
+    else:
+        try:
+            test_ids, train_pool = exp.partition_test_train(
+                records, seed=seed, test_n=args.test_n
+            )
+        except ValueError as exc:
+            # E.g. --test-n 100 against the 40-image GenAI dev_golden pool. Exit
+            # cleanly BEFORE any state/spend so a UI launch surfaces a real error
+            # instead of a driver traceback with no experiment record.
+            print(f"[experiment] invalid --test-n for area {area}: {exc}", file=sys.stderr)
+            return 2
     holdout_ids = sorted(r.sample_id for r in records if r.split == "holdout")
-    validation_records = [r for r in records if r.split == "validation"]
+    if split_plan is not None:
+        planned_validation = set(split_plan["validation_ids"])
+        validation_records = [r for r in records if r.sample_id in planned_validation]
+        validation_split_name = str(split_plan["validation_split"])
+    else:
+        validation_records = [r for r in records if r.split == "validation"]
+        validation_split_name = "validation"
     validation_ids = sorted(r.sample_id for r in validation_records)
     if args.validation_final:
         if not validation_ids:
@@ -660,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
             "holdout_n": len(holdout_ids),
             "holdout_locked": True,
         },
+        "split_plan": None,
         "status": "running",
         "phase": "initializing",
         "started_at": exp.utcnow_iso(),
@@ -670,6 +721,12 @@ def main(argv: list[str] | None = None) -> int:
         "benchmark": None,
         "readjudication": None,
     }
+    if split_plan is not None:
+        from pipeline.experiment.split_plan import plan_summary
+
+        state["split_plan"] = plan_summary(split_plan)
+        state["splits"]["validation_split"] = validation_split_name
+        state["splits"]["validation_n"] = len(validation_ids)
     exp.write_state(ROOT, state)
     print(
         f"[experiment] {experiment_id} (run #{state['run_number']}, seed {seed}): "
@@ -1456,7 +1513,8 @@ def main(argv: list[str] | None = None) -> int:
         # ---- optional FIXED cross-run benchmark readout (same images every
         # run; the numbers that compare run numbers / strategies fairly).
         if args.validation_final and validation_ids:
-            benchmark: dict[str, Any] = {"n": len(validation_ids), "split": "validation"}
+            benchmark: dict[str, Any] = {"n": len(validation_ids),
+                                         "split": validation_split_name}
             # Same partial-persistence contract as the holdout block above.
             state["benchmark"] = benchmark
             plan = [("start", base_version)]
