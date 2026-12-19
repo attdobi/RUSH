@@ -226,9 +226,9 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
 #runTriggerModels:not(.show-panel) .cost-badge {grid-area:badge}
 #experiment #runTriggerModels:not(.show-panel) .model-pick .model-speed {grid-area:speed;display:none}
 #runTriggerModels:not(.show-panel) .model-pick-options {
-  flex:0 0 auto;display:flex;justify-content:flex-end;gap:0 20px;width:176px;padding:0 16px 0 0;
+  flex:0 0 auto;display:flex;justify-content:flex-end;gap:0 20px;min-width:176px;padding:0 16px 0 0;
 }
-#runTriggerModels:not(.show-panel) .model-pick--local .model-pick-options {width:304px}
+#runTriggerModels:not(.show-panel) .model-pick--local .model-pick-options {min-width:320px}
 #experiment #runTriggerModels:not(.show-panel) .model-pick--local .model-pick-select {
   grid-template-columns:20px minmax(168px,1.2fr) minmax(0,1fr) 176px 92px 76px;
 }
@@ -241,7 +241,7 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
   display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;max-width:none;margin:0;padding:0;
   color:var(--muted);font-size:12.5px;font-weight:500;
 }
-#experiment #runTriggerModels .local-reasoning-label {font:500 12.5px/1.2 var(--font-sans);letter-spacing:0;text-transform:none;color:var(--muted)}
+#experiment #runTriggerModels .local-reasoning-label {font:500 12.5px/1.2 var(--font-sans);letter-spacing:0;text-transform:none;color:var(--muted);white-space:nowrap}
 #experiment #runTriggerModels .local-reasoning-label[title] {cursor:help;text-decoration:underline dotted color-mix(in srgb,var(--muted) 70%,transparent);text-underline-offset:4px}
 #experiment #runTriggerModels .local-reasoning-switch {
   position:relative;display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;
@@ -416,14 +416,18 @@ main #experiment .experiment-live-card .experiment-live-table .experiment-live-r
 @keyframes run-live-sheen {to {transform:translateX(100%)}}
 
 /* 10. Narrower screens */
-@media(max-width:1100px) {
+@media(max-width:1280px) {
+  /* The note moves under the name and the id column goes, so the name keeps a readable width.
+     The name track has a real minimum: when a row cannot fit, its switches wrap to a second line. */
   #experiment #runTriggerModels:not(.show-panel) .model-pick-select {
-    grid-template-columns:20px minmax(0,1fr) 124px 136px 108px;grid-template-areas:"check name note price badge";
+    grid-template-columns:20px minmax(124px,1fr) 136px 108px;
+    grid-template-areas:"check name price badge" "check note price badge";align-content:center;
   }
   #experiment #runTriggerModels:not(.show-panel) .model-pick--local .model-pick-select {
-    grid-template-columns:20px minmax(0,1fr) 176px 92px 76px;
+    grid-template-columns:20px minmax(140px,1fr) 92px 76px;
   }
   #experiment #runTriggerModels:not(.show-panel) .model-pick .model-id {display:none}
+  #experiment #runTriggerModels:not(.show-panel) .model-pick-options {margin-left:auto}
 }
 @media(max-width:860px) {
   #experiment .run-step {grid-template-columns:minmax(0,1fr);gap:0}
@@ -461,7 +465,7 @@ main #experiment .experiment-live-card .experiment-live-table .experiment-live-r
   #experiment #runTriggerModels:not(.show-panel) .model-pick .model-select-input {margin-top:1px}
   #experiment #runTriggerModels:not(.show-panel) .model-pick-options,
   #experiment #runTriggerModels:not(.show-panel) .model-pick--local .model-pick-options {
-    flex:1 1 100%;width:auto;justify-content:flex-start;gap:0 24px;padding:0 14px 4px 46px;margin-top:-6px;flex-wrap:wrap;
+    flex:1 1 100%;min-width:0;justify-content:flex-start;gap:0 24px;padding:0 14px 4px 46px;margin-top:-6px;flex-wrap:wrap;
   }
   #experiment #runTriggerModels:not(.show-panel) .model-pick:not(:has(.model-select-input:checked)) .model-pick-options {display:none}
 }
