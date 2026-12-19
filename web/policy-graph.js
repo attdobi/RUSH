@@ -1162,7 +1162,10 @@
   function updateChrome(payload, model) {
     const v = view;
     qs('#policyGraphTitle').textContent = payload.title || promptVersionLabel();
-    qs('#policyGraphBlurb').textContent = 'Select a node to trace its connections and read the guideline. On small screens, match the node labels to the list. R marks the root.';
+    // The hint about node keys only applies where the nodes show keys instead of titles.
+    qs('#policyGraphBlurb').textContent = model.compact
+      ? 'Select a node to trace its connections and read the guideline. Match the node labels to the list. R marks the root.'
+      : 'Select a node to trace its connections and read the guideline.';
     v.svg.attr('aria-label', `Policy graph ${payload.version || ''}`.trim());
 
     const options = `<option value="">Choose a guideline</option>${model.nodes.map(node =>
