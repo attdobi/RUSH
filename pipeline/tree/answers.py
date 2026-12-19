@@ -1,0 +1,778 @@
+"""Routers and the answer log for decision-tree policies.
+
+A *router* answers a tree node's yes/no question about one image. The tree
+(:mod:`pipeline.tree.model`) then turns the answers into a label in code.
+
+Three router backends share one contract (:class:`Router`):
+
+* :class:`RegistryRouter` — any vision model in ``MODEL_REGISTRY`` (OpenAI,
+  Anthropic, Gemini, local). It reuses the labeling client's own request
+  builder, token caps, reasoning settings and image prep, and swaps only the
+  prompt, so a router call and a knowledge-graph judge call differ in the
+  policy text and nothing else. That is what makes the cost comparison fair.
+* :class:`DecisionsRouter` — OpenAI's Decisions API (``POST /v1/decisions``,
+  ``predicate`` questions, model ``gpt-6-luna``). Wired from the public guide
+  (checked 2026-12-17) and NOT yet exercised live; run the two-image smoke
+  test in docs/ai-handoff/HANDOFF-decision-trees.md before trusting it.
+* :class:`FakeRouter` — offline and deterministic, for dry runs and tests.
+
+A router never raises on a provider failure: it returns ``unknown`` answers
+with ``error`` set, and the tree sends those down the node's default branch.
+
+:class:`AnswerStore` is the append-only answer log and the cache. Its key is
+``(image key, question id, model id)`` where the image key is the manifest's
+sha256 (falling back to the sample id) and the question id is a hash of the
+question text. Growing the tree therefore re-asks nothing it already knows,
+and a frozen tree can be replayed from the log at zero cost.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
+
+from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
+
+DECISIONS_PREFIX = "decisions/"
+# https://developers.openai.com/api/docs/guides/decisions (checked 2026-12-17):
+# gpt-6-luna only; uncached input $0.10 per 1M tokens; output is not charged.
+DECISIONS_MODELS: dict[str, dict[str, Any]] = {
+    "decisions/gpt-6-luna": {
+        "provider_model_name": "gpt-6-luna",
+        "input_per_mtok": 0.10,
+        "cached_input_multiplier": 0.10,  # assumption: same discount as chat
+        "max_questions": 400,
+    },
+}
+# A predicate's probability at or above this routes "yes".
+DECISIONS_YES_THRESHOLD = 0.5
+
+
+def _utcnow_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---------------------------------------------------------------------------
+# Value types
+
+
+@dataclass(frozen=True)
+class Question:
+    question_id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class ImageRef:
+    """One item to route. ``key`` is the cache identity (sha256 when known)."""
+
+    image_id: str
+    path: Path | None = None
+    sha256: str = ""
+    max_image_size: tuple[int, int] = (1024, 1024)
+
+    @property
+    def key(self) -> str:
+        return self.sha256 or self.image_id
+
+
+@dataclass
+class Answer:
+    """One logged answer row (see the module docstring for the cache key)."""
+
+    image_id: str
+    image_key: str
+    question_id: str
+    model_id: str
+    answer: str                      # yes | no | unknown
+    probability: float | None = None  # P(yes) when the router reports one
+    error: str | None = None
+    source: str = "live"             # live | dryrun
+    call_id: str = ""
+    n_questions_in_call: int = 1
+    # Call-level usage split evenly over the questions asked in that call.
+    input_tokens: float | None = None
+    output_tokens: float | None = None
+    cost_usd: float | None = None
+    latency_ms: int | None = None
+    phase: str = ""
+    k: int | None = None
+    recorded_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class RouterCall:
+    """The outcome of one provider request (one image, 1..n questions)."""
+
+    model_id: str
+    image_id: str
+    image_key: str
+    question_ids: list[str]
+    answers: dict[str, str]                     # question_id -> yes/no/unknown
+    probabilities: dict[str, float | None] = field(default_factory=dict)
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    cache_creation_input_tokens: int | None = None
+    cost_usd: float | None = None
+    latency_ms: int = 0
+    attempts: int = 1
+    error: str | None = None
+    source: str = "live"
+    call_id: str = ""
+
+
+class Router(Protocol):
+    """Answers yes/no questions about one image. Must not raise on provider
+    failures — return ``unknown`` answers with ``error`` set instead."""
+
+    model_id: str
+
+    def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
+        ...
+
+
+def _unknown_call(
+    model_id: str, image: ImageRef, questions: Sequence[Question], *, error: str,
+    latency_ms: int = 0, attempts: int = 1, source: str = "live",
+) -> RouterCall:
+    return RouterCall(
+        model_id=model_id,
+        image_id=image.image_id,
+        image_key=image.key,
+        question_ids=[q.question_id for q in questions],
+        answers={q.question_id: UNKNOWN for q in questions},
+        probabilities={q.question_id: None for q in questions},
+        latency_ms=latency_ms,
+        attempts=attempts,
+        error=error,
+        source=source,
+    )
+
+
+# ---------------------------------------------------------------------------
+# The answer log / cache
+
+
+class AnswerStore:
+    """Append-only answer log keyed by (image key, question id, model id).
+
+    With ``path`` set every :meth:`put` appends one JSON line, and an existing
+    file is loaded on construction (last row wins), so a crashed run resumes
+    without re-paying and a finished run can be replayed offline.
+    """
+
+    def __init__(self, path: Path | str | None = None) -> None:
+        self.path = Path(path) if path is not None else None
+        self._rows: dict[tuple[str, str, str], Answer] = {}
+        self._by_item: dict[tuple[str, str], dict[str, str]] = {}
+        self._lock = threading.Lock()
+        if self.path is not None and self.path.exists():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                self._index(Answer(**json.loads(line)))
+
+    def _index(self, answer: Answer) -> None:
+        self._rows[(answer.image_key, answer.question_id, answer.model_id)] = answer
+        self._by_item.setdefault((answer.image_key, answer.model_id), {})[
+            answer.question_id
+        ] = answer.answer
+
+    def __len__(self) -> int:
+        return len(self._rows)
+
+    def get(self, image_key: str, question_id: str, model_id: str) -> Answer | None:
+        return self._rows.get((image_key, question_id, model_id))
+
+    def has(self, image_key: str, question_id: str, model_id: str) -> bool:
+        return (image_key, question_id, model_id) in self._rows
+
+    def answers_for(self, image_key: str, model_id: str) -> dict[str, str]:
+        """``{question_id: yes/no/unknown}`` for one (image, router) pair."""
+        return self._by_item.get((image_key, model_id), {})
+
+    def put(self, answer: Answer) -> None:
+        with self._lock:
+            self._index(answer)
+            if self.path is not None:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with self.path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(answer.to_dict(), sort_keys=True) + "\n")
+
+    def put_call(self, call: RouterCall, *, phase: str = "", k: int | None = None) -> list[Answer]:
+        """Log every answer of one router call, splitting its usage evenly."""
+        n = max(1, len(call.question_ids))
+
+        def _share(value: float | int | None) -> float | None:
+            return None if value is None else float(value) / n
+
+        rows: list[Answer] = []
+        for qid in call.question_ids:
+            row = Answer(
+                image_id=call.image_id,
+                image_key=call.image_key,
+                question_id=qid,
+                model_id=call.model_id,
+                answer=normalize_answer(call.answers.get(qid)),
+                probability=call.probabilities.get(qid),
+                error=call.error,
+                source=call.source,
+                call_id=call.call_id,
+                n_questions_in_call=n,
+                input_tokens=_share(call.input_tokens),
+                output_tokens=_share(call.output_tokens),
+                cost_usd=_share(call.cost_usd),
+                latency_ms=call.latency_ms,
+                phase=phase,
+                k=k,
+                recorded_at=_utcnow_iso(),
+            )
+            self.put(row)
+            rows.append(row)
+        return rows
+
+    def rows(self) -> list[Answer]:
+        return list(self._rows.values())
+
+
+# ---------------------------------------------------------------------------
+# The router prompt (shared by every LLM backend)
+
+ROUTER_SYSTEM_PROMPT: str = (
+    "You are RUSH's decision-tree router.\n"
+    "\n"
+    "You are shown ONE image and a short list of yes/no questions about what "
+    "is directly observable in it. The questions are listed below the "
+    "[POLICY DOCUMENT] marker, one per line, each with a name. Answer every "
+    "question on its own, strictly from the visible evidence. Do not guess "
+    "what the answers will be used for, do not let one answer influence "
+    "another, and do not rely on filenames or metadata.\n"
+    "\n"
+    "OUTPUT FORMAT — STRICT.\n"
+    "Return EXACTLY one JSON object, no prose and no markdown fences:\n"
+    "  {\"answers\": [{\"name\": \"<question name>\", \"answer\": \"yes\" | "
+    "\"no\", \"probability\": <number in [0, 1]>}]}\n"
+    "Include one entry per question, in the order asked, with the name copied "
+    "exactly. `probability` is your probability that the correct answer is "
+    "YES (so a confident no is near 0).\n"
+    "\n"
+    "ALWAYS COMMIT.\n"
+    "Every answer is yes or no. If the evidence is weak or the image is "
+    "degraded, still pick the more defensible answer and carry the doubt in "
+    "`probability`. Never answer unknown, maybe, or n/a."
+)
+
+ROUTER_USER_INSTRUCTIONS: str = (
+    "Answer each yes/no question below about this image.\n"
+    "\n"
+    "Return ONE JSON object with an `answers` array as specified in the "
+    "system prompt: one entry per question with its exact name, `answer` "
+    "(yes or no) and `probability` (your probability of yes). Do NOT include "
+    "any text outside the JSON object."
+)
+
+ROUTER_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "answers": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "answer": {"type": "string", "enum": [YES, NO]},
+                    "probability": {"type": "number", "minimum": 0, "maximum": 1},
+                },
+                "required": ["name", "answer", "probability"],
+                "property_ordering": ["name", "answer", "probability"],
+            },
+        }
+    },
+    "required": ["answers"],
+    "property_ordering": ["answers"],
+}
+
+DECISIONS_INPUT_TEXT: str = (
+    "Inspect the image. Judge each question only from what is directly "
+    "observable in it."
+)
+
+
+def render_questions_block(questions: Sequence[Question]) -> str:
+    """The questions as the router sees them (stands where the policy bundle
+    stands in a knowledge-graph judge call)."""
+    lines = ["QUESTIONS"]
+    for q in questions:
+        lines.append(f"- name: {q.question_id}\n  question: {q.text}")
+    return "\n".join(lines)
+
+
+def router_ontology(max_image_size: tuple[int, int] = (1024, 1024)) -> Any:
+    """An ``Ontology`` carrying the router prompt + schema, so the labeling
+    clients' request builders can be reused unchanged."""
+    from pipeline.providers.ontology import Ontology
+
+    return Ontology(
+        area="Tree_Router",
+        l1_classes=(YES, NO),
+        label_enum=(YES, NO),
+        scoring_task="tree_router",
+        l2_semantics="",
+        boundary_semantics="",
+        require_boundary_between=False,
+        system_prompt=ROUTER_SYSTEM_PROMPT,
+        user_instructions=ROUTER_USER_INSTRUCTIONS,
+        response_keys=("answers",),
+        response_schema=ROUTER_RESPONSE_SCHEMA,
+        max_image_size=max_image_size,
+    )
+
+
+def parse_router_answers(
+    payload: Any, questions: Sequence[Question]
+) -> tuple[dict[str, str], dict[str, float | None]]:
+    """Map a router's JSON onto the asked question ids.
+
+    Accepts ``{"answers": [{"name", "answer", "probability"}]}`` (the
+    contract), a bare list of such entries, or ``{"<name>": "yes"}``. An
+    entry that is missing or unreadable becomes ``unknown``. When exactly one
+    question was asked, a single unnamed entry is taken as its answer.
+    """
+    wanted = [q.question_id for q in questions]
+    answers: dict[str, str] = {qid: UNKNOWN for qid in wanted}
+    probabilities: dict[str, float | None] = {qid: None for qid in wanted}
+
+    def _prob(value: Any) -> float | None:
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            return max(0.0, min(1.0, float(value)))
+        except (TypeError, ValueError):
+            return None
+
+    entries: Any = payload
+    if isinstance(payload, dict):
+        entries = payload.get("answers", payload)
+    if isinstance(entries, dict):
+        for qid in wanted:
+            if qid in entries:
+                value = entries[qid]
+                if isinstance(value, dict):
+                    answers[qid] = normalize_answer(value.get("answer"))
+                    probabilities[qid] = _prob(value.get("probability"))
+                else:
+                    answers[qid] = normalize_answer(value)
+        if len(wanted) == 1 and answers[wanted[0]] == UNKNOWN and "answer" in entries:
+            answers[wanted[0]] = normalize_answer(entries.get("answer"))
+            probabilities[wanted[0]] = _prob(entries.get("probability"))
+        return answers, probabilities
+    if isinstance(entries, list):
+        named = [e for e in entries if isinstance(e, dict)]
+        for entry in named:
+            name = str(entry.get("name") or entry.get("id") or "").strip()
+            if name in answers:
+                answers[name] = normalize_answer(entry.get("answer"))
+                probabilities[name] = _prob(entry.get("probability"))
+        if len(wanted) == 1 and answers[wanted[0]] == UNKNOWN and len(named) == 1:
+            answers[wanted[0]] = normalize_answer(named[0].get("answer"))
+            probabilities[wanted[0]] = _prob(named[0].get("probability"))
+    return answers, probabilities
+
+
+# ---------------------------------------------------------------------------
+# Backends
+
+
+class FakeRouter:
+    """Offline router. Default answers are a hash of (model, image, question)
+    — unrelated to any label, so a dry run exercises the loop shape and every
+    gate skips. Tests pass ``strategy`` to plant a real signal."""
+
+    def __init__(
+        self,
+        model_id: str,
+        *,
+        strategy: Callable[[str, ImageRef, Question], str] | None = None,
+    ) -> None:
+        self.model_id = model_id
+        self.strategy = strategy
+        self.n_calls = 0
+        self.n_questions = 0
+
+    def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
+        self.n_calls += 1
+        self.n_questions += len(questions)
+        answers: dict[str, str] = {}
+        for q in questions:
+            if self.strategy is not None:
+                answers[q.question_id] = normalize_answer(self.strategy(self.model_id, image, q))
+            else:
+                digest = hashlib.sha256(
+                    f"{self.model_id}|{image.key}|{q.question_id}".encode("utf-8")
+                ).hexdigest()
+                answers[q.question_id] = YES if int(digest[:2], 16) % 2 == 0 else NO
+        return RouterCall(
+            model_id=self.model_id,
+            image_id=image.image_id,
+            image_key=image.key,
+            question_ids=[q.question_id for q in questions],
+            answers=answers,
+            probabilities={qid: None for qid in answers},
+            input_tokens=0,
+            output_tokens=0,
+            cost_usd=0.0,
+            source="dryrun",
+        )
+
+
+class RegistryRouter:
+    """A registry vision model answering tree questions.
+
+    Builds the model's own labeling client (``build_client``) and reuses its
+    message builder, API-parameter builder, retry predicates and usage
+    extractors with the router ontology — the only difference from a
+    knowledge-graph judge call is the prompt.
+    """
+
+    def __init__(self, model_id: str, *, client: Any | None = None) -> None:
+        from pipeline.providers.registry import MODEL_REGISTRY, build_client
+
+        if model_id not in MODEL_REGISTRY:
+            raise KeyError(f"unknown model_id: {model_id}")
+        self.model_id = model_id
+        self.provider = MODEL_REGISTRY[model_id].provider
+        self._label_client = build_client(model_id, client=client)
+
+    # -- provider-shaped request/response plumbing --------------------------
+
+    def _request(self, prepared: Any, block: str, ontology: Any) -> tuple[Callable[[], Any], str]:
+        lc = self._label_client
+        if self.provider in {"openai", "local"}:
+            messages = lc._build_messages(  # noqa: SLF001 - deliberate reuse
+                prepared=prepared, policy_markdown=block, ontology=ontology
+            )
+            params = lc._build_api_params(messages=messages)  # noqa: SLF001
+            return (lambda: lc._ensure_client().chat.completions.create(**params),  # noqa: SLF001
+                    "openai.chat.completions")
+        if self.provider == "anthropic":
+            messages = lc._build_messages(  # noqa: SLF001
+                prepared=prepared, policy_markdown=block, ontology=ontology
+            )
+            params = lc._build_api_params(messages=messages, ontology=ontology)  # noqa: SLF001
+            return (lambda: lc._ensure_client().messages.create(**params),  # noqa: SLF001
+                    "anthropic.messages")
+        if self.provider == "gemini":
+            contents = lc._build_contents(  # noqa: SLF001
+                prepared=prepared, policy_markdown=block, ontology=ontology
+            )
+            params = lc._build_api_params(contents=contents, ontology=ontology)  # noqa: SLF001
+            return (lambda: lc._ensure_client().models.generate_content(**params),  # noqa: SLF001
+                    "gemini.generate_content")
+        raise ValueError(f"unsupported router provider: {self.provider}")
+
+    def _usage(self, response: Any) -> tuple[int | None, int | None, int | None, int | None]:
+        lc = self._label_client
+        input_tokens, output_tokens = lc._extract_usage_tokens(response)  # noqa: SLF001
+        if self.provider == "anthropic":
+            cached, written = lc._extract_cache_tokens(response)  # noqa: SLF001
+        elif self.provider == "gemini":
+            cached, written = lc._extract_cached_tokens(response), None  # noqa: SLF001
+        else:
+            cached = lc._extract_cached_tokens(response)  # noqa: SLF001
+            written = lc._extract_cached_tokens(response, "cache_write_tokens")  # noqa: SLF001
+        return input_tokens, output_tokens, cached, written
+
+    def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
+        from pipeline.labeling.image_prep import prepare_image_for_labeling
+        from pipeline.providers.base import parse_label_json
+        from pipeline.providers.pricing import compute_call_cost
+        from pipeline.providers.retries import retry_call
+
+        if not questions:
+            raise ValueError("ask() needs at least one question")
+        if image.path is None:
+            return _unknown_call(self.model_id, image, questions, error="no_image_path")
+        attempts = {"n": 0}
+        start = time.monotonic()
+        try:
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+            do_call, label = self._request(
+                prepared, render_questions_block(questions),
+                router_ontology(image.max_image_size),
+            )
+
+            def _counted() -> Any:
+                attempts["n"] += 1
+                return do_call()
+
+            response = retry_call(
+                _counted,
+                is_retryable=self._label_client._is_retryable,  # noqa: SLF001
+                extract_retry_after=self._label_client._retry_after,  # noqa: SLF001
+                label=label,
+            )
+        except BaseException as exc:  # noqa: BLE001 - a router never raises
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            return _unknown_call(
+                self.model_id, image, questions,
+                error=f"provider_error:{type(exc).__name__}:{str(exc)[:160]}",
+                latency_ms=int((time.monotonic() - start) * 1000),
+                attempts=max(1, attempts["n"]),
+            )
+        elapsed = int((time.monotonic() - start) * 1000)
+        input_tokens, output_tokens, cached, written = self._usage(response)
+        cost = compute_call_cost(
+            self.model_id, input_tokens, output_tokens, image_count=1,
+            cached_input_tokens=cached, cache_creation_input_tokens=written,
+        )
+        error: str | None = None
+        parsed: Any = None
+        if self.provider == "gemini":
+            parsed = self._label_client._extract_parsed_json(response)  # noqa: SLF001
+        if parsed is None:
+            try:
+                parsed = parse_label_json(self._label_client._extract_text(response))  # noqa: SLF001
+            except ValueError:
+                parsed, error = {}, "parse_failed"
+        answers, probabilities = parse_router_answers(parsed, questions)
+        if error is None and all(a == UNKNOWN for a in answers.values()):
+            error = "no_usable_answers"
+        return RouterCall(
+            model_id=self.model_id,
+            image_id=image.image_id,
+            image_key=image.key,
+            question_ids=[q.question_id for q in questions],
+            answers=answers,
+            probabilities=probabilities,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cached_input_tokens=cached,
+            cache_creation_input_tokens=written,
+            cost_usd=cost,
+            latency_ms=elapsed,
+            attempts=max(1, attempts["n"]),
+            error=error,
+        )
+
+
+class DecisionsRouter:
+    """OpenAI Decisions API router: each tree question is one ``predicate``.
+
+    UNVERIFIED LIVE. The request/response shape follows the public guide as
+    read on 2026-12-17 (``questions[].type = "predicate"`` with a unique
+    ``name`` and ``instructions``; ``answers[].probability``; images as base64
+    data URLs in an ``input_image`` part; usage under ``usage.input_tokens``).
+    Output tokens are not billed, so one call can carry every question in the
+    tree for the price of the image plus the question text.
+    """
+
+    def __init__(self, model_id: str = "decisions/gpt-6-luna", *, client: Any | None = None,
+                 threshold: float = DECISIONS_YES_THRESHOLD) -> None:
+        if model_id not in DECISIONS_MODELS:
+            raise KeyError(
+                f"unknown Decisions router {model_id!r}; known: {sorted(DECISIONS_MODELS)}"
+            )
+        self.model_id = model_id
+        self.spec = DECISIONS_MODELS[model_id]
+        self.threshold = float(threshold)
+        self._client = client
+
+    def _ensure_client(self) -> Any:
+        if self._client is None:
+            from openai import OpenAI  # type: ignore[import-not-found]
+
+            from pipeline.providers import auth
+
+            self._client = OpenAI(api_key=auth.get_secret(auth.OPENAI_API_KEY_VAR))
+        return self._client
+
+    def build_payload(self, data_url: str, questions: Sequence[Question]) -> dict[str, Any]:
+        return {
+            "model": self.spec["provider_model_name"],
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": DECISIONS_INPUT_TEXT},
+                        {"type": "input_image", "image_url": data_url},
+                    ],
+                }
+            ],
+            "questions": [
+                {"type": "predicate", "name": q.question_id, "instructions": q.text}
+                for q in questions
+            ],
+        }
+
+    def _create(self, payload: dict[str, Any]) -> Any:
+        client = self._ensure_client()
+        resource = getattr(client, "decisions", None)
+        if resource is not None and hasattr(resource, "create"):
+            return resource.create(**payload)
+        # Older SDKs: the documented escape hatch for endpoints without a
+        # typed resource.
+        return client.post("/decisions", body=payload, cast_to=dict)
+
+    @staticmethod
+    def _field(obj: Any, name: str) -> Any:
+        if isinstance(obj, dict):
+            return obj.get(name)
+        return getattr(obj, name, None)
+
+    def cost_for(self, input_tokens: int | None, cached_tokens: int | None) -> float | None:
+        if input_tokens is None:
+            return None
+        cached = min(max(0, int(cached_tokens or 0)), int(input_tokens))
+        weighted = (int(input_tokens) - cached) + cached * self.spec["cached_input_multiplier"]
+        return self.spec["input_per_mtok"] * weighted / 1_000_000
+
+    def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
+        from pipeline.labeling.image_prep import prepare_image_for_labeling
+
+        if not questions:
+            raise ValueError("ask() needs at least one question")
+        if len(questions) > int(self.spec["max_questions"]):
+            raise ValueError(
+                f"Decisions accepts at most {self.spec['max_questions']} questions per request"
+            )
+        if image.path is None:
+            return _unknown_call(self.model_id, image, questions, error="no_image_path")
+        start = time.monotonic()
+        try:
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+            response = self._create(self.build_payload(prepared.to_data_url(), questions))
+        except BaseException as exc:  # noqa: BLE001 - a router never raises
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            return _unknown_call(
+                self.model_id, image, questions,
+                error=f"provider_error:{type(exc).__name__}:{str(exc)[:160]}",
+                latency_ms=int((time.monotonic() - start) * 1000),
+            )
+        elapsed = int((time.monotonic() - start) * 1000)
+        answers = {q.question_id: UNKNOWN for q in questions}
+        probabilities: dict[str, float | None] = {q.question_id: None for q in questions}
+        for entry in self._field(response, "answers") or []:
+            name = str(self._field(entry, "name") or "")
+            if name not in answers or self._field(entry, "type") != "predicate":
+                continue  # refusals and unexpected types stay unknown
+            try:
+                probability = float(self._field(entry, "probability"))
+            except (TypeError, ValueError):
+                continue
+            probabilities[name] = max(0.0, min(1.0, probability))
+            answers[name] = YES if probability >= self.threshold else NO
+        usage = self._field(response, "usage")
+        input_tokens = self._field(usage, "input_tokens") if usage is not None else None
+        details = self._field(usage, "input_tokens_details") if usage is not None else None
+        cached = self._field(details, "cached_tokens") if details is not None else None
+        try:
+            input_tokens = None if input_tokens is None else int(input_tokens)
+            cached = None if cached is None else int(cached)
+        except (TypeError, ValueError):
+            input_tokens, cached = None, None
+        return RouterCall(
+            model_id=self.model_id,
+            image_id=image.image_id,
+            image_key=image.key,
+            question_ids=[q.question_id for q in questions],
+            answers=answers,
+            probabilities=probabilities,
+            input_tokens=input_tokens,
+            output_tokens=0,
+            cached_input_tokens=cached,
+            cost_usd=self.cost_for(input_tokens, cached),
+            latency_ms=elapsed,
+            error=None if any(a != UNKNOWN for a in answers.values()) else "no_usable_answers",
+        )
+
+
+def build_router(model_id: str, *, client: Any | None = None) -> Router:
+    """Live router for ``model_id`` (``decisions/*`` or a registry id)."""
+    if model_id.startswith(DECISIONS_PREFIX):
+        return DecisionsRouter(model_id, client=client)
+    return RegistryRouter(model_id, client=client)
+
+
+def known_router_ids() -> list[str]:
+    from pipeline.providers.registry import MODEL_REGISTRY
+
+    return sorted(MODEL_REGISTRY) + sorted(DECISIONS_MODELS)
+
+
+# ---------------------------------------------------------------------------
+# Dispatch
+
+
+def ask_many(
+    jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
+    *,
+    concurrency: int = 4,
+) -> list[RouterCall]:
+    """Run router jobs in a thread pool; results come back in job order."""
+    if not jobs:
+        return []
+
+    def _run(index_job: tuple[int, tuple[Router, ImageRef, Sequence[Question]]]) -> RouterCall:
+        index, (router, image, questions) = index_job
+        call = router.ask(image, list(questions))
+        call.call_id = call.call_id or hashlib.sha256(
+            f"{router.model_id}|{image.key}|{'|'.join(q.question_id for q in questions)}|"
+            f"{time.time_ns()}|{index}".encode("utf-8")
+        ).hexdigest()[:16]
+        return call
+
+    workers = max(1, min(int(concurrency), len(jobs)))
+    if workers == 1:
+        return [_run(item) for item in enumerate(jobs)]
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tree-router") as pool:
+        return list(pool.map(_run, enumerate(jobs)))
+
+
+def answers_by_pair(
+    store: AnswerStore, images: Iterable[ImageRef], model_ids: Iterable[str]
+) -> dict[tuple[str, str], Mapping[str, str]]:
+    """``{(image_id, model_id): {question_id: answer}}`` view of the store."""
+    models = list(model_ids)
+    return {
+        (image.image_id, model_id): store.answers_for(image.key, model_id)
+        for image in images
+        for model_id in models
+    }
+
+
+__all__ = [
+    "Answer",
+    "AnswerStore",
+    "DECISIONS_MODELS",
+    "DECISIONS_PREFIX",
+    "DECISIONS_YES_THRESHOLD",
+    "DecisionsRouter",
+    "FakeRouter",
+    "ImageRef",
+    "Question",
+    "RegistryRouter",
+    "Router",
+    "RouterCall",
+    "ROUTER_RESPONSE_SCHEMA",
+    "ROUTER_SYSTEM_PROMPT",
+    "ROUTER_USER_INSTRUCTIONS",
+    "answers_by_pair",
+    "ask_many",
+    "build_router",
+    "known_router_ids",
+    "parse_router_answers",
+    "render_questions_block",
+    "router_ontology",
+]
