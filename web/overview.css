@@ -167,7 +167,6 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
 }
 .entry-mark .glyph {width:14px;height:14px;stroke-width:2}
 .case-entry.is-waiting > div {padding-bottom:6px}
-.case-entry.is-waiting small {opacity:.8}
 .case-entry.is-waiting .entry-mark {border-style:dashed;border-color:var(--edge);background:none;color:var(--muted)}
 .case-entry.is-current {background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 9%,transparent),transparent 78%)}
 .case-entry.is-current .entry-mark {box-shadow:0 0 0 4px color-mix(in srgb,var(--tone) 16%,transparent)}
