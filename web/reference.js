@@ -6,10 +6,11 @@
 
   window.rushReference = `
   <div class="about-doc">
-    <details id="about-architecture">
-      <summary>Architecture and agents</summary>
+    <details class="doc-fold" id="about-architecture">
+      <summary><span>Architecture and agents</span><small>One cycle through the default gate, and who does what</small></summary>
+    <div class="doc-body">
     <section class="about-section about-arch">
-      <h2>One cycle through the default gate</h2>
+      <h3>One cycle through the default gate</h3>
       <div class="arch-scroll">
       <svg class="arch-svg" viewBox="0 0 1200 545" role="img"
            aria-label="RUSH multi-agent architecture: policy graph, judge panel, anchor selection, drafter, candidate eval, gate, SME">
@@ -23,13 +24,13 @@
         </defs>
 
         <!-- Policy graph: the parameter -->
-        <rect x="430" y="16" width="340" height="80" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--blue)" stroke-width="1.6"/>
+        <rect x="430" y="16" width="340" height="80" rx="14" class="arch-node" stroke="var(--blue)" stroke-width="1.6"/>
         <text x="600" y="46" text-anchor="middle" fill="var(--text)" font-size="15" font-weight="800">POLICY GRAPH G<tspan baseline-shift="sub" font-size="11">k</tspan> — the parameter</text>
         <text x="600" y="68" text-anchor="middle" fill="var(--muted)" font-size="11">versioned markdown KG · the exact prompt the judges run</text>
         <text x="600" y="84" text-anchor="middle" fill="var(--muted)" font-size="11">accepted edits mint v&lt;run&gt;.&lt;k&gt;</text>
 
         <!-- Data splits -->
-        <rect x="28" y="150" width="200" height="150" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--line)" stroke-width="1.4"/>
+        <rect x="28" y="150" width="200" height="150" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="128" y="176" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">DATA — seeded splits</text>
         <text x="44" y="200" fill="var(--muted)" font-size="11">train batch N · fresh per cycle</text>
         <text x="44" y="220" fill="var(--muted)" font-size="11">test T · fixed at k=0 (gate)</text>
@@ -38,17 +39,17 @@
         <text x="44" y="285" fill="var(--muted)" font-size="10" font-style="italic">same seed ⇒ same data path</text>
 
         <!-- Judge panel -->
-        <rect x="272" y="150" width="240" height="150" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--blue)" stroke-width="1.6"/>
+        <rect x="272" y="150" width="240" height="150" rx="14" class="arch-node" stroke="var(--blue)" stroke-width="1.6"/>
         <text x="392" y="176" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">JUDGE PANEL</text>
         <text x="392" y="194" text-anchor="middle" fill="var(--muted)" font-size="11">MAS labelers — 2–5 independent mLLMs</text>
         <g font-size="10.5" text-anchor="middle">
-          <rect x="290" y="208" width="46" height="22" rx="7" fill="rgba(130,181,255,.12)" stroke="var(--blue)" stroke-width="1"/>
+          <rect x="290" y="208" width="46" height="22" rx="7" class="arch-pill" stroke="var(--blue)" stroke-width="1"/>
           <text x="313" y="223" fill="var(--text)">J1</text>
-          <rect x="342" y="208" width="46" height="22" rx="7" fill="rgba(130,181,255,.12)" stroke="var(--blue)" stroke-width="1"/>
+          <rect x="342" y="208" width="46" height="22" rx="7" class="arch-pill" stroke="var(--blue)" stroke-width="1"/>
           <text x="365" y="223" fill="var(--text)">J2</text>
-          <rect x="394" y="208" width="46" height="22" rx="7" fill="rgba(130,181,255,.12)" stroke="var(--blue)" stroke-width="1"/>
+          <rect x="394" y="208" width="46" height="22" rx="7" class="arch-pill" stroke="var(--blue)" stroke-width="1"/>
           <text x="417" y="223" fill="var(--text)">J3</text>
-          <rect x="446" y="208" width="46" height="22" rx="7" fill="rgba(130,181,255,.12)" stroke="var(--blue)" stroke-width="1"/>
+          <rect x="446" y="208" width="46" height="22" rx="7" class="arch-pill" stroke="var(--blue)" stroke-width="1"/>
           <text x="469" y="223" fill="var(--text)">J4</text>
         </g>
         <text x="392" y="252" text-anchor="middle" fill="var(--muted)" font-size="11">ŷ, confidence, difficulty,</text>
@@ -56,7 +57,7 @@
         <text x="392" y="289" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">label only · never draft · never gate</text>
 
         <!-- Anchor selection / stack ranking -->
-        <rect x="556" y="150" width="200" height="150" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--line)" stroke-width="1.4"/>
+        <rect x="556" y="150" width="200" height="150" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="656" y="176" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">STACK RANK &amp; SELECT</text>
         <text x="656" y="196" text-anchor="middle" fill="var(--muted)" font-size="11">anchors: ≤15 misaligned + ≤5 aligned</text>
         <text x="656" y="216" text-anchor="middle" fill="var(--muted)" font-size="11">random / top |g| / importance</text>
@@ -65,7 +66,7 @@
         <text x="656" y="285" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">random = the null hypothesis</text>
 
         <!-- Drafter -->
-        <rect x="800" y="150" width="240" height="150" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--purple)" stroke-width="1.6"/>
+        <rect x="800" y="150" width="240" height="150" rx="14" class="arch-node" stroke="var(--purple)" stroke-width="1.6"/>
         <text x="920" y="176" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">DRAFTER</text>
         <text x="920" y="194" text-anchor="middle" fill="var(--muted)" font-size="11">the policy-iteration agent (optimizer)</text>
         <text x="920" y="222" text-anchor="middle" fill="var(--muted)" font-size="11">one edit per cycle · ≤5 node files</text>
@@ -74,14 +75,14 @@
         <text x="920" y="289" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">drafts only · never scores</text>
 
         <!-- Candidate eval -->
-        <rect x="800" y="380" width="240" height="110" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--line)" stroke-width="1.4"/>
+        <rect x="800" y="380" width="240" height="110" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="920" y="408" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">CANDIDATE EVAL</text>
         <text x="920" y="432" text-anchor="middle" fill="var(--muted)" font-size="11">the same judge panel re-labels</text>
         <text x="920" y="450" text-anchor="middle" fill="var(--muted)" font-size="11">the fixed test T under G ⊕ e</text>
         <text x="920" y="472" text-anchor="middle" fill="var(--muted)" font-size="11">→ F1 before vs after</text>
 
         <!-- Gate -->
-        <rect x="430" y="380" width="300" height="110" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--gold)" stroke-width="1.6"/>
+        <rect x="430" y="380" width="300" height="110" rx="14" class="arch-node" stroke="var(--gold)" stroke-width="1.6"/>
         <text x="580" y="406" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">GATE</text>
         <text x="580" y="428" text-anchor="middle" fill="var(--muted)" font-size="11">metric rule (default): accept ⇔ F1 improves + ε</text>
         <text x="580" y="446" text-anchor="middle" fill="var(--muted)" font-size="11">optional gate agent — the acceptance critic</text>
@@ -89,7 +90,7 @@
         <text x="580" y="481" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">verdicts only · never edits</text>
 
         <!-- SME -->
-        <rect x="28" y="380" width="340" height="110" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--green)" stroke-width="1.6"/>
+        <rect x="28" y="380" width="340" height="110" rx="14" class="arch-node" stroke="var(--green)" stroke-width="1.6"/>
         <text x="198" y="406" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">SME — the human principal</text>
         <text x="198" y="430" text-anchor="middle" fill="var(--muted)" font-size="11">owns the golden labels y · works the re-adjudication queue</text>
         <text x="198" y="448" text-anchor="middle" fill="var(--muted)" font-size="11">reviews gate verdicts — the critic-of-the-critic</text>
@@ -118,14 +119,14 @@
         <path d="M534,217 L534,100" fill="none" stroke="var(--green)" stroke-width="1.8" marker-end="url(#archArrowGreen)"/>
 
         <!-- Flow labels -->
-        <text x="256" y="132" fill="var(--muted)" font-size="10.5">policy = the judges’ prompt</text>
-        <text x="795" y="110" fill="var(--muted)" font-size="10.5" text-anchor="end">drafter reads the full policy</text>
-        <text x="930" y="340" fill="var(--muted)" font-size="10.5">candidate edit e (≤5 files)</text>
-        <text x="365" y="356" fill="var(--muted)" font-size="10.5">golden truth y → misalignment</text>
-        <text x="18" y="30" fill="var(--muted)" font-size="10.5">AFTER THE RUN — residuals still misaligned under the final policy</text>
-        <text x="18" y="46" fill="var(--muted)" font-size="10.5">→ re-adjudication queue: misaligned + high LLM consensus (T1) first</text>
-        <text x="544" y="330" fill="var(--green)" font-size="10.5" font-weight="700">accept ⇒ G ⊕ e mints v&lt;run&gt;.&lt;k&gt;</text>
-        <text x="544" y="348" fill="var(--red)" font-size="10.5">skip ⇒ the incumbent stays</text>
+        <text class="arch-flow" x="256" y="132" fill="var(--muted)" font-size="10.5">policy = the judges’ prompt</text>
+        <text class="arch-flow" x="795" y="110" fill="var(--muted)" font-size="10.5" text-anchor="end">drafter reads the full policy</text>
+        <text class="arch-flow" x="930" y="340" fill="var(--muted)" font-size="10.5">candidate edit e (≤5 files)</text>
+        <text class="arch-flow" x="365" y="356" fill="var(--muted)" font-size="10.5">golden truth y → misalignment</text>
+        <text class="arch-flow" x="18" y="30" fill="var(--muted)" font-size="10.5">AFTER THE RUN — residuals still misaligned under the final policy</text>
+        <text class="arch-flow" x="18" y="46" fill="var(--muted)" font-size="10.5">→ re-adjudication queue: misaligned + high LLM consensus (T1) first</text>
+        <text class="arch-flow" x="544" y="330" fill="var(--green)" font-size="10.5" font-weight="700">accept ⇒ G ⊕ e mints v&lt;run&gt;.&lt;k&gt;</text>
+        <text class="arch-flow" x="544" y="348" fill="var(--red)" font-size="10.5">skip ⇒ the incumbent stays</text>
 
         <text x="600" y="530" text-anchor="middle" fill="var(--muted)" font-size="11" font-style="italic">One cycle k (solid): label → stack rank &amp; select → draft → eval → gate. After the last cycle (dashed): residuals → SME queue. No agent approves its own work.</text>
       </svg>
@@ -145,13 +146,13 @@
         </defs>
 
         <!-- Policy graph -->
-        <rect x="24" y="16" width="342" height="84" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--blue)" stroke-width="1.6"/>
+        <rect x="24" y="16" width="342" height="84" rx="14" class="arch-node" stroke="var(--blue)" stroke-width="1.6"/>
         <text x="195" y="44" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="800">POLICY GRAPH G<tspan baseline-shift="sub" font-size="10">k</tspan> — the parameter</text>
         <text x="195" y="66" text-anchor="middle" fill="var(--muted)" font-size="10.5">versioned markdown KG · the judges' exact prompt</text>
         <text x="195" y="84" text-anchor="middle" fill="var(--muted)" font-size="10.5">accepted edits mint v&lt;run&gt;.&lt;k&gt;</text>
 
         <!-- Data splits -->
-        <rect x="24" y="150" width="342" height="130" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--line)" stroke-width="1.4"/>
+        <rect x="24" y="150" width="342" height="130" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="195" y="176" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">DATA — seeded splits</text>
         <text x="42" y="200" fill="var(--muted)" font-size="10.5">train batch N · fresh per cycle</text>
         <text x="42" y="218" fill="var(--muted)" font-size="10.5">test T · fixed at k=0 (gate)</text>
@@ -160,24 +161,24 @@
         <text x="195" y="248" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">same seed ⇒ same data path</text>
 
         <!-- Judge panel -->
-        <rect x="24" y="330" width="342" height="160" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--blue)" stroke-width="1.6"/>
+        <rect x="24" y="330" width="342" height="160" rx="14" class="arch-node" stroke="var(--blue)" stroke-width="1.6"/>
         <text x="195" y="356" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">JUDGE PANEL</text>
         <text x="195" y="374" text-anchor="middle" fill="var(--muted)" font-size="10.5">MAS labelers — 2–5 independent mLLMs</text>
         <g font-size="10.5" text-anchor="middle">
-          <rect x="93" y="388" width="46" height="22" rx="7" fill="rgba(130,181,255,.12)" stroke="var(--blue)" stroke-width="1"/>
+          <rect x="93" y="388" width="46" height="22" rx="7" class="arch-pill" stroke="var(--blue)" stroke-width="1"/>
           <text x="116" y="403" fill="var(--text)">J1</text>
-          <rect x="145" y="388" width="46" height="22" rx="7" fill="rgba(130,181,255,.12)" stroke="var(--blue)" stroke-width="1"/>
+          <rect x="145" y="388" width="46" height="22" rx="7" class="arch-pill" stroke="var(--blue)" stroke-width="1"/>
           <text x="168" y="403" fill="var(--text)">J2</text>
-          <rect x="197" y="388" width="46" height="22" rx="7" fill="rgba(130,181,255,.12)" stroke="var(--blue)" stroke-width="1"/>
+          <rect x="197" y="388" width="46" height="22" rx="7" class="arch-pill" stroke="var(--blue)" stroke-width="1"/>
           <text x="220" y="403" fill="var(--text)">J3</text>
-          <rect x="249" y="388" width="46" height="22" rx="7" fill="rgba(130,181,255,.12)" stroke="var(--blue)" stroke-width="1"/>
+          <rect x="249" y="388" width="46" height="22" rx="7" class="arch-pill" stroke="var(--blue)" stroke-width="1"/>
           <text x="272" y="403" fill="var(--text)">J4</text>
         </g>
         <text x="195" y="432" text-anchor="middle" fill="var(--muted)" font-size="10.5">ŷ, confidence, difficulty, boundary flag, justification</text>
         <text x="195" y="460" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">label only · never draft · never gate</text>
 
         <!-- Stack rank -->
-        <rect x="24" y="540" width="342" height="150" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--line)" stroke-width="1.4"/>
+        <rect x="24" y="540" width="342" height="150" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="195" y="566" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">STACK RANK &amp; SELECT</text>
         <text x="195" y="588" text-anchor="middle" fill="var(--muted)" font-size="10.5">anchors: ≤15 misaligned + ≤5 aligned</text>
         <text x="195" y="608" text-anchor="middle" fill="var(--muted)" font-size="10.5">random / top |g| / importance</text>
@@ -185,7 +186,7 @@
         <text x="195" y="662" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">random = the null hypothesis</text>
 
         <!-- Drafter -->
-        <rect x="24" y="740" width="342" height="150" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--purple)" stroke-width="1.6"/>
+        <rect x="24" y="740" width="342" height="150" rx="14" class="arch-node" stroke="var(--purple)" stroke-width="1.6"/>
         <text x="195" y="766" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">DRAFTER</text>
         <text x="195" y="784" text-anchor="middle" fill="var(--muted)" font-size="10.5">the policy-iteration agent (optimizer)</text>
         <text x="195" y="810" text-anchor="middle" fill="var(--muted)" font-size="10.5">one edit per cycle · ≤5 node files</text>
@@ -194,13 +195,13 @@
         <text x="195" y="876" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">drafts only · never scores</text>
 
         <!-- Candidate eval -->
-        <rect x="24" y="940" width="342" height="110" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--line)" stroke-width="1.4"/>
+        <rect x="24" y="940" width="342" height="110" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="195" y="968" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">CANDIDATE EVAL</text>
         <text x="195" y="992" text-anchor="middle" fill="var(--muted)" font-size="10.5">the same judge panel re-labels the fixed test T</text>
         <text x="195" y="1010" text-anchor="middle" fill="var(--muted)" font-size="10.5">under G ⊕ e → F1 before vs after</text>
 
         <!-- Gate -->
-        <rect x="24" y="1100" width="342" height="122" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--gold)" stroke-width="1.6"/>
+        <rect x="24" y="1100" width="342" height="122" rx="14" class="arch-node" stroke="var(--gold)" stroke-width="1.6"/>
         <text x="195" y="1126" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">GATE</text>
         <text x="195" y="1148" text-anchor="middle" fill="var(--muted)" font-size="10.5">metric rule (default): accept ⇔ F1 improves + ε</text>
         <text x="195" y="1166" text-anchor="middle" fill="var(--muted)" font-size="10.5">optional gate agent — the acceptance critic</text>
@@ -208,7 +209,7 @@
         <text x="195" y="1204" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">verdicts only · never edits</text>
 
         <!-- SME -->
-        <rect x="24" y="1310" width="342" height="118" rx="14" fill="rgba(16,26,49,.85)" stroke="var(--green)" stroke-width="1.6"/>
+        <rect x="24" y="1310" width="342" height="118" rx="14" class="arch-node" stroke="var(--green)" stroke-width="1.6"/>
         <text x="195" y="1336" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">SME — the human principal</text>
         <text x="195" y="1358" text-anchor="middle" fill="var(--muted)" font-size="10.5">owns the golden labels y · works the queue</text>
         <text x="195" y="1376" text-anchor="middle" fill="var(--muted)" font-size="10.5">reviews gate verdicts — the critic-of-the-critic</text>
@@ -224,19 +225,19 @@
         </g>
         <!-- Policy -> judges, routed down the right edge past DATA -->
         <path d="M366,74 C382,90 382,120 382,180 L382,360 C382,390 376,398 370,404" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#archArrowM)"/>
-        <text x="378" y="230" fill="var(--muted)" font-size="10" transform="rotate(90 378,230)">policy = the judges' prompt</text>
+        <text class="arch-flow" x="378" y="230" fill="var(--muted)" font-size="10" transform="rotate(90 378,230)">policy = the judges' prompt</text>
         <!-- SME truth -> stack rank, up the right edge -->
         <g fill="none" stroke="var(--green)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#archArrowGreenM)">
           <path d="M366,1340 C382,1320 382,1260 382,1100 L382,660 C382,636 376,626 370,618"/>
         </g>
-        <text x="374" y="1000" fill="var(--green)" font-size="10" transform="rotate(90 374,1000)">golden truth y → misalignment</text>
+        <text class="arch-flow" x="374" y="1000" fill="var(--green)" font-size="10" transform="rotate(90 374,1000)">golden truth y → misalignment</text>
         <!-- Accept: gate -> policy, up the left edge (green) -->
         <path d="M24,1160 C8,1140 8,1080 8,700 L8,120 C8,80 14,66 20,58" fill="none" stroke="var(--green)" stroke-width="1.8" marker-end="url(#archArrowGreenM)"/>
-        <text x="16" y="960" fill="var(--green)" font-size="10" font-weight="700" transform="rotate(-90 16,960)">accept ⇒ G ⊕ e mints v&lt;run&gt;.&lt;k&gt;</text>
-        <text x="195" y="1246" text-anchor="middle" fill="var(--red)" font-size="10.5">skip ⇒ the incumbent stays</text>
+        <text class="arch-flow" x="16" y="960" fill="var(--green)" font-size="10" font-weight="700" transform="rotate(-90 16,960)">accept ⇒ G ⊕ e mints v&lt;run&gt;.&lt;k&gt;</text>
+        <text class="arch-flow" x="195" y="1246" text-anchor="middle" fill="var(--red)" font-size="10.5">skip ⇒ the incumbent stays</text>
         <!-- Post-run residuals -> SME queue -->
-        <text x="195" y="1272" text-anchor="middle" fill="var(--muted)" font-size="10">AFTER THE RUN — residuals still misaligned under the final policy</text>
-        <text x="195" y="1288" text-anchor="middle" fill="var(--muted)" font-size="10">→ re-adjudication queue: misaligned + high LLM consensus (T1) first</text>
+        <text class="arch-flow" x="195" y="1272" text-anchor="middle" fill="var(--muted)" font-size="10">AFTER THE RUN — residuals still misaligned under the final policy</text>
+        <text class="arch-flow" x="195" y="1288" text-anchor="middle" fill="var(--muted)" font-size="10">→ re-adjudication queue: misaligned + high LLM consensus (T1) first</text>
         <path d="M195,1294 L195,1306" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#archArrowM)"/>
 
         <text x="195" y="1456" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">One cycle k: label → rank → draft → eval → gate. No agent approves its own work.</text>
@@ -245,15 +246,16 @@
     </section>
 
     <section class="about-section">
-      <h2>Who does what</h2>
+      <h3>Who does what</h3>
       <p>The judges label the inputs independently. The drafter reads selected examples and proposes a patch to the policy graph. The default metric gate compares the panel’s macro F1 on the selection set before and after the patch. The optional critic can veto a passing edit. Critic only and ungated modes are separate experiments.</p>
       <p>Reviewers can revisit labels and inspect decisions. A production release would also require an independent audit and explicit Policy approval of the exact version. A repeated selection set cannot supply that audit.</p>
     </section>
+    </div>
     </details>
-    <details id="about-scoring"><summary>Scoring and review priority</summary>
-    <div class="about-columns">
+    <details class="doc-fold" id="about-scoring"><summary><span>Scoring and review priority</span><small>Confidence, alignment signals, priority levels and the adjudication fields</small></summary>
+    <div class="doc-body about-columns">
     <section class="about-section">
-      <h2>Confidence and disagreement</h2>
+      <h3>Confidence and disagreement</h3>
       <p>Each judge reports a label <var>ŷ</var> and its own confidence <var>c</var>. Compare that label with the reference <var>y</var>. For binary tasks the following score approximates confidence in the reference class. In multiclass tasks the remaining probability can belong to several classes. Treat this as a ranking heuristic.</p>
       ${eq([
         ['<var>p</var>', '=', '<var>c</var>', 'matches the reference (<var>ŷ</var> = <var>y</var>)'],
@@ -266,7 +268,7 @@
     </section>
 
     <section class="about-section">
-      <h2>Two alignment signals</h2>
+      <h3>Two alignment signals</h3>
       <p>A multi-LLM panel gives two <em>different</em> agreement numbers, and RUSH keeps them separate:</p>
       ${eq([
         ['<var>a</var>', '=', '(# judges with <var>ŷ</var> = <var>y</var>) / <var>N</var>', '<strong>SME agreement</strong> — LLM↔human, graded (3/4, 2/4, …)'],
@@ -278,15 +280,15 @@
     </section>
 
     <section class="about-section">
-      <h2>Four priority levels</h2>
+      <h3>Four priority levels</h3>
       <p>Strong consensus against a label raises review priority. Sample agreements too, including cases the panel would clear without escalation.</p>
-      <table class="about-tier-table">
+      <table class="about-tier-table about-tier-table--levels">
         <thead><tr><th>Tier</th><th>Alignment</th><th>LLM consensus</th><th>Meaning</th></tr></thead>
         <tbody>
-          <tr><td><span class="adjudicate-tier adjudicate-tier--1">T1</span></td><td>misaligned</td><td>high</td><td>Review a shared discrepancy first.</td></tr>
-          <tr><td><span class="adjudicate-tier adjudicate-tier--2">T2</span></td><td>misaligned</td><td>low</td><td>Inspect split votes against the reference.</td></tr>
-          <tr><td><span class="adjudicate-tier adjudicate-tier--3">T3</span></td><td>aligned</td><td>low</td><td>Look for a disputed exception.</td></tr>
-          <tr><td><span class="adjudicate-tier adjudicate-tier--4">T4</span></td><td>aligned</td><td>high</td><td>Include a probability sample in audits.</td></tr>
+          <tr><td><span class="ui-chip ui-chip--risk">T1</span></td><td>misaligned</td><td>high</td><td>Review a shared discrepancy first.</td></tr>
+          <tr><td><span class="ui-chip ui-chip--warm">T2</span></td><td>misaligned</td><td>low</td><td>Inspect split votes against the reference.</td></tr>
+          <tr><td><span class="ui-chip ui-chip--cool">T3</span></td><td>aligned</td><td>low</td><td>Look for a disputed exception.</td></tr>
+          <tr><td><span class="ui-chip ui-chip--good">T4</span></td><td>aligned</td><td>high</td><td>Include a probability sample in audits.</td></tr>
         </tbody>
       </table>
       <p>A single continuous score reproduces that ordering and interpolates the graded signals:</p>
@@ -296,7 +298,7 @@
     </section>
 
     <section class="about-section">
-      <h2>Anchor value and review priority</h2>
+      <h3>Anchor value and review priority</h3>
       <p>The multiplier combines the average disagreement score, boundary flags and the share of discrepant votes citing a flagged policy node. For review priority the citation factor is omitted.</p>
       ${eq([
         ['amp', '=', '(1 + mean|<var>g</var>|) · (1 + ½·<var>b</var>) · (1 + <var>s</var><sub>blame</sub>)', ''],
@@ -304,13 +306,13 @@
         ['anchor value', '=', '<var>I</var><sub>base</sub> · amp', 'ranks policy-learning anchors'],
         ['re-adjudication', '=', '<var>I</var><sub>base</sub> · amp · (1 − <var>p</var><sub>human</sub>)', 'ranks the human queue (s_blame = 0 here)'],
       ])}
-      <h3>Shared clause citations</h3>
+      <h4>Shared clause citations</h4>
       <p>The <code>policy_blame</code> table counts clause citations in correct and incorrect votes. A node cited by at least two distinct judges in errors becomes a candidate for review. Shared training or an incorrect reference can also explain correlated errors. Replay the proposed change before attributing a gain to one clause.</p>
       <p><strong>Compliance flag.</strong> A judge that votes for one class at least 90% of the time can be excluded from in-run aggregation. Check the class mix and policy render before attributing the pattern to the judge. Report the excluded judge and evaluate the complete panel separately.</p>
       <p><strong>Anchor value</strong> drives the <code>top_importance</code> selection strategy —
       which misalignments the drafter studies. <strong>Re-adjudication priority</strong> is the same
       score, but faded by how confident we already are in the golden label:</p>
-      <h3>Confidence in the reference</h3>
+      <h4>Confidence in the reference</h4>
       <p>The golden label carries its own confidence, growing with the number of SME confirmations
       <var>m</var><sub>SME</sub>:</p>
       ${eq([
@@ -320,7 +322,7 @@
     </section>
 
     <section class="about-section">
-      <h2>Adjudication fields</h2>
+      <h3>Adjudication fields</h3>
       <p>Each row is one image; every column is click-sortable, and hovering a header shows the same
       short definition. <strong>Importance is the default sort — it is the re-adjudication priority
       score above (<code>anchor value × (1 − p_human)</code>), recomputed after any SME action.</strong>
@@ -343,25 +345,28 @@
     </section>
 
     <section class="about-section">
-      <h2>Where to look for evidence</h2>
-      <p>Open Run summary for per image votes, confidence, boundary flags and costs. In the loop view, inspect the policy evolution panel for clause citations and candidate changes. The Benchmarks board links to the policy bundle. Inspect both the full and compressed renders before comparing models.</p>
+      <h3>Where to look for evidence</h3>
+      <p>Open Run summary for per image votes, confidence, boundary flags and costs. In the Prompt lab, inspect the knowledge graph and the version history for clause citations and accepted changes. The Benchmarks board links to the policy bundle. Inspect both the full and compressed renders before comparing models.</p>
       <p>For implementation details see <code>panel_signal</code>, <code>importance_scores</code> and <code>human_confidence</code> in <code>pipeline/experiment</code>.</p>
     </section>
 
     <section class="about-section">
-      <h2>How to read the scores</h2>
+      <h3>How to read the scores</h3>
       <p>RUSH searches over discrete edits. A large ranking score suggests a case to investigate. It cannot establish which label is correct, prove that a clause caused a mistake or guarantee convergence. Compare selected examples with a random baseline at matched budgets.</p>
     </section>
     </div>
     </details>
-    <details id="about-noise"><summary>Experiments with incorrect labels</summary>
+    <details class="doc-fold" id="about-noise"><summary><span>Experiments with incorrect labels</span><small>A clean control compared with matched runs that flip some labels</small></summary>
+    <div class="doc-body">
       <p>Compare a clean control with matched runs using the same seed. The random option flips a fraction of the combined development pool. The targeted option uses only initial disagreements. Report the count and denominator for each. Keep the protected evaluation set clean.</p>
       <p>The numerical simulation in <code>sim/label-noise</code> explores mechanisms. Textual edits can behave differently. Compare the selected versions on independent evidence.</p>
       <p>For earlier comparisons with PPO, GEPA and VISTA see <a href="https://github.com/attdobi/RUSH/blob/main/docs/TECHNICAL-REPORT.md">the technical report</a>. Treat numerical optimization analogies as hypotheses.</p>
+    </div>
     </details>
-    <details id="about-parameters"><summary>Run settings and defaults</summary>
+    <details class="doc-fold" id="about-parameters"><summary><span>Run settings and defaults</span><small>Each run setting, its default and what it does</small></summary>
+    <div class="doc-body">
     <section class="about-section about-section--span" id="about-knobs">
-      <h2>Run settings</h2>
+      <h3>Run settings</h3>
       <p>The gate uses the selection set. Reserve separate examples for an independent evaluation. Actual sizes depend on the available manifest.</p>
       <table class="about-knob-table">
         <thead><tr><th>Knob</th><th>Default</th><th>What it does</th></tr></thead>
@@ -390,6 +395,7 @@
         </tbody>
       </table>
     </section>
+    </div>
     </details>
   </div>`;
 

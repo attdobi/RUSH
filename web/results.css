@@ -1,0 +1,615 @@
+/* Summary, Review and Benchmarks. Loaded after system.css. See the header of system.css for the rules.
+
+   Contents
+   1. Scope and small shared pieces (labels, meters, split bars, facts)
+   2. Toolbar and stat strip
+   3. Tables on wide screens
+   4. Summary
+   5. Review
+   6. Benchmarks
+   7. Row cards on narrow screens
+   8. Evidence drawer
+   9. Motion */
+
+/* 1. Scope and small shared pieces */
+main :is(#summary,#adjudicate,#benchmarks) {min-width:0;overflow-wrap:anywhere;color:var(--text)}
+.results-vh {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+main :is(#summary,#adjudicate,#benchmarks) .hint {margin:0}
+main :is(#summary,#adjudicate,#benchmarks) .experiment-summary {margin:0 0 18px}
+main :is(#summary,#adjudicate,#benchmarks) .experiment-summary:empty {display:none}
+main :is(#summary,#adjudicate,#benchmarks) .results-empty {margin:6px 0 0}
+main :is(#summary,#adjudicate,#benchmarks) .results-empty .glyph {width:30px;height:30px}
+main :is(#summary,#adjudicate,#benchmarks) .results-skeleton {display:grid;gap:10px}
+main :is(#summary,#adjudicate,#benchmarks) .results-skeleton .ui-skeleton {height:54px;border-radius:var(--r-md)}
+main :is(#summary,#adjudicate,#benchmarks) .results-skeleton .ui-skeleton:first-of-type {height:40px}
+
+/* A reference or majority label: a digit, or a longer class name. */
+.result-label {
+  display:inline-flex;align-items:center;justify-content:center;min-width:26px;min-height:26px;padding:1px 7px;
+  border:1px solid var(--edge);border-radius:var(--r-xs);background:var(--well);color:var(--text);
+  font:600 13px/1.2 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle;
+}
+.result-label--wrong {background:var(--risk-fill);border-color:color-mix(in srgb,var(--risk-ink) 42%,transparent);color:var(--risk-ink)}
+.result-label--tie {background:var(--warm-fill);border-color:color-mix(in srgb,var(--warm-ink) 42%,transparent);color:var(--warm-ink)}
+.result-none {color:var(--muted)}
+.result-quiet {color:var(--muted)}
+.result-arrow {color:var(--muted);font-weight:400}
+.result-provider {color:var(--muted);font-weight:450}
+.result-provider::after {content:'/';margin:0 1px;opacity:.6}
+
+/* Meter: the fill is a share of a stated whole; the track is a lighter step of the same colour. */
+.result-meter {
+  --tone:var(--nav-ink);display:inline-block;flex:none;width:56px;height:6px;border-radius:var(--r-pill);vertical-align:middle;
+  background:color-mix(in srgb,var(--tone) 18%,transparent);overflow:hidden;
+}
+.result-meter i {display:block;width:calc(var(--v,0) * 100%);min-width:2px;height:100%;border-radius:inherit;background:var(--tone)}
+.result-meter--good,.result-meter--right {--tone:var(--good-ink)}
+.result-meter--risk,.result-meter--wrong {--tone:var(--risk-ink)}
+.result-meter--plain,.result-meter--abstain {--tone:var(--muted)}
+
+/* Split bar: one whole in parts. The counts are always printed beside it. */
+.result-split {display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;min-width:0}
+.result-segbar {display:flex;gap:2px;flex:1 1 180px;min-width:120px;max-width:420px;height:8px;border-radius:var(--r-pill);overflow:hidden}
+.result-seg {flex:1 1 0;min-width:4px;height:100%;background:var(--muted)}
+.result-legend {display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding:0;list-style:none;font-size:13px;color:var(--muted)}
+.result-legend li {display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.result-legend strong {color:var(--text);font-weight:620;font-variant-numeric:tabular-nums}
+.result-dot {width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+:is(.result-seg,.result-dot):is([class*="--good"],[class*="--tier4"]) {background:var(--good-ink)}
+:is(.result-seg,.result-dot):is([class*="--warm"],[class*="--tier2"]) {background:var(--warm-ink)}
+:is(.result-seg,.result-dot):is([class*="--cool"],[class*="--tier3"]) {background:var(--cool-ink)}
+:is(.result-seg,.result-dot):is([class*="--risk"],[class*="--tier1"]) {background:var(--risk-ink)}
+
+/* Facts: a micro-label above each value. */
+.result-facts {display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px 16px;margin:0}
+.result-facts > div {min-width:0;display:grid;gap:4px;align-content:start}
+.result-facts dt {font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.result-facts dd {margin:0;display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13.5px;line-height:1.4;color:var(--text);font-variant-numeric:tabular-nums;min-width:0}
+.result-facts code {min-width:0;max-width:100%;font-size:12.5px;color:var(--text);white-space:normal;overflow-wrap:anywhere}
+.result-facts > .result-fact--wide {grid-column:1/-1}
+.result-boundary-icon {width:13px;height:13px;stroke-width:2}
+
+/* Thumbnail that opens the evidence drawer. */
+main :is(#summary,#adjudicate) .result-thumb {
+  position:relative;flex:none;display:block;width:44px;height:44px;min-width:0;min-height:0;padding:0;overflow:hidden;
+  border:1px solid var(--edge);border-radius:var(--r-sm);background:var(--well);box-shadow:none;cursor:zoom-in;
+}
+main :is(#summary,#adjudicate) .result-thumb img {display:block;width:100%;height:100%;object-fit:cover;border:0;border-radius:0;background:none;outline:0}
+main :is(#summary,#adjudicate) .result-thumb:hover:not(:disabled) {border-color:var(--nav-ink);background:var(--well)}
+main :is(#summary,#adjudicate) .result-thumb:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+main :is(#summary,#adjudicate) .result-id {font:500 12px/1.35 var(--mono);color:var(--muted);letter-spacing:0;min-width:0}
+
+/* Vote chip: judge, label, confidence. The chip itself comes from system.css. */
+main :is(#summary,#adjudicate) .summary-votes {display:flex;flex-wrap:wrap;gap:6px}
+.result-vote-model {font-weight:500}
+.result-vote-label {font:700 12px/1.3 var(--mono);padding:0 5px;border-radius:4px;background:color-mix(in srgb,currentColor 15%,transparent)}
+.result-vote-conf {font-weight:500;font-variant-numeric:tabular-nums}
+main :is(#summary,#adjudicate) .summary-vote {margin:0;gap:5px;padding-block:3px}
+main :is(#summary,#adjudicate) .summary-vote--abstain {font-style:normal;opacity:1}
+main :is(#summary,#adjudicate) .summary-flag {margin:0;gap:5px}
+main :is(#summary,#adjudicate) .summary-citation {margin:0;font:500 11px/1.5 var(--mono);letter-spacing:0}
+main :is(#summary,#adjudicate) .summary-cites {display:flex;flex-wrap:wrap;gap:5px}
+
+/* 2. Toolbar and stat strip */
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar {
+  display:grid;align-items:end;gap:12px 14px;margin:0 0 18px;padding:14px 16px;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-1);
+}
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar label {display:grid;gap:7px;min-width:0;text-transform:none}
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar select {width:100%;min-width:0;max-width:100%;margin:0}
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar .checkbox-label {
+  display:flex;align-items:center;align-self:end;gap:9px;min-height:var(--control-h);padding:0 4px;white-space:nowrap;cursor:pointer;
+}
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar button {margin:0}
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar button .glyph {width:16px;height:16px;color:var(--muted)}
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar .status-line {
+  min-height:0;margin:0;display:flex;align-items:center;gap:8px;min-width:0;font-variant-numeric:tabular-nums;
+}
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar .status-line:not(:empty)::before {
+  content:'';flex:none;width:6px;height:6px;border-radius:50%;background:var(--nav-ink);box-shadow:0 0 0 3px var(--tint);
+}
+main :is(#summary,#adjudicate,#benchmarks) .results-toolbar .status-line:empty {display:none}
+main #summary .results-toolbar {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.2fr) auto auto}
+main #summary .results-toolbar select:not(:has(option)) {opacity:.5;pointer-events:none}
+main #summary .results-toolbar .status-line {grid-column:1/-1;padding-top:12px;border-top:1px solid var(--hairline)}
+main #adjudicate .results-toolbar {grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 14px}
+main #adjudicate .results-toolbar .status-line {grid-area:1/1;color:var(--text);font-weight:560}
+main #adjudicate .results-toolbar .adjudicate-action-hint {grid-area:2/1;max-width:none}
+main #adjudicate .results-toolbar .checkbox-label {grid-area:1/2/3/3}
+main #adjudicate .results-toolbar button {grid-area:1/3/3/4}
+main #benchmarks .results-toolbar {grid-template-columns:minmax(0,1fr) auto;align-items:center}
+main #benchmarks .results-toolbar .status-line {color:var(--text);font-weight:560}
+main #benchmarks .results-toolbar button {grid-column:2}
+
+main #summary .experiment-summary-grid {grid-template-columns:repeat(6,minmax(0,1fr))}
+main #adjudicate .experiment-summary-grid {grid-template-columns:repeat(5,minmax(0,1fr))}
+main #summary .experiment-summary-grid > div {display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:7px 9px}
+main #summary .experiment-summary-grid > div > span:first-child {flex:0 0 100%}
+main #summary .experiment-summary-grid strong span {font:inherit;letter-spacing:inherit;text-transform:none;color:inherit}
+main #summary .experiment-summary-grid strong .result-policy {font:560 13.5px/1.45 var(--mono);letter-spacing:-.01em}
+main #summary .experiment-summary-grid strong :is(.result-arrow,.result-none) {color:var(--muted);font-weight:400}
+main #summary .experiment-summary-grid .result-tile-note {font:500 12px/1.4 var(--mono);letter-spacing:0;text-transform:none;color:var(--muted)}
+main #summary .experiment-summary-grid :is(.experiment-chip,.experiment-delta) {font:560 11.5px/1.55 var(--font-sans);letter-spacing:.005em;text-transform:none;color:var(--text)}
+main #summary .experiment-summary-grid :is(.experiment-chip--accepted,.experiment-delta--up) {color:var(--good-ink)}
+main #summary .experiment-summary-grid :is(.experiment-chip--failed,.experiment-delta--down) {color:var(--risk-ink)}
+main #summary .experiment-summary-grid .experiment-chip--skipped {color:var(--warm-ink)}
+main #summary .experiment-summary-grid :is(.experiment-chip--neutral,.experiment-delta--flat) {color:var(--muted)}
+main #adjudicate .experiment-summary-grid > div[class*="adjudicate-stat"] > span:first-child {display:flex;align-items:center;gap:7px}
+main #adjudicate .experiment-summary-grid > div[class*="adjudicate-stat"] > span:first-child::before {content:'';width:7px;height:7px;border-radius:50%;background:var(--risk-ink)}
+main #adjudicate .experiment-summary-grid > div.adjudicate-stat--t2 > span:first-child::before {background:var(--warm-ink)}
+main #adjudicate .adjudicate-tier-split {margin-top:14px;padding:0 2px}
+main #adjudicate .adjudicate-tier-split .result-legend li[data-tip] {cursor:help}
+
+/* Count and agreement split above the Summary table. */
+main #summary .result-overview {display:flex;align-items:center;justify-content:space-between;gap:10px 24px;flex-wrap:wrap;margin:0 0 14px;padding:0 2px}
+main #summary .result-count {margin:0;font-size:14px;color:var(--muted)}
+main #summary .result-count strong {color:var(--text);font-weight:620;font-variant-numeric:tabular-nums}
+main #summary .result-overview .result-split {flex:1 1 420px;justify-content:flex-end}
+main #summary .result-overview .result-segbar {max-width:260px}
+
+/* 3. Tables on wide screens */
+main :is(#summary,#adjudicate,#benchmarks) table {width:100%;min-width:0}
+main :is(#summary,#adjudicate,#benchmarks) table td {vertical-align:middle}
+main :is(#summary,#adjudicate,#benchmarks) table td .hint {font-size:12px}
+main :is(#summary,#adjudicate) .experiment-detail-toggle {display:inline-flex;margin:0;gap:4px;padding-right:9px;color:var(--nav-ink)}
+main :is(#summary,#adjudicate) .experiment-detail-toggle .glyph {width:15px;height:15px}
+main :is(#summary,#adjudicate) .experiment-detail-toggle[aria-expanded=true] .glyph {transform:rotate(180deg)}
+@media(min-width:1251px) {
+  main :is(#summary,#adjudicate,#benchmarks) :is(.summary-table-wrap,.adjudicate-table-scroll,.benchmarks-table-scroll) {overflow:visible}
+  main :is(#summary,#adjudicate,#benchmarks) table {
+    overflow-wrap:normal;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-1);
+  }
+  main :is(#summary,#adjudicate,#benchmarks) table thead th {
+    position:sticky;top:var(--topbar-h);z-index:4;padding:11px 10px;box-shadow:0 1px 0 var(--line);
+  }
+  main :is(#summary,#adjudicate,#benchmarks) table thead th:first-child {border-top-left-radius:calc(var(--r-lg) - 1px);padding-left:16px}
+  main :is(#summary,#adjudicate,#benchmarks) table thead th:last-child {border-top-right-radius:calc(var(--r-lg) - 1px);padding-right:16px}
+  main :is(#summary,#adjudicate,#benchmarks) table td {padding:10px}
+  main :is(#summary,#adjudicate,#benchmarks) table td:first-child {padding-left:16px}
+  main :is(#summary,#adjudicate,#benchmarks) table td:last-child {padding-right:16px}
+  main :is(#summary,#adjudicate,#benchmarks) table tbody tr:last-child > td {border-bottom:0}
+  main :is(#summary,#adjudicate,#benchmarks) table tbody tr:last-child > td:first-child {border-bottom-left-radius:calc(var(--r-lg) - 1px)}
+  main :is(#summary,#adjudicate,#benchmarks) table tbody tr:last-child > td:last-child {border-bottom-right-radius:calc(var(--r-lg) - 1px)}
+  main :is(#summary,#adjudicate) .result-entry:has([aria-expanded=true]) > td {background:color-mix(in srgb,var(--active) 60%,transparent);border-bottom-color:transparent}
+  main :is(#summary,#adjudicate) .result-detail > td {padding:0;background:var(--well);box-shadow:inset 2px 0 0 var(--nav-ink)}
+  main :is(#summary,#adjudicate) .experiment-detail-toggle {min-height:34px;min-width:34px;padding:0 8px 0 11px;font-size:13px;border-radius:var(--r-sm)}
+  main :is(#summary,#adjudicate) td[data-col=image] {white-space:nowrap}
+  main :is(#summary,#adjudicate) td[data-col=image] > * {vertical-align:middle}
+  main :is(#summary,#adjudicate) td[data-col=image] .result-thumb {display:inline-block;margin-right:10px}
+  main :is(#summary,#adjudicate) td[data-col=expand] {width:1%;text-align:right;white-space:nowrap}
+}
+@media(pointer:coarse) and (min-width:1251px) {
+  main :is(#summary,#adjudicate) .experiment-detail-toggle {min-height:44px}
+}
+
+/* 4. Summary */
+main #summary .summary-degree {display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:12.5px;color:var(--muted)}
+main #summary td[data-col=type] .summary-type + .summary-degree {margin-top:7px}
+main #summary .summary-pips {display:inline-flex;gap:3px}
+main #summary .summary-pips i {width:7px;height:7px;border-radius:50%;background:color-mix(in srgb,var(--text) 18%,transparent)}
+main #summary .summary-pips i.is-wrong {background:var(--risk-ink)}
+main #summary .summary-degree-count {font-variant-numeric:tabular-nums}
+main #summary .summary-type--agree {background:none;color:var(--muted);padding-left:0}
+main #summary .summary-type--agree::before {background:var(--good-ink)}
+main #summary .summary-row--majority-wrong > td {background:color-mix(in srgb,var(--risk-fill) 38%,transparent)}
+main #summary .summary-table .summary-cites {margin-top:7px;align-items:center}
+main #summary .summary-cites-label {font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:2px}
+main #summary .summary-table .result-entry .summary-citation {background:none;border-color:var(--line);color:var(--muted);padding-block:0}
+@media(min-width:1251px) {
+  main #summary .summary-row--majority-wrong > td:first-child {box-shadow:inset 3px 0 0 var(--risk-ink)}
+  main #summary .summary-row--split > td:first-child {box-shadow:inset 3px 0 0 var(--warm-ink)}
+  main #summary td:is([data-col=image],[data-col=truth],[data-col=majority],[data-col=type]) {width:1%;white-space:nowrap}
+}
+
+main #summary .summary-justifications {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;padding:16px 18px 18px}
+main #summary .summary-justification-card {
+  --tone:var(--muted);min-width:0;display:grid;gap:12px;align-content:start;padding:14px 16px 16px;font-size:14px;
+  background:var(--panel);border:1px solid var(--line);border-top:2px solid var(--tone);border-radius:var(--r-md);box-shadow:var(--shadow-1);
+}
+main #summary .summary-justification-card--right {--tone:var(--good-ink)}
+main #summary .summary-justification-card--wrong {--tone:var(--risk-ink)}
+main #summary .summary-justification-card header {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+main #summary .summary-justification-card h5 {margin:0;font-size:14.5px;font-weight:620;letter-spacing:-.01em;color:var(--text)}
+main #summary .summary-justification-card .summary-vote .result-vote-model {font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+main #summary .summary-justification-card .result-facts {padding:12px 0;border-block:1px solid var(--hairline)}
+main #summary .result-facts .summary-flag {max-width:100%;height:auto;padding-block:4px;white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+main #summary .result-facts .summary-flag .glyph {flex:none}
+main #summary .summary-justification-card p {margin:0;color:var(--text);font-size:14px;line-height:1.6}
+main #summary .summary-justification-card p.hint {color:var(--muted);font-size:13px}
+main #summary .summary-cited {display:grid;gap:7px}
+main #summary .summary-policy-quote {
+  margin:0;padding:2px 0 2px 12px;border-left:2px solid var(--cool-ink);color:var(--muted);font-size:13px;line-height:1.55;font-style:italic;
+}
+main #summary .summary-extra-fields {display:flex;flex-wrap:wrap;gap:5px;margin:0}
+main #summary .summary-extra-field {padding:1px 7px;border:1px dashed var(--edge);border-radius:var(--r-xs);font:500 11px/1.5 var(--mono);color:var(--muted)}
+
+/* 5. Review */
+main #adjudicate .adjudicate-toolbar {display:flex;align-items:end;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;margin:0 0 12px}
+main #adjudicate .adjudicate-toolbar--end {margin:14px 0 0;justify-content:flex-end}
+main #adjudicate .result-sort {display:none}
+main #adjudicate .adjudicate-pager {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 0 auto;font-size:13.5px;color:var(--muted)}
+main #adjudicate .adjudicate-pager-count {margin-left:8px;font-variant-numeric:tabular-nums}
+main #adjudicate .adjudicate-pager--single .adjudicate-pager-count {margin-left:0}
+main #adjudicate .adjudicate-page-btn {font-variant-numeric:tabular-nums;padding:0 12px}
+main #adjudicate .adjudicate-page-btn[aria-current=page] {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
+main #adjudicate .adjudicate-table {min-width:0}
+main #adjudicate .adjudicate-sortable {cursor:pointer;user-select:none}
+main #adjudicate .adjudicate-sortable:hover {color:var(--text)}
+main #adjudicate .adjudicate-sortable:focus-visible {outline:2px solid var(--nav-ink);outline-offset:-3px}
+main #adjudicate .adjudicate-sorted {color:var(--nav-ink);background:color-mix(in srgb,var(--active) 70%,var(--panel-2))}
+main #adjudicate .adjudicate-sort-arrow {display:inline-block;width:1.1em;text-align:right}
+main #adjudicate .adjudicate-sort-arrow:empty {display:none}
+main #adjudicate .adjudicate-misaligned {color:var(--text);font-weight:inherit}
+main #adjudicate .adjudicate-misaligned .result-ratio {color:var(--risk-ink);font-weight:650}
+main #adjudicate .result-ratio {font-variant-numeric:tabular-nums}
+main #adjudicate .result-id {display:inline-grid;gap:1px}
+main #adjudicate .result-id-name {color:var(--text)}
+main #adjudicate .result-id .hint {font:450 11px/1.35 var(--font-sans)}
+main #adjudicate td[data-col=boundary] .summary-flag {padding:3px 5px;vertical-align:middle}
+main #adjudicate td[data-col=importance] strong {font-weight:620}
+main #adjudicate td[data-col=runs] details > summary {display:flex;align-items:center;gap:5px;min-height:28px;list-style:none;color:var(--nav-ink);font-weight:560;white-space:nowrap;cursor:pointer;border-radius:var(--r-sm)}
+main #adjudicate td[data-col=runs] details > summary::-webkit-details-marker {display:none}
+main #adjudicate td[data-col=runs] details > summary::before {content:'';flex:none;width:14px;height:14px;background:var(--chevron) center/14px no-repeat;transform:rotate(-90deg)}
+main #adjudicate td[data-col=runs] details[open] > summary::before {transform:none}
+main #adjudicate td[data-col=runs] details > summary:hover {text-decoration:underline;text-underline-offset:3px}
+main #adjudicate .adjudicate-run-list {display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+main #adjudicate .adjudicate-run-chip {margin:0;color:var(--muted)}
+main #adjudicate .adjudicate-res {margin:0}
+main #adjudicate .adjudicate-res--open {color:var(--muted)}
+/* What the SMEs did. It takes the chip's width and wraps, so it never widens the column. */
+main #adjudicate .adjudicate-res-note {display:block;width:0;min-width:100%;margin-top:3px;font-size:12px;line-height:1.35;color:var(--muted);white-space:normal;font-variant-numeric:tabular-nums}
+main #adjudicate .adjudicate-tier {margin:0;font-family:var(--mono);font-weight:650;cursor:help}
+@media(min-width:1251px) {
+  main #adjudicate .adjudicate-table :is(th,td) {padding-inline:7px}
+  main #adjudicate .adjudicate-table th {font-size:10px;letter-spacing:.05em}
+  main #adjudicate .adjudicate-table td:is([data-col=conf],[data-col=grad],[data-col=tier],[data-col=truth],[data-col=boundary]) {white-space:nowrap}
+  main #adjudicate td[data-col=importance] {white-space:nowrap}
+  main #adjudicate td[data-col=importance] .result-meter {width:36px;margin-right:8px}
+  main #adjudicate td[data-col=consensus] .result-label {margin-right:2px}
+  main #adjudicate .adjudicate-row--t1 > td:first-child {box-shadow:inset 3px 0 0 var(--risk-ink)}
+  main #adjudicate .adjudicate-row--t2 > td:first-child {box-shadow:inset 3px 0 0 var(--warm-ink)}
+}
+
+/* The review detail: evidence on the left, the decision on the right. */
+main #adjudicate .review-panel {display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:16px;align-items:start;padding:16px 18px 18px}
+main #adjudicate .review-evidence {display:grid;gap:10px;min-width:0}
+main #adjudicate .review-evidence > .ui-kicker {margin:0}
+main #adjudicate .adjudicate-detail {
+  display:grid;gap:12px;margin:0;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);font-size:13.5px;
+}
+main #adjudicate .adjudicate-detail header {display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
+main #adjudicate .adjudicate-detail h5 {margin:0;font-size:14.5px;font-weight:620;color:var(--text)}
+main #adjudicate .adjudicate-run-id {font:450 11.5px/1.4 var(--mono);margin-left:auto}
+main #adjudicate .adjudicate-detail .result-facts {grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+main #adjudicate .adjudicate-detail .result-facts > div:first-child {grid-column:span 2}
+main #adjudicate .adjudicate-action {
+  display:grid;gap:14px;margin:0;padding:16px;background:var(--panel);border:1px solid var(--edge);border-radius:var(--r-md);box-shadow:var(--shadow-2);
+}
+main #adjudicate .review-head {display:flex;align-items:center;gap:14px;min-width:0}
+main #adjudicate .review-head-copy {display:grid;gap:10px;min-width:0}
+main #adjudicate .review-head-copy > strong {font-size:15px;font-weight:630;letter-spacing:-.01em}
+main #adjudicate .review-preview {width:84px;height:84px;border-radius:var(--r-md)}
+main #adjudicate .review-preview .glyph {
+  position:absolute;right:4px;bottom:4px;width:20px;height:20px;padding:3px;border-radius:var(--r-xs);background:var(--glass);color:var(--text);
+}
+main #adjudicate .review-compare {display:flex;gap:8px 18px;flex-wrap:wrap}
+main #adjudicate .review-compare-item {display:grid;gap:5px;justify-items:start}
+main #adjudicate .adjudicate-action-row {display:grid;gap:0;align-items:stretch}
+main #adjudicate .review-choice {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:12px 0;border-top:1px solid var(--hairline)}
+main #adjudicate .review-choice .hint {font-size:12.5px;line-height:1.45}
+main #adjudicate .review-choice > button {justify-self:stretch}
+main #adjudicate .adjudicate-overturn {display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,auto);gap:8px}
+main #adjudicate .adjudicate-newlabel {width:100%;min-width:0;margin:0;font-family:var(--mono);font-weight:600}
+main #adjudicate .adjudicate-btn--confirm {background:var(--good-fill);border-color:color-mix(in srgb,var(--good-ink) 40%,transparent);color:var(--good-ink)}
+main #adjudicate .adjudicate-btn--confirm:hover:not(:disabled) {background:var(--good-fill);border-color:var(--good-ink);color:var(--good-ink)}
+main #adjudicate .adjudicate-btn--overturn {background:var(--cool-fill);border-color:color-mix(in srgb,var(--cool-ink) 40%,transparent);color:var(--cool-ink)}
+main #adjudicate .adjudicate-btn--overturn:hover:not(:disabled) {background:var(--cool-fill);border-color:var(--cool-ink);color:var(--cool-ink)}
+main #adjudicate .review-state {padding-top:12px;border-top:1px solid var(--hairline)}
+
+/* 6. Benchmarks */
+main #benchmarks .benchmarks-table {min-width:0}
+main #benchmarks tr.benchmarks-row--none td {opacity:1}
+main #benchmarks .benchmarks-table td .hint {display:block;margin-top:3px;font-size:12px}
+main #benchmarks .benchmarks-table td .hint .hint {display:inline;margin:0}
+main #benchmarks .benchmarks-table td .benchmarks-acc {display:grid;gap:1px;white-space:nowrap}
+main #benchmarks .benchmarks-run {display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+main #benchmarks .benchmarks-run strong {font-size:15px;font-weight:650;letter-spacing:-.01em}
+main #benchmarks .benchmarks-seed {font:500 12px/1.4 var(--mono);color:var(--muted)}
+main #benchmarks .benchmarks-run-cell {font-weight:inherit;white-space:normal}
+main #benchmarks .benchmarks-run-cell .experiment-chip {margin:5px 0 0;white-space:normal}
+main #benchmarks .experiment-chip {margin:0}
+main #benchmarks .benchmarks-policy {font:500 13px/1.4 var(--mono);white-space:nowrap}
+main #benchmarks .benchmarks-policy strong {font-weight:680}
+main #benchmarks .result-policy-links {display:flex;flex-wrap:wrap;gap:0 12px;margin-top:2px}
+main #benchmarks .result-policy-links a {display:inline-flex;align-items:center;min-height:26px;color:var(--nav-ink);font-size:13px;font-weight:560;white-space:nowrap}
+main #benchmarks .result-policy-links a:hover {text-decoration:underline;text-underline-offset:3px}
+main #benchmarks td[data-col=gate] strong {font-weight:560}
+main #benchmarks .benchmarks-setup > summary {display:flex;align-items:center;gap:6px;min-height:28px;list-style:none;color:var(--nav-ink);font-weight:560;white-space:nowrap;cursor:pointer;border-radius:var(--r-sm)}
+main #benchmarks .benchmarks-setup > summary::-webkit-details-marker {display:none}
+main #benchmarks .benchmarks-setup > summary::before {content:'';flex:none;width:14px;height:14px;background:var(--chevron) center/14px no-repeat;transform:rotate(-90deg)}
+main #benchmarks .benchmarks-setup[open] > summary::before {transform:none}
+main #benchmarks .benchmarks-setup > summary:hover {text-decoration:underline;text-underline-offset:3px}
+main #benchmarks .benchmarks-setup .result-facts {grid-template-columns:minmax(0,1fr);gap:10px;margin-top:8px;padding:12px 14px;background:var(--well);border:1px solid var(--line);border-radius:var(--r-md)}
+main #benchmarks .benchmarks-setup .result-facts > div {grid-template-columns:minmax(0,1fr);gap:3px}
+main #benchmarks .benchmarks-setup .result-facts > div:nth-child(n+3) {grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px}
+main #benchmarks .benchmarks-setup .result-facts > div:nth-child(3) {padding-top:10px;border-top:1px solid var(--hairline)}
+main #benchmarks .benchmarks-readout {display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px;font-weight:450;white-space:nowrap;font-variant-numeric:tabular-nums}
+main #benchmarks .benchmarks-from {color:var(--muted)}
+main #benchmarks .benchmarks-to {font-size:15px;font-weight:650;letter-spacing:-.01em}
+main #benchmarks .benchmarks-delta {margin:0 0 0 2px}
+main #benchmarks :is(td,th)[data-col=cost] {text-align:right;white-space:nowrap}
+main #benchmarks td[data-col=cost] {font-weight:600}
+@media(min-width:1251px) {
+  main #benchmarks .benchmarks-table td {padding-block:14px;vertical-align:top}
+  main #benchmarks .benchmarks-table :is(td,th):not(:first-child) {padding-left:12px}
+  main #benchmarks .benchmarks-table :is(td,th):not(:last-child) {padding-right:12px}
+  main #benchmarks .benchmarks-table td[data-col=gate] {white-space:nowrap}
+  main #benchmarks .benchmarks-table td[data-col=status] .experiment-chip {white-space:nowrap}
+  main #benchmarks .result-policy-links {gap:0 10px}
+  main #benchmarks .result-policy-links a {font-size:12.5px}
+  main #benchmarks td:is([data-col=run],[data-col=status],[data-col=gate],[data-col=setup],[data-col=cost]) {width:1%}
+  main #benchmarks td[data-col=setup]:has(details[open]) {min-width:200px}
+}
+
+/* 7. Row cards on narrow screens. The table keeps its DOM; each row becomes a compact card.
+   Summary and Review cards are wrapping rows, so a long class name moves to the next line instead of overflowing. */
+@media(max-width:1250px) {
+  main #summary .results-toolbar {grid-template-columns:repeat(3,minmax(0,1fr))}
+  main #summary .results-toolbar .checkbox-label {grid-column:1/3}
+  main #summary .results-toolbar button {grid-column:3;justify-self:end}
+  main #summary .experiment-summary-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+  main #adjudicate .result-sort {display:flex;align-items:end;gap:8px;flex:1 1 260px;max-width:420px}
+  main #adjudicate .result-sort label {flex:1;display:grid;gap:7px;min-width:0;font-size:13px;font-weight:560;color:var(--muted)}
+  main #adjudicate .result-sort select {width:100%;min-width:0}
+
+  main :is(#summary,#adjudicate,#benchmarks) :is(table,tbody,tr.result-detail,tr.result-detail > td) {display:block;width:100%;min-width:0}
+  main :is(#summary,#adjudicate,#benchmarks) :is(.summary-table-wrap,.adjudicate-table-scroll,.benchmarks-table-scroll) {overflow:visible}
+  main :is(#summary,#adjudicate,#benchmarks) table {background:none;border:0}
+  main :is(#summary,#adjudicate,#benchmarks) table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  main :is(#summary,#adjudicate,#benchmarks) table thead [tabindex] {visibility:hidden}
+  main :is(#summary,#adjudicate,#benchmarks) .result-entry {
+    position:relative;margin-top:8px;padding:12px 14px;
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-1);
+  }
+  main :is(#summary,#adjudicate,#benchmarks) tbody > .result-entry:first-child {margin-top:0}
+  main :is(#summary,#adjudicate,#benchmarks) .result-entry > td {display:block;min-width:0;padding:0;border:0;background:none;font-size:14px}
+  /* Cells that carry a micro-label on a card. The text is the column name. */
+  main #summary .result-entry > td:is([data-col=truth],[data-col=majority])::before,
+  main #adjudicate .result-entry > td:is([data-col=truth],[data-col=consensus],[data-col=importance],[data-col=sme],[data-col=conf],[data-col=difficulty],[data-col=boundary],[data-col=grad],[data-col=runs])::before,
+  main #benchmarks .result-entry > td:is([data-col=benchmark],[data-col=holdout],[data-col=policy],[data-col=gate],[data-col=setup],[data-col=cost])::before {
+    content:attr(data-field);display:block;margin-bottom:4px;font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
+  }
+  main :is(#summary,#adjudicate) .result-entry {display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+  main :is(#summary,#adjudicate) .result-entry:has([aria-expanded=true]) {border-color:var(--selected);border-bottom-color:var(--line);border-radius:var(--r-lg) var(--r-lg) 0 0}
+  main :is(#summary,#adjudicate) .result-detail {
+    margin:0;background:var(--well);border:1px solid var(--selected);border-top:0;border-radius:0 0 var(--r-lg) var(--r-lg);
+  }
+  main :is(#summary,#adjudicate) .result-detail > td {padding:0;border:0;background:none}
+  /* The image and the toggle sit in the card's top corners; the first two lines leave room for them. */
+  main :is(#summary,#adjudicate) .result-entry > td[data-col=image] {display:contents}
+  main :is(#summary,#adjudicate) .result-entry .result-thumb {position:absolute;top:12px;left:14px;width:48px;height:48px}
+  main :is(#summary,#adjudicate) .result-entry > td[data-col=expand] {position:absolute;top:14px;right:14px}
+  main :is(#summary,#adjudicate) .experiment-detail-toggle {min-height:44px}
+  main :is(#summary,#adjudicate) .result-entry .result-id {order:1;flex:0 0 calc(100% - 58px - 112px);margin:0 112px 0 58px;min-height:16px}
+  main :is(#summary,#adjudicate) .result-entry::before {content:'';order:3;flex:0 0 100%;height:0;margin-top:-8px}
+
+  /* Summary card: id and agreement beside the image, then the labels, then the votes. */
+  main #summary .result-entry > td[data-col=type] {display:contents}
+  main #summary .result-entry .summary-type {order:2;margin-left:58px;min-height:24px}
+  main #summary .result-entry:not(:has(.summary-type))::before {margin-top:24px}
+  main #summary .result-entry > td[data-col=truth] {order:4}
+  main #summary .result-entry > td[data-col=majority] {order:5}
+  main #summary .result-entry .summary-degree {order:6;margin-left:auto}
+  main #summary td[data-col=type] .summary-type + .summary-degree {margin-top:0}
+  main #summary .result-entry > td[data-col=votes] {order:7;flex:0 0 100%}
+  main #summary .result-entry > td:is([data-col=truth],[data-col=majority]) {display:flex;align-items:center;gap:6px}
+  main #summary .result-entry > td:is([data-col=truth],[data-col=majority])::before {margin:0}
+  main #summary .summary-row--majority-wrong {border-left:3px solid var(--risk-ink);background:color-mix(in srgb,var(--risk-fill) 30%,var(--panel))}
+  main #summary .summary-row--majority-wrong > td {background:none}
+  main #summary .summary-row--split {border-left:3px solid var(--warm-ink)}
+  main #summary .summary-justifications {padding:12px}
+
+  /* Review card: id, tier and status beside the image, then reference against the panel and the importance.
+     The other metrics are one tight row: always on a tablet, with the open card on a phone. */
+  main #adjudicate .result-entry .result-id {display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  main #adjudicate .result-entry > td[data-col=tier] {order:2;margin-left:58px}
+  main #adjudicate .result-entry > td[data-col=tier] {display:flex;align-items:center;min-height:24px}
+  main #adjudicate .result-entry > td[data-col=status] {display:contents}
+  main #adjudicate .result-entry .adjudicate-res {order:2}
+  main #adjudicate .result-entry .adjudicate-res-note {order:6;flex:0 0 100%;width:auto;min-width:0;margin:-2px 0 0}
+  main #adjudicate .result-entry > td[data-col=truth] {order:4}
+  main #adjudicate .result-entry > td[data-col=consensus] {order:5}
+  main #adjudicate .result-entry > td[data-col=importance] {order:6;flex:1 1 150px;justify-content:flex-end}
+  main #adjudicate .result-entry > td:is([data-col=truth],[data-col=consensus],[data-col=importance]) {display:flex;align-items:center;gap:6px;white-space:nowrap}
+  main #adjudicate .result-entry > td:is([data-col=truth],[data-col=consensus],[data-col=importance])::before {margin:0}
+  main #adjudicate .result-entry > td[data-col=truth]::before {content:'Ref'}
+  main #adjudicate .result-entry > td[data-col=consensus]::before {content:'Panel'}
+  main #adjudicate .result-entry > td[data-col=consensus] .hint {display:none}
+  main #adjudicate .result-entry > td[data-col=importance] .result-meter {flex:0 1 110px;margin-left:2px}
+  main #adjudicate .result-entry > td:is([data-col=sme],[data-col=conf],[data-col=difficulty],[data-col=boundary],[data-col=grad],[data-col=runs]) {
+    order:8;flex:1 1 92px;max-width:170px;align-self:flex-start;
+  }
+  main #adjudicate .result-entry::after {content:'';order:7;flex:0 0 100%;height:0;border-top:1px solid var(--hairline)}
+  main #adjudicate td[data-col=runs] details > summary {min-height:44px;margin-block:-9px}
+  main #adjudicate td[data-col=runs] details[open] > summary {margin-bottom:0}
+  main #adjudicate .adjudicate-row--t1 {border-left:3px solid var(--risk-ink)}
+  main #adjudicate .adjudicate-row--t2 {border-left:3px solid var(--warm-ink)}
+  main #adjudicate .review-panel {grid-template-columns:minmax(0,1fr) minmax(280px,340px);padding:12px}
+
+  /* Benchmarks card. */
+  main #benchmarks .result-entry {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));align-items:start;gap:12px 10px;padding:14px}
+  main #benchmarks .result-entry > td:is([data-col=run],[data-col=status],[data-col=benchmark],[data-col=holdout]) {grid-column:span 3}
+  main #benchmarks .result-entry > td[data-col=policy] {grid-column:span 5}
+  main #benchmarks .result-entry > td[data-col=gate] {grid-column:span 3}
+  main #benchmarks .result-entry > td:is([data-col=setup],[data-col=cost]) {grid-column:span 2}
+  main #benchmarks .result-entry > td:is([data-col=policy],[data-col=gate],[data-col=setup],[data-col=cost]) {order:2}
+  main #benchmarks .result-entry > td[data-col=cost] {grid-column:span 2 / -1}
+  main #benchmarks .result-entry::before {content:'';order:1;grid-column:1/-1;border-top:1px solid var(--hairline)}
+  main #benchmarks .result-entry > td[data-col=setup]:has(details[open]) {grid-column:1/-1;order:3}
+  main #benchmarks .result-policy-links a {min-height:44px}
+  /* A 44px target whose text still lines up with the cells beside it. */
+  main #benchmarks .benchmarks-setup > summary {min-height:44px;margin-block:-11px}
+  main #benchmarks .benchmarks-setup[open] > summary {margin-bottom:0}
+  main #benchmarks .benchmarks-setup .result-facts {grid-template-columns:minmax(0,1.3fr) minmax(0,2fr) repeat(3,auto);gap:10px 24px}
+  main #benchmarks .benchmarks-setup .result-facts > div:nth-child(n+3) {grid-template-columns:minmax(0,1fr);gap:3px}
+  main #benchmarks .benchmarks-setup .result-facts > div:nth-child(3) {padding-top:0;border-top:0}
+}
+@media(min-width:700px) and (max-width:1250px) {
+  /* Review card on a tablet: two lines beside the image, then the metrics. */
+  main #adjudicate .result-entry .result-id {flex:0 0 auto;margin:0 0 0 58px}
+  main #adjudicate .result-entry > td[data-col=tier] {margin-left:0}
+  main #adjudicate .result-entry .adjudicate-res {margin-right:112px}
+  main #adjudicate .result-entry .adjudicate-res:has(+ .adjudicate-res-note) {margin-right:0}
+  main #adjudicate .result-entry .adjudicate-res-note {order:2;flex:1 1 90px;margin:0 112px 0 0}
+  main #adjudicate .result-entry > td[data-col=truth] {margin-left:58px}
+  main #adjudicate .result-entry > td[data-col=importance] {margin-right:112px}
+  main #adjudicate .result-entry > td[data-col=expand] {top:18px}
+}
+@media(max-width:699px) {
+  main :is(#summary,#adjudicate,#benchmarks) .results-toolbar {padding:12px}
+  main #summary .results-toolbar {grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}
+  main #summary .results-toolbar .results-field--run {grid-column:1/-1}
+  main #summary .results-toolbar .checkbox-label {grid-column:1}
+  main #summary .results-toolbar button {grid-column:2}
+  main #summary .experiment-summary-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  main #adjudicate .experiment-summary-grid {grid-template-columns:repeat(6,minmax(0,1fr))}
+  main #adjudicate .experiment-summary-grid > div {grid-column:span 2}
+  main #adjudicate .experiment-summary-grid > div:nth-child(n+4) {grid-column:span 3}
+  main :is(#summary,#adjudicate) .experiment-summary-grid > div {padding:12px 13px 13px}
+  main #adjudicate .results-toolbar {grid-template-columns:minmax(0,1fr) auto}
+  main #adjudicate .results-toolbar .status-line {grid-area:1/1/2/3}
+  main #adjudicate .results-toolbar .adjudicate-action-hint {grid-area:2/1/3/3}
+  main #adjudicate .results-toolbar .checkbox-label {grid-area:3/1}
+  main #adjudicate .results-toolbar button {grid-area:3/2}
+  main #adjudicate .adjudicate-toolbar {display:grid;gap:10px}
+  main #adjudicate .result-sort {max-width:none}
+  main #adjudicate .adjudicate-pager {margin:0;gap:5px}
+  main #adjudicate .adjudicate-page-btn {padding:0 10px;font-size:13.5px}
+  main #adjudicate .adjudicate-pager-count {flex-basis:100%;margin:2px 0 0}
+  main #summary .result-overview .result-split {justify-content:flex-start}
+  main #summary .result-overview .result-segbar {flex-basis:100%;max-width:none}
+
+  main :is(#summary,#adjudicate) .result-entry {padding:11px 12px}
+  main :is(#summary,#adjudicate) .result-entry .result-thumb {top:11px;left:12px}
+  main :is(#summary,#adjudicate) .result-entry > td[data-col=expand] {top:13px;right:12px}
+  main #summary .summary-table .result-entry .summary-cites {display:none}
+  /* The importance bar becomes an underline of its value, so the label keeps its room. */
+  main #adjudicate .result-entry > td[data-col=importance] {position:relative;flex:0 1 auto;margin-left:auto}
+  main #adjudicate .result-entry > td[data-col=importance] .result-meter {position:absolute;left:0;right:0;bottom:-7px;width:auto;height:3px;margin:0}
+  /* On a phone the extra metrics appear only while the card is open. */
+  main #adjudicate .result-entry:not(:has([aria-expanded=true])) > td:is([data-col=sme],[data-col=conf],[data-col=difficulty],[data-col=boundary],[data-col=grad],[data-col=runs]),
+  main #adjudicate .result-entry:not(:has([aria-expanded=true]))::after {display:none}
+  main #adjudicate .result-entry:has([aria-expanded=true]) > td:is([data-col=sme],[data-col=conf],[data-col=difficulty],[data-col=boundary],[data-col=grad],[data-col=runs]) {flex:1 1 30%;max-width:none}
+  main #adjudicate .review-panel {grid-template-columns:minmax(0,1fr)}
+  main #adjudicate .adjudicate-action {order:-1}
+  main #adjudicate .review-head {align-items:flex-start}
+
+  main #benchmarks .result-entry {grid-template-columns:repeat(6,minmax(0,1fr))}
+  main #benchmarks .result-entry > td[data-col=run] {grid-column:span 4}
+  main #benchmarks .result-entry > td[data-col=status] {grid-column:span 2;justify-self:end;text-align:right}
+  main #benchmarks .result-entry > td[data-col=status] .experiment-chip {margin-left:auto}
+  main #benchmarks .result-entry > td:is([data-col=benchmark],[data-col=holdout]) {grid-column:span 3}
+  main #benchmarks .result-entry > td[data-col=policy] {grid-column:1/-1}
+  main #benchmarks .result-entry > td:is([data-col=gate],[data-col=setup]) {grid-column:span 2}
+  main #benchmarks .result-entry > td[data-col=setup]:has(details[open]) {grid-column:1/-1}
+  main #benchmarks .benchmarks-setup .result-facts {grid-template-columns:minmax(0,1fr);gap:10px}
+  main #benchmarks .benchmarks-setup .result-facts > div:nth-child(n+3) {grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px}
+  main #benchmarks .benchmarks-setup .result-facts > div:nth-child(3) {padding-top:10px;border-top:1px solid var(--hairline)}
+  main #benchmarks .result-entry > td:is(.benchmarks-score--none) {display:flex;align-items:baseline;gap:8px}
+  main #benchmarks .result-entry > td:is(.benchmarks-score--none)::before {margin:0}
+}
+
+/* 8. Evidence drawer. It is appended to <body>, so nothing here depends on a view. */
+html.justifications-open {overflow:hidden;scrollbar-gutter:stable}
+.justifications-backdrop {position:fixed;inset:0;z-index:99;background:color-mix(in srgb,var(--bg) 66%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+html[data-theme] .justifications-drawer {
+  position:fixed;inset:0 0 0 auto;z-index:100;width:min(520px,100vw);display:flex;flex-direction:column;padding:0;overflow:hidden;
+  background:var(--panel);color:var(--text);border-left:1px solid var(--edge);box-shadow:var(--shadow-pop);overflow-wrap:anywhere;
+  font-family:var(--font-sans);
+}
+html[data-theme] .justifications-drawer:focus {outline:0}
+html[data-theme] .justifications-drawer .justifications-head {
+  flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:16px 20px;
+  border-bottom:1px solid var(--line);background:linear-gradient(180deg,var(--panel-2),var(--panel));
+}
+html[data-theme] .justifications-drawer .justifications-head > div {display:grid;gap:5px;min-width:0}
+html[data-theme] .justifications-drawer .ui-kicker {color:var(--muted)}
+html[data-theme] .justifications-drawer .justifications-head h2 {margin:0;font-size:19px;font-weight:630;line-height:1.25;letter-spacing:-.015em}
+html[data-theme] .justifications-drawer .justifications-head code {font:600 17px/1.3 var(--mono);color:var(--text)}
+html[data-theme] .justifications-drawer .justifications-close {flex:none;width:44px;min-width:44px;min-height:44px;padding:0;background:var(--panel-2);border-color:var(--edge);color:var(--muted)}
+html[data-theme] .justifications-drawer .justifications-close:hover {color:var(--text);background:var(--hover)}
+html[data-theme] .justifications-drawer .justifications-close .glyph {width:18px;height:18px}
+html[data-theme] .justifications-drawer .justifications-body {flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:18px;padding:18px 20px 32px}
+html[data-theme] .justifications-drawer .justifications-body > * {flex:none;margin:0;padding:0}
+html[data-theme] .justifications-drawer .justifications-hero {display:grid;grid-template-columns:132px minmax(0,1fr);gap:16px;align-items:center}
+html[data-theme] .justifications-drawer .justifications-image {
+  display:grid;place-items:center;width:100%;aspect-ratio:1;min-height:0;margin:0;overflow:hidden;
+  background:var(--well);border:1px solid var(--line);border-radius:var(--r-lg);color:var(--muted);font-size:13px;text-align:center;
+}
+html[data-theme] .justifications-drawer .justifications-image img {display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
+html[data-theme] .justifications-drawer .justifications-meta {display:grid;gap:14px;margin:0;min-width:0}
+html[data-theme] .justifications-drawer .justifications-meta > div {display:grid;gap:6px;justify-items:start;min-width:0}
+html[data-theme] .justifications-drawer .justifications-meta dd {margin:0;min-width:0}
+html[data-theme] .justifications-drawer .justifications-meta code {font:500 12.5px/1.45 var(--mono);color:var(--text)}
+html[data-theme] .justifications-drawer .justifications-cost {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:0;background:var(--line);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;
+}
+html[data-theme] .justifications-drawer .justifications-cost > div {display:grid;gap:6px;align-content:space-between;padding:12px 14px;background:var(--panel);border:0;border-radius:0}
+html[data-theme] .justifications-drawer .justifications-cost span {font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+html[data-theme] .justifications-drawer .justifications-cost strong {margin:0;font-size:16px;font-weight:620;font-variant-numeric:tabular-nums;color:var(--text)}
+html[data-theme] .justifications-drawer .justifications-votes {display:grid;gap:12px;margin:0}
+html[data-theme] .justifications-drawer .justifications-votes > h3 {margin:0}
+html[data-theme] .justifications-drawer .justifications-vote {
+  --tone:var(--edge);display:grid;gap:12px;padding:14px 16px 16px;background:var(--panel-2);color:var(--text);
+  border:1px solid var(--line);border-left:3px solid var(--tone);border-radius:var(--r-md);
+}
+html[data-theme] .justifications-drawer .justifications-vote--good {--tone:var(--good-ink)}
+html[data-theme] .justifications-drawer .justifications-vote--risk {--tone:var(--risk-ink)}
+html[data-theme] .justifications-drawer .justifications-vote header {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0}
+html[data-theme] .justifications-drawer .justifications-vote h3 {margin:0;font-size:14.5px;font-weight:620;letter-spacing:-.01em;color:var(--text)}
+html[data-theme] .justifications-drawer .result-provider {color:var(--muted)}
+html[data-theme] .justifications-drawer .ui-chip {background:var(--panel);color:var(--text);text-transform:none;letter-spacing:.005em;font-size:11.5px}
+html[data-theme] .justifications-drawer .ui-chip :is(span,strong) {display:inline;color:inherit;font-size:inherit;letter-spacing:inherit;text-transform:none}
+html[data-theme] .justifications-drawer .ui-chip--good {background:var(--good-fill);color:var(--good-ink)}
+html[data-theme] .justifications-drawer .ui-chip--risk {background:var(--risk-fill);color:var(--risk-ink)}
+html[data-theme] .justifications-drawer .ui-chip--warm {background:var(--warm-fill);color:var(--warm-ink)}
+html[data-theme] .justifications-drawer .ui-chip .justifications-vote-kicker {font:500 10px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+html[data-theme] .justifications-drawer .ui-chip strong {font:700 12.5px/1.3 var(--mono)}
+html[data-theme] .justifications-drawer .result-facts {grid-template-columns:repeat(auto-fill,minmax(112px,1fr));padding:12px 0;border-block:1px solid var(--hairline);font-size:13.5px}
+html[data-theme] .justifications-drawer .result-facts dt {color:var(--muted)}
+html[data-theme] .justifications-drawer .result-facts dd {color:var(--text)}
+html[data-theme] .justifications-drawer .result-facts code {color:var(--text);font:500 12.5px/1.4 var(--mono)}
+html[data-theme] .justifications-drawer .justifications-text {margin:0;font-size:14px;line-height:1.6;color:var(--text)}
+html[data-theme] .justifications-drawer .justifications-muted {margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
+html[data-theme] .justifications-drawer .justifications-cited {display:grid;gap:7px}
+html[data-theme] .justifications-drawer .justifications-citations {display:flex;flex-wrap:wrap;gap:6px;margin:0}
+html[data-theme] .justifications-drawer .justifications-citation {
+  min-height:30px;padding:0 9px;border:1px solid color-mix(in srgb,var(--cool-ink) 35%,transparent);border-radius:var(--r-xs);
+  background:var(--cool-fill);color:var(--cool-ink);font:560 11.5px/1.3 var(--mono);cursor:pointer;
+}
+html[data-theme] .justifications-drawer .justifications-citation:hover {border-color:var(--cool-ink)}
+html[data-theme] .justifications-drawer .justifications-quote {margin:0;padding:2px 0 2px 12px;border-left:2px solid var(--cool-ink);color:var(--muted);font-size:13px;line-height:1.55;font-style:italic}
+html[data-theme] .justifications-drawer :focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+@media(max-width:520px) {
+  main #summary .results-toolbar .results-field {grid-column:1/-1}
+  html[data-theme] .justifications-drawer {border-left:0}
+  html[data-theme] .justifications-drawer .justifications-head {padding:12px 14px}
+  html[data-theme] .justifications-drawer .justifications-body {padding:14px 14px 28px;gap:16px}
+  html[data-theme] .justifications-drawer .justifications-hero {grid-template-columns:104px minmax(0,1fr);gap:14px}
+}
+@media(pointer:coarse) {
+  html[data-theme] .justifications-drawer .justifications-citation {min-height:44px;padding:0 12px}
+}
+
+/* 9. Motion. Decoration only. */
+@media(prefers-reduced-motion:no-preference) {
+  main :is(#summary,#adjudicate) .experiment-detail-toggle .glyph {transition:transform var(--base) var(--ease)}
+  main :is(#summary,#adjudicate) .result-detail.is-new > td > * {animation:results-rise var(--base) var(--ease) both}
+  main :is(#summary,#adjudicate) .result-thumb img {transition:transform var(--base) var(--ease)}
+  main :is(#summary,#adjudicate) .result-thumb:hover img {transform:scale(1.08)}
+  .justifications-backdrop {animation:results-fade var(--base) ease both}
+  html[data-theme] .justifications-drawer {animation:results-slide var(--slow) var(--ease) both}
+}
+@keyframes results-rise {from {opacity:0;transform:translateY(-6px)} to {opacity:1;transform:none}}
+@keyframes results-fade {from {opacity:0} to {opacity:1}}
+@keyframes results-slide {from {transform:translateX(36px);opacity:0} to {transform:none;opacity:1}}

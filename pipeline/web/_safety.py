@@ -55,6 +55,14 @@ _STATIC_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/schemas/", "schemas"),
 )
 
+# Under data/runs, an entry whose name starts with "_" is not a run. "_jobs"
+# holds the job state files and job logs, which record command lines and
+# absolute paths of this host, and the other "_" entries are archives. The site
+# is public and no page loads these as files (run status comes from /api/*),
+# so they are never served.
+_RUNS_URL_PREFIX = "/data/runs/"
+_PRIVATE_RUN_ENTRY_PREFIX = "_"
+
 
 class APIError(Exception):
     """Exception that maps cleanly onto the JSON error envelope."""
@@ -150,7 +158,15 @@ def safe_static_path(
             suffix_parts = [part for part in suffix.split("/") if part]
             allowed_root = (repo / repo_rel).resolve()
             candidate = allowed_root.joinpath(*suffix_parts) if suffix_parts else allowed_root
-            return _ensure_under_root(allowed_root, candidate)
+            resolved = _ensure_under_root(allowed_root, candidate)
+            if url_prefix == _RUNS_URL_PREFIX:
+                # Check the address as asked and the file it resolves to, so a
+                # link inside a run folder cannot lead back into "_jobs".
+                entries = [suffix_parts[0]] if suffix_parts else []
+                entries.extend(resolved.relative_to(allowed_root).parts[:1])
+                if any(entry.startswith(_PRIVATE_RUN_ENTRY_PREFIX) for entry in entries):
+                    raise APIError(404, "not_found", "this folder is not served")
+            return resolved
 
     # Browsers resolve relative assets from /web/ and /web/index.html as /web/*.
     # Treat that route prefix as the web root instead of 404ing CSS/JS assets.

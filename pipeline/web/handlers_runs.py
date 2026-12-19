@@ -13,12 +13,13 @@ from __future__ import annotations
 import json
 import sys
 import traceback
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
 from pipeline.thumbnails import thumbnail_rel_path_for_source, validate_source_repo_path
 
-from . import handlers_dq, handlers_experiment, handlers_policy
+from . import handlers_dq, handlers_experiment, handlers_policy, handlers_tree
 from ._safety import (
     APIError,
     read_json_body,
@@ -31,8 +32,47 @@ from .demo_area import area_from_query, policy_version_matches_area
 from .run_registry import RunRegistry
 
 
+def _host_folders(handler) -> list[tuple[str, str]]:
+    """Folders of this host that must not appear in a response, longest first."""
+    from pipeline.io_paths import REPO_ROOT
+
+    pairs: dict[str, str] = {}
+    for folder, stand_in in (
+        (getattr(handler, "repo_root", None), "<repo>"),
+        (REPO_ROOT, "<repo>"),
+        (Path.home(), "~"),
+    ):
+        if folder is None:
+            continue
+        try:
+            text = str(Path(folder).resolve())
+        except OSError:
+            continue
+        # "/" or a one-level folder such as "/root" would match far too much.
+        if len(Path(text).parts) < 3:
+            continue
+        pairs.setdefault(text, stand_in)
+    return sorted(pairs.items(), key=lambda pair: len(pair[0]), reverse=True)
+
+
+def public_text(handler, text: str) -> str:
+    """Take this host's folders out of text that is about to leave the server.
+
+    The site is public. Log tails, error messages and stored run files can
+    name the checkout or the home folder of the machine that serves it, so
+    every JSON response passes through here: the repository root becomes
+    ``<repo>`` and the home folder ``~``.
+    """
+    for folder, stand_in in _host_folders(handler):
+        text = text.replace(folder, stand_in)
+        escaped = json.dumps(folder)[1:-1]
+        if escaped != folder:
+            text = text.replace(escaped, stand_in)
+    return text
+
+
 def send_json(handler, status: int, payload: dict[str, Any]) -> None:
-    raw = json.dumps(payload, sort_keys=False).encode("utf-8")
+    raw = public_text(handler, json.dumps(payload, sort_keys=False)).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(raw)))
@@ -151,7 +191,6 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                     "status": "ok",
                     "server_version": handler.server_version_name,
                     "started_at": handler.started_at,
-                    "repo_root": str(handler.repo_root),
                 },
             )
             return
@@ -258,6 +297,24 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                 },
             )
             return
+        # ----- decision-tree runs (read-only) -------------------------------
+        if method == "GET" and path == "/api/tree-experiments":
+            query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)
+            status, body = handlers_tree.handle_list_tree_experiments(handler.repo_root, query)
+            send_json(handler, status, body)
+            return
+        tree_parts = path.split("/")
+        if (
+            method == "GET"
+            and len(tree_parts) == 4
+            and tree_parts[:3] == ["", "api", "tree-experiments"]
+        ):
+            status, body = handlers_tree.handle_get_tree_experiment(
+                handler.repo_root, tree_parts[3]
+            )
+            send_json(handler, status, body)
+            return
+
         exp_parts = path.split("/")
         if len(exp_parts) >= 4 and exp_parts[:3] == ["", "api", "experiments"]:
             experiment_id = exp_parts[3]

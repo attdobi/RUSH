@@ -3,30 +3,26 @@
   "configurations": [
     {
       "name": "rush-web",
-      "runtimeExecutable": "/Users/adobi/RUSH/.venv/bin/python",
+      "runtimeExecutable": ".venv/bin/python",
       "runtimeArgs": [
         "scripts/rush_web_server.py",
         "--host",
         "127.0.0.1",
         "--port",
-        "8790",
-        "--repo-root",
-        "/Users/adobi/RUSH"
+        "8790"
       ],
       "port": 8790,
       "autoPort": false
     },
     {
       "name": "rush-web-verify",
-      "runtimeExecutable": "/Users/adobi/RUSH/.venv/bin/python",
+      "runtimeExecutable": ".venv/bin/python",
       "runtimeArgs": [
         "scripts/rush_web_server.py",
         "--host",
         "127.0.0.1",
         "--port",
-        "8791",
-        "--repo-root",
-        "/Users/adobi/RUSH"
+        "8791"
       ],
       "port": 8791,
       "autoPort": false
@@ -34,28 +30,38 @@
     {
       "name": "rush-web-static",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8793", "-d", "/Users/adobi/RUSH/web"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8793",
+        "-d",
+        "web"
+      ],
       "port": 8793,
       "autoPort": false
     },
     {
       "name": "sim-label-noise",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8794", "-d", "/Users/adobi/RUSH/sim/label-noise/web"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8794",
+        "-d",
+        "sim/label-noise/web"
+      ],
       "port": 8794,
       "autoPort": false
     },
     {
       "name": "rush-web-verify2",
-      "runtimeExecutable": "/Users/adobi/RUSH/.venv/bin/python",
+      "runtimeExecutable": ".venv/bin/python",
       "runtimeArgs": [
         "scripts/rush_web_server.py",
         "--host",
         "127.0.0.1",
         "--port",
-        "8792",
-        "--repo-root",
-        "/Users/adobi/RUSH"
+        "8792"
       ],
       "port": 8792,
       "autoPort": false

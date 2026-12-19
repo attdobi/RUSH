@@ -1,0 +1,218 @@
+/* Learning sandbox: the part of the Prompt lab where a tree is fitted in the page from synthetic
+   examples (prompt-lab.js, decision-tree.js). The rules below the pane head come from the Prompt
+   Lab prototype (branch explore/prompt-lab), with three changes: every selector is scoped under
+   #lab-sandbox, so that these rules and not the shared control rules of the tool views style the
+   tree's own buttons; the prototype's page head is gone, because the lab's switch takes its place;
+   and headings sit two levels lower, under the pane's own title. */
+
+/* The pane head and the notice that the examples are synthetic */
+#policyEvolution #lab-sandbox .lab-sandbox-head > h3.experiment-block-title {margin:22px 0 6px}
+#lab-sandbox .lab-sandbox-head p {margin:0;max-width:76ch;font-size:15px;line-height:1.55;color:var(--muted)}
+#lab-sandbox .lab-sandbox-banner {
+  display:flex;align-items:flex-start;gap:12px;margin:16px 0 18px;padding:12px 16px;border:1px solid var(--line);border-radius:var(--r-md);
+  background:color-mix(in srgb,var(--panel-2) 70%,transparent);font-size:14px;line-height:1.55;color:var(--text);
+}
+#lab-sandbox .lab-sandbox-banner p {margin:0}
+#lab-sandbox .lab-sandbox-banner .ui-chip {flex:none;margin-top:1px;font-weight:650}
+
+#lab-sandbox .lab-bar, #lab-sandbox .lab-key, #lab-sandbox .lab-key span, #lab-sandbox .lab-guides, #lab-sandbox .lab-training summary, #lab-sandbox #labReset, #lab-sandbox #labResult :is(div,strong) {display:flex;align-items:center;gap:9px;}
+#lab-sandbox .lab-bar, #lab-sandbox #labResult div {justify-content:space-between}
+#lab-sandbox #labReset .glyph {width:17px;height:17px}
+#lab-sandbox #labTree :is(button,select), #lab-sandbox .lab-training summary {cursor:pointer}
+#lab-sandbox #labTree button {border:0;background:none;padding:0;color:var(--nav-ink);font-size:14px;font-weight:560}
+#lab-sandbox #labTree button:disabled {color:var(--muted);cursor:default}
+#lab-sandbox #labTree select, #lab-sandbox #labTree #labRestore {background:var(--panel-2);border:1px solid var(--edge);border-radius:8px; color:var(--text);font-size:14px;padding:8px 11px;min-height:38px;}
+#lab-sandbox #labTree :is(select:hover, #labRestore:enabled:hover) {border-color:var(--nav-ink)}
+#lab-sandbox #labTree #labRestore:disabled {opacity:.6;cursor:default}
+#lab-sandbox #labTree :is(h4,h5,p) {margin:0}
+#lab-sandbox #labTree h4 {font-weight:630;font-size:20px;letter-spacing:-.02em}
+#lab-sandbox #labTree h5 {font-weight:600;font-size:16px}
+#lab-sandbox #labTree p {font-size:14px;line-height:1.55;color:var(--muted)}
+#lab-sandbox .lab-workspace {display:grid;grid-template-columns:minmax(0,2.05fr) minmax(330px,1fr);gap:20px}
+#lab-sandbox .lab-map, #lab-sandbox .lab-case, #lab-sandbox .lab-training {border:1px solid var(--line);border-radius:16px;background:var(--panel);min-width:0;}
+#lab-sandbox .lab-map {display:flex;flex-direction:column}
+#lab-sandbox .lab-bar {padding:18px 22px;min-height:90px;border-bottom:1px solid var(--line)}
+#lab-sandbox .lab-bar label {font-size:13px;color:var(--muted);white-space:nowrap;letter-spacing:0;text-transform:none}
+#lab-sandbox .lab-bar select {margin-left:6px}
+#lab-sandbox #labTree .lab-bar p {font-size:13px;margin-top:2px}
+#lab-sandbox #labTree {--class-a:#ff998d;--class-b:#76c9ff}
+html[data-theme="light"] #lab-sandbox #labTree {--class-a:#b23a42;--class-b:#076aaa}
+#lab-sandbox .lab-class-a {--swatch:var(--class-a)}
+#lab-sandbox .lab-class-b {--swatch:var(--class-b)}
+#lab-sandbox .lab-key {border-top:1px solid var(--line);padding:15px 22px;gap:10px 20px;flex-wrap:wrap; font-size:13px;color:var(--muted);}
+#lab-sandbox .lab-key span::before, #lab-sandbox .lab-distribution div span::before {content:'';width:11px;height:9px;border-radius:2px;background:var(--swatch);}
+#lab-sandbox .lab-key .lab-route {margin-left:auto}
+#lab-sandbox .lab-key .lab-route::before {width:19px;height:2px;background:var(--nav-ink)}
+#lab-sandbox .lab-key .lab-review::before {width:8px;height:8px;border-radius:50%;background:var(--gold)}
+
+/* Each node is an evidence card. The segments count training labels. */
+#lab-sandbox .lab-canvas {container-type:inline-size;flex:1;display:grid;align-items:center; background:radial-gradient(circle, color-mix(in srgb,var(--edge) 55%,transparent) 1px,transparent 1.2px) 50% 50% / 18px 18px, radial-gradient(ellipse at 50% 5%,color-mix(in srgb,var(--active) 50%,transparent),transparent 70%),var(--well);}
+#lab-sandbox #labDiagram {display:grid;justify-items:center;grid-template-columns:minmax(0,1fr);margin:20px 10px}
+#lab-sandbox #labDiagram .lab-node {position:relative;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center; gap:5px;min-height:82px;width:min(235px,95%);padding:10px 12px;border-radius:12px;line-height:1.3; color:var(--text);background:var(--panel-2);border:1px solid var(--edge); box-shadow:0 2px 7px #0001;}
+#lab-sandbox .lab-node strong {font-size:15px;font-weight:610;letter-spacing:-.01em}
+#lab-sandbox .lab-node small {font:500 12px var(--mono);color:var(--muted);display:flex;align-items:center;gap:6px}
+#lab-sandbox .lab-node .glyph {height:14px;width:14px}
+#lab-sandbox .lab-stripe {width:100%;display:flex;gap:2px;overflow:hidden;border-radius:3px}
+#lab-sandbox .lab-stripe i {height:100%;flex:1;background:var(--swatch);border-radius:1px}
+#lab-sandbox .lab-node .lab-stripe {margin-top:2px;width:min(132px,88%);height:5px}
+#lab-sandbox #labDiagram .lab-leaf {width:min(172px,94%);background:var(--panel)}
+#lab-sandbox #labDiagram .lab-node.is-on {border-color:var(--nav-ink);background:var(--active); box-shadow:0 0 0 3px color-mix(in srgb,var(--nav-ink) 9%,transparent);}
+#lab-sandbox .lab-node.is-on small, #lab-sandbox .lab-leaf.is-on strong {color:var(--nav-ink)}
+#lab-sandbox #labDiagram .lab-node.is-review {background:var(--warm-fill);border-color:color-mix(in srgb,var(--gold) 46%,var(--warm-fill))}
+#lab-sandbox .lab-node.is-review :is(strong,small) {color:var(--warm-ink)}
+#lab-sandbox #labDiagram .lab-node.is-review.is-on {border-color:var(--gold);box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 12%,transparent)}
+#lab-sandbox .lab-magnify {position:absolute;top:8px;right:7px;color:var(--muted);opacity:0}
+#lab-sandbox .lab-node:is(:hover,:focus-visible,[aria-pressed=true]) .lab-magnify {opacity:1}
+#lab-sandbox #labDiagram .lab-node:hover {border-color:var(--text)}
+#lab-sandbox #labDiagram .lab-node[aria-pressed=true] {outline:2px solid var(--text);outline-offset:3px;z-index:3;}
+@media (prefers-reduced-motion:no-preference) {
+  #lab-sandbox #labDiagram .lab-node {transition:border-color .18s,box-shadow .18s}
+  #lab-sandbox .lab-node.is-on .lab-stripe {animation:labReveal .28s ease-out}
+  #lab-sandbox .lab-branch .lab-node.is-on .lab-stripe {animation-delay:.09s}
+  #lab-sandbox .lab-branch .lab-branch .lab-node.is-on .lab-stripe {animation-delay:.18s}
+  @keyframes labReveal {from {opacity:.45} to {opacity:1}}
+}
+
+/* The elbows keep the active path legible even without color. */
+#lab-sandbox .lab-fork {width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#lab-sandbox .lab-branch {position:relative;display:flex;align-items:center;flex-direction:column;padding-top:68px; --wire:2px dashed var(--edge);}
+#lab-sandbox .lab-branch.is-on {--wire:2px solid var(--nav-ink)}
+#lab-sandbox .lab-branch::before, #lab-sandbox .lab-branch::after {content:'';position:absolute;pointer-events:none}
+#lab-sandbox .lab-branch::before {height:20px;top:0;right:-1px;border-right:var(--wire)}
+#lab-sandbox .lab-branch::after {left:calc(50% - 1px);right:-1px;top:18px;height:50px;border-top:var(--wire);border-left:var(--wire);border-top-left-radius:14px}
+#lab-sandbox .lab-branch:last-child::before {left:-1px;right:auto}
+#lab-sandbox .lab-branch:last-child::after {transform:scaleX(-1);left:-1px;right:calc(50% - 1px)}
+#lab-sandbox .lab-branch.is-on::before, #lab-sandbox .lab-branch.is-on::after {z-index:1}
+#lab-sandbox #labDiagram .lab-branch > [data-lab-path] {position:absolute;top:25px;z-index:2;min-width:54px;padding:5px 8px;border:1px solid var(--edge); border-radius:18px;color:var(--muted);background:var(--panel-2);font:600 13px/1.25 var(--mono);}
+#lab-sandbox #labDiagram .lab-branch > [data-lab-path]::after {content:'';position:absolute;inset:-7px -3px}
+#lab-sandbox #labDiagram .lab-branch > [data-lab-path]:hover {border-color:var(--nav-ink);color:var(--nav-ink)}
+#lab-sandbox #labDiagram .lab-branch.is-on > [data-lab-path] {background:var(--nav-ink);color:var(--on-action);border-color:var(--nav-ink)}
+
+/* Case simulator */
+#lab-sandbox .lab-case {display:flex;flex-direction:column}
+#lab-sandbox .lab-inputs {display:grid;gap:22px;padding:24px 22px;align-content:center;flex:1}
+#lab-sandbox .lab-question {margin:0;padding:0;border:0;min-inline-size:0}
+#lab-sandbox .lab-question legend {color:var(--text);font:600 15px/1.4 var(--font-sans);letter-spacing:0;padding:0;margin-bottom:10px}
+#lab-sandbox .lab-question div {display:grid;grid-template-columns:1fr 1fr 1.3fr;background:var(--well);border-radius:9px;border:1px solid var(--edge);padding:3px;gap:3px}
+#lab-sandbox .lab-question label {display:block;position:relative;cursor:pointer}
+#lab-sandbox .lab-question input {position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer;margin:0}
+#lab-sandbox .lab-question span {display:grid;place-content:center;min-height:38px;font:550 14px var(--font-sans);color:var(--muted);border-radius:6px}
+#lab-sandbox .lab-question input:checked + span {background:var(--active);box-shadow:inset 0 0 0 1px var(--selected);color:var(--nav-ink)}
+#lab-sandbox .lab-question input:focus-visible + span {outline:2px solid var(--nav-ink)}
+#lab-sandbox .lab-question input:enabled:hover + span {color:var(--text)}
+#lab-sandbox .lab-question:disabled :is(legend,span) {color:var(--muted);background:none;box-shadow:none}
+#lab-sandbox .lab-question:disabled input {cursor:default}
+#lab-sandbox #labTree .lab-question p {margin-top:8px;font-size:13px}
+#lab-sandbox #labResult {padding:18px 22px 20px;margin:0 20px 20px;background:var(--active);color:var(--nav-ink);border-radius:11px}
+#lab-sandbox #labResult.is-review {background:var(--warm-fill);color:var(--warm-ink)}
+#lab-sandbox #labResult small {font:600 11px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+#lab-sandbox #labResult span {font:500 13px var(--mono)}
+#lab-sandbox #labResult strong {font-size:22px;margin:12px 0 5px;letter-spacing:-.02em}
+#lab-sandbox #labTree #labResult p {font-size:14px;color:var(--text)}
+#lab-sandbox .lab-guides {gap:8px 20px;flex-wrap:wrap;font-size:14px;color:var(--muted);margin-block:16px}
+#lab-sandbox .lab-guides:empty {display:none}
+#lab-sandbox #labTree :is(#labReset,.lab-guides button):hover {text-decoration:underline;text-underline-offset:3px}
+
+/* The inspector occupies the case panel until the reviewer replays a path. */
+#lab-sandbox #labTree #labClose, #lab-sandbox #labTree #labFollow {display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;}
+#lab-sandbox #labClose .glyph {width:16px;height:16px}
+#lab-sandbox #labClose:hover {text-decoration:underline;text-underline-offset:3px}
+#lab-sandbox .lab-evidence {padding:22px;flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+#lab-sandbox .lab-evidence small {font:600 11px var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--nav-ink)}
+#lab-sandbox #labTree #labNodeTitle {font-size:21px;letter-spacing:-.02em;line-height:1.25;margin:5px 0 8px}
+#lab-sandbox .lab-rule {margin:0;padding:0;list-style:none}
+#lab-sandbox .lab-rule li {display:flex;justify-content:space-between;gap:8px;padding:5px 0;font-size:14px;color:var(--muted)}
+#lab-sandbox .lab-rule b {color:var(--text);font:600 13px var(--mono)}
+#lab-sandbox .lab-distribution div {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px; font-size:13px;font-weight:550;}
+#lab-sandbox .lab-distribution div span {display:flex;align-items:center;gap:6px}
+#lab-sandbox .lab-distribution .lab-stripe {height:11px;margin-top:10px}
+#lab-sandbox .lab-stats {display:grid;grid-template-columns:1.18fr 1fr 1fr;background:var(--well); margin:0 0 12px;padding:14px 8px;border-radius:10px;text-align:center;}
+#lab-sandbox .lab-stats div + div {border-left:1px solid var(--line)}
+#lab-sandbox .lab-stats dt {font-size:13px;color:var(--muted)}
+#lab-sandbox .lab-stats dd {margin:5px 0 0;font:560 15px var(--mono);color:var(--text)}
+#lab-sandbox #labTree #labFollow {border-radius:9px;background:var(--action);color:var(--on-action);padding:9px 12px;}
+#lab-sandbox #labTree #labFollow:hover {box-shadow:0 0 0 3px var(--selected)}
+
+/* Synthetic training data */
+#lab-sandbox .lab-training {margin-top:20px}
+#lab-sandbox .lab-training summary {padding:18px 22px;font-size:16px;font-weight:600;list-style:none;gap:12px}
+#lab-sandbox .lab-training summary::-webkit-details-marker {display:none}
+#lab-sandbox .lab-training summary .glyph {color:var(--muted)}
+#lab-sandbox .lab-training summary span {margin-left:auto;color:var(--muted);font-size:13px;font-weight:480}
+#lab-sandbox .lab-training summary::after {content:'';width:8px;height:8px;transform:rotate(45deg);border:solid var(--nav-ink);border-width:0 1.5px 1.5px 0}
+#lab-sandbox .lab-training[open] summary::after {transform:rotate(225deg)}
+#lab-sandbox .lab-editor {border-top:1px solid var(--line);padding:22px;display:grid;grid-template-columns:1fr 1.4fr;gap:32px}
+#lab-sandbox .lab-editor>div, #lab-sandbox .lab-method {display:grid;align-content:center;justify-items:start;gap:9px}
+#lab-sandbox .lab-editor table {width:100%;border-collapse:collapse;text-align:center;font-size:14px;table-layout:fixed}
+#lab-sandbox .lab-editor :is(td,th) {padding:6px 4px;border-bottom:1px solid var(--line)}
+#lab-sandbox .lab-editor th {color:var(--muted);font-size:13px;font-weight:580}
+#lab-sandbox .lab-method {padding:0 22px 22px}
+@media (max-width:1000px) {
+  #lab-sandbox .lab-workspace {grid-template-columns:minmax(0,1fr)}
+  #lab-sandbox .lab-inputs {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #lab-sandbox .lab-bar {min-height:0;padding:16px}
+  #lab-sandbox .lab-editor {grid-template-columns:1fr;gap:14px}
+}
+@container (max-width:630px) {
+  #lab-sandbox #labDiagram .lab-leaf {padding-inline:5px}
+  #lab-sandbox .lab-node strong {font-size:14px}
+  #lab-sandbox .lab-node small {font-size:11px}
+  #lab-sandbox .lab-magnify {display:none}
+}
+@container (max-width:490px) {
+  #lab-sandbox #labDiagram {margin:18px 12px;justify-items:start}
+  #lab-sandbox .lab-fork {display:block}
+  #lab-sandbox .lab-branch {display:block;padding:12px 0 0 34px;margin-left:6px}
+  #lab-sandbox .lab-branch::before, #lab-sandbox .lab-branch:last-child::before {border-right:0;border-left:var(--wire);left:0;top:0;height:100%}
+  #lab-sandbox .lab-branch:last-child::before {height:42px}
+  #lab-sandbox .lab-branch::after, #lab-sandbox .lab-branch:last-child::after {transform:none;inset:42px auto auto 0;width:34px;height:0;border-radius:0;border-left:0}
+  #lab-sandbox #labDiagram .lab-branch > [data-lab-path] {top:27px;left:-3px;min-width:33px;padding:6px 4px;font-size:12px;min-height:30px}
+  #lab-sandbox #labDiagram .lab-node {width:100%;min-height:60px;padding:7px 8px;gap:3px}
+  #lab-sandbox .lab-node small {font:11px var(--font-sans)}
+  #lab-sandbox .lab-node .lab-stripe {width:min(125px,82%);height:4px}
+}
+@media (max-width:620px) {
+  #lab-sandbox .lab-workspace {gap:14px}
+  #lab-sandbox .lab-inputs {grid-template-columns:1fr;gap:16px;padding:16px}
+  #lab-sandbox #labTree h4 {font-size:17px}
+  #lab-sandbox #labTree #labDepth {padding:7px;margin-left:2px}
+  #lab-sandbox .lab-map-hint {display:none}
+  #lab-sandbox .lab-key {display:grid;grid-template-columns:auto auto;gap:10px;padding:14px;font-size:12px}
+  #lab-sandbox .lab-key .lab-route {margin:0}
+  #lab-sandbox .lab-key span {gap:5px}
+  #lab-sandbox .lab-evidence {padding:16px}
+  #lab-sandbox #labResult {margin:0 14px 14px;padding:15px}
+  #lab-sandbox .lab-training summary {font-size:14px;gap:7px;padding:14px}
+  #lab-sandbox .lab-training summary span {font-size:12px}
+  #lab-sandbox .lab-method, #lab-sandbox .lab-editor {padding:14px}
+  #lab-sandbox .lab-editor th {font-size:12px}
+  #lab-sandbox #labTree .lab-editor select {padding:6px}
+}
+#lab-sandbox #labComparison {border-top:1px solid var(--line);padding-top:18px;grid-column:1/-1}
+#lab-sandbox #labComparison button {min-height:36px;text-align:left}
+#lab-sandbox #labComparison button:hover {text-decoration:underline}
+@container (max-width:490px) {
+  #lab-sandbox .lab-branch:first-child:has(+ .is-on)::before {border-color:var(--nav-ink);border-left-style:solid}
+  #lab-sandbox .lab-branch:first-child.is-on::before {border:0;width:2px;background:linear-gradient(var(--nav-ink) 42px,transparent 42px), repeating-linear-gradient(var(--edge) 0 5px,transparent 5px 9px);}
+}
+
+/* Fit with the shared styles of the tool views (system.css). These come last on purpose. */
+/* The shared table head is one line of capitals, and on a phone a shared rule turns a table into a
+   scrolling block. Here four long questions share one narrow table, so the head wraps and the table
+   keeps its four equal columns. */
+#lab-sandbox .lab-editor table {display:table;overflow:visible}
+#lab-sandbox .lab-editor thead th {padding:8px 6px;font-size:11px;font-weight:500;white-space:normal;text-align:center;vertical-align:bottom;overflow-wrap:break-word;background:transparent}
+#lab-sandbox .lab-editor tbody td {padding:8px 6px;text-align:center}
+/* The shared field style takes the browser's own arrow off a list. The site's arrow goes back on,
+   so the depth and the label counts still read as lists to choose from. */
+#lab-sandbox #labTree select, #lab-sandbox #labTree .lab-editor select, #lab-sandbox #labTree #labDepth {
+  padding:0 32px 0 12px;background:var(--well) var(--chevron) no-repeat right 9px center;border-radius:var(--r-md);font:450 15px/1.2 var(--font-sans);
+}
+@media (max-width:620px) {
+  /* On a phone the capitals of the shared table head do not fit four columns without splitting words. */
+  #lab-sandbox .lab-editor thead th {padding:8px 3px;font:600 11.5px/1.3 var(--font-sans);letter-spacing:0;text-transform:none;overflow-wrap:normal}
+  #lab-sandbox .lab-editor thead th:nth-child(-n+2) {width:29%}
+  #lab-sandbox .lab-editor thead th:nth-child(3) {width:24%}
+  #lab-sandbox .lab-editor tbody td {padding:8px 3px}
+  #lab-sandbox #labTree .lab-editor select {padding:0 28px 0 10px;background-position:right 7px center}
+}

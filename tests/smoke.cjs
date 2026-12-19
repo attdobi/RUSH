@@ -1,14 +1,20 @@
-// node smoke.cjs http://127.0.0.1:8876 /private/tmp/rush-preview
+// node smoke.cjs http://127.0.0.1:8876 <screenshot-folder-prefix>
 // Open the UI only. No model providers, writes, or experiment launches.
 'use strict';
 const assert = require('node:assert/strict');
-const { chromium } = require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/node_modules/playwright');
+// Use the Mac mini's cached Playwright when it exists, otherwise whichever one Node can resolve.
+function loadPlaywright() {
+  try { return require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/node_modules/playwright'); }
+  catch { return require('playwright'); }
+}
+const { chromium } = loadPlaywright();
 const [, , base, prefix] = process.argv;
 assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
 const origin = new URL(base).origin;
 assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
-const optional = /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
+const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+// A fresh clone has no run outputs. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing run file as optional.
+const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/runs\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
 const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
 
 async function testScreen(browser, width, height) {
@@ -64,9 +70,10 @@ async function testScreen(browser, width, height) {
   const view = async name => {
     const choice = at('#viewSwitcher [data-view="' + name + '"]');
     await choice.click();
-    await at('body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
+    // The Prompt lab is the policy block of the Run section, shown on its own.
+    await at(name === 'lab' ? 'body.view-lab #policyEvolution' : 'body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
-    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', about:'.demo-action'}[name];
+    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
     await at(target).first().waitFor();
     await fit(name);
   };
@@ -205,6 +212,117 @@ async function testScreen(browser, width, height) {
     await at('#resetPanel').click();
     assert.deepEqual(await checks(false), selected);
     await spendOff();
+    // Prompt lab: the policy graph controls, the decision tree, the version history and the
+    // compiled policy text. They only read, and never start a run.
+    assert.equal(await at('#policyEvolution').isVisible(), false, 'The Run page links to the lab instead of holding the policy');
+    assert.ok(await at('#experiment .lab-teaser').isVisible());
+    await view('lab');
+    assert.equal(await at('#run-judges').isVisible(), false);
+    await shot('lab');
+    await at('#policyGraphSearch').fill('root');
+    assert.match(await at('#policyGraphSearchCount').textContent(), /guidelines? match/);
+    await at('#policyGraphSearch').fill('');
+    await at('#policyGraphExpand').click();
+    await at('.policy-graph-block.is-expanded').waitFor();
+    await fit('graph full window');
+    await page.keyboard.press('Escape');
+    await at('.policy-graph-block.is-expanded').waitFor({state:'detached'});
+    // The graph has two more views. Explore starts from one guideline and opens outward. Records
+    // lists every guideline with its metadata. A traced path shows in all of them.
+    const guidelines = await at('#policyGraphSvg g.policy-node').count();
+    const explored = count => page.waitForFunction(n => document.querySelectorAll('#policyExploreSvg g.pgx-node').length === n, count);
+    await at('.pgx-modes [data-graph-mode="explore"]').click();
+    await at('#policyExploreSvg g.pgx-node').first().waitFor();
+    assert.equal(await at('#policyGraphSvg').isVisible(), false, 'Explore replaces the map');
+    assert.equal(await page.evaluate(() => location.hash), '#lab-explore');
+    const seeded = await at('#policyExploreSvg g.pgx-node').count();
+    assert.ok(seeded > 1 && seeded < guidelines, 'Explore starts from one guideline and its connections, ' + seeded + ' of ' + guidelines);
+    await at('#pgxExpandAll').click();
+    await explored(guidelines);
+    await fit('graph explore');
+    await shot('explore');
+    await at('#pgxRestart').click();
+    await explored(seeded);
+    await at('.pgx-modes [data-graph-mode="records"]').click();
+    assert.equal(await at('.pgx-table tbody tr').count(), guidelines, 'Records has one row for each guideline');
+    await at('.pgx-table [data-sort="links"]').click();
+    await at('.pgx-table th.pgx-col-links[aria-sort]').waitFor();
+    await at('.pgx-table .pgx-row-open').first().click();
+    await at('#policyNodeRecord .pgx-facts').waitFor();
+    assert.ok(await at('#policyNodeRecord details.pgx-fold').count() >= 2, 'The record lists its links and its history');
+    await at('#policyNodeRecord details[data-fold="history"] summary').click();
+    await at('#policyNodeRecord .pgx-spark-bar, #policyNodeRecord details[data-fold="history"] .pgx-quiet').first().waitFor();
+    const far = await at('#pgxPathTo option').evaluateAll(options => options.map(option => option.value).filter(Boolean).pop());
+    await at('#pgxPathTo').selectOption(far);
+    await at('.pgx-path:not([hidden])').waitFor();
+    await fit('graph records');
+    await shot('records');
+    await at('.pgx-modes [data-graph-mode="map"]').click();
+    assert.ok(await at('#policyGraphSvg').isVisible());
+    assert.ok(await at('#policyGraphSvg g.policy-node.on-path').count() >= 2, 'The traced path shows on the map');
+    await at('#pgxPathClear').click();
+    await at('.pgx-path').waitFor({state:'hidden'});
+    assert.equal(await at('#policyGraphSvg .on-path').count(), 0);
+    await at('#policyMode [data-policy-mode="tree"]').click();
+    await at('#policy-tree:not([hidden]) #tvSvg g.tv-node').first().waitFor();
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    await fit('decision tree');
+    await shot('tree');
+    // A branch folds into its question and opens again.
+    const treeNodes = await at('#tvSvg g.tv-node').count();
+    if (await at('#tvSvg g.tv-node.kind-question').count()) {
+      await at('#tvSvg g.tv-node.kind-question').first().dispatchEvent('click');
+      await at('#tvPanel [data-tv-action="fold"]').click();
+      await at('#tvSvg g.tv-node.is-folded .tv-fold').waitFor();
+      assert.ok(await at('#tvSvg g.tv-node').count() < treeNodes, 'Folding hides the branch');
+      await fit('decision tree folded');
+      await at('#tvKey [data-tv-action="unfold"]').click();
+      await page.waitForFunction(n => document.querySelectorAll('#tvSvg g.tv-node').length === n, treeNodes);
+    }
+    // The learning sandbox refits its tree in the page when a training label changes. Nothing is sent.
+    await at('#policyMode [data-policy-mode="sandbox"]').click();
+    await at('#lab-sandbox:not([hidden]) #labDiagram .lab-node').first().waitFor();
+    await at('#policy-tree').waitFor({state:'hidden'});
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    assert.equal(await page.evaluate(() => location.hash), '#lab-sandbox');
+    assert.ok(await at('#lab-sandbox .lab-sandbox-banner').isVisible(), 'The sandbox says its examples are synthetic');
+    await at('#lab-sandbox .lab-training > summary').click();
+    assert.ok(await at('#labRestore').isDisabled(), 'Nothing to restore before an edit');
+    const fitted = await at('#labDiagram').innerText();
+    const labelCount = at('[data-lab-count="2"]');
+    const most = await labelCount.locator('option').last().getAttribute('value');
+    await labelCount.selectOption(most === await labelCount.inputValue() ? '0' : most);
+    await page.waitForFunction(before => document.querySelector('#labDiagram').innerText !== before, fitted);
+    assert.match(await at('#labComparison').innerText(), /[1-4] of 4 answer pairs changed/);
+    await at('#labComparison button').first().click();
+    await at('#labResult').waitFor();
+    await fit('learning sandbox');
+    await shot('sandbox');
+    await at('#labRestore').click();
+    await page.waitForFunction(before => document.querySelector('#labDiagram').innerText === before, fitted);
+    assert.match(await at('#labComparison').innerText(), /0 of 4 answer pairs changed/);
+    await at('#policyMode [data-policy-mode="history"]').click();
+    await at('#lab-history').waitFor();
+    await at('#lab-sandbox').waitFor({state:'hidden'});
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    await fit('version history');
+    await at('#policyMode [data-policy-mode="prompt"]').click();
+    await at('#labPromptText, #labPromptEmpty').first().waitFor();
+    if (await at('#labPromptText').isVisible()) {
+      const full = (await at('#labPromptText code').textContent()).length;
+      assert.ok(full > 200, 'The compiled policy has text');
+      await at('#labPromptRender [data-render="compressed"]').click();
+      await page.waitForFunction(before => document.querySelector('#labPromptText code').textContent.length !== before, full);
+      assert.ok((await at('#labPromptText code').textContent()).length < full, 'The compressed render is shorter');
+    }
+    assert.ok(await at('#provenance').isVisible());
+    await fit('judge prompt');
+    await shot('prompt');
+    await at('#policyMode [data-policy-mode="graph"]').click();
+    await at('#lab-prompt').waitFor({state:'hidden'});
+    assert.ok(await at('.policy-graph-block').isVisible());
+    assert.equal(await at('#provenance').isVisible(), false);
+    console.log(width, 'prompt lab passed: graph search, full window, explore, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
     for (const name of ['summary','adjudicate','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);

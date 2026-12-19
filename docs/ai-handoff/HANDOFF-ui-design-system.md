@@ -1,0 +1,456 @@
+# Handoff: one design system across the whole site
+
+Written 2026-12-19 by Claude (cloud thread "Revamp RUSH website UI") for Attila and for any agent that works on the web UI next. It follows [HANDOFF-ui-loop-hero.md](HANDOFF-ui-loop-hero.md) and builds on [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md).
+
+## Branch and base
+
+- Branch: `claude/project-thread-q6v8xe`.
+- Base: `claude/mini-live-build` at `07486c1`, the dark build that is live on the mini. The pull request targets that branch, not `main`.
+- Deployed. PR 4 at `97feb7e` went live on rush.attiladobi.com on 2026-12-19 at 12:36 Pacific as build `20261219-2036-14f4`, after the mini tested it with real run data, and `main` was fast-forwarded to this branch the same day. The earlier lines of this note that say "not deployed" describe the state before that. The release itself is recorded in the mini's local RUSH-ui handoff. Commits after `97feb7e` (the sixth and seventh rounds below) need their own release on the mini.
+- The second round (below, "Second round: decision tree view and a more interactive graph") added two read-only GET routes to the web server, so the mini has to restart the web service when it takes this branch. Before that round the branch was front end only.
+- The third round (below, "Third round: Prompt lab tab and phone polish") moved the policy views into a new Prompt lab tab. It is front end only.
+- The fourth round (below, "Fourth round: explorer views for the graph and the tree") added an Explore view, a Records table, metadata cards, a path finder and foldable tree branches. It is front end only and reads the same GET routes.
+- The fifth round (below, "Fifth round: the Prompt lab prototype merged in") merged the branch `explore/prompt-lab` into this one. It added a learning sandbox as a fifth part of the Prompt lab. It is front end only and sends no request of its own.
+- The sixth round (below, "Sixth round: nothing machine-specific in public") took home folders, user names, the service label and host commands out of the tracked files and out of what the web server returns. It changes `pipeline/web/handlers_runs.py` and `pipeline/web/handlers_experiment.py`, so it reaches the live site only with a release that carries those two files.
+- Release rule from Attila, 2026-12-19: he asked by voice for finished work to be pushed to main and deployed so he can see it, then chose "Do not release yet" for this pull request. Nothing from this branch goes to `main` or to the site until he says so. `main` (`760841f`) is an ancestor of this branch, so it can be fast-forwarded when he does.
+
+## What this round did
+
+Every page (Overview, Run, Summary, Review, Benchmarks) was redesigned on one shared system. The work is front end only: no backend file, no catalog entry, no price, no model default and no experiment result changed. The pages still make the same requests to the same endpoints.
+
+The base (`web/system.css`, `web/shell.js`, fonts, footer) was written first. Five agents then took one area each in parallel on their own branches, and their work was merged here without conflicts.
+
+| Area | Files | Main changes |
+| --- | --- | --- |
+| Shared system | `web/system.css`, `web/shell.js`, `web/vendor/fonts/`, shell parts of `web/index.html` | Tokens, type (Geist and Geist Mono, self-hosted, OFL), sticky glass top bar, page titles, buttons, fields, cards, chips, tables, disclosure, empty and loading states, focus ring, motion, footer, scroll reveal. |
+| Overview | `web/about.js`, `web/reference.js`, `web/overview.css`, `web/review.css`, `web/loop-hero.*`, `web/demo-showcase.css` | Hero entrance, walkthrough with numbered stage tabs, a "case file" evidence card and Previous and Next, "On this page" links, model cost table with provider marks and cost bars, technical reference folds. `web/loop-art.js` is deleted (it was unused). |
+| Run setup | config part of `web/index.html`, `web/run-trigger.js` (rendering only), `web/run.css` | Four numbered steps (Judge panel, Loop settings, Advanced settings, Launch), presets as a segmented control, an estimate readout, judge tiles, a grouped price list in edit mode, field hints, a launch area with the consent tile and code field. |
+| Run history | `web/experiment.js`, `web/history.css`, history part of `web/index.html` | Status chip and stat strip, rebuilt learning curve (theme colours, marker shapes, crosshair tooltip, legend toggles, keyboard support, data table), judge table, gate decisions as a timeline, cycle stepper, "changes since the first cycle" cards, confusion heatmap, loading, empty and offline states. |
+| Policy graph | `web/policy-graph.js`, `web/policy.css`, `web/graph-light.css`, `web/provenance.js`, graph part of `web/index.html` | Deterministic radial layout in place of the force simulation, shapes and colours by node type, neighbour highlight, zoom and pan controls, keyboard navigation, "new since" badges, details panel, provenance disclosure with "Copy prompt". |
+| Summary, Review, Benchmarks | `web/summary.js`, `web/adjudicate.js`, `web/benchmarks.js`, `web/justifications.js`, `web/results.css`, three sections of `web/index.html` | Shared toolbars, stat tiles, agreement bars, tier bar, pager, compact phone cards, benchmark rows with status chips, restyled evidence drawer with focus trap. `web/results-light.css` is now a three-line shell kept only because a test names it. |
+
+Screenshots of the final tree, taken in a clone, are in [screenshots/design-system/](screenshots/design-system/): eleven desktop views at 1440 wide and one sheet of six phone views at 390 wide. The Benchmarks one shows dashes for scores because a clone has no run outputs.
+
+## How the styles are layered
+
+Order in `web/index.html`:
+
+`styles.css`, `review.css`, `workspace.css`, `results-light.css`, `graph-light.css`, `interface.css` (the mini's colour tokens), `system.css`, `loop-hero.css`, `demo-showcase.css`, then one sheet per area: `overview.css`, `run.css`, `history.css`, `policy.css`, `results.css`.
+
+Rules for whoever edits next:
+
+- Colours come from `interface.css`. Everything else shared (spacing, radii, type, shadows, motion, the four stage colours `--stage-1` to `--stage-4`) comes from `system.css`. A page sheet should use those tokens and the `.ui-*` helpers (`.ui-btn`, `.ui-field`, `.ui-card`, `.ui-chip`, `.ui-kicker`, `.ui-empty`, `.ui-skeleton`, `.ui-sr`, `.ui-lift`) and should not declare its own.
+- The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
+- Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
+- `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r92`. Bump it with any asset change.
+- `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`, `decision-tree.js`, `prompt-lab.js`.
+
+## Copy and behaviour changes that need Attila's yes
+
+These came with the redesign. Each is small, but they change words or behaviour that existed before, so they are listed rather than assumed.
+
+Run setup:
+
+- "Enter code to run" is now a field labelled "Launch code" with the placeholder "Enter code".
+- The estimate note reads "Estimate for one pass" and "Excludes caching, drafting, retries and review."
+- New one-line hints under the four loop fields, a helper under the consent box and a note in the launch area ("A live run calls the selected models and can incur charges. No model is called until you start the run.").
+- "Dataset splits" now sits above "Evaluation". The group label "Gate and readouts" is "Gate".
+- On phones in edit mode, the Compress and Reasoning switches appear once a judge is ticked.
+- The Start button looks inactive until the consent box is ticked and a code is entered. It still responds to a click the same way as before.
+
+Policy graph:
+
+- A plain mouse wheel and a one-finger swipe now scroll the page. Zoom is by the buttons, Ctrl or Cmd plus wheel, or pinch. A double-click on empty canvas does nothing. A double-click on a node zooms to it (second round).
+- The layout is deterministic, so the same version always draws the same picture.
+- "New since" badges compare only against versions already loaded in the session (`PREFETCH_BASELINE = false` in `policy-graph.js`). Setting it to `true` makes one extra GET of `/api/policy/graph` so the badges are there on first load.
+
+Summary, Review, Benchmarks:
+
+- Review status chips name the state only (confirmed, overturned, uncertain, open) with the detail on the line below.
+- Benchmarks reads "3 of 3 cycles accepted" where it read "3 accepted / 3". The gate reads Off, Metric rule, Metric + critic or Critic only.
+- In the evidence drawer, "SME truth" is "Reference label" and "l2_label" is "Node".
+- Summary: thumbnails open the evidence drawer, the "Misaligned" column is merged into "Agreement", and the row toggle is the last column.
+- Some figures are now derived in the browser from data that was already shown: the gate F1 delta, split counts, the tier bar, the importance bar and the majority label.
+
+Overview:
+
+- The hero stages now use the walkthrough's names: Compare votes, Verify the label, Refine the rule, Check the impact.
+
+One bug was fixed on the way: votes in the review queue were labelled "unknown model".
+
+## Second round: decision tree view and a more interactive graph
+
+Asked for by Attila on 2026-12-19, with a phone screenshot of the live site: fix formatting that is off, make the knowledge graph more interactive, and allow a decision tree view that can show that trees grow as deterministic decision paths, whether they converge, and whether they give the judge value in cost or in decision quality (recall and false positive rate).
+
+### The formatting in the screenshot
+
+The screenshot was the "Adjudication fields" table on the Overview, on a phone, with the first column wrapping one or two letters per line. That is the live build (`07486c1`). This branch already fixed it in the first round. Checked by running the live build's code and this branch side by side with a scan that looks for any word whose letters sit on more than one line: the live code has six such words at 320 and 390 wide, this branch has none on all five pages, both demos, with every fold open. Nothing more was needed, but it only reaches the site when the mini releases this branch.
+
+### Decision tree view
+
+The tree is one part of the Prompt lab (third round, below). In the second round it sat on the Run page beside the knowledge graph. The link `#policy-tree` still opens the tree directly.
+
+| File | What it does |
+| --- | --- |
+| `web/tree-view.js`, `web/tree.css` | The whole view. No build step, d3 from `web/vendor/`. |
+| `pipeline/web/handlers_tree.py` | Two read-only routes. `GET /api/tree-experiments[?area=]` lists tree runs, newest first. `GET /api/tree-experiments/{id}` returns one run with every accepted tree version and the knowledge graph runs it can be compared with. |
+| `pipeline/web/handlers_runs.py` | Two lines of dispatch for those routes. |
+| `tests/test_web_tree_api.py` | 14 tests for the routes. |
+| `tests/smoke.cjs` | Allows the new GET path and opens the tree view once. |
+
+What the view shows:
+
+- The tree as a diagram (or as an outline, which reads better on a phone and for screen readers). Solid line for yes, dotted for no. Select a question to see where each answer leads. Select a leaf to see the full path of answers that always ends there.
+- "Walk a decision": answer yes or no and follow one path to its label. This is the determinism shown directly.
+- "Play growth": steps through `t0`, `t1`, ... and each accepted split grows out of the leaf it replaced. New nodes carry a green dot.
+- Convergence card: system macro F1 after each accepted split, on the gate items and on the locked validation items, with a sentence that says only what the run shows (for example whether a split was still accepted in the final cycle). The chart has a crosshair, keyboard support and a data table.
+- Tree versus knowledge graph card: recall, false positive rate, macro F1, cost per 1,000 decisions, model answers per decision, cost of the run, cycles to the best gate score and the flip rate on reruns. The graph column fills only when a knowledge graph run recorded the same `split_plan.fingerprint` as the tree run, so both arms saw the same items. It lists what makes a pair unfair (different seed, models or drafter, a dry run, an unfinished arm).
+
+Where the data comes from: `data/tree-experiments/<texp-id>/experiment.json` and `trees/t<n>.json`, which is what `scripts/run_tree_experiment.py` writes on the tree arm branch (PR 3, `claude/project-thread-3uzc1s`, see `HANDOFF-decision-trees.md` there). That branch is not merged into this one. The view needs nothing from it at run time: it only reads those files when they exist.
+
+Three states, and the rule for each:
+
+1. **No tree run on disk** (the state of the live site today). The view shows a hand-written example tree with a clear "Example" banner and the option "Example tree (not a result)". It has no scores, and both cards say what they will show. The example trees are in `EXAMPLES` at the top of `tree-view.js`. They are illustrations, not results, and must stay labelled.
+2. **A dry run or a simulated run.** The view shows it with a red "Simulated" or "Dry run" banner and the same chip on both cards, and costs read "No charge in a dry run". Do not remove these marks.
+3. **A live run.** Shown as measured.
+
+What the routes never send: `notes` (it holds a local path), fit, gate and validation item ids, and anything outside an allow list in `handlers_tree.py` (`_STATE_FIELDS` and the lists beside it). A new field in the run file does not reach the browser until it is added there. Run ids must match `texp-...`, and the run folder is not served as static files.
+
+Not verified: a live tree run (none exists; the tree arm has only been run offline). The view was built against two offline simulated runs made with PR 3's `--simulate-accuracy` in a scratch checkout. They were not committed. The comparison columns were checked once with a throwaway knowledge graph fixture that was deleted.
+
+### Knowledge graph
+
+All in `web/policy-graph.js` and `web/policy.css`. No endpoint changed.
+
+- **Search.** A field beside the guideline list. Every word typed has to appear in a guideline's id, short key, title or kind. Matches stay lit and the rest dim. Enter steps through the matches, Shift+Enter goes back, Escape clears.
+- **Legend switches.** Each node kind and link kind in the legend is now a button that hides or shows it. "new since ..." dims everything that was already in the earlier version. "Show everything" appears when something is hidden. The root has no switch.
+- **Play.** A Play button beside the version picker steps from the first policy version to the last, about two seconds each, with the existing transitions. Changing the version by hand stops it.
+- **Zoom to selection.** A target button, the F key, or a double-click on a node frames that guideline and the ones it links to.
+- **Full window.** The block is laid over the page (`.is-expanded`), with the same selection, zoom and version. Escape or the same button puts it back. The Tab key stays inside while it is open.
+
+One shared rule changed for this: in `system.css` the view entry animation no longer keeps its end state (`backwards` in place of `both`). With the old value every view kept a transform after it faded in, and a `position:fixed` overlay inside a view was placed against the view instead of the window.
+
+### Checks for the second round
+
+| Check | Result |
+| --- | --- |
+| `RUSH_PORTABLE=1 python -m pytest -q tests` | 716 passed, 3 skipped, 1 failed (the same known failure as before). |
+| `validate_foundation.py`, `validate_web_sampler.js`, `node --check` on every `web/*.js` | Passed. |
+| `tests/smoke.cjs` at 390 and 1440 wide with `RUSH_SMOKE_NO_RUN_DATA=1` | Passed, including the new graph search, full window and decision tree steps. |
+| `tests/layout.cjs` | Widths 320 to 1366 pass, then the expected stop at the Summary detail row. |
+| Split-word scan at 320 and 390 wide, tree view and Run page, both demos | None. |
+| Horizontal overflow at 320, 390, 768, 1024 and 1440, graph and tree | None. No page errors. |
+| Tree view by hand in Chromium: example, simulated MNIST run with 11 versions, simulated GenAI run, both themes, keyboard, phone | Works. |
+
+### Left for the next round
+
+1. Run the two arms for real on one split plan and look at both cards with measured numbers. The convergence sentence and the pairing rules were only exercised on simulated numbers.
+2. A knowledge graph run has no "cost per 1,000 decisions" in its record, so that cell reads "Not recorded" for the graph. `scripts/compare_policy_arms.py` on PR 3 computes it. Either record it in the run or have the route compute it the same way.
+3. Done in the third round: the cycle stepper and the run bar are hidden while the tree is showing.
+4. Tree runs cannot be started from the page. That is on purpose for now.
+
+## Third round: Prompt lab tab and phone polish
+
+Asked for by Attila on 2026-12-19 (about 15:30 UTC), with two more iPhone screenshots of the live site: the decision tree view is not visible yet, formatting is still off in some expandable sections on the iPhone, and the policy (knowledge graph and decision tree) could move to its own "Prompt lab" tab, with his `attdobi/d-ai-trader` repository as inspiration. That repository was read only (its `templates/prompt_evolution.html`, `templates/policy_graph.html` and README). Nothing was copied from it and none of its code was run.
+
+### The two screenshots
+
+Both are the live build, which does not have this branch. On this branch at 402 wide (iPhone width):
+
+- "Adjudication fields" was already a clean table. It now stacks on phones (name, then meaning across the full width), because the long formula in the Importance row still broke inside the narrow second column.
+- The guideline details panel already shows whole code chips and one paragraph per paragraph (the live build splits a chip across lines and starts a new paragraph at every source line). All 14 MNIST and 18 GenAI guidelines were opened by script at 402 wide: no wrapped chip, no broken paragraph, no overflow. One flaw fixed: in a list, the bullet of a link that wraps sat beside its last line.
+- Every fold on Overview, Run and Benchmarks was opened at 402 wide. The only one that scrolls sideways is the learning curve's data table, which is meant to.
+- The decision tree view is not on the live site because this branch is not released. With no tree run on disk it shows the hand-written example.
+
+### What the Prompt lab is
+
+A sixth entry in the top bar, between Run and Summary. It holds everything about the policy itself, and the Run page is now about configuring and reading a run (about half as long as before).
+
+| Part | Address | What it shows |
+| --- | --- | --- |
+| Knowledge graph | `#lab` | The graph block from the first two rounds, with a run picker and the selected run's cycle stepper above it. |
+| Decision tree | `#policy-tree` | The tree view from the second round, unchanged. |
+| Version history | `#lab-history` | "Changes since the first cycle" for the selected run: one card per changed guideline file with its diff and the images behind the accepted edit. It follows the cycle stepper. |
+| Judge prompt | `#lab-prompt` | New. The compiled policy text of one version, full or compressed, with character and token counts, Copy, Download and "Open as plain text". Under it, the "Policy origin and initial prompt" fold that used to sit at the foot of the Run page. |
+
+How it is built, for whoever edits next:
+
+- **The lab is a view of the Run section, not a new section.** With `view-lab` on the body, `lab.css` hides every child of `#experiment` except `#policyEvolution`, and the Run view hides `#policyEvolution`. This was chosen because the shared button, field and table rules in `system.css`, `history.css` and `policy.css` are scoped to `#experiment`, and moving the block out would have dropped them. Do not move `#policyEvolution` out of `#experiment` without widening those selectors.
+- `web/lab.js` owns the switch (`#policyMode`, four buttons with `data-policy-mode`), sets `data-lab-mode` on `#policyEvolution` and on the body, keeps the address in step with `history.replaceState`, mirrors the Run page's run picker (`#labRunSelect` follows `#experimentSelect`) and builds the Judge prompt part. `tree-view.js` no longer owns the switch. It exposes `rushTreeView.setActive(bool)`.
+- `window.rushLab.open(part)` shows a part of the lab from any page and adds a history entry, so Back returns to where the reader was. "View v7.1" on a gate decision and a guideline cited in a justification (`rushOpenPolicyNode`) use it. `window.rushShowView(view)` in `experiment.js` switches views without touching the address.
+- The router in `experiment.js` sends an address to the lab when it starts with `lab-`, is `policy-tree`, or names an element inside `#policyEvolution` or `#provenance`. So old links such as `#policyEvolution` and `#provenance` still work.
+- `experiment.js` sends a `rush-run-changed` event (also kept on `window.rushRunContext`) when the selected run changes. The lab's run bar is drawn from it.
+- The Judge prompt part reads the existing `GET /api/policy/render?area=&version=&render=full|compressed`. It fetches both renders to show both sizes, drops the server's size line from the text shown, and uses the server's own estimate of four characters per token. Its version picker mirrors the graph's picker, so the lab has one current version. No route was added in this round.
+- Without the local API the Run section shows its one "API offline" notice in the lab too, and the origin fold stays readable under it.
+- At 350 wide and under, the top bar shows "Lab" in place of "Prompt lab" (the button keeps `aria-label="Prompt lab"`), because six names do not fit.
+- A fix that came out of this: the tree's version chips called `scrollIntoView`, which could scroll the whole page when the tree opened. They now scroll only their own row.
+
+Copy changes in this round: the Run page jump "Policy graph" is now "Prompt lab", the gate decision buttons read "View v7.1" with an arrow to the right, the cycle stepper is labelled "Policy by cycle", and the Overview sentence under "Where to look for evidence" points to the Prompt lab.
+
+Files: new `web/lab.js` and `web/lab.css`. Changed `web/index.html`, `web/experiment.js`, `web/tree-view.js`, `web/tree.css`, `web/policy-graph.js`, `web/policy.css`, `web/history.css`, `web/review.css`, `web/reference.js`, `web/provenance.js`, `tests/smoke.cjs`, `tests/layout.cjs`. No Python file changed.
+
+Screenshots: `screenshots/design-system/prompt-lab-graph.jpg`, `prompt-lab-judge-prompt.jpg`, `prompt-lab-version-history.jpg`, `prompt-lab-phone.jpg` and `phone-adjudication-fields.jpg`.
+
+### Checks for the third round
+
+| Check | Result |
+| --- | --- |
+| `RUSH_PORTABLE=1 python -m pytest -q tests` | 716 passed, 3 skipped, 1 failed (the same known failure as before). |
+| `validate_foundation.py`, `validate_web_sampler.js`, `node --check` on every `web/*.js` | Passed. |
+| `tests/smoke.cjs` at 390 and 1440 wide with `RUSH_SMOKE_NO_RUN_DATA=1` | Passed. It now opens the lab, and checks graph search, full window, the tree, the version history and that the compressed policy text is shorter than the full one. |
+| `tests/layout.cjs` | Widths 320 to 1366 pass with the lab and its four parts added, then the expected stop at the Summary detail row. Note that this stop comes before the test's final overflow assertion, so in a clone the overflow result comes from the sweep in the next row. |
+| Overflow sweep: 11 widths from 320 to 1440, both demos, the four lab parts and the Run page | None. No page errors. |
+| Split-word scan at 320, 390 and 402 wide: the four lab parts, Run and Overview, both demos, every fold open | None. |
+| Scripted walk at 1280 and 402 wide: "View v7.1" from Run, Back and Forward, the switch, seven direct addresses, the run picker mirror, the version picker mirror, full and compressed text, Copy, dataset switch, a cited guideline opened from Summary, arrow keys on the switch | All as expected. No request other than GET was sent. |
+| API blocked in the browser | The lab shows the offline notice and the origin fold. No page error. |
+| Both themes, desktop and phone, by eye | Fine. |
+
+### Left for the next round
+
+1. The version history compares a run's first cycle with a later one. Comparing any two stored versions, with no run selected, would need the same diff outside `experiment.js`.
+2. The Judge prompt part shows the policy text. The instruction template around it is shown only for MNIST (in the origin fold); for GenAI the fold links to `docs/llm-prompt-template.md`, which the server does not serve (already item 5 under "What is left").
+3. `styles.css` still has the old rules that hide `#provenance` in four views. `lab.css` now covers every view, so they can go.
+4. Proposing and approving policy edits from the lab (d-ai-trader's "Update prompts" flow) was left out on purpose: it would post to the API and can cost money.
+
+## Fourth round: explorer views for the graph and the tree
+
+Asked for by Attila on 2026-12-19 (about 16:23 UTC): "we can up our visualization game for the KG and trees. Make it epic!! Like the exploration of the Panama papers back in the day, with meta data and everything".
+
+How that was read: the Panama Papers explorer (ICIJ Offshore Leaks) starts from one entity, opens its connections on a double-click, shows extra facts on hover and keeps a record page for each entity. So this round adds that way of reading the policy next to the fixed map, and gives every guideline, link, question and leaf a record made only of data the site already has. Nothing here is a result: no score, no measured value and no fixture number was added.
+
+### Knowledge graph
+
+The graph block now has three views, switched by "Map", "Explore" and "Records" above the canvas. Addresses: `#lab` (map), `#lab-explore`, `#lab-records`.
+
+- **Explore.** Starts from one guideline (the root, or the selected one) with its direct connections. A double-click, the "+N" badge on a node, or the E key opens the connections that are still hidden, and the same action folds them away again. "Open all" shows everything, "Start over" goes back to the seed. Nodes can be dragged and stay where they are put until Reset. The layout is a d3 force simulation with a box collision on the labels, so it is not the same picture every time. The map stays deterministic.
+- **Size by.** In Explore a node's size can show its number of connections, the length of its text, the number of versions that edited it, or nothing. The line under the canvas says which.
+- **Metadata card.** Hovering a node (or moving keyboard focus to it) in the map or in Explore shows a card: type and polarity, title, id, link counts by kind, the version it joined the policy and the version that last edited it, text length and status. Hovering a link in Explore shows its type and, where the edge file records them, confidence, source and version. On a canvas narrower than 430px the card is a strip at the foot of the canvas.
+- **Record in the details panel.** Under the title: a facts grid (links, in the policy since, last edited, length, status, coverage weight), "Explore from here", "Trace a path to…", and three folds. "Connection records" has one row per recorded edge with its direction, confidence, source and version. "History" has one bar per policy version by the length of the guideline, and a list of the versions that added, edited or removed it. A bar or a version button switches the whole view to that version. "Coverage and sources" shows the coverage targets and source anchors from the guideline file.
+- **Path finder.** Shift-click a second node, or use "Trace a path to…" in the record. The shortest path through the links that are switched on in the legend is drawn in the map and in Explore, with moving dots along it, and listed in a bar above the canvas. "Avoid the root" looks for a path that does not pass through the root, which is usually the more telling one. "Clear path" removes it.
+- **Records.** Every guideline in a sortable table: key, name and id, type, links, since, edits, characters. Search and the legend switches filter it, and a row opens the record. On a narrow canvas it keeps key, name and links.
+- Search, the version picker, playback, the legend switches and the full window work in all three views. A search hit that is still hidden in Explore is brought into the picture.
+
+Where the history comes from: one `GET /api/policy/render?area=&version=&render=full` per stored version (nine requests for the two demos together), fetched the first time a card or a record needs it, four at a time, and kept for the session. The text of each guideline is compared between versions in the browser. Edges with no confidence or source say so ("no confidence or source recorded"). A parent named in a guideline file with no edge behind it is labelled "child of, inferred".
+
+### Decision tree
+
+- **Hover card.** A question shows what it leads to (number of leaves and the labels they can end in) and, where a run recorded them, the fit answers that reached it, the cycle that accepted it, the impurity drop and router agreement. A leaf shows its label and the answers that reached it.
+- **Record in the panel.** Depth, leaves under it, longest path below, labels it can end in, and the run's own provenance fields.
+- **Folding.** A double-click on a question, the F key, or "Fold this branch" in the panel folds a branch into its question, which then carries a "+N" badge with the number of leaves inside. "Open all branches" in the legend opens everything. Selecting a node or walking a decision opens whatever is in the way.
+- **Flow.** Only when a run recorded fit counts on its leaves: branches are drawn wider where more fit answers went, and each leaf has a small meter for the share of its answers that carry the leaf's own label. The hand-written example has no counts, so it keeps plain branches and no meters. That was checked with the two offline simulated runs from the second round (PR 3's `--simulate-accuracy` in dry run mode). They were never committed and carry the dry run banner in the view.
+
+### How it is built
+
+- `web/graph-explorer.js` (new) holds everything above for the graph. `web/policy-graph.js` stays the owner of the data, the map and the panel. It calls optional hooks on `window.rushGraphExplorer` (`shell`, `drawn`, `painted`, `panel`, `zoom`, `pathTo`, `linksMoved`) and shares its state and helpers as `window.rushPolicyGraph`. If `graph-explorer.js` is not loaded the map works as before.
+- `web/explorer.css` (new, last sheet). The canvas that shows is chosen by `#policyGraphSvgWrap[data-graph-mode]`.
+- `web/tree-view.js` and `web/tree.css` carry the tree changes. `web/lab.js` knows the two new addresses.
+- No Python file changed and no route was added. Every request is a GET that existed before.
+
+Things worth knowing before editing:
+
+- The details panel carries `data-node-id` for its own node. The panel's click handler now ignores a click that resolves to the panel itself. Before, every click inside the panel filled it again, which closed a fold the moment it opened. Do not put `data-node-id` on a wrapper inside the panel unless a click on it should jump to that node.
+- In `graph-explorer.js` the policy history object is named `history`, so the browser's is written `window.history`.
+- A `toggle` event does not bubble and arrives after the fold has moved. The open folds are read from the page before the record is filled again.
+- Link widths are set through the CSS variable `--pgx-w` (and `--tv-w` in the tree) so the path and trace styles can still override them.
+
+Files: new `web/graph-explorer.js`, `web/explorer.css`. Changed `web/policy-graph.js`, `web/tree-view.js`, `web/tree.css`, `web/lab.js`, `web/index.html`, `tests/smoke.cjs`, `tests/layout.cjs`.
+
+Screenshots: `screenshots/design-system/explorer-start.jpg`, `explorer-hover-card.jpg`, `explorer-record-and-path.jpg`, `explorer-records.jpg`, `explorer-light.jpg`, `explorer-phones.jpg`, `tree-hover-card.jpg` and `tree-folded-branch.jpg`. The tree ones show the hand-written example.
+
+### Checks for the fourth round
+
+| Check | Result |
+| --- | --- |
+| `RUSH_PORTABLE=1 python -m pytest -q tests` | 716 passed, 3 skipped, 1 failed (the same known failure as before). |
+| `validate_foundation.py`, `validate_web_sampler.js`, `node --check` on every `web/*.js` and both browser tests | Passed. |
+| `tests/smoke.cjs` at 390 and 1440 wide with `RUSH_SMOKE_NO_RUN_DATA=1` | Passed. It now also opens Explore, opens everything and starts over, sorts Records, opens a record and its History fold with a real click, traces a path, checks it on the map, clears it, and folds and reopens a tree branch. The real click is what found the fold bug described above. |
+| `tests/layout.cjs` | Widths 320 to 1366 pass with the three graph views added, then the expected stop at the Summary detail row. |
+| Overflow and split-word sweep: 11 widths from 320 to 1440, both demos, Explore with everything open, a record with every fold open, a traced path, Records, the map, a tree question, a folded branch and a leaf | None. No page errors. |
+| Scripted walk of the graph at 1280 and 402 wide: direct address, double-click and badge, hover cards, record facts and folds, version buttons, shift-click path, "Avoid the root", path on the map, size by, search, keyboard, drag and Reset, Records sort, row and search, dataset switch | All as expected. No request other than GET was sent. |
+| Scripted walk of the tree at 1280 and 402 wide on the example and on the two local simulated runs: hover card, fold by double-click, F and the panel button, "Open all branches", a walk through a folded branch, flow widths and meters only where counts exist | All as expected. |
+| Playback in Explore, and the three addresses with the API blocked | Playback steps through the versions and marks new nodes. With the API blocked each view shows one notice and no page error. |
+| Label overlap in Explore with everything open, both demos, at 1440, 1024 and 402 wide | None. |
+| Both themes, desktop and phone, by eye | Fine. |
+
+### Left for the next round
+
+1. Explore positions are not saved. A reload or a version change lays the picture out again.
+2. The history is compared in the browser from the full render of every version. With many versions that is one request each. A small server route that returns per-guideline history would be cheaper, and could carry the proposal that made each edit.
+3. Most edges in the two demo policies record no confidence or source, so the link cards and the connection records are thin until the drafter writes those fields.
+4. The tree's flow widths and meters have only been seen on simulated runs. Look at them again when the first real tree run is on disk.
+5. Touch has no hover, so on a phone the card appears for the selected node only, and folding in Explore is a double-tap or the badge.
+
+## Fifth round: the Prompt lab prototype merged in
+
+Asked for by Attila on 2026-12-19 (about 18:04 UTC): "Once you finish, make sure to review and merge with this branch", naming `explore/prompt-lab` at `8016b7e`. He described it as a prototype inspired by d-ai-trader and the Panama Papers interface, with a knowledge graph, decision trees and a learning sandbox where changing a training label refits the tree.
+
+### Where the prototype came from
+
+The branch was not on GitHub. It was a local branch on the mini, made by another agent, in a repository whose history holds notes that are private to the mini. That history was not pushed. With Attila's yes (decision card, 2026-12-19 about 19:25 UTC) a clean copy went to GitHub instead, as the branch `explore/prompt-lab` (tip `59e15be`): the prototype's files as one commit on top of `claude/mini-live-build` at `07486c1`, plus its handoff note as a second commit. Its content is the same as `8016b7e`. Only the history differs.
+
+On this branch the round is two commits. `7ab596b` carries the ported code, made while the clean copy was still on its way to GitHub. The merge commit after it names `explore/prompt-lab` as its second parent, so GitHub shows the prototype as merged, and brings the prototype's own two documents: [docs/prompt-lab.md](../prompt-lab.md), a guide for reviewers whose control names were updated for the merged page, and [HANDOFF-prompt-lab.md](HANDOFF-prompt-lab.md), its handoff note with a short preface.
+
+### How "merge" was read
+
+The prototype and the third and fourth rounds of this branch answer the same request twice. Both add a Prompt lab tab, both redraw the knowledge graph with search, a path finder and a details panel, and both show a decision tree. Keeping both would give the site two Prompt lab tabs and two graphs. So the merge keeps one Prompt lab, the one from this branch, and brings in what only the prototype had. Attila has not confirmed that reading. If he wants the prototype's page as it was, it is intact on `explore/prompt-lab`.
+
+In git terms: the five files both branches changed (`web/index.html`, `web/experiment.js`, `web/policy-graph.js`, `tests/layout.cjs`, `tests/smoke.cjs`) were taken from this branch and then edited by hand. A line-by-line merge of those files produces a page that loads and is broken (two elements with one id, two click handlers on one button).
+
+### What came across
+
+- **Learning sandbox**, a fifth part of the Prompt lab between "Decision tree" and "Version history". Addresses: `#lab-sandbox`, and the prototype's `#prompt-lab` opens it too. It fits a small decision tree in the page from twelve synthetic examples (retouched portraits in the GenAI demo, handwritten 4 or 9 in MNIST). Changing a label count under "Training examples" refits the tree at once, lists the answer pairs whose outcome changed, and each of them can be replayed against the original tree. "Test a case" walks one case down the tree, a node opens its label distribution, Gini impurity and split gain, and "Max depth" switches between one and two questions. "Related guidelines" opens the matching guideline in the knowledge graph part.
+- `web/decision-tree.js` (the learner) and `web/graph-path.js` (shortest path), byte for byte as the prototype had them, with their unit tests `tests/decision-tree.test.cjs` and `tests/graph-path.test.cjs` (`node --test tests/*.test.cjs`, 9 tests).
+- **The path finder now runs on `graph-path.js`.** `searchPath` in `web/graph-explorer.js` used its own search. It now filters and orders the links (legend switches, "Avoid the root", links that are not to the root first) and hands them to `RushGraphPath.shortest`, which is the tested one. The result is the same as before on both demo policies.
+- **Path steps name the recorded relationship.** Each step in the path bar shows the edge type from the policy files ("boundary with", "confused with") and an arrow for which of the two guidelines records it. The tip adds the kind of link and the source, where one is recorded.
+- **Back in the guideline record.** After moving from one guideline to another the record has a Back button that walks the trail one step at a time.
+- **Front matter as written.** The "Coverage and sources" fold ends with the guideline file's front matter, unparsed.
+- **"View vX" in a run's cycle ledger selects that cycle too**, so the graph does not open beside the changes of another cycle (`selectPolicyCycle` in `web/experiment.js`).
+- **A reply for the wrong policy is refused.** `loadGraph` in `web/policy-graph.js` checks the area and the version of the reply against what it asked for. A loaded version that the version list leaves out still gets an entry in the field.
+- `web/policy-graph.js` now sends a `rush-policy-graph-changed` event on `window` each time a graph is drawn or fails to load. The sandbox listens to it to show only guidelines that the loaded version has.
+- **A jump between lab parts can be undone with Back.** `rushLab.open()` in `web/lab.js` adds a history entry when it moves from one part to another inside the lab, so Back after "Related guidelines" returns to the sandbox. Choosing a part on the switch still replaces the address, as before.
+- `tests/prompt-lab.cjs`, the prototype's browser test, rewritten for the merged page. It keeps the prototype's exact expectations for the sandbox (the outcome of each case, the counts in a node, the unknown answer, the depth limit, the one changed label and its replay) and its check that a late graph reply for another version is not drawn. Its steps for the prototype's own graph view are replaced by the same intent on this branch's graph: a related guideline opens, the front matter shows, Back walks the trail, a traced path names its steps, and "View vX" selects its cycle where the open run has one.
+
+### What did not come across, and why
+
+| Prototype piece | Why not |
+| --- | --- |
+| `web/policy-network.js`, `web/policy-network.css` (its own graph view) | This branch's map, Explore and Records views cover it. Two renderers for one graph would have to be kept in step. |
+| Its own tab, page head and `#promptLab` section | The lab's switch takes their place. The tab would have been a second "Prompt lab" in the navigation. |
+| A filter by recorded relationship type | The legend here filters by kind of link (to the root, within a family, between families, often confused). A second filter by edge type is a real addition and is listed below. |
+| The browser's Fullscreen API for the graph | "Full window" here fills the page without it. Fullscreen is refused inside some embedded views and on iPhone Safari. |
+| A notice when the graph shows another version than the selected cycle, and run health only for the cycle's own version | A behaviour choice. See "For Attila to decide". |
+| Following the newest catalog version when no run is open | Same. |
+
+### How it is built
+
+- `web/prompt-lab.js` is the prototype's file with four changes: no page switching of its own (`web/lab.js` does that), headings two levels lower (h4 and h5 under the pane's h3), "Related guidelines" reads the loaded graph from `window.rushPolicyGraph` and refreshes on `rush-policy-graph-changed`, and a new header comment. The examples are written in that file. It makes no request and keeps nothing after a reload.
+- `web/prompt-lab.css` is the prototype's tree and editor rules with every selector prefixed by `#lab-sandbox`. That prefix is what lets them win over the shared button, field and table rules of the tool views (`main :is(#experiment,…) button` and friends in `system.css`), because the lab is a view of the Run section. A short block at the end of the sheet puts the site's arrow back on the two kinds of list, keeps the training table at four equal columns on a phone, and lets its head wrap without splitting words.
+- `web/lab.js` knows the fifth part (`MODES`, `MODE_HASH`, `HASH_MODE`, `panes`). `web/lab.css` gives the switch room for five buttons. On a phone they sit two to a row and the fifth takes a full row.
+- With the API offline the lab shows its one notice and hides every part, the sandbox included, although the sandbox needs no API. Left as it was for now.
+
+Files: new `web/prompt-lab.js`, `web/prompt-lab.css`, `web/decision-tree.js`, `web/graph-path.js`, `tests/decision-tree.test.cjs`, `tests/graph-path.test.cjs`, `tests/prompt-lab.cjs`, `docs/prompt-lab.md`, `docs/ai-handoff/HANDOFF-prompt-lab.md`. Changed `web/index.html`, `web/lab.js`, `web/lab.css`, `web/experiment.js`, `web/policy-graph.js`, `web/graph-explorer.js`, `web/explorer.css`, `tests/smoke.cjs`, `tests/layout.cjs`, `AGENTS.md`.
+
+Screenshots: `screenshots/design-system/sandbox-desktop.jpg`, `sandbox-edited.jpg`, `sandbox-light.jpg` and `sandbox-phone.jpg`.
+
+### For Attila to decide
+
+1. Whether the learning sandbox ships on the public site. It is labelled "Synthetic" in its banner and under its title, and it says it is not a result. It is still a tree with counts on a page that otherwise shows real policies.
+2. A filter by recorded relationship type in the graph, next to the legend's switches.
+3. Whether the graph should say so when it shows a version other than the selected cycle's, and show run health only for the cycle's own version.
+4. Whether browsing versions by hand should pause the automatic follow of a live run (it does today for the cycle strip), and whether the lab should follow the newest catalog version when no run is open.
+5. The sandbox's wording, which is the prototype's except for the pane head and the banner.
+
+### Checks for the fifth round
+
+Run on the tree of this round's merge commit in a cloud clone, Chromium through Playwright.
+
+| Check | Result |
+| --- | --- |
+| `RUSH_PORTABLE=1 python -m pytest -q tests` | 716 passed, 3 skipped, 1 failed (the same known failure as before). |
+| `node --test tests/*.test.cjs` | 9 passed. These are the prototype's unit tests for the learner and the path search. |
+| `validate_foundation.py`, `validate_web_sampler.js`, `node --check` on every `web/*.js`, `tests/*.cjs` and `scripts/*.js` | Passed. |
+| The four ported files against the prototype (`web/decision-tree.js`, `web/graph-path.js` and their two tests) | Same SHA-256 as on the mini. |
+| `tests/smoke.cjs` at 390 and 1440 wide with `RUSH_SMOKE_NO_RUN_DATA=1` | Passed. It now also opens the sandbox, checks its address and its synthetic notice, changes a label count with a real selection, waits for the tree to refit, replays the changed decision and restores the examples. The test fails on any request that is not a GET, so it also shows the sandbox sends nothing. |
+| `tests/prompt-lab.cjs` (`RUSH_BASE_URL=http://127.0.0.1:8876 node tests/prompt-lab.cjs`) | Passed for both demos, and the late reply check passed. On MNIST it clicked "View v7.1" on a recorded run and found cycle 1 selected. It found that Back did not return from a related guideline to the sandbox, which is what the `rushLab.open()` change above fixes. |
+| `tests/layout.cjs` | Widths 320 to 1366 pass with the sandbox added to the lab parts, then the expected stop at the Summary detail row. |
+| Overflow, clipped boxes, split words and overlapping tree nodes in the sandbox: 10 widths from 320 to 1440, both demos, four states (start, a changed label, a node opened, depth 1) | None. No page errors. |
+| The earlier sweeps again, because `lab.css` and `explorer.css` changed: the lab parts at 11 widths, and the explorer and tree states at 320, 402, 768 and 1280 | None. |
+| Scripted walk of the graph at 1280 wide (the fourth round's walk) with the path finder on `graph-path.js` | All as expected. The path and "Avoid the root" steps find the same paths as before, now with type and direction on each step. No request other than GET. |
+| Back trail, front matter and path steps at 1280 wide: three guidelines in a row with a real click on a connection, Back twice, the front matter of the file, a traced path | Back walks the trail and disappears at its start. The front matter shows. |
+| Sandbox walk at 1440 and 402 wide: refit, comparison, replay, node details, "Related guidelines" opens the graph on that guideline, `#prompt-lab` opens the sandbox | All as expected. No request other than GET. |
+| "View vX" on a recorded MNIST run's ledger, three cycles | Each opens the lab's graph on its own version with its own cycle selected in the strip ("After k=2: v7.2 in force"). GenAI has no recorded run in a clone. |
+| Both themes, desktop and phone, by eye | Fine. |
+
+### Left for the next round
+
+1. The sandbox learns from examples written into `web/prompt-lab.js`. Learning from real labels and an independent validation are future work, as the prototype's own notes say. [docs/prompt-lab.md](../prompt-lab.md) lists the checks the prototype proposes before any production use.
+2. The sandbox and the decision tree part are two different things with similar pictures: one fits a toy tree in the page, the other shows the tree a run grew. If the sandbox stays, it could start from a real run's fit answers once a tree run is on disk.
+3. The sandbox is hidden with the rest of the lab when the API is offline.
+4. Items 2 to 4 under "For Attila to decide".
+
+## Sixth round: nothing machine-specific in public
+
+Attila, 2026-12-19: "Scrub anything that's not needed in public. Internal local paths can remain in notes on our machine with a git ignore". Same branch, one commit after the merge commit `97feb7e`. Published git history was not rewritten, so earlier commits still contain what this round removed. Rewriting history is a separate decision for Attila: it would break the open pull requests and every clone, including the checkout the live site runs on, and nothing removed here is a secret.
+
+The rule, now in `AGENTS.md`: tracked files and API responses carry no absolute path, home folder, user name, host name or service label, and no commands for operating a host. Machine notes go in `local-notes/` or a `*.local.md` file, both ignored by git.
+
+What changed:
+
+- **What the site returns.** `GET /api/health` no longer has `repo_root` (nothing read it). `GET /api/area-stats` gives `manifest` relative to the repository root; the Run page only tests how that value ends. Every JSON response now passes through `public_text` in `pipeline/web/handlers_runs.py`, which replaces the repository root with `<repo>` and the home folder with `~`. That covers the `log_tail` in run status, error messages built from exceptions, and anything a stored run file may hold. It skips a home folder such as `/root`, which is too short to replace safely.
+- **Job files.** The static allow list served everything under `data/runs/`, including `data/runs/_jobs/`, where the job state files and job logs record command lines and absolute paths. A check on the mini with real data found this after the first scrub commit: the JSON filter never sees a static file. `pipeline/web/_safety.py` now answers 404 for any entry under `data/runs/` whose name starts with `_` (job files and archives), by the address asked and by the file it resolves to. No page loads those files, and run status still comes from `/api/jobs` and `/api/runs/<id>/status`, which pass through the filter. On the mini this file has to be added to the release overlay.
+- **Files.** Absolute paths were replaced in `pipeline/providers/openai_client.py` (a docstring), `docs/web/api-contract.md`, `docs/EXECUTION-PLAN-bulk-labeling-v1.md`, `docs/openai-labeling-source-review.md`, `docs/ai-handoff/SESSION-2026-07-05-fable5.md`, `data/images/genai-classification/README.md` and the first line of `tests/smoke.cjs`. `.claude/launch.json` now starts its five preview servers with paths relative to the project folder, which is the folder Claude Code starts them in, and leaves out `--repo-root`, which defaults to the checkout.
+- **Handoffs.** `HANDOFF-mac-mini-rush-ui.md`, `HANDOFF-mini-live-build.md`, `HANDOFF-prompt-lab.md` and `HANDOFF.md` no longer give the mini's folder layout, the launch agent's label or the commands for checking, switching and rolling back the service. They say what each step is and point to the machine notes. The full text is still in the mini's local RUSH-ui handoff, which was never pushed.
+- **Two tests that always failed on the mini.** `tests/test_run_registry.py` named the mini's home folder to prove the runner path is not hardcoded, so both tests failed whenever pytest ran from that folder. They now check that the interpreter is the checkout's or the running one. Not yet run on the mini.
+- **Guard.** `tests/test_public_hygiene.py` scans every tracked text file for a home folder with a user name, the GitHub folder under a home directory, the macOS private temporary folder and a launch agent label (the patterns are at the top of the test), checks that the notes folder is ignored, checks the `manifest` value, and checks the response filter. Placeholders such as `/Users/someone` pass.
+- **The memory index.** Four chunks of `docs/ai-handoff/memory-embeddings/index.jsonl` had their text patched by hand. Their vectors are unchanged, because the embedding model is not available in a cloud clone. Rebuild with `scripts/build_memory_embeddings.py` on a machine that has it.
+
+Left as it is, on purpose:
+
+- `postgresql:///adobi`, the default label store address in `pipeline/labelstore/__init__.py` and `pipeline/label_cache.py`. It is a working default, and changing it could point a machine at another database. `RUSH_DB_URL` overrides it.
+- `~/Downloads/mnist_png`, a default source folder in two scripts and the MNIST notes. It names no user.
+- The loopback port 8766, which is the web server's default in code.
+- The names "Mac mini" and "RUSH-ui", commit hashes and build ids in the handoffs.
+
+Checks, cloud clone: `RUSH_PORTABLE=1 pytest -q tests` gave 721 passed, 3 skipped and the one known failure in `tests/test_panel_defaults.py`. A job file placed in `data/runs/_jobs/` answered 404 as a file while `/api/jobs` and the run status still listed it with `<repo>` in place of the folder. A sweep of every GET route found no absolute path in any response. `tests/smoke.cjs` passed for both datasets at 390 and 1440 pixels. Not checked: responses on the mini with real run data, and the launch configurations on Attila's MacBook.
+
+## Seventh round: what the first test on real data found
+
+The mini tested `97feb7e` with real run data before the release. All tests passed and every number matched the previous build. Its readers found four faults that a cloud clone could not show, because the clone has no GenAI anchors and no Summary rows. Fixed in the commit after `6966c9e`:
+
+- **Version history, phone.** The "Anchors by class" chips broke words in the middle (a long GenAI class does not fit one line at 402 pixels). The chip now wraps between its parts and never inside a word (`web/history.css`).
+- **Summary, judge card.** A long node id ran out of the card. The Node fact now takes the full row and may wrap (`fact(term, value, wide)` in `web/summary.js`, `.result-fact--wide` in `web/results.css`).
+- **Summary, phone.** The Cycle and Evaluation pickers sat side by side and cut off their text. At 520 pixels and below each picker has its own row.
+- **Font downloaded twice.** The server adds a build version to every quoted local address in `index.html`, the stylesheet asks for the font without one, so the preloaded copy was never used. The preload address is written without quotes on purpose, with a comment, so the server leaves it alone.
+- Asset string `rush-ui-r92`.
+
+Checked in a cloud clone with stand-in content (long class names put into the chips, a hand-built judge card, long picker texts): no split word and no overflow from 320 to 1440 pixels, one request per font. `tests/smoke.cjs` passed at 390 and 1440. Not checked: the same pages with real data, which only the mini has.
+
+Still open from that test:
+
+- `GET /api/tree-experiments/<id>` builds only part of its answer from an allow list: cycles, the splits inside a cycle, drafter rows and the tree files pass mostly whole. Nothing is exposed today, because the mini has no tree run, and absolute paths are now replaced by the response filter. Tighten it before the first tree run lands on the mini.
+- Older than this branch: "Read the prompt template" and "Read the specification" lead to a 404 page. The MNIST Prompt lab opens on a run at v0.1 while the graph and the compiled policy show v9.2. The "majority ≠ SME" count means "every judge wrong". Refresh on Summary resets the cycle and the evaluation.
+- A preview server started from another folder answers 404 on `/api/insights` and `/api/decision-quality`, because those two read `data/runs` relative to the working folder. Start a preview from the checkout.
+
+## Checks
+
+Run on the final tree of the first round in a cloud clone, Chromium through Playwright:
+
+| Check | Result |
+| --- | --- |
+| `RUSH_PORTABLE=1 python -m pytest -q tests` | 702 passed, 3 skipped, 1 failed. The failure is `tests/test_panel_defaults.py::test_run_trigger_default_panel_is_diverse_low_reasoning`, which also fails on the base `07486c1`. It is waiting on Attila's choice of the Gemini default and is not touched here. |
+| `python scripts/validate_foundation.py` | Passed. |
+| `node scripts/validate_web_sampler.js` | Passed. |
+| `node --check` on every `web/*.js` | Passed. |
+| `tests/smoke.cjs` at 390 and 1440 wide | Passed with `RUSH_SMOKE_NO_RUN_DATA=1` (see below). |
+| `tests/layout.cjs` | Widths 320 to 1366 pass. It then stops at the Summary detail row, which needs run outputs that are not in a clone. |
+| Horizontal overflow, 15 widths from 320 to 1920, five views, both demos | None. No page errors. |
+| Deep links (`#about-prices`, `#about-details`, `#about-example`) and scroll reveal with motion on | Land under the sticky bar. Nothing stays hidden. |
+
+The two browser tests now run outside the mini:
+
+```
+export NODE_PATH=$(npm root -g)          # if Playwright is installed globally
+RUSH_SMOKE_NO_RUN_DATA=1 node tests/smoke.cjs http://127.0.0.1:8876 /tmp/smoke
+RUSH_LAYOUT_DEMO=mnist RUSH_BASE_URL=http://127.0.0.1:8876 node tests/layout.cjs
+```
+
+`RUSH_SMOKE_NO_RUN_DATA=1` treats missing files under `/data/runs/` as optional. Leave it unset on the mini so the test stays strict there.
+
+## Not verified. Please check on the mini before a release.
+
+- **Real run data.** A clone has no `data/runs` outputs. Summary rows, benchmark scores, review resolutions and some evidence images were only seen with throwaway fixture data that was never committed. MNIST run history (six recorded runs) was seen with real data. GenAI has no recorded runs in a clone, so only its empty states were seen.
+- Safari, Firefox, a physical phone and screen readers. All checks were Chromium.
+- `tests/layout.cjs` to the end, and `tests/smoke.cjs` without `RUSH_SMOKE_NO_RUN_DATA`.
+- No run was started and nothing was posted to the API, by design.
+
+## What is left
+
+1. Test on the mini with real data, then decide on the copy and behaviour changes above.
+2. Dead rules. `styles.css`, `interface.css` and `workspace.css` still carry rules the new sheets override. They are harmless but can be pruned once this is settled.
+3. Chart series colours in `history.css` are tuned by eye. A validated colour-blind-safe set of `--series-*` tokens in `system.css` would be better.
+4. The GenAI policy graph is dense between about 768 and 1280 wide, and labels crowd. The cycle stepper scrolls sideways on phones when a run has many cycles.
+5. The provenance links to `../docs/mnist-prompt-v0.md` and `../docs/llm-prompt-template.md` return 404 because the server does not serve `/docs/`. This was already the case on the base.
+6. A few strings in `experiment.js` still use long dashes as placeholders for missing values.
+7. The older handoff notes and `AGENTS.md` describe `web/loop-art.js` as present but unused. It is now deleted.
+8. Attila has not confirmed that the second demo card (his public Claude artifact) is the demo he meant. See the loop hero note.

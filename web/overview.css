@@ -1,0 +1,450 @@
+/* Overview page. Loaded after system.css. See the header of system.css for the rules.
+
+   This sheet arranges the landing page that about.js builds: hero, jump links, section
+   heads, the review loop walkthrough, the cost calculator, the folds and the end links.
+   Buttons and fields are the system's own (.ui-btn, .ui-field). Three neighbours hold the
+   rest: loop-hero.css (the animated stage), demo-showcase.css (the two demo cards) and
+   review.css (the long-form content inside the technical reference). */
+
+/* 1. Page frame */
+main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
+#aboutContent section {padding-inline:0}
+#aboutContent {font-size:16px;line-height:1.6}
+#aboutContent [data-stage="1"] {--tone:var(--stage-1)}
+#aboutContent [data-stage="2"] {--tone:var(--stage-2)}
+#aboutContent [data-stage="3"] {--tone:var(--stage-3)}
+#aboutContent [data-stage="4"] {--tone:var(--stage-4)}
+.ov-sr {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.overline {
+  display:flex;align-items:center;gap:12px;margin:0 0 16px;
+  font:600 12px/1.4 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--nav-ink);
+}
+.overline::before {content:'';flex:none;width:26px;height:2px;background:currentColor}
+
+/* 2. Hero */
+.intro-spread {
+  position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);align-items:center;
+  gap:clamp(24px,3.4vw,48px);padding:clamp(40px,5vw,72px) 0 clamp(40px,4.6vw,64px);
+}
+.intro-spread::before {
+  content:'';position:absolute;z-index:-1;inset:0;pointer-events:none;
+  background:radial-gradient(circle,var(--grid-dot) 1px,transparent 1.6px) 0 0/24px 24px;
+  -webkit-mask-image:radial-gradient(64% 78% at 30% 46%,var(--text),transparent 74%);
+  mask-image:radial-gradient(64% 78% at 30% 46%,var(--text),transparent 74%);
+}
+.intro-copy {min-width:0}
+.intro-copy .overline {margin-bottom:22px}
+.intro-spread h1 {
+  margin:0 0 22px;font-size:clamp(33px,4.3vw,58px);font-weight:650;line-height:1.05;letter-spacing:-.036em;
+  color:var(--text);text-wrap:balance;
+}
+.intro-spread h1 span {color:var(--nav-ink)}
+.intro-text {
+  max-width:48ch;margin:0;font-size:clamp(16px,1.36vw,18.5px);line-height:1.6;letter-spacing:-.006em;color:var(--muted);text-wrap:pretty;
+}
+.intro-actions {display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+.intro-actions .ui-btn {min-height:48px;padding:0 20px;font-size:15px}
+.intro-actions .glyph {width:17px;height:17px}
+.intro-spread .loop-hero {width:100%;min-width:0}
+
+/* 3. Jump links */
+.about-jumps {
+  display:flex;align-items:center;flex-wrap:wrap;gap:0 clamp(4px,1.6vw,20px);padding:8px 0;border-block:1px solid var(--line);
+}
+.about-jumps .ui-kicker {margin-right:clamp(8px,2vw,28px)}
+.about-jumps a {
+  display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:0 12px;border-radius:var(--r-sm);
+  font-size:14px;font-weight:550;color:var(--muted);
+}
+.about-jumps a:hover {color:var(--nav-ink);background:var(--tint)}
+.about-jumps a .glyph {width:17px;height:17px}
+.about-jumps a .glyph:last-child {width:14px;height:14px;opacity:.75}
+
+/* 4. Sections */
+.topic {padding-top:clamp(56px,6.6vw,92px)}
+.topic-head {display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px 28px;margin-bottom:26px}
+.topic-head .overline {margin-bottom:12px}
+.topic-head h2 {
+  margin:0;font-size:clamp(26px,2.6vw,36px);font-weight:640;line-height:1.12;letter-spacing:-.03em;color:var(--text);text-wrap:balance;
+}
+.context-note {display:inline-flex;align-items:center;gap:8px;margin:0 0 4px;font-size:14px;line-height:1.5;color:var(--muted);font-variant-numeric:tabular-nums}
+.context-note i {width:3px;height:3px;border-radius:50%;background:currentColor}
+.context-note .glyph {width:17px;height:17px}
+.topic-lede {
+  max-width:74ch;margin:-8px 0 28px;font-size:clamp(15px,1.25vw,17px);line-height:1.6;color:var(--muted);text-wrap:pretty;
+}
+
+/* 5. The review loop. One case moves through four stages. The tabs carry the stage
+      colours and numbers of the hero, and a line under them shows how far the case is. */
+.walkthrough {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);grid-template-rows:auto auto 1fr;overflow:hidden;
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-2);
+  scroll-margin-top:calc(var(--topbar-h) + 14px);
+}
+.stages {
+  grid-column:1/-1;position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  background:var(--well);border-bottom:1px solid var(--line);
+}
+.stages::after {
+  content:'';position:absolute;left:0;bottom:-1px;height:2px;width:calc(var(--progress,.25) * 100%);border-radius:0 2px 2px 0;
+  background:linear-gradient(90deg,var(--stage-1) 12.5%,var(--stage-2) 37.5%,var(--stage-3) 62.5%,var(--stage-4) 87.5%) 0 0/calc(100% / var(--progress,.25)) 100% no-repeat;
+}
+.stages button {
+  position:relative;display:flex;align-items:center;gap:13px;min-width:0;min-height:74px;padding:0 clamp(12px,1.9vw,24px);
+  border:0;border-radius:0;background:none;color:var(--muted);
+  font:560 15px/1.25 var(--font-sans);letter-spacing:-.005em;text-align:left;cursor:pointer;
+}
+.stages button + button {box-shadow:-1px 0 var(--hairline)}
+.stages button:hover {color:var(--text);background:color-mix(in srgb,var(--tone) 7%,transparent)}
+.stages button[aria-pressed=true] {
+  color:var(--text);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--tone) 15%,transparent),color-mix(in srgb,var(--tone) 4%,transparent));
+}
+.stages button:focus-visible {outline-offset:-4px}
+.stage-num {
+  flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;
+  border:1.5px solid color-mix(in srgb,var(--tone) 55%,transparent);color:var(--tone);
+  font:600 12px/1 var(--mono);letter-spacing:.02em;font-variant-numeric:tabular-nums;
+}
+.stages .is-done .stage-num {border-color:transparent;background:color-mix(in srgb,var(--tone) 20%,transparent)}
+.stages [aria-pressed=true] .stage-num {
+  border-color:var(--tone);background:var(--tone);color:var(--bg);box-shadow:0 0 0 4px color-mix(in srgb,var(--tone) 22%,transparent);
+}
+
+/* Every step's panel sits in the same two cells. The hidden copies in .case-sizer hold the
+   height of the tallest step, so the buttons below do not move from step to step. */
+#case-body,.case-sizer {display:contents}
+.case-sizer > * {visibility:hidden;pointer-events:none}
+.case-copy {grid-area:2/1;min-width:0;padding:clamp(26px,3.1vw,42px) clamp(22px,3vw,40px) 0 clamp(22px,3.2vw,44px)}
+.case-kicker {
+  display:flex;align-items:center;gap:10px;margin:0 0 14px;
+  font:600 12px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--tone);font-variant-numeric:tabular-nums;
+}
+.case-kicker span {opacity:.7}
+.case-copy h3 {
+  margin:0 0 14px;font-size:clamp(22px,2.15vw,29px);font-weight:630;line-height:1.2;letter-spacing:-.025em;color:var(--text);text-wrap:balance;
+}
+.case-text {max-width:50ch;margin:0;font-size:16px;line-height:1.65;color:var(--muted);text-wrap:pretty}
+.case-note {
+  display:flex;gap:10px;max-width:50ch;margin:20px 0 0;padding:12px 14px;border-radius:var(--r-md);
+  border:1px solid color-mix(in srgb,var(--tone) 24%,transparent);background:color-mix(in srgb,var(--tone) 7%,transparent);
+  font-size:14.5px;line-height:1.55;color:var(--text);text-wrap:pretty;
+}
+.case-note .glyph {width:17px;height:17px;margin-top:2.5px;color:var(--tone)}
+.case-actions {
+  grid-area:3/1;align-self:start;display:flex;align-items:center;flex-wrap:wrap;gap:10px;
+  padding:26px clamp(22px,3vw,40px) clamp(26px,3.1vw,42px) clamp(22px,3.2vw,44px);
+}
+.case-actions .ui-btn {min-height:44px}
+.case-actions .glyph {width:17px;height:17px}
+#next-stage {min-width:142px}
+#step-count {margin-left:8px;font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-variant-numeric:tabular-nums}
+
+.evidence {
+  grid-area:2/2/4/3;min-width:0;padding:clamp(20px,2.6vw,34px);border-left:1px solid var(--line);
+  background:
+    radial-gradient(440px 240px at 88% -20px,color-mix(in srgb,var(--tone) 13%,transparent),transparent 72%),
+    radial-gradient(circle,var(--grid-dot) 1px,transparent 1.6px) 0 0/22px 22px,
+    var(--well);
+}
+.case-card {overflow:hidden;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-2)}
+.case-file {display:flex;align-items:center;gap:14px;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--panel-2)}
+.case-thumb {
+  flex:none;display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--edge);border-radius:var(--r-md);
+  background:var(--well);color:var(--text);font:italic 500 26px/1 var(--font-sans);box-shadow:inset 0 1px 2px var(--hairline);
+}
+.case-thumb .glyph {width:22px;height:22px;color:var(--muted)}
+.case-ref {display:grid;gap:4px;min-width:0}
+.case-ref small,.case-entry small {font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.case-ref b {font-size:16px;font-weight:620;line-height:1.25;letter-spacing:-.01em;color:var(--text)}
+.case-entries {list-style:none;margin:0;padding:8px 0}
+.case-entry {position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:0 14px;padding:10px 18px}
+.case-entry > div {display:grid;justify-items:start;gap:8px;min-width:0;padding-top:6px}
+.case-entry:not(:last-child)::after {content:'';position:absolute;left:31.5px;top:44px;bottom:-4px;width:1px;background:var(--line)}
+.entry-mark {
+  display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:var(--tone);
+  border:1px solid color-mix(in srgb,var(--tone) 40%,transparent);background:color-mix(in srgb,var(--tone) 12%,var(--panel));
+}
+.entry-mark .glyph {width:14px;height:14px;stroke-width:2}
+.case-entry.is-waiting > div {padding-bottom:6px}
+.case-entry.is-waiting .entry-mark {border-style:dashed;border-color:var(--edge);background:none;color:var(--muted)}
+.case-entry.is-current {background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 9%,transparent),transparent 78%)}
+.case-entry.is-current .entry-mark {box-shadow:0 0 0 4px color-mix(in srgb,var(--tone) 16%,transparent)}
+.case-entry.is-current small {color:var(--tone)}
+.case-entry strong {font-size:15.5px;font-weight:600;line-height:1.4;letter-spacing:-.008em;color:var(--text)}
+.case-entry.is-done .ruling {font-size:14.5px;font-weight:520}
+.votes {
+  justify-self:stretch;list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-md);background:var(--well);
+}
+.votes li {display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px;font-size:14.5px;font-weight:500;color:var(--text)}
+.votes li + li {border-top:1px solid var(--line)}
+.votes .ui-chip {margin-left:auto}
+.judge-name {white-space:nowrap}
+.judge-icon {
+  flex:none;display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--line);border-radius:var(--r-xs);
+  background:var(--panel-2);color:var(--muted);font:600 11px/1 var(--mono);
+}
+.vote-strip {display:flex;flex-wrap:wrap;gap:6px}
+.evidence .ui-chip {font-size:12.5px;white-space:normal}
+.evidence .ui-chip .glyph {width:12px;height:12px;stroke-width:2.6}
+.ruling {display:flex;align-items:flex-start;gap:8px}
+.ruling .glyph {width:18px;height:18px;margin-top:2px;color:var(--good-ink);stroke-width:2.2}
+.case-entry .addition {
+  justify-self:stretch;display:flex;gap:10px;padding:9px 12px;border-radius:var(--r-sm);
+  background:var(--good-fill);color:var(--good-ink);font:500 13.5px/1.55 var(--mono);letter-spacing:0;
+}
+.case-entry.is-done .addition {padding:6px 10px;font-size:12.5px}
+.addition > span:first-child {font-weight:700}
+.case-entry .pending {padding:4px 10px;font-size:13px}
+
+/* 6. Cost calculator */
+.calculator {overflow:hidden;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-2)}
+#about .cost-controls {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.3fr) auto;align-items:end;gap:14px;
+  margin:0;padding:20px 22px 22px;border-bottom:1px solid var(--line);
+}
+#about .cost-controls label {display:grid;gap:7px;min-width:0;font-size:13px;font-weight:560;line-height:1.3;color:var(--muted)}
+#about .cost-controls .ui-field {width:100%;min-width:0;height:var(--control-h);font-variant-numeric:tabular-nums}
+#about .cost-controls input:invalid {border-color:var(--red)}
+#about .cost-controls .ui-btn {grid-column:auto;justify-self:auto;width:auto;padding-inline:20px}
+#about .price-summary:not(:empty) {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 24px;margin:0;padding:16px 22px;
+  border-bottom:1px solid var(--line);background:linear-gradient(90deg,var(--active),color-mix(in srgb,var(--active) 30%,transparent));
+  font-size:15px;font-weight:500;
+}
+.price-summary-scope {display:grid;gap:2px}
+.price-summary-scope b {font-size:16px;font-weight:620;letter-spacing:-.01em;color:var(--text)}
+.price-summary-scope span {font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.price-summary-total {display:grid;justify-items:end;gap:3px;margin-left:auto}
+.price-summary-total small {font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+#about .price-summary strong {
+  font-size:clamp(24px,2.5vw,31px);font-weight:640;line-height:1.05;letter-spacing:-.025em;color:var(--nav-ink);font-variant-numeric:tabular-nums;
+}
+.price-scroll {overflow:auto;max-height:min(74vh,580px);background:var(--panel)}
+.price-scroll:focus-visible {outline-offset:-3px}
+/* Invalid input clears the rows: drop the bare header strip with them. */
+.price-scroll:has(tbody:empty) {display:none}
+.calculator:has(tbody:empty) .cost-controls {border-bottom:0}
+.prices {width:100%;border-collapse:separate;border-spacing:0;font-size:15px;line-height:1.4;font-variant-numeric:tabular-nums}
+.prices :is(th,td) {padding:13px 22px;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle;white-space:nowrap}
+.prices th:first-child {text-align:left}
+.prices thead th {
+  position:sticky;top:0;z-index:1;padding-block:12px;background:var(--panel-2);color:var(--muted);
+  font:500 11px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;
+}
+.prices tbody tr:last-child > * {border-bottom:0}
+.prices tbody th {position:relative;padding-left:67px;font:560 15px/1.35 var(--font-sans);color:var(--text)}
+.prices tr[data-provider=openai] {--mark:var(--green)}
+.prices tr[data-provider=anthropic] {--mark:var(--gold)}
+.prices tr[data-provider=google] {--mark:var(--blue)}
+.prices tr[data-provider=local] {--mark:var(--purple)}
+.provider-mark {
+  position:absolute;left:22px;top:50%;translate:0 -50%;display:grid;place-items:center;width:32px;height:32px;border-radius:var(--r-sm);
+  border:1px solid color-mix(in srgb,var(--mark,var(--muted)) 34%,transparent);background:color-mix(in srgb,var(--mark,var(--muted)) 13%,var(--panel));
+  color:var(--mark,var(--muted));font:650 13px/1 var(--mono);
+}
+.judge-label {display:flex;align-items:center;flex-wrap:wrap;gap:3px 9px}
+.prices .default-badge {margin:0;vertical-align:baseline}
+.prices th code {display:block;margin-top:2px;padding:0;background:none;color:var(--muted);font:450 12px/1.5 var(--mono)}
+.prices tr.is-pick > * {background:color-mix(in srgb,var(--active) 42%,transparent)}
+.prices tr.is-pick th {box-shadow:inset 2px 0 var(--selected)}
+.prices td[colspan] {font-size:14px;color:var(--muted)}
+.cost-bar {
+  position:relative;display:inline-block;vertical-align:middle;overflow:hidden;width:clamp(70px,11vw,150px);height:6px;margin-right:16px;
+  border-radius:var(--r-pill);background:color-mix(in srgb,var(--text) 9%,transparent);
+}
+.cost-bar::after {
+  content:'';position:absolute;inset:0 auto 0 0;width:max(3px,calc(var(--share,0) * 100%));border-radius:inherit;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--nav-ink) 50%,transparent),var(--nav-ink));
+}
+.cost-figure {display:inline-block;min-width:8.5ch;vertical-align:middle;font-weight:620;color:var(--text)}
+@media(hover:hover) {
+  .prices tbody tr:hover > * {background:color-mix(in srgb,var(--hover) 70%,transparent)}
+}
+.cost-notes {display:grid;gap:8px;margin-top:16px;font-size:14px;line-height:1.55;color:var(--muted)}
+.cost-notes p {max-width:92ch;margin:0;font-variant-numeric:tabular-nums}
+.sources {display:flex;align-items:center;flex-wrap:wrap;gap:4px 18px;margin-top:4px}
+.sources .ui-kicker {margin-right:4px}
+.sources a {display:inline-flex;align-items:center;min-height:32px;font-weight:550;color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
+.sources a:hover {text-decoration-thickness:2px}
+
+/* 7. Folds: the same disclosure as .run-fold, as a card */
+.doc-fold > summary {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 18px;padding:17px 22px;cursor:pointer;list-style:none;
+}
+.doc-fold > summary::-webkit-details-marker {display:none}
+.doc-fold > summary > span {font-size:17px;font-weight:620;line-height:1.35;letter-spacing:-.012em;color:var(--text)}
+.doc-fold > summary > small {grid-column:1;font-size:14px;line-height:1.5;color:var(--muted)}
+.doc-fold > summary::after {
+  content:'';grid-column:2;grid-row:1/3;width:30px;height:30px;border:1px solid var(--line);border-radius:var(--r-sm);
+  background:var(--well) var(--chevron) center/16px no-repeat;
+}
+.doc-fold[open] > summary::after {transform:rotate(180deg)}
+.doc-fold > summary:hover {background:color-mix(in srgb,var(--hover) 62%,transparent)}
+.doc-fold > summary:hover::after {border-color:var(--nav-ink)}
+.doc-fold > summary:focus-visible {outline-offset:-4px}
+.doc-fold[open] > summary {border-bottom:1px solid var(--line)}
+#about .about-doc {
+  overflow:hidden;max-width:none;margin:0;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-1);
+}
+.about-doc .doc-fold + .doc-fold {border-top:1px solid var(--line)}
+.doc-body {padding:24px 22px 30px}
+.hardware {overflow:hidden;margin-top:22px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-1)}
+.hardware p {max-width:86ch;margin:0;padding:18px 22px 22px;font-size:15px;line-height:1.65;color:var(--muted)}
+.hardware a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
+
+/* 8. End of page */
+.end-links {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;
+  margin-top:clamp(48px,6vw,80px);padding-top:22px;border-top:1px solid var(--line);
+}
+.end-links .ui-btn {min-height:46px}
+.end-links .ui-btn .glyph {width:17px;height:17px}
+.end-links .ui-btn--ghost {padding-left:0;color:var(--muted)}
+.end-links .ui-btn--ghost:hover {background:none;border-color:transparent;color:var(--nav-ink)}
+
+/* 9. Motion. Decoration only. */
+@media(prefers-reduced-motion:no-preference) {
+  .intro-copy > *,.intro-spread > .loop-hero {animation:ov-rise var(--slow) var(--ease) both}
+  .intro-copy > :nth-child(2) {animation-delay:.07s}
+  .intro-copy > :nth-child(3) {animation-delay:.14s}
+  .intro-copy > :nth-child(4) {animation-delay:.21s}
+  .intro-spread > .loop-hero {animation-duration:.7s;animation-delay:.16s}
+  .intro-actions .glyph:last-child,.end-links .glyph,.case-actions .glyph {transition:transform var(--base) var(--ease)}
+  .intro-actions .ui-btn:hover .glyph:last-child,.end-links .ui-btn:hover .glyph,#next-stage:hover .glyph {transform:translateX(3px)}
+  .intro-actions .demo-action:hover .glyph:last-child {transform:translate(2px,-2px)}
+  #prev-stage:hover:not(:disabled) .glyph {transform:translateX(-3px)}
+  .about-jumps a .glyph:last-child {transition:transform var(--base) var(--ease)}
+  .about-jumps a:hover .glyph:last-child {transform:translateY(2px)}
+
+  .stages::after {transition:width var(--slow) var(--ease)}
+  .stage-num {transition:background-color var(--base),border-color var(--base),color var(--base),box-shadow var(--base)}
+  #case-body .case-copy {animation:ov-step var(--slow) var(--ease) both}
+  #case-body .case-entry.is-current {animation:ov-entry var(--slow) var(--ease) both}
+  #case-body .case-entry.is-current .entry-mark {animation:ov-pop .5s var(--ease) both}
+  #case-body .is-current .votes li {animation:ov-entry var(--slow) var(--ease) both}
+  #case-body .is-current .votes li:nth-child(2) {animation-delay:.08s}
+  #case-body .is-current .votes li:nth-child(3) {animation-delay:.16s}
+  #case-body .is-current .addition {animation:ov-wipe .7s var(--ease) .12s both}
+  #case-body .is-current .pending::before {animation:ov-blink 1.6s ease-in-out infinite}
+  #case-body[data-from=before] .case-copy {--from:-14px}
+
+  .doc-fold > summary::after {transition:transform var(--base) var(--ease),border-color var(--fast)}
+  .doc-fold[open] > :not(summary) {animation:ov-rise var(--base) var(--ease) both}
+}
+@keyframes ov-rise {from {opacity:0;transform:translateY(14px)} to {opacity:1;transform:none}}
+@keyframes ov-step {from {opacity:0;transform:translateX(var(--from,14px))} to {opacity:1;transform:none}}
+@keyframes ov-entry {from {opacity:0;transform:translateY(8px)} to {opacity:1;transform:none}}
+@keyframes ov-pop {from {transform:scale(.6)} 60% {transform:scale(1.12)} to {transform:none}}
+@keyframes ov-wipe {from {clip-path:inset(0 100% 0 0)} to {clip-path:inset(0)}}
+@keyframes ov-blink {50% {opacity:.35}}
+
+/* 10. Narrower screens */
+@media(max-width:1000px) {
+  .intro-spread {grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:clamp(22px,3.4vw,36px)}
+  .intro-actions .ui-btn {padding:0 16px}
+  .stages button {gap:10px;font-size:14px}
+  .stage-num {width:30px;height:30px;font-size:11.5px}
+  #about .cost-controls {grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+  #about .cost-controls label:has(#selection) {grid-column:1/4}
+  #about .cost-controls label:has(#volume) {grid-column:auto}
+  #about .cost-controls .ui-btn {grid-column:4;grid-row:2}
+}
+@media(max-width:860px) {
+  .intro-actions .ui-btn {flex:1 1 auto}
+}
+@media(max-width:760px) {
+  .intro-spread {grid-template-columns:minmax(0,1fr);gap:0;padding:34px 0 30px}
+  .intro-spread::before {-webkit-mask-image:radial-gradient(90% 46% at 50% 24%,var(--text),transparent 78%);mask-image:radial-gradient(90% 46% at 50% 24%,var(--text),transparent 78%)}
+  .intro-copy .overline {margin-bottom:15px;font-size:11px}
+  .intro-spread h1 {margin-bottom:16px;font-size:clamp(30px,8.7vw,48px);line-height:1.08}
+  .intro-text {max-width:52ch;font-size:16px;line-height:1.55}
+  .intro-actions {margin-top:24px}
+  .intro-spread .loop-hero {max-width:440px;margin:28px auto 0}
+  .about-jumps {justify-content:space-between;gap:0;padding:4px 0}
+  .about-jumps .ui-kicker {display:none}
+  .about-jumps a {gap:4px;padding:0 4px;font-size:clamp(11.5px,3.25vw,14px)}
+  .about-jumps a .glyph:first-child {display:none}
+  .topic {padding-top:48px}
+  .topic-head {margin-bottom:20px}
+  .topic-head .overline {margin-bottom:10px;font-size:11px}
+  .context-note {font-size:13px}
+  .topic-lede {margin:-4px 0 22px}
+
+  .walkthrough {grid-template-columns:minmax(0,1fr);grid-template-rows:auto}
+  .stages button {flex-direction:column;justify-content:center;gap:7px;min-height:80px;padding:10px 3px;text-align:center;font-size:clamp(11px,3.1vw,13px);line-height:1.2;letter-spacing:-.01em}
+  .stage-num {width:28px;height:28px;font-size:11px}
+  .case-copy {grid-area:2/1;padding:22px 18px 22px}
+  .case-copy h3 {margin-bottom:10px}
+  .case-text {font-size:15.5px}
+  .case-note {margin-top:16px;font-size:14px}
+  .evidence {grid-area:3/1;padding:16px;border-left:0;border-block:1px solid var(--line)}
+  .case-file {padding:12px 14px}
+  .case-entry {padding:10px 14px;gap:0 12px}
+  .case-entry:not(:last-child)::after {left:27.5px}
+  .case-actions {grid-area:4/1;padding:14px 16px 16px}
+  #next-stage {flex:1 1 auto}
+  #step-count {flex:1 0 100%;margin:2px 0 0;text-align:center}
+
+  #about .cost-controls {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px}
+  #about .cost-controls .ui-field {height:max(44px,var(--control-h));font-size:16px}
+  #about .cost-controls label:has(#selection) {grid-column:1/-1;grid-row:1}
+  #about .cost-controls .ui-btn {grid-column:2;grid-row:auto;width:100%;min-height:44px}
+  #about .price-summary:not(:empty) {padding:14px 16px}
+  .sources .ui-kicker {flex:1 0 100%;margin:6px 0 -4px}
+  .sources a {min-height:44px}
+  .doc-fold > summary {padding:15px 16px;gap:3px 12px}
+  .doc-fold > summary > span {font-size:16px}
+  .doc-fold > summary > small {font-size:13.5px}
+  .doc-body {padding:18px 16px 22px}
+  .hardware p {padding:16px}
+}
+/* Below this width the four columns no longer fit, so each judge becomes a card. */
+@media(max-width:860px) {
+  .price-scroll {max-height:none}
+  .prices,.prices tbody {display:block}
+  .prices thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .prices tr {position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;padding:14px 16px 30px;border-bottom:1px solid var(--line)}
+  .prices tbody tr:last-child {border-bottom:0}
+  .prices tr:has(td[colspan]) {padding-bottom:14px}
+  .prices :is(th,td) {padding:0;border:0;text-align:left;white-space:normal;overflow-wrap:anywhere}
+  .prices tr.is-pick > * {background:none}
+  .prices tr.is-pick {background:color-mix(in srgb,var(--active) 42%,transparent);box-shadow:inset 2px 0 var(--selected)}
+  .prices tr.is-pick th {box-shadow:none}
+  .prices tbody th,.prices td[colspan] {grid-column:1/-1}
+  .prices tbody th {min-height:32px;padding-left:44px}
+  .provider-mark {left:0}
+  .prices th code {font-size:11.5px}
+  .prices td[colspan] {padding-left:44px;font-size:13.5px}
+  .prices td:not([colspan])::before {display:block;margin-bottom:3px;font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .prices td:nth-child(2):not([colspan])::before {content:'Input / 1M'}
+  .prices td:nth-child(3)::before {content:'Output / 1M'}
+  .prices td:nth-child(4)::before {content:'Total USD'}
+  .cost-bar {position:absolute;left:16px;right:16px;bottom:14px;width:auto;height:5px;margin:0}
+  .cost-figure {display:inline;min-width:0;vertical-align:baseline}
+  @media(hover:hover) {
+    .prices tbody tr:hover > * {background:none}
+  }
+}
+@media(min-width:700px) and (max-width:860px) {
+  .prices tr {grid-template-columns:minmax(0,1.7fr) repeat(3,minmax(0,.62fr));align-items:center;gap:8px 14px;padding:14px 22px 30px}
+  .prices tbody th {grid-column:1}
+  .prices td:not([colspan]) {text-align:right}
+  .prices td[colspan] {grid-column:2/-1;padding-left:0;text-align:right}
+  .cost-bar {left:22px;right:22px}
+}
+@media(min-width:861px) and (max-width:1000px) {
+  .prices :is(th,td) {padding-inline:16px}
+  .prices tbody th {padding-left:60px}
+  .provider-mark {left:16px}
+  .cost-bar {width:56px;margin-right:12px}
+}
+@media(max-width:380px) {
+  .about-jumps a .glyph {display:none}
+  .case-copy {padding-inline:14px}
+  .evidence {padding:12px}
+  .case-actions {padding-inline:12px}
+  #prev-stage span {display:none}
+  .votes li {gap:8px;padding-inline:10px}
+  .votes .judge-icon {display:none}
+}

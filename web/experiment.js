@@ -22,10 +22,12 @@
     ['macro_fpr', 'FPR (macro)'],
     ['macro_fnr', 'FNR (macro)']
   ];
-  const SERIES_COLORS = ['var(--blue)','var(--gold)','var(--green)','var(--purple)','var(--red)','var(--nav-ink)'];
-  const SYSTEM_COLOR = 'var(--text)';
-  const GRID_COLOR = 'var(--line)';
-  const AXIS_TEXT = 'var(--muted)';
+  // Chart colours are tokens in history.css: a series is a class (lc-sys for the
+  // system majority, lc-s0 to lc-s5 for judges) and a marker shape, so the chart
+  // follows the theme without a re-render and never relies on colour alone.
+  const SERIES_SHAPES = ['square', 'diamond', 'wedge', 'plus', 'hexagon', 'bar'];
+  const SERIES_SLOTS = SERIES_SHAPES.length;
+  const MINUS = '\u2212';
 
   const state = {
     list: [],
@@ -48,7 +50,16 @@
                            // unchanged re-renders so polling never yanks the
                            // scroll out from under an expanded evidence row)
     jobToken: null,        // registry job id of the in-flight run (live card)
+    chartHidden: new Set(), // scorers switched off in the chart legend
+    chartRunId: null,       // run the legend toggles belong to
+    chartAnimKey: null,     // last chart that played its draw-in
+    chartAwait: false,      // draw-in waits until the chart scrolls into view
+    chartInView: false,
+    chartDrawnAt: 0,        // when the draw-in last started
+    chartSlot: null,        // index of the step under the crosshair
+    ledgerPanes: new Set(), // open "reason" and "files" panes, as `${k}:${pane}`
     liveTimer: null,
+    announcedRun: null,    // last run summary sent to the Prompt lab
     listRetryTimer: null   // keeps polling the list while pendingRunNumber set
   };
 
@@ -60,9 +71,19 @@
     return true;
   }
 
-  // ---- view switcher (loop | summary | adjudicate | benchmarks | about) -----
+  // ---- view switcher (loop | lab | summary | adjudicate | benchmarks | about)
 
-  const VIEWS = ['loop', 'summary', 'adjudicate', 'benchmarks', 'about'];
+  // The Prompt lab ('lab') has no section of its own. It shows the policy block
+  // of the Run section, which the Run view hides (lab.css), so the block keeps
+  // every style and script hook it has as a child of #experiment.
+  const VIEWS = ['loop', 'lab', 'summary', 'adjudicate', 'benchmarks', 'about'];
+
+  // Anchors that belong to the Prompt lab. lab.js picks the part to show.
+  function isLabAnchor(anchor) {
+    if (!anchor) return false;
+    if (anchor.startsWith('lab-') || anchor === 'policy-tree' || anchor === 'prompt-lab') return true;
+    return !!document.getElementById(anchor)?.closest('#policyEvolution, #provenance');
+  }
 
   function applyView(view) {
     VIEWS.forEach((v) => document.body.classList.toggle(`view-${v}`, view === v));
@@ -73,13 +94,17 @@
     window.dispatchEvent(new CustomEvent('rush-view-changed', { detail: { view } }));
   }
 
+  // For scripts that jump into another view (a "View v7.1" button, a guideline
+  // cited in a justification). The caller sets the address itself.
+  window.rushShowView = (view) => { if (VIEWS.includes(view)) applyView(view); };
+
   function initViewSwitcher() {
     const switcher = $('#viewSwitcher');
     if (!switcher) return;
     function route() {
       const anchor = location.hash.slice(1);
       const view = !anchor || anchor.startsWith('about-') ? 'about' :
-        (VIEWS.includes(anchor) ? anchor : 'loop');
+        (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
       applyView(view);
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
       else if (view === 'loop') document.getElementById(anchor)?.scrollIntoView();
@@ -130,6 +155,106 @@
 
   function fmtUsd(value) {
     return (typeof value === 'number') ? `$${value.toFixed(value >= 1 ? 2 : 4)}` : '—';
+  }
+
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // "openai/gpt-5.5": the provider is muted and the model is emphasised.
+  function modelHtml(id) {
+    const text = String(id ?? '');
+    const cut = text.indexOf('/');
+    if (cut < 0) return `<b class="hx-model">${esc(text)}</b>`;
+    return `<b class="hx-model"><i>${esc(text.slice(0, cut + 1))}</i>${esc(text.slice(cut + 1))}</b>`;
+  }
+
+  // Signed change in percentage points, as a chip. Colour says better or worse,
+  // the sign says up or down, and the title says both in words.
+  function deltaChip(before, after, { lowerBetter = false, digits = 1 } = {}) {
+    if (before === null || before === undefined || after === null || after === undefined) return '';
+    const diff = after - before;
+    if (Math.abs(diff) < 0.0005) {
+      return '<b class="experiment-delta experiment-delta--flat" title="No change">0.0</b>';
+    }
+    const good = lowerBetter ? diff < 0 : diff > 0;
+    const points = Math.abs(diff * 100).toFixed(digits);
+    return `<b class="experiment-delta ${good ? 'experiment-delta--up' : 'experiment-delta--down'}" `
+      + `title="${good ? 'Better' : 'Worse'} by ${points} percentage points">${diff > 0 ? '+' : MINUS}${points}</b>`;
+  }
+
+  // "before -> after" with a quiet arrow. Both sides are already safe HTML.
+  function flowHtml(fromHtml, toHtml) {
+    return `<b class="hx-flow"><b class="hx-flow-from">${fromHtml}</b>`
+      + `<i class="hx-flow-arrow" aria-hidden="true">\u2192</i><i class="hx-sr"> to </i>`
+      + `<b class="hx-flow-to">${toHtml}</b></b>`;
+  }
+
+  const ICONS = {
+    chevron: '<path d="m4 6 4 4 4-4"/>',
+    check: '<path d="m3.5 8.5 3 3 6-7"/>',
+    cross: '<path d="m4 4 8 8m0-8-8 8"/>',
+    question: '<path d="M5.8 6a2.3 2.3 0 1 1 3.4 2c-.8.5-1.2 1-1.2 1.9"/><path d="M8 12.6v.1"/>',
+    refresh: '<path d="M13 3.5v3.2H9.8"/><path d="M12.6 6.7A5 5 0 1 0 13 9.6"/>',
+    up: '<path d="M8 13V3.5m-4 4 4-4 4 4"/>',
+    down: '<path d="M8 3v9.5m-4-4 4 4 4-4"/>',
+    right: '<path d="M3 8h9.5m-4-4 4 4-4 4"/>',
+    out: '<path d="M6 4h6v6M12 4l-7.5 7.5"/>',
+    image: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="m2.5 11 3.2-3.2 2.6 2.6 1.8-1.8 3.4 3.4"/><path d="M2 2l12 12"/>',
+    inbox: '<path d="M2.5 9.5 4.4 3.6h7.2l1.9 5.9v3h-11z"/><path d="M2.5 9.5h3.2l.8 1.5h3l.8-1.5h3.2"/>'
+  };
+  const icon = (name, cls = '') => `<svg class="hx-icon${cls ? ` ${cls}` : ''}" viewBox="0 0 16 16" width="16" height="16" `
+    + `fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" `
+    + `aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
+
+  // ---- series identity shared by the chart, its legend and the judge table ----
+
+  function runScorers(cycles) {
+    const scorers = new Set();
+    (cycles || []).forEach((c) => {
+      Object.keys(c.metrics?.test || {}).forEach((s) => scorers.add(s));
+      Object.keys(c.metrics?.train || {}).forEach((s) => scorers.add(s));
+    });
+    return Array.from(scorers).sort((a, b) => (
+      (a === 'system') - (b === 'system') || a.localeCompare(b)
+    ));
+  }
+
+  // The colour and marker follow the judge's position in the sorted panel, so a
+  // judge keeps its look when another series is hidden.
+  function seriesLook(scorer, ordered) {
+    if (scorer === 'system') return { cls: 'lc-sys', shape: 'circle' };
+    const idx = Math.max(0, ordered.indexOf(scorer));
+    const slot = idx % SERIES_SLOTS;
+    return { cls: `lc-s${slot}`, shape: SERIES_SHAPES[slot] };
+  }
+
+  function markerPath(shape, cx, cy, r) {
+    const f = (n) => Number(n.toFixed(1));
+    const pts = (list) => `M${list.map(([px, py]) => `${f(cx + px * r)},${f(cy + py * r)}`).join('L')}Z`;
+    switch (shape) {
+      case 'square': return pts([[-0.88, -0.88], [0.88, -0.88], [0.88, 0.88], [-0.88, 0.88]]);
+      case 'diamond': return pts([[0, -1.25], [1.25, 0], [0, 1.25], [-1.25, 0]]);
+      // Points down. The upward triangle is reserved for accepted steps.
+      case 'wedge': return pts([[-1.15, -0.95], [1.15, -0.95], [0, 1.1]]);
+      case 'plus': {
+        const a = 0.42; const e = 1.2;
+        return pts([[-a, -e], [a, -e], [a, -a], [e, -a], [e, a], [a, a], [a, e], [-a, e], [-a, a], [-e, a], [-e, -a], [-a, -a]]);
+      }
+      case 'hexagon': return pts([[0, -1.15], [1, -0.58], [1, 0.58], [0, 1.15], [-1, 0.58], [-1, -0.58]]);
+      case 'bar': return pts([[-1.3, -0.55], [1.3, -0.55], [1.3, 0.55], [-1.3, 0.55]]);
+      case 'up': return pts([[0, -1.1], [1.15, 0.95], [-1.15, 0.95]]);
+      default: // circle
+        return `M${f(cx - r)},${f(cy)}a${f(r)},${f(r)} 0 1,0 ${f(2 * r)},0a${f(r)},${f(r)} 0 1,0 ${f(-2 * r)},0Z`;
+    }
+  }
+
+  function seriesKey(look, extra = '') {
+    return `<svg class="lc-key ${look.cls}${extra ? ` ${extra}` : ''}" viewBox="0 0 26 12" width="26" height="12" aria-hidden="true" focusable="false">`
+      + '<line class="lc-key-line" x1="1" y1="6" x2="25" y2="6"/>'
+      + `<path class="lc-key-mark" d="${markerPath(look.shape, 13, 6, 3.6)}"/></svg>`;
+  }
+
+  function seriesName(scorer) {
+    return scorer === 'system' ? 'System (majority)' : String(scorer).split('/').pop();
   }
 
   function nextRunNumber() {
@@ -355,6 +480,10 @@
       payload = await window.rushApiGetJson('/api/experiments');
     } catch (err) {
       $('#experimentStatusLine').textContent = 'Experiments API unavailable.';
+      if (!state.current) {
+        setRunState('offline');
+        $('#experimentSummary').innerHTML = emptyStateHtml('offline');
+      }
       return;
     }
     const area = activeArea();
@@ -367,7 +496,7 @@
         const label = `Run #${e.run_number ?? '?'} · seed ${e.seed} · ${e.status}${e.dry_run ? ' · dry-run' : ''} · ${stamp}`;
         return `<option value="${esc(e.experiment_id)}">${esc(label)}</option>`;
       }).join('')
-      : '<option value="">No runs yet — start run #1 above</option>';
+      : '<option value="">No runs yet. Start run #1 above</option>';
     if (previous && state.list.some((e) => e.experiment_id === previous)) {
       select.value = previous;
     }
@@ -381,6 +510,7 @@
         state.kgCycleK = null;
         state.followedVersion = null;
         state.expandedCycles.clear();
+        state.ledgerPanes.clear();
         state.renderSigs = {};
         const startStatus = $('#experimentStartStatus');
         if (startStatus) startStatus.textContent = `Run #${started.run_number} is live below.`;
@@ -395,15 +525,23 @@
     }
   }
 
+  // While another run loads, the panels keep the previous render, dimmed.
+  function setRunBusy(busy) {
+    $('#experiment')?.toggleAttribute('data-run-busy', busy);
+    $('#experimentSummary')?.setAttribute('aria-busy', String(busy));
+  }
+
   async function loadDetail(experimentId) {
     if (!experimentId) return;
     try {
       state.current = await window.rushApiGetJson(`/api/experiments/${encodeURIComponent(experimentId)}`);
     } catch (err) {
+      setRunBusy(false);
       $('#experimentStatusLine').textContent = `Failed to load ${experimentId} — retrying.`;
       schedulePoll();
       return;
     }
+    setRunBusy(false);
     renderDetail();
     schedulePoll();
   }
@@ -432,8 +570,10 @@
       versionSelect.value = version;
       versionSelect.dispatchEvent(new Event('change'));
     }
+    // The graph lives in the Prompt lab, so a jump from the Run page opens it there.
     if (scroll) {
-      document.querySelector('#policyEvolution')?.scrollIntoView({ behavior: 'smooth' });
+      if (window.rushLab) window.rushLab.open('graph');
+      else document.querySelector('#policyEvolution')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' });
     }
   }
 
@@ -475,16 +615,16 @@
     if (!state.kgManual || state.kgCycleK === null || !ks.includes(state.kgCycleK)) {
       state.kgCycleK = ks[ks.length - 1];
     }
+    // A timeline: one node per closed cycle. A filled node changed the policy.
     const chips = cycles.map((c) => {
       const accepted = c.status === 'accepted';
       const active = c.k === state.kgCycleK;
-      const text = c.k === 0
-        ? `k=0 ${esc(exp.base_version)}`
-        : (accepted ? `k=${c.k} → ${esc(c.new_version)}` : `k=${c.k}`);
+      const version = c.k === 0 ? exp.base_version : (accepted ? c.new_version : '');
       const title = c.k === 0
         ? 'baseline generator (fixed for every run)'
         : (accepted ? `accepted — policy became ${c.new_version}` : `${c.status} — policy unchanged`);
-      return `<button type="button" class="experiment-kg-chip${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}" data-kg-k="${c.k}" title="${esc(title)}">${text}</button>`;
+      return `<button type="button" class="experiment-kg-chip${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}${c.k === 0 ? ' experiment-kg-chip--base' : ''}" data-kg-k="${c.k}" title="${esc(title)}" aria-pressed="${active}">`
+        + `<i class="hx-node" aria-hidden="true"></i><b>k=${c.k}</b><small>${version ? esc(version) : `<span class="hx-sr">${esc(c.status)}</span>`}</small></button>`;
     }).join('');
     const version = versionInForceAfter(cycles, state.kgCycleK);
     // The final accepted policy is the run's PRODUCT for downstream
@@ -494,52 +634,142 @@
     const finalVersion = versionInForceAfter(cycles, cycles[cycles.length - 1].k);
     const artifactBase = `/api/policy/render?area=${encodeURIComponent(exp.area || '')}&version=${encodeURIComponent(finalVersion)}`;
     const artifactLinks = `
-      <span class="experiment-kg-note experiment-kg-artifact">final policy <strong>${esc(finalVersion)}</strong>:
+      <span class="experiment-kg-note experiment-kg-artifact"><span>Final policy <strong>${esc(finalVersion)}</strong></span>
         <a href="${artifactBase}&render=full" target="_blank" rel="noopener"
-           title="View the run's final policy bundle — the optimized prompt, the artifact downstream labelers consume">view ↗</a>
+           title="View the run's final policy bundle: the optimized prompt, the artifact downstream labelers consume">View${icon('out')}</a>
         <a href="${artifactBase}&render=full" download="${esc(exp.area || 'policy')}-${esc(finalVersion)}-policy.md"
-           title="Download the final policy bundle as one markdown file">download ⬇</a>
+           title="Download the final policy bundle as one markdown file">Download${icon('down')}</a>
         <a href="${artifactBase}&render=compressed" target="_blank" rel="noopener"
-           title="View the compressed render — the digest lightweight judges label under">digest ↗</a></span>`;
+           title="View the compressed render: the digest lightweight judges label under">Digest${icon('out')}</a></span>`;
+    const at = ks.indexOf(state.kgCycleK);
+    const focused = document.activeElement && host.contains(document.activeElement) ? document.activeElement : null;
+    const refocus = focused ? (focused.dataset.kgStep ? `[data-kg-step="${focused.dataset.kgStep}"]` : (focused.dataset.kgK ? 'chip' : '')) : '';
     host.innerHTML = `
-      <span class="experiment-kg-strip-label">Graph by cycle</span>
-      <button type="button" class="experiment-kg-step" data-kg-step="-1" aria-label="Previous cycle">‹</button>
-      <div class="experiment-kg-chip-row">${chips}</div>
-      <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next cycle">›</button>
-      <span class="experiment-kg-note">after k=${state.kgCycleK}: <strong>${esc(version)}</strong> in force</span>${artifactLinks}`;
-    const applyK = (k) => {
-      state.kgCycleK = k;
-      state.kgManual = true;
-      kgShowVersion(versionInForceAfter(cycles, k), false);
-      renderKgCycles();
-      renderPolicyChanges();
-    };
+      <div class="hx-stepper">
+        <span class="experiment-kg-strip-label">Policy by cycle</span>
+        <button type="button" class="experiment-kg-step" data-kg-step="-1" aria-label="Previous cycle"${at <= 0 ? ' disabled' : ''}>${icon('chevron')}</button>
+        <div class="experiment-kg-chip-row" role="group" aria-label="Cycles">${chips}</div>
+        <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next cycle"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
+      </div>
+      <div class="hx-stepper-meta">
+        <span class="experiment-kg-note">After k=${state.kgCycleK}: <strong>${esc(version)}</strong> in force</span>${artifactLinks}
+      </div>`;
+    // Keep the selected node in view inside its own scroller (never the page).
+    const row = host.querySelector('.experiment-kg-chip-row');
+    const current = host.querySelector('.experiment-kg-chip--active');
+    if (row && current && row.scrollWidth > row.clientWidth) {
+      row.scrollLeft = current.offsetLeft - row.offsetLeft - (row.clientWidth - current.offsetWidth) / 2;
+    }
+    // Rebuilding the strip must not drop keyboard focus.
+    if (refocus) {
+      const target = refocus === 'chip' ? current : host.querySelector(refocus);
+      (target && !target.disabled ? target : current)?.focus({ preventScroll: true });
+    }
     host.querySelectorAll('.experiment-kg-chip').forEach((chip) => {
-      chip.addEventListener('click', () => applyK(Number(chip.dataset.kgK)));
+      chip.addEventListener('click', () => selectPolicyCycle(Number(chip.dataset.kgK)));
     });
     host.querySelectorAll('.experiment-kg-step').forEach((button) => {
       button.addEventListener('click', () => {
         const idx = ks.indexOf(state.kgCycleK);
         const next = ks[Math.min(ks.length - 1, Math.max(0, idx + Number(button.dataset.kgStep)))];
-        applyK(next);
+        selectPolicyCycle(next);
       });
     });
   }
 
+  // One cycle chosen by hand: the strip, the graph and the list of changes all move
+  // to it, and the automatic follow pauses for this run. Used by the strip and by the
+  // ledger's "View vX" buttons, so the graph never opens beside another cycle's changes.
+  function selectPolicyCycle(k) {
+    const cycles = (state.current?.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open');
+    if (!cycles.some((c) => c.k === k)) return false;
+    state.kgCycleK = k;
+    state.kgManual = true;
+    kgShowVersion(versionInForceAfter(cycles, k), false);
+    renderKgCycles();
+    renderPolicyChanges();
+    return true;
+  }
+
   // ---- rendering ------------------------------------------------------------
+
+  // Which state the lower page is in: 'ready' shows the run panels, anything
+  // else ('loading' until the first list arrives, 'empty', 'offline') hides them
+  // and leaves one designed placeholder in the summary host (history.css).
+  function setRunState(value) {
+    const root = $('#experiment');
+    if (root) root.dataset.runState = value;
+    announceRun(value);
+  }
+
+  // Tells the Prompt lab which run its policy views follow. Sent when it changes.
+  function announceRun(runState) {
+    const exp = runState === 'ready' ? state.current : null;
+    const cycles = exp?.cycles || [];
+    const detail = {
+      state: runState,
+      run: exp ? {
+        id: exp.experiment_id, number: exp.run_number, status: exp.status, dryRun: !!exp.dry_run,
+        baseVersion: exp.base_version, currentVersion: exp.current_version,
+        accepted: cycles.filter((c) => c.status === 'accepted').length,
+        cycles: Math.max(0, cycles.length - 1)
+      } : null
+    };
+    const sig = JSON.stringify(detail);
+    if (sig === state.announcedRun) return;
+    state.announcedRun = sig;
+    window.rushRunContext = detail;
+    window.dispatchEvent(new CustomEvent('rush-run-changed', { detail }));
+  }
+
+  function emptyStateHtml(kind) {
+    if (kind === 'offline') {
+      return `<div class="ui-empty hx-empty">${icon('inbox', 'glyph')}
+        <strong>Run history is unavailable</strong>
+        <p>The experiments API did not answer. Check that the RUSH web server is running, then refresh.</p>
+      </div>`;
+    }
+    return `<div class="ui-empty hx-empty">${icon('inbox', 'glyph')}
+      <strong>No runs yet</strong>
+      <p>Configure the judge panel above and start run #${esc(nextRunNumber())}. Each run is fully reproducible from its seed.</p>
+      <button type="button" class="ui-btn ui-btn--primary primary-action" data-hx-configure>${icon('up')} Go to the configuration</button>
+    </div>`;
+  }
+
+  const RUN_STATUS_CHIP = {
+    completed: 'ui-chip--good', running: 'ui-chip--cool', failed: 'ui-chip--risk', stopped: 'ui-chip--warm'
+  };
+
+  // Status as a chip, then the rest of the phase line. Live runs stream their
+  // phase (incl. "137/500 calls · $0.42" while a child labels); the spinner
+  // marks the run as in flight at a glance.
+  function renderStatusLine(exp) {
+    const statusLine = $('#experimentStatusLine');
+    const status = String(exp.status || '');
+    const running = status === 'running';
+    let detail = String(exp.phase || (running ? 'running…' : ''));
+    if (detail.toLowerCase().startsWith(`${status.toLowerCase()}:`)) detail = detail.slice(status.length + 1);
+    else if (detail === status) detail = '';
+    detail = detail.trim().replace(/\s*->\s*/g, ' \u2192 ');
+    statusLine.innerHTML = `<span class="ui-chip ${running ? '' : 'ui-chip--dot '}${RUN_STATUS_CHIP[status] || ''}">`
+      + `${running ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(status || 'unknown')}</span>`
+      + (detail ? ` <span class="hx-status-detail">${esc(detail)}</span>` : '');
+  }
+
+  const PIP_KIND = { accepted: 'accepted', skipped: 'skipped', no_misalignments: 'flat', failed: 'failed', stopped: 'stopped', open: 'open' };
 
   function renderDetail() {
     const summary = $('#experimentSummary');
     const statusLine = $('#experimentStatusLine');
     const exp = state.current;
     if (!exp) {
-      summary.innerHTML = '<p class="hint">No run selected. Configure the panel above and start run #1 — '
-        + 'each run is fully reproducible from its seed.</p>';
+      setRunState('empty');
+      summary.innerHTML = emptyStateHtml('empty');
       $('#experimentChart').innerHTML = '';
       $('#experimentJudgeTable').innerHTML = '';
       $('#experimentLedger').innerHTML = '';
       $('#experimentHoldout').innerHTML = '';
-      ['#experimentKgCycles', '#experimentPolicyChanges', '#experimentConfusion'].forEach((sel) => {
+      ['#experimentKgCycles', '#experimentPolicyChanges', '#experimentConfusion', '#experimentChartLegend'].forEach((sel) => {
         const el = $(sel);
         if (el) el.innerHTML = '';
       });
@@ -554,13 +784,8 @@
       statusLine.textContent = '';
       return;
     }
-    // Live runs stream their phase (incl. "137/500 calls · $0.42" while a
-    // child labels); the spinner marks the run as in flight at a glance.
-    if (exp.status === 'running') {
-      statusLine.innerHTML = `<span class="spinner" aria-hidden="true"></span> ${esc(exp.phase || 'running…')}`;
-    } else {
-      statusLine.textContent = exp.phase || exp.status;
-    }
+    setRunState('ready');
+    renderStatusLine(exp);
 
     const cycles = exp.cycles || [];
     const accepted = cycles.filter((c) => c.status === 'accepted');
@@ -568,23 +793,26 @@
     const latest = cycles[cycles.length - 1];
     const f1Start = baseline?.metrics?.test?.system?.macro_f1;
     const f1Now = latest?.metrics?.test?.system?.macro_f1;
+    const policyMoved = exp.base_version !== exp.current_version;
+    const pips = cycles.filter((c) => typeof c.k === 'number' && c.k >= 1).map((c) => (
+      `<i class="hx-pip hx-pip--${PIP_KIND[c.status] || 'open'}" title="k=${esc(c.k)} ${esc(c.status)}"></i>`
+    )).join('');
+    const drafterSpend = cycles.reduce((sum, c) => sum + (c.drafter?.cost_usd || 0), 0);
+    const gateMode = String(exp.gate_mode || '').replace(/_/g, ' ');
     summary.innerHTML = `
-      <div class="experiment-summary-grid">
-        <div><span>Run</span><strong>#${esc(exp.run_number)} · seed ${esc(exp.seed)}${exp.dry_run ? ' · dry-run' : ''}</strong></div>
-        <div><span>Policy</span><strong>${esc(exp.base_version)} → ${esc(exp.current_version)}</strong></div>
-        <div><span>Accepted edits</span><strong>${accepted.length} in ${Math.max(0, cycles.length - 1)} completed cycles</strong></div>
-        <div><span>Selection F1</span><strong>${fmtPct(f1Start)} → ${fmtPct(f1Now)}</strong></div>
-        <div><span>Splits</span><strong>selection ${esc(exp.test_n)} · batch ${esc(exp.batch_n)}/cycle · holdout locked</strong></div>
+      <div class="experiment-summary-grid hx-tiles">
+        <div><span>Run</span><strong>#${esc(exp.run_number)} <small>seed ${esc(exp.seed)}</small>${exp.dry_run ? ' <em class="ui-chip">dry-run</em>' : ''}</strong></div>
+        <div><span>Policy</span><strong>${flowHtml(esc(exp.base_version), esc(exp.current_version))}${policyMoved ? '' : ' <small>unchanged</small>'}</strong></div>
+        <div><span>Accepted edits</span><strong>${accepted.length} <small>in ${Math.max(0, cycles.length - 1)} completed cycles</small>${pips ? `<b class="hx-pips" aria-hidden="true">${pips}</b>` : ''}</strong></div>
+        <div><span>Selection F1</span><strong>${flowHtml(fmtPct(f1Start), fmtPct(f1Now))} ${deltaChip(f1Start, f1Now)}</strong></div>
+        <div><span>Splits</span><strong class="hx-kv"><b><i>selection</i> ${esc(exp.test_n)}</b><b><i>batch</i> ${esc(exp.batch_n)}/cycle</b><b><i>holdout</i> locked</b></strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
-          ? 'OFF — accepts every edit'
-          : `${esc(exp.gate_model || 'metric rule')} (${esc(exp.gate_mode)}${(exp.gate_persona && exp.gate_mode !== 'metric_only') ? ` · ${esc(exp.gate_persona)}` : ''})`}</strong></div>
-        <div title="The drafter that proposes each policy edit — its model, what it sees per anchor, and its total spend across all cycles so far"><span>Optimizer</span><strong>${esc(exp.drafter_model || 'openai/gpt-5.5')}${exp.drafter_context === 'text_only' ? ' · text only' : ''}${(() => {
-          const spent = cycles.reduce((sum, c) => sum + (c.drafter?.cost_usd || 0), 0);
-          return spent > 0 ? ` · ${fmtUsd(spent)}` : '';
-        })()}</strong></div>
+          ? 'Off <small>accepts every edit</small>'
+          : `${modelHtml(exp.gate_model || 'metric rule')} <small>${esc(gateMode)}${(exp.gate_persona && exp.gate_mode !== 'metric_only') ? ` · ${esc(exp.gate_persona)}` : ''}</small>`}</strong></div>
+        <div title="The drafter that proposes each policy edit: its model, what it sees per anchor, and its total spend across all cycles so far"><span>Optimizer</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${exp.drafter_context === 'text_only' ? ' <small>text only</small>' : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
         <div><span>Cost</span><strong>${fmtUsd(exp.cost_usd_total)}${exp.status === 'completed'
-          ? ' <span class="experiment-cost-note">final</span>'
-          : (exp.status === 'running' ? ' <span class="experiment-cost-note">so far</span>' : '')}</strong></div>
+          ? ' <small class="experiment-cost-note">final</small>'
+          : (exp.status === 'running' ? ' <small class="experiment-cost-note">so far</small>' : '')}</strong></div>
       </div>`;
 
     // Heavy panels re-render ONLY when their inputs changed — the 2.5s poll
@@ -697,18 +925,21 @@
     }
   }
 
-  function renderChartLegend(xMode, showTrain) {
+  // ---- learning curve ---------------------------------------------------------
+
+  // What the line styles and marks mean. Only the marks the chart is showing.
+  function renderChartLegend(parts) {
     const el = $('#experimentChartLegend');
     if (!el) return;
-    const swatch = (dash) => `<svg class="chart-legend-swatch" width="18" height="6" aria-hidden="true">`
-      + `<line x1="1" y1="3" x2="17" y2="3" stroke="${SYSTEM_COLOR}" stroke-width="2"${dash ? ' stroke-dasharray="4 3" opacity="0.7"' : ''}/></svg>`;
-    const bits = [`${swatch(false)} Selection set`];
-    if (showTrain) bits.push(`${swatch(true)} Training sample`);
-    bits.push('▲ Accepted');
-    bits.push(xMode === 'steps'
-      ? '○ Skipped candidate'
-      : '○ Skipped candidate');
-    el.innerHTML = bits.join(' <span class="legend-sep">·</span> ');
+    if (!parts) { el.innerHTML = ''; return; }
+    const line = (cls) => `<svg class="lc-key lc-sys ${cls}" viewBox="0 0 26 12" width="26" height="12" aria-hidden="true" focusable="false"><line class="lc-key-line" x1="1" y1="6" x2="25" y2="6"/></svg>`;
+    const mark = (inner) => `<svg class="lc-key lc-sys" viewBox="0 0 14 12" width="14" height="12" aria-hidden="true" focusable="false">${inner}</svg>`;
+    const bits = [`${line('')}Selection set`];
+    if (parts.train) bits.push(`${line('lc-key--train')}Training sample`);
+    if (parts.accepted) bits.push(`${mark(`<path class="lc-xmark lc-xmark--accepted" d="${markerPath('up', 7, 6.4, 4.4)}"/>`)}Accepted step`);
+    if (parts.ghost) bits.push(`${mark('<circle class="lc-ghost" cx="7" cy="6" r="4"/>')}Skipped candidate, system score`);
+    if (parts.hollow) bits.push(`${mark(`<path class="lc-mark lc-mark--hollow" d="${markerPath('circle', 7, 6, 3.6)}"/>`)}Cycle with no accepted edit`);
+    el.innerHTML = bits.map((bit) => `<span class="lc-keyitem">${bit}</span>`).join('');
   }
 
   function niceDomain(values) {
@@ -728,15 +959,168 @@
     return [lo, hi];
   }
 
+  // Round gridlines (1, 2, 2.5 or 5 times a power of ten) that cover [lo, hi].
+  function niceTicks(lo, hi, target = 4) {
+    const raw = Math.max(hi - lo, 1e-6) / target;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const norm = raw / mag;
+    const step = (norm <= 1 ? 1 : (norm <= 2 ? 2 : (norm <= 2.5 ? 2.5 : (norm <= 5 ? 5 : 10)))) * mag;
+    const ticks = [];
+    for (let i = Math.floor(lo / step + 1e-9); i <= Math.ceil(hi / step - 1e-9); i += 1) {
+      const value = i * step;
+      if (value > -1e-9 && value < 1 + 1e-9) ticks.push(Math.min(1, Math.max(0, value)));
+    }
+    if (ticks.length < 2) return { ticks: [lo, hi], digits: 1 };
+    let digits = 0;
+    const points = step * 100;
+    while (digits < 3 && Math.abs(points * 10 ** digits - Math.round(points * 10 ** digits)) > 1e-6) digits += 1;
+    return { ticks, digits };
+  }
+
+  let measureContext = null;
+  function textWidth(text, font) {
+    if (measureContext === null) measureContext = document.createElement('canvas').getContext('2d') || false;
+    if (!measureContext) return String(text).length * 7;
+    measureContext.font = font;
+    return measureContext.measureText(String(text)).width;
+  }
+
+  function clipText(text, font, maxWidth) {
+    let out = String(text);
+    if (textWidth(out, font) <= maxWidth) return out;
+    while (out.length > 4 && textWidth(`${out}…`, font) > maxWidth) out = out.slice(0, -1);
+    return `${out}…`;
+  }
+
+  // Keep end labels apart: overlapping neighbours merge into a group centred on
+  // their line ends, and groups are kept inside the plot.
+  function spreadLabels(items, gap, top, bottom) {
+    const sorted = [...items].sort((a, b) => a.anchor - b.anchor);
+    if (!sorted.length) return;
+    const step = sorted.length > 1 ? Math.min(gap, (bottom - top) / (sorted.length - 1)) : gap;
+    let groups = sorted.map((item) => ({ items: [item], center: item.anchor }));
+    const clamp = (group) => {
+      const half = ((group.items.length - 1) * step) / 2;
+      group.center = Math.min(bottom - half, Math.max(top + half, group.center));
+    };
+    for (let pass = 0; pass < 40; pass += 1) {
+      groups.forEach(clamp);
+      let merged = false;
+      for (let i = 0; i < groups.length - 1; i += 1) {
+        const a = groups[i]; const b = groups[i + 1];
+        const aEnd = a.center + ((a.items.length - 1) * step) / 2;
+        const bStart = b.center - ((b.items.length - 1) * step) / 2;
+        if (bStart - aEnd < step - 0.01) {
+          const all = a.items.concat(b.items);
+          groups.splice(i, 2, { items: all, center: all.reduce((sum, item) => sum + item.anchor, 0) / all.length });
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) break;
+    }
+    groups.forEach((group) => {
+      clamp(group);
+      const first = group.center - ((group.items.length - 1) * step) / 2;
+      group.items.forEach((item, i) => { item.y = first + i * step; });
+    });
+  }
+
+  // The chart's live handles (steps under the pointer, show and hide), swapped
+  // on every render. The listeners are attached once per scaffold and read it.
+  let chartView = null;
+
+  function chartScaffold(host) {
+    let plot = host.querySelector(':scope > .lc-plot');
+    if (plot) return plot;
+    host.innerHTML = '<div class="lc-legend" role="group" aria-label="Series. Select one to hide or show it"></div>'
+      + '<div class="lc-plot" tabindex="0" role="group" aria-roledescription="chart"></div>';
+    plot = host.querySelector(':scope > .lc-plot');
+    const legend = host.querySelector(':scope > .lc-legend');
+
+    legend.addEventListener('click', (event) => {
+      const chip = event.target.closest('.lc-chip');
+      if (!chip) return;
+      const scorer = chip.dataset.series;
+      if (state.chartHidden.has(scorer)) state.chartHidden.delete(scorer);
+      else state.chartHidden.add(scorer);
+      renderChart();
+      host.querySelectorAll('.lc-chip').forEach((next) => {
+        if (next.dataset.series === scorer) next.focus({ preventScroll: true });
+      });
+    });
+    const emphasise = (scorer) => {
+      plot.querySelectorAll('[data-series]').forEach((node) => {
+        node.classList.toggle('is-dim', scorer !== null && node.dataset.series !== scorer);
+      });
+    };
+    const overChip = (event) => {
+      const chip = event.target.closest('.lc-chip');
+      emphasise(chip && chip.getAttribute('aria-pressed') === 'true' ? chip.dataset.series : null);
+    };
+    legend.addEventListener('mouseover', overChip);
+    legend.addEventListener('focusin', overChip);
+    legend.addEventListener('mouseleave', () => emphasise(null));
+    legend.addEventListener('focusout', () => emphasise(null));
+
+    const pick = (event) => {
+      if (!chartView || !chartView.slots.length) return;
+      const box = plot.getBoundingClientRect();
+      const px = event.clientX - box.left;
+      let best = 0;
+      chartView.slots.forEach((slot, index) => {
+        if (Math.abs(slot.x - px) < Math.abs(chartView.slots[best].x - px)) best = index;
+      });
+      chartView.show(best, { pointerY: event.clientY - box.top });
+    };
+    plot.addEventListener('pointermove', pick);
+    plot.addEventListener('pointerdown', pick);
+    plot.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'mouse' && document.activeElement !== plot) chartView?.hide();
+    });
+    plot.addEventListener('focus', () => {
+      if (!chartView || !chartView.slots.length || !plot.matches(':focus-visible')) return;
+      chartView.show(Math.min(state.chartSlot ?? chartView.slots.length - 1, chartView.slots.length - 1), { announce: true });
+    });
+    plot.addEventListener('blur', () => chartView?.hide());
+    plot.addEventListener('keydown', (event) => {
+      if (!chartView || !chartView.slots.length) return;
+      const last = chartView.slots.length - 1;
+      const at = state.chartSlot === null ? last : Math.min(state.chartSlot, last);
+      let next = null;
+      if (event.key === 'ArrowLeft') next = Math.max(0, at - 1);
+      else if (event.key === 'ArrowRight') next = Math.min(last, at + 1);
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = last;
+      else if (event.key === 'Escape') { chartView.hide(); return; }
+      if (next === null) return;
+      event.preventDefault();
+      chartView.show(next, { announce: true });
+    });
+    return plot;
+  }
+
   function renderChart() {
     const host = $('#experimentChart');
     const exp = state.current;
     const metricKey = $('#experimentMetric')?.value || 'macro_f1';
+    const metricLabel = (METRICS.find(([key]) => key === metricKey) || [])[1] || metricKey;
     const xMode = $('#experimentXAxis')?.value || 'steps';
     const showTrain = $('#experimentShowTrain')?.checked === true;
-    renderChartLegend(xMode, showTrain);
     const cycles = (exp?.cycles || []).filter((c) => typeof c.k === 'number');
-    if (!exp || cycles.length === 0) { host.innerHTML = ''; return; }
+    if (!exp || cycles.length === 0) {
+      host.innerHTML = '';
+      chartView = null;
+      renderChartLegend(null);
+      const emptyData = $('#experimentChartData .lc-data-scroll');
+      if (emptyData) emptyData.innerHTML = '';
+      return;
+    }
+    if (state.chartRunId !== exp.experiment_id) {
+      state.chartRunId = exp.experiment_id;
+      state.chartHidden.clear();
+      state.chartSlot = null;
+    }
 
     // -- x layout ------------------------------------------------------------
     // steps mode (default): a tick exists ONLY for k=0 and accepted cycles.
@@ -777,18 +1161,14 @@
     };
 
     // -- series ---------------------------------------------------------------
-    const scorers = new Set();
-    cycles.forEach((c) => {
-      Object.keys(c.metrics?.test || {}).forEach((s) => scorers.add(s));
-      Object.keys(c.metrics?.train || {}).forEach((s) => scorers.add(s));
-    });
-    const ordered = Array.from(scorers).sort((a, b) => (
-      (a === 'system') - (b === 'system') || a.localeCompare(b)
-    ));
+    const ordered = runScorers(cycles);
     const lineCycles = xMode === 'steps' ? steps.map((s) => s.cycle) : cycles;
-    const series = ordered.map((scorer, idx) => ({
+    const series = ordered.map((scorer) => ({
       scorer,
-      color: scorer === 'system' ? SYSTEM_COLOR : SERIES_COLORS[idx % SERIES_COLORS.length],
+      system: scorer === 'system',
+      name: seriesName(scorer),
+      look: seriesLook(scorer, ordered),
+      hidden: state.chartHidden.has(scorer),
       test: lineCycles.map((c) => ({
         k: c.k, v: c.metrics?.test?.[scorer]?.[metricKey] ?? null, status: c.status
       })),
@@ -796,123 +1176,380 @@
         k: c.k, v: c.metrics?.train?.[scorer]?.[metricKey] ?? null
       }))
     }));
+    const shown = series.filter((s) => !s.hidden);
+    const systemShown = shown.some((s) => s.system);
     // Rejected candidates' SYSTEM score — the noise the trust region filtered.
-    const ghostPoints = ghostCycles.map((c) => ({
+    const ghostPoints = !systemShown ? [] : ghostCycles.map((c) => ({
       k: c.k,
       status: c.status,
       v: c.metrics?.test_candidate?.system?.[metricKey] ?? null
     })).filter((p) => p.v !== null && p.v !== undefined);
 
-    const allValues = series.flatMap((s) => [
+    const allValues = shown.flatMap((s) => [
       ...s.test.map((p) => p.v),
       ...(showTrain ? s.train.map((p) => p.v) : [])
     ]).concat(ghostPoints.map((p) => p.v));
-    const [lo, hi] = niceDomain(allValues);
-    const narrow = host.clientWidth > 0 && host.clientWidth < 620;
-    const ticks = xMode === 'steps' ? steps.length : kMax + 1;
-    const W = narrow ? Math.max(285, host.clientWidth - 24, ticks * 44 + 48) : Math.max(760, ticks * 54 + 180);
-    const H = 280, padL = 52, padR = narrow ? 23 : 164, padT = 14, padB = 40;
-    host.style.setProperty('--plot-width', W + 'px');
-    const x = (k) => padL + (xOf(k) / xMax) * (W - padL - padR);
-    const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+    const scale = niceTicks(...niceDomain(allValues));
+    const lo = scale.ticks[0];
+    const hi = scale.ticks[scale.ticks.length - 1];
+    const valueDigits = (metricKey === 'macro_fpr' || metricKey === 'macro_fnr') ? 2 : 1;
+    const fmt = (v) => fmtPct(v, valueDigits);
+    const defined = (v) => v !== null && v !== undefined;
 
-    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Decision quality per ${xMode === 'steps' ? 'accepted policy step' : 'cycle'}">`;
-    for (let grid = 0; grid <= 4; grid += 1) {
-      const value = lo + (grid / 4) * (hi - lo);
-      const digits = (hi - lo) < 0.05 ? 1 : 0;
-      svg += `<line x1="${padL}" y1="${y(value)}" x2="${W - padR}" y2="${y(value)}" stroke="${GRID_COLOR}" stroke-width="1"/>`
-        + `<text x="${padL - 8}" y="${y(value) + 4}" text-anchor="end" font-size="10" fill="${AXIS_TEXT}">${(value * 100).toFixed(digits)}%</text>`;
-    }
+    // -- geometry ---------------------------------------------------------------
+    const hostWidth = host.clientWidth;
+    const W = Math.max(280, Math.round(hostWidth || 760));
+    const narrow = hostWidth > 0 && hostWidth < 620;
+    const H = narrow ? 268 : 344;
+    const family = getComputedStyle(host).fontFamily || 'sans-serif';
+    const fontTick = `500 11px ${family}`;
+    const fontValue = `620 12.5px ${family}`;
+    const fontName = `500 12.5px ${family}`;
+    const yLabels = scale.ticks.map((value) => `${(value * 100).toFixed(scale.digits)}%`);
+    const padL = Math.ceil(Math.max(...yLabels.map((text) => textWidth(text, fontTick)))) + 14;
+    const padT = 14;
+    const padB = 44;
 
-    // -- x axis ---------------------------------------------------------------
-    if (xMode === 'steps') {
-      steps.forEach((s) => {
-        svg += `<text x="${x(s.k)}" y="${H - padB + 16}" text-anchor="middle" font-size="10" fill="${s.k === 0 ? AXIS_TEXT : 'var(--green)'}">${esc(s.label)}</text>`
-          + `<text x="${x(s.k)}" y="${H - padB + 28}" text-anchor="middle" font-size="9" fill="${AXIS_TEXT}">k=${s.k}</text>`;
-      });
-      if (trailingGhosts) {
-        const cx = padL + ((steps[steps.length - 1].x + 0.5) / xMax) * (W - padL - padR);
-        svg += `<text x="${cx}" y="${H - padB + 16}" text-anchor="middle" font-size="9" fill="${AXIS_TEXT}" opacity="0.7">skipped ○</text>`;
-      }
-      if (steps.length === 1 && !ghostPoints.length && exp.status === 'running') {
-        svg += `<text x="${(padL + W - padR) / 2}" y="${padT + 18}" text-anchor="middle" font-size="10" fill="${AXIS_TEXT}">waiting for the first gate decision — a new tick appears only when an edit is accepted</text>`;
-      }
-    } else {
-      for (let k = 0; k <= kMax; k += 1) {
-        svg += `<text x="${x(k)}" y="${H - padB + 16}" text-anchor="middle" font-size="10" fill="${AXIS_TEXT}">k=${k}</text>`;
-      }
-      cycles.filter((c) => c.status === 'accepted' && c.new_version).forEach((c) => {
-        svg += `<text x="${x(c.k)}" y="${H - padB + 28}" text-anchor="middle" font-size="9" fill="var(--green)">${esc(c.new_version)}</text>`;
-      });
-    }
+    const ends = shown.map((s) => {
+      const last = [...s.test].reverse().find((p) => defined(p.v));
+      return last ? { s, k: last.k, v: last.v, text: fmt(last.v) } : null;
+    }).filter(Boolean);
+    const valueW = Math.ceil(Math.max(0, ...ends.map((e) => textWidth(e.text, fontValue))));
+    let nameW = Math.ceil(Math.max(0, ...ends.map((e) => textWidth(e.s.name, fontName))));
+    const labelGap = 16;
+    if (!narrow) nameW = Math.max(40, Math.min(nameW, Math.floor(W * 0.34) - valueW - labelGap - 10));
+    const padR = narrow || !ends.length ? 12 : labelGap + valueW + 8 + nameW + 4;
+    const plotL = padL;
+    const plotR = W - padR;
+    const inset = narrow ? 9 : 16;
+    const axisY = H - padB;
+    const x = (k) => plotL + inset + (xOf(k) / xMax) * (plotR - plotL - 2 * inset);
+    const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (axisY - padT);
+    const n1 = (value) => Number(value.toFixed(1));
 
     const path = (points) => {
       let d = ''; let pen = false;
       points.forEach((p) => {
-        if (p.v === null || p.v === undefined) { pen = false; return; }
-        d += `${pen ? 'L' : 'M'}${x(p.k).toFixed(1)},${y(p.v).toFixed(1)}`;
+        if (!defined(p.v)) { pen = false; return; }
+        d += `${pen ? 'L' : 'M'}${n1(x(p.k))},${n1(y(p.v))}`;
         pen = true;
       });
       return d;
     };
-
-    const labels = [];
-    series.forEach((s) => {
-      const width = s.scorer === 'system' ? 2.5 : 1.5;
-      if (showTrain && path(s.train)) {
-        svg += `<path d="${path(s.train)}" fill="none" stroke="${s.color}" stroke-width="${width}" stroke-dasharray="4 4" opacity="0.5"/>`;
-      }
-      if (path(s.test)) {
-        svg += `<path d="${path(s.test)}" fill="none" stroke="${s.color}" stroke-width="${width}"/>`;
-      }
-      s.test.forEach((p) => {
-        if (p.v === null || p.v === undefined) return;
-        if (p.status === 'accepted') {
-          svg += `<path d="M${x(p.k)},${y(p.v) - 5} l5,8 h-10 z" fill="${s.color}"><title>k=${p.k} accepted — ${(p.v * 100).toFixed(1)}%</title></path>`;
-        } else if (p.status === 'skipped' || p.status === 'no_misalignments' || p.status === 'failed') {
-          svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="2.6" fill="var(--panel)" stroke="${s.color}" stroke-width="1.5"/>`;
-        } else {
-          svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="2.6" fill="${s.color}"/>`;
+    // The same line, closed down to the axis, for the wash under the system line.
+    const area = (points) => {
+      let d = ''; let run = [];
+      const close = () => {
+        if (run.length > 1) {
+          d += `M${run.map((p) => `${n1(x(p.k))},${n1(y(p.v))}`).join('L')}`
+            + `L${n1(x(run[run.length - 1].k))},${axisY}L${n1(x(run[0].k))},${axisY}Z`;
         }
-      });
-      const lastPoint = [...s.test].reverse().find((p) => p.v !== null && p.v !== undefined);
-      if (lastPoint) {
-        labels.push({
-          text: s.scorer === 'system' ? 'system (majority)' : s.scorer.split('/').pop(),
-          color: s.color,
-          anchorY: y(lastPoint.v) + 3
+        run = [];
+      };
+      points.forEach((p) => { if (defined(p.v)) run.push(p); else close(); });
+      close();
+      return d;
+    };
+
+    const svg = [];
+    svg.push('<defs><linearGradient id="lcAreaFill" x1="0" y1="0" x2="0" y2="1">'
+      + '<stop class="lc-area-top" offset="0"/><stop class="lc-area-bottom" offset="1"/></linearGradient></defs>');
+
+    // -- grid and y axis -----------------------------------------------------
+    scale.ticks.forEach((value, i) => {
+      const gy = n1(y(value));
+      svg.push(`<line class="${i === 0 ? 'lc-axis' : 'lc-grid'}" x1="${plotL}" y1="${gy}" x2="${plotR}" y2="${gy}"/>`
+        + `<text class="lc-ytick" x="${plotL - 10}" y="${gy}" dy="0.33em" text-anchor="end">${yLabels[i]}</text>`);
+    });
+
+    // -- x axis: the label, and a mark for what the gate decided there ---------
+    const xTicks = [];
+    let anyAccepted = false;
+    let anyHollow = false;
+    if (xMode === 'steps') {
+      steps.forEach((s) => xTicks.push({ px: x(s.k), main: s.label, sub: `k=${s.k}`, kind: s.k === 0 ? 'base' : 'accepted' }));
+      ghostCycles.forEach((c) => { if (ghostX.has(c.k)) xTicks.push({ px: x(c.k), main: '', sub: `k=${c.k}`, kind: 'ghost' }); });
+      xTicks.sort((a, b) => a.px - b.px);
+    } else {
+      const byK = new Map(cycles.map((c) => [c.k, c]));
+      for (let k = 0; k <= kMax; k += 1) {
+        const c = byK.get(k);
+        const accepted = c?.status === 'accepted';
+        const closedFlat = c && k >= 1 && (c.status === 'skipped' || c.status === 'no_misalignments' || c.status === 'failed');
+        xTicks.push({
+          px: x(k), main: `k=${k}`, sub: accepted && c.new_version ? c.new_version : (k === 0 ? (exp.base_version || '') : ''),
+          kind: k === 0 ? 'base' : (accepted ? 'accepted' : (closedFlat ? 'flat' : 'none'))
         });
       }
+    }
+    const mainTicks = xTicks.filter((t) => t.kind !== 'ghost');
+    const tickRoom = mainTicks.length > 1 ? (mainTicks[mainTicks.length - 1].px - mainTicks[0].px) / (mainTicks.length - 1) : plotR - plotL;
+    const tickNeed = Math.max(...mainTicks.map((t) => Math.max(textWidth(t.main, fontTick), textWidth(t.sub, fontTick))), 12) + 12;
+    const every = Math.max(1, Math.ceil(tickNeed / Math.max(1, tickRoom)));
+    const lastIndex = mainTicks.length - 1;
+    mainTicks.forEach((t, i) => {
+      t.labelled = i % every === 0 || i === lastIndex;
+      // The last tick always gets its label; drop a neighbour that would touch it.
+      if (i !== lastIndex && i % every === 0 && (lastIndex - i) * tickRoom < tickNeed) t.labelled = false;
+    });
+    const ghostRoom = xTicks.length > 1
+      ? Math.min(...xTicks.slice(1).map((t, i) => t.px - xTicks[i].px)) : plotR - plotL;
+    xTicks.forEach((t) => {
+      const px = n1(t.px);
+      if (t.kind === 'accepted') {
+        anyAccepted = true;
+        svg.push(`<path class="lc-xmark lc-xmark--accepted" d="${markerPath('up', px, axisY + 0.5, 4.4)}"/>`);
+      } else if (t.kind === 'base') {
+        svg.push(`<circle class="lc-xmark lc-xmark--base" cx="${px}" cy="${axisY}" r="3"/>`);
+      } else if (t.kind === 'flat' || t.kind === 'ghost') {
+        svg.push(`<circle class="lc-xmark lc-xmark--flat" cx="${px}" cy="${axisY}" r="3"/>`);
+      }
+      if (t.kind === 'ghost') {
+        if (ghostRoom >= 34) svg.push(`<text class="lc-xsub" x="${px}" y="${axisY + 19}" text-anchor="middle">${esc(t.sub)}</text>`);
+        return;
+      }
+      if (!t.labelled) return;
+      const accepted = t.kind === 'accepted';
+      svg.push(`<text class="lc-xmain${accepted && xMode === 'steps' ? ' lc-xmain--accepted' : ''}" x="${px}" y="${axisY + 19}" text-anchor="middle">${esc(t.main)}</text>`);
+      if (t.sub) svg.push(`<text class="lc-xsub${accepted && xMode !== 'steps' ? ' lc-xsub--accepted' : ''}" x="${px}" y="${axisY + 33}" text-anchor="middle">${esc(t.sub)}</text>`);
+    });
+    if (steps.length === 1 && !ghostPoints.length && exp.status === 'running' && xMode === 'steps') {
+      svg.push(`<text class="lc-note" x="${(plotL + plotR) / 2}" y="${padT + 20}" text-anchor="middle">Waiting for the first gate decision. A new tick appears only when an edit is accepted.</text>`);
+    }
+    if (!shown.length) {
+      svg.push(`<text class="lc-note" x="${(plotL + plotR) / 2}" y="${(padT + axisY) / 2}" text-anchor="middle">Every series is hidden. Select one above to show it.</text>`);
+    }
+
+    // -- lines, markers and the system wash --------------------------------------
+    const pointRoom = lineCycles.length > 1 ? (plotR - plotL - 2 * inset) / (xMode === 'steps' ? xMax : kMax) : 99;
+    const markSize = pointRoom >= 18 ? 4 : (pointRoom >= 9 ? 2.6 : 0);
+    shown.forEach((s) => {
+      svg.push(`<g class="lc-series ${s.look.cls}${s.system ? ' lc-series--sys' : ''}" data-series="${esc(s.scorer)}">`);
+      if (s.system && area(s.test)) svg.push(`<path class="lc-area lc-fade" fill="url(#lcAreaFill)" d="${area(s.test)}"/>`);
+      if (showTrain && path(s.train)) svg.push(`<path class="lc-line lc-line--train lc-fade" d="${path(s.train)}"/>`);
+      if (path(s.test)) svg.push(`<path class="lc-line lc-line--test" pathLength="1" d="${path(s.test)}"/>`);
+      const points = s.test.filter((p) => defined(p.v));
+      points.forEach((p, i) => {
+        const edge = i === 0 || i === points.length - 1;
+        const size = markSize || (edge ? 2.6 : 0);
+        if (!size) return;
+        const hollow = p.status === 'skipped' || p.status === 'no_misalignments' || p.status === 'failed';
+        if (hollow) anyHollow = true;
+        svg.push(`<path class="lc-mark lc-pop${hollow ? ' lc-mark--hollow' : ''}" style="--i:${Math.round((xOf(p.k) / xMax) * 10)}" `
+          + `d="${markerPath(s.look.shape, x(p.k), y(p.v), s.system ? size * 1.12 : size)}"/>`);
+      });
+      svg.push('</g>');
     });
 
     // Rejected-candidate ghosts (dashed hollow circles, system score).
-    ghostPoints.forEach((p) => {
-      svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="3.2" fill="none" stroke="${SYSTEM_COLOR}" stroke-width="1.2" stroke-dasharray="2 2" opacity="0.65">`
-        + `<title>k=${p.k} candidate ${esc(p.status)} — system ${(p.v * 100).toFixed(1)}%</title></circle>`;
-    });
-
-    // Right-edge series labels: greedy de-overlap (sort by y, enforce a
-    // minimum gap, clamp to the plot, leader lines when displaced).
-    labels.sort((a, b) => a.anchorY - b.anchorY);
-    const gap = 12;
-    let prevY = padT - gap;
-    labels.forEach((l) => { l.y = Math.max(l.anchorY, prevY + gap); prevY = l.y; });
-    let limit = H - padB - 2;
-    for (let i = labels.length - 1; i >= 0; i -= 1) {
-      if (labels[i].y > limit) labels[i].y = limit;
-      limit = labels[i].y - gap;
+    if (ghostPoints.length) {
+      svg.push('<g class="lc-series lc-sys lc-fade" data-series="system">');
+      ghostPoints.forEach((p) => {
+        svg.push(`<circle class="lc-ghost" cx="${n1(x(p.k))}" cy="${n1(y(p.v))}" r="4.6"/>`);
+      });
+      svg.push('</g>');
     }
-    if (!narrow) labels.forEach((l) => {
-      if (Math.abs(l.y - l.anchorY) > 5) {
-        svg += `<line x1="${W - padR + 1}" y1="${l.anchorY - 3}" x2="${W - padR + 6}" y2="${l.y - 3}" stroke="${l.color}" stroke-width="0.8" opacity="0.55"/>`;
+
+    // -- direct labels at the line ends ---------------------------------------
+    // Value then name, in text colour. A leader joins a label to its line end
+    // when the label had to move.
+    if (!narrow && ends.length) {
+      const labelX = plotR + labelGap;
+      ends.forEach((e) => { e.anchor = y(e.v); });
+      spreadLabels(ends, 17, padT + 2, axisY - 2);
+      ends.forEach((e) => {
+        const endX = x(e.k);
+        const ly = n1(e.y);
+        svg.push(`<g class="lc-end ${e.s.look.cls}${e.s.system ? ' lc-end--sys' : ''}" data-series="${esc(e.s.scorer)}">`);
+        if (Math.abs(e.y - e.anchor) > 2.5 || endX < plotR - inset - 2) {
+          // Run level from the line end, then bend to the label over the last stretch.
+          const from = endX + 8;
+          const to = labelX - 5;
+          const bend = Math.max(from, to - 46);
+          const mid = n1(bend + (to - bend) * 0.55);
+          svg.push(`<path class="lc-leader lc-fade" d="M${n1(from)},${n1(e.anchor)}${bend > from ? `L${n1(bend)},${n1(e.anchor)}` : ''}`
+            + `C${mid},${n1(e.anchor)} ${mid},${ly} ${n1(to)},${ly}"/>`);
+        }
+        svg.push(`<text class="lc-end-val lc-fade" x="${labelX + valueW}" y="${ly}" dy="0.34em" text-anchor="end">${esc(e.text)}</text>`
+          + `<text class="lc-end-name lc-fade" x="${labelX + valueW + 8}" y="${ly}" dy="0.34em">${esc(clipText(e.s.name, fontName, nameW))}</text></g>`);
+      });
+    }
+
+    // -- crosshair ----------------------------------------------------------------
+    svg.push(`<g class="lc-cursor"><line class="lc-cursor-line" x1="0" x2="0" y1="${padT}" y2="${axisY}"/>`
+      + shown.map((s) => `<circle class="lc-cursor-dot ${s.look.cls}" data-dot="${esc(s.scorer)}" r="5.5"/>`).join('')
+      + '<circle class="lc-cursor-dot lc-cursor-dot--ghost lc-sys" data-dot="candidate" r="6.2"/></g>');
+
+    // -- steps the crosshair can land on ---------------------------------------
+    const ghostByK = new Map(ghostPoints.map((p) => [p.k, p.v]));
+    const slotCycles = xMode === 'steps'
+      ? [...steps.map((s) => ({ c: s.cycle, onLine: true })),
+        ...ghostCycles.filter((c) => ghostX.has(c.k)).map((c) => ({ c, onLine: false }))]
+      : cycles.map((c) => ({ c, onLine: true }));
+    const slots = slotCycles.map(({ c, onLine }) => {
+      const rows = shown.map((s) => ({
+        s,
+        test: onLine ? (c.metrics?.test?.[s.scorer]?.[metricKey] ?? null) : null,
+        train: showTrain && c.k >= 1 ? (c.metrics?.train?.[s.scorer]?.[metricKey] ?? null) : null
+      })).filter((row) => defined(row.test) || defined(row.train));
+      const candidate = ghostByK.has(c.k) ? ghostByK.get(c.k) : null;
+      return { k: c.k, x: x(c.k), cycle: c, rows, candidate };
+    }).filter((slot) => slot.rows.length || defined(slot.candidate)).sort((a, b) => a.x - b.x);
+
+    const versionAt = (c) => (c.k === 0 ? (exp.base_version || '') : (c.status === 'accepted' ? (c.new_version || '') : ''));
+    const tipHtml = (slot) => {
+      const version = versionAt(slot.cycle);
+      const anyTrain = slot.rows.some((row) => defined(row.train));
+      const head = `<div class="lc-tip-head"><b>k=${esc(slot.k)}</b>${version ? `<span>${esc(version)}</span>` : ''}${statusChip(slot.cycle.status)}</div>`;
+      const cols = anyTrain ? '<div class="lc-tip-cols"><span></span><span></span><span>Selection</span><span>Train</span></div>' : '';
+      const rows = [...slot.rows].sort((a, b) => b.s.system - a.s.system).map((row) => (
+        `<div class="lc-tip-row${row.s.system ? ' lc-tip-row--sys' : ''}">${seriesKey(row.s.look)}<span class="lc-tip-name">${esc(row.s.name)}</span>`
+        + `<b>${defined(row.test) ? fmt(row.test) : '—'}</b>${anyTrain ? `<b class="lc-tip-train">${defined(row.train) ? fmt(row.train) : '—'}</b>` : ''}</div>`
+      )).join('');
+      const ghost = defined(slot.candidate)
+        ? `<div class="lc-tip-row lc-tip-row--ghost"><svg class="lc-key lc-sys" viewBox="0 0 26 12" width="26" height="12" aria-hidden="true"><circle class="lc-ghost" cx="13" cy="6" r="4"/></svg>`
+          + `<span class="lc-tip-name">Candidate, not accepted</span><b>${fmt(slot.candidate)}</b>${anyTrain ? '<b></b>' : ''}</div>`
+        : '';
+      return `${head}<div class="lc-tip-rows${anyTrain ? ' lc-tip-rows--train' : ''}">${cols}${rows}${ghost}</div>`;
+    };
+    const slotText = (slot) => {
+      const version = versionAt(slot.cycle);
+      const bits = [...slot.rows].sort((a, b) => b.s.system - a.s.system)
+        .filter((row) => defined(row.test)).map((row) => `${row.s.name} ${fmt(row.test)}`);
+      if (defined(slot.candidate)) bits.push(`candidate not accepted, system ${fmt(slot.candidate)}`);
+      return `k=${slot.k}${version ? `, ${version}` : ''}, ${slot.cycle.status}. ${bits.join(', ')}.`;
+    };
+
+    // -- accessible name: what is plotted, and where the system line starts and ends
+    const systemSeries = series.find((s) => s.system);
+    const sysPoints = (systemSeries?.test || []).filter((p) => defined(p.v));
+    const summaryText = sysPoints.length
+      ? ` System majority ${fmt(sysPoints[0].v)} at k=${sysPoints[0].k}, ${fmt(sysPoints[sysPoints.length - 1].v)} at k=${sysPoints[sysPoints.length - 1].k}.`
+      : '';
+    const chartName = `${metricLabel} on the selection set per ${xMode === 'steps' ? 'accepted policy step' : 'cycle'}, `
+      + `${series.length} series.${summaryText}`;
+
+    // -- paint -------------------------------------------------------------------
+    const plot = chartScaffold(host);
+    host.classList.toggle('is-narrow', narrow);
+    const legend = host.querySelector(':scope > .lc-legend');
+    // On a narrow screen the legend sits under the plot and doubles as the
+    // readout: touching a step puts that step's values in the list.
+    if (narrow && legend.nextElementSibling === plot) host.append(legend);
+    else if (!narrow && legend.previousElementSibling === plot) host.prepend(legend);
+    const legendSeries = [...series].sort((a, b) => b.system - a.system);
+    const latest = new Map(legendSeries.map((s) => {
+      const end = [...s.test].reverse().find((p) => defined(p.v));
+      return [s.scorer, end ? fmt(end.v) : ''];
+    }));
+    const readoutIdle = '<b>Latest</b><span>Touch the chart to read a step</span>';
+    legend.innerHTML = `<div class="lc-readout" aria-hidden="true">${readoutIdle}</div>` + legendSeries.map((s) => (
+      `<button type="button" class="lc-chip${s.system ? ' lc-chip--sys' : ''}" data-series="${esc(s.scorer)}" aria-pressed="${!s.hidden}" `
+        + `title="${esc(s.scorer === 'system' ? 'System majority vote' : s.scorer)}${s.hidden ? ' (hidden)' : ''}">`
+        + `${seriesKey(s.look)}<span class="lc-chip-name">${esc(s.name)}</span>`
+        + `<b class="lc-chip-val">${latest.get(s.scorer)}</b></button>`
+    )).join('');
+
+    // Draw-in, once per run, metric and axis. It waits for the chart to scroll
+    // into view and is skipped when reduced motion is requested.
+    const animKey = JSON.stringify([exp.experiment_id, metricKey, xMode, showTrain, cycles.length]);
+    let drawNow = false;
+    if (!reducedMotion() && hostWidth > 0 && 'IntersectionObserver' in window) {
+      const now = performance.now();
+      if (animKey !== state.chartAnimKey) {
+        state.chartAnimKey = animKey;
+        state.chartAwait = !state.chartInView;
+        state.chartDrawnAt = state.chartInView ? now : 0;
       }
-      svg += `<text x="${W - padR + 8}" y="${l.y}" font-size="10" fill="${l.color}">${esc(l.text)}</text>`;
+      // A resize right after the first paint must not cut the draw-in short.
+      drawNow = !state.chartAwait && now - (state.chartDrawnAt || 0) < 300;
+    }
+    plot.setAttribute('aria-label', `Learning curve. ${chartName} Use the left and right arrow keys to read each step. The data table below lists every value.`);
+    plot.innerHTML = `<svg class="lc-svg${drawNow ? ' lc-draw' : ''}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(chartName)}">${svg.join('')}</svg>`
+      + '<div class="lc-tip" aria-hidden="true"></div><div class="lc-live hx-sr" aria-live="polite"></div>';
+
+    const svgEl = plot.querySelector('svg');
+    const tip = plot.querySelector('.lc-tip');
+    const live = plot.querySelector('.lc-live');
+    const cursor = svgEl.querySelector('.lc-cursor');
+    const readout = legend.querySelector('.lc-readout');
+    const chipValues = (valueOf) => legend.querySelectorAll('.lc-chip').forEach((chip) => {
+      const value = chip.querySelector('.lc-chip-val');
+      if (value) value.innerHTML = valueOf(chip.dataset.series);
     });
-    svg += '</svg>';
-    const key = narrow ? `<div class="chart-series-key">${labels.map(l =>
-      `<span style="border-color:${l.color}">${esc(l.text)}</span>`
-    ).join('')}</div>` : '';
-    host.innerHTML = `<div class="plot-scroll" tabindex="0" role="region" aria-label="Decision quality chart">${svg}</div>${key}`;
+    const hide = () => {
+      cursor.classList.remove('is-on');
+      tip.classList.remove('is-on');
+      if (legend.classList.contains('is-reading')) {
+        legend.classList.remove('is-reading');
+        readout.innerHTML = readoutIdle;
+        chipValues((scorer) => latest.get(scorer) || '');
+      }
+    };
+    const show = (index, { pointerY = null, announce = false } = {}) => {
+      const slot = slots[index];
+      if (!slot) return;
+      state.chartSlot = index;
+      cursor.classList.add('is-on');
+      cursor.querySelector('.lc-cursor-line').setAttribute('transform', `translate(${n1(slot.x)},0)`);
+      cursor.querySelectorAll('.lc-cursor-dot').forEach((dot) => {
+        const row = slot.rows.find((r) => r.s.scorer === dot.dataset.dot);
+        const value = dot.dataset.dot === 'candidate' ? slot.candidate : (row ? row.test : null);
+        dot.style.display = defined(value) ? '' : 'none';
+        if (defined(value)) { dot.setAttribute('cx', n1(slot.x)); dot.setAttribute('cy', n1(y(value))); }
+      });
+      if (narrow) {
+        const version = versionAt(slot.cycle);
+        legend.classList.add('is-reading');
+        readout.innerHTML = `<b>k=${esc(slot.k)}</b>${version ? `<span>${esc(version)}</span>` : ''}`
+          + `${defined(slot.candidate) ? `<span>candidate ${fmt(slot.candidate)}</span>` : ''}${statusChip(slot.cycle.status)}`;
+        chipValues((scorer) => {
+          const row = slot.rows.find((r) => r.s.scorer === scorer);
+          if (!row) return '—';
+          return `${defined(row.test) ? fmt(row.test) : '—'}${defined(row.train) ? `<i>train ${fmt(row.train)}</i>` : ''}`;
+        });
+        if (announce) live.textContent = slotText(slot);
+        return;
+      }
+      tip.innerHTML = tipHtml(slot);
+      tip.classList.add('is-on');
+      const tipW = tip.offsetWidth;
+      const tipH = tip.offsetHeight;
+      let left = slot.x + 16;
+      if (left + tipW > W - 2) left = slot.x - 16 - tipW;
+      left = Math.max(2, Math.min(left, W - tipW - 2));
+      const top = pointerY === null ? padT : Math.max(2, Math.min(pointerY - tipH / 2, H - tipH - 2));
+      tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+      if (announce) live.textContent = slotText(slot);
+    };
+    chartView = { slots, show, hide };
+    if (state.chartSlot !== null && state.chartSlot >= slots.length) state.chartSlot = null;
+
+    // -- the same numbers as a table ------------------------------------------------
+    const anyGhost = cycles.some((c) => defined(c.metrics?.test_candidate?.system?.[metricKey]) && c.status !== 'accepted');
+    const tableSeries = legendSeries;
+    const dataHost = $('#experimentChartData .lc-data-scroll');
+    if (dataHost) dataHost.innerHTML = `<table class="lc-data-table">
+      <caption class="hx-sr">${esc(metricLabel)} on the selection set, by cycle</caption>
+      <thead><tr><th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col">Policy after</th>
+        ${tableSeries.map((s) => `<th scope="col">${seriesKey(s.look)}${esc(s.name)}</th>`).join('')}
+        ${anyGhost ? '<th scope="col">Candidate, system</th>' : ''}
+        ${showTrain ? tableSeries.map((s) => `<th scope="col">${esc(s.name)}, train</th>`).join('') : ''}
+      </tr></thead>
+      <tbody>${cycles.map((c) => `<tr>
+        <th scope="row">k=${esc(c.k)}</th><td>${statusChip(c.status)}</td>
+        <td>${esc(versionInForceAfter(cycles, c.k))}</td>
+        ${tableSeries.map((s) => `<td>${fmt(c.metrics?.test?.[s.scorer]?.[metricKey])}</td>`).join('')}
+        ${anyGhost ? `<td>${c.status !== 'accepted' ? fmt(c.metrics?.test_candidate?.system?.[metricKey]) : '—'}</td>` : ''}
+        ${showTrain ? tableSeries.map((s) => `<td>${fmt(c.metrics?.train?.[s.scorer]?.[metricKey])}</td>`).join('') : ''}
+      </tr>`).join('')}</tbody></table>`;
+
+    renderChartLegend({
+      train: showTrain && shown.some((s) => path(s.train)),
+      accepted: anyAccepted,
+      ghost: ghostPoints.length > 0,
+      hollow: anyHollow
+    });
   }
 
   function renderJudgeTable() {
@@ -925,18 +1562,16 @@
     const scorers = Array.from(new Set([...Object.keys(baseline), ...Object.keys(finalMetrics)]))
       .sort((a, b) => ((a === 'system') - (b === 'system')) || a.localeCompare(b));
     if (!scorers.length) { host.innerHTML = ''; return; }
+    // The same colour and marker as the judge's line in the chart above.
+    const ordered = runScorers(cycles.filter((c) => typeof c.k === 'number'));
 
     // Δ vs k=0 on every key metric; FPR/FNR are lower-is-better so the
     // green/red coloring inverts for them.
-    const delta = (scorer, key, lowerBetter = false) => {
-      const before = baseline[scorer]?.[key];
-      const after = finalMetrics[scorer]?.[key];
-      if (before === null || before === undefined || after === null || after === undefined) return '';
-      const diff = after - before;
-      if (Math.abs(diff) < 0.0005) return '<span class="experiment-delta experiment-delta--flat">—</span>';
-      const good = lowerBetter ? diff < 0 : diff > 0;
-      const cls = good ? 'experiment-delta--up' : 'experiment-delta--down';
-      return `<span class="experiment-delta ${cls}">${diff > 0 ? '+' : ''}${(diff * 100).toFixed(1)}</span>`;
+    const metric = (scorer, key, digits = 1, lowerBetter = false) => {
+      const value = finalMetrics[scorer]?.[key];
+      const chip = deltaChip(baseline[scorer]?.[key], value, { lowerBetter })
+        || '<b class="experiment-delta experiment-delta--flat hx-delta-none" aria-hidden="true"></b>';
+      return `<td><span class="hx-metric"><span class="hx-metric-val">${fmtPct(value, digits)}</span>${chip}</span></td>`;
     };
 
     // Compliance flag from the latest cycle that recorded judge health: a
@@ -952,7 +1587,7 @@
     const rows = scorers.map((scorer) => {
       const m = finalMetrics[scorer] || {};
       const isSystem = scorer === 'system';
-      const name = isSystem ? 'system (majority vote)' : scorer;
+      const name = isSystem ? '<b class="hx-model">System <i>majority vote</i></b>' : modelHtml(scorer);
       const health = healthByJudge[scorer];
       const nonCompliant = health && (health.compliant === false || health.degenerate === true);
       const complianceChip = nonCompliant
@@ -960,26 +1595,26 @@
             title="Non-compliant judge: ${Math.round((health.top_share || 0) * 100)}% of its train votes are '${esc(health.top_label || '')}' — it is not conditioning on the policy text, so no policy edit can improve it.${deweighted ? ' Deweighted: its votes are excluded from the system majority vote and the optimizer signal (this row stays for transparency).' : ''} Fix lives outside the policy: prompt compression, a lighter response contract, or drop it from the panel.">⚠ non-compliant${deweighted ? ' · deweighted' : ''}</span>`
         : '';
       return `<tr class="${isSystem ? 'experiment-judge-system' : ''}">
-        <td>${esc(name)}${complianceChip}</td>
-        <td>${fmtPct(m.accuracy)} ${delta(scorer, 'accuracy')}</td>
-        <td>${fmtPct(m.macro_f1)} ${delta(scorer, 'macro_f1')}</td>
-        <td>${fmtPct(m.macro_precision)} ${delta(scorer, 'macro_precision')}</td>
-        <td>${fmtPct(m.macro_recall)} ${delta(scorer, 'macro_recall')}</td>
-        <td>${fmtPct(m.macro_fpr, 2)} ${delta(scorer, 'macro_fpr', true)}</td>
-        <td>${fmtPct(m.macro_fnr, 2)} ${delta(scorer, 'macro_fnr', true)}</td>
-        <td>${m.n ?? '—'}${m.n_abstained ? ` <span class="hint">(+${m.n_abstained} abstain)</span>` : ''}</td>
+        <td><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${complianceChip}</td>
+        ${metric(scorer, 'accuracy')}
+        ${metric(scorer, 'macro_f1')}
+        ${metric(scorer, 'macro_precision')}
+        ${metric(scorer, 'macro_recall')}
+        ${metric(scorer, 'macro_fpr', 2, true)}
+        ${metric(scorer, 'macro_fnr', 2, true)}
+        <td class="hx-n">${m.n ?? '—'}${m.n_abstained ? ` <span class="hint">+${m.n_abstained} abstain</span>` : ''}</td>
       </tr>`;
     }).join('');
     host.innerHTML = `
-      <table class="experiment-ledger-table experiment-judge-table">
+      <div class="hx-tablecard"><table class="experiment-ledger-table experiment-judge-table">
         <thead><tr>
-          <th>Judge</th><th>Accuracy</th><th>Macro F1</th>
-          <th>Precision</th><th>Recall</th><th>FPR</th><th>FNR</th><th>n</th>
+          <th scope="col">Judge</th><th scope="col">Accuracy</th><th scope="col">Macro F1</th>
+          <th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">FPR</th><th scope="col">FNR</th><th scope="col">n</th>
         </tr></thead>
         <tbody>${rows}</tbody>
-      </table>
-      <p class="legend-note">Δ chips = final vs k=0 on this run's fixed test partition; green is better
-      (FPR/FNR improve downward). Recorded to the run's summary block at completion.</p>`;
+      </table></div>
+      <p class="legend-note">Chips compare the final policy with k=0 on this run's fixed test partition, in percentage points.
+      Green is better: FPR and FNR improve downward. Recorded to the run's summary block at completion.</p>`;
     mobileLabels(host);
   }
 
@@ -993,6 +1628,10 @@
   // hands it to the full-evidence drawer (justifications.js).
   const evidenceIndex = {};
 
+  // Thumbnails that failed to load (per-run images are not in every clone):
+  // the card shows a designed placeholder instead of a broken image.
+  const missingThumbs = new Set();
+
   function renderAnchorCards(anchors) {
     if (!anchors || !anchors.length) {
       return '<p class="hint">No anchor records stored for this cycle.</p>';
@@ -1002,22 +1641,34 @@
       const votes = (a.votes || []).map((v) => {
         const wrong = v.label !== a.sme_truth;
         return `<span class="experiment-vote ${wrong ? 'experiment-vote--wrong' : 'experiment-vote--right'}"
-          title="${esc(v.model)} · confidence ${v.confidence ?? '—'}">${esc(String(v.model || '').split('/').pop())}: ${esc(v.label)}</span>`;
-      }).join(' ');
-      const img = a.repo_rel_path
-        ? `<img src="${esc(thumbnailUrl(a.repo_rel_path))}" alt="${esc(a.image_id)}" loading="lazy" class="experiment-anchor-thumb" data-evidence-image="${esc(a.image_id)}" title="Click for the full LLM evidence — per-judge justification, sub-category, boundary, difficulty, confidence" />`
-        : '';
+          title="${esc(v.model)} · confidence ${v.confidence ?? '—'} · ${wrong ? 'differs from the SME label' : 'matches the SME label'}">${icon(wrong ? 'cross' : 'check')}<i>${esc(String(v.model || '').split('/').pop())}</i><b>${esc(v.label)}</b></span>`;
+      }).join('');
+      const src = a.repo_rel_path ? thumbnailUrl(a.repo_rel_path) : '';
+      const thumb = `<button type="button" class="hx-thumb${!src || missingThumbs.has(src) ? ' is-missing' : ''}" data-evidence-image="${esc(a.image_id)}"
+          aria-label="Open the full evidence for ${esc(a.image_id)}" title="Open the full LLM evidence: per-judge justification, sub-category, boundary, difficulty, confidence">
+          ${src ? `<img src="${esc(src)}" alt="" loading="lazy" class="experiment-anchor-thumb" />` : ''}
+          <span class="hx-thumb-fallback" aria-hidden="true">${icon('image')}<small>No image</small></span>
+        </button>`;
+      const meta = [a.misalignment_type, a.severity].filter(Boolean).map((part) => String(part).replace(/_/g, ' ')).join(' · ');
       return `<figure class="experiment-anchor-card">
-        ${img}
+        ${thumb}
         <figcaption>
-          <strong>truth: ${esc(a.sme_truth)}</strong>
-          <span class="hint">${esc(a.image_id)} · ${esc(a.misalignment_type || '')}${a.severity ? ` · ${esc(a.severity)}` : ''}</span>
-          <div class="experiment-anchor-votes">${votes}</div>
+          <span class="hx-anchor-truth"><i>truth</i><strong>${esc(a.sme_truth)}</strong></span>
+          <code class="hx-anchor-id">${esc(a.image_id)}</code>
+          ${meta ? `<span class="hint">${esc(meta)}</span>` : ''}
         </figcaption>
+        <div class="experiment-anchor-votes">${votes}</div>
       </figure>`;
     }).join('');
     return `<div class="experiment-anchor-grid">${cards}</div>`;
   }
+
+  document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement) || !img.classList.contains('experiment-anchor-thumb')) return;
+    missingThumbs.add(img.getAttribute('src'));
+    img.closest('.hx-thumb')?.classList.add('is-missing');
+  }, true);
 
   document.addEventListener('click', (event) => {
     const el = event.target instanceof Element
@@ -1029,20 +1680,41 @@
     }
   });
 
+  // One diff line: a sign gutter and the text. tag is '+', '-', ' ',
+  // '@' (hunk header), '~' (collapsed unchanged lines) or 'f' (file header).
+  function diffLine(tag, text) {
+    const cls = { '+': ' diff-add', '-': ' diff-del', '@': ' diff-hunk', '~': ' diff-hunk diff-skip', f: ' diff-file' }[tag] || '';
+    const sign = tag === '+' || tag === '-' ? tag : '';
+    return `<span class="diff-line${cls}"><i class="diff-sign">${sign}</i><span class="diff-text">${esc(text)}</span></span>`;
+  }
+
+  function diffStat(added, removed) {
+    return `<span class="hx-diffstat" title="${added} line${added === 1 ? '' : 's'} added, ${removed} removed">`
+      + `<b class="hx-diffstat-add">+${added}</b><b class="hx-diffstat-del">${MINUS}${removed}</b></span>`;
+  }
+
+  const CHANGE_CHIP = { added: 'ui-chip--good', modified: 'ui-chip--cool', removed: 'ui-chip--risk' };
+  const changeChip = (change) => `<span class="ui-chip ${CHANGE_CHIP[change] || ''}">${esc(change)}</span>`;
+
+  function diffBlock(headHtml, linesHtml, label) {
+    return `<div class="experiment-diff-block">
+        <div class="experiment-diff-head">${headHtml}</div>
+        <pre class="experiment-diff-pre" tabindex="0" role="region" aria-label="${esc(label)}">${linesHtml}</pre>
+      </div>`;
+  }
+
   function renderDiffBlocks(diffs) {
     if (!diffs || !diffs.length) return '<p class="hint">No diff available.</p>';
     return diffs.map((d) => {
+      let added = 0; let removed = 0; let inHunk = false;
       const lines = String(d.unified_diff || '').split('\n').map((line) => {
-        let cls = '';
-        if (line.startsWith('+') && !line.startsWith('+++')) cls = 'diff-add';
-        else if (line.startsWith('-') && !line.startsWith('---')) cls = 'diff-del';
-        else if (line.startsWith('@@')) cls = 'diff-hunk';
-        return `<span class="${cls}">${esc(line)}</span>`;
-      }).join('\n');
-      return `<div class="experiment-diff-block">
-        <div class="experiment-diff-head">${esc(d.change)} <code>${esc(d.path)}</code></div>
-        <pre class="experiment-diff-pre">${lines}</pre>
-      </div>`;
+        if (line.startsWith('@@')) { inHunk = true; return diffLine('@', line); }
+        if (!inHunk && (line.startsWith('+++') || line.startsWith('---'))) return diffLine('f', line);
+        if (line.startsWith('+')) { added += 1; return diffLine('+', line.slice(1)); }
+        if (line.startsWith('-')) { removed += 1; return diffLine('-', line.slice(1)); }
+        return diffLine(' ', line.startsWith(' ') ? line.slice(1) : line);
+      }).join('');
+      return diffBlock(`${changeChip(d.change)}<code>${esc(d.path)}</code>${diffStat(added, removed)}`, lines, `Diff of ${d.path}`);
     }).join('');
   }
 
@@ -1114,6 +1786,34 @@
     });
   }
 
+  const DECIDED_BY = {
+    gate_off: 'gate off', metric_rule: 'by metric rule', gate_agent: 'by gate agent', gate_agent_veto: 'by agent veto'
+  };
+  const VERDICTS = [
+    ['correct', 'Correct', 'check', 'The gate decided correctly', 'Correct gate decision'],
+    ['incorrect', 'Incorrect', 'cross', 'The gate decided incorrectly', 'Incorrect gate decision'],
+    ['unsure', 'Unsure', 'question', 'Unsure', 'Unsure about the gate decision']
+  ];
+
+  // SME review of one gate decision. Open: three labelled buttons that record a
+  // verdict. Recorded: the same three, read-only, with the verdict pressed.
+  function reviewHtml(c) {
+    if (c.review) {
+      const verdict = String(c.review.verdict || '');
+      const note = [c.review.reviewer, c.review.comment].filter(Boolean).map(esc).join(' · ');
+      if (!VERDICTS.some(([key]) => key === verdict)) {
+        return `<span class="experiment-chip experiment-chip--neutral" title="${esc([c.review.comment, c.review.reviewer].filter(Boolean).join(' · '))}">SME: ${esc(verdict)}</span>`;
+      }
+      return `<span class="hx-review hx-review--recorded" role="group" aria-label="SME review of the gate decision for cycle ${esc(c.k)}, recorded as ${esc(verdict)}">
+          ${VERDICTS.map(([key, label, glyph]) => `<button type="button" disabled data-verdict="${key}" aria-pressed="${key === verdict}">${icon(glyph)}${label}</button>`).join('')}
+        </span>${note ? `<small class="hx-review-note">${note}</small>` : ''}`;
+    }
+    if (!c.gate) return '<span class="hint">—</span>';
+    return `<span class="experiment-review-buttons hx-review" data-k="${c.k}" role="group" aria-label="Was the gate decision for cycle ${esc(c.k)} correct?">
+        ${VERDICTS.map(([key, label, glyph, tip, name]) => `<button type="button" data-verdict="${key}" aria-label="${name}, cycle ${esc(c.k)}" title="${tip}">${icon(glyph)}${label}</button>`).join('')}
+      </span>`;
+  }
+
   function renderLedger() {
     const host = $('#experimentLedger');
     const exp = state.current;
@@ -1124,78 +1824,108 @@
         : '<p class="hint">No cycles yet.</p>';
       return;
     }
+    const isOpen = (k, pane) => (pane === 'evidence' ? state.expandedCycles.has(k) : state.ledgerPanes.has(`${k}:${pane}`));
     const rows = cycles.map((c) => {
       const gate = c.gate || {};
-      const delta = `${fmtPct(gate.value_before)} → ${fmtPct(gate.value_after)}`;
-      const edits = (c.edit_summary || []).map((e) => `${esc(e.change)} ${esc(e.path)}`).join('<br>')
-        || '<span class="hint">—</span>';
+      const files = c.edit_summary || [];
+      const flags = gate.risk_flags || [];
+      const hasEvidence = Boolean(c.proposal_id || (c.anchor_ids || []).length);
+      const hasReason = Boolean(gate.rationale || flags.length || gate.comparison);
+      // Evidence, Files and Reason are the same control: a toggle for one pane of
+      // the record's detail row.
+      const toggle = (pane, label, count = '') => `<button type="button" class="hx-disc${pane === 'evidence' ? ' experiment-detail-toggle' : ''}" data-k="${c.k}" data-pane="${pane}" aria-expanded="${isOpen(c.k, pane)}" aria-controls="hxPane-${c.k}-${pane}">${icon('chevron')}${label}${count ? `<i>${count}</i>` : ''}</button>`;
+      const toggles = [
+        hasEvidence ? toggle('evidence', 'Evidence') : '',
+        files.length ? toggle('files', 'Files', files.length) : '',
+        hasReason ? toggle('reason', 'Reason') : ''
+      ].join('');
+      const anyOpen = (hasEvidence && isOpen(c.k, 'evidence')) || (files.length && isOpen(c.k, 'files')) || (hasReason && isOpen(c.k, 'reason'));
+      const decided = gate.decided_by
+        ? `<small class="hx-rec-by" title="${esc(gate.decided_by)}">${esc(DECIDED_BY[gate.decided_by] || String(gate.decided_by).replace(/_/g, ' '))}</small>`
+        : '';
       const clipNote = c.edit_clipped
         ? ` <span class="experiment-chip experiment-chip--neutral" title="Drafter proposed ${c.n_changes_proposed}; clipped to ${c.n_changes_applied} for reviewability">clipped ${c.n_changes_proposed}→${c.n_changes_applied}</span>`
         : '';
-      const rationale = gate.rationale
-        ? `<details class="experiment-rationale"><summary title="${esc(gate.decided_by)}">Reason</summary>${esc(gate.rationale)}</details>`
-        : (c.error ? `<div class="experiment-rationale">${esc(c.error)}</div>` : '');
+      const measured = gate.value_before !== null && gate.value_before !== undefined
+        || gate.value_after !== null && gate.value_after !== undefined;
+      const f1 = measured
+        ? `${flowHtml(fmtPct(gate.value_before), fmtPct(gate.value_after))} ${deltaChip(gate.value_before, gate.value_after)}`
+        : '<span class="hint">—</span>';
       const kgLink = (c.status === 'accepted' && c.new_version)
-        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}">View ${esc(c.new_version)} ↓</button>`
+        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}" data-cycle="${c.k}" title="Open ${esc(c.new_version)} in the Prompt lab">View ${esc(c.new_version)} ${icon('right')}</button>`
+        : '<span class="hint">—</span>';
+      const coverage = gate.comparison
+        ? `<p class="hint">Gate compared ${esc(gate.comparison.n_common)} common test images
+           (baseline decided ${esc(gate.comparison.n_before)}, candidate ${esc(gate.comparison.n_after)},
+           partition ${esc(gate.comparison.n_expected)}).</p>`
         : '';
-      const review = c.review
-        ? `<span class="experiment-chip ${c.review.verdict === 'correct' ? 'experiment-chip--accepted' : (c.review.verdict === 'incorrect' ? 'experiment-chip--failed' : 'experiment-chip--neutral')}" title="${esc(c.review.comment || '')} — ${esc(c.review.reviewer)}">SME: ${esc(c.review.verdict)}</span>`
-        : (c.gate ? `
-          <span class="experiment-review-buttons" data-k="${c.k}">
-            <button type="button" data-verdict="correct" aria-label="Correct gate decision" title="The gate decided correctly">✓</button>
-            <button type="button" data-verdict="incorrect" aria-label="Incorrect gate decision" title="The gate decided incorrectly">✗</button>
-            <button type="button" data-verdict="unsure" aria-label="Unsure about the gate decision" title="Unsure">?</button>
-          </span>` : '<span class="hint">—</span>');
-      const expanded = state.expandedCycles.has(c.k);
-      const detailButton = (c.proposal_id || (c.anchor_ids || []).length)
-        ? `<button type="button" class="experiment-detail-toggle" data-k="${c.k}" aria-expanded="${expanded}">${expanded ? '▾ Hide' : '▸ Evidence'}</button>`
+      const risks = flags.length
+        ? `<p class="experiment-risk-flags"><span>Gate agent flags</span>${flags.map((flag) => `<em class="ui-chip ui-chip--warm">${esc(String(flag).replace(/_/g, ' '))}</em>`).join('')}</p>`
         : '';
-      return `<tr>
-        <td>k=${c.k} ${detailButton}</td>
-        <td>${statusChip(c.status)}</td>
-        <td title="misaligned in batch / anchors sampled">${c.n_misaligned ?? '—'} / ${(c.anchor_ids || []).length}</td>
-        <td>${c.edit_summary?.length ? `<details><summary>${c.edit_summary.length} file${c.edit_summary.length === 1 ? '' : 's'}</summary>${edits}</details>` : edits}${clipNote}</td>
-        <td>${delta}${rationale}</td>
-        <td title="train batch + candidate eval + optimizer (drafter) + gate agent for this cycle">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
+      const filesList = files.map((e) => `<li>${changeChip(e.change)}<code>${esc(e.path)}</code></li>`).join('');
+      return `<tr class="hx-rec hx-rec--${esc(PIP_KIND[c.status] || 'open')}${anyOpen ? ' is-open' : ''}">
+        <td class="hx-rec-k"><b>k=${c.k}</b></td>
+        <td class="hx-rec-gate">${statusChip(c.status)}${decided}</td>
+        <td class="hx-rec-mis" title="misaligned in batch / anchors sampled">${c.n_misaligned ?? '—'} / ${(c.anchor_ids || []).length}</td>
+        <td class="hx-rec-edit">${files.length ? `${files.length} file${files.length === 1 ? '' : 's'}` : '<span class="hint">—</span>'}${clipNote}</td>
+        <td class="hx-rec-f1">${f1}</td>
+        <td class="hx-rec-cost" title="train batch + candidate eval + optimizer (drafter) + gate agent for this cycle">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
           ? `<div class="hint" title="The drafter call(s) that proposed this cycle's edit${c.drafter.cached_input_tokens ? ` — ${Number(c.drafter.cached_input_tokens).toLocaleString()} prompt tokens served from cache` : ''}">opt ${fmtUsd(c.drafter.cost_usd)}</div>`
           : ''}</td>
-        <td>${kgLink}</td>
-        <td>${review}</td>
+        <td class="hx-rec-policy${c.status === 'accepted' && c.new_version ? '' : ' hx-rec-policy--none'}">${kgLink}</td>
+        <td class="hx-rec-sme">${reviewHtml(c)}</td>
+        <td class="hx-rec-more">${c.error && !gate.rationale ? `<div class="experiment-rationale hx-rec-error">${esc(c.error)}</div>` : ''}<span class="hx-discs">${toggles}</span></td>
       </tr>
-      <tr class="experiment-detail-row" data-detail-k="${c.k}" ${expanded ? '' : 'hidden'}>
-        <td colspan="8"><div class="experiment-detail-host" data-detail-host="${c.k}"></div></td>
+      <tr class="experiment-detail-row hx-det--${esc(PIP_KIND[c.status] || 'open')}" data-detail-k="${c.k}" ${anyOpen ? '' : 'hidden'}>
+        <td colspan="9"><div class="hx-panes">
+          ${hasReason ? `<section class="hx-pane" id="hxPane-${c.k}-reason" data-pane="reason" ${isOpen(c.k, 'reason') ? '' : 'hidden'}>
+            <h4>Reason${decided ? ` <span class="hint">decided ${esc(DECIDED_BY[gate.decided_by] || String(gate.decided_by).replace(/_/g, ' '))}</span>` : ''}</h4>
+            ${gate.rationale ? `<p class="experiment-rationale">${esc(gate.rationale)}</p>` : ''}${risks}${coverage}
+          </section>` : ''}
+          ${files.length ? `<section class="hx-pane" id="hxPane-${c.k}-files" data-pane="files" ${isOpen(c.k, 'files') ? '' : 'hidden'}>
+            <h4>Files in this edit <span class="hint">${esc(c.n_changes_applied ?? files.length)} change(s)${c.edit_clipped ? `, clipped from ${esc(c.n_changes_proposed)}` : ''}</span></h4>
+            <ul class="hx-files">${filesList}</ul>
+          </section>` : ''}
+          ${hasEvidence ? `<section class="hx-pane" id="hxPane-${c.k}-evidence" data-pane="evidence" ${isOpen(c.k, 'evidence') ? '' : 'hidden'}>
+            <div class="experiment-detail-host" data-detail-host="${c.k}"></div>
+          </section>` : ''}
+        </div></td>
       </tr>`;
     }).join('');
     host.innerHTML = `
-      <table class="experiment-ledger-table">
+      <table class="experiment-ledger-table hx-ledger">
         <thead><tr>
-          <th>Cycle</th><th>Gate</th><th title="Misaligned in batch / anchors sampled (random misalignment anchors)">Misaligned / anchors</th>
-          <th>Edit (≤${esc(exp.max_changes)} changes)</th>
-          <th>Selection F1</th>
-          <th title="What this cycle spent: train batch + candidate eval + optimizer (drafter) + gate agent">Cost (k)</th>
-          <th>Policy</th>
-          <th title="Was the gate's decision correct? Your verdicts are recorded as training data for the critic agent.">SME review</th>
+          <th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col" title="Misaligned in batch / anchors sampled (random misalignment anchors)">Misaligned / anchors</th>
+          <th scope="col">Edit (≤${esc(exp.max_changes)} changes)</th>
+          <th scope="col">Selection F1</th>
+          <th scope="col" title="What this cycle spent: train batch + candidate eval + optimizer (drafter) + gate agent">Cost (k)</th>
+          <th scope="col">Policy</th>
+          <th scope="col" title="Was the gate's decision correct? Your verdicts are recorded as training data for the critic agent.">SME review</th>
+          <th scope="col">Details</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
 
     mobileLabels(host);
-    host.querySelectorAll('.experiment-detail-toggle').forEach((button) => {
+    host.querySelectorAll('.hx-disc').forEach((button) => {
       button.addEventListener('click', () => {
         const k = Number(button.dataset.k);
+        const pane = button.dataset.pane;
         const row = host.querySelector(`[data-detail-k="${k}"]`);
-        const detailHost = host.querySelector(`[data-detail-host="${k}"]`);
-        if (state.expandedCycles.has(k)) {
-          state.expandedCycles.delete(k);
-          row.hidden = true;
-          button.textContent = '▸ Evidence';
-          button.setAttribute('aria-expanded', 'false');
+        const section = row.querySelector(`[data-pane="${pane}"]`);
+        const open = button.getAttribute('aria-expanded') !== 'true';
+        button.setAttribute('aria-expanded', String(open));
+        section.hidden = !open;
+        if (pane === 'evidence') {
+          if (open) toggleCycleDetailInline(k, section.querySelector('[data-detail-host]'));
+          else state.expandedCycles.delete(k);
+        } else if (open) {
+          state.ledgerPanes.add(`${k}:${pane}`);
         } else {
-          row.hidden = false;
-          button.textContent = '▾ Hide';
-          button.setAttribute('aria-expanded', 'true');
-          toggleCycleDetailInline(k, detailHost);
+          state.ledgerPanes.delete(`${k}:${pane}`);
         }
+        row.hidden = !row.querySelector('.hx-pane:not([hidden])');
+        button.closest('tr').classList.toggle('is-open', !row.hidden);
       });
     });
     // Re-render already-expanded rows (poll refresh keeps them open).
@@ -1205,7 +1935,11 @@
     });
 
     host.querySelectorAll('.experiment-kg-link').forEach((button) => {
-      button.addEventListener('click', () => kgShowVersion(button.dataset.version, true));
+      button.addEventListener('click', () => {
+        // The cycle's own version opens with its cycle selected. Without a cycle, only the version moves.
+        const picked = button.dataset.cycle !== undefined && selectPolicyCycle(Number(button.dataset.cycle));
+        kgShowVersion(picked ? '' : button.dataset.version, true);
+      });
     });
     host.querySelectorAll('.experiment-review-buttons button').forEach((button) => {
       button.addEventListener('click', async () => {
@@ -1234,32 +1968,22 @@
     const cycle = (state.current?.cycles || []).find((c) => c.k === k);
     if (!cycle || !detailHost) return;
     if (!detailHost.dataset.loaded) {
-      detailHost.innerHTML = '<p class="hint">Loading evidence…</p>';
+      detailHost.innerHTML = '<p class="hint hx-loading"><i class="ui-skeleton"></i>Loading evidence…</p>';
     }
     const [anchors, proposal] = await Promise.all([
       fetchAnchors(cycle),
       fetchProposalDiffs(cycle.proposal_id)
     ]);
-    const gate = cycle.gate || {};
-    const coverage = gate.comparison
-      ? `<p class="hint">Gate compared ${gate.comparison.n_common} common test images
-         (baseline decided ${gate.comparison.n_before}, candidate ${gate.comparison.n_after},
-         partition ${gate.comparison.n_expected}).</p>`
-      : '';
-    const risks = (gate.risk_flags || []).length
-      ? `<p class="experiment-risk-flags">Gate agent flags: ${gate.risk_flags.map(esc).join(' · ')}</p>`
-      : '';
     detailHost.dataset.loaded = '1';
     detailHost.innerHTML = `
       <div class="experiment-cycle-detail">
         <div>
-          <h4>Anchor misalignments <span class="hint">— the images that drove this edit</span></h4>
+          <h4>Anchor misalignments <span class="hint">the images that drove this edit</span></h4>
           ${renderAnchorCards(anchors)}
         </div>
         <div>
-          <h4>Proposed edit <span class="hint">— ${esc(cycle.n_changes_applied ?? 0)} change(s)${cycle.edit_clipped ? `, clipped from ${esc(cycle.n_changes_proposed)}` : ''}</span></h4>
+          <h4>Proposed edit <span class="hint">${esc(cycle.n_changes_applied ?? 0)} change(s)${cycle.edit_clipped ? `, clipped from ${esc(cycle.n_changes_proposed)}` : ''}</span></h4>
           ${renderDiffBlocks(proposal?.diffs)}
-          ${coverage}${risks}
         </div>
       </div>`;
   }
@@ -1267,21 +1991,23 @@
   function renderHoldout() {
     const host = $('#experimentHoldout');
     const blocks = [];
-    const readout = (block, title) => {
+    const readout = (block, title, note) => {
       if (!block || !block.start) return '';
       const start = block.start.metrics?.system || {};
       const final = block.final?.metrics?.system || {};
       return `
       <div class="experiment-holdout">
-        <strong>${title} (${esc(block.n)} images):</strong>
-        system macro-F1 ${fmtPct(start.macro_f1)} (${esc(block.start.version)})
-        → ${fmtPct(final.macro_f1)} (${esc(block.final?.version)})
-        · accuracy ${fmtPct(start.accuracy)} → ${fmtPct(final.accuracy)}
+        <p class="hx-holdout-head"><strong>${title}</strong><span class="hint">${note} · ${esc(block.n)} images</span></p>
+        <dl class="hx-holdout-grid">
+          <div><dt>System macro F1</dt><dd>${flowHtml(fmtPct(start.macro_f1), fmtPct(final.macro_f1))} ${deltaChip(start.macro_f1, final.macro_f1)}</dd></div>
+          <div><dt>Accuracy</dt><dd>${flowHtml(fmtPct(start.accuracy), fmtPct(final.accuracy))} ${deltaChip(start.accuracy, final.accuracy)}</dd></div>
+          <div><dt>Policy</dt><dd>${flowHtml(esc(block.start.version), esc(block.final?.version))}</dd></div>
+        </dl>
       </div>`;
     };
-    blocks.push(readout(state.current?.holdout, 'Locked holdout — untouched by the loop'));
+    blocks.push(readout(state.current?.holdout, 'Locked holdout', 'untouched by the loop'));
     blocks.push(readout(state.current?.benchmark,
-      'Fixed validation benchmark — the same images every run (cross-run comparable)'));
+      'Fixed validation benchmark', 'the same images every run, comparable across runs'));
     host.innerHTML = blocks.filter(Boolean).join('');
   }
 
@@ -1336,22 +2062,34 @@
     const perClass = m.per_class || {};
     const classes = Object.keys(cm).sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
     let maxOff = 0; let totalOff = 0; let total = 0;
+    const pairs = [];
     classes.forEach((t) => classes.forEach((p) => {
       const v = cm[t]?.[p] || 0;
       total += v;
-      if (t !== p) { maxOff = Math.max(maxOff, v); totalOff += v; }
+      if (t !== p) {
+        maxOff = Math.max(maxOff, v); totalOff += v;
+        if (v > 0) pairs.push([t, p, v]);
+      }
     }));
+    pairs.sort((a, b) => b[2] - a[2]);
+    // One hue for the confusions, deeper where there are more of them. The
+    // colour is a token mix set in history.css from --cm; correct counts on the
+    // diagonal get the quiet "good" fill.
     const cellHtml = (t, p) => {
       const v = cm[t]?.[p] || 0;
       let cls = 'cm-cell';
       let style = '';
       if (v > 0 && t === p) cls += ' cm-correct';
       else if (v > 0) {
-        cls += ' cm-confusion';
-        const intensity = maxOff ? (0.18 + 0.62 * (v / maxOff)) : 0.4;
-        style = `background:rgba(255,111,145,${intensity.toFixed(2)});`;
-      }
-      return `<td class="${cls}" style="${style}" title="${esc(`truth ${t} → predicted ${p}: ${v}`)}">${v || ''}</td>`;
+        // Two bands so the count keeps AA contrast in both themes: text colour
+        // on the pale band, panel colour on the deep band.
+        const share = maxOff ? v / maxOff : 0.5;
+        const strong = share > 0.5;
+        const mix = strong ? 0.78 + 0.22 * ((share - 0.5) / 0.5) : 0.2 + 0.3 * (share / 0.5);
+        cls += ` cm-confusion${strong ? ' cm-strong' : ''}`;
+        style = ` style="--cm:${mix.toFixed(2)}"`;
+      } else if (t === p) cls += ' cm-diagonal';
+      return `<td class="${cls}"${style} title="${esc(`truth ${t} → predicted ${p}: ${v}`)}">${v || '<span class="hx-sr">0</span>'}</td>`;
     };
     const perClassCell = (c, field, digits = 2) => {
       const v = perClass[c]?.[field];
@@ -1365,21 +2103,34 @@
         ${perClassCell(t, 'f1')}${perClassCell(t, 'recall')}${perClassCell(t, 'fpr', 3)}
       </tr>`).join('');
     const overall = [
-      ['accuracy', m.accuracy], ['macro F1', m.macro_f1],
-      ['precision', m.macro_precision], ['recall', m.macro_recall],
+      ['Accuracy', m.accuracy], ['Macro F1', m.macro_f1],
+      ['Precision', m.macro_precision], ['Recall', m.macro_recall],
       ['FPR', m.macro_fpr], ['FNR', m.macro_fnr]
-    ].map(([k, v]) => `${k} <strong>${fmtPct(v, k === 'FPR' || k === 'FNR' ? 2 : 1)}</strong>`).join(' · ');
+    ].map(([k, v]) => `<div><dt>${k}</dt><dd>${fmtPct(v, k === 'FPR' || k === 'FNR' ? 2 : 1)}</dd></div>`).join('');
+    const worst = pairs.slice(0, 5).map(([t, p, v]) => `<li style="--cm-share:${(v / maxOff).toFixed(2)}">
+        <span><b>${esc(t)}</b> read as <b>${esc(p)}</b></span><strong>${v}</strong><i aria-hidden="true"></i></li>`).join('');
     host.innerHTML = `
-      <div class="cm-header">
-        <h3>${esc(isEnsembleLabeler(labeler) ? 'System (majority vote)' : labeler.labeler_id)} under ${esc(exp.current_version)} — ${esc(String(totalOff))}/${esc(String(total))} confusions</h3>
-        <p class="cm-sub">${overall} · from ${lastAccepted ? `the accepted k=${lastAccepted.k} candidate eval` : 'the k=0 baseline eval'}
-        <code>${esc(runId)}</code>. Rows = SME truth, columns = predicted.</p>
-      </div>
-      <div class="cm-scroll">
-        <table class="cm-table">
-          <thead><tr><th class="cm-corner"><span>truth ＼ pred</span></th>${headCols}<th class="cm-head cm-f1-head">F1</th><th class="cm-head cm-f1-head">Recall</th><th class="cm-head cm-f1-head">FPR</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
+      <div class="cm-card ui-card">
+        <div class="cm-header">
+          <h3>${esc(isEnsembleLabeler(labeler) ? 'System (majority vote)' : labeler.labeler_id)} under ${esc(exp.current_version)}
+            <span class="ui-chip ${totalOff ? 'ui-chip--risk' : 'ui-chip--good'}">${esc(String(totalOff))} / ${esc(String(total))} confusions</span></h3>
+          <p class="cm-sub">From ${lastAccepted ? `the accepted k=${lastAccepted.k} candidate eval` : 'the k=0 baseline eval'}
+          <code>${esc(runId)}</code>. Rows are the SME truth, columns the predicted label.</p>
+          <dl class="cm-overall">${overall}</dl>
+        </div>
+        <div class="cm-body">
+          <div class="cm-scroll" tabindex="0" role="region" aria-label="Confusion matrix">
+            <table class="cm-table">
+              <thead><tr><th class="cm-corner"><span class="cm-corner-pred">predicted</span><span class="cm-corner-truth">truth</span></th>${headCols}<th class="cm-head cm-f1-head" scope="col">F1</th><th class="cm-head cm-f1-head" scope="col">Recall</th><th class="cm-head cm-f1-head" scope="col">FPR</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+          <div class="cm-side">
+            ${worst ? `<p class="ui-kicker">Most frequent confusions</p><ol class="cm-worst">${worst}</ol>` : '<p class="hint">No confusions on this evaluation.</p>'}
+            <p class="cm-legend"><span class="cm-legend-item"><i class="cm-swatch cm-swatch--correct"></i>correct</span>
+              ${maxOff ? `<span class="cm-legend-item"><i class="cm-swatch cm-swatch--ramp"></i>1 to ${esc(String(maxOff))} confusions</span>` : ''}</p>
+          </div>
+        </div>
       </div>`;
   }
 
@@ -1427,11 +2178,7 @@
       skipping = false;
       out.push(op);
     });
-    return out.map(([tag, line]) => {
-      const cls = tag === '+' ? 'diff-add' : (tag === '-' ? 'diff-del' : (tag === '~' ? 'diff-hunk' : ''));
-      const prefix = tag === '~' ? '' : `${tag === ' ' ? ' ' : tag} `;
-      return `<span class="${cls}">${esc(prefix + line)}</span>`;
-    }).join('\n');
+    return out.map(([tag, line]) => diffLine(tag, line)).join('');
   }
 
   async function fetchVersionBundle(version) {
@@ -1571,20 +2318,21 @@
       .map(([truth, s]) => {
         const top = topConfusion(s.confusion);
         return `<span class="experiment-node-stat" title="anchors with SME truth ${esc(truth)} across this run's cycles">
-          truth <strong>${esc(truth)}</strong> · ${s.count} anchor${s.count === 1 ? '' : 's'}${top ? ` · misread as <strong>${esc(top[0])}</strong> ×${top[1]}` : ''}</span>`;
+          <i>truth</i><strong>${esc(truth)}</strong><span>${s.count} anchor${s.count === 1 ? '' : 's'}</span>${top ? `<span>misread as <strong>${esc(top[0])}</strong> ×${top[1]}</span>` : ''}</span>`;
       }).join('');
     const healthByNode = nodeBlameStats(cycles);
     publishNodeHealth(healthByNode);
     const statsBlock = statChips
-      ? `<div class="experiment-node-stats" aria-label="Anchor evidence by class">${statChips}</div>`
+      ? `<div class="experiment-node-stats" role="group" aria-label="Anchor evidence by class"><span class="ui-kicker">Anchors by class</span>${statChips}</div>`
       : '';
 
     if (shownVersion === baseVersion) {
-      host.innerHTML = `${statsBlock}<p class="hint">Showing ${esc(baseVersion)} (k=0 baseline) — no accepted changes yet.
-        Step the cycle chips above to an accepted version to see per-node diffs.</p>`;
+      host.innerHTML = `${statsBlock}<div class="ui-empty hx-empty hx-empty--inline">
+        <strong>No accepted changes at this cycle</strong>
+        <p>Showing ${esc(baseVersion)}, the k=0 baseline. Step the cycle timeline above to an accepted version to see per-node diffs.</p></div>`;
       return;
     }
-    host.innerHTML = `${statsBlock}<p class="hint">Computing node diffs ${esc(baseVersion)} → ${esc(shownVersion)}…</p>`;
+    host.innerHTML = `${statsBlock}<p class="hint hx-loading"><i class="ui-skeleton"></i>Computing node diffs ${esc(baseVersion)} → ${esc(shownVersion)}…</p>`;
     const [baseBundle, currentBundle] = await Promise.all([
       fetchVersionBundle(baseVersion), fetchVersionBundle(shownVersion)
     ]);
@@ -1612,24 +2360,26 @@
           title="${esc(accepted ? `accepted → ${c.new_version}` : `${c.status}`)}">k=${c.k}${accepted ? ` → ${esc(c.new_version)}` : ` · ${esc(c.status)}`}</span>`;
       }).join(' ');
       const evidence = acceptedTouches.flatMap((c) => c.anchors || []).slice(0, 6);
-      const diffHtml = change === 'modified'
-        ? renderCompactDiff(lineDiff(before, after))
-        : renderCompactDiff(lineDiff(change === 'added' ? '' : before, change === 'added' ? after : ''));
+      const ops = change === 'modified'
+        ? lineDiff(before, after)
+        : lineDiff(change === 'added' ? '' : before, change === 'added' ? after : '');
+      // A brand-new (or removed) file diffs against one empty line: leave it out.
+      const lines = change === 'modified' ? ops : ops.filter(([tag, line]) => !(tag === (change === 'added' ? '-' : '+') && line === ''));
+      const added = lines.filter(([tag]) => tag === '+').length;
+      const removed = lines.filter(([tag]) => tag === '-').length;
       cards.push(`
         <div class="experiment-node-card">
           <div class="experiment-node-card-head">
             <code>${esc(id)}</code>
-            <span class="experiment-chip ${change === 'added' ? 'experiment-chip--accepted' : 'experiment-chip--neutral'}">${esc(change)}</span>
+            ${changeChip(change)}
             ${nodeHealthChip(id, healthByNode[id])}
             <span class="experiment-node-cycle-chips">${cycleChips || '<span class="hint">changed outside this run</span>'}</span>
           </div>
           <div class="experiment-node-card-body">
-            <div class="experiment-diff-block">
-              <div class="experiment-diff-head">${esc(baseVersion)} → ${esc(shownVersion)} <code>${esc(id)}.md</code></div>
-              <pre class="experiment-diff-pre">${diffHtml}</pre>
-            </div>
-            <div>
-              <h4>Image evidence <span class="hint">— anchors behind the accepting cycle(s)</span></h4>
+            ${diffBlock(`${flowHtml(esc(baseVersion), esc(shownVersion))}<code>${esc(id)}.md</code>${diffStat(added, removed)}`,
+              renderCompactDiff(lines), `Diff of ${id}.md from ${baseVersion} to ${shownVersion}`)}
+            <div class="hx-node-evidence">
+              <h4>Image evidence <span class="hint">anchors behind the accepting cycle(s)</span></h4>
               ${renderAnchorCards(evidence)}
             </div>
           </div>
@@ -1638,6 +2388,23 @@
     host.innerHTML = statsBlock + (cards.length
       ? cards.join('')
       : `<p class="hint">${esc(baseVersion)} → ${esc(shownVersion)}: no node-level differences found.</p>`);
+    fitDiffHeights();
+  }
+
+  // A node's diff scrolls inside a capped box. When it sits beside a taller
+  // column of image evidence, let it use that height instead of leaving a gap.
+  function fitDiffHeights() {
+    document.querySelectorAll('#experimentPolicyChanges .experiment-node-card-body').forEach((body) => {
+      const pre = body.querySelector('.experiment-diff-pre');
+      const block = body.querySelector('.experiment-diff-block');
+      const evidence = body.querySelector('.hx-node-evidence');
+      if (!pre || !block || !evidence) return;
+      pre.style.maxHeight = '';
+      const sideBySide = Math.abs(block.getBoundingClientRect().top - evidence.getBoundingClientRect().top) < 4;
+      if (!sideBySide || pre.scrollHeight <= pre.clientHeight + 1) return;
+      const room = evidence.offsetHeight - (block.offsetHeight - pre.offsetHeight);
+      if (room > pre.offsetHeight + 8) pre.style.maxHeight = `${Math.min(Math.round(room), 760)}px`;
+    });
   }
 
   // ---- init -----------------------------------------------------------------
@@ -1789,9 +2556,26 @@
         if (width > 0 && width !== lastWidth) {
           lastWidth = width;
           renderChart();
+          fitDiffHeights();
         }
       }).observe($('#experimentChart'));
     }
+    // The curve draws in when it first scrolls into view (see renderChart).
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(([entry]) => {
+        state.chartInView = entry.isIntersecting;
+        if (!entry.isIntersecting || !state.chartAwait) return;
+        state.chartAwait = false;
+        state.chartDrawnAt = performance.now();
+        if (!reducedMotion()) $('#experimentChart .lc-svg')?.classList.add('lc-draw');
+      }, { threshold: 0.3 }).observe($('#experimentChart'));
+    }
+    $('#experimentSummary').addEventListener('click', (event) => {
+      if (!event.target.closest?.('[data-hx-configure]')) return;
+      const card = $('#experiment .experiment-config');
+      card?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      card?.querySelector('select, button, input')?.focus({ preventScroll: true });
+    });
     const picker = $('#runTriggerModels');
     if (picker) new MutationObserver(renderPanelSummary).observe(picker, {childList:true});
     const metricSelect = $('#experimentMetric');
@@ -1801,6 +2585,8 @@
     $('#experimentShowTrain')?.addEventListener('change', renderChart);
     $('#experimentSelect').addEventListener('change', (event) => {
       state.expandedCycles.clear();
+      state.ledgerPanes.clear();
+      setRunBusy(true);
       state.kgManual = false;
       state.kgCycleK = null;
       state.followedVersion = null;

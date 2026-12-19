@@ -119,8 +119,8 @@ RUSH/
 
 ## 3. How to run it (operational quickstart)
 
-- **Web server:** runs under a macOS LaunchAgent `com.attdobi.rush-web` using the repo venv `.venv/bin/python scripts/rush_web_server.py --host 127.0.0.1 --port 8766 --repo-root <repo>`. Serves the working-tree `web/` and the `/api/*` endpoints.
-  - Restart: `launchctl kickstart -k gui/$(id -u)/com.attdobi.rush-web`
+- **Web server:** runs under a macOS LaunchAgent (its label is in the machine notes on the host, `local-notes/`, which git ignores) using the repo venv `.venv/bin/python scripts/rush_web_server.py --host 127.0.0.1 --port 8766 --repo-root <repo>`. Serves the working-tree `web/` and the `/api/*` endpoints.
+  - Restart: `launchctl kickstart -k gui/$(id -u)/<label>`
   - **ALWAYS verify after restart:** `launchctl list | grep rush` for PID, then `ps -o pid,lstart -p <pid>` for start-time. See §6 "stale server" lesson.
   - URL: `http://127.0.0.1:8766/web/`
 - **Headless labeling:** `cd <repo> && .venv/bin/python scripts/run_bulk_labeling.py --area MNIST_Digits --models <csv> --split dev_golden --live --allow-spend --concurrency 4 --limit 20`
