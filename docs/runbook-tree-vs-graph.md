@@ -35,7 +35,7 @@ python3 -m venv .venv
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
-Keys are read from the environment or from a `.env` file in the working directory: `OPENAI_API_KEY`, `GEMINI_API_KEY`, and `ANTHROPIC_API_KEY` only if Haiku joins. Keep `.env` out of git.
+Keys are read from the environment or from a `.env` file in the working directory: `OPENAI_API_KEY`, `GEMINI_API_KEY`, and `ANTHROPIC_API_KEY` only if Haiku joins. Keep `.env` out of git. Every variable in a `.env` file is loaded into the run, so give the experiment a file, or an environment, that holds only these keys.
 
 `RUSH_PORTABLE=1` matters. The frozen GenAI plan below was drawn from the committed portable manifest. On a machine that also holds the full source images the default manifest is a different one, and the plan is then refused on load.
 
@@ -65,7 +65,7 @@ Known gap: the registry sends `reasoning_effort` `none` to both local models, an
 
 ## 2. Smoke test the hosted models (**paid**, well under $1)
 
-No December model has answered a live call from this repository yet. Two images per judge, then one text call to the drafter:
+Two images per judge, then one text call to the drafter. First run on 19 December 2026: Luna at low, Gemini 3.1 Flash-Lite and Astra at medium answered with no request error, and the three jobs came to $0.10 at list rates. A graph judge call measured 4,696 input tokens for Luna and 8,694 for Gemini 3.1 Flash-Lite on the same prompt and image. Astra's first reply did not parse and the re-ask did.
 
 ```sh
 .venv/bin/python scripts/run_bulk_labeling.py --area Generative_AI --split dev_golden --limit 2 \
@@ -105,7 +105,7 @@ PLAN=data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json
 .venv/bin/python scripts/compare_policy_arms.py --tree <texp-id> --graph <exp-id>
 ```
 
-The graph rehearsal writes a run folder into the tracked `data/experiments/` folder and the tree rehearsal into `data/tree-experiments/`, which the site's decision tree view lists. Delete both run folders afterwards. The report opens with "NOT A MEASUREMENT" for a rehearsal.
+The graph rehearsal writes a run folder into the tracked `data/experiments/` folder and the tree rehearsal into `data/tree-experiments/`, which the site's decision tree view lists. Delete both run folders afterwards. A graph rehearsal also leaves its child run folders under `data/runs/` and archived proposals under `data/policy_proposals/`. Git ignores both, so `git status` does not show them. The report opens with "NOT A MEASUREMENT" for a rehearsal.
 
 Estimated cost per golden set, both arms, with a free local third vote:
 
@@ -151,7 +151,9 @@ Then the pilot on the 100, 100 and 200 plan:
     --live --allow-spend
 ```
 
-The tree run stops before the call that would pass `--max-cost-usd` and keeps what it has. The graph driver has no cap flag. Its spend is bounded by its fixed call count.
+The tree run checks `--max-cost-usd` before each batch of router calls and before each drafter call, stops there and keeps what it has, so it can pass the cap by one batch. The graph driver has no cap flag. Its judge spend is bounded by its fixed call count, and its drafter can be re-asked on a reply that does not parse, so watch the drafter call count in a live run.
+
+A live graph run also mirrors its state to Postgres when `RUSH_DB_URL` or the default database answers. Point `RUSH_DB_URL` at a scratch database for a test run that should stay out of a shared one. The files under `data/experiments/` are complete either way.
 
 ## 6. Report
 
