@@ -1,6 +1,7 @@
 // RUSH loop hero. An illustrative, self-contained animation of the policy
-// learning loop: judges vote, experts review, a rule is drafted, the gate
-// checks it, and the policy graph gains (or does not gain) a version.
+// learning loop: judges vote, experts verify the label, a rule is refined, the
+// impact is checked, and the policy graph gains (or does not gain) a version.
+// The four stage names match the walkthrough tabs in about.js. Keep them in step.
 // No dependencies and no data: every lap is scripted. Mounts into any element
 // carrying [data-loop-hero]; fires a bubbling "loopstation" event with
 // {detail: {index}} when a stage button is pressed.
@@ -11,9 +12,9 @@
 
   const STATIONS = [
     { title: 'Compare votes', corner: 'nw', tone: 'violet' },
-    { title: 'Review the label', corner: 'ne', tone: 'gold' },
-    { title: 'Draft a rule', corner: 'se', tone: 'mint' },
-    { title: 'Check the gate', corner: 'sw', tone: 'coral' }
+    { title: 'Verify the label', corner: 'ne', tone: 'gold' },
+    { title: 'Refine the rule', corner: 'se', tone: 'mint' },
+    { title: 'Check the impact', corner: 'sw', tone: 'coral' }
   ];
   // Clockwise from the upper left. Angles in degrees, SVG orientation.
   const stationAngle = i => -135 + 90 * i;
