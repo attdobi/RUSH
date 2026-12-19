@@ -4,6 +4,9 @@
   if (!host) return;
   const digits = window.rushActiveDemo()?.id === 'mnist';
   const catalog = window.RushCatalog;
+  // One constructed case moves through the four stages. Each step holds the stage name,
+  // a heading, the explanation, the outcome, the outcome's label and a caveat.
+  const reference = digits ? '4' : 'Camera photo';
   const steps = [
     ['Compare votes', 'Two judges disagree with the label', digits
       ? 'Two judges read this handwritten 4 as a 9. The third agrees with the reference. The disagreement comes down to a single detail. Does the top close?'
@@ -25,14 +28,73 @@
   ];
   const icon = d => `<svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
   const right = icon('M4 12h16m-6-6 6 6-6 6');
+  const left = icon('M20 12H4m6-6-6 6 6 6');
   const down = icon('M12 4v16m-6-6 6 6 6-6');
   const external = icon('M6 18 18 6M7 6h11v11');
+  const again = icon('M5 7a8 8 0 1 1-1 8M5 3v5h5');
+  const tick = icon('m5 12.5 4.5 4.5L19 7.5');
+  const note = icon('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-10v5.5m0-9v.5');
   const stepIcons = [
     'M4 19v-6m5 6V5m5 14V9m5 10V3',
     'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zm-2 4 6 6M7.5 10l1.6 1.6 3-3',
     'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M18 3a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z',
     'M21 12a9 9 0 1 1-5-8M8 11l4 4L22 5'
   ];
+  const datasetIcon = icon(digits ? 'M9 3 5 21M19 3l-4 18M3 9h18M2 15h18' : 'M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 6M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0');
+  const number = i => String(i + 1).padStart(2, '0');
+  const head = (kicker, title, note, id) => `
+      <div class="topic-head" data-reveal>
+        <div><p class="overline">${kicker}</p><h2${id ? ` id="${id}"` : ''}>${title}</h2></div>
+        ${note}
+      </div>`;
+
+  // The evidence panel is one case file with an entry per stage: finished stages keep a
+  // short record, the current stage is open and later stages wait. The caveat of the
+  // current stage sits with the explanation beside the file.
+  const voteChip = (vote, i) => `<b class="ui-chip ${i === 2 ? 'ui-chip--good' : 'ui-chip--cool'}">${i === 2 ? tick : ''}${vote}<span class="ov-sr">, ${i === 2 ? 'matches' : 'differs from'} the reference label</span></b>`;
+  function caseEntry(i, index) {
+    const [, , , outcome, kind] = steps[i];
+    const open = i === index;
+    const state = open ? 'is-current' : i < index ? 'is-done' : 'is-waiting';
+    let value;
+    if (i > index) {
+      value = '';
+    } else if (i === 0) {
+      value = open
+        ? `<ul class="votes">${outcome.map((vote, j) => `<li><span class="judge-icon" aria-hidden="true">${'ABC'[j]}</span><span class="judge-name">Judge ${'ABC'[j]}</span>${voteChip(vote, j)}</li>`).join('')}</ul>`
+        : `<span class="vote-strip">${outcome.map(voteChip).join('')}</span>`;
+    } else if (i === 1) {
+      value = `<strong class="ruling">${tick}<span>${outcome}</span></strong>`;
+    } else if (i === 2) {
+      value = `<strong class="addition"><span aria-hidden="true">+</span><span>${outcome}</span></strong>`;
+    } else {
+      value = `<strong class="ui-chip ui-chip--warm ui-chip--dot pending">${outcome}</strong>`;
+    }
+    return `<li class="case-entry ${state}" data-stage="${i + 1}">
+        <span class="entry-mark" aria-hidden="true">${icon(stepIcons[i])}</span>
+        <div><small>${kind}</small>${value}</div>
+      </li>`;
+  }
+  function casePanel(index) {
+    const [title, heading, copy, , , caveat] = steps[index];
+    return `
+      <div class="case-copy" data-stage="${index + 1}">
+        <p class="case-kicker"><span aria-hidden="true">${number(index)}</span>${title}</p>
+        <h3>${heading}</h3>
+        <p class="case-text">${copy}</p>
+        <p class="case-note">${note}<span>${caveat}</span></p>
+      </div>
+      <div class="evidence" data-stage="${index + 1}">
+        <div class="case-card">
+          <div class="case-file">
+            <span class="case-thumb" aria-hidden="true">${digits ? reference : datasetIcon}</span>
+            <span class="case-ref"><small>Reference label</small><b>${reference}</b></span>
+          </div>
+          <ol class="case-entries">${steps.map((_, i) => caseEntry(i, index)).join('')}</ol>
+        </div>
+      </div>`;
+  }
+
   host.innerHTML = `
     <div class="intro-spread">
       <div class="intro-copy">
@@ -40,27 +102,33 @@
         <h1>How AI judges learn<br>from human feedback<span>.</span></h1>
         <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
         <div class="intro-actions">
-          <a class="demo-action" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer" aria-label="Watch a Judge Learn, interactive demo on ChatGPT, opens a new tab">
+          <a class="demo-action ui-btn ui-btn--primary" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer" aria-label="Watch a Judge Learn, interactive demo on ChatGPT, opens a new tab">
             <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15"><path d="M4 2.8a1 1 0 0 1 1.5-.9l12 7.2a1 1 0 0 1 0 1.8l-12 7.2a1 1 0 0 1-1.5-.9z" fill="currentColor"/></svg>
             Watch a Judge Learn ${external}
           </a>
-          <a href="#loop">Configure a run ${right}</a>
+          <a class="ui-btn" href="#loop">Configure a run ${right}</a>
         </div>
       </div>
       <figure data-loop-hero></figure>
     </div>
-    <section class="demo-showcase" aria-labelledby="demos-title">
-      <div class="demo-showcase-head"><h2 id="demos-title">See the loop in motion</h2><p>Two interactive demos. Each opens in a new tab.</p></div>
-      <div class="demo-cards">
-        <a class="demo-card demo-card--judge" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer">
-          <span class="demo-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <nav class="about-jumps" aria-label="On this page">
+      <span class="ui-kicker" aria-hidden="true">On this page</span>
+      <a href="#about-example">${icon('M18 5a8 8 0 1 0 2 10M18 2v5h-5')}Review loop ${down}</a>
+      <a href="#about-prices">${icon('M12 2v20m5-15H9a2.5 2.5 0 0 0 0 5h6a2.5 2.5 0 0 1 0 5H7')}Model costs ${down}</a>
+      <a href="#about-details">${icon('M12 6C9 4 6 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-1.5-10 1v13')}Technical reference ${down}</a>
+    </nav>
+    <section class="topic demo-showcase" aria-labelledby="demos-title">
+      ${head('Hosted demos', 'See the loop in motion', '<p class="context-note">Two interactive demos. Each opens in a new tab.</p>', 'demos-title')}
+      <div class="demo-cards" data-reveal>
+        <a class="demo-card demo-card--judge ui-lift" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer">
+          <span class="demo-art lh-night" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
           <span class="demo-kicker">Hosted on ChatGPT · lo-fi soundtrack</span>
           <strong>Watch a Judge Learn</strong>
           <span class="demo-blurb">Start with zero labels. Chi bots probe for misses, the Judge learns from each review, and every release has to clear its gates.</span>
           <span class="demo-go">Open the demo <span aria-hidden="true">↗</span></span>
         </a>
-        <a class="demo-card demo-card--loops" href="https://claude.ai/artifact/7rfguC8PfLhy8AcYRgSSrZ" target="_blank" rel="noopener noreferrer">
-          <span class="demo-art" aria-hidden="true"><i></i><i></i></span>
+        <a class="demo-card demo-card--loops ui-lift" href="https://claude.ai/artifact/7rfguC8PfLhy8AcYRgSSrZ" target="_blank" rel="noopener noreferrer">
+          <span class="demo-art lh-night" aria-hidden="true"><i></i><i></i></span>
           <span class="demo-kicker">Hosted on Claude</span>
           <strong>Active learning loops</strong>
           <span class="demo-blurb">A toy model of a Red-Teaming agent and a Judge agent that learn together from the same human labels.</span>
@@ -68,82 +136,106 @@
         </a>
       </div>
     </section>
-    <nav class="about-jumps" aria-label="On this page">
-      <a href="#about-example">${icon('M18 5a8 8 0 1 0 2 10M18 2v5h-5')}Review loop ${down}</a>
-      <a href="#about-prices">${icon('M12 2v20m5-15H9a2.5 2.5 0 0 0 0 5h6a2.5 2.5 0 0 1 0 5H7')}Model costs ${down}</a>
-      <a href="#about-details">${icon('M12 6C9 4 6 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-1.5-10 1v13')}Technical reference ${down}</a>
-    </nav>
     <section class="topic" id="about-example">
-      <div class="topic-head"><h2>The review loop</h2>
-        <span class="context-note">${icon(digits ? 'M9 3 5 21M19 3l-4 18M3 9h18M2 15h18' : 'M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 6M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0')} ${digits ? 'MNIST digits' : 'GenAI images'} <i></i> Illustrative example</span></div>
-      <div class="walkthrough">
+      ${head('Walkthrough', 'The review loop', `<span class="context-note">${datasetIcon} ${digits ? 'MNIST digits' : 'GenAI images'} <i></i> Illustrative example</span>`)}
+      <div class="walkthrough" data-reveal>
         <div class="stages" role="group" aria-label="Review stage">
-          ${steps.map(([title], i) => `<button type="button" data-step="${i}" aria-controls="case-body">${icon(stepIcons[i])}<span>${title}</span></button>`).join('')}
+          ${steps.map(([title], i) => `<button type="button" data-step="${i}" data-stage="${i + 1}" aria-controls="case-body"><span class="stage-num" aria-hidden="true">${number(i)}</span><span class="stage-name"><span class="ov-sr">Step ${i + 1}: </span>${title}</span></button>`).join('')}
         </div>
         <div id="case-body" aria-live="polite" aria-atomic="true"></div>
+        <div class="case-sizer" aria-hidden="true">${steps.map((_, i) => casePanel(i)).join('')}</div>
         <div class="case-actions">
-          <button type="button" id="next-stage">Next step ${right}</button>
+          <button type="button" class="ui-btn" id="prev-stage" aria-label="Previous step">${left}<span>Previous</span></button>
+          <button type="button" class="ui-btn ui-btn--primary" id="next-stage">Next step ${right}</button>
           <span id="step-count"></span>
         </div>
       </div>
     </section>
     <section class="topic" id="about-prices">
-      <div class="topic-head"><h2>Model costs</h2><span class="context-note">USD · Rates as of ${catalog.version}</span></div>
-      <p>Compare one call per judge per item. Include image tokens in the input and reasoning tokens in the output. Changing these estimates never starts a run.</p>
-      <div class="cost-controls">
-        <label>Input tokens per call<input type="number" id="input-size" min="1" max="32000" required value="${catalog.inputTokens}"></label>
-        <label>Output tokens per call<input type="number" id="output-size" min="1" max="8000" required value="450"></label>
-        <label>Calls<input type="number" id="volume" min="1" max="1000000000" required value="1000"></label>
-        <label>Show<select id="selection"><option value="panel">Current picks</option><option value="default">Default · 3</option><option value="extended">Extended · 5</option><option value="frontier">Frontier · 3</option><option value="all">All models</option><option value="local">Local</option><option value="hosted">Hosted</option></select></label>
-        <button type="button" id="cost-reset">Reset</button>
+      ${head('Cost calculator', 'Model costs', `<span class="context-note">USD · Rates as of ${catalog.version}</span>`)}
+      <p class="topic-lede" data-reveal>Compare one call per judge per item. Include image tokens in the input and reasoning tokens in the output. Changing these estimates never starts a run.</p>
+      <div class="calculator" data-reveal>
+        <div class="cost-controls">
+          <label>Input tokens per call<input class="ui-field" type="number" id="input-size" min="1" max="32000" required value="${catalog.inputTokens}"></label>
+          <label>Output tokens per call<input class="ui-field" type="number" id="output-size" min="1" max="8000" required value="450"></label>
+          <label>Calls<input class="ui-field" type="number" id="volume" min="1" max="1000000000" required value="1000"></label>
+          <label>Show<select class="ui-field" id="selection"><option value="panel">Current picks</option><option value="default">Default · 3</option><option value="extended">Extended · 5</option><option value="frontier">Frontier · 3</option><option value="all">All models</option><option value="local">Local</option><option value="hosted">Hosted</option></select></label>
+          <button type="button" class="ui-btn" id="cost-reset">Reset</button>
+        </div>
+        <div class="price-summary" aria-live="polite" id="panel-cost"></div>
+        <div class="price-scroll" tabindex="0" role="region" aria-label="Model prices">
+          <table class="prices"><thead><tr><th>Judge</th><th>Input / 1M</th><th>Output / 1M</th><th id="estimate-label">Estimate</th></tr></thead><tbody></tbody></table>
+        </div>
       </div>
-      <div class="price-summary" aria-live="polite" id="panel-cost"></div>
-      <div class="price-scroll" tabindex="0" role="region" aria-label="Model prices">
-        <table class="prices"><thead><tr><th>Judge</th><th>Input / 1M</th><th>Output / 1M</th><th id="estimate-label">Estimate</th></tr></thead><tbody></tbody></table>
+      <div class="cost-notes" data-reveal>
+        <p id="price-status" role="status"></p>
+        <p class="rates-note">Standard rates exclude cache adjustments, discounts, retries, drafting and review. Run estimates vary by reasoning effort. ${catalog.version < '2027-01-01' ? 'Gemini 3.6 and 3.8 Flash rates double on January 1, 2027.' : ''}</p>
+        <div class="sources"><span class="ui-kicker">Provider rates</span>
+          <a href="https://developers.openai.com/api/docs/pricing/">OpenAI ↗</a>
+          <a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic ↗</a>
+          <a href="https://aistudio.google.com/docs/pricing">Google ↗</a>
+        </div>
       </div>
-      <p id="price-status" role="status"></p>
-      <p class="rates-note">Standard rates exclude cache adjustments, discounts, retries, drafting and review. Run estimates vary by reasoning effort. ${catalog.version < '2027-01-01' ? 'Gemini 3.6 and 3.8 Flash rates double on January 1, 2027.' : ''}</p>
-      <div class="sources">Provider rates
-        <a href="https://developers.openai.com/api/docs/pricing/">OpenAI ↗</a>
-        <a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic ↗</a>
-        <a href="https://aistudio.google.com/docs/pricing">Google ↗</a>
-      </div>
-      <details class="hardware"><summary>Local model setup for two RTX 3090s</summary>
+      <details class="hardware doc-fold" data-reveal><summary><span>Local model setup for two RTX 3090s</span><small>Benchmark candidates to compare before switching</small></summary>
         <p>Try <a href="https://lmstudio.ai/models/qwen3.8">Qwen3.8 27B</a> on one card and keep Gemma 4 26B A4B QAT on the other. Compare against Qwen2.5 VL 7B with identical policy text. Try <a href="https://lmstudio.ai/models/qwen4">Qwen4 35B A3B</a> separately across both cards. Check peak memory, latency, invalid replies, recall and false positives before switching. These are benchmark candidates.</p>
       </details>
     </section>
     <section class="topic" id="about-details">
-      <div class="topic-head"><h2>Technical reference</h2></div>
-      <p>RUSH stands for Reinforcement learning Using SME feedback and High-reasoning models. Subject matter experts (SMEs) review evidence. The optimizer edits written instructions while the model weights stay fixed.</p>
+      ${head('Method', 'Technical reference', '')}
+      <p class="topic-lede" data-reveal>RUSH stands for Reinforcement learning Using SME feedback and High-reasoning models. Subject matter experts (SMEs) review evidence. The optimizer edits written instructions while the model weights stay fixed.</p>
       ${window.rushReference}
     </section>
-    <div class="end-links"><a href="#about">Back to top ↑</a><a href="#loop">Configure a run ${right}</a></div>`;
+    <div class="end-links" data-reveal><a class="ui-btn ui-btn--ghost" href="#about">Back to top ↑</a><a class="ui-btn" href="#loop">Configure a run ${right}</a></div>`;
 
   let current = 0;
   const next = host.querySelector('#next-stage');
+  const previous = host.querySelector('#prev-stage');
+  const stages = host.querySelector('.stages');
   const buttons = [...host.querySelectorAll('[data-step]')];
+  const body = host.querySelector('#case-body');
   function selectStep(index) {
+    // The direction lets the new step slide in from the side it came from.
+    body.dataset.from = index < current ? 'before' : 'after';
     current = index;
-    buttons.forEach((b,i) => b.setAttribute('aria-pressed', String(i === index)));
-    const [,title,copy,decision,kind,caveat] = steps[index];
-    const body = host.querySelector('#case-body');
-    const detail = index === 0
-      ? `<div class="votes">${decision.map((vote,i) => `<div><span class="judge-icon">${icon('M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3')}</span>Judge ${'ABC'[i]} <b class="${i === 2 ? 'agree' : ''}">${vote}</b></div>`).join('')}</div>`
-      : `<div class="decision"><small>${kind}</small><strong>${index === 2 ? '+ ' : ''}${decision}</strong><p>${caveat}</p></div>`;
-    body.innerHTML = `
-      <div><h3>${title}</h3><p>${copy}</p></div>
-      <div class="evidence stage-${index}">${detail}</div>`;
-    next.innerHTML = index === steps.length-1 ? 'Start over ' + icon('M5 7a8 8 0 1 1-1 8M5 3v5h5') : 'Next step ' + right;
+    buttons.forEach((b, i) => {
+      b.setAttribute('aria-pressed', String(i === index));
+      b.classList.toggle('is-done', i < index);
+      if (i === index) b.setAttribute('aria-current', 'step');
+      else b.removeAttribute('aria-current');
+    });
+    stages.style.setProperty('--progress', ((index + 1) / steps.length).toFixed(2));
+    body.innerHTML = casePanel(index);
+    next.innerHTML = index === steps.length - 1 ? 'Start over ' + again : 'Next step ' + right;
+    previous.disabled = index === 0;
     host.querySelector('#step-count').textContent = 'Step ' + (current + 1) + ' of ' + steps.length;
   }
-  buttons.forEach((b,i) => b.addEventListener('click', () => selectStep(i)));
-  next.addEventListener('click', () => selectStep((current+1)%steps.length));
+  const gentle = () => window.rushShell?.still() === false ? 'smooth' : 'auto';
+  // On a phone the buttons sit below the fold of the panel. Bring its top back after a step.
+  const walk = host.querySelector('.walkthrough');
+  function stepFromButton(index) {
+    selectStep(index);
+    if (walk.getBoundingClientRect().top < 0) walk.scrollIntoView({ block: 'start', behavior: gentle() });
+  }
+  buttons.forEach((b, i) => b.addEventListener('click', () => selectStep(i)));
+  next.addEventListener('click', () => stepFromButton((current + 1) % steps.length));
+  previous.addEventListener('click', () => stepFromButton(Math.max(0, current - 1)));
+  // Arrow keys move along the stages, as they would on a row of tabs.
+  stages.addEventListener('keydown', event => {
+    const from = buttons.indexOf(document.activeElement);
+    if (from < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    const last = steps.length - 1;
+    const target = { ArrowRight: from === last ? 0 : from + 1, ArrowLeft: from === 0 ? last : from - 1, Home: 0, End: last }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    selectStep(target);
+    buttons[target].focus();
+  });
   selectStep(0);
   // The hero animation doubles as a way into the walkthrough.
   window.rushLoopHero?.mount(host.querySelector('[data-loop-hero]'));
   host.addEventListener('loopstation', event => {
     selectStep(event.detail.index);
-    host.querySelector('#about-example').scrollIntoView({block: 'start'});
+    host.querySelector('#about-example').scrollIntoView({ block: 'start', behavior: gentle() });
   });
 
   // Include the default judges plus eight alternatives for recurring comparisons.
@@ -156,6 +248,12 @@
   const controls = [...host.querySelectorAll('.cost-controls input')];
   const choice = host.querySelector('#selection');
   const money = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD',maximumFractionDigits:4});
+  const element = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
   function renderCosts() {
     const rows = host.querySelector('.prices tbody');
     const status = host.querySelector('#price-status');
@@ -172,7 +270,7 @@
     if (preset || choice.value === 'panel') {
       const label = {extended:'Extended', frontier:'Frontier'}[choice.value] || 'Default';
       const total = active.reduce((sum,id) => sum + catalog.estimate(id,input,output)*count/1000, 0);
-      summary.innerHTML = `<span>${label} panel · ${active.length} judges × ${count.toLocaleString('en-US')} ${count === 1 ? 'item' : 'items'}</span><strong>${money.format(total)}</strong>`;
+      summary.innerHTML = `<span class="price-summary-scope"><b>${label} panel</b><span>${active.length} judges × ${count.toLocaleString('en-US')} ${count === 1 ? 'item' : 'items'}</span></span><span class="price-summary-total"><small>Panel total</small><strong>${money.format(total)}</strong></span>`;
     }
     const models = catalog.models.map(({id}) => ({
       id, local: id.startsWith('local/'), rate: catalog.ratesFor(id,input), cost: catalog.estimate(id,input,output)
@@ -181,28 +279,39 @@
     const rank = id => choice.value === 'panel' && active.includes(id) ? 0 : 1;
     models.sort((a,b) => rank(a.id)-rank(b.id) || a.local-b.local || a.cost-b.cost || a.id.localeCompare(b.id));
     host.querySelector('#estimate-label').textContent = 'Cost for ' + count.toLocaleString('en-US') + (count === 1 ? ' call' : ' calls');
+    // Each bar is that judge's cost as a share of the most expensive judge in view.
+    const priced = ({local,rate,cost}) => !local && rate && cost !== null;
+    const highest = Math.max(0, ...models.filter(priced).map(({cost}) => cost));
     for (const {id,local,rate,cost} of models) {
       const row = rows.insertRow();
+      const provider = id.split('/')[0];
+      row.dataset.provider = provider;
       const label = document.createElement('th');
       label.scope = 'row';
-      label.textContent = catalog.displayName(id);
+      const mark = element('span', 'provider-mark', provider[0].toUpperCase());
+      mark.setAttribute('aria-hidden', 'true');
+      const name = element('span', 'judge-label', catalog.displayName(id));
       if (rank(id) === 0) {
-        const badge = document.createElement('span');
-        badge.className = 'default-badge';
-        badge.textContent = 'Default';
-        label.append(badge);
+        row.classList.add('is-pick');
+        name.append(element('span', 'default-badge', 'Default'));
       }
-      const identifier = document.createElement('code');
-      identifier.textContent = id;
-      label.append(identifier);
+      label.append(mark, name, element('code', '', id));
       row.append(label);
-      if (local || !rate || cost === null) {
+      if (!priced({local,rate,cost})) {
         const cell = row.insertCell();
         cell.colSpan = 3;
         cell.textContent = local ? 'No API fee · hardware and power excluded' : 'Rate unavailable';
       } else {
-        for (const value of [rate.input,rate.output,cost*count/1000]) row.insertCell().textContent =
-          value > 0 && value < 0.0001 ? '< $0.0001' : money.format(value);
+        const [inputRate, outputRate, total] = [rate.input,rate.output,cost*count/1000].map(value =>
+          value > 0 && value < 0.0001 ? '< $0.0001' : money.format(value));
+        row.insertCell().textContent = inputRate;
+        row.insertCell().textContent = outputRate;
+        const cell = row.insertCell();
+        cell.className = 'cost';
+        const bar = element('i', 'cost-bar');
+        bar.setAttribute('aria-hidden', 'true');
+        bar.style.setProperty('--share', (highest > 0 ? cost / highest : 0).toFixed(4));
+        cell.append(bar, element('span', 'cost-figure', total));
       }
     }
     status.textContent = models.length + ' judge options at ' + output.toLocaleString('en-US') + ' output tokens each.';
