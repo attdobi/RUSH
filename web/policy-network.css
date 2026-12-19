@@ -1,0 +1,152 @@
+/* The network and the text inspector share the same version and selection. */
+#policyEvolution .policy-graph-block {border-radius:16px}
+#policyEvolution .lab-history {margin-top:28px}
+#policyGraphSvgWrap {
+  --wire:#6183ac;--map:#09111c;--accent:#6fefd5;
+  --aqua:#47edc6;--sky:#7bbaff;--amber:#ffbe65;--iris:#c2a1ff;--rose:#ff8cac;--mint:#77e1e9;
+}
+[data-theme="light"] #policyGraphSvgWrap {
+  --wire:#7998b2;--map:#f5f9ff;--accent:#00786a;
+  --aqua:#008473;--sky:#2d65af;--amber:#a5620a;--iris:#744cc1;--rose:#b32f59;--mint:#007883;
+}
+#policyGraphSvgWrap [data-kind] {--tone:var(--muted)}
+#policyGraphSvgWrap [data-kind="root"] {--tone:var(--aqua)}
+#policyGraphSvgWrap [data-kind="positive"] {--tone:var(--sky)}
+#policyGraphSvgWrap [data-kind="negative"] {--tone:var(--mint)}
+#policyGraphSvgWrap [data-kind="exception"] {--tone:var(--iris)}
+#policyGraphSvgWrap [data-kind="provenance"] {--tone:var(--rose)}
+#policyGraphSvgWrap [data-kind="boundary"] {--tone:var(--amber)}
+.net-tools, .net-search, #netRoute, #netRoute label, .net-actions {display:flex;align-items:center;gap:10px;min-width:0}
+.net-tools {margin-bottom:14px}
+#policyGraphSvgWrap button {font-weight:550;cursor:pointer;letter-spacing:0}
+#policyGraphSvgWrap .glyph {width:18px;height:18px;cursor:inherit}
+#policyGraphSvgWrap .net-tools button, #netClose {display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;min-height:42px;white-space:nowrap}
+#policyGraphSvgWrap .net-tools button[aria-pressed="true"] {color:var(--nav-ink);border-color:var(--nav-ink);background:var(--active)}
+.net-search {flex:1;padding:0 14px;border-radius:9px;border:1px solid var(--edge);background:var(--well);color:var(--muted)}
+#netSearch {background:none;border:0;min-height:40px;color:var(--text);font-size:15px;flex:1;min-width:0;outline:none;box-shadow:none;padding:0}
+#netSearch::placeholder {color:var(--muted)}
+.net-search:focus-within {border-color:var(--nav-ink)}
+#netRoute {margin-bottom:14px}
+#netRoute label {flex:1;font-size:14px;font-weight:550}
+#policyGraphSvgWrap #netRoute select {color:var(--text);flex:1;min-width:0;width:100%;text-overflow:ellipsis}
+#policyGraphSvgWrap .net-body {display:grid;grid-template-columns:minmax(0,2.15fr) minmax(324px,1fr);gap:14px}
+.net-space {
+  min-width:0;background:var(--map);border:1px solid var(--line);border-radius:12px;
+  container-type:inline-size;display:flex;flex-direction:column;justify-content:center;overflow:hidden;
+}
+.net-canvas {
+  position:relative;
+  background:radial-gradient(ellipse 47% 56% at 50% 48%,color-mix(in srgb,var(--aqua) 8%,transparent),transparent),
+    radial-gradient(ellipse 65% 62% at 90% 90%,color-mix(in srgb,var(--iris) 6%,transparent),transparent),
+    radial-gradient(circle,color-mix(in srgb,var(--wire) 28%,transparent) .8px,transparent 1px) 50% 50% / 18px 18px;
+}
+#policyGraphSvgWrap #policyGraphSvg {width:100%;max-width:none;height:auto;display:block;touch-action:none}
+#policyGraphSvg .net-wires path {stroke:var(--wire);stroke-opacity:.62;stroke-width:1.75;fill:none}
+#policyGraphSvg .net-wires [data-rel="confused_with"] {stroke:var(--rose);stroke-dasharray:6 5}
+#policyGraphSvg .net-wires [data-rel="boundary_with"] {stroke:var(--amber)}
+#policyGraphSvg .net-wires [data-rel="exception_to"] {stroke:var(--iris)}
+#policyGraphSvg .net-wires [data-rel="related_to"] {stroke:var(--mint);stroke-dasharray:3 5}
+#policyGraphSvg .net-wires .net-inferred {stroke-dasharray:2 6}
+#policyGraphSvg .net-wires :is(.net-path,.net-hover,path:hover) {
+  stroke-width:3.6;stroke:var(--aqua);stroke-opacity:1;opacity:1;
+  filter:drop-shadow(0 0 4px color-mix(in srgb,var(--aqua) 55%,transparent));
+}
+#policyGraphSvg .net-node {cursor:pointer;color:var(--tone)}
+#policyGraphSvg .net-off {display:none}
+#policyGraphSvg .net-faded {opacity:.22}
+#policyGraphSvg .net-node:is(:hover,:focus-visible) {opacity:1;outline:0}
+#policyGraphSvg .net-halo {fill:currentColor;opacity:.07}
+#policyGraphSvg .net-ring {fill:none;stroke:currentColor;stroke-width:1.5px;stroke-opacity:.4}
+#policyGraphSvg .net-core {fill:color-mix(in srgb,currentColor 15%,var(--map));stroke:currentColor;stroke-width:2.2px}
+#policyGraphSvg .net-symbol {fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#policyGraphSvg .net-node:is(.net-picked,.net-root,:focus-visible,:hover) .net-core {
+  fill:var(--tone);filter:drop-shadow(0 0 12px color-mix(in srgb,var(--tone) 52%,transparent));
+}
+#policyGraphSvg .net-node:is(.net-picked,.net-root,:focus-visible,:hover) .net-symbol {stroke:var(--map)}
+#policyGraphSvg .net-node:is(.net-picked,.net-root,:focus-visible,:hover) .net-ring {stroke-dasharray:3 4;stroke-opacity:1;stroke-width:2.5}
+#policyGraphSvg .net-node text {
+  font:555 18px system-ui;fill:var(--text);paint-order:stroke;stroke:var(--map);stroke-width:6px;
+  stroke-linejoin:round;text-anchor:middle;letter-spacing:-.015em;pointer-events:none;
+}
+#policyGraphSvg .net-node.net-picked text {fill:var(--tone)}
+#policyGraphSvg .net-node .net-key {display:none}
+.net-zoom {display:flex;position:absolute;left:10px;bottom:10px;gap:4px}
+#policyGraphSvgWrap .net-zoom button {font-size:20px;display:grid;place-content:center;width:36px;min-height:36px;padding:0}
+#netTip {
+  position:absolute;z-index:4;width:min(236px,90%);box-shadow:0 8px 25px #0002;pointer-events:none;
+  background:var(--panel-2);border:1px solid var(--edge);padding:12px;border-radius:10px;font-size:14px;
+}
+#netTip small,#netTip span {display:block;font-size:12px;color:var(--muted);margin-top:6px}
+#netTip small {font-family:var(--mono);color:var(--nav-ink)}
+.net-legend {display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap;padding:8px;border-top:1px solid var(--line);background:var(--well)}
+#policyGraphSvgWrap .net-legend button {
+  display:flex;align-items:center;gap:7px;font-size:13px;min-height:32px;color:var(--muted);
+  background:none;border:1px solid transparent;padding:4px 8px;text-transform:capitalize;
+}
+#policyGraphSvgWrap .net-legend button:disabled {cursor:default}
+#policyGraphSvgWrap .net-legend button:is([aria-pressed=true],:enabled:hover) {border-color:var(--tone);color:var(--tone)}
+.net-legend i {width:9px;height:9px;border-radius:50%;background:var(--tone)}
+#policyGraphPanel {
+  min-width:0;height:0;min-height:100%;overflow:auto;background:var(--well);border:1px solid var(--line);
+  border-radius:12px;padding:16px;color:var(--text);scrollbar-width:thin;scrollbar-color:var(--edge) transparent;
+}
+#policyGraphPanel h3 {font-size:19px;letter-spacing:-.02em;line-height:1.3;margin:0 0 14px}
+#policyGraphPanel .net-index h3 small {color:var(--muted);font:500 14px var(--mono)}
+#policyGraphPanel .net-index .lab-group button {
+  display:grid;grid-template-columns:28px 1fr 20px;gap:8px;align-items:center;background:transparent;padding:9px 0;
+}
+#policyGraphPanel .net-index .lab-group button:hover {background:var(--hover)}
+#policyGraphPanel .net-index button span {font:500 14px/1.35 system-ui;color:var(--text)}
+#policyGraphPanel .net-index b {
+  display:grid;place-content:center;width:26px;height:26px;border-radius:50%;color:var(--tone);
+  background:color-mix(in srgb,var(--tone) 12%,transparent);font:600 12px var(--mono);
+}
+#policyGraphPanel :is(.lab-group,.net-trace) small {display:block;color:var(--muted);font:12px/1.5 var(--mono)}
+#policyGraphPanel .net-index small {text-align:right}
+#policyGraphPanel .net-actions {justify-content:space-between;margin-bottom:14px}
+#policyGraphPanel .net-actions button {font:550 13px system-ui;margin:0;min-height:34px}
+#policyGraphPanel .policy-node-kicker {border-color:var(--tone);font:12px var(--mono);color:var(--tone);margin-bottom:8px}
+#policyGraphPanel .policy-node-meta {margin:12px 0;grid-template-columns:repeat(3,minmax(0,1fr))}
+#policyGraphPanel .policy-node-meta div:nth-child(4) {grid-column:1/-1}
+#policyGraphPanel .policy-node-meta div {padding:8px}
+#policyGraphPanel .policy-node-markdown {line-height:1.55}
+#policyGraphPanel .net-trace button {display:block;text-align:left;width:100%;font-size:14px}
+#policyGraphPanel .net-trace p {font-size:14px;line-height:1.5;color:var(--muted);margin:12px 0}
+.net-step {margin:0 14px;padding:12px;border-left:2px solid var(--aqua);color:var(--nav-ink);font-size:14px}
+#policyGraphSvgWrap:is(:fullscreen,.net-large) {position:fixed;inset:0;z-index:1500;background:var(--bg);padding:22px;overflow:auto;border-radius:0}
+#policyGraphSvgWrap:is(:fullscreen,.net-large) .net-body {max-width:calc(150vh + 400px);margin:auto}
+@media (prefers-reduced-motion:no-preference) {
+  .net-node {transition:opacity .16s}
+  .net-new .net-ring {animation:net-reveal 1.2s ease-out 2}
+  @keyframes net-reveal {from {stroke-width:8;stroke-opacity:1}to {stroke-width:1.5;stroke-opacity:.4}}
+}
+@media(max-width:1000px) {
+  #policyGraphSvgWrap .net-body {grid-template-columns:minmax(0,1fr)}
+  #policyGraphPanel {height:auto;min-height:0;max-height:415px}
+}
+@media(max-width:700px) {
+  .net-tools {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+  .net-search {grid-column:1/-1}
+  #netRoute {display:grid;gap:6px}
+  #netSearch {font-size:16px}
+  #policyGraphSvgWrap #netType {min-width:0;max-width:100%;text-overflow:ellipsis;padding-inline:6px}
+  #policyGraphSvgWrap .net-tools button {padding:8px;font-size:13px}
+}
+@container (max-width:590px) {
+  #policyGraphSvg:not(.net-zoomed) .net-node :is(.net-symbol,.net-caption) {display:none}
+  #policyGraphSvg:not(.net-zoomed) .net-node .net-core {r:47px;stroke-width:4px}
+  #policyGraphSvg:not(.net-zoomed) .net-node .net-halo {r:58px}
+  #policyGraphSvg:not(.net-zoomed) .net-node .net-ring {r:53px}
+  #policyGraphSvg:not(.net-zoomed) .net-node .net-key {display:block;font:650 42px var(--mono);stroke:none}
+  #policyGraphSvg:not(.net-zoomed) .net-node:is(.net-picked,.net-root,:focus-visible,:hover) .net-key {fill:var(--map)}
+  .net-zoom {gap:3px;left:5px;bottom:5px}
+  #policyGraphSvgWrap .net-zoom button {width:32px;min-height:32px}
+  #policyGraphSvgWrap .net-legend button {font-size:12px;padding:2px 6px}
+}
+
+#policyGraphPanel .net-index h3 span {float:right;color:var(--muted);font:500 12px/2 system-ui}
+#policyGraphPanel .net-source {margin:0 0 16px}
+#policyGraphPanel .net-source summary {color:var(--nav-ink);font-weight:550;cursor:pointer}
+#policyGraphPanel .net-source p {margin-top:10px;color:var(--muted)}
+#policyGraphPanel .net-source pre {white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;color:var(--text);background:var(--panel-2);font:12px/1.55 var(--mono)}
+#policyGraphSvg .net-node.net-faded:is(:hover,:focus-visible) {opacity:1}

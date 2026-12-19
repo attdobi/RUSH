@@ -26,15 +26,23 @@ const assert = require('node:assert/strict');
   await page.click('#resetPanel');
   assert.equal(await page.locator('.model-select-input:checked').count(),3);
   await page.waitForSelector('#experimentChart svg');
-  await snap('history','#run-history');await snap('ledger','#experimentLedger');await snap('graph','#policyEvolution');
-  await page.click('#themeToggle');await snap('graph-light','#policyEvolution');await snap('history-light','#run-history');
+  await snap('history','#run-history');await snap('ledger','#experimentLedger');await page.click('.run-jumps [href="#policyEvolution"]');
+  await page.waitForSelector('#policyGraphSvg');
+  await snap('graph','#policyEvolution');
+  await page.click('#themeToggle');await snap('graph-light','#policyEvolution');await page.click('.lab-history a');
+  await snap('history-light','#run-history');
   await page.click('#themeToggle');
-  for(const w of [320,360,390,430,768,850,1024,1252,1280,1366]){
+  for(const w of [320,360,390,430,461,580,768,850,1001,1024,1111,1252,1280,1366]){
     await page.setViewportSize({width:w,height:910});
-    for(const view of ['about','loop','summary','adjudicate','benchmarks']){
+    for(const view of ['about','loop','summary','adjudicate','prompt-lab','benchmarks']){
      await page.locator('button[data-view="'+view+'"]').click();
      await page.waitForSelector('body.view-'+view);
      await fit(view);
+     if(view==='prompt-lab'){
+       await page.locator('.lab-head [href="#policyEvolution"]').click();
+       await page.waitForSelector('#policyGraphSvg');
+       await fit('policy graph');
+     }
      if (w===320 && ['about','loop'].includes(view)) await snap('small-'+view,'.hero');
      if(view==='about' && [768,1024].includes(w))await snap('tablet-'+w,'.hero');
      if(w===390 && view==='loop')await snap('small-history','#run-history');

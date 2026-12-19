@@ -60,9 +60,9 @@
     return true;
   }
 
-  // ---- view switcher (loop | summary | adjudicate | benchmarks | about) -----
+  // ---- view switcher (loop | summary | adjudicate | prompt-lab | benchmarks | about) -----
 
-  const VIEWS = ['loop', 'summary', 'adjudicate', 'benchmarks', 'about'];
+  const VIEWS = ['loop', 'summary', 'adjudicate', 'prompt-lab', 'benchmarks', 'about'];
 
   function applyView(view) {
     VIEWS.forEach((v) => document.body.classList.toggle(`view-${v}`, view === v));
@@ -78,10 +78,11 @@
     if (!switcher) return;
     function route() {
       const anchor = location.hash.slice(1);
-      const view = !anchor || anchor.startsWith('about-') ? 'about' :
+      const view = anchor === 'policyEvolution' ? 'prompt-lab' :
+        !anchor || anchor.startsWith('about-') ? 'about' :
         (VIEWS.includes(anchor) ? anchor : 'loop');
       applyView(view);
-      if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
+      if (!anchor || VIEWS.includes(anchor) || view === 'prompt-lab') window.scrollTo({ top: 0, behavior: 'instant' });
       else if (view === 'loop') document.getElementById(anchor)?.scrollIntoView();
     }
     switcher.querySelectorAll('.view-switcher-option').forEach((button) => {
@@ -94,7 +95,7 @@
     window.addEventListener('hashchange', route);
     // A fragment matching the section's ID can otherwise hide the navigation.
     window.addEventListener('load', () => {
-      if (VIEWS.includes(location.hash.slice(1))) window.scrollTo({ top: 0, behavior: 'instant' });
+      if (VIEWS.includes(location.hash.slice(1)) || location.hash === '#policyEvolution') window.scrollTo({ top: 0, behavior: 'instant' });
     });
   }
 
@@ -420,7 +421,7 @@
 
   // ---- KG auto-follow -------------------------------------------------------
 
-  function kgShowVersion(version, scroll = false) {
+  function kgShowVersion(version) {
     const versionSelect = document.querySelector('#policyGraphVersion');
     if (versionSelect && version) {
       if (!Array.from(versionSelect.options).some((o) => o.value === version)) {
@@ -431,9 +432,6 @@
       }
       versionSelect.value = version;
       versionSelect.dispatchEvent(new Event('change'));
-    }
-    if (scroll) {
-      document.querySelector('#policyEvolution')?.scrollIntoView({ behavior: 'smooth' });
     }
   }
 
@@ -451,7 +449,7 @@
       : (exp.base_version || 'v0.1');
     if (version && version !== state.followedVersion) {
       state.followedVersion = version;
-      kgShowVersion(version, false);
+      kgShowVersion(version);
     }
   }
 
@@ -465,12 +463,22 @@
     return version;
   }
 
+  function selectPolicyCycle(k) {
+    const cycles = state.current.cycles || [];
+    state.kgCycleK = k;
+    state.kgManual = true;
+    kgShowVersion(versionInForceAfter(cycles, k));
+    renderKgCycles();
+    renderPolicyChanges();
+  }
+
   function renderKgCycles() {
     const host = $('#experimentKgCycles');
+    $('#labRun').textContent = state.current ? `Run #${state.current.run_number ?? '?'} · Policy history` : 'Policy history';
     if (!host) return;
     const exp = state.current;
     const cycles = (exp?.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open');
-    if (!exp || !cycles.length) { host.innerHTML = ''; return; }
+    if (!exp || !cycles.length) { host.innerHTML = ''; delete host.dataset.version; return; }
     const ks = cycles.map((c) => c.k);
     if (!state.kgManual || state.kgCycleK === null || !ks.includes(state.kgCycleK)) {
       state.kgCycleK = ks[ks.length - 1];
@@ -484,9 +492,10 @@
       const title = c.k === 0
         ? 'baseline generator (fixed for every run)'
         : (accepted ? `accepted — policy became ${c.new_version}` : `${c.status} — policy unchanged`);
-      return `<button type="button" class="experiment-kg-chip${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}" data-kg-k="${c.k}" title="${esc(title)}">${text}</button>`;
+      return `<button type="button" class="experiment-kg-chip${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}" data-kg-k="${c.k}" aria-pressed="${active}" title="${esc(title)}">${text}</button>`;
     }).join('');
     const version = versionInForceAfter(cycles, state.kgCycleK);
+    host.dataset.version = version;
     // The final accepted policy is the run's PRODUCT for downstream
     // consumers — a directory of .md node files (policy-graph/<area>/<v>/)
     // served whole by /api/policy/render. Offer it right where the version
@@ -507,21 +516,14 @@
       <div class="experiment-kg-chip-row">${chips}</div>
       <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next cycle">›</button>
       <span class="experiment-kg-note">after k=${state.kgCycleK}: <strong>${esc(version)}</strong> in force</span>${artifactLinks}`;
-    const applyK = (k) => {
-      state.kgCycleK = k;
-      state.kgManual = true;
-      kgShowVersion(versionInForceAfter(cycles, k), false);
-      renderKgCycles();
-      renderPolicyChanges();
-    };
     host.querySelectorAll('.experiment-kg-chip').forEach((chip) => {
-      chip.addEventListener('click', () => applyK(Number(chip.dataset.kgK)));
+      chip.addEventListener('click', () => selectPolicyCycle(Number(chip.dataset.kgK)));
     });
     host.querySelectorAll('.experiment-kg-step').forEach((button) => {
       button.addEventListener('click', () => {
         const idx = ks.indexOf(state.kgCycleK);
         const next = ks[Math.min(ks.length - 1, Math.max(0, idx + Number(button.dataset.kgStep)))];
-        applyK(next);
+        selectPolicyCycle(next);
       });
     });
   }
@@ -539,6 +541,9 @@
       $('#experimentJudgeTable').innerHTML = '';
       $('#experimentLedger').innerHTML = '';
       $('#experimentHoldout').innerHTML = '';
+      $('#labRun').textContent = 'Policy history';
+      delete $('#experimentKgCycles').dataset.version;
+      $('#labViewing').hidden = true;
       ['#experimentKgCycles', '#experimentPolicyChanges', '#experimentConfusion'].forEach((sel) => {
         const el = $(sel);
         if (el) el.innerHTML = '';
@@ -1136,7 +1141,7 @@
         ? `<details class="experiment-rationale"><summary title="${esc(gate.decided_by)}">Reason</summary>${esc(gate.rationale)}</details>`
         : (c.error ? `<div class="experiment-rationale">${esc(c.error)}</div>` : '');
       const kgLink = (c.status === 'accepted' && c.new_version)
-        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}">View ${esc(c.new_version)} ↓</button>`
+        ? `<button type="button" class="experiment-kg-link" data-cycle="${esc(c.k)}" data-version="${esc(c.new_version)}">View ${esc(c.new_version)} ↗</button>`
         : '';
       const review = c.review
         ? `<span class="experiment-chip ${c.review.verdict === 'correct' ? 'experiment-chip--accepted' : (c.review.verdict === 'incorrect' ? 'experiment-chip--failed' : 'experiment-chip--neutral')}" title="${esc(c.review.comment || '')} — ${esc(c.review.reviewer)}">SME: ${esc(c.review.verdict)}</span>`
@@ -1205,7 +1210,10 @@
     });
 
     host.querySelectorAll('.experiment-kg-link').forEach((button) => {
-      button.addEventListener('click', () => kgShowVersion(button.dataset.version, true));
+      button.addEventListener('click', () => {
+        selectPolicyCycle(Number(button.dataset.cycle));
+        location.hash = 'policyEvolution';
+      });
     });
     host.querySelectorAll('.experiment-review-buttons button').forEach((button) => {
       button.addEventListener('click', async () => {
@@ -1564,6 +1572,7 @@
     }
     const shownVersion = versionInForceAfter(cycles, state.kgCycleK ?? cycles[cycles.length - 1].k);
     const baseVersion = exp.base_version || 'v0.1';
+    $('#labChangesTitle').textContent = `Run #${exp.run_number ?? '?'} · Changes from ${baseVersion} through cycle ${state.kgCycleK ?? cycles.at(-1).k} (${shownVersion})`;
 
     const stats = anchorStatsByTruth(cycles);
     const statChips = Object.entries(stats)
@@ -1799,6 +1808,11 @@
     metricSelect.addEventListener('change', renderChart);
     $('#experimentXAxis')?.addEventListener('change', renderChart);
     $('#experimentShowTrain')?.addEventListener('change', renderChart);
+    // User browsing is independent of the run snapshot. Programmatic
+    // auto-follow changes above do not bubble.
+    $('#policyGraphVersion').addEventListener('change', event => {
+      if (event.bubbles) state.kgManual = true;
+    });
     $('#experimentSelect').addEventListener('change', (event) => {
       state.expandedCycles.clear();
       state.kgManual = false;

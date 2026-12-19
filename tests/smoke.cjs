@@ -66,7 +66,7 @@ async function testScreen(browser, width, height) {
     await choice.click();
     await at('body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
-    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', about:'.demo-action'}[name];
+    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', about:'.demo-action', 'prompt-lab':'#labDiagram .lab-node'}[name];
     await at(target).first().waitFor();
     await fit(name);
   };
@@ -205,7 +205,7 @@ async function testScreen(browser, width, height) {
     await at('#resetPanel').click();
     assert.deepEqual(await checks(false), selected);
     await spendOff();
-    for (const name of ['summary','adjudicate','benchmarks','about']) {
+    for (const name of ['summary','adjudicate','prompt-lab','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);
     }

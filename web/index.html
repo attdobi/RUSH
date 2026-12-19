@@ -17,6 +17,8 @@
   <link rel="stylesheet" href="interface.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="policy-network.css?v=rush-ui-r85" />
   <script src="demos.js?v=rush-ui-r85"></script>
 </head>
 <body class="view-about">
@@ -30,6 +32,7 @@
         <button class="view-switcher-option" type="button" data-view="loop" aria-pressed="false">Run</button>
         <button class="view-switcher-option" type="button" data-view="summary" aria-pressed="false">Summary</button>
         <button class="view-switcher-option" type="button" data-view="adjudicate" aria-pressed="false">Review</button>
+        <button class="view-switcher-option" type="button" data-view="prompt-lab" aria-pressed="false">Prompt Lab</button>
         <button class="view-switcher-option" type="button" data-view="benchmarks" aria-pressed="false">Benchmarks</button>
       </div>
       <div class="tools">
@@ -55,7 +58,7 @@
         <p class="eyebrow" id="heroEyebrow">Run</p>
         <h1 id="heroH1">Configure an experiment</h1>
         <p class="lede" id="heroLede">Compare judges on the same images and test a proposed rule change.</p>
-        <div class="run-jumps"><a href="#run-history">Existing runs ↓</a><a href="#policyEvolution">Policy graph ↓</a><a href="#about-prices">Model costs ↗</a></div>
+        <div class="run-jumps"><a href="#run-history">Existing runs ↓</a><a href="#policyEvolution">Policy graph ↗</a><a href="#about-prices">Model costs ↗</a></div>
       </div>
     </section>
   </header>
@@ -284,34 +287,6 @@
       <div id="experimentLedger"></div>
       <div id="experimentHoldout"></div>
 
-      <div id="policyEvolution">
-        <h3 class="experiment-block-title">Policy evolution</h3>
-        <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's cycles"></div>
-<div class="policy-graph-block policy-graph-spotlight">
-        <div class="policy-graph-copy">
-          <div>
-            <h3 id="policyGraphTitle">Policy graph v_n</h3>
-            <p class="body-copy" id="policyGraphBlurb">Select a node to read the rule and trace related clauses.</p>
-          </div>
-          <div class="run-controls compact-run-controls policy-graph-version-controls" aria-label="Policy version picker">
-            <label>Policy version
-              <select id="policyGraphVersion"></select>
-            </label>
-            <div class="policy-graph-version-stepper" aria-label="Policy version stepper">
-              <button id="policyGraphPrevVersion" type="button" disabled>Previous</button>
-              <button id="policyGraphNextVersion" type="button" disabled>Next version</button>
-              <span id="policyGraphNextNote">accept a proposal to create the next version</span>
-            </div>
-            <span id="policyGraphStatus" class="status-line" role="status"></span>
-          </div>
-        </div>
-        <div id="policyGraphSvgWrap" class="policy-graph-wrap"></div>
-        <p class="fineprint">Policy truth lives in Markdown nodes and <code>edges.json</code>.</p>
-      </div>
-        <h3 class="experiment-block-title">Changes since the first cycle</h3>
-        <div id="experimentPolicyChanges"></div>
-      </div>
-
       <h3 class="experiment-block-title">Classification errors</h3>
       <div id="experimentConfusion"></div>
     </section>
@@ -353,6 +328,57 @@
       <div id="adjudicateSummary" class="experiment-summary"></div>
       <div id="adjudicateTable"></div>
     </section>
+    <section id="promptLab" data-view="prompt-lab" class="section" aria-labelledby="labTitle">
+      <div class="lab-head">
+        <div>
+          <h1 id="labTitle">Prompt Lab</h1>
+          <p id="labIntro"></p>
+        </div>
+        <nav aria-label="Prompt Lab views">
+          <a href="#prompt-lab" aria-controls="labTree">
+            <svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><path d="M12 8v4H5v4m7-4h7v4"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/></svg>
+            Decision tree
+          </a>
+          <a href="#policyEvolution" aria-controls="policyEvolution">
+            <svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="13" r="3"/><circle cx="15" cy="5" r="3"/><circle cx="18" cy="18" r="3"/><path d="m7 11 6-4m-5 7 7 3m1-9 1.5 7"/></svg>
+            Policy graph
+          </a>
+        </nav>
+      </div>
+      <div id="labTree"></div>
+      <div id="policyEvolution" hidden>
+        <p id="labViewing" role="status" hidden></p>
+        <div class="policy-graph-block policy-graph-spotlight">
+          <div class="policy-graph-copy">
+            <div>
+              <h3 id="policyGraphTitle">Policy graph</h3>
+              <p class="body-copy" id="policyGraphBlurb">Select a node to read the rule and trace related clauses.</p>
+            </div>
+            <div class="run-controls compact-run-controls policy-graph-version-controls" aria-label="Policy version picker">
+              <label>Policy version
+                <select id="policyGraphVersion"></select>
+              </label>
+              <div class="policy-graph-version-stepper" aria-label="Policy version stepper">
+                <button id="policyGraphPrevVersion" type="button" disabled>Previous</button>
+                <button id="policyGraphNextVersion" type="button" disabled>Next version</button>
+                <span id="policyGraphNextNote">accept a proposal to create the next version</span>
+              </div>
+              <span id="policyGraphStatus" class="status-line" role="status"></span>
+            </div>
+          </div>
+          <div id="policyGraphSvgWrap" class="policy-graph-wrap"></div>
+          <p class="fineprint">Connections show relationships between guidelines. They do not define a sequence of decisions.</p>
+        </div>
+        <div class="lab-history">
+          <h3 id="labRun">Run history</h3>
+          <a class="inline-link" href="#run-history">Change run ↗</a>
+        </div>
+        <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's cycles"></div>
+        <h3 id="labChangesTitle" class="experiment-block-title">Changes through the selected cycle</h3>
+        <div id="experimentPolicyChanges"></div>
+      </div>
+
+    </section>
     <section id="benchmarks" data-view="benchmarks" class="section api-section">
       <div class="section-head compact">
         <p class="eyebrow">Benchmarks</p>
@@ -390,7 +416,11 @@
   <script src="about.js?v=rush-ui-r85"></script>
   <script src="provenance.js?v=rush-ui-r85"></script>
   <script src="vendor/d3.v7.min.js?v=rush-ui-r85"></script>
+  <script src="graph-path.js?v=rush-ui-r85"></script>
+  <script src="policy-network.js?v=rush-ui-r85"></script>
   <script src="policy-graph.js?v=rush-ui-r85"></script>
+  <script src="decision-tree.js?v=rush-ui-r85"></script>
+  <script src="prompt-lab.js?v=rush-ui-r85"></script>
   <script src="justifications.js?v=rush-ui-r85"></script>
 </body>
 </html>
