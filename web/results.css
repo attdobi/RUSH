@@ -246,7 +246,11 @@ main #adjudicate .result-id-name {color:var(--text)}
 main #adjudicate .result-id .hint {font:450 11px/1.35 var(--font-sans)}
 main #adjudicate td[data-col=boundary] .summary-flag {padding:3px 5px;vertical-align:middle}
 main #adjudicate td[data-col=importance] strong {font-weight:620}
-main #adjudicate td[data-col=runs] details > summary {color:var(--nav-ink);font-weight:560;white-space:nowrap}
+main #adjudicate td[data-col=runs] details > summary {display:flex;align-items:center;gap:5px;min-height:28px;list-style:none;color:var(--nav-ink);font-weight:560;white-space:nowrap;cursor:pointer;border-radius:var(--r-sm)}
+main #adjudicate td[data-col=runs] details > summary::-webkit-details-marker {display:none}
+main #adjudicate td[data-col=runs] details > summary::before {content:'';flex:none;width:14px;height:14px;background:var(--chevron) center/14px no-repeat;transform:rotate(-90deg)}
+main #adjudicate td[data-col=runs] details[open] > summary::before {transform:none}
+main #adjudicate td[data-col=runs] details > summary:hover {text-decoration:underline;text-underline-offset:3px}
 main #adjudicate .adjudicate-run-list {display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 main #adjudicate .adjudicate-run-chip {margin:0;color:var(--muted)}
 main #adjudicate .adjudicate-res {margin:0}
@@ -420,6 +424,8 @@ main #benchmarks td[data-col=cost] {font-weight:600}
     order:8;flex:1 1 92px;max-width:170px;align-self:flex-start;
   }
   main #adjudicate .result-entry::after {content:'';order:7;flex:0 0 100%;height:0;border-top:1px solid var(--hairline)}
+  main #adjudicate td[data-col=runs] details > summary {min-height:44px;margin-block:-9px}
+  main #adjudicate td[data-col=runs] details[open] > summary {margin-bottom:0}
   main #adjudicate .adjudicate-row--t1 {border-left:3px solid var(--risk-ink)}
   main #adjudicate .adjudicate-row--t2 {border-left:3px solid var(--warm-ink)}
   main #adjudicate .review-panel {grid-template-columns:minmax(0,1fr) minmax(280px,340px);padding:12px}
