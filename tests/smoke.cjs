@@ -12,7 +12,7 @@ const [, , base, prefix] = process.argv;
 assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
 const origin = new URL(base).origin;
 assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
 // A fresh clone has no run outputs. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing run file as optional.
 const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/runs\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
 const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
@@ -211,6 +211,25 @@ async function testScreen(browser, width, height) {
     await at('#resetPanel').click();
     assert.deepEqual(await checks(false), selected);
     await spendOff();
+    // Policy graph controls and the decision tree view. They only read, and never start a run.
+    await at('#policyGraphSvg g.policy-node').first().waitFor();
+    await at('#policyGraphSearch').fill('root');
+    assert.match(await at('#policyGraphSearchCount').textContent(), /guidelines? match/);
+    await at('#policyGraphSearch').fill('');
+    await at('#policyGraphExpand').click();
+    await at('.policy-graph-block.is-expanded').waitFor();
+    await fit('graph full window');
+    await page.keyboard.press('Escape');
+    await at('.policy-graph-block.is-expanded').waitFor({state:'detached'});
+    await at('#policyMode [data-policy-mode="tree"]').click();
+    await at('#policy-tree:not([hidden]) #tvSvg g.tv-node').first().waitFor();
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    await fit('decision tree');
+    await shot('tree');
+    await at('#policyMode [data-policy-mode="graph"]').click();
+    await at('#policy-tree').waitFor({state:'hidden'});
+    assert.ok(await at('.policy-graph-block').isVisible());
+    console.log(width, 'graph search, full window and decision tree passed');
     for (const name of ['summary','adjudicate','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);

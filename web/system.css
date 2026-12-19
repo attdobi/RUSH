@@ -292,7 +292,9 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
 
 /* 10. Motion. Everything here is decoration and is off when reduced motion is requested. */
 @media(prefers-reduced-motion:no-preference) {
-  main > section[data-view] {animation:ui-view-in var(--slow) var(--ease) both}
+  /* No forwards fill: once the view is in, it must not keep a transform, or a full-window
+     overlay inside the view would be positioned against the view instead of the window. */
+  main > section[data-view] {animation:ui-view-in var(--slow) var(--ease) backwards}
   .hero .hero-grid--compact .hero-copy {animation:ui-view-in var(--slow) var(--ease) both}
   main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(button,select,input),.ui-btn,.ui-field,.ui-card {
     transition:background-color var(--fast),border-color var(--fast),color var(--fast),box-shadow var(--fast),transform var(--fast);

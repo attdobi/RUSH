@@ -6,11 +6,11 @@ Use the current [README](README.md) as the entry point. Keep code, experiments, 
 
 | Specialist | Files to own | Check before handoff |
 | --- | --- | --- |
-| Frontend | `web/about.js`, `web/reference.js`, `web/review.css`, `web/workspace.css`, `web/results-light.css`, `web/graph-light.css`, `web/review.svg`, `web/index.html`, `web/experiment.js`, `web/system.css` (shared design system), `web/shell.js`, and the page sheets `web/overview.css`, `web/run.css`, `web/history.css`, `web/policy.css`, `web/results.css` | Both demos, direct links, browser Back, narrow layouts, keyboard traversal and calculator reset. |
+| Frontend | `web/about.js`, `web/reference.js`, `web/review.css`, `web/workspace.css`, `web/results-light.css`, `web/graph-light.css`, `web/review.svg`, `web/index.html`, `web/experiment.js`, `web/system.css` (shared design system), `web/shell.js`, and the page sheets `web/overview.css`, `web/run.css`, `web/history.css`, `web/policy.css`, `web/results.css`, plus the decision tree view `web/tree-view.js` and `web/tree.css` | Both demos, direct links, browser Back, narrow layouts, keyboard traversal and calculator reset. |
 | Models and billing | `pipeline/providers/`, `pipeline/policy_diff.py`, `pipeline/scoring/cost*.py`, `web/run-trigger.js` | Check provider docs, wire model parameters and test usage, tiers and cached billing. Regenerate rates. |
 | Experiment design | `pipeline/experiment/`, `scripts/run_experiment.py`, `sim/label-noise/` | Isolate feedback and selection. Log realized flips and seed. Keep the audit hidden. |
 | Data and Policy | `pipeline/policy_render.py`, `pipeline/labelstore/`, `policy-graph/`, `schemas/` | Pin data and policy versions, preserve history and separate adjudication from rule approval. |
-| Integration | `pipeline/web/`, `pipeline/runner.py`, `tests/` | Verify request validation, role eligibility, cached estimates, run ledgers and errors across surfaces. |
+| Integration | `pipeline/web/`, `pipeline/runner.py`, `tests/` | Verify request validation, role eligibility, cached estimates, run ledgers and errors across surfaces. `pipeline/web/handlers_tree.py` only reads tree runs and sends an allow list of fields: add a field there before the browser needs it. |
 
 Coordinate changes to selectors and IDs between frontend and models. The browser reads `window.RushCatalog`. Only edit the generated pricing block through `python -m scripts.sync_model_prices`. Check the next scheduled price transition before changing the review date. Bake no experimental result into the explainer. A checked judge still runs while hidden by a filter.
 

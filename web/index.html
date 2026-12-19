@@ -8,23 +8,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r86"></script>
+  <script src="theme.js?v=rush-ui-r87"></script>
   <link rel="preload" href="vendor/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r86" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r86" />
-  <script src="demos.js?v=rush-ui-r86"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r87" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r87" />
+  <script src="demos.js?v=rush-ui-r87"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -391,7 +392,13 @@
       </section>
 
       <div id="policyEvolution">
-        <h3 class="experiment-block-title">Policy evolution</h3>
+        <div class="policy-mode-head">
+          <h3 class="experiment-block-title">Policy evolution</h3>
+          <div class="policy-mode" id="policyMode" role="group" aria-label="Policy structure">
+            <button type="button" data-policy-mode="graph" aria-pressed="true">Knowledge graph</button>
+            <button type="button" data-policy-mode="tree" aria-pressed="false">Decision tree</button>
+          </div>
+        </div>
         <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's cycles"></div>
 <div class="policy-graph-block policy-graph-spotlight">
         <div class="policy-graph-copy">
@@ -415,6 +422,7 @@
           <p class="fineprint">Policy truth lives in Markdown nodes and <code>edges.json</code>.</p>
         </div>
       </div>
+        <section id="policy-tree" class="tree-view" aria-labelledby="treeViewTitle" hidden></section>
         <h3 class="experiment-block-title">Changes since the first cycle</h3>
         <div id="experimentPolicyChanges"></div>
       </div>
@@ -507,20 +515,21 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r86"></script>
-  <script src="genai-sampler.js?v=rush-ui-r86"></script>
-  <script src="app.js?v=rush-ui-r86"></script>
-  <script src="run-trigger.js?v=rush-ui-r86"></script>
-  <script src="experiment.js?v=rush-ui-r86"></script>
-  <script src="summary.js?v=rush-ui-r86"></script>
-  <script src="adjudicate.js?v=rush-ui-r86"></script>
-  <script src="benchmarks.js?v=rush-ui-r86"></script>
-  <script src="reference.js?v=rush-ui-r86"></script>
-  <script src="loop-hero.js?v=rush-ui-r86"></script>
-  <script src="about.js?v=rush-ui-r86"></script>
-  <script src="provenance.js?v=rush-ui-r86"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r86"></script>
-  <script src="policy-graph.js?v=rush-ui-r86"></script>
-  <script src="justifications.js?v=rush-ui-r86"></script>
+  <script src="shell.js?v=rush-ui-r87"></script>
+  <script src="genai-sampler.js?v=rush-ui-r87"></script>
+  <script src="app.js?v=rush-ui-r87"></script>
+  <script src="run-trigger.js?v=rush-ui-r87"></script>
+  <script src="experiment.js?v=rush-ui-r87"></script>
+  <script src="summary.js?v=rush-ui-r87"></script>
+  <script src="adjudicate.js?v=rush-ui-r87"></script>
+  <script src="benchmarks.js?v=rush-ui-r87"></script>
+  <script src="reference.js?v=rush-ui-r87"></script>
+  <script src="loop-hero.js?v=rush-ui-r87"></script>
+  <script src="about.js?v=rush-ui-r87"></script>
+  <script src="provenance.js?v=rush-ui-r87"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r87"></script>
+  <script src="policy-graph.js?v=rush-ui-r87"></script>
+  <script src="tree-view.js?v=rush-ui-r87"></script>
+  <script src="justifications.js?v=rush-ui-r87"></script>
 </body>
 </html>

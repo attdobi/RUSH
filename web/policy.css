@@ -54,12 +54,22 @@
 }
 #policyGraphSvgWrap .policy-graph-layout {display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:18px;align-items:stretch;min-width:0}
 #policyGraphSvgWrap .policy-graph-stage {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;min-width:0}
-#policyGraphSvgWrap .policy-graph-tools {display:flex;flex-wrap:nowrap;align-items:center;gap:10px;margin:0;min-width:0}
-#policyGraphSvgWrap #policyNodePicker {flex:1 1 auto;width:100%;min-width:0;max-width:none;text-overflow:ellipsis}
-#policyGraphSvgWrap .policy-graph-zoom {display:flex;flex:none;gap:6px}
+#policyGraphSvgWrap .policy-graph-tools {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0;min-width:0}
+#policyGraphSvgWrap .policy-graph-find {display:flex;flex:1 1 300px;gap:8px;min-width:0}
+#policyGraphSvgWrap .policy-graph-search {position:relative;display:block;flex:1 1 150px;min-width:0;margin:0}
+#policyGraphSvgWrap .policy-graph-search .glyph {position:absolute;left:11px;top:50%;width:17px;height:17px;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+html[data-theme] main #experiment #policyGraphSearch {width:100%;min-width:0;padding:0 8px 0 35px;text-overflow:ellipsis;-webkit-appearance:none;appearance:none}
+#policyGraphSvgWrap #policyGraphSearch::placeholder {color:var(--muted);opacity:1}
+#policyGraphSvgWrap #policyNodePicker {flex:1 1 150px;width:100%;min-width:0;max-width:none;text-overflow:ellipsis}
+#policyGraphSvgWrap .policy-graph-zoom {display:flex;flex:none;gap:6px;margin-left:auto}
 #policyGraphSvgWrap .policy-graph-zoom button .glyph {width:18px;height:18px}
 #policyGraphSvgWrap .policy-graph-zoom button:not([data-scale=reset]) {width:var(--control-h);padding:0}
 #policyGraphSvgWrap .policy-graph-zoom button[data-scale=reset] {padding-inline:11px 14px;gap:7px}
+#policyGraphSvgWrap #policyGraphExpand[aria-pressed=true] {color:var(--nav-ink)}
+#policyGraphSvgWrap .policy-graph-search-count {margin:-4px 0 0;font:500 12px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted)}
+#policyGraphSvgWrap .policy-graph-search-count[hidden] {display:none}
+.policy-graph-spotlight #policyGraphPlay {padding-inline:9px 13px;gap:5px;color:var(--nav-ink)}
+.policy-graph-spotlight #policyGraphPlay:disabled {color:var(--muted)}
 
 #policyGraphSvgWrap .policy-graph-canvas {
   position:relative;align-self:auto;height:clamp(400px,60vh,580px);min-width:0;overflow:hidden;
@@ -82,6 +92,21 @@
 #policyGraphSvgWrap .policy-legend-group {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
 #policyGraphSvgWrap .policy-legend-group > .ui-kicker {margin-right:2px}
 #policyGraphSvgWrap .policy-legend-item {display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--muted)}
+/* An entry that is a button shows or hides that kind of node or link. */
+#policyGraphSvgWrap :is(button.policy-legend-item,.policy-legend-reset) {
+  min-height:30px;height:auto;margin:-3px -4px;padding:3px 9px 3px 7px;border:1px solid transparent;border-radius:999px;
+  background:none;box-shadow:none;font:inherit;color:var(--muted);cursor:pointer;
+}
+#policyGraphSvgWrap :is(button.policy-legend-item,.policy-legend-reset):hover:not(:disabled) {background:var(--hover);border-color:var(--line);color:var(--text)}
+#policyGraphSvgWrap button.policy-legend-item[aria-pressed=true] {background:none;border-color:transparent;box-shadow:none;color:var(--muted)}
+#policyGraphSvgWrap button.policy-legend-item[aria-pressed=true]:hover:not(:disabled) {background:var(--hover);border-color:var(--line);color:var(--text)}
+#policyGraphSvgWrap button.policy-legend-item[aria-pressed=false] {text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--muted) 70%,transparent);color:color-mix(in srgb,var(--muted) 62%,transparent)}
+#policyGraphSvgWrap button.policy-legend-item[aria-pressed=false] svg {opacity:.32}
+#policyGraphSvgWrap button.policy-legend-item.is-solo[aria-pressed=false] {text-decoration:none;color:var(--muted)}
+#policyGraphSvgWrap button.policy-legend-item.is-solo[aria-pressed=true],
+#policyGraphSvgWrap button.policy-legend-item.is-solo[aria-pressed=true]:hover:not(:disabled) {background:var(--good-fill);border-color:color-mix(in srgb,var(--good-ink) 46%,transparent);color:var(--text)}
+#policyGraphSvgWrap :is(button.policy-legend-item,.policy-legend-reset):focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
+#policyGraphSvgWrap button.policy-legend-reset {padding-inline:11px;border-color:var(--edge);color:var(--nav-ink);font-weight:560}
 #policyGraphSvgWrap .policy-legend-item svg {flex:none;width:16px;height:16px;overflow:visible}
 #policyGraphSvgWrap .policy-legend-item svg.policy-legend-stroke {width:30px;height:8px}
 #policyGraphSvgWrap .policy-legend-item.is-new i {
@@ -106,6 +131,9 @@
 #policyGraphSvgWrap .policy-link.confused-with {stroke-width:1.9;stroke-dasharray:1.5 5.5;stroke:color-mix(in srgb,var(--link-color) 84%,transparent)}
 #policyGraphSvgWrap .policy-link.is-new {stroke:var(--link-color);stroke-width:2.3}
 #policyGraphSvg .policy-link.dimmed {opacity:.13}
+#policyGraphSvg .policy-link.is-faded {opacity:.1}
+/* Two ids, so that a hidden link stays hidden while its node is traced or hovered. */
+#policyGraphSvgWrap #policyGraphSvg .policy-link.is-filtered {opacity:0}
 #policyGraphSvg .policy-link:is(.trace,.ancestor-edge,.descendant-edge) {stroke:var(--link-color);stroke-width:2.4;opacity:1}
 #policyGraphSvg.has-hover .policy-link.hover-dim {opacity:.1}
 #policyGraphSvg.has-hover .policy-link.hover-trace {stroke:var(--link-color);stroke-width:2.4;opacity:1}
@@ -133,6 +161,11 @@
 #policyGraphSvg .policy-node.has-plate .policy-map-title {stroke:none;font-weight:620}
 
 #policyGraphSvg .policy-node.dimmed {opacity:.36}
+#policyGraphSvg .policy-node.is-faded {opacity:.24}
+#policyGraphSvgWrap #policyGraphSvg .policy-node.is-filtered {opacity:.07;pointer-events:none}
+#policyGraphSvg.has-search .policy-node.search-hit {opacity:1}
+#policyGraphSvg.has-search .policy-node.search-hit .policy-node-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--node-color) 36%,var(--panel))}
+#policyGraphSvg.has-search .policy-node.search-hit .policy-node-halo {opacity:.16}
 #policyGraphSvg .policy-node:is(.neighbor,.ancestor,.descendant) .policy-node-shape {stroke-width:2.6}
 #policyGraphSvg .policy-node.selected .policy-node-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--node-color) 38%,var(--panel))}
 #policyGraphSvg .policy-node.selected .policy-node-halo {opacity:.3;filter:blur(5px)}
@@ -362,9 +395,13 @@ main > #provenance.provenance-section {
   .policy-graph-spotlight .policy-graph-version-stepper #policyGraphVersion {flex:1 1 auto;min-width:0}
   #policyEvolution #policyGraphSvgWrap {padding:0}
   #policyGraphSvgWrap .policy-graph-tools {gap:8px}
-  #policyGraphSvgWrap .policy-graph-zoom {gap:4px}
+  #policyGraphSvgWrap .policy-graph-find {flex-basis:100%}
+  #policyGraphSvgWrap .policy-graph-zoom {gap:6px;flex:1 1 100%;margin-left:0}
+  #policyGraphSvgWrap .policy-graph-zoom button:not([data-scale=reset]) {flex:1 1 0;width:auto}
+  .policy-graph-spotlight #policyGraphPlay span {display:none}
+  .policy-graph-spotlight #policyGraphPlay {width:var(--control-h);padding:0}
   #policyGraphSvgWrap .policy-graph-zoom button[data-scale=reset] span {display:none}
-  #policyGraphSvgWrap .policy-graph-zoom button[data-scale=reset] {width:var(--control-h);padding:0}
+  #policyGraphSvgWrap .policy-graph-zoom button[data-scale=reset] {flex:1 1 0;width:auto;padding:0}
   #policyGraphSvgWrap .policy-graph-canvas {height:clamp(340px,108vw,470px)}
   #policyGraphSvgWrap .policy-graph-hint {white-space:normal}
   #policyGraphSvgWrap #policyGraphPanel {padding:16px 16px 20px}
@@ -382,4 +419,26 @@ main > #provenance.provenance-section {
   #policyGraphPanel .policy-node-file a {display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
   #policyGraphPanel .policy-crumbs {gap:0 7px}
   #provenance .provenance-subsection a.ui-btn, #provenance .provenance-copy {min-height:44px}
+}
+
+/* 8. Full window. The block is laid over the page; the canvas takes the height that is left. */
+html.policy-graph-expanded {overflow:hidden}
+#policyEvolution .policy-graph-block.is-expanded {
+  position:fixed;inset:0;z-index:90;margin:0;max-width:none;width:auto;overflow:auto;overscroll-behavior:contain;
+  background:var(--bg);border:0;border-radius:0;box-shadow:none;
+}
+#policyEvolution .policy-graph-block.is-expanded .policy-graph-copy {padding-block:14px 12px}
+#policyEvolution .policy-graph-block.is-expanded #policyGraphBlurb {display:none}
+#policyEvolution .policy-graph-block.is-expanded .policy-graph-canvas {height:max(340px,calc(100vh - 348px));height:max(340px,calc(100dvh - 348px))}
+@media (max-width:600px) {
+  #policyEvolution .policy-graph-block.is-expanded {padding:12px 14px 16px;background:var(--bg)}
+  #policyEvolution .policy-graph-block.is-expanded .policy-graph-canvas {height:max(320px,calc(100dvh - 330px))}
+}
+@media (pointer:coarse) {
+  #policyGraphSvgWrap :is(button.policy-legend-item,.policy-legend-reset) {min-height:44px}
+  #policyGraphSvgWrap .policy-legend-group {gap:2px 14px}
+}
+@media (max-width:420px) {
+  .policy-graph-spotlight .policy-graph-version-stepper :is(#policyGraphPrevVersion,#policyGraphNextVersion) span {display:none}
+  .policy-graph-spotlight .policy-graph-version-stepper :is(#policyGraphPrevVersion,#policyGraphNextVersion) {width:var(--control-h);padding:0}
 }

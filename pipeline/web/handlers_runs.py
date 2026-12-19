@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from pipeline.thumbnails import thumbnail_rel_path_for_source, validate_source_repo_path
 
-from . import handlers_dq, handlers_experiment, handlers_policy
+from . import handlers_dq, handlers_experiment, handlers_policy, handlers_tree
 from ._safety import (
     APIError,
     read_json_body,
@@ -258,6 +258,24 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                 },
             )
             return
+        # ----- decision-tree runs (read-only) -------------------------------
+        if method == "GET" and path == "/api/tree-experiments":
+            query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)
+            status, body = handlers_tree.handle_list_tree_experiments(handler.repo_root, query)
+            send_json(handler, status, body)
+            return
+        tree_parts = path.split("/")
+        if (
+            method == "GET"
+            and len(tree_parts) == 4
+            and tree_parts[:3] == ["", "api", "tree-experiments"]
+        ):
+            status, body = handlers_tree.handle_get_tree_experiment(
+                handler.repo_root, tree_parts[3]
+            )
+            send_json(handler, status, body)
+            return
+
         exp_parts = path.split("/")
         if len(exp_parts) >= 4 and exp_parts[:3] == ["", "api", "experiments"]:
             experiment_id = exp_parts[3]

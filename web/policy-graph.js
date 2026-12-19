@@ -27,6 +27,12 @@
     prev: glyph('<path d="m14 6-6 6 6 6"/>'),
     next: glyph('<path d="m10 6 6 6-6 6"/>'),
     close: glyph('<path d="m7 7 10 10M17 7 7 17"/>'),
+    search: glyph('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>'),
+    target: glyph('<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>'),
+    expand: glyph('<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>'),
+    collapse: glyph('<path d="M19 10h-5V5M14 10l6-6M5 14h5v5M10 14l-6 6"/>'),
+    play: glyph('<path d="M8 5.5v13l10-6.5z"/>'),
+    pause: glyph('<path d="M9 6v12M15 6v12"/>'),
     graph: glyph('<circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/><path d="m10.8 7.7-4 7.5m6.4-7.5 4 7.5M8 17.5h8"/>')
   };
 
@@ -39,6 +45,9 @@
   let measureContext = null;
   const pendingPulseNodeIds = new Set();
   const versionMemo = new Map();
+  // Playback steps the version picker forward on a timer. internal marks the picker changes it makes itself.
+  const play = { on: false, timer: 0, internal: false };
+  const PLAY_STEP_MS = 1900;
 
   function activeDemo() {
     return typeof window.rushActiveDemo === 'function' ? window.rushActiveDemo() : null;
@@ -243,11 +252,14 @@
     if (!list.length) {
       select.innerHTML = rushApiOptionHtml('', 'No policy versions yet', true);
       updateVersionStepper('');
+      stopPlay();
+      updatePlayButton();
       return;
     }
     select.innerHTML = list.map(version => rushApiOptionHtml(version, version, version === selected)).join('');
     select.value = selected || list[list.length - 1];
     updateVersionStepper(select.value);
+    updatePlayButton();
   }
 
   function setupVersionStepper() {
@@ -263,6 +275,79 @@
       next.innerHTML = `<span>Next</span>${ICONS.next}`;
       next.addEventListener('click', () => stepVersion(1));
     }
+    const stepper = prev?.parentElement;
+    if (stepper && !qs('#policyGraphPlay')) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'policyGraphPlay';
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', () => (play.on ? stopPlay() : startPlay()));
+      stepper.insertBefore(button, prev);
+      // Any other change of version, by the picker, the two buttons or the cycle list, ends playback.
+      qs('#policyGraphVersion')?.addEventListener('change', () => { if (!play.internal) stopPlay(); });
+      updatePlayButton();
+    }
+  }
+
+  // ---- playback through the policy versions -------------------------------------
+
+  function updatePlayButton() {
+    const button = qs('#policyGraphPlay');
+    if (!button) return;
+    const many = availableVersions.filter(Boolean).length > 1;
+    button.disabled = !many;
+    button.setAttribute('aria-pressed', String(play.on));
+    button.innerHTML = play.on ? `${ICONS.pause}<span>Pause</span>` : `${ICONS.play}<span>Play</span>`;
+    button.title = play.on ? 'Pause' : (many ? 'Step through every policy version from the first' : 'Playback needs at least two policy versions');
+    button.setAttribute('aria-label', play.on ? 'Pause the playback of policy versions' : 'Play the policy versions in order');
+  }
+
+  function pickVersion(version) {
+    const select = qs('#policyGraphVersion');
+    if (!select) return;
+    play.internal = true;
+    select.value = version;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    play.internal = false;
+    updateVersionStepper(select.value);
+  }
+
+  function startPlay() {
+    const list = availableVersions.filter(Boolean);
+    const select = qs('#policyGraphVersion');
+    if (!select || list.length < 2) return;
+    play.on = true;
+    updatePlayButton();
+    // From the last version the playback starts over. From anywhere else it carries on.
+    if (list.indexOf(select.value) >= list.length - 1) pickVersion(list[0]);
+    else queuePlayStep(500);
+  }
+
+  function stopPlay() {
+    window.clearTimeout(play.timer);
+    if (!play.on) return;
+    play.on = false;
+    updatePlayButton();
+  }
+
+  function queuePlayStep(delay = PLAY_STEP_MS) {
+    window.clearTimeout(play.timer);
+    if (!play.on) return;
+    play.timer = window.setTimeout(() => {
+      const list = availableVersions.filter(Boolean);
+      const index = list.indexOf(qs('#policyGraphVersion')?.value);
+      if (!play.on || index < 0 || index >= list.length - 1 || !isShown(view?.canvas)) { stopPlay(); return; }
+      pickVersion(list[index + 1]);
+      // If the next version never arrives, give the button back.
+      play.timer = window.setTimeout(stopPlay, 9000);
+    }, delay);
+  }
+
+  function playAfterRender() {
+    if (!play.on) return;
+    const list = availableVersions.filter(Boolean);
+    if (list.indexOf(currentVersion) >= list.length - 1) stopPlay();
+    else queuePlayStep();
   }
 
   function stepVersion(delta) {
@@ -1014,20 +1099,28 @@
     wrap.innerHTML = `<div class="policy-graph-layout">
         <div class="policy-graph-stage">
           <div class="policy-graph-tools">
-            <select id="policyNodePicker" aria-label="Choose a guideline" aria-controls="policyGraphPanel"></select>
+            <div class="policy-graph-find">
+              <label class="policy-graph-search" for="policyGraphSearch">${ICONS.search}<span class="ui-sr">Search the guidelines</span>
+                <input type="search" id="policyGraphSearch" placeholder="Search guidelines" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-describedby="policyGraphSearchCount">
+              </label>
+              <select id="policyNodePicker" aria-label="Choose a guideline" aria-controls="policyGraphPanel"></select>
+            </div>
             <div class="policy-graph-zoom" role="group" aria-label="Graph zoom">
               <button type="button" data-scale="0.75" aria-label="Zoom out" title="Zoom out">${ICONS.minus}</button>
               <button type="button" data-scale="1.33" aria-label="Zoom in" title="Zoom in">${ICONS.plus}</button>
+              <button type="button" data-scale="focus" aria-label="Zoom to the selected guideline and its links" title="Zoom to the selection (F)" disabled>${ICONS.target}</button>
               <button type="button" data-scale="reset" aria-label="Reset graph zoom and position">${ICONS.fit}<span>Reset</span></button>
+              <button type="button" id="policyGraphExpand" aria-pressed="false" aria-label="Open the graph in the full window" title="Full window">${ICONS.expand}</button>
             </div>
           </div>
+          <p class="policy-graph-search-count" id="policyGraphSearchCount" role="status" hidden></p>
           <div class="policy-graph-canvas" aria-label="Interactive policy graph">
             <svg id="policyGraphSvg" role="group" aria-describedby="policyGraphKeys"></svg>
-            <p class="policy-graph-keys" id="policyGraphKeys">Arrow keys move between guidelines. Enter opens one. Escape clears the selection. Plus, minus and zero change the zoom.</p>
+            <p class="policy-graph-keys" id="policyGraphKeys">Arrow keys move between guidelines. Enter opens one. Escape clears the selection. Plus, minus and zero change the zoom. F zooms to the selection.</p>
           </div>
           <div class="policy-graph-key">
             <div class="policy-graph-legend" role="group" aria-label="Graph legend"></div>
-            <p class="policy-graph-hint"><span class="for-mouse">Drag to pan. Ctrl or ⌘ + scroll to zoom.</span><span class="for-touch">Pinch to zoom. Tap a node to read it.</span></p>
+            <p class="policy-graph-hint"><span class="for-mouse">Drag to pan. Ctrl or ⌘ + scroll to zoom. Double-click a node to zoom to it.</span><span class="for-touch">Pinch to zoom. Tap a node to read it.</span></p>
           </div>
         </div>
         <div class="policy-graph-side">
@@ -1052,6 +1145,16 @@
       panel: wrap.querySelector('#policyGraphPanel'),
       picker: wrap.querySelector('#policyNodePicker'),
       legend: wrap.querySelector('.policy-graph-legend'),
+      search: wrap.querySelector('#policyGraphSearch'),
+      searchCount: wrap.querySelector('#policyGraphSearchCount'),
+      focusButton: wrap.querySelector('[data-scale=focus]'),
+      expandButton: wrap.querySelector('#policyGraphExpand'),
+      query: '',
+      hits: null,
+      hitIndex: -1,
+      hiddenKinds: new Set(),
+      hiddenLinks: new Set(),
+      newOnly: false,
       width: size.width >= 40 ? Math.round(size.width) : DEFAULT_WIDTH,
       height: size.height >= 40 ? Math.round(size.height) : DEFAULT_HEIGHT,
       pinned: new Map(),
@@ -1094,6 +1197,10 @@
         goHome(true);
         return;
       }
+      if (button.dataset.scale === 'focus') {
+        zoomToSelection();
+        return;
+      }
       fresh.userZoomed = true;
       svg.classed('is-zoomed', true);
       smooth(svg, 220).call(fresh.zoom.scaleBy, Number(button.dataset.scale));
@@ -1110,6 +1217,48 @@
       if (jump) applySelection(jump.dataset.nodeId);
     });
     svgNode.addEventListener('keydown', onGraphKey);
+
+    fresh.search.addEventListener('input', () => {
+      fresh.query = fresh.search.value.trim();
+      fresh.hitIndex = -1;
+      paintState();
+    });
+    fresh.search.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        stepSearchHit(event.shiftKey ? -1 : 1);
+      } else if (event.key === 'Escape' && fresh.search.value) {
+        // The first Escape empties the field. It must not also close the full window.
+        event.preventDefault();
+        event.stopPropagation();
+        clearSearch();
+      }
+    });
+    fresh.legend.addEventListener('click', event => {
+      const button = event.target instanceof Element ? event.target.closest('button') : null;
+      if (!button || view !== fresh) return;
+      const toggle = (set, value) => (set.has(value) ? set.delete(value) : set.add(value));
+      if (button.dataset.legendNode) toggle(fresh.hiddenKinds, button.dataset.legendNode);
+      else if (button.dataset.legendLink) toggle(fresh.hiddenLinks, button.dataset.legendLink);
+      else if (button.dataset.legendNew != null) fresh.newOnly = !fresh.newOnly;
+      else if (button.dataset.legendReset != null) {
+        fresh.hiddenKinds.clear();
+        fresh.hiddenLinks.clear();
+        fresh.newOnly = false;
+      } else return;
+      const key = ['legendNode', 'legendLink', 'legendNew', 'legendReset'].find(name => button.dataset[name] != null);
+      const value = button.dataset[key];
+      // A hidden guideline cannot stay selected.
+      const selected = fresh.model?.nodes.find(node => node.id === currentFocus);
+      if (selected && fresh.hiddenKinds.has(selected.kind)) applySelection(null);
+      updateChrome(currentPayload, fresh.model);
+      paintState();
+      // The legend is rebuilt. After a keyboard press, put the focus back on the control that was used.
+      if (event.detail !== 0) return;
+      const again = [...fresh.legend.querySelectorAll('button')].find(item => item.dataset[key] === value) || fresh.legend.querySelector('button');
+      again?.focus({ preventScroll: true });
+    });
+    fresh.expandButton.addEventListener('click', () => setExpanded(!isExpanded()));
 
     const resized = (width, height) => {
       if (view !== fresh || width < 40 || height < 40) return;
@@ -1180,15 +1329,26 @@
     const lineKinds = new Set(model.links.map(link => link.kind));
     // Every node shape and line style present in THIS graph gets a legend entry — partners
     // shouldn't have to guess what a dashed vs solid connection means.
-    const nodeItems = NODE_KINDS.filter(kind => kinds.has(kind)).map(kind =>
-      `<span class="policy-legend-item kind-${kind}"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${shapePath(kind, 7)}"/></svg>${esc(kindLabel(kind))}</span>`).join('');
+    // Each entry is also a switch: it shows or hides that kind of node or link in the picture.
+    // The root stays, because every other node hangs from it.
+    [...v.hiddenKinds].forEach(kind => { if (!kinds.has(kind)) v.hiddenKinds.delete(kind); });
+    [...v.hiddenLinks].forEach(kind => { if (!lineKinds.has(kind)) v.hiddenLinks.delete(kind); });
+    if (!model.baseline) v.newOnly = false;
+    const nodeItems = NODE_KINDS.filter(kind => kinds.has(kind)).map(kind => {
+      const body = `<svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${shapePath(kind, 7)}"/></svg>${esc(kindLabel(kind))}`;
+      return kind === 'root'
+        ? `<span class="policy-legend-item kind-${kind}">${body}</span>`
+        : `<button type="button" class="policy-legend-item kind-${kind}" data-legend-node="${kind}" aria-pressed="${!v.hiddenKinds.has(kind)}" title="Show or hide ${esc(kindLabel(kind))} guidelines">${body}</button>`;
+    }).join('');
     const lineItems = LINK_KINDS.filter(([kind]) => lineKinds.has(kind)).map(([kind, label]) =>
-      `<span class="policy-legend-item"><svg class="policy-legend-stroke" viewBox="0 0 30 8" aria-hidden="true"><path class="policy-link ${kind}" d="M1,4H29"/></svg>${esc(label)}</span>`).join('');
+      `<button type="button" class="policy-legend-item" data-legend-link="${kind}" aria-pressed="${!v.hiddenLinks.has(kind)}" title="Show or hide links ${esc(label)}"><svg class="policy-legend-stroke" viewBox="0 0 30 8" aria-hidden="true"><path class="policy-link ${kind}" d="M1,4H29"/></svg>${esc(label)}</button>`).join('');
     const newItem = model.baseline
-      ? `<span class="policy-legend-item is-new"><i aria-hidden="true"></i>new since ${esc(model.baseline)}</span>`
+      ? `<button type="button" class="policy-legend-item is-new is-solo" data-legend-new aria-pressed="${v.newOnly}" title="Dim everything that was already in ${esc(model.baseline)}"><i aria-hidden="true"></i>new since ${esc(model.baseline)}</button>`
       : '';
+    const filtered = v.hiddenKinds.size || v.hiddenLinks.size || v.newOnly;
     const legend = `<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
-      ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}`;
+      ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}
+      ${filtered ? '<button type="button" class="policy-legend-reset" data-legend-reset>Show everything</button>' : ''}`;
     if (v.legendHtml !== legend) {
       v.legend.innerHTML = legend;
       v.legendHtml = legend;
@@ -1280,6 +1440,11 @@
       .on('click', (event, d) => {
         event.stopPropagation();
         applySelection(d.id);
+      })
+      .on('dblclick', (event, d) => {
+        event.stopPropagation();
+        applySelection(d.id);
+        zoomToSelection();
       });
     // Nodes can be dragged with a mouse. Touch keeps its taps and the page scroll.
     if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
@@ -1371,10 +1536,22 @@
     const related = new Set([...(id ? [id] : []), ...ancestors, ...descendants, ...near]);
     const lit = v.hoverId && model.neighbors.has(v.hoverId) ? v.hoverId : (v.keyId && model.neighbors.has(v.keyId) ? v.keyId : null);
     const litSet = lit ? model.neighbors.get(lit) : new Set();
-    const tabStop = v.keyId || id || v.layout.rootId;
+    // Search and the legend switches only change what is lit. The layout stays put.
+    const hits = searchHits(model, v.query);
+    v.hits = hits;
+    const filteredOut = node => v.hiddenKinds.has(node.kind);
+    const goneIds = new Set(model.nodes.filter(filteredOut).map(node => node.id));
+    const linkGone = d => v.hiddenLinks.has(d.kind) || goneIds.has(d.sourceId) || goneIds.has(d.targetId);
+    const faded = d => (!!hits && !hits.has(d.id)) || (v.newOnly && !d.isNew);
+    const wanted = v.keyId || id || v.layout.rootId;
+    const tabStop = goneIds.has(wanted) ? v.layout.rootId : wanted;
     const hasTabStop = model.nodes.some(node => node.id === tabStop);
 
     v.nodes.selectAll('g.policy-node')
+      .classed('is-filtered', filteredOut)
+      .classed('search-hit', d => !!hits && hits.has(d.id))
+      .classed('is-faded', faded)
+      .attr('aria-hidden', d => (filteredOut(d) ? 'true' : null))
       .classed('selected', d => d.id === id)
       .classed('ancestor', d => ancestors.has(d.id))
       .classed('descendant', d => descendants.has(d.id))
@@ -1386,16 +1563,151 @@
       .attr('aria-pressed', d => String(d.id === id))
       .attr('tabindex', (d, index) => ((hasTabStop ? d.id === tabStop : index === 0) ? 0 : -1));
     const inChain = (d, set) => (set.has(d.sourceId) || d.sourceId === id) && (set.has(d.targetId) || d.targetId === id);
+    const fadedIds = new Set(model.nodes.filter(faded).map(node => node.id));
     v.links.selectAll('path.policy-link')
+      .classed('is-filtered', linkGone)
+      .classed('is-faded', d => (v.newOnly ? !d.isNew : (fadedIds.has(d.sourceId) || fadedIds.has(d.targetId))))
       .classed('trace', d => !!id && (d.sourceId === id || d.targetId === id))
       .classed('ancestor-edge', d => !!id && ancestors.size > 0 && inChain(d, ancestors))
       .classed('descendant-edge', d => !!id && descendants.size > 0 && inChain(d, descendants))
       .classed('dimmed', d => !!id && !(d.sourceId === id || d.targetId === id || inChain(d, ancestors) || inChain(d, descendants)))
       .classed('hover-trace', d => !!lit && (d.sourceId === lit || d.targetId === lit))
       .classed('hover-dim', d => !!lit && d.sourceId !== lit && d.targetId !== lit);
-    v.svg.classed('has-selection', !!id).classed('has-hover', !!lit);
+    v.svg.classed('has-selection', !!id).classed('has-hover', !!lit).classed('has-search', !!hits).classed('is-new-only', v.newOnly);
+    if (v.focusButton) v.focusButton.disabled = !id;
+    updateSearchCount();
     showCallout(lit || (model.compact ? id : null));
   }
+
+  // ---- search, zoom to the selection and the full window -----------------------
+
+  // Every word typed has to appear in the guideline's id, its short key, its title or its kind.
+  function searchHits(model, query) {
+    const terms = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return null;
+    const hits = new Set();
+    model.nodes.forEach(node => {
+      if (view.hiddenKinds.has(node.kind)) return;
+      const text = `${node.id} ${node.key || ''} ${node.title} ${kindLabel(node.kind)}`.toLowerCase();
+      if (terms.every(term => text.includes(term))) hits.add(node.id);
+    });
+    return hits;
+  }
+
+  function updateSearchCount() {
+    const v = view;
+    if (!v?.searchCount) return;
+    const hits = v.hits;
+    v.searchCount.hidden = !hits;
+    if (!hits) { v.searchCount.textContent = ''; return; }
+    const total = v.model.nodes.length;
+    const text = !hits.size
+      ? `No guideline matches “${v.query}”.`
+      : `${hits.size} of ${total} guidelines match. ${hits.size > 1 ? 'Enter steps through them.' : 'Enter opens it.'}`;
+    if (v.searchCount.textContent !== text) v.searchCount.textContent = text;
+  }
+
+  function stepSearchHit(delta) {
+    const v = view;
+    if (!v?.hits?.size) return;
+    const order = v.model.nodes.filter(node => v.hits.has(node.id)).map(node => node.id);
+    const at = order.indexOf(currentFocus);
+    v.hitIndex = ((at >= 0 ? at : (delta > 0 ? -1 : 0)) + delta + order.length) % order.length;
+    applySelection(order[v.hitIndex]);
+  }
+
+  function clearSearch() {
+    const v = view;
+    if (!v) return;
+    v.search.value = '';
+    v.query = '';
+    v.hitIndex = -1;
+    paintState();
+  }
+
+  // Frame the selected guideline together with the ones it links to.
+  function zoomToSelection() {
+    const v = view;
+    if (!v?.model || !currentFocus) return;
+    const ids = v.model.neighbors.get(currentFocus);
+    if (!ids) return;
+    const points = v.model.nodes.filter(node => ids.has(node.id) && !v.hiddenKinds.has(node.kind));
+    if (!points.length) return;
+    // The frame holds each node and the title drawn beside it.
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    points.forEach(node => {
+      const reach = node.r * 1.3 + 8;
+      const box = node.at?.label?.box;
+      x0 = Math.min(x0, node.x - reach, box ? node.x + box.x : Infinity);
+      x1 = Math.max(x1, node.x + reach, box ? node.x + box.x + box.w : -Infinity);
+      y0 = Math.min(y0, node.y - reach, box ? node.y + box.y : Infinity);
+      y1 = Math.max(y1, node.y + reach, box ? node.y + box.y + box.h : -Infinity);
+    });
+    const pad = 28;
+    x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+    const [low, high] = v.zoom.scaleExtent();
+    const k = Math.max(low, Math.min(high, 2.6, Math.min(v.width / (x1 - x0), v.height / (y1 - y0))));
+    const to = d3.zoomIdentity.translate(v.width / 2 - k * (x0 + x1) / 2, v.height / 2 - k * (y0 + y1) / 2).scale(k);
+    v.userZoomed = true;
+    v.svg.classed('is-zoomed', true).interrupt('zoom');
+    smooth(v.svg, 420).call(v.zoom.transform, to);
+  }
+
+  function graphBlock() {
+    return view?.wrap.closest('.policy-graph-block') || null;
+  }
+
+  function isExpanded() {
+    return !!graphBlock()?.classList.contains('is-expanded');
+  }
+
+  // The full window is the same block laid over the page, so nothing is reloaded and the
+  // selection, zoom and version are kept. Escape or the same button puts it back.
+  function setExpanded(on) {
+    const v = view;
+    const block = graphBlock();
+    if (!v || !block || on === isExpanded()) return;
+    block.classList.toggle('is-expanded', on);
+    document.documentElement.classList.toggle('policy-graph-expanded', on);
+    v.expandButton.setAttribute('aria-pressed', String(on));
+    v.expandButton.innerHTML = on ? ICONS.collapse : ICONS.expand;
+    v.expandButton.title = on ? 'Leave the full window (Escape)' : 'Full window';
+    v.expandButton.setAttribute('aria-label', on ? 'Leave the full window' : 'Open the graph in the full window');
+    if (on) {
+      block.setAttribute('role', 'dialog');
+      block.setAttribute('aria-modal', 'true');
+      block.setAttribute('aria-labelledby', 'policyGraphTitle');
+      block.scrollTop = 0;
+    } else {
+      ['role', 'aria-modal', 'aria-labelledby'].forEach(name => block.removeAttribute(name));
+      block.scrollIntoView({ block: 'nearest' });
+    }
+    v.expandButton.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('keydown', event => {
+    if (!isExpanded()) return;
+    const block = graphBlock();
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      event.preventDefault();
+      setExpanded(false);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    // Keep the Tab key inside the full window while it is open.
+    const stops = [...block.querySelectorAll('a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, [tabindex="0"]')]
+      .filter(item => item.getClientRects().length);
+    if (!stops.length) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const active = document.activeElement;
+    if (!block.contains(active)) { event.preventDefault(); first.focus(); }
+    else if (event.shiftKey && active === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+  });
 
   function showCallout(id) {
     const v = view;
@@ -1491,7 +1803,7 @@
       let best = null;
       let bestScore = Infinity;
       v.model.nodes.forEach(node => {
-        if (node.id === datum.id) return;
+        if (node.id === datum.id || v.hiddenKinds.has(node.kind)) return;
         const dx = node.x - datum.x;
         const dy = node.y - datum.y;
         const along = dx * sx + dy * sy;
@@ -1516,6 +1828,8 @@
       smooth(v.svg, 220).call(v.zoom.scaleBy, 0.75);
     } else if (event.key === '0') {
       goHome(true);
+    } else if ((event.key === 'f' || event.key === 'F') && currentFocus) {
+      zoomToSelection();
     }
   }
 
@@ -1576,6 +1890,7 @@
     draw({ animate: existing });
     applySelection(currentFocus, { keepPanel: existing && sameVersion });
     wake();
+    playAfterRender();
   }
 
   function openPolicyNodeById(id) {
