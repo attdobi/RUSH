@@ -15,7 +15,7 @@ Attila chose to keep that dark build as the base and have this work layered on t
 
 `claude/project-thread-q6v8xe`, based on `main` at `760841f`. No pull request yet, on purpose: it should target the mini's branch once that exists.
 
-The first push of this branch was refused on 2026-12-18 because the Claude GitHub App had no write access to the repository. Until that is fixed the commit travels as `loop-hero-and-demo-showcase.patch` (apply with `git am` on `760841f`) and `loop-hero-dropin.zip` (the three new files plus this note) in the project's shared files under `rush-ui-preview/`.
+The branch has been on GitHub since 2026-12-19 00:19 UTC. The first push, on 2026-12-18, was refused because the Claude GitHub App had no write access to the repository, so the same commit was also shared as `loop-hero-and-demo-showcase.patch` (apply with `git am` on `760841f`) and `loop-hero-dropin.zip` (the three new files plus this note) in the project's shared files under `rush-ui-preview/`.
 
 ## What was added
 
