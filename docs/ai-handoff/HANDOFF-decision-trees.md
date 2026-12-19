@@ -1,0 +1,154 @@
+# Handoff: decision-tree policies (the tree arm)
+
+Written 2026-12-19 by a Claude cloud thread ("Add decision tree growth") for the next agent or reviewer. Read the [README](../../README.md), [AGENTS.md](../../AGENTS.md) and [HANDOFF.md](HANDOFF.md) first. This note covers only the tree work.
+
+- Branch: `claude/project-thread-3uzc1s`, created from `main` at `760841f`.
+- Request (Attila, 2026-12-18): grow decision trees instead of a knowledge graph so decisions stay deterministic, on the two golden sets (ai_gen_image and MNIST), and compare a tree system with the knowledge-graph system on validation quality, cost and time (iterations). Validation must stay separate. No paid runs yet.
+- **No live model call was made by this work.** Everything below was checked with offline fakes only. The first paid call is Attila's decision.
+- The research plan for the comparison is a separate Google Doc ("RUSH trees versus knowledge graphs from binary labels | KDD 2027 research plan"); its session note is `docs/ai-handoff/SESSION-2026-12-18-trees-vs-graphs-plan.md` on branch `claude/project-thread-sm1qim`.
+
+## What a tree policy is here
+
+The policy is a binary decision tree. Every internal node asks one yes/no question about what is visible in the image. Every leaf carries a label (ten leaves or more for MNIST, two or more for ai_gen_image). A router model answers the questions; **code** turns the answers into the label (`DecisionTree.decide`). Given the same answers the decision is always the same, and the path that produced it is recorded. What can still vary between two runs is a router's answer to one question, which the flip-rate readout measures.
+
+Node ids are path-shaped (`r`, `r.y`, `r.n.y`). Splitting a leaf keeps its id and adds two children, so a split can only change decisions that stopped at that leaf, and every accepted version is a prefix of the next. One consequence: once validation has been answered for the final tree, every earlier version is scored from the same answers at no extra cost (`benchmark.trajectory`).
+
+Growth is CART with language questions, close to ACT (Agentic Classification Tree, arXiv 2509.26433), run under the knowledge-graph loop's rules:
+
+1. `k = 0`: score the starting tree on the gate items.
+2. Each cycle: add a seeded batch of fit items and route them. Pick the leaf with the most fit errors. One drafter call proposes up to three candidate questions for that leaf. The routers answer each candidate on the fit items at the leaf. The candidate with the largest impurity decrease (Gini by default) wins if it clears the guards: minimum images per child, minimum gain, children must get different labels, and a seeded permutation test with a Bonferroni correction over the candidates.
+3. The winning split becomes a candidate tree and faces the same gate as a graph edit: system (majority vote) macro F1 on the gate items must improve by more than epsilon. The code is the graph loop's own (`exp.gate_comparison`, `exp.metric_passes`). At most one split is accepted per cycle by default.
+4. After the last cycle the tree is frozen. Only then are validation items asked about.
+
+Two execution modes for the finished tree:
+
+- **Router mode** (default): one question per call along the item's path (`--ask-scope path`), or every question in one call (`--ask-scope tree`). Routers are the same registry models the graph arm uses as judges, with the same request builder, token caps and image prep; only the prompt differs. `decisions/gpt-6-luna` routes through the OpenAI Decisions API instead.
+- **Document mode** (`--document-final`): the tree is rendered to Markdown (`<run>/policy/<area>.tree.md`) and handed to the ordinary judge panel through `scripts/run_bulk_labeling.py --policy-dir`, exactly as the graph driver hands over a candidate bundle. The judges walk the tree themselves, one call per item and model.
+
+## Files
+
+| Path | What it holds |
+| --- | --- |
+| `pipeline/tree/model.py` | The tree: deciding, splitting, fingerprint, JSON, Markdown render. No model calls. |
+| `pipeline/tree/answers.py` | Routers (`RegistryRouter`, `DecisionsRouter`, `FakeRouter`), the router prompt, and `AnswerStore`, the append-only answer log that is also the cache. Cache key: image sha256, question hash, model id. |
+| `pipeline/tree/growth.py` | Impurity, split scoring, the guards, leaf selection. Pure functions. |
+| `pipeline/tree/drafter.py` | The question drafter's prompt and parser. Rejects questions that ask for the label itself or name a training item. |
+| `pipeline/tree/compiler.py` | Rewrite an existing policy bundle (for example v0.1) as a seed tree. |
+| `pipeline/tree/crank.py` | The growth loop (`TreeCrank`), the validation lock, the budget cap, the ledger. |
+| `pipeline/tree/simulate.py` | Offline routers with a planted synthetic signal, for dry runs and tests. Not a measurement. |
+| `pipeline/tree/compare.py` | Tree run vs graph run: summaries, fairness checks, Markdown report. |
+| `pipeline/experiment/split_plan.py` | Frozen fit / gate / validation id lists shared by both arms. |
+| `pipeline/experiment/near_duplicates.py` | Difference-hash check between the locked items and the learning pool. |
+| `scripts/build_split_plan.py` | Write a split plan. |
+| `scripts/run_tree_experiment.py` | Run the tree arm (dry by default), or print an estimate. |
+| `scripts/compile_policy_tree.py` | Build a seed tree from a bundle (one text call) or from hand-written JSON (no call). |
+| `scripts/compare_policy_arms.py` | Print the comparison report. |
+| `scripts/run_experiment.py` | **Changed**: new `--split-plan` option only. Without it the driver behaves as before. |
+| `tests/test_tree_*.py`, `tests/test_split_plan.py` | 142 offline tests. |
+
+Tree runs are written to `data/tree-experiments/<id>/`, apart from `data/experiments/`, so the web views that list graph experiments are untouched. Nothing in `web/`, `pipeline/providers/` or the pricing files was edited (two other branches are changing those).
+
+## How to run it
+
+All of this is offline unless `--live --allow-spend` is passed.
+
+```sh
+M=openai/gpt-6-luna-low,anthropic/claude-haiku-5-5-low,google/gemini-3.5-flash-lite
+
+# 1. Freeze the items once per area and seed (100 fit, 100 gate, 200 validation by default).
+python scripts/build_split_plan.py --area Generative_AI --seed 42
+python scripts/build_split_plan.py --area MNIST_Digits  --seed 42
+PLAN=data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json
+
+# 2. What would a run cost at most? (no call)
+python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --validation-final --flip-repeats 3 --flip-n 100 --document-final --estimate
+
+# 3. Dry run: proves the plumbing. Routers answer by a label-blind hash, so no split passes.
+python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN --validation-final
+
+# 4. Dry run with a planted synthetic signal: watch the loop accept splits. Numbers describe the simulator only.
+python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --validation-final --simulate-accuracy 0.9
+```
+
+The live pair, **not run yet**:
+
+```sh
+# Tree arm
+python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --k-max 5 --batch-n 20 --validation-final --flip-repeats 3 --flip-n 100 --document-final \
+    --live --allow-spend --max-cost-usd 20
+
+# Graph arm on the same items (metric gate only, so both arms use the same accept rule)
+python scripts/run_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --k-max 5 --batch-n 20 --gate-mode metric_only --validation-final --live --allow-spend
+
+# Report
+python scripts/compare_policy_arms.py --tree <texp-id> --graph <exp-id> --out report.md
+```
+
+With the same plan and seed both arms get the same gate items and the same fit batches in the same order (checked in a dry run of both drivers on 2026-12-19).
+
+To start the tree from the v0.1 text instead of a single leaf:
+
+```sh
+python scripts/compile_policy_tree.py --area Generative_AI --policy-version v0.1 --live --allow-spend   # one text call, no images, no labels
+python scripts/run_tree_experiment.py ... --init-tree data/seed-trees/Generative_AI.v0.1.tree.json
+```
+
+A seed tree can also be written by hand as nested `{question, yes, no}` / `{label}` JSON and loaded with `--from-json`, which calls nothing.
+
+## Safety rails
+
+- No spend without both `--live` and `--allow-spend`. A live tree run also requires `--max-cost-usd`; the cap is checked before every chunk of router calls (8 x concurrency) and before every drafter call, and the run stops with status `stopped_budget` and keeps its artifacts.
+- A live run checks that every planned image is on disk before the first call.
+- Validation: growth reads and writes `answers.jsonl` only. Validation answers go to `answers.validation.jsonl`, and `TreeCrank` raises `ValidationLocked` if any step before the end tries to route a validation item. The drafter is shown fit items only. Tests assert both.
+- A split plan is validated on load: roles are disjoint by id and by sha256, fit and gate sit in `dev_golden`, validation sits in a locked split, and the fingerprint matches. Both drivers record the fingerprint, and the comparison report says whether the two runs share it.
+- `scripts/build_split_plan.py` refuses to overwrite a plan whose fingerprint would change unless `--force` is passed.
+- Dry runs and simulated runs are stamped in the state, and the comparison report opens with "NOT A MEASUREMENT" when either arm is one.
+
+## What was checked
+
+- `python -m pytest -q tests`: 817 passed, 3 skipped (675 passed, 3 skipped before this work). Environment: a fresh `.venv` with `requirements.txt`.
+- Dry runs of `run_tree_experiment.py` on both golden sets with the real manifests, plain and simulated, including `--validation-final`, `--flip-repeats` and `--document-final`.
+- A dry run of `run_experiment.py --split-plan` (graph arm) on ai_gen_image, then `compare_policy_arms.py` over the two dry runs. The dry-run output was deleted afterwards.
+- Router request shapes for OpenAI, Anthropic and Gemini were exercised against fake SDK clients.
+
+Not checked, because it needs a paid call:
+
+- Any live router, drafter or compiler call.
+- **The Decisions adapter.** `DecisionsRouter` follows the public guide as read on 2026-12-17 (`POST /v1/decisions`, model `gpt-6-luna`, `predicate` questions, `answers[].probability`, input-only billing at $0.10 per million tokens). Smoke test before trusting it: run the tree runner live on a two-image split plan with `--models decisions/gpt-6-luna --init-tree <a hand-written two-question tree> --k-max 1 --max-cost-usd 0.05`, then read `calls.jsonl` for `error` fields and token counts.
+- Real token counts. `--estimate` prices a router call from assumptions (about 1,900 input tokens for ai_gen_image, 700 for MNIST) and gives an upper bound that prices every router call as a full graph judge call.
+
+## Estimates for the proposed pilot (assumptions, not measurements)
+
+Per golden set, tree arm only, stump start, 100 fit / 100 gate / 200 validation, five cycles, the three cheap models, `gpt-5.5` drafter. Call counts are worst cases (every item walks the deepest path and every split is attempted).
+
+| Run | Worst-case router calls | Assumed cost | Upper bound |
+| --- | --- | --- | --- |
+| Growth plus validation | 7,200 | about $7 (ai_gen_image), $5 (MNIST) | $13 |
+| Plus three flip repeats on 100 items | 10,800 | about $9, $7 | $19 |
+| Plus the document readout (600 judge calls) | 10,800 | about $10, $8 | $20 |
+
+The graph arm is not estimated here; the Run page of the web UI and `pipeline/providers/pricing.py` already do that.
+
+## Things the experiment owner should know before spending
+
+1. **MNIST needs at least nine accepted splits** to give each digit its own leaf. Five cycles with one split each can produce at most six leaves, so a tree grown from a single leaf cannot score well on MNIST in the proposed pilot no matter how good the questions are. Options already supported: start from a compiled or hand-written seed tree (`--init-tree`), allow more splits per cycle (`--splits-per-cycle 2` or `3`, one drafter call per attempt), or run more cycles. The graph driver allows up to three node changes per cycle (`--max-changes 3`), so `--splits-per-cycle 3` is the closer match.
+2. **The graph arm starts near the ceiling on MNIST.** The six live July runs stored in `data/experiments/` scored 0.96 to 1.00 system macro F1 on their gate items at `k = 0` under v0.1 (older models, 25 to 100 items). There is little room for either arm to show learning there, and a tree that may not ask "which digit is this" has to rebuild digit reading from stroke questions. ai_gen_image is the more informative set for this comparison.
+3. **Label questions are rejected by default.** A question such as "Is this image AI-generated?" or "Is this a 7?" would turn the tree into a zero-shot classifier with no policy content. `--allow-label-questions` lifts that for an ablation.
+4. **The metric counts a one-leaf tree generously.** The repo's macro F1 skips a class with no predictions, so a tree that always answers `gen_ai` scores 0.667 on a balanced binary gate. Both arms use the same code, so the comparison is unaffected, but read accuracy next to macro F1.
+5. **Near duplicates.** `build_split_plan.py` compares every locked item with the whole `dev_golden` pool by difference hash. On the current data: ai_gen_image has none even at 4 differing bits; MNIST has 7 validation digits with an identical hash and 48 within 2 bits. Small digits of one class collide without being the same sample, so the default is to report, not drop (`--near-duplicates drop` removes them).
+
+## What is left
+
+- Attila's go-ahead, then the Decisions smoke test and one small live run per golden set.
+- Jev is not wired: it is text-only and cannot answer questions about an image.
+- The graph arm has no built-in flip-rate readout. Recipe: label the plan's validation ids two or more times under the final version with `scripts/run_bulk_labeling.py --policy-version <final> --sample-ids ... --allow-holdout` (no `--label-cache`), then pass the run ids to `compare_policy_arms.py --graph-repeat-runs`.
+- The direct two-line prompt arm from the research plan is not implemented.
+- The crank only adds splits. `DecisionTree.collapse` exists, but no pruning or rewording of an accepted question is done (rewording would break the prefix property and the answer cache).
+- A crashed live run is not resumed in place. Its answers are cached in `answers.jsonl`, and `TreeCrank` reuses them if constructed on the same folder, but the command-line runner refuses an existing run folder.
+- Tree runs are not shown in the web UI and are not synced to the experiment store.
+- Multi-seed aggregation (means and intervals over seeds) is not written; `compare_policy_arms.py --json` gives one pair per call.
+- The earlier tree study specification mentioned in the December handoff notes lives in a Mac-mini-only worktree and could not be read from here, so this design was not reconciled with it.
