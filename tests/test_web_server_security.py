@@ -97,6 +97,41 @@ def test_api_health_still_works(secure_web_server) -> None:
     assert set(payload) == {"status", "server_version", "started_at"}
 
 
+def test_job_state_and_logs_are_not_served_as_files(secure_web_server, tmp_path: Path) -> None:
+    """Job files record command lines and absolute paths of the host."""
+    runs = tmp_path / "data" / "runs"
+    (runs / "_jobs").mkdir(exist_ok=True)  # the server creates it at start
+    (runs / "_jobs" / "job-abc.json").write_text(
+        json.dumps({"job_id": "job-abc", "argv": [str(tmp_path / ".venv" / "bin" / "python")]}),
+        encoding="utf-8",
+    )
+    (runs / "_jobs" / "job-abc.log").write_text(f"wrote {tmp_path}/out\n", encoding="utf-8")
+    (runs / "_archive-20260101").mkdir()
+    (runs / "_archive-20260101" / "run_manifest.json").write_text("{}", encoding="utf-8")
+    (runs / "run-1" / "scoring").mkdir(parents=True)
+    (runs / "run-1" / "scoring" / "misalignment.json").write_text("{}", encoding="utf-8")
+    (runs / "run-1" / "to-jobs").symlink_to(runs / "_jobs", target_is_directory=True)
+
+    for path in (
+        "/data/runs/_jobs/job-abc.json",
+        "/data/runs/_jobs/job-abc.log",
+        "/data/runs/%5Fjobs/job-abc.json",
+        "/data/runs//_jobs/job-abc.log",
+        "/data/runs/_jobs/",
+        "/data/runs/_archive-20260101/run_manifest.json",
+        "/data/runs/run-1/to-jobs/job-abc.json",
+    ):
+        for method in ("GET", "HEAD"):
+            status, body, _headers = _request(secure_web_server, method, path)
+            assert status == 404, (method, path, status)
+            assert str(tmp_path).encode("utf-8") not in body
+
+    # Runs themselves are still served: the pages read these files.
+    for path in ("/data/runs/index.json", "/data/runs/run-1/scoring/misalignment.json"):
+        status, _body, _headers = _request(secure_web_server, "GET", path)
+        assert status == 200, path
+
+
 def test_whitelisted_policy_graph_file_served(secure_web_server) -> None:
     status, body, _headers = _request(
         secure_web_server, "GET", "/policy-graph/Generative_AI/v0.1/root.md"
