@@ -98,7 +98,7 @@
         : esc(conf)),
       hasValue(vote.difficulty) ? fact('difficulty', esc(vote.difficulty)) : '',
       fact('boundary', `${esc(boundary)}${boundaryPairChip(vote)}`),
-      hasValue(vote.l2_label) ? fact('l2_label', `<code>${esc(vote.l2_label)}</code>`) : '',
+      hasValue(vote.l2_label) ? fact('node', `<code>${esc(vote.l2_label)}</code>`) : '',
       hasTokens ? fact('tokens', `${esc(stats.total ?? '—')} total (${esc(stats.input ?? '—')} in / ${esc(stats.output ?? '—')} out)`) : '',
       isNumber(stats.cost) ? fact('cost', formatCost(stats.cost)) : ''
     ].join('');
