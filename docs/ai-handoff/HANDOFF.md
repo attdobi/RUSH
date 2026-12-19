@@ -15,7 +15,7 @@ This branch was first written from `main` at `760841f` on 18 December, while the
 | Commit | Difference from the live build | Reason |
 | --- | --- | --- |
 | `58e68c5` Merge the Mac mini's live build into the model refresh | None under `pipeline/` or `web/`. Adds tests for rates, long-prompt tiers, cache billing, cost estimates, temperature handling and request shapes of the new ids, plus this note, the model note and the README and AGENTS updates. | The live build's code was already checked against what the site serves. |
-| `183abcc` Keep Gemini 3.5 Flash-Lite as the default Gemini judge | Flash-Lite is the checked Gemini judge and Helium is unchecked. Flash-Lite sorts with the current generation. The About comparison lists Helium as a ninth alternative, twelve rows in all. The defaults table, `tests/smoke.cjs`, `tests/test_catalog.py` and three other tests follow. | About $4.95 per 1,000 images against $16.58. **This is Attila's open choice.** `git revert 183abcc` restores the live Helium default together with its tests, and the suite passes either way. |
+| `183abcc` Keep Gemini 3.5 Flash-Lite as the default Gemini judge | Flash-Lite is the checked Gemini judge and Helium is unchecked. Flash-Lite sorts with the current generation. The About comparison lists Helium as a ninth alternative, twelve rows in all. The defaults table, `tests/smoke.cjs`, `tests/test_catalog.py` and three other tests follow. | About $4.95 per 1,000 images against $16.58. **Attila confirmed this on 18 December 2026 (Pacific): Flash-Lite by default, with Helium as an option.** Should that change, `git revert 183abcc` restores the live Helium default together with its tests, and the suite passes either way. |
 | `eb88327` Give Gemini 4 and Helium Google's minimum output cap | `max_output_tokens` is 32,768 for Helium, Neon and Carbon, where the live build has 4,000, 8,000 and 8,000. | On these models the cap covers thinking and the reply together, and a level does not bound thinking. Google staff recommend at least 32,768. Details and link in [the model note](../model-check.md). |
 
 Per model, the registry now holds:
@@ -41,7 +41,7 @@ Pricing needed no choice. Base rates, the 272,000 token tier for Terra, Sol and 
 
 ### What is left
 
-1. **Attila picks the default Gemini judge.** Flash-Lite as on this branch, or Helium as on the live build (`git revert 183abcc`).
+1. **Default Gemini judge: decided.** Attila chose Flash-Lite on 18 December 2026 (Pacific), with Helium kept as an option in the picker. That is what this branch ships. The site still serves Helium as the default until this branch is deployed.
 2. **Live smoke test on the Mac mini, after Attila allows paid calls.** Plan and then run two images per new id, for example `python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-6.1-terra-low,google/gemini-helium-low --split dev_golden --limit 2 --live --allow-spend`. Watch for a 400 on `reasoning_effort`, `thinkingLevel`, `cacheControl` or `max_output_tokens`, for `MAX_TOKENS` finishes and for `parse_failed`. Fable 5.2 needs 30 day data retention on the Anthropic account.
 3. **Rerun `tests/smoke.cjs` and `tests/layout.cjs` on the mini**, where the run history and Playwright path they expect exist.
 4. **Merge order.** Pull request 2 targets `claude/mini-live-build`. That branch then goes to `main`. Deploying is a separate step on the mini, described in [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md), and needs Attila's go-ahead.

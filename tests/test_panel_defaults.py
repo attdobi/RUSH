@@ -9,7 +9,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 # rule, reapplied to the 18 December 2026 catalog): gpt-6-luna-low,
 # claude-haiku-5-5-low and gemini-3.5-flash-lite. The build that went live on
 # 18 December checked gemini-helium-low in the Gemini slot instead, at about
-# five times the price per call. Helium stays in the picker, unchecked.
+# five times the price per call. Attila 2026-12-18: Flash-Lite by default,
+# with Helium as an option, so Helium stays in the picker, unchecked.
 # Attila 2026-07-07 dropped Haiku 4.5 for cost. Haiku 5.5 lists at a tenth of
 # that rate, so the Anthropic slot is back. The local pair is opt-in because
 # it needs LM Studio. The July picks stay selectable for replays.

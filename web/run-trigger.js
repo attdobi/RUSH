@@ -6,7 +6,8 @@
   const MAX_POLL_MS = 12 * 60 * 60 * 1000;
 
   // The cheapest current judge per provider. Keep earlier models available for replay.
-  // Helium is the build's other Gemini candidate: swap the two checked flags to switch.
+  // Attila 2026-12-18: Gemini 3.5 Flash-Lite by default, with Helium as an option.
+  // Swap the two checked flags to switch.
   const MODEL_LIST = [
     { id: 'openai/gpt-6.1-terra-low', checked: false },
     { id: 'openai/gpt-6.2-sol-medium', checked: false },
