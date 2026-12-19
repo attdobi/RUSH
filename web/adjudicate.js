@@ -119,17 +119,23 @@
     open: 'open', uncertain: 'uncertain',
     confirmed: 'SME confirmed', overturned: 'SME overturned'
   };
+  // The chip names the state. What the SMEs did sits on a quiet line beneath
+  // it, which may wrap, so a long status never widens the table.
+  const RESOLUTION_CHIP = { confirmed: 'confirmed', overturned: 'overturned' };
   function resolutionBadge(item) {
     const r = item.review || {};
     const res = r.resolution || 'open';
     const m = r.sme_confirmations;
-    let extra = '';
-    if (res === 'confirmed') extra = ` ×${(m || 1) - 1}`;
-    if (res === 'overturned' && r.overturned_from != null) extra = ` ${esc(r.overturned_from)}→${esc(r.effective_label ?? '')}`;
+    const notes = [];
+    if (res === 'confirmed') notes.push(`by ${esc(m || 1)} SME${(m || 1) === 1 ? '' : 's'}`);
+    if (res === 'overturned' && r.overturned_from != null) {
+      notes.push(`${esc(r.overturned_from)} <span aria-hidden="true">→</span><span class="results-vh"> to </span> ${esc(r.effective_label ?? '')}`);
+    }
     // Resolved = ≥2 SMEs agree; a lone overturn (m=1) still needs a 2nd SME.
-    const pending = !r.resolved && (res === 'overturned') ? ' · needs 2nd SME' : '';
+    if (!r.resolved && res === 'overturned') notes.push('needs 2nd SME');
     const cls = res + (r.resolved ? ' adjudicate-res--done' : '');
-    return `<span class="adjudicate-res adjudicate-res--${cls}" title="human confidence ${fmt(item.agg?.human_confidence)} · ${m || 1} SME(s)">${RESOLUTION_LABEL[res] || res}${extra}${pending}</span>`;
+    return `<span class="adjudicate-res adjudicate-res--${cls}" title="human confidence ${fmt(item.agg?.human_confidence)} · ${m || 1} SME(s)">${RESOLUTION_CHIP[res] || RESOLUTION_LABEL[res] || res}</span>${
+      notes.length ? `<span class="adjudicate-res-note">${notes.join(' · ')}</span>` : ''}`;
   }
 
   // The tier to show: the re-scored tier after an overturn (which may differ
