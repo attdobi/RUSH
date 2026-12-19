@@ -69,6 +69,18 @@
     return 'Local / Open';
   }
 
+  // Display only: the class slug, label and monogram that mark a provider on a judge card.
+  const PROVIDER_MARKS = {
+    'OpenAI': { slug: 'openai', label: 'OpenAI', mark: 'O' },
+    'Anthropic': { slug: 'anthropic', label: 'Anthropic', mark: 'A' },
+    'Gemini': { slug: 'google', label: 'Google', mark: 'G' },
+    'Local / Open': { slug: 'local', label: 'Local', mark: 'L' }
+  };
+
+  function providerMarkFor(modelId) {
+    return PROVIDER_MARKS[providerGroupFor(modelId)];
+  }
+
   // July input and output profiles are planning assumptions for new judges.
   const INPUT_TOKENS_PER_LABEL = 7500;
   const OUTPUT_TOKENS_BY_TIER = { none: 300, low: 450, medium: 950, high: 1160, xhigh: 1670 };
@@ -640,17 +652,24 @@
 
   function renderModelPick(model, checked, isLocal) {
     const badgeTier = isLocal ? 'LOCAL' : costTierFor(model);
-    let estimateText;
+    // The card shows the price, its unit and a note as separate parts of one estimate line.
+    let priceText = '';
+    let unitText;
+    let noteText = '';
     if (isLocal) {
-      estimateText = model === 'local/qwen4-35b-a3b'
-        ? '$0 API fees · test alone on both 3090s'
-        : '$0 API fees · hardware excluded';
+      priceText = '$0';
+      unitText = 'API fees';
+      noteText = model === 'local/qwen4-35b-a3b' ? 'test alone on both 3090s' : 'hardware excluded';
     } else {
       const estimate = estimatePerThousandLabels(model);
       const tier = reasoningTierFor(model);
-      estimateText = estimate === null
-        ? 'estimate unavailable'
-        : `$${estimate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / 1k calls${tier === 'none' ? '' : ` · ${tier} reasoning`}`;
+      if (estimate === null) {
+        unitText = 'estimate unavailable';
+      } else {
+        priceText = `$${estimate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+        unitText = '/ 1k calls';
+        noteText = tier === 'none' ? '' : `${tier} reasoning`;
+      }
     }
     // Measured throughput from this machine's recent runs, when we have it:
     // seconds/image (call latency) and output tokens/second.
@@ -666,18 +685,31 @@
       ? `<em class="model-speed" title="median over ${speed.samples} recent run(s) on this machine: seconds/image · tokens/second">${speedBits.join(' · ')}</em>`
       : '';
     const localClass = isLocal ? ' model-pick--local' : '';
-    const badge = `<span class="cost-badge cost-badge--${badgeTier.toLowerCase()}" title="Relative COST tier from the estimated $/1k labels${isLocal ? ' (local GPU, no API fee)' : ''}">${isLocal ? 'Local' : esc(badgeTier.toLowerCase()) + ' cost'}</span>`;
+    const badge = `<span class="cost-badge cost-badge--${badgeTier.toLowerCase()}" title="Relative COST tier from the estimated $/1k labels${isLocal ? ' (local GPU, no API fee)' : ''}">${isLocal ? 'Local' : esc(badgeTier[0] + badgeTier.slice(1).toLowerCase()) + ' cost'}</span>`;
     const reasoningToggle = isLocal ? renderLocalReasoningToggle(model) : '';
     const policyToggle = renderCompressedPolicyToggle(model);
+    const provider = providerMarkFor(model);
+    const note = noteText ? `<span class="model-note">${esc(noteText)}</span>` : '';
+    const price = priceText ? `<b>${esc(priceText)}</b> ` : '';
     return `
-      <div class="model-pick${localClass}">
+      <div class="model-pick model-pick--${provider.slug}${localClass}">
         <label class="model-pick-select">
           <input class="model-select-input" type="checkbox" value="${attr(model)}"${checked ? ' checked' : ''} />
-          <span class="model-pick-body"><strong title="${attr(model)}">${esc(displayName(model))}</strong><em class="rough-estimate">${esc(estimateText)}</em>${speedText}</span>
+          <span class="model-mark" aria-hidden="true">${esc(provider.mark)}</span>
+          <span class="model-pick-body">
+            <span class="model-provider">${esc(provider.label)}</span>
+            <strong title="${attr(model)}">${esc(displayName(model))}</strong>
+            <code class="model-id" aria-hidden="true">${esc(model)}</code>
+            ${note}
+            <em class="rough-estimate">${price}${esc(unitText)}</em>
+            ${speedText}
+          </span>
           ${badge}
         </label>
-        ${reasoningToggle}
-        ${policyToggle}
+        <div class="model-pick-options">
+          ${reasoningToggle}
+          ${policyToggle}
+        </div>
       </div>`;
   }
 
@@ -754,14 +786,19 @@
       entries.sort((a, b) => Number(current(b.id)) - Number(current(a.id)) ||
         (estimatePerThousandLabels(a.id) || 0) - (estimatePerThousandLabels(b.id) || 0));
       const localClass = group === 'Local / Open' ? ' model-picker-provider--local' : '';
+      const provider = PROVIDER_MARKS[group];
       // Each provider is a SELF-CONTAINED block: a full-width header sitting
       // directly above a 2-up grid of ONLY that provider's model rows. Groups
       // stack vertically so a header can never split away from its models
       // across a column break (Attila's screenshot bug).
       const rows = entries.map(entry => renderModelPick(entry.id, selected.get(entry.id) ?? entry.checked, isLocalModel(entry.id))).join('');
       return `
-      <div class="model-picker-group">
-        <div class="model-picker-provider${localClass}">${esc(group)}</div>
+      <div class="model-picker-group model-picker-group--${provider.slug}">
+        <div class="model-picker-provider${localClass}">
+          <span class="model-mark" aria-hidden="true">${esc(provider.mark)}</span>
+          <span class="model-picker-provider-name">${esc(group)}</span>
+          <span class="model-picker-provider-count">${entries.length} ${entries.length === 1 ? 'model' : 'models'}</span>
+        </div>
         <div class="model-picker-grid">${rows}</div>
       </div>`;
     }).join('');
@@ -1291,6 +1328,37 @@
     }
   }
 
+  // Display only. experiment.js writes one line of text into #panelEstimate, for example
+  // "3 selected · $16.575 per 1,000 items". Show the same words as a large readout beside it.
+  // #panelEstimate stays in the page as the live region that screen readers announce.
+  function mirrorPanelEstimate() {
+    const source = document.getElementById('panelEstimate');
+    const host = source?.parentElement;
+    if (!source || !host || !('MutationObserver' in window)) return;
+    const readout = document.createElement('div');
+    readout.className = 'panel-readout';
+    readout.setAttribute('aria-hidden', 'true');
+    source.insertAdjacentElement('afterend', readout);
+    const paint = () => {
+      const text = source.textContent.trim();
+      host.classList.toggle('is-mirrored', text !== '');
+      if (!text) {
+        readout.replaceChildren();
+        return;
+      }
+      const [count, ...rest] = text.split(' · ');
+      const detail = rest.join(' · ');
+      const priced = detail.match(/^(\$[\d,.]+)\s+(.+)$/);
+      readout.dataset.state = priced ? 'priced' : 'open';
+      readout.innerHTML = priced
+        ? `<strong>${esc(priced[1])}</strong><span>${esc(priced[2])}</span><em>${esc(count)}</em>`
+        : `<strong>${esc(detail || text)}</strong>${detail ? `<em>${esc(count)}</em>` : ''}`;
+    };
+    new MutationObserver(paint).observe(source, { childList: true, characterData: true, subtree: true });
+    paint();
+  }
+
+  mirrorPanelEstimate();
   rushApiOnReady(initRunTrigger);
   window.addEventListener('rush-api-catalog', populatePolicies);
 })();
