@@ -293,7 +293,8 @@ main > #provenance.provenance-section {
 #provenance .provenance-status {flex:none;padding:2px 8px;border:1px solid transparent;border-radius:var(--r-xs);line-height:1.55}
 #provenance .provenance-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px}
 #provenance .provenance-subsection {min-width:0;padding:16px 18px 18px;background:var(--well);border:1px solid var(--line);border-radius:var(--r-md)}
-#provenance .provenance-subsection h4 {margin:0 0 9px}
+/* styles.css gives these headings a fixed light colour and size: restate the kicker values. */
+#provenance .provenance-subsection h4 {margin:0 0 9px;font-size:11px;line-height:1.3;letter-spacing:.09em;color:var(--muted)}
 #provenance .provenance-subsection p {margin:0;max-width:72ch;font-size:14.5px;line-height:1.62;color:var(--muted);text-wrap:pretty}
 #provenance .provenance-subsection strong {font-weight:620;color:var(--text)}
 #provenance .provenance-subsection-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 12px}
