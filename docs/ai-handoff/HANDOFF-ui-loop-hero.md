@@ -2,6 +2,8 @@
 
 Written 2026-12-18 by Claude (cloud thread "Revamp RUSH website UI") for Attila and for any other agent working on the site.
 
+**Update 2026-12-19.** The mini's dark build is on GitHub as `claude/mini-live-build`, and it merged this layer by hand (see [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md)). This branch, `claude/project-thread-q6v8xe`, is now based on that build and carries a site-wide redesign on one design system. Read [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) for the current state. Two details below are out of date: the hero stages are now named Compare votes, Verify the label, Refine the rule and Check the impact, the same as the walkthrough, and `web/loop-art.js` has been deleted. The rest of this note is kept as the record of the first step.
+
 ## Read this first: the live site is ahead of GitHub
 
 At 2026-12-18T23:15:35Z rush.attiladobi.com restarted as build `20261218-2315-4b36`. That build is a dark UI (theme color `#090e14`, title "RUSH · AI judge optimization", nav "Overview / Run / Summary / Review / Benchmarks", hero classes `intro-copy` and `loop-field`) with newer models in the menus, for example `anthropic/claude-fable-5-2-high`. None of it is on GitHub: `main` is still `760841f` (the light UI) and no remote branch contains those strings. It was made by another agent in the Mac mini checkout.

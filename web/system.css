@@ -47,6 +47,7 @@ html[data-theme] {
   --shadow-pop:0 28px 70px -22px #000000f2,0 0 0 1px var(--edge);
   --ring:0 0 0 3px color-mix(in srgb,var(--nav-ink) 28%,transparent);
   --glow:0 10px 30px -12px color-mix(in srgb,var(--action) 75%,transparent);
+  --primary-top:color-mix(in srgb,var(--action) 88%,white);
   --ambient:
     radial-gradient(900px 420px at 78% -140px,color-mix(in srgb,var(--stage-1) 13%,transparent),transparent 70%),
     radial-gradient(1000px 460px at 12% -180px,color-mix(in srgb,var(--stage-3) 11%,transparent),transparent 70%);
@@ -66,6 +67,7 @@ html[data-theme="light"] {
   --shadow-2:0 1px 2px #10213a12,0 18px 36px -22px #10213a40;
   --shadow-pop:0 26px 60px -24px #10213a59,0 0 0 1px var(--edge);
   --glow:0 10px 26px -14px color-mix(in srgb,var(--action) 80%,transparent);
+  --primary-top:color-mix(in srgb,var(--action) 94%,white);
   --ambient:
     radial-gradient(900px 420px at 78% -140px,color-mix(in srgb,var(--stage-1) 9%,transparent),transparent 70%),
     radial-gradient(1000px 460px at 12% -180px,color-mix(in srgb,var(--stage-3) 9%,transparent),transparent 70%);
@@ -168,15 +170,17 @@ main #experiment :is(.run-controls,.panel-filter,.preset-actions) button:disable
 main :is(#experiment,#summary,#adjudicate,#benchmarks) button:active:not(:disabled),.ui-btn:active:not(:disabled) {transform:translateY(1px)}
 
 main #experiment .run-controls #experimentStart,
-main :is(#experiment,#summary,#adjudicate,#benchmarks) button.primary-action,
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button:is(.primary-action,.ui-btn--primary),
 .ui-btn--primary {
-  background:linear-gradient(180deg,color-mix(in srgb,var(--action) 88%,white),var(--action));color:var(--on-action);
+  background:linear-gradient(180deg,var(--primary-top),var(--action));color:var(--on-action);
   border-color:transparent;font-weight:650;box-shadow:inset 0 1px 0 #ffffff59,var(--glow);
 }
 main #experiment .run-controls #experimentStart:hover:not(:disabled),
-main :is(#experiment,#summary,#adjudicate,#benchmarks) button.primary-action:hover:not(:disabled),
-.ui-btn--primary:hover {background:linear-gradient(180deg,color-mix(in srgb,var(--action) 80%,white),var(--action));color:var(--on-action);border-color:transparent;filter:brightness(1.05)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button:is(.primary-action,.ui-btn--primary):hover:not(:disabled),
+.ui-btn--primary:hover {background:linear-gradient(180deg,var(--primary-top),var(--action));color:var(--on-action);border-color:transparent;filter:brightness(1.05)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button.ui-btn--ghost,
 .ui-btn--ghost {background:none;border-color:transparent;box-shadow:none;color:var(--nav-ink);padding-inline:8px}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button.ui-btn--sm,
 .ui-btn--sm {min-height:34px;min-width:34px;padding:0 11px;font-size:13px;border-radius:var(--r-sm)}
 
 html[data-theme] main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(select,input:not([type=checkbox],[type=radio],[type=range])),
@@ -222,7 +226,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid 
 main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid > div {
   background:var(--panel);border:0;border-radius:0;padding:15px 17px 16px;display:grid;gap:7px;align-content:start;min-width:0;
 }
-main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid span,.ui-kicker {
+main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid > div > span,.ui-kicker {
   font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid strong {
@@ -283,6 +287,7 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
 .ui-empty .glyph {width:30px;height:30px;color:var(--nav-ink);margin-bottom:4px}
 .ui-empty p {margin:0;max-width:46ch}
 .ui-empty .ui-btn {margin-top:10px}
+.ui-sr {position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .ui-skeleton {border-radius:var(--r-sm);background:linear-gradient(90deg,var(--panel-2),var(--hover),var(--panel-2)) 0 0/200% 100%}
 
 /* 10. Motion. Everything here is decoration and is off when reduced motion is requested. */
@@ -308,6 +313,8 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   .site-footer {grid-template-columns:minmax(0,1fr);margin-top:64px}
 }
 @media(max-width:760px) {
+  html[data-theme] {--control-h:44px;--glass:color-mix(in srgb,var(--bg) 93%,transparent)}
+  main :is(#experiment,#summary,#adjudicate,#benchmarks) button.ui-btn--sm,.ui-btn--sm {min-height:44px;min-width:44px}
   .hero .hero-grid,.hero .hero-grid--compact {padding-top:26px}
   .section .section-head.compact {margin:6px 0 18px}
   .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {margin-bottom:10px;font-size:11px}
