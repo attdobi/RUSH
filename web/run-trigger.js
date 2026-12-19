@@ -1341,6 +1341,11 @@
     source.insertAdjacentElement('afterend', readout);
     const paint = () => {
       const text = source.textContent.trim();
+      host.classList.toggle('is-mirrored', text !== '');
+      if (!text) {
+        readout.replaceChildren();
+        return;
+      }
       const [count, ...rest] = text.split(' · ');
       const detail = rest.join(' · ');
       const priced = detail.match(/^(\$[\d,.]+)\s+(.+)$/);
@@ -1348,7 +1353,6 @@
       readout.innerHTML = priced
         ? `<strong>${esc(priced[1])}</strong><span>${esc(priced[2])}</span><em>${esc(count)}</em>`
         : `<strong>${esc(detail || text)}</strong>${detail ? `<em>${esc(count)}</em>` : ''}`;
-      host.classList.toggle('is-mirrored', text !== '');
     };
     new MutationObserver(paint).observe(source, { childList: true, characterData: true, subtree: true });
     paint();
