@@ -328,18 +328,18 @@
         <h2>Decisions by run and cycle</h2>
         <p>See each judge’s vote, confidence and cited rules. Disagreements appear first.</p>
       </div>
-      <div class="run-controls" aria-label="Summary picker">
-        <label>Run
+      <div class="run-controls results-toolbar" aria-label="Summary picker">
+        <label class="results-field results-field--run">Run
           <select id="summaryRunSelect"></select>
         </label>
-        <label>Cycle
+        <label class="results-field">Cycle
           <select id="summaryCycleSelect"></select>
         </label>
-        <label>Evaluation
+        <label class="results-field">Evaluation
           <select id="summaryEvalSelect"></select>
         </label>
         <label class="checkbox-label"><input id="summaryOnlyMisaligned" type="checkbox" /> Misaligned only</label>
-        <button id="summaryRefresh" type="button">Refresh</button>
+        <button id="summaryRefresh" type="button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5l1.7-2M20 20v-4.5h-4.5"/></svg>Refresh</button>
         <span id="summaryStatusLine" class="status-line" role="status"></span>
       </div>
       <div id="summaryCycleCard" class="experiment-summary"></div>
@@ -351,12 +351,12 @@
         <h2>Disagreements to review</h2>
         <p>Review flagged images across runs. Priority reflects both panel consensus and agreement with the reference label. <a href="#about-scoring" class="inline-link">How ranking works</a></p>
       </div>
-      <div class="run-controls" aria-label="Adjudication controls">
+      <div class="run-controls results-toolbar" aria-label="Adjudication controls">
+        <p class="hint adjudicate-action-hint">Select Review to inspect votes and decide on a label. Open an image to see its full record.</p>
         <label class="checkbox-label"><input id="adjudicateHideResolved" type="checkbox" /> Hide resolved</label>
-        <button id="adjudicateRefresh" type="button">Refresh</button>
+        <button id="adjudicateRefresh" type="button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5l1.7-2M20 20v-4.5h-4.5"/></svg>Refresh</button>
         <span id="adjudicateStatusLine" class="status-line" role="status"></span>
       </div>
-      <p class="hint adjudicate-action-hint">Select Review to inspect votes and decide on a label. Open an image to see its full record.</p>
       <div id="adjudicateSummary" class="experiment-summary"></div>
       <div id="adjudicateTable"></div>
     </section>
@@ -366,9 +366,9 @@
         <h2>Compare runs</h2>
         <p>Compare the starting and final macro F1 on the same validation images. Expand Setup for each run’s settings. A dash means no score was recorded.</p>
       </div>
-      <div class="run-controls" aria-label="Benchmark controls">
-        <button id="benchmarksRefresh" type="button">Refresh</button>
+      <div class="run-controls results-toolbar" aria-label="Benchmark controls">
         <span id="benchmarksStatusLine" class="status-line" role="status"></span>
+        <button id="benchmarksRefresh" type="button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5l1.7-2M20 20v-4.5h-4.5"/></svg>Refresh</button>
       </div>
       <div id="benchmarksTable"></div>
     </section>
