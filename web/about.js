@@ -47,8 +47,27 @@
           <a href="#loop">Configure a run ${right}</a>
         </div>
       </div>
-      <div class="loop-field" aria-hidden="true"><canvas id="loopArt" width="1200" height="800"></canvas></div>
+      <figure data-loop-hero></figure>
     </div>
+    <section class="demo-showcase" aria-labelledby="demos-title">
+      <div class="demo-showcase-head"><h2 id="demos-title">See the loop in motion</h2><p>Two interactive demos. Each opens in a new tab.</p></div>
+      <div class="demo-cards">
+        <a class="demo-card demo-card--judge" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer">
+          <span class="demo-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="demo-kicker">Hosted on ChatGPT · lo-fi soundtrack</span>
+          <strong>Watch a Judge Learn</strong>
+          <span class="demo-blurb">Start with zero labels. Chi bots probe for misses, the Judge learns from each review, and every release has to clear its gates.</span>
+          <span class="demo-go">Open the demo <span aria-hidden="true">↗</span></span>
+        </a>
+        <a class="demo-card demo-card--loops" href="https://claude.ai/artifact/7rfguC8PfLhy8AcYRgSSrZ" target="_blank" rel="noopener noreferrer">
+          <span class="demo-art" aria-hidden="true"><i></i><i></i></span>
+          <span class="demo-kicker">Hosted on Claude</span>
+          <strong>Active learning loops</strong>
+          <span class="demo-blurb">A toy model of a Red-Teaming agent and a Judge agent that learn together from the same human labels.</span>
+          <span class="demo-go">Open the demo <span aria-hidden="true">↗</span></span>
+        </a>
+      </div>
+    </section>
     <nav class="about-jumps" aria-label="On this page">
       <a href="#about-example">${icon('M18 5a8 8 0 1 0 2 10M18 2v5h-5')}Review loop ${down}</a>
       <a href="#about-prices">${icon('M12 2v20m5-15H9a2.5 2.5 0 0 0 0 5h6a2.5 2.5 0 0 1 0 5H7')}Model costs ${down}</a>
@@ -100,7 +119,6 @@
     </section>
     <div class="end-links"><a href="#about">Back to top ↑</a><a href="#loop">Configure a run ${right}</a></div>`;
 
-  window.rushDrawLoop(host.querySelector("#loopArt"));
   let current = 0;
   const next = host.querySelector('#next-stage');
   const buttons = [...host.querySelectorAll('[data-step]')];
@@ -121,6 +139,12 @@
   buttons.forEach((b,i) => b.addEventListener('click', () => selectStep(i)));
   next.addEventListener('click', () => selectStep((current+1)%steps.length));
   selectStep(0);
+  // The hero animation doubles as a way into the walkthrough.
+  window.rushLoopHero?.mount(host.querySelector('[data-loop-hero]'));
+  host.addEventListener('loopstation', event => {
+    selectStep(event.detail.index);
+    host.querySelector('#about-example').scrollIntoView({block: 'start'});
+  });
 
   // Include the default judges plus eight alternatives for recurring comparisons.
   const comparison = new Set([

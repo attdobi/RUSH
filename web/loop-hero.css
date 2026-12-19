@@ -1,0 +1,153 @@
+/* RUSH loop hero. Pairs with loop-hero.js. The stage keeps its own night
+   palette so it reads the same on a dark or a light page; override the --lh-*
+   custom properties on .loop-hero to retune it. */
+.loop-hero {
+  --lh-bg: #0a0f16;
+  --lh-ink: #edf2f8;
+  --lh-muted: #93a0b4;
+  --lh-line: #2a3649;
+  --lh-faint: #1b2534;
+  --lh-violet: #b79dff;
+  --lh-gold: #f5c55a;
+  --lh-mint: #4fe3b5;
+  --lh-coral: #ff8d77;
+  --lh-mono: var(--mono, ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace);
+  --lh-tone: var(--lh-mint);
+  margin: 0;
+  min-width: 0;
+  color: var(--lh-ink);
+}
+.loop-hero .lh-tone-violet { --lh-tone: var(--lh-violet); }
+.loop-hero .lh-tone-gold { --lh-tone: var(--lh-gold); }
+.loop-hero .lh-tone-mint { --lh-tone: var(--lh-mint); }
+.loop-hero .lh-tone-coral { --lh-tone: var(--lh-coral); }
+.loop-hero .lh-tone-ink { --lh-tone: var(--lh-ink); }
+
+.lh-stage {
+  position: relative;
+  aspect-ratio: 680 / 520;
+  border-radius: 28px;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(42% 44% at 88% 8%, rgba(183, 157, 255, .16), transparent 72%),
+    radial-gradient(46% 46% at 8% 94%, rgba(255, 141, 119, .12), transparent 72%),
+    radial-gradient(70% 60% at 50% 50%, rgba(79, 227, 181, .07), transparent 75%),
+    var(--lh-bg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07), 0 40px 90px -40px rgba(0, 0, 0, .7);
+}
+.lh-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* Backdrop */
+.lh-star { fill: var(--lh-ink); }
+.lh-guide { fill: none; stroke: var(--lh-faint); stroke-width: 1; stroke-dasharray: 2 7; }
+.lh-guide--inner { stroke-dasharray: 1 5; }
+.lh-tick { stroke: var(--lh-line); stroke-width: 1; }
+.lh-ring { fill: none; stroke: var(--lh-line); stroke-width: 1.5; }
+.lh-coreglow { transform-box: fill-box; transform-origin: center; animation: lh-breathe 7s ease-in-out infinite; }
+
+/* Policy graph */
+.lh-edge { stroke: var(--lh-muted); stroke-width: 1.2; opacity: .55; transition: opacity .6s ease, stroke-dashoffset .9s ease; }
+.lh-edge--cross { stroke: var(--lh-gold); stroke-dasharray: 3 5; opacity: .28; }
+.lh-edge[data-state] { stroke: var(--lh-mint); stroke-dasharray: 4 4; }
+.lh-edge[data-state="hidden"] { opacity: 0; }
+.lh-edge[data-state="candidate"] { opacity: .8; }
+.lh-edge[data-state="solid"] { opacity: .75; stroke-dasharray: none; }
+.lh-node {
+  fill: var(--lh-bg); stroke: var(--lh-tone); stroke-width: 2;
+  transform-box: fill-box; transform-origin: center;
+  transition: opacity .5s ease, transform .6s cubic-bezier(.2, 1.4, .4, 1), fill .5s ease;
+}
+.lh-node--root { fill: var(--lh-ink); stroke: var(--lh-ink); filter: drop-shadow(0 0 10px rgba(237, 242, 248, .5)); }
+.lh-node[data-state="hidden"] { opacity: 0; transform: scale(.2); }
+.lh-node[data-state="candidate"] { opacity: 1; stroke-dasharray: 3 3; animation: lh-candidate 1.1s ease-in-out infinite; }
+.lh-node[data-state="solid"] { opacity: 1; fill: var(--lh-tone); filter: drop-shadow(0 0 8px var(--lh-tone)); }
+.lh-pulse {
+  stroke: var(--lh-tone); stroke-width: 2; stroke-linecap: round; fill: none;
+  stroke-dasharray: .22 1; stroke-dashoffset: .22;
+  filter: drop-shadow(0 0 5px var(--lh-tone));
+  animation: lh-pulse .9s cubic-bezier(.5, 0, .3, 1) forwards;
+}
+
+/* Stations and comet */
+.lh-stop-disc { fill: var(--lh-bg); stroke: var(--lh-line); stroke-width: 1.5; transition: stroke .3s ease; }
+.lh-stop-dot { fill: var(--lh-muted); transition: fill .3s ease; }
+.lh-stop-ping { fill: none; stroke: var(--lh-tone); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.lh-stop.is-active .lh-stop-disc { stroke: var(--lh-tone); }
+.lh-stop.is-active .lh-stop-dot { fill: var(--lh-tone); filter: drop-shadow(0 0 6px var(--lh-tone)); }
+.lh-stop.is-ping .lh-stop-ping { animation: lh-ping 1s ease-out; }
+.lh-trail path { fill: none; stroke: var(--lh-mint); stroke-width: 4; stroke-linecap: round; }
+.lh-comet { fill: #fff; }
+.lh-comet-halo { fill: var(--lh-mint); opacity: .28; }
+
+/* Readouts sit in HTML so the type stays crisp at every size. */
+.lh-core {
+  position: absolute; left: 50%; top: 70.5%; transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 2px; pointer-events: none; text-align: center;
+}
+.lh-core span { font: 600 10px/1.2 var(--lh-mono); letter-spacing: .18em; text-transform: uppercase; color: var(--lh-muted); }
+.lh-core strong { font: 600 clamp(17px, 4.4cqw, 26px)/1.1 var(--lh-mono); letter-spacing: -.02em; color: var(--lh-ink); }
+.lh-core.is-pass strong { animation: lh-pass 1s ease; }
+.lh-core.is-skip strong { animation: lh-skip .7s ease; }
+.lh-core.is-reset strong { animation: lh-fade 1s ease; }
+
+.loop-hero { container-type: inline-size; }
+.lh-stations { position: absolute; inset: 0; pointer-events: none; }
+.lh-station {
+  position: absolute; width: 26.4%; pointer-events: auto;
+  display: grid; gap: 3px; padding: 6px 4px; margin: 0;
+  background: none; border: 0; border-radius: 10px; color: var(--lh-muted);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: color .3s ease, opacity .3s ease;
+}
+.lh-station:hover { color: var(--lh-ink); }
+.lh-station:focus-visible { outline: 2px solid var(--lh-tone); outline-offset: 2px; }
+.lh-nw, .lh-sw { right: 72.4%; text-align: right; justify-items: end; }
+.lh-ne, .lh-se { left: 72.4%; }
+.lh-nw, .lh-ne { bottom: 74.2%; }
+.lh-sw, .lh-se { top: 73.6%; }
+.lh-num { font: 600 11px/1 var(--lh-mono); letter-spacing: .14em; color: var(--lh-tone); }
+.lh-title { font-size: clamp(13px, 2.6cqw, 15px); font-weight: 650; line-height: 1.2; letter-spacing: -.01em; color: var(--lh-ink); opacity: .72; transition: opacity .3s ease; }
+.lh-note {
+  display: flex; align-items: center; align-content: flex-start; gap: 2px 6px; flex-wrap: wrap; min-height: 2.6em;
+  font-size: clamp(11px, 2.1cqw, 12.5px); line-height: 1.3; color: var(--lh-muted);
+  opacity: 0; transform: translateY(3px); transition: opacity .35s ease, transform .35s ease;
+}
+.lh-nw .lh-note, .lh-sw .lh-note { justify-content: flex-end; }
+.lh-station.is-active .lh-title { opacity: 1; }
+.lh-station.is-active .lh-note { opacity: 1; transform: none; }
+.lh-votes { display: none; gap: 3px; }
+.lh-station[data-station="0"] .lh-votes { display: inline-flex; }
+.lh-votes b { width: 7px; height: 7px; border-radius: 50%; background: var(--lh-violet); }
+.lh-votes b[data-vote="b"] { background: var(--lh-mint); }
+.lh-caption { margin: 12px 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--muted, #93a0b4); max-width: 62ch; }
+
+/* Narrow hosts: square stage, one readout line beneath it. */
+.loop-hero.is-compact .lh-stage { aspect-ratio: 1; border-radius: 22px; }
+.loop-hero.is-compact .lh-stations {
+  position: absolute; inset: auto 0 0 0; display: grid; padding: 0 14px 12px;
+}
+.loop-hero.is-compact .lh-station {
+  position: static; grid-area: 1 / 1; width: auto; text-align: center; justify-items: center;
+  grid-template-columns: auto auto; justify-content: center; align-items: baseline; gap: 2px 8px;
+  opacity: 0; pointer-events: none;
+}
+.loop-hero.is-compact .lh-station.is-active { opacity: 1; pointer-events: auto; }
+.loop-hero.is-compact .lh-note { grid-column: 1 / -1; justify-content: center; min-height: 0; }
+.loop-hero.is-compact .lh-core { top: 61%; }
+.loop-hero.is-compact .lh-svg { height: 86%; }
+.loop-hero.is-compact .lh-caption { text-align: center; margin-inline: auto; }
+
+.loop-hero.is-still .lh-note { opacity: 1; transform: none; }
+.loop-hero.is-still .lh-node[data-state="candidate"], .loop-hero.is-still .lh-coreglow { animation: none; }
+
+@keyframes lh-breathe { 50% { transform: scale(1.12); opacity: .8; } }
+@keyframes lh-candidate { 50% { opacity: .45; } }
+@keyframes lh-pulse { to { stroke-dashoffset: -1; opacity: 0; } }
+@keyframes lh-ping { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(2.5); } }
+@keyframes lh-pass { 0% { color: var(--lh-mint); transform: translateY(8px); opacity: 0; text-shadow: 0 0 18px var(--lh-mint); } 40% { transform: none; opacity: 1; } 100% { color: var(--lh-ink); text-shadow: none; } }
+@keyframes lh-skip { 0%, 100% { transform: none; color: var(--lh-ink); } 20%, 60% { transform: translateX(-4px); color: var(--lh-coral); } 40%, 80% { transform: translateX(4px); color: var(--lh-coral); } }
+@keyframes lh-fade { 0% { opacity: 0; } 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .lh-coreglow, .lh-node, .lh-pulse, .lh-stop-ping, .lh-core strong { animation: none !important; transition: none !important; }
+}

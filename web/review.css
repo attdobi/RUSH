@@ -6,6 +6,7 @@
 .intro-copy > * {pointer-events:auto}
 .loop-field {min-width:0;width:111%;margin-left:-7%;pointer-events:none}
 #loopArt {width:100%;aspect-ratio:3/2;display:block}
+.intro-spread .loop-hero {width:100%;min-width:0}
 .overline,.decision small {font:600 12px/1.4 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--nav-ink)}
 .overline {display:flex;align-items:center;gap:12px;margin-bottom:22px}
 .overline::before {content:'';width:26px;height:2px;background:currentColor}
@@ -79,6 +80,7 @@
   .intro-actions {margin-top:22px}
   .overline {font-size:11px;margin-bottom:15px}
   .loop-field {width:100%;max-width:414px;margin:15px auto 8px}
+  .intro-spread .loop-hero {max-width:440px;margin:22px auto 8px}
   .about-jumps {gap:8px;justify-content:space-between}
   .about-jumps a {gap:3px;min-height:52px;font-size:clamp(11.5px,3.25vw,14px)}
   .about-jumps a .glyph:first-child {display:none}
