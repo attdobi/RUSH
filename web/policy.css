@@ -378,6 +378,7 @@ main > #provenance.provenance-section {
 @media (pointer:coarse) {
   #policyGraphPanel :is(.policy-node-chip,#policyGraphClear) {min-height:44px}
   #policyGraphPanel :is(.policy-crumb,.policy-inline-link) {display:inline-flex;align-items:center;min-height:44px}
+  #policyGraphPanel .policy-node-file a {display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
   #policyGraphPanel .policy-crumbs {gap:0 7px}
   #provenance .provenance-subsection a.ui-btn, #provenance .provenance-copy {min-height:44px}
 }

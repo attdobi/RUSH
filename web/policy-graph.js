@@ -1382,16 +1382,51 @@
       v.callout.style('display', 'none');
       return;
     }
+    // A node that already shows its whole title beside it needs no callout.
+    const squash = text => String(text || '').replace(/\s+/g, ' ').trim();
+    if (!v.model.compact && node.lines.length && squash(node.lines.join(' ')) === squash(node.title)) {
+      v.callout.style('display', 'none');
+      return;
+    }
     const lines = wrapLabel(node.title, 30, 3);
     const titleWidth = Math.max(...lines.map(line => textWidth(line, CALLOUT_FONT))) * 1.05;
     const idWidth = textWidth(node.id, CALLOUT_ID_FONT) * 1.05;
     const w = Math.max(titleWidth, idWidth) + 22;
     const h = lines.length * 17 + 32;
     const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + 10;
-    const labelAbove = node.at.label && node.at.label.box.y + node.at.label.box.h <= 0 && node.at.label.anchor === 'middle';
-    let y = node.y - reach - h;
-    if (y < 6 || (labelAbove && node.y + reach + h < v.height - 6)) y = node.y + reach;
-    const x = Math.max(6, Math.min(v.width - w - 6, node.x - w / 2));
+    // Try above, below and both sides; take the spot that hides the fewest nodes,
+    // counting the linked ones (the ones the reader is looking for) three times.
+    const linked = v.model.neighbors.get(node.id) || new Set();
+    const label = node.at.label;
+    const spots = [
+      { x: node.x - w / 2, y: node.y - reach - h },
+      { x: node.x - w / 2, y: node.y + reach },
+      { x: node.x + reach, y: node.y - h / 2 },
+      { x: node.x - reach - w, y: node.y - h / 2 }
+    ];
+    let spot = null;
+    let spotCost = Infinity;
+    spots.forEach((raw, index) => {
+      const x0 = Math.max(6, Math.min(v.width - w - 6, raw.x));
+      const y0 = Math.max(6, Math.min(v.height - h - 6, raw.y));
+      let cost = index * 0.6 + (Math.abs(x0 - raw.x) + Math.abs(y0 - raw.y)) * 0.02;
+      v.model.nodes.forEach(other => {
+        const px = Math.max(x0, Math.min(other.x, x0 + w));
+        const py = Math.max(y0, Math.min(other.y, y0 + h));
+        if ((px - other.x) ** 2 + (py - other.y) ** 2 >= (other.r + 3) ** 2) return;
+        cost += other.id === node.id ? 40 : linked.has(other.id) ? 3 : 1;
+      });
+      if (label) {
+        const lx = node.x + label.box.x;
+        const ly = node.y + label.box.y;
+        if (x0 < lx + label.box.w && x0 + w > lx && y0 < ly + label.box.h && y0 + h > ly) cost += 2;
+      }
+      if (cost < spotCost) {
+        spotCost = cost;
+        spot = { x: x0, y: y0 };
+      }
+    });
+    const { x, y } = spot;
     v.callout.style('display', null).attr('transform', `translate(${Math.round(x)},${Math.round(y)})`).attr('class', `policy-callout kind-${node.kind}`).raise();
     v.callout.select('rect').attr('width', w).attr('height', h);
     const title = v.callout.select('.policy-callout-title');
