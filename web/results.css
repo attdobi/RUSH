@@ -91,6 +91,8 @@ main :is(#summary,#adjudicate) .summary-flag {margin:0;gap:5px}
 main :is(#summary,#adjudicate) .summary-citation {margin:0;font:500 11px/1.5 var(--mono);letter-spacing:0;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 /* The chip is a flex box. Its text sits in one inner span, so the break points inside an id never become flex items with the chip's gap between them. */
 main :is(#summary,#adjudicate) .summary-citation > span {min-width:0;overflow-wrap:anywhere}
+/* A rule id inside a judge's sentence: one inline block, so it stays whole when it fits on a line and wraps at its own break points only when it is wider than the line. */
+main #summary .summary-id-run {display:inline-block;max-width:100%;overflow-wrap:anywhere;vertical-align:baseline}
 main :is(#summary,#adjudicate) .summary-cites {display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 
 /* 2. Toolbar and stat strip */

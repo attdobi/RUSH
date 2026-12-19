@@ -295,12 +295,28 @@
     return esc(value).replace(/([._])(?=[^\s])/g, '$1<wbr>');
   }
 
-  // A judge's prose names rule ids too. Give only those the same break
-  // points: a word with at least two dots or underscores inside it. Ordinary
-  // words, numbers and "e.g." stay as they are.
+  // A judge's prose names rule ids too. An id-like word (a letter first, at
+  // least two dots or underscores inside) becomes one inline block: it moves
+  // to the next line whole when it fits there, and only an id wider than the
+  // line wraps, after a dot or underscore. Ordinary words, numbers and "e.g."
+  // stay plain text. Punctuation that touches the id travels with it, because
+  // a line may always break next to an inline block. The text is split first
+  // and escaped piece by piece, so every step is linear in its length.
+  const ID_LIKE = /^([A-Za-z][A-Za-z0-9]*(?:[._]+[A-Za-z0-9]+){2,})([._]*)$/;
   function proseText(value) {
-    return esc(value).replace(/[A-Za-z][A-Za-z0-9]*(?:[._][A-Za-z0-9]+){2,}/g,
-      (id) => id.replace(/([._])/g, '$1<wbr>'));
+    const parts = String(value ?? '').split(/([A-Za-z0-9._]+)/);
+    for (let i = 1; i < parts.length; i += 2) {
+      const match = ID_LIKE.exec(parts[i]);
+      if (!match) continue;
+      const before = /[(\[`'"*]{1,2}$/.exec(parts[i - 1].slice(-2));
+      const after = /^[,;:!?)\]`'"*]{1,3}/.exec(parts[i + 1].slice(0, 3));
+      const lead = before ? before[0] : '';
+      const trail = match[2] + (after ? after[0] : '');
+      if (lead) parts[i - 1] = parts[i - 1].slice(0, -lead.length);
+      if (after) parts[i + 1] = parts[i + 1].slice(after[0].length);
+      parts[i] = { html: `<span class="summary-id-run">${esc(lead)}${idText(match[1])}${esc(trail)}</span>` };
+    }
+    return parts.map((part) => (typeof part === 'string' ? esc(part) : part.html)).join('');
   }
 
   function fact(term, value, wide = false) {
