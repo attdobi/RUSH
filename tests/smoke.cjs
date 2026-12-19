@@ -125,12 +125,12 @@ async function testScreen(browser, width, height) {
     await go('/?demo=genai#about-prices');
     await at('#input-size').waitFor();
     const picks = await at('.prices tbody code').allTextContents();
-    const core = ['anthropic/claude-haiku-5-5-low','google/gemini-helium-low','openai/gpt-6-luna-low'];
+    const core = ['anthropic/claude-haiku-5-5-low','google/gemini-3.5-flash-lite','openai/gpt-6-luna-low'];
     const frontier = ['anthropic/claude-opus-5-5-medium','google/gemini-4-carbon-medium','openai/gpt-6.3-astra-medium'];
     assert.deepEqual(picks.slice(0,3).sort(), core);
-    assert.equal(picks.length, 11);
-    assert.ok(picks.every(id => !id.includes('gpt-5') && !id.includes('gemini-3') && !id.includes('local/')));
-    assert.equal(await at('#panel-cost strong').textContent(), '$16.575');
+    assert.equal(picks.length, 12);
+    assert.ok(picks.every(id => !id.includes('gpt-5') && !id.includes('local/') && (core.includes(id) || !id.includes('gemini-3'))));
+    assert.equal(await at('#panel-cost strong').textContent(), '$5.325');
     await shot('picks');
     for (const [preset,expected] of [['default',core],['extended',[...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort()],['frontier',frontier]]) {
       await at('#selection').selectOption(preset);
@@ -159,7 +159,7 @@ async function testScreen(browser, width, height) {
     assert.deepEqual(selected,core);
     assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.2-sol-medium');
     assert.equal(await at('#experimentGateModel').inputValue(),'metric_only');
-    assert.match(await at('#panelEstimate').textContent(),/16\.575/);
+    assert.match(await at('#panelEstimate').textContent(),/4\.95/);
     assert.equal(await at('#judgeFilter').inputValue(), 'selected');
     assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
     await shot('run');
