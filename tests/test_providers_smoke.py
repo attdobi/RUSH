@@ -1393,3 +1393,29 @@ def test_gpt6_tiers_send_an_explicit_effort(name, effort, label_request):
     # Sol and Astra reject "none", so no GPT-6 entry may fall back to it.
     assert request["reasoning_effort"] == effort
     assert "temperature" not in request
+
+
+@pytest.mark.parametrize("name,level,cap", [
+    ("gemini-helium", "low", 32768),
+    ("gemini-4-neon", "medium", 32768),
+    ("gemini-4-carbon", "medium", 32768),
+    ("gemini-3.8-flash", "low", 4000),
+])
+def test_gemini_4_requests_leave_room_for_thinking(name, level, cap, label_request):
+    from dataclasses import replace
+
+    from pipeline.providers import gemini_chat
+
+    model_id = f"google/{name}-{level}"
+    fake = _RecordingGeminiClient(_fake_gemini_response())
+    result = build_client(model_id, client=fake).label(replace(label_request, model_id=model_id))
+    assert result.error is None
+    assert fake.calls[0]["model"] == name
+    config = fake.calls[0]["config"]
+    # A level replaces the token budget. Thinking counts toward the cap on
+    # Gemini 4 and Helium, so those entries carry Google's 32,768 minimum.
+    assert config["thinking_config"] == {"thinking_level": level.upper()}
+    assert config["max_output_tokens"] == cap
+    assert {"temperature", "top_p", "top_k"}.isdisjoint(config)
+    # The drafter and gate transport never gets less room than the judge.
+    assert gemini_chat._spec_for(model_id) == (name, max(cap, 8000))

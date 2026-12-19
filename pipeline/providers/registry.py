@@ -54,6 +54,9 @@ class ModelSpec:
     params: dict[str, Any] = field(default_factory=dict)
 
 
+# Combined thinking and visible output cap for Gemini 4 and Helium.
+GEMINI_4_OUTPUT_TOKENS: Final[int] = 32768
+
 MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
     # --- Phase 1: canonical labeling pass --------------------------------
     "openai/gpt-5.5": ModelSpec(
@@ -259,13 +262,18 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
     ),
     # Use the generateContent REST cacheControl field through HttpOptions
     # on this SDK. Opt out of new Gemini 4 writes before January 12, 2027.
+    # On Gemini 4 and Helium max_output_tokens caps thinking and visible
+    # output together, and a thinking level guides effort without bounding
+    # it. Google asks for at least 32,768, which is also the most one
+    # non-streaming response returns. A lower cap can end a call with
+    # MAX_TOKENS and no label.
     "google/gemini-helium-low": ModelSpec(
         model_id="google/gemini-helium-low",
         provider="gemini",
         provider_model_name="gemini-helium",
         phase=2,
         params={
-            "max_output_tokens": 4000,
+            "max_output_tokens": GEMINI_4_OUTPUT_TOKENS,
             "thinking_config": {"thinking_level": "LOW"},
             "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
         },
@@ -276,7 +284,7 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         provider_model_name="gemini-4-neon",
         phase=1,
         params={
-            "max_output_tokens": 8000,
+            "max_output_tokens": GEMINI_4_OUTPUT_TOKENS,
             "thinking_config": {"thinking_level": "MEDIUM"},
             "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
         },
@@ -287,7 +295,7 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         provider_model_name="gemini-4-carbon",
         phase=1,
         params={
-            "max_output_tokens": 8000,
+            "max_output_tokens": GEMINI_4_OUTPUT_TOKENS,
             "thinking_config": {"thinking_level": "MEDIUM"},
             "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
         },
