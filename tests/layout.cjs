@@ -1,10 +1,15 @@
-const {chromium} = require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/node_modules/playwright');
+// Use the Mac mini's cached Playwright when it exists, otherwise whichever one Node can resolve.
+function loadPlaywright() {
+  try { return require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/node_modules/playwright'); }
+  catch { return require('playwright'); }
+}
+const {chromium} = loadPlaywright();
 const assert = require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try {
   const page=await browser.newPage({viewport:{width:1440,height:950},serviceWorkers:'block',reducedMotion:'reduce'});
-  const base='http://127.0.0.1:8876';
+  const base=process.env.RUSH_BASE_URL||'http://127.0.0.1:8876';
   page.setDefaultTimeout(10000);
   await page.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url());
@@ -19,7 +24,8 @@ const assert = require('node:assert/strict');
     const dims=await page.evaluate(()=>[innerWidth,document.documentElement.scrollWidth]);
     if(dims[1]>dims[0]+1) errors.push([name,dims]);
   };
-  await page.goto(base+'/?demo=genai#loop',{waitUntil:'domcontentloaded'});
+  // RUSH_LAYOUT_DEMO=mnist checks the demo whose run records are in the repository.
+  await page.goto(base+'/?demo='+(process.env.RUSH_LAYOUT_DEMO||'genai')+'#loop',{waitUntil:'domcontentloaded'});
   await page.click('#hostedPanel');await page.waitForTimeout(1800);
   assert.equal(await page.locator('.model-select-input:checked').count(),5);
   assert.equal(await page.locator('.model-pick--local .model-select-input:checked').count(),0);

@@ -1,0 +1,324 @@
+/* RUSH design system.
+   One place for type, colour, depth, motion and the shared controls. It loads after the
+   legacy sheets and before the page sheets (overview.css, run.css, policy.css, results.css).
+
+   How to use it
+   - Colours and surfaces come from interface.css (--bg, --panel, --panel-2, --well, --text,
+     --muted, --line, --edge, --nav-ink, --action, --good/risk/warm/cool pairs). Never hard-code
+     a hex in a page sheet. Both themes must work from the same rule.
+   - Everything else (fonts, radii, shadows, stage colours, motion) is a token defined below.
+   - Buttons, selects, inputs, checkboxes, stat tiles, tables and chips in the tool views are
+     styled here against the existing markup. Page sheets arrange them and add what is unique
+     to a page. They do not restyle these primitives.
+   - New markup may use the .ui-* classes at the end of this file. */
+
+@font-face {
+  font-family:"Geist Variable";font-style:normal;font-display:swap;font-weight:100 900;
+  src:url(vendor/fonts/geist-latin-wght-normal.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family:"Geist Mono Variable";font-style:normal;font-display:swap;font-weight:100 900;
+  src:url(vendor/fonts/geist-mono-latin-wght-normal.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* 1. Tokens */
+html[data-theme] {
+  --font-sans:"Geist Variable",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --mono:"Geist Mono Variable",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+
+  --page:1200px;
+  --gutter:clamp(18px,5vw,84px);
+  --edge-pad:max(var(--gutter),calc((100% - var(--page)) / 2));
+  --topbar-h:76px;
+
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:14px; --r-xl:20px; --r-pill:999px;
+  --control-h:42px;
+
+  /* The four stages of the loop. The hero, the walkthrough and any stage marker share them. */
+  --stage-1:#b79dff; --stage-2:#f5c55a; --stage-3:#4fe3b5; --stage-4:#ff8d77;
+
+  --hairline:color-mix(in srgb,var(--text) 8%,transparent);
+  --tint:color-mix(in srgb,var(--nav-ink) 10%,transparent);
+  --glass:color-mix(in srgb,var(--bg) 80%,transparent);
+  --shadow-1:inset 0 1px 0 #ffffff0a,0 1px 2px #00000059;
+  --shadow-2:inset 0 1px 0 #ffffff0d,0 22px 44px -24px #000000d9;
+  --shadow-pop:0 28px 70px -22px #000000f2,0 0 0 1px var(--edge);
+  --ring:0 0 0 3px color-mix(in srgb,var(--nav-ink) 28%,transparent);
+  --glow:0 10px 30px -12px color-mix(in srgb,var(--action) 75%,transparent);
+  --ambient:
+    radial-gradient(900px 420px at 78% -140px,color-mix(in srgb,var(--stage-1) 13%,transparent),transparent 70%),
+    radial-gradient(1000px 460px at 12% -180px,color-mix(in srgb,var(--stage-3) 11%,transparent),transparent 70%);
+  --grid-dot:color-mix(in srgb,var(--text) 7%,transparent);
+
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a4b1c1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  --check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23051b1c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 7.4 2.7 2.7L11 4.6'/%3E%3C/svg%3E");
+
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --fast:.14s; --base:.22s; --slow:.46s;
+}
+html[data-theme="light"] {
+  --stage-1:#6a4fc7; --stage-2:#946200; --stage-3:#0a7a5e; --stage-4:#c0452e;
+  --hairline:color-mix(in srgb,var(--text) 9%,transparent);
+  --glass:color-mix(in srgb,var(--bg) 84%,transparent);
+  --shadow-1:0 1px 2px #10213a14;
+  --shadow-2:0 1px 2px #10213a12,0 18px 36px -22px #10213a40;
+  --shadow-pop:0 26px 60px -24px #10213a59,0 0 0 1px var(--edge);
+  --glow:0 10px 26px -14px color-mix(in srgb,var(--action) 80%,transparent);
+  --ambient:
+    radial-gradient(900px 420px at 78% -140px,color-mix(in srgb,var(--stage-1) 9%,transparent),transparent 70%),
+    radial-gradient(1000px 460px at 12% -180px,color-mix(in srgb,var(--stage-3) 9%,transparent),transparent 70%);
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23526277' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  --check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 7.4 2.7 2.7L11 4.6'/%3E%3C/svg%3E");
+}
+
+/* 2. Canvas */
+body {
+  font-family:var(--font-sans);font-feature-settings:"ss01","cv11";text-rendering:optimizeLegibility;
+  background:var(--bg) var(--ambient) no-repeat;display:flex;flex-direction:column;
+}
+body > main {flex:1 0 auto;width:100%}
+body :is(button,input,select,textarea,optgroup) {font-family:var(--font-sans)}
+body :is(code,kbd,pre,samp) {font-family:var(--mono)}
+main [id] {scroll-margin-top:calc(var(--topbar-h) + 18px)}
+@media(min-width:900px) {
+  html {scrollbar-color:var(--edge) transparent}
+}
+
+/* 3. Shell: bar, page title, footer */
+.hero {display:contents}
+.hero .topbar {
+  position:sticky;top:0;z-index:60;width:auto;max-width:none;margin:0;padding-inline:var(--edge-pad);
+  background:var(--glass);border-bottom:1px solid var(--line);
+  -webkit-backdrop-filter:saturate(170%) blur(16px);backdrop-filter:saturate(170%) blur(16px);
+}
+.hero .brand {transition:opacity var(--fast)}
+.hero .brand:hover {opacity:.86}
+.hero .view-switcher-option {font-weight:520;cursor:pointer}
+.hero .view-switcher-option[aria-pressed=true] {font-weight:600}
+.hero .view-switcher-option[aria-pressed=true]::after {
+  height:2px;border-radius:2px 2px 0 0;box-shadow:0 0 14px 1px color-mix(in srgb,var(--nav-ink) 70%,transparent);
+}
+.hero .topbar .demo-menu select {
+  background:color-mix(in srgb,var(--panel) 80%,transparent);border-color:var(--edge);border-radius:var(--r-md);
+  font-family:var(--font-sans);box-shadow:var(--shadow-1);
+}
+.tools .icon-link {border-radius:var(--r-md)}
+
+.hero .hero-grid,.hero .hero-grid--compact {
+  width:auto;max-width:none;margin:0;padding:44px var(--edge-pad) 6px;border:0;
+}
+.section .section-head.compact {max-width:none;margin:16px 0 22px}
+.hero .hero-copy,.section .section-head.compact {display:grid;justify-items:start;gap:0}
+.hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {
+  display:flex;align-items:center;gap:12px;margin:0 0 14px;
+  font:600 12px/1.4 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--nav-ink);
+}
+.hero .hero-copy .eyebrow::before,.section .section-head.compact .eyebrow::before {content:'';width:26px;height:2px;background:currentColor}
+.hero .hero-copy h1,.section .section-head.compact h2 {
+  font-size:clamp(30px,3.3vw,44px);font-weight:640;line-height:1.08;letter-spacing:-.034em;margin:0 0 14px;text-wrap:balance;
+}
+.hero .hero-copy .lede,.section .section-head.compact p:not(.eyebrow) {
+  font-size:clamp(15px,1.25vw,17px);line-height:1.6;color:var(--muted);max-width:68ch;margin:0;text-wrap:pretty;
+}
+main > .section:not(#about) {margin-top:28px}
+main {padding-bottom:0}
+
+.site-footer {
+  flex:none;margin-top:96px;padding:34px var(--edge-pad) 40px;border-top:1px solid var(--line);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 55%,transparent),transparent);
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:22px 48px;align-items:start;color:var(--muted);font-size:14px;line-height:1.6;
+}
+.site-footer .foot-brand {display:flex;align-items:center;gap:9px;color:var(--text);font-size:18px;font-weight:760;letter-spacing:-.045em;line-height:1}
+.site-footer .foot-brand svg {color:var(--nav-ink);width:25px;height:22px}
+.site-footer p {margin:12px 0 0;max-width:52ch}
+.site-footer nav {display:grid;grid-template-columns:repeat(2,auto);gap:4px 44px}
+.site-footer nav a {display:inline-flex;align-items:center;gap:7px;min-height:32px;color:var(--muted);font-weight:500}
+.site-footer nav a:hover {color:var(--nav-ink)}
+.site-footer .foot-meta {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 18px;font:500 12px/1.6 var(--mono);letter-spacing:.02em;border-top:1px solid var(--hairline);padding-top:18px}
+.site-footer .foot-meta:empty {display:none}
+
+/* 4. Section titles in the tool views */
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h3.experiment-block-title) {
+  font-size:clamp(20px,1.7vw,23px);font-weight:630;line-height:1.2;letter-spacing:-.022em;color:var(--text);
+  margin:52px 0 16px;text-transform:none;
+}
+
+/* 5. Controls */
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button,
+main #experiment :is(.run-controls,.panel-filter,.experiment-review-buttons,.preset-actions) button,
+main #experiment :is(.experiment-detail-toggle,.experiment-kg-link),
+.ui-btn {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--control-h);min-width:var(--control-h);
+  padding:0 15px;border:1px solid var(--edge);border-radius:var(--r-md);background:var(--panel-2);color:var(--text);
+  font:560 14px/1.2 var(--font-sans);letter-spacing:-.005em;text-transform:none;white-space:nowrap;cursor:pointer;
+  box-shadow:var(--shadow-1);
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button:hover:not(:disabled),
+main #experiment :is(.run-controls,.panel-filter,.experiment-review-buttons,.preset-actions) button:hover:not(:disabled),
+main #experiment :is(.experiment-detail-toggle,.experiment-kg-link):hover,
+.ui-btn:hover {background:var(--hover);border-color:color-mix(in srgb,var(--nav-ink) 55%,var(--edge));color:var(--text);filter:none}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button:is([aria-pressed=true],[aria-expanded=true]),
+main #experiment .preset-actions button[aria-pressed=true],
+.ui-btn[aria-pressed=true] {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button:disabled,
+main #experiment :is(.run-controls,.panel-filter,.preset-actions) button:disabled,
+.ui-btn:disabled {opacity:.45;cursor:default;box-shadow:none}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button:active:not(:disabled),.ui-btn:active:not(:disabled) {transform:translateY(1px)}
+
+main #experiment .run-controls #experimentStart,
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button.primary-action,
+.ui-btn--primary {
+  background:linear-gradient(180deg,color-mix(in srgb,var(--action) 88%,white),var(--action));color:var(--on-action);
+  border-color:transparent;font-weight:650;box-shadow:inset 0 1px 0 #ffffff59,var(--glow);
+}
+main #experiment .run-controls #experimentStart:hover:not(:disabled),
+main :is(#experiment,#summary,#adjudicate,#benchmarks) button.primary-action:hover:not(:disabled),
+.ui-btn--primary:hover {background:linear-gradient(180deg,color-mix(in srgb,var(--action) 80%,white),var(--action));color:var(--on-action);border-color:transparent;filter:brightness(1.05)}
+.ui-btn--ghost {background:none;border-color:transparent;box-shadow:none;color:var(--nav-ink);padding-inline:8px}
+.ui-btn--sm {min-height:34px;min-width:34px;padding:0 11px;font-size:13px;border-radius:var(--r-sm)}
+
+html[data-theme] main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(select,input:not([type=checkbox],[type=radio],[type=range])),
+html[data-theme] main #experiment :is(.experiment-config,.run-controls,.panel-filter) :is(select,input:not([type=checkbox],[type=radio],[type=range])),
+.ui-field {
+  min-height:var(--control-h);padding:0 12px;border:1px solid var(--edge);border-radius:var(--r-md);
+  background-color:var(--well);color:var(--text);font:450 15px/1.2 var(--font-sans);box-shadow:inset 0 1px 2px #0000001f;
+}
+html[data-theme] main :is(#experiment,#summary,#adjudicate,#benchmarks) select:not([multiple]),
+html[data-theme] main #experiment :is(.experiment-config,.run-controls,.panel-filter) select:not([multiple]),
+select.ui-field,.cost-controls select {
+  appearance:none;-webkit-appearance:none;padding-right:36px;text-overflow:ellipsis;cursor:pointer;
+  background-image:var(--chevron);background-repeat:no-repeat;background-position:right 11px center;
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(select,input:not([type=checkbox],[type=radio],[type=range])):hover,
+.ui-field:hover {border-color:color-mix(in srgb,var(--nav-ink) 45%,var(--edge))}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(select,input:not([type=checkbox],[type=radio],[type=range])):focus-visible,
+main #experiment :is(.experiment-config,.run-controls,.panel-filter) :is(select,input:not([type=checkbox],[type=radio],[type=range])):focus-visible,
+.ui-field:focus-visible,.cost-controls :is(input,select):focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) .run-controls label,
+main #experiment .run-controls label {font-size:13px;font-weight:560;color:var(--muted);letter-spacing:0;gap:7px}
+
+main :is(#experiment,#summary,#adjudicate,#benchmarks) input[type=checkbox]:not(.local-reasoning-input),
+main #experiment input:is(.model-select-input,.checkbox-label input),
+input.ui-check {
+  appearance:none;-webkit-appearance:none;flex:none;width:19px;height:19px;margin:0;border:1.5px solid var(--edge);
+  border-radius:6px;background:var(--well) center/14px no-repeat;cursor:pointer;box-shadow:inset 0 1px 2px #0000001f;
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) input[type=checkbox]:not(.local-reasoning-input):hover,
+input.ui-check:hover {border-color:var(--nav-ink)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) input[type=checkbox]:not(.local-reasoning-input):checked,
+main #experiment input:is(.model-select-input,.checkbox-label input):checked,
+input.ui-check:checked {background-color:var(--action);background-image:var(--check);border-color:var(--action);box-shadow:none}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) .checkbox-label {color:var(--text);font-weight:500;font-size:14px}
+
+/* 6. Surfaces */
+main #experiment .api-panel,.ui-card {
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-2);color:var(--text);
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid {
+  display:grid;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow-1);
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid > div {
+  background:var(--panel);border:0;border-radius:0;padding:15px 17px 16px;display:grid;gap:7px;align-content:start;min-width:0;
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid span,.ui-kicker {
+  font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid strong {
+  font-size:17px;font-weight:620;line-height:1.3;letter-spacing:-.012em;color:var(--text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+
+/* 7. Data: tables and chips */
+main :is(#experiment,#summary,#adjudicate,#benchmarks) table {
+  border-collapse:separate;border-spacing:0;background:var(--panel);font-size:13.5px;line-height:1.45;text-align:left;
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) table thead th {
+  background:var(--panel-2);color:var(--muted);font:500 11px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;
+  padding:12px 12px;border-bottom:1px solid var(--line);white-space:nowrap;
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) table td {
+  padding:13px 12px;border-bottom:1px solid var(--line);color:var(--text);font-variant-numeric:tabular-nums;
+}
+@media(hover:hover) and (min-width:1251px) {
+  main :is(#experiment,#summary,#adjudicate,#benchmarks) table tbody tr:not(.result-detail,.experiment-detail-row):hover > td {background:color-mix(in srgb,var(--hover) 62%,transparent)}
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-chip,.cost-badge,.experiment-delta,.benchmarks-delta,.adjudicate-tier,.adjudicate-res,.adjudicate-run-chip,.summary-vote,.summary-citation,.summary-flag),
+.prices .default-badge,.ui-chip {
+  display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:2px 8px;border:1px solid transparent;border-radius:var(--r-xs);
+  font:560 11.5px/1.55 var(--font-sans);letter-spacing:.005em;text-transform:none;white-space:nowrap;font-variant-numeric:tabular-nums;
+  background:var(--panel-2);color:var(--text);
+}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-chip--accepted,.cost-badge--low,.cost-badge--local,.experiment-delta--up,.benchmarks-delta--up,.adjudicate-tier--4,.adjudicate-res--confirmed,.adjudicate-res--done,.summary-vote--right),
+.prices .default-badge,.ui-chip--good {background:var(--good-fill);color:var(--good-ink)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-chip--failed,.cost-badge--high,.experiment-delta--down,.benchmarks-delta--down,.adjudicate-tier--1,.summary-vote--wrong),
+.ui-chip--risk {background:var(--risk-fill);color:var(--risk-ink)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-chip--skipped,.experiment-chip--corrupted,.cost-badge--medium,.adjudicate-tier--2,.adjudicate-res--uncertain,.summary-flag--boundary),
+.ui-chip--warm {background:var(--warm-fill);color:var(--warm-ink)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.adjudicate-tier--3,.adjudicate-res--overturned,.summary-citation),
+.ui-chip--cool {background:var(--cool-fill);color:var(--cool-ink)}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-delta--flat,.benchmarks-delta--flat,.summary-vote--abstain) {color:var(--muted)}
+.ui-chip--dot::before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-chip:is(.experiment-chip--accepted,.experiment-chip--skipped,.experiment-chip--failed,.experiment-chip--neutral)::before {
+  content:'';width:6px;height:6px;border-radius:50%;background:currentColor;
+}
+
+/* 8. Disclosure */
+main :is(#experiment,#summary,#adjudicate,#benchmarks) details > summary {cursor:pointer}
+.run-fold summary::after {
+  content:'';width:28px;height:28px;border-radius:var(--r-sm);border:1px solid var(--line);
+  background:var(--well) var(--chevron) center/16px no-repeat;transition:transform var(--base) var(--ease);
+}
+.run-fold[open] summary::after {content:'';transform:rotate(180deg)}
+.run-fold summary:hover::after {border-color:var(--nav-ink)}
+
+/* 9. Feedback */
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.status-line,.hint,.legend-note,.fineprint) {font-size:13.5px;line-height:1.55;color:var(--muted);font-weight:450}
+body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var(--edge);border-radius:var(--r-md);box-shadow:var(--shadow-pop);font-size:12.5px}
+.ui-empty {
+  display:grid;justify-items:center;text-align:center;gap:10px;padding:56px 24px;border:1px dashed var(--edge);border-radius:var(--r-lg);
+  background:radial-gradient(420px 180px at 50% 0,var(--tint),transparent 70%),var(--panel);color:var(--muted);font-size:15px;line-height:1.6;
+}
+.ui-empty strong {color:var(--text);font-size:18px;font-weight:620;letter-spacing:-.015em}
+.ui-empty .glyph {width:30px;height:30px;color:var(--nav-ink);margin-bottom:4px}
+.ui-empty p {margin:0;max-width:46ch}
+.ui-empty .ui-btn {margin-top:10px}
+.ui-skeleton {border-radius:var(--r-sm);background:linear-gradient(90deg,var(--panel-2),var(--hover),var(--panel-2)) 0 0/200% 100%}
+
+/* 10. Motion. Everything here is decoration and is off when reduced motion is requested. */
+@media(prefers-reduced-motion:no-preference) {
+  main > section[data-view] {animation:ui-view-in var(--slow) var(--ease) both}
+  .hero .hero-grid--compact .hero-copy {animation:ui-view-in var(--slow) var(--ease) both}
+  main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(button,select,input),.ui-btn,.ui-field,.ui-card {
+    transition:background-color var(--fast),border-color var(--fast),color var(--fast),box-shadow var(--fast),transform var(--fast);
+  }
+  html.ui-reveal [data-reveal]:not(.is-in) {opacity:0;transform:translateY(14px)}
+  html.ui-reveal [data-reveal] {transition:opacity var(--slow) var(--ease),transform var(--slow) var(--ease)}
+  .ui-skeleton {animation:ui-shimmer 1.4s linear infinite}
+  .ui-lift {transition:transform var(--base) var(--ease),border-color var(--base),box-shadow var(--base)}
+  .ui-lift:hover {transform:translateY(-3px);border-color:var(--edge);box-shadow:var(--shadow-2)}
+}
+@keyframes ui-view-in {from {opacity:0;transform:translateY(10px)} to {opacity:1;transform:none}}
+@keyframes ui-shimmer {to {background-position:-200% 0}}
+
+/* 11. Small screens */
+@media(max-width:1000px) {
+  html[data-theme] {--topbar-h:48px}
+  .hero .topbar {top:-58px}
+  .site-footer {grid-template-columns:minmax(0,1fr);margin-top:64px}
+}
+@media(max-width:760px) {
+  .hero .hero-grid,.hero .hero-grid--compact {padding-top:26px}
+  .section .section-head.compact {margin:6px 0 18px}
+  .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {margin-bottom:10px;font-size:11px}
+  main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h3.experiment-block-title) {margin-top:38px}
+  main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(select,input:not([type=checkbox],[type=radio],[type=range])) {font-size:16px}
+  .site-footer nav {gap:2px 28px}
+}
+@media(max-width:620px) {
+  html[data-theme] {--topbar-h:44px}
+  .hero .topbar {top:-52px}
+}
+@media(pointer:coarse) {
+  html[data-theme] {--control-h:44px}
+}

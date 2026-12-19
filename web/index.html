@@ -9,14 +9,21 @@
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
   <script src="theme.js?v=rush-ui-r85"></script>
+  <link rel="preload" href="vendor/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="review.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="workspace.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="results-light.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="graph-light.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="interface.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r85" />
   <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r85" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r85" />
   <script src="demos.js?v=rush-ui-r85"></script>
 </head>
 <body class="view-about">
@@ -378,6 +385,25 @@
     </details>
   </main>
 
+  <footer class="site-footer">
+    <div>
+      <a class="foot-brand" href="#about" aria-label="RUSH overview">
+        <svg viewBox="0 0 36 32" aria-hidden="true"><path fill="currentColor" d="m0 27 12-22h6L6 27zm9 0L21 5h6L15 27zm9 0L30 5h6L24 27z"/></svg>RUSH
+      </a>
+      <p>Reinforcement learning Using SME feedback and High-reasoning models. Judges vote, experts review the disputes, and the written policy improves one checked edit at a time.</p>
+    </div>
+    <nav aria-label="Footer">
+      <a href="#about-example">Review loop</a>
+      <a href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer">Watch a Judge Learn ↗</a>
+      <a href="#about-prices">Model costs</a>
+      <a href="https://claude.ai/artifact/7rfguC8PfLhy8AcYRgSSrZ" target="_blank" rel="noopener noreferrer">Active learning loops ↗</a>
+      <a href="#about-details">Technical reference</a>
+      <a href="https://github.com/attdobi/RUSH" target="_blank" rel="noopener">Source on GitHub ↗</a>
+    </nav>
+    <div class="foot-meta" id="footMeta"></div>
+  </footer>
+
+  <script src="shell.js?v=rush-ui-r85"></script>
   <script src="genai-sampler.js?v=rush-ui-r85"></script>
   <script src="app.js?v=rush-ui-r85"></script>
   <script src="run-trigger.js?v=rush-ui-r85"></script>

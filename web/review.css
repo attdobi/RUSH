@@ -112,7 +112,7 @@
 /* Cost calculator and technical reference */
 .cost-controls {display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 1.25fr auto;gap:16px;margin:28px 0 18px}
 .cost-controls label {display:grid;grid-template-rows:1fr auto;gap:6px;font-size:14px;font-weight:550;min-width:0}
-.cost-controls input,.cost-controls select,.cost-controls button {padding:10px;border:1px solid var(--edge);color:var(--text);border-radius:7px;background:var(--panel);font:400 15px system-ui;width:100%;height:44px;min-height:44px;min-width:0}
+.cost-controls input,.cost-controls select,.cost-controls button {padding:10px;border:1px solid var(--edge);color:var(--text);border-radius:7px;background:var(--panel);font:400 15px var(--font-sans,system-ui);width:100%;height:44px;min-height:44px;min-width:0}
 .cost-controls button {align-self:end;padding-inline:20px;font-weight:550}
 .cost-controls input:invalid {border-color:var(--red)}
 .price-scroll {overflow:auto;max-height:490px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}

@@ -50,7 +50,7 @@
   stroke:var(--panel);
   stroke-width:4px;
   fill:var(--text);
-  font:550 14px system-ui,sans-serif;
+  font:550 14px var(--font-sans,system-ui),sans-serif;
   pointer-events:auto;
 }
 #policyGraphSvg .policy-node.selected text {font-weight:800}
