@@ -1,22 +1,44 @@
 (() => {
-  const WIDTH = 760;
-  const HEIGHT = 500;
-  const COLORS = {
-    root: '#335b99',
-    positive: '#106a54',
-    boundary: '#a35c09',
-    exception: '#7b479b',
-    negative: '#b13343',
-    provenance: '#067584',
-    fallback: '#62616a'
+  // The graph is laid out for the canvas it is given, so one layout unit is one CSS pixel.
+  // These sizes are used only while the Run view is hidden and the canvas has no size yet.
+  const DEFAULT_WIDTH = 760;
+  const DEFAULT_HEIGHT = 540;
+  // Below this canvas width the nodes carry the picker's short keys instead of titles.
+  const COMPACT_BELOW = 560;
+  // New nodes and links are marked against the nearest earlier version that this page has
+  // already loaded. Set this to true to also request the preceding version's graph (one more
+  // GET of /api/policy/graph) so that the marks are there on first load.
+  const PREFETCH_BASELINE = false;
+  const LABEL_FONT = '560 12.5px "Geist Variable", system-ui, sans-serif';
+  const CALLOUT_FONT = '620 13px "Geist Variable", system-ui, sans-serif';
+  const CALLOUT_ID_FONT = '500 11px "Geist Mono Variable", ui-monospace, monospace';
+  const NODE_KINDS = ['root', 'positive', 'boundary', 'exception', 'negative', 'provenance', 'other'];
+  const LINK_KINDS = [
+    ['root-link', 'links to root'],
+    ['same-family', 'within one family'],
+    ['cross-family', 'between families'],
+    ['confused-with', 'often confused']
+  ];
+  const glyph = path => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+  const ICONS = {
+    minus: glyph('<path d="M6 12h12"/>'),
+    plus: glyph('<path d="M12 6v12M6 12h12"/>'),
+    fit: glyph('<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>'),
+    prev: glyph('<path d="m14 6-6 6 6 6"/>'),
+    next: glyph('<path d="m10 6 6 6-6 6"/>'),
+    close: glyph('<path d="m7 7 10 10M17 7 7 17"/>'),
+    graph: glyph('<circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/><path d="m10.8 7.7-4 7.5m6.4-7.5 4 7.5M8 17.5h8"/>')
   };
-  const PANEL_HINT = '<h3>Guideline details</h3><p class="muted">Select a node or choose a guideline from the list to read the rule, its source and its parent.</p>';
 
   let currentPayload = null;
   let currentVersion = '';
   let currentFocus = null;
   let availableVersions = [];
+  let view = null;
+  let loadToken = 0;
+  let measureContext = null;
   const pendingPulseNodeIds = new Set();
+  const versionMemo = new Map();
 
   function activeDemo() {
     return typeof window.rushActiveDemo === 'function' ? window.rushActiveDemo() : null;
@@ -70,16 +92,29 @@
     status('Policy graph unavailable.', true);
   }
 
-  function nodeColor(node) {
+  function motionOk() {
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  function isShown(element) {
+    return !!(element && element.getClientRects().length);
+  }
+
+  function naturalCompare(a, b) {
+    return String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
+  }
+
+  // The kind decides a node's colour and shape. The colours live in policy.css as tokens.
+  function nodeKind(node) {
     const id = String(node.id || '');
     const type = String(node.node_type || '').toLowerCase();
     const polarity = String(node.polarity || '').toLowerCase();
-    if (type === 'root' || id === 'GA.root' || id === 'MD.root') return COLORS.root;
-    if (id.startsWith('MD.digit.') || type === 'digit_class') return COLORS.positive;
-    if (id.includes('.boundary.') || type === 'boundary') return COLORS.boundary;
-    if (id.includes('.exception.') || type === 'exception') return COLORS.exception;
-    if (id.includes('.negative.') || polarity === 'negative') return COLORS.negative;
-    if (id.includes('.provenance.') || type === 'provenance') return COLORS.provenance;
+    if (type === 'root' || id === 'GA.root' || id === 'MD.root') return 'root';
+    if (id.startsWith('MD.digit.') || type === 'digit_class') return 'positive';
+    if (id.includes('.boundary.') || type === 'boundary') return 'boundary';
+    if (id.includes('.exception.') || type === 'exception') return 'exception';
+    if (id.includes('.negative.') || polarity === 'negative') return 'negative';
+    if (id.includes('.provenance.') || type === 'provenance') return 'provenance';
     if (
       type === 'category' ||
       polarity === 'positive' ||
@@ -88,8 +123,13 @@
       id.includes('.surface_texture.') ||
       id === 'GA.visual_artifacts' ||
       id.includes('.visual_artifacts.')
-    ) return COLORS.positive;
-    return COLORS.fallback;
+    ) return 'positive';
+    return 'other';
+  }
+
+  function kindLabel(kind) {
+    if (kind === 'positive') return isMnistDemo() ? 'digit' : 'positive';
+    return kind;
   }
 
   function edgeSource(edge) {
@@ -106,37 +146,20 @@
     return `${parts[0]}.${parts[1]}`;
   }
 
-  function depthOf(id) {
-    const value = String(id || '');
-    if (value === 'GA.root' || value === 'MD.root') return 0;
-    return Math.max(1, value.split('.').length - 1);
-  }
-
-  function childrenFor(id, nodes) {
-    if (!id) return [];
-    return nodes.filter(node => node.id !== id && (node.parent === id || String(node.id).startsWith(`${id}.`)));
+  function linkClass(edge) {
+    const type = String(edge.type || edge.edge_type || '').toLowerCase();
+    if (type === 'confused_with') return 'confused-with';
+    if (edge.sourceId === 'GA.root' || edge.targetId === 'GA.root') return 'root-link';
+    if (edge.sourceId === 'MD.root' || edge.targetId === 'MD.root') return 'root-link';
+    return familyOf(edge.sourceId) === familyOf(edge.targetId) ? 'same-family' : 'cross-family';
   }
 
   function nodeIdFromPolicyFile(path) {
     return String(path || '').split('/').pop().replace(/\.md$/i, '');
   }
 
-  function pulseNodes(nodeSelection, ids) {
-    if (!ids?.size) return;
-    const circles = nodeSelection.select('circle').filter(d => ids.has(d.id));
-    if (circles.empty()) return;
-    circles.classed('pulse-new', true);
-    window.setTimeout(() => circles.classed('pulse-new', false), 2000);
-  }
-
-  function hasChildren(node, nodes) {
-    return childrenFor(node.id, nodes).length > 0;
-  }
-
-  function nodeRadius(node, nodes) {
-    if (node.id === 'GA.root' || node.id === 'MD.root' || String(node.node_type).toLowerCase() === 'root') return 14;
-    if (hasChildren(node, nodes) || depthOf(node.id) <= 2) return 10;
-    return 7;
+  function isDigitNode(node) {
+    return isMnistDemo() && /^MD\.digit\.\d$/.test(String(node.id || ''));
   }
 
   function nodeLabel(node) {
@@ -148,7 +171,7 @@
     }
     // Human titles first: policy/SME partners read guideline names, not ids.
     // The id stays visible in the details panel kicker.
-    return truncate(node.title || node.id || '?', 28);
+    return node.title || node.id || '?';
   }
 
   // Ordered root-first parent chain (for the details-panel breadcrumb).
@@ -174,6 +197,41 @@
     return value.length > max ? `${value.slice(0, max - 1)}…` : value;
   }
 
+  function textWidth(text, font) {
+    if (!measureContext) measureContext = document.createElement('canvas').getContext('2d');
+    if (!measureContext) return String(text).length * 7;
+    measureContext.font = font;
+    return measureContext.measureText(String(text)).width;
+  }
+
+  // Break a title into at most maxLines lines of about maxChars characters.
+  function wrapLabel(text, maxChars = 18, maxLines = 2) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = '';
+    let cut = false;
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (!line || next.length <= maxChars) {
+        line = next;
+        continue;
+      }
+      if (lines.length === maxLines - 1) {
+        line = next;
+        cut = true;
+        break;
+      }
+      lines.push(line);
+      line = word;
+    }
+    if (line) lines.push(line);
+    return lines.map((value, index) => {
+      const last = index === lines.length - 1;
+      if (value.length <= maxChars + 1 && !(last && cut)) return value;
+      return `${value.slice(0, maxChars).replace(/[\s,;:(–—-]+$/, '')}…`;
+    });
+  }
+
   function populateVersions(versions, selected) {
     const select = qs('#policyGraphVersion');
     if (!select) return;
@@ -196,10 +254,12 @@
     const next = qs('#policyGraphNextVersion');
     if (prev && prev.dataset.policyStepperReady !== 'true') {
       prev.dataset.policyStepperReady = 'true';
+      prev.innerHTML = `${ICONS.prev}<span>Previous</span>`;
       prev.addEventListener('click', () => stepVersion(-1));
     }
     if (next && next.dataset.policyStepperReady !== 'true') {
       next.dataset.policyStepperReady = 'true';
+      next.innerHTML = `<span>Next</span>${ICONS.next}`;
       next.addEventListener('click', () => stepVersion(1));
     }
   }
@@ -216,6 +276,8 @@
     updateVersionStepper(select.value);
   }
 
+  // The two buttons keep one label each so the header does not shift while stepping.
+  // The version each one loads is in its tooltip, its accessible name and the note.
   function updateVersionStepper(selected = currentVersion) {
     setupVersionStepper();
     const prev = qs('#policyGraphPrevVersion');
@@ -228,15 +290,19 @@
     const hasNext = index >= 0 && index < list.length - 1;
     if (prev) {
       prev.disabled = !hasPrevious;
-      prev.textContent = hasPrevious ? `Previous: ${list[index - 1]}` : 'Previous';
+      prev.title = hasPrevious ? `Previous: ${list[index - 1]}` : '';
+      prev.setAttribute('aria-label', hasPrevious ? `Load policy version ${list[index - 1]}` : 'No earlier policy version');
     }
     if (next) {
       next.disabled = !hasNext;
-      next.textContent = hasNext ? `Next: ${list[index + 1]}` : 'Next version';
+      next.title = hasNext ? `Next: ${list[index + 1]}` : '';
       next.setAttribute('aria-label', hasNext ? `Load policy version ${list[index + 1]}` : 'Accept a proposal to create the next policy version');
     }
     if (note) {
-      note.textContent = hasNext ? 'loaded version available' : 'accept a proposal to create the next version';
+      const place = index >= 0 && list.length > 1 ? `Version ${index + 1} of ${list.length}. ` : '';
+      note.textContent = hasNext
+        ? `${place}Next: ${list[index + 1]}.`
+        : `${place}Accept a proposal to create the next version.`;
     }
   }
 
@@ -298,31 +364,57 @@
     return fetch(cacheBustedUrl(url), { cache: 'no-store' });
   }
 
+  // [[node.id|label]] links to another guideline when that guideline is in this version.
+  function wikiLink(body) {
+    const cut = body.indexOf('|');
+    const id = (cut < 0 ? body : body.slice(0, cut)).trim();
+    const label = cut < 0 ? body : body.slice(cut + 1).trim();
+    const known = (currentPayload?.nodes || []).some(node => esc(node.id) === id);
+    return known
+      ? `<button type="button" class="policy-inline-link" data-node-id="${id}" title="${id}">${label}</button>`
+      : `<code>${body}</code>`;
+  }
+
   function inlineMarkdown(text) {
     return esc(text)
       .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\[\[([^\]]+)\]\]/g, '<code>$1</code>')
+      .replace(/\[\[([^\]]+)\]\]/g, (match, body) => wikiLink(body))
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/\*([^*]+)\*/g, '<em>$1</em>');
   }
 
+  // The policy files hard-wrap their prose, so wrapped lines are joined into one paragraph
+  // or one list item before they are shown.
   function renderMarkdown(markdown) {
     const lines = stripFrontmatter(markdown).split(/\r?\n/);
     const html = [];
     let listType = null;
+    let items = [];
+    let paragraph = [];
+    const closeParagraph = () => {
+      if (paragraph.length) html.push(`<p>${inlineMarkdown(paragraph.join(' '))}</p>`);
+      paragraph = [];
+    };
     const closeList = () => {
-      if (listType) html.push(`</${listType}>`);
+      if (listType) {
+        html.push(`<${listType}>${items.map(item =>
+          `<li${item.sub ? ' class="policy-md-sub"' : ''}>${inlineMarkdown(item.text)}</li>`).join('')}</${listType}>`);
+      }
       listType = null;
+      items = [];
     };
 
     for (const line of lines) {
       const trimmed = line.trim();
+      const indent = line.length - line.trimStart().length;
       if (!trimmed) {
+        closeParagraph();
         closeList();
         continue;
       }
       const heading = /^(#{1,4})\s+(.+)$/.exec(trimmed);
       if (heading) {
+        closeParagraph();
         closeList();
         const level = Math.min(5, heading[1].length + 2);
         html.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`);
@@ -331,52 +423,110 @@
       const unordered = /^[-*]\s+(.+)$/.exec(trimmed);
       const ordered = /^\d+\.\s+(.+)$/.exec(trimmed);
       if (unordered || ordered) {
+        closeParagraph();
         const desired = ordered ? 'ol' : 'ul';
-        if (listType !== desired) {
+        if (listType !== desired && !(listType && indent >= 2)) {
           closeList();
           listType = desired;
-          html.push(`<${desired}>`);
         }
-        html.push(`<li>${inlineMarkdown((unordered || ordered)[1])}</li>`);
+        items.push({ text: (unordered || ordered)[1], sub: indent >= 2 });
+        continue;
+      }
+      if (listType && indent >= 2 && items.length) {
+        items[items.length - 1].text += ` ${trimmed}`;
         continue;
       }
       closeList();
-      html.push(`<p>${inlineMarkdown(trimmed)}</p>`);
+      paragraph.push(trimmed);
     }
+    closeParagraph();
     closeList();
     return html.join('') || '<p class="muted">No markdown body found.</p>';
   }
 
+  function nodeChip(node) {
+    return `<button type="button" class="policy-node-chip kind-${nodeKind(node)}" data-node-id="${esc(node.id)}" title="${esc(node.id)}"><i aria-hidden="true"></i><span>${esc(truncate(node.title || node.id, 38))}</span></button>`;
+  }
+
+  function sourceHref(node) {
+    if (demoUsesLocalPolicyGraph()) return `${localPolicyBase()}/${encodeURIComponent(node.id)}.md`;
+    const version = currentVersion || currentPayload?.version || policyGraphVersion();
+    return `/policy-graph/${encodeURIComponent(policyGraphArea())}/${encodeURIComponent(version)}/${encodeURIComponent(node.id)}.md`;
+  }
+
+  function panelHint() {
+    const rootId = policyGraphRootId();
+    const hasRoot = (currentPayload?.nodes || []).some(node => node.id === rootId);
+    return `<div class="policy-panel-empty">
+        <span class="policy-panel-empty-mark">${ICONS.graph}</span>
+        <h3>Guideline details</h3>
+        <p class="muted">Select a node or choose a guideline from the list to read the rule, its source and its parent.</p>
+        ${hasRoot ? `<button type="button" class="policy-panel-start" data-node-id="${esc(rootId)}">Open the root guideline</button>` : ''}
+      </div>`;
+  }
+
+  // Other guidelines this one is linked to, grouped by the same link kinds as the legend.
+  function linkedGroups(node) {
+    const byId = new Map((currentPayload?.nodes || []).map(item => [item.id, item]));
+    const groups = new Map();
+    (view?.model?.links || []).forEach(link => {
+      const other = link.sourceId === node.id ? link.targetId : link.targetId === node.id ? link.sourceId : '';
+      if (!other || other === node.parent || !byId.has(other)) return;
+      if (!groups.has(link.kind)) groups.set(link.kind, []);
+      groups.get(link.kind).push(byId.get(other));
+    });
+    return LINK_KINDS.filter(([kind]) => groups.has(kind)).map(([kind, label]) => {
+      const title = label.charAt(0).toUpperCase() + label.slice(1);
+      return `<div class="wide"><dt><i class="policy-link-key ${kind}" aria-hidden="true"></i>${esc(title)}</dt><dd class="policy-chip-row">${groups.get(kind).map(nodeChip).join('')}</dd></div>`;
+    }).join('');
+  }
+
+  function polarityChip(polarity) {
+    const value = String(polarity || 'mixed');
+    const tone = /negative/i.test(value) ? ' ui-chip--risk' : /positive/i.test(value) ? ' ui-chip--good' : '';
+    return `<span class="ui-chip${tone}">${esc(value)}</span>`;
+  }
+
   function panelShell(node, markdownHtml = '<p class="muted">Loading the guideline text…</p>') {
-    const color = nodeColor(node);
-    const clearButton = currentFocus ? '<button id="policyGraphClear" type="button" aria-label="Clear selection and return to full graph">Clear selection</button>' : '';
-    const lineage = lineagePath(node.id, currentPayload?.nodes || []);
+    const nodes = currentPayload?.nodes || [];
+    const kind = nodeKind(node);
+    const lineage = lineagePath(node.id, nodes);
     const crumbs = lineage.length > 1
       ? `<nav class="policy-crumbs" aria-label="Lineage to policy root">${lineage.map((n, i) =>
           i === lineage.length - 1
-            ? `<span class="policy-crumb-current">${esc(truncate(n.title || n.id, 24))}</span>`
-            : `<button type="button" class="policy-crumb" data-node-id="${esc(n.id)}">${esc(truncate(n.title || n.id, 24))}</button>`
+            ? `<span class="policy-crumb-current">${esc(truncate(n.title || n.id, 28))}</span>`
+            : `<button type="button" class="policy-crumb" data-node-id="${esc(n.id)}">${esc(truncate(n.title || n.id, 28))}</button>`
         ).join('<span class="policy-crumb-sep" aria-hidden="true">›</span>')}</nav>`
       : '';
+    const parent = node.parent ? nodes.find(item => item.id === node.parent) : null;
     // Node health for the selected run — published by experiment.js from the
     // per-cycle policy_blame tables (wrong✗/right✓ citations per node). Shown
     // only on click, only when the node was actually cited by wrong votes.
     const health = window.rushNodeHealth?.[node.id];
     const healthRow = health
-      ? `<div><dt>Run health</dt><dd title="${esc(health.tip || '')}">${esc(health.label || '')}</dd></div>`
+      ? `<div class="wide"><dt>Run health</dt><dd title="${esc(health.tip || '')}">${esc(health.label || '')}</dd></div>`
       : '';
-    return `${clearButton}
-      <div class="policy-node-kicker" style="--node-color:${color}">${esc(node.id)}</div>
-      <h3>${esc(node.title || node.id)}</h3>
-      ${crumbs}
+    const drawn = view?.model?.nodes.find(item => item.id === node.id);
+    const newChip = drawn?.isNew && view?.model?.baseline
+      ? `<span class="ui-chip ui-chip--good ui-chip--dot">New since ${esc(view.model.baseline)}</span>`
+      : '';
+    return `<header class="policy-panel-head">
+        <div class="policy-panel-topline">
+          <span class="policy-node-kicker kind-${kind}">${esc(node.id)}</span>
+          <button id="policyGraphClear" type="button" aria-label="Clear selection and return to full graph">${ICONS.close}<span>Clear selection</span></button>
+        </div>
+        <h3>${esc(node.title || node.id)}</h3>
+        ${crumbs}
+      </header>
       <dl class="policy-node-meta">
-        <div><dt>Type</dt><dd>${esc(node.node_type || 'unknown')}</dd></div>
-        <div><dt>Polarity</dt><dd>${esc(node.polarity || 'mixed')}</dd></div>
-        <div><dt>Parent</dt><dd>${esc(node.parent || '—')}</dd></div>
+        <div><dt>Type</dt><dd><span class="policy-kind-chip kind-${kind}"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${shapePath(kind, 7)}"/></svg>${esc(node.node_type || 'unknown')}</span>${newChip}</dd></div>
+        <div><dt>Polarity</dt><dd>${polarityChip(node.polarity)}</dd></div>
+        <div class="wide"><dt>Parent</dt><dd class="policy-chip-row">${parent ? nodeChip(parent) : esc(node.parent || '—')}</dd></div>
+        ${linkedGroups(node)}
         ${healthRow}
       </dl>
       <div id="policyNodeMarkdown" class="policy-node-markdown">${markdownHtml}</div>
-      <p class="policy-node-file">Source: <code>${esc(node.id)}.md</code> in the versioned policy folder.</p>`;
+      <p class="policy-node-file">Source: <a href="${esc(sourceHref(node))}" target="_blank" rel="noopener"><code>${esc(node.id)}.md</code></a> in the versioned policy folder.</p>`;
   }
 
   function renderGuideline(node) {
@@ -399,11 +549,9 @@
         : '<p class="muted">Loading node markdown…</p>';
     panel.innerHTML = panelShell(node, initialMarkdown);
     panel.scrollTop = 0;
+    panel.dataset.nodeId = node.id;
     // Keep slow responses attached to their own selection, even after a second tap.
     const body = panel.querySelector('#policyNodeMarkdown');
-    qs('#policyGraphClear')?.addEventListener('click', () => applySelection(null));
-    panel.querySelectorAll('.policy-crumb').forEach(btn =>
-      btn.addEventListener('click', () => applySelection(btn.dataset.nodeId)));
     if (hasMarkdown || localMarkdownMissing) return;
 
     try {
@@ -455,40 +603,895 @@
     return out;
   }
 
-  function applySelection(id) {
-    currentFocus = id || null;
-    const panel = qs('#policyGraphPanel');
-    // Clear all persistent selection classes first (hover classes are untouched)
-    const picker = qs('#policyNodePicker');
-    if (picker) picker.value = id || '';
-    d3.selectAll('.policy-node').classed('selected ancestor descendant dimmed', false)
-      .attr('aria-pressed', d => d.id === id);
-    d3.selectAll('.policy-link').classed('ancestor-edge descendant-edge dimmed', false);
-    if (!id) {
-      if (panel) panel.innerHTML = PANEL_HINT;
-      return;
+  // ---- model: what is drawn -------------------------------------------------
+
+  // Preserve actual MNIST digits and distinguish added boundary rules.
+  function nodeKeys(nodes) {
+    const keys = new Map();
+    let nextKey = 1;
+    nodes.forEach(d => {
+      if (d.id === policyGraphRootId()) keys.set(d.id, 'R');
+      else if (isDigitNode(d)) keys.set(d.id, nodeLabel(d));
+      else keys.set(d.id, (isMnistDemo() ? 'B' : '') + nextKey++);
+    });
+    return keys;
+  }
+
+  function memoKey(version) {
+    return `${policyGraphArea()}\n${version}`;
+  }
+
+  function baselineFor(version) {
+    const index = availableVersions.indexOf(version);
+    for (let i = index - 1; i >= 0; i -= 1) {
+      const memo = versionMemo.get(memoKey(availableVersions[i]));
+      if (memo) return { version: availableVersions[i], ...memo };
     }
+    return null;
+  }
+
+  function buildModel(payload, width) {
+    const compact = width < COMPACT_BELOW;
+    const source = Array.isArray(payload.nodes) ? payload.nodes : [];
+    const keys = nodeKeys(source);
+    const seen = new Set();
+    const nodes = [];
+    source.forEach(item => {
+      if (!item || seen.has(item.id)) return;
+      seen.add(item.id);
+      nodes.push({
+        id: item.id,
+        title: item.title || item.id,
+        label: nodeLabel(item),
+        parent: item.parent || null,
+        kind: nodeKind(item),
+        key: keys.get(item.id),
+        digit: isDigitNode(item)
+      });
+    });
+
+    // Edges that join the same two nodes in the same way are drawn once.
+    const linkMap = new Map();
+    (Array.isArray(payload.edges) ? payload.edges : []).forEach(edge => {
+      const from = edgeSource(edge);
+      const to = edgeTarget(edge);
+      if (from === to || !seen.has(from) || !seen.has(to)) return;
+      const kind = linkClass({ ...edge, sourceId: from, targetId: to });
+      const [a, b] = naturalCompare(from, to) <= 0 ? [from, to] : [to, from];
+      const key = `${a}\u2194${b}\u2194${kind}`;
+      if (!linkMap.has(key)) linkMap.set(key, { key, pair: `${a}\u2194${b}`, sourceId: a, targetId: b, kind });
+    });
+    const order = new Map(LINK_KINDS.map(([kind], index) => [kind, index]));
+    const links = [...linkMap.values()].sort((a, b) => order.get(a.kind) - order.get(b.kind));
+    const pairCount = new Map();
+    links.forEach(link => {
+      link.lane = pairCount.get(link.pair) || 0;
+      pairCount.set(link.pair, link.lane + 1);
+    });
+    links.forEach(link => { link.lanes = pairCount.get(link.pair); });
+
+    const neighbors = new Map(nodes.map(node => [node.id, new Set([node.id])]));
+    links.forEach(link => {
+      neighbors.get(link.sourceId).add(link.targetId);
+      neighbors.get(link.targetId).add(link.sourceId);
+    });
+
+    const nodeIds = new Set(nodes.map(node => node.id));
+    const linkKeys = new Set(links.map(link => link.key));
+    if (payload.version) versionMemo.set(memoKey(payload.version), { nodes: nodeIds, links: linkKeys });
+    const baseline = payload.version ? baselineFor(payload.version) : null;
+    let marked = 0;
+    if (baseline) {
+      nodes.forEach(node => { node.isNew = !baseline.nodes.has(node.id); marked += node.isNew ? 1 : 0; });
+      links.forEach(link => { link.isNew = !baseline.links.has(link.key); marked += link.isNew ? 1 : 0; });
+    }
+    return { nodes, links, neighbors, compact, baseline: baseline && marked ? baseline.version : '' };
+  }
+
+  // ---- layout ---------------------------------------------------------------
+
+  function shapePath(kind, r) {
+    const f = value => Math.round(value * 100) / 100;
+    if (kind === 'boundary') {
+      const s = f(r * 1.3);
+      return `M0,${-s}L${s},0L0,${s}L${-s},0Z`;
+    }
+    if (kind === 'exception') {
+      const s = f(r * 0.94);
+      const c = f(s * 0.36);
+      return `M${-s + c},${-s}H${s - c}Q${s},${-s} ${s},${-s + c}V${s - c}Q${s},${s} ${s - c},${s}H${-s + c}Q${-s},${s} ${-s},${s - c}V${-s + c}Q${-s},${-s} ${-s + c},${-s}Z`;
+    }
+    if (kind === 'negative' || kind === 'provenance') {
+      const sides = kind === 'negative' ? 6 : 5;
+      const s = r * (kind === 'negative' ? 1.12 : 1.18);
+      const turn = kind === 'negative' ? 0 : -Math.PI / 2;
+      const points = d3.range(sides).map(i => {
+        const angle = turn + (i / sides) * Math.PI * 2;
+        return `${f(Math.cos(angle) * s)},${f(Math.sin(angle) * s)}`;
+      });
+      return `M${points.join('L')}Z`;
+    }
+    return `M${-r},0A${r},${r} 0 1,0 ${r},0A${r},${r} 0 1,0 ${-r},0Z`;
+  }
+
+  // Tree links and links to the root are straight. The rest bow towards the centre and
+  // swing around the root, so a pair on opposite sides of the ring does not run through it.
+  function linkCurve(link, a, b, layout) {
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const lane = (link.lane - (link.lanes - 1) / 2) * 18;
+    const tree = layout.parentOf.get(link.sourceId) === link.targetId || layout.parentOf.get(link.targetId) === link.sourceId;
+    if (tree || link.sourceId === layout.rootId || link.targetId === layout.rootId) {
+      return { x: mx - ((b.y - a.y) / length) * lane, y: my + ((b.x - a.x) / length) * lane };
+    }
+    let nx = mx - layout.cx;
+    let ny = my - layout.cy;
+    const distance = Math.hypot(nx, ny);
+    if (distance < 1) {
+      nx = -(b.y - a.y) / length;
+      ny = (b.x - a.x) / length;
+    } else {
+      nx /= distance;
+      ny /= distance;
+    }
+    const bow = Math.max(-Math.min(distance * 0.42, length * 0.22), 2 * (layout.clearance - distance)) + lane;
+    return { x: mx + nx * bow, y: my + ny * bow };
+  }
+
+  function linkPath(link, a, b, layout) {
+    const f = value => Math.round(value * 10) / 10;
+    const c = linkCurve(link, a, b, layout);
+    return `M${f(a.x)},${f(a.y)}Q${f(c.x)},${f(c.y)} ${f(b.x)},${f(b.y)}`;
+  }
+
+  // A radial tree. Every guideline without children sits on the outer ring, families sit
+  // inside it, and the root is in the middle. A boundary or exception that belongs to one
+  // guideline sits just outside that guideline, so the ring keeps its shape when a version
+  // adds one. The layout is a pure function of the node ids and the canvas size: the same
+  // version always lands in the same place.
+  function computeLayout(model, width, height) {
+    const { nodes, links, compact } = model;
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const root = byId.get(policyGraphRootId()) || nodes.find(node => node.kind === 'root') || null;
+    const rootId = root ? root.id : '\u0000root';
+
+    const parentOf = new Map();
+    nodes.forEach(node => {
+      if (node.id === rootId) return;
+      let parent = node.parent && node.parent !== node.id && node.parent !== rootId && byId.has(node.parent) ? node.parent : null;
+      if (!parent) {
+        const parts = String(node.id).split('.');
+        for (let i = parts.length - 1; i > 0 && !parent; i -= 1) {
+          const candidate = parts.slice(0, i).join('.');
+          if (candidate !== rootId && candidate !== node.id && byId.has(candidate)) parent = candidate;
+        }
+      }
+      parentOf.set(node.id, parent || rootId);
+    });
+    // A parent chain that loops back on itself hangs from the root instead.
+    nodes.forEach(node => {
+      const seen = new Set([node.id]);
+      let cur = parentOf.get(node.id);
+      while (cur && cur !== rootId) {
+        if (seen.has(cur)) { parentOf.set(node.id, rootId); break; }
+        seen.add(cur);
+        cur = parentOf.get(cur);
+      }
+    });
+    const hasChildren = new Set(parentOf.values());
+    const satellites = new Map();
+    nodes.forEach(node => {
+      const parent = parentOf.get(node.id);
+      if (!parent || parent === rootId || hasChildren.has(node.id)) return;
+      if (node.kind !== 'boundary' && node.kind !== 'exception') return;
+      if (!satellites.has(parent)) satellites.set(parent, []);
+      satellites.get(parent).push(node.id);
+    });
+    const isSatellite = new Set([...satellites.values()].flat());
+
+    const rows = [{ id: rootId, parentId: '' }];
+    nodes.forEach(node => {
+      if (node.id !== rootId && !isSatellite.has(node.id)) rows.push({ id: node.id, parentId: parentOf.get(node.id) });
+    });
+    const tree = d3.stratify().id(d => d.id).parentId(d => d.parentId)(rows)
+      .sort((a, b) => naturalCompare(a.id, b.id));
+    d3.cluster().size([Math.PI * 2, 1]).separation((a, b) => (a.parent === b.parent ? 1 : 1.3))(tree);
+    const leaves = tree.leaves();
+    const turn = -Math.PI / 2 - (leaves.length && leaves[0] !== tree ? leaves[0].x : 0);
+    const polar = new Map();
+    tree.each(item => { polar.set(item.id, { angle: item.x + turn, reach: item === tree ? 0 : item.y, depth: item.depth }); });
+    const inner = new Set();
+    tree.each(item => { if (item.children && item !== tree) inner.add(item.id); });
+    const reaches = [...new Set([...polar.values()].map(p => p.reach).filter(reach => reach > 0))].sort((a, b) => a - b);
+
+    nodes.forEach(node => {
+      const inside = compact || node.digit;
+      node.inside = inside ? String(node.key) : '';
+      node.lines = inside ? [] : wrapLabel(node.label, 21, 3);
+      // Labels inside the rings sit on a plate, because links run behind them.
+      node.plate = !inside && (node.id === rootId || inner.has(node.id));
+      if (node.id === rootId) node.r = compact ? 19 : 18;
+      else if (compact) node.r = 16;
+      else if (node.digit) node.r = 17;
+      else node.r = hasChildren.has(node.id) ? 11 : 9;
+      node.labelWidth = node.lines.length ? Math.max(...node.lines.map(line => textWidth(line, LABEL_FONT))) * 1.05 + 2 : 0;
+      node.labelHeight = node.lines.length * 15;
+    });
+
+    const gap = compact ? 46 : 60;
+    const rootRadius = root ? root.r : 0;
+    const layout = { rootId, parentOf, cx: width / 2, cy: height / 2, clearance: rootRadius + 16 };
+
+    const place = (rx, ry, cx, cy) => {
+      const pos = new Map();
+      nodes.forEach(node => {
+        const p = polar.get(node.id);
+        if (!p) return;
+        pos.set(node.id, {
+          x: cx + Math.cos(p.angle) * p.reach * rx,
+          y: cy + Math.sin(p.angle) * p.reach * ry,
+          angle: p.angle,
+          r: node.r
+        });
+      });
+      satellites.forEach((ids, parent) => {
+        const at = pos.get(parent);
+        if (!at) return;
+        const base = Math.hypot(at.x - cx, at.y - cy) < 1 ? -Math.PI / 2 : Math.atan2(at.y - cy, at.x - cx);
+        ids.slice().sort(naturalCompare).forEach((id, index) => {
+          const angle = base + (index - (ids.length - 1) / 2) * 0.62;
+          pos.set(id, { x: at.x + Math.cos(angle) * gap, y: at.y + Math.sin(angle) * gap, angle, r: byId.get(id).r });
+        });
+      });
+
+      const frame = { ...layout, cx, cy };
+      const samples = [];
+      links.forEach(link => {
+        const a = pos.get(link.sourceId);
+        const b = pos.get(link.targetId);
+        if (!a || !b) return;
+        const c = linkCurve(link, a, b, frame);
+        for (let t = 0.06; t < 0.95; t += 0.074) {
+          const u = 1 - t;
+          samples.push({ x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y });
+        }
+      });
+
+      // Labels go on the outward side of a node first. Each candidate is scored against
+      // the nodes, the links and the labels already placed.
+      const placed = [];
+      const labelOrder = nodes.filter(node => node.lines.length && pos.has(node.id))
+        .sort((a, b) => Number(b.plate) - Number(a.plate) || pos.get(a.id).angle - pos.get(b.id).angle);
+      labelOrder.forEach(node => {
+        const at = pos.get(node.id);
+        const cos = node.id === rootId ? 0 : Math.cos(at.angle);
+        const sin = node.id === rootId ? 1 : Math.sin(at.angle);
+        const w = node.labelWidth + (node.plate ? 14 : 0);
+        const h = node.labelHeight + (node.plate ? 8 : 0);
+        const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + (node.plate ? 8 : 6);
+        const side = dir => ({ anchor: dir > 0 ? 'start' : 'end', x0: dir > 0 ? at.x + reach : at.x - reach - w, y0: at.y - h / 2 });
+        const stack = dir => ({ anchor: 'middle', x0: at.x - w / 2, y0: dir > 0 ? at.y + reach : at.y - reach - h });
+        const sideFirst = Math.abs(cos) >= 0.42;
+        const horizontal = cos >= 0 ? 1 : -1;
+        const vertical = sin >= 0 ? 1 : -1;
+        const options = sideFirst
+          ? [side(horizontal), stack(vertical), stack(-vertical), side(-horizontal)]
+          : [stack(vertical), side(horizontal), side(-horizontal), stack(-vertical)];
+        let best = null;
+        let bestCost = Infinity;
+        options.forEach((option, index) => {
+          const box = { x0: option.x0, y0: option.y0, x1: option.x0 + w, y1: option.y0 + h };
+          let cost = index * 1.6;
+          pos.forEach((other, id) => {
+            if (id === node.id) return;
+            const px = Math.max(box.x0, Math.min(other.x, box.x1));
+            const py = Math.max(box.y0, Math.min(other.y, box.y1));
+            if ((px - other.x) ** 2 + (py - other.y) ** 2 < (other.r + 5) ** 2) cost += 14;
+          });
+          placed.forEach(other => {
+            if (box.x0 < other.x1 + 3 && box.x1 > other.x0 - 3 && box.y0 < other.y1 + 2 && box.y1 > other.y0 - 2) cost += 18;
+          });
+          samples.forEach(point => {
+            if (point.x > box.x0 && point.x < box.x1 && point.y > box.y0 && point.y < box.y1) cost += node.plate ? 0.35 : 1;
+          });
+          if (cost < bestCost) {
+            bestCost = cost;
+            best = { ...option, box };
+          }
+        });
+        placed.push(best.box);
+        const pad = node.plate ? 7 : 0;
+        at.label = {
+          anchor: best.anchor,
+          x: (best.anchor === 'start' ? best.box.x0 + pad : best.anchor === 'end' ? best.box.x1 - pad : (best.box.x0 + best.box.x1) / 2) - at.x,
+          y: best.box.y0 + (node.plate ? 4 : 0) + 11 - at.y,
+          box: { x: best.box.x0 - at.x, y: best.box.y0 - at.y, w, h }
+        };
+      });
+
+      const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      const grow = (x0, y0, x1, y1) => {
+        box.x0 = Math.min(box.x0, x0); box.y0 = Math.min(box.y0, y0);
+        box.x1 = Math.max(box.x1, x1); box.y1 = Math.max(box.y1, y1);
+      };
+      pos.forEach(at => grow(at.x - at.r - 7, at.y - at.r - 7, at.x + at.r + 7, at.y + at.r + 7));
+      placed.forEach(label => grow(label.x0, label.y0, label.x1, label.y1));
+      return { pos, box };
+    };
+
+    // Shrink the rings until the nodes and their labels fit, then centre what was drawn.
+    const margin = compact ? 8 : 12;
+    let rx = Math.max(70, width / 2 - 26);
+    let ry = Math.max(70, height / 2 - 26);
+    let cx = width / 2;
+    let cy = height / 2;
+    let fitted = null;
+    for (let i = 0; i < 8; i += 1) {
+      rx = Math.min(rx, ry * 1.42);
+      ry = Math.min(ry, rx * 1.28);
+      fitted = place(rx, ry, cx, cy);
+      if (!Number.isFinite(fitted.box.x0)) break;
+      const overX = (fitted.box.x1 - fitted.box.x0 - (width - margin * 2)) / 2;
+      const overY = (fitted.box.y1 - fitted.box.y0 - (height - margin * 2)) / 2;
+      const shiftX = width / 2 - (fitted.box.x0 + fitted.box.x1) / 2;
+      const shiftY = height / 2 - (fitted.box.y0 + fitted.box.y1) / 2;
+      if (overX < 0.5 && overY < 0.5 && Math.abs(shiftX) < 0.5 && Math.abs(shiftY) < 0.5) break;
+      if (overX > 0) rx = Math.max(64, rx - overX);
+      if (overY > 0) ry = Math.max(64, ry - overY);
+      cx += shiftX;
+      cy += shiftY;
+    }
+    // If the canvas is too small even for the smallest rings, the home view scales down.
+    const box = fitted.box;
+    const k = Number.isFinite(box.x0)
+      ? Math.min(1, (width - margin * 2) / (box.x1 - box.x0), (height - margin * 2) / (box.y1 - box.y0))
+      : 1;
+    const home = k < 0.999
+      ? { k, x: width / 2 - k * (box.x0 + box.x1) / 2, y: height / 2 - k * (box.y0 + box.y1) / 2 }
+      : { k: 1, x: 0, y: 0 };
+    return {
+      ...layout,
+      cx,
+      cy,
+      pos: fitted.pos,
+      home,
+      rings: reaches.map(reach => ({ reach, rx: rx * reach, ry: ry * reach })),
+      far: Math.max(rx, ry) + gap
+    };
+  }
+
+  // ---- drawing --------------------------------------------------------------
+
+  function smooth(selection, duration) {
+    return motionOk() && isShown(view?.canvas) ? selection.transition().duration(duration).ease(d3.easeCubicOut) : selection;
+  }
+
+  function homeTransform() {
+    const home = view?.layout?.home || { k: 1, x: 0, y: 0 };
+    return d3.zoomIdentity.translate(home.x, home.y).scale(home.k);
+  }
+
+  function goHome(animate) {
+    if (!view) return;
+    view.userZoomed = false;
+    view.svg.interrupt('zoom');
+    (animate ? smooth(view.svg, 320) : view.svg).call(view.zoom.transform, homeTransform());
+  }
+
+  function ensureShell(wrap) {
+    if (view && view.wrap === wrap && wrap.contains(view.svgNode)) return view;
+    view?.observer?.disconnect();
+    view?.seen?.disconnect();
+    wrap.innerHTML = `<div class="policy-graph-layout">
+        <div class="policy-graph-stage">
+          <div class="policy-graph-tools">
+            <select id="policyNodePicker" aria-label="Choose a guideline" aria-controls="policyGraphPanel"></select>
+            <div class="policy-graph-zoom" role="group" aria-label="Graph zoom">
+              <button type="button" data-scale="0.75" aria-label="Zoom out" title="Zoom out">${ICONS.minus}</button>
+              <button type="button" data-scale="1.33" aria-label="Zoom in" title="Zoom in">${ICONS.plus}</button>
+              <button type="button" data-scale="reset" aria-label="Reset graph zoom and position">${ICONS.fit}<span>Reset</span></button>
+            </div>
+          </div>
+          <div class="policy-graph-canvas" aria-label="Interactive policy graph">
+            <svg id="policyGraphSvg" role="group" aria-describedby="policyGraphKeys"></svg>
+            <p class="policy-graph-keys" id="policyGraphKeys">Arrow keys move between guidelines. Enter opens one. Escape clears the selection. Plus, minus and zero change the zoom.</p>
+          </div>
+          <div class="policy-graph-key">
+            <div class="policy-graph-legend" role="group" aria-label="Graph legend"></div>
+            <p class="policy-graph-hint"><span class="for-mouse">Drag to pan. Ctrl or ⌘ + scroll to zoom.</span><span class="for-touch">Pinch to zoom. Tap a node to read it.</span></p>
+          </div>
+        </div>
+        <div class="policy-graph-side">
+          <aside id="policyGraphPanel" class="policy-graph-panel" aria-live="polite"></aside>
+        </div>
+      </div>`;
+    const svgNode = wrap.querySelector('#policyGraphSvg');
+    const svg = d3.select(svgNode);
+    const viewport = svg.append('g').attr('class', 'policy-graph-viewport');
+    const canvas = wrap.querySelector('.policy-graph-canvas');
+    const size = canvas.getBoundingClientRect();
+    const fresh = {
+      wrap,
+      svgNode,
+      svg,
+      viewport,
+      canvas,
+      rings: viewport.append('g').attr('class', 'policy-rings'),
+      links: viewport.append('g').attr('class', 'policy-links'),
+      nodes: viewport.append('g').attr('class', 'policy-nodes'),
+      callout: viewport.append('g').attr('class', 'policy-callout').attr('aria-hidden', 'true').style('display', 'none'),
+      panel: wrap.querySelector('#policyGraphPanel'),
+      picker: wrap.querySelector('#policyNodePicker'),
+      legend: wrap.querySelector('.policy-graph-legend'),
+      width: size.width >= 40 ? Math.round(size.width) : DEFAULT_WIDTH,
+      height: size.height >= 40 ? Math.round(size.height) : DEFAULT_HEIGHT,
+      pinned: new Map(),
+      last: new Map(),
+      area: policyGraphArea(),
+      hoverId: null,
+      keyId: null,
+      userZoomed: false,
+      woke: false,
+      model: null,
+      layout: null
+    };
+    fresh.callout.append('rect').attr('rx', 9);
+    fresh.callout.append('text').attr('class', 'policy-callout-title');
+    fresh.callout.append('text').attr('class', 'policy-callout-id');
+    view = fresh;
+
+    fresh.zoom = d3.zoom()
+      .scaleExtent([0.6, 4])
+      // The page keeps the plain wheel and the one-finger swipe, so the graph never traps
+      // scrolling. Zoom takes Ctrl or ⌘ with the wheel, a trackpad pinch or two fingers.
+      .filter(event => {
+        if (event.type === 'wheel') return event.ctrlKey || event.metaKey;
+        if (event.type === 'dblclick') return false;
+        if (event.type.startsWith('touch')) return event.touches.length > 1 || fresh.userZoomed;
+        return !event.button && !event.ctrlKey;
+      })
+      .on('zoom', event => {
+        viewport.attr('transform', event.transform);
+        if (event.sourceEvent) fresh.userZoomed = true;
+        svg.classed('is-zoomed', fresh.userZoomed);
+      });
+    svg.call(fresh.zoom);
+
+    wrap.querySelectorAll('[data-scale]').forEach(button => button.addEventListener('click', () => {
+      if (view !== fresh) return;
+      if (button.dataset.scale === 'reset') {
+        fresh.pinned.clear();
+        draw({ animate: true });
+        goHome(true);
+        return;
+      }
+      fresh.userZoomed = true;
+      svg.classed('is-zoomed', true);
+      smooth(svg, 220).call(fresh.zoom.scaleBy, Number(button.dataset.scale));
+    }));
+    fresh.picker.addEventListener('change', event => applySelection(event.target.value));
+    fresh.panel.addEventListener('click', event => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('#policyGraphClear')) {
+        applySelection(null);
+        fresh.nodes.selectAll('g.policy-node').filter(d => d.id === fresh.layout?.rootId).each(function() { this.focus({ preventScroll: true }); });
+        return;
+      }
+      const jump = target?.closest('[data-node-id]');
+      if (jump) applySelection(jump.dataset.nodeId);
+    });
+    svgNode.addEventListener('keydown', onGraphKey);
+
+    const resized = (width, height) => {
+      if (view !== fresh || width < 40 || height < 40) return;
+      const w = Math.round(width);
+      const h = Math.round(height);
+      if (w === fresh.width && h === fresh.height) return;
+      fresh.width = w;
+      fresh.height = h;
+      draw({ animate: false });
+      goHome(false);
+      wake();
+    };
+    if ('ResizeObserver' in window) {
+      fresh.observer = new ResizeObserver(entries => {
+        const rect = entries[entries.length - 1].contentRect;
+        resized(rect.width, rect.height);
+      });
+      fresh.observer.observe(canvas);
+    } else {
+      window.addEventListener('resize', () => {
+        const rect = canvas.getBoundingClientRect();
+        resized(rect.width, rect.height);
+      });
+    }
+    // The first time the graph scrolls into view, a ripple runs outwards from the root.
+    if ('IntersectionObserver' in window) {
+      const seen = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        seen.disconnect();
+        wake();
+      }, { threshold: 0.35 });
+      seen.observe(canvas);
+      fresh.seen = seen;
+    }
+    // Label widths are measured before the web font arrives. Lay out once more when it has.
+    document.fonts?.ready?.then(() => { if (view === fresh && currentPayload) draw({ animate: false }); });
+    return fresh;
+  }
+
+  function wake() {
+    const v = view;
+    if (!v || v.woke || !motionOk() || !isShown(v.canvas)) return;
+    const rect = v.canvas.getBoundingClientRect();
+    if (rect.bottom < 80 || rect.top > window.innerHeight - 80) return;
+    v.woke = true;
+    v.svg.classed('is-waking', true);
+    window.setTimeout(() => v.svg.classed('is-waking', false), 1700);
+  }
+
+  function updateChrome(payload, model) {
+    const v = view;
+    qs('#policyGraphTitle').textContent = payload.title || promptVersionLabel();
+    qs('#policyGraphBlurb').textContent = 'Select a node to trace its connections and read the guideline. On small screens, match the node labels to the list. R marks the root.';
+    v.svg.attr('aria-label', `Policy graph ${payload.version || ''}`.trim());
+
+    const options = `<option value="">Choose a guideline</option>${model.nodes.map(node =>
+      `<option value="${esc(node.id)}">${esc(node.key)} · ${esc(node.title)}</option>`).join('')}`;
+    if (v.pickerHtml !== options) {
+      v.picker.innerHTML = options;
+      v.pickerHtml = options;
+    }
+    v.picker.value = currentFocus || '';
+
+    const kinds = new Set(model.nodes.map(node => node.kind));
+    const lineKinds = new Set(model.links.map(link => link.kind));
+    // Every node shape and line style present in THIS graph gets a legend entry — partners
+    // shouldn't have to guess what a dashed vs solid connection means.
+    const nodeItems = NODE_KINDS.filter(kind => kinds.has(kind)).map(kind =>
+      `<span class="policy-legend-item kind-${kind}"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${shapePath(kind, 7)}"/></svg>${esc(kindLabel(kind))}</span>`).join('');
+    const lineItems = LINK_KINDS.filter(([kind]) => lineKinds.has(kind)).map(([kind, label]) =>
+      `<span class="policy-legend-item"><svg class="policy-legend-stroke" viewBox="0 0 30 8" aria-hidden="true"><path class="policy-link ${kind}" d="M1,4H29"/></svg>${esc(label)}</span>`).join('');
+    const newItem = model.baseline
+      ? `<span class="policy-legend-item is-new"><i aria-hidden="true"></i>new since ${esc(model.baseline)}</span>`
+      : '';
+    const legend = `<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
+      ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}`;
+    if (v.legendHtml !== legend) {
+      v.legend.innerHTML = legend;
+      v.legendHtml = legend;
+    }
+  }
+
+  function nodeAria(node, model) {
+    const fresh = node.isNew && model.baseline ? `, new since ${model.baseline}` : '';
+    return `${node.title} (${node.id}), ${kindLabel(node.kind)}${fresh}`;
+  }
+
+  function draw({ animate = false } = {}) {
+    const v = view;
+    const payload = currentPayload;
+    if (!v || !payload) return;
+    const model = buildModel(payload, v.width);
+    const layout = computeLayout(model, v.width, v.height);
+    v.model = model;
+    v.layout = layout;
+    updateChrome(payload, model);
+
+    const moving = animate && motionOk() && isShown(v.canvas);
+    const byId = new Map(model.nodes.map(node => [node.id, node]));
+    model.nodes.forEach(node => {
+      const at = layout.pos.get(node.id) || { x: layout.cx, y: layout.cy, r: node.r };
+      const pin = v.pinned.get(node.id);
+      node.x = pin ? pin.fx * v.width : at.x;
+      node.y = pin ? pin.fy * v.height : at.y;
+      node.at = at;
+    });
+    model.links.forEach(link => {
+      link.d = linkPath(link, byId.get(link.sourceId), byId.get(link.targetId), layout);
+    });
+
+    v.svg.attr('viewBox', `0 0 ${v.width} ${v.height}`).classed('is-compact', model.compact);
+    v.zoom.extent([[0, 0], [v.width, v.height]])
+      .translateExtent([[-v.width * 0.6, -v.height * 0.6], [v.width * 1.6, v.height * 1.6]]);
+    if (!v.userZoomed) {
+      v.svg.interrupt('zoom');
+      v.svg.call(v.zoom.transform, homeTransform());
+    }
+    const shift = selection => (moving ? selection.transition('layout').duration(560).ease(d3.easeCubicInOut) : selection.interrupt('layout'));
+
+    const ring = v.rings.selectAll('ellipse').data(layout.rings, (d, i) => i);
+    ring.exit().remove();
+    shift(ring.enter().append('ellipse').attr('class', 'policy-ring')
+      .attr('cx', layout.cx).attr('cy', layout.cy).attr('rx', d => d.rx).attr('ry', d => d.ry)
+      .merge(ring))
+      .attr('cx', layout.cx).attr('cy', layout.cy).attr('rx', d => d.rx).attr('ry', d => d.ry);
+
+    const link = v.links.selectAll('path.policy-link').data(model.links, d => d.key);
+    if (moving) link.exit().interrupt('layout').transition('layout').duration(240).attr('opacity', 0).remove();
+    else link.exit().interrupt('layout').remove();
+    const linkEnter = link.enter().append('path').attr('d', d => d.d);
+    if (moving) linkEnter.attr('opacity', 0);
+    const allLinks = linkEnter.merge(link)
+      .attr('class', d => `policy-link ${d.kind}${d.isNew ? ' is-new' : ''}`);
+    if (moving) allLinks.transition('layout').duration(560).ease(d3.easeCubicInOut).attr('d', d => d.d).attr('opacity', 1).on('end', function() { this.removeAttribute('opacity'); });
+    else allLinks.interrupt('layout').attr('d', d => d.d).attr('opacity', null);
+
+    const node = v.nodes.selectAll('g.policy-node').data(model.nodes, d => d.id);
+    if (moving) node.exit().interrupt('layout').transition('layout').duration(240).attr('opacity', 0).remove();
+    else node.exit().interrupt('layout').remove();
+    const nodeEnter = node.enter().append('g')
+      .attr('role', 'button')
+      .attr('aria-controls', 'policyGraphPanel')
+      .attr('transform', d => {
+        // A node new to the picture grows out of its parent.
+        const from = moving ? v.last.get(layout.parentOf.get(d.id)) : null;
+        return `translate(${from ? from.x : d.x},${from ? from.y : d.y})`;
+      });
+    if (moving) nodeEnter.attr('opacity', 0);
+    nodeEnter.append('circle').attr('class', 'policy-node-hit');
+    const bodyEnter = nodeEnter.append('g').attr('class', 'policy-node-body');
+    bodyEnter.append('circle').attr('class', 'policy-node-halo');
+    bodyEnter.append('circle').attr('class', 'policy-node-focus');
+    bodyEnter.append('path').attr('class', 'policy-node-shape');
+    bodyEnter.append('circle').attr('class', 'policy-node-core');
+    bodyEnter.append('text').attr('class', 'policy-map-id').attr('text-anchor', 'middle').attr('dy', '.36em');
+    bodyEnter.append('circle').attr('class', 'policy-node-new');
+    const labelEnter = nodeEnter.append('g').attr('class', 'policy-node-label');
+    labelEnter.append('rect').attr('class', 'policy-label-plate').attr('rx', 7);
+    labelEnter.append('text').attr('class', 'policy-map-title');
+    nodeEnter
+      .on('pointerenter', (event, d) => { if (event.pointerType !== 'touch') setHover(d.id); })
+      .on('pointerleave', () => setHover(null))
+      .on('focus', function(event, d) { if (this.matches(':focus-visible')) setKeyFocus(d.id); })
+      .on('blur', () => setKeyFocus(null))
+      .on('click', (event, d) => {
+        event.stopPropagation();
+        applySelection(d.id);
+      });
+    // Nodes can be dragged with a mouse. Touch keeps its taps and the page scroll.
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      nodeEnter.call(d3.drag()
+        .filter(event => !event.button && !event.ctrlKey && event.type === 'mousedown')
+        .on('start', function() { d3.select(this).interrupt('layout'); })
+        .on('drag', function(event, d) {
+          d.x = event.x;
+          d.y = event.y;
+          d.dragged = true;
+          d3.select(this).attr('transform', `translate(${d.x},${d.y})`).classed('is-dragging', true);
+          redrawLinksOf(d.id);
+          setHover(null);
+        })
+        .on('end', function(event, d) {
+          d3.select(this).classed('is-dragging', false);
+          if (!d.dragged) return;
+          v.pinned.set(d.id, { fx: d.x / v.width, fy: d.y / v.height });
+          v.last.set(d.id, { x: d.x, y: d.y });
+        }));
+    }
+
+    const allNodes = nodeEnter.merge(node)
+      .attr('class', d => `policy-node kind-${d.kind}${d.isNew ? ' is-new' : ''}${d.inside ? ' has-key' : ''}${d.plate ? ' has-plate' : ''}`)
+      .attr('aria-label', d => nodeAria(d, model))
+      .style('--pg-delay', d => `${Math.round(Math.min(1, Math.hypot(d.x - layout.cx, d.y - layout.cy) / layout.far) * 520)}ms`);
+    allNodes.each(function(d) {
+      const group = d3.select(this);
+      const reach = d.r * (d.kind === 'boundary' ? 1.3 : 1);
+      group.select('.policy-node-hit').attr('r', Math.max(22, reach + 6));
+      group.select('.policy-node-halo').attr('r', reach + 9);
+      group.select('.policy-node-focus').attr('r', reach + 5);
+      group.select('.policy-node-shape').attr('d', shapePath(d.kind, d.r));
+      group.select('.policy-node-core').attr('r', d.kind === 'root' && !d.inside ? 5 : 0);
+      group.select('.policy-map-id').text(d.inside);
+      group.select('.policy-node-new').attr('r', d.isNew ? 4.5 : 0).attr('cx', reach * 0.74).attr('cy', -reach * 0.74);
+      const label = group.select('.policy-node-label');
+      const text = label.select('text');
+      const place = d.at.label;
+      label.style('display', place ? null : 'none');
+      if (!place) return;
+      const signature = `${place.anchor}|${d.lines.join('\n')}`;
+      if (text.attr('data-signature') !== signature) {
+        text.attr('data-signature', signature).attr('text-anchor', place.anchor).selectAll('tspan').remove();
+        d.lines.forEach((line, index) => text.append('tspan').attr('x', 0).attr('dy', index ? 15 : 0).text(line));
+      }
+      label.select('rect')
+        .attr('x', place.box.x - place.x).attr('y', place.box.y - place.y)
+        .attr('width', d.plate ? place.box.w : 0).attr('height', d.plate ? place.box.h : 0);
+      const to = `translate(${Math.round(place.x * 10) / 10},${Math.round(place.y * 10) / 10})`;
+      if (moving && label.attr('transform')) label.transition('layout').duration(560).ease(d3.easeCubicInOut).attr('transform', to);
+      else label.interrupt('layout').attr('transform', to);
+    });
+    if (moving) allNodes.transition('layout').duration(560).ease(d3.easeCubicInOut).attr('transform', d => `translate(${d.x},${d.y})`).attr('opacity', 1).on('end', function() { this.removeAttribute('opacity'); });
+    else allNodes.interrupt('layout').attr('transform', d => `translate(${d.x},${d.y})`).attr('opacity', null);
+
+    v.last = new Map(model.nodes.map(d => [d.id, { x: d.x, y: d.y }]));
+    paintState();
+
+    const pulse = model.nodes.map(d => d.id).filter(id => pendingPulseNodeIds.has(id));
+    if (pulse.length) {
+      const hit = allNodes.filter(d => pulse.includes(d.id)).classed('pulse-new', true);
+      pulse.forEach(id => pendingPulseNodeIds.delete(id));
+      window.setTimeout(() => hit.classed('pulse-new', false), 2400);
+    }
+  }
+
+  function redrawLinksOf(id) {
+    const v = view;
+    if (!v?.model) return;
+    const byId = new Map(v.model.nodes.map(node => [node.id, node]));
+    v.links.selectAll('path.policy-link')
+      .filter(d => d.sourceId === id || d.targetId === id)
+      .interrupt('layout')
+      .attr('d', d => { d.d = linkPath(d, byId.get(d.sourceId), byId.get(d.targetId), v.layout); return d.d; });
+  }
+
+  // ---- selection, hover and keyboard ----------------------------------------
+
+  function paintState() {
+    const v = view;
+    if (!v?.model) return;
+    const model = v.model;
+    const id = currentFocus && model.neighbors.has(currentFocus) ? currentFocus : null;
     const nodes = currentPayload?.nodes || [];
-    const ancestors = ancestorChain(id, nodes);
-    const descendants = descendantSet(id, nodes);
-    const related = new Set([id, ...ancestors, ...descendants]);
-    d3.selectAll('.policy-node')
+    const ancestors = id ? ancestorChain(id, nodes) : new Set();
+    const descendants = id ? descendantSet(id, nodes) : new Set();
+    const near = id ? model.neighbors.get(id) : new Set();
+    const related = new Set([...(id ? [id] : []), ...ancestors, ...descendants, ...near]);
+    const lit = v.hoverId && model.neighbors.has(v.hoverId) ? v.hoverId : (v.keyId && model.neighbors.has(v.keyId) ? v.keyId : null);
+    const litSet = lit ? model.neighbors.get(lit) : new Set();
+    const tabStop = v.keyId || id || v.layout.rootId;
+    const hasTabStop = model.nodes.some(node => node.id === tabStop);
+
+    v.nodes.selectAll('g.policy-node')
       .classed('selected', d => d.id === id)
       .classed('ancestor', d => ancestors.has(d.id))
       .classed('descendant', d => descendants.has(d.id))
-      .classed('dimmed', d => !related.has(d.id));
-    d3.selectAll('.policy-link')
-      .classed('ancestor-edge', d => (ancestors.has(d.sourceId) && (d.targetId === id || ancestors.has(d.targetId))) || (ancestors.has(d.targetId) && (d.sourceId === id || ancestors.has(d.sourceId))))
-      .classed('descendant-edge', d => (descendants.has(d.sourceId) || d.sourceId === id) && (descendants.has(d.targetId) || d.targetId === id))
-      .classed('dimmed', d => !(related.has(d.sourceId) && related.has(d.targetId)));
-    const node = nodes.find(n => n.id === id);
-    if (node) openPanel(node);
+      .classed('neighbor', d => d.id !== id && near.has(d.id))
+      .classed('dimmed', d => !!id && !related.has(d.id))
+      .classed('hover-trace', d => !!lit && litSet.has(d.id))
+      .classed('hover-dim', d => !!lit && !litSet.has(d.id))
+      .classed('is-lit', d => d.id === lit)
+      .attr('aria-pressed', d => String(d.id === id))
+      .attr('tabindex', (d, index) => ((hasTabStop ? d.id === tabStop : index === 0) ? 0 : -1));
+    const inChain = (d, set) => (set.has(d.sourceId) || d.sourceId === id) && (set.has(d.targetId) || d.targetId === id);
+    v.links.selectAll('path.policy-link')
+      .classed('trace', d => !!id && (d.sourceId === id || d.targetId === id))
+      .classed('ancestor-edge', d => !!id && ancestors.size > 0 && inChain(d, ancestors))
+      .classed('descendant-edge', d => !!id && descendants.size > 0 && inChain(d, descendants))
+      .classed('dimmed', d => !!id && !(d.sourceId === id || d.targetId === id || inChain(d, ancestors) || inChain(d, descendants)))
+      .classed('hover-trace', d => !!lit && (d.sourceId === lit || d.targetId === lit))
+      .classed('hover-dim', d => !!lit && d.sourceId !== lit && d.targetId !== lit);
+    v.svg.classed('has-selection', !!id).classed('has-hover', !!lit);
+    showCallout(lit || (model.compact ? id : null));
+  }
+
+  function showCallout(id) {
+    const v = view;
+    const node = id ? v.model.nodes.find(item => item.id === id) : null;
+    if (!node) {
+      v.callout.style('display', 'none');
+      return;
+    }
+    const lines = wrapLabel(node.title, 30, 3);
+    const titleWidth = Math.max(...lines.map(line => textWidth(line, CALLOUT_FONT))) * 1.05;
+    const idWidth = textWidth(node.id, CALLOUT_ID_FONT) * 1.05;
+    const w = Math.max(titleWidth, idWidth) + 22;
+    const h = lines.length * 17 + 32;
+    const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + 10;
+    const labelAbove = node.at.label && node.at.label.box.y + node.at.label.box.h <= 0 && node.at.label.anchor === 'middle';
+    let y = node.y - reach - h;
+    if (y < 6 || (labelAbove && node.y + reach + h < v.height - 6)) y = node.y + reach;
+    const x = Math.max(6, Math.min(v.width - w - 6, node.x - w / 2));
+    v.callout.style('display', null).attr('transform', `translate(${Math.round(x)},${Math.round(y)})`).attr('class', `policy-callout kind-${node.kind}`).raise();
+    v.callout.select('rect').attr('width', w).attr('height', h);
+    const title = v.callout.select('.policy-callout-title');
+    title.selectAll('tspan').remove();
+    lines.forEach((line, index) => title.append('tspan').attr('x', 11).attr('y', 21 + index * 17).text(line));
+    v.callout.select('.policy-callout-id').attr('x', 11).attr('y', lines.length * 17 + 21).text(node.id);
+  }
+
+  function setHover(id) {
+    if (!view || view.hoverId === id) return;
+    view.hoverId = id;
+    paintState();
+  }
+
+  function setKeyFocus(id) {
+    if (!view || view.keyId === id) return;
+    view.keyId = id;
+    paintState();
+  }
+
+  function focusNode(id) {
+    const v = view;
+    if (!v) return;
+    v.nodes.selectAll('g.policy-node').attr('tabindex', d => (d.id === id ? 0 : -1))
+      .filter(d => d.id === id).each(function() { this.focus({ preventScroll: true }); });
+  }
+
+  function onGraphKey(event) {
+    const v = view;
+    if (!v?.model || event.altKey || event.ctrlKey || event.metaKey) return;
+    const from = event.target instanceof Element ? event.target.closest('g.policy-node') : null;
+    const datum = from ? d3.select(from).datum() : null;
+    const steps = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (datum && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      applySelection(datum.id);
+    } else if (datum && steps[event.key]) {
+      event.preventDefault();
+      const [sx, sy] = steps[event.key];
+      let best = null;
+      let bestScore = Infinity;
+      v.model.nodes.forEach(node => {
+        if (node.id === datum.id) return;
+        const dx = node.x - datum.x;
+        const dy = node.y - datum.y;
+        const along = dx * sx + dy * sy;
+        if (along < 6) return;
+        const score = along + Math.abs(dx * sy - dy * sx) * 2.2;
+        if (score < bestScore) { bestScore = score; best = node; }
+      });
+      if (best) focusNode(best.id);
+    } else if (datum && event.key === 'Home') {
+      event.preventDefault();
+      focusNode(v.layout.rootId);
+    } else if (event.key === 'Escape' && currentFocus) {
+      event.preventDefault();
+      applySelection(null);
+    } else if (event.key === '+' || event.key === '=') {
+      v.userZoomed = true;
+      v.svg.classed('is-zoomed', true);
+      smooth(v.svg, 220).call(v.zoom.scaleBy, 1.33);
+    } else if (event.key === '-' || event.key === '_') {
+      v.userZoomed = true;
+      v.svg.classed('is-zoomed', true);
+      smooth(v.svg, 220).call(v.zoom.scaleBy, 0.75);
+    } else if (event.key === '0') {
+      goHome(true);
+    }
+  }
+
+  // When the reader has zoomed in, bring a newly selected node back into the frame.
+  function revealNode(id) {
+    const v = view;
+    if (!v?.userZoomed) return;
+    const node = v.model?.nodes.find(item => item.id === id);
+    if (!node) return;
+    const t = d3.zoomTransform(v.svgNode);
+    const x = t.applyX(node.x);
+    const y = t.applyY(node.y);
+    if (x > 40 && x < v.width - 40 && y > 40 && y < v.height - 40) return;
+    smooth(v.svg, 320).call(v.zoom.translateTo, node.x, node.y);
+  }
+
+  function applySelection(id, { keepPanel = false } = {}) {
+    const nodes = currentPayload?.nodes || [];
+    const node = id ? nodes.find(n => n.id === id) : null;
+    currentFocus = node ? node.id : null;
+    const panel = qs('#policyGraphPanel');
+    const picker = qs('#policyNodePicker');
+    if (picker) picker.value = currentFocus || '';
+    paintState();
+    if (!node) {
+      if (panel) {
+        panel.innerHTML = panelHint();
+        delete panel.dataset.nodeId;
+      }
+      return;
+    }
+    revealNode(node.id);
+    if (keepPanel && panel?.dataset.nodeId === node.id) return;
+    openPanel(node);
   }
 
   function renderGraph(payload, focusId = null) {
+    const sameVersion = !!currentPayload && currentPayload.version === payload.version && view?.area === policyGraphArea();
     currentPayload = payload;
     currentVersion = payload.version || currentVersion;
-    currentFocus = focusId;
+    // focusId is selection state only, not a filter: the full graph is always drawn.
+    currentFocus = focusId && (payload.nodes || []).some(node => node.id === focusId) ? focusId : null;
 
     const wrap = qs('#policyGraphSvgWrap');
     if (!wrap) return;
@@ -496,273 +1499,17 @@
       setUnavailable('The graph library could not load. Reload the page to try again.');
       return;
     }
-
-    // Always render the full graph. focusId is now selection state only, not a filter.
-    const allNodes = Array.isArray(payload.nodes) ? payload.nodes : [];
-    const nodes = allNodes.map(node => ({ ...node }));
-    const nodeSet = new Set(nodes.map(n => n.id));
-    const links = (Array.isArray(payload.edges) ? payload.edges : [])
-      .map(edge => ({ ...edge, source: edgeSource(edge), target: edgeTarget(edge), sourceId: edgeSource(edge), targetId: edgeTarget(edge) }))
-      .filter(edge => nodeSet.has(edge.sourceId) && nodeSet.has(edge.targetId));
-
-    const usedColors = new Set(nodes.map(nodeColor));
-    const legendBase = [
-      ['root', COLORS.root],
-      [isMnistDemo() ? 'digit' : 'positive', COLORS.positive],
-      ['boundary', COLORS.boundary],
-      ['exception', COLORS.exception],
-      ['negative', COLORS.negative],
-      ['provenance', COLORS.provenance],
-      ['other', COLORS.fallback]
-    ];
-    const legendItems = legendBase
-      .filter(([, color]) => usedColors.has(color))
-      .map(([label, color]) => `<span><i style="background:${color}"></i>${esc(label)}</span>`)
-      .join('');
-
-    function linkClass(edge) {
-      const type = String(edge.type || edge.edge_type || '').toLowerCase();
-      if (type === 'confused_with') return 'confused-with';
-      const sourceFamily = familyOf(edge.sourceId);
-      const targetFamily = familyOf(edge.targetId);
-      if (edge.sourceId === 'GA.root' || edge.targetId === 'GA.root') return 'root-link';
-      if (edge.sourceId === 'MD.root' || edge.targetId === 'MD.root') return 'root-link';
-      return sourceFamily === targetFamily ? 'same-family' : 'cross-family';
+    const existing = view && view.wrap === wrap && wrap.contains(view.svgNode);
+    const v = ensureShell(wrap);
+    if (v.area !== policyGraphArea()) {
+      v.area = policyGraphArea();
+      v.pinned.clear();
+      v.last.clear();
+      v.userZoomed = false;
     }
-
-    // Every line style present in THIS graph gets a legend entry — partners
-    // shouldn't have to guess what a dashed vs solid connection means.
-    const lineKinds = new Set(links.map(linkClass));
-    const edgeLegend = [
-      ['root-link', 'links to root'],
-      ['same-family', 'within one family'],
-      ['cross-family', 'between families'],
-      ['confused-with', 'often confused'],
-    ]
-      .filter(([kind]) => lineKinds.has(kind))
-      .map(([kind, label]) => `<span><i class="policy-legend-line ${kind}"></i>${esc(label)}</span>`)
-      .join('');
-
-    // Preserve actual MNIST digits and distinguish added boundary rules.
-    const keys = new Map();
-    let nextKey = 1;
-    nodes.forEach(d => {
-      if (d.id === policyGraphRootId()) keys.set(d.id, 'R');
-      else if (isMnistDemo() && /^MD\.digit\.\d$/.test(d.id)) keys.set(d.id, nodeLabel(d));
-      else keys.set(d.id, (isMnistDemo() ? 'B' : '') + nextKey++);
-    });
-    const shortId = d => keys.get(d.id);
-    wrap.innerHTML = `<div class="policy-graph-tools">
-        <select id="policyNodePicker" aria-label="Choose a guideline" aria-controls="policyGraphPanel">
-          <option value="">Choose a guideline</option>
-          ${nodes.map(d => `<option value="${esc(d.id)}">${esc(shortId(d))} · ${esc(d.title || d.id)}</option>`).join('')}
-        </select>
-        <div role="group" aria-label="Graph zoom">
-          <button type="button" data-scale="0.75" aria-label="Zoom out">−</button>
-          <button type="button" data-scale="1.33" aria-label="Zoom in">+</button>
-          <button type="button" data-scale="reset" aria-label="Reset graph zoom and position">Reset</button>
-        </div>
-      </div>
-      <div class="policy-graph-layout">
-        <div class="policy-graph-canvas" aria-label="Interactive policy force graph">
-          <svg id="policyGraphSvg" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="group" aria-label="Policy graph ${esc(payload.version || '')}"></svg>
-        </div>
-        <aside id="policyGraphPanel" class="policy-graph-panel" aria-live="polite">
-          ${PANEL_HINT}
-        </aside>
-      </div>
-      <div class="policy-graph-legend">${legendItems}${edgeLegend}</div>`;
-
-    qs('#policyGraphTitle').textContent = payload.title || promptVersionLabel();
-    qs('#policyGraphBlurb').textContent = 'Select a node to trace its connections and read the guideline. On small screens, match the node labels to the list. R marks the root.';
-    qs('#policyNodePicker').addEventListener('change', e => applySelection(e.target.value));
-
-    const svg = d3.select('#policyGraphSvg');
-    const viewport = svg.append('g').attr('class', 'policy-graph-viewport');
-    const zoom = d3.zoom().scaleExtent([0.55, 4]).on('zoom', event => viewport.attr('transform', event.transform));
-    svg.call(zoom);
-    wrap.querySelectorAll('[data-scale]').forEach(button => button.addEventListener('click', () => {
-      const scale = button.dataset.scale;
-      if (scale === 'reset') svg.call(zoom.transform, d3.zoomIdentity);
-      else svg.call(zoom.scaleBy, Number(scale));
-    }));
-
-    const neighborMap = new Map();
-    nodes.forEach(node => neighborMap.set(node.id, new Set([node.id])));
-    links.forEach(link => {
-      neighborMap.get(link.sourceId)?.add(link.targetId);
-      neighborMap.get(link.targetId)?.add(link.sourceId);
-    });
-
-    const link = viewport.append('g')
-      .attr('class', 'policy-links')
-      .selectAll('line')
-      .data(links)
-      .join('line')
-      .attr('class', edge => `policy-link ${linkClass(edge)}`)
-      .attr('stroke-width', edge => linkClass(edge) === 'same-family' ? 1.8 : 1.2);
-
-    const node = viewport.append('g')
-      .attr('class', 'policy-nodes')
-      .selectAll('g')
-      .data(nodes)
-      .join('g')
-      .attr('class', d => `policy-node ${d.id === 'GA.root' || hasChildren(d, allNodes) ? 'parent-node' : 'leaf-node'}`)
-      .attr('tabindex', 0)
-      .attr('role', 'button')
-      .attr('aria-pressed', 'false')
-      .attr('aria-controls', 'policyGraphPanel')
-      .attr('aria-label', d => `${d.id}: ${d.title || d.id}`)
-      .call(d3.drag()
-        .on('start', dragstarted)
-        .on('drag', dragged)
-        .on('end', dragended));
-
-    node.append('title').text(d => d.title || d.id);
-    node.append('rect').attr('x', -26).attr('y', -26).attr('width', 52).attr('height', 52).attr('fill', 'transparent');
-    node.append('circle')
-      .attr('r', d => nodeRadius(d, allNodes))
-      .attr('fill', '#fff')
-      .attr('stroke', d => nodeColor(d))
-      .attr('stroke-width', 2.4);
-
-    node.append('text').attr('class', 'policy-map-id').attr('text-anchor', 'middle')
-      .attr('dy', '.35em').text(shortId);
-    node.append('text')
-      .attr('class', 'policy-map-title')
-      .attr('y', d => nodeRadius(d, allNodes) + 17)
-      .attr('text-anchor', 'middle')
-      .each(function(d) {
-        const title = nodeLabel(d);
-        const gap = title.lastIndexOf(' ', 15);
-        const split = title.length > 16 && gap > 4 ? gap : 16;
-        const label = d3.select(this);
-        label.append('tspan').text(title.slice(0, split));
-        if (title.length > split) label.append('tspan').attr('x', 0).attr('dy', '1.12em')
-          .text(truncate(title.slice(split).trim(), 16));
-      });
-
-    node.on('pointerenter', (e, d) => { if (e.pointerType !== 'touch') highlight(d.id); })
-      .on('pointerleave', clearHighlight)
-      .on('click', (event, d) => {
-        event.stopPropagation();
-        applySelection(d.id);
-      })
-      .on('keydown', (event, d) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          applySelection(d.id);
-        }
-      });
-
-    const digitNodes = nodes.filter(d => String(d.id || '').startsWith('MD.digit.'));
-    const digitOrder = new Map(digitNodes
-      .slice()
-      .sort((a, b) => Number(a.digit ?? String(a.id).split('.').pop()) - Number(b.digit ?? String(b.id).split('.').pop()))
-      .map((d, index) => [d.id, index]));
-    if (isMnistDemo()) {
-      const radius = 178;
-      nodes.forEach(d => {
-        if (d.id === 'MD.root') {
-          d.x = WIDTH / 2;
-          d.y = HEIGHT / 2;
-          return;
-        }
-        const index = digitOrder.get(d.id);
-        if (Number.isFinite(index)) {
-          const angle = (-Math.PI / 2) + (index / Math.max(1, digitOrder.size)) * Math.PI * 2;
-          d.x = WIDTH / 2 + Math.cos(angle) * radius;
-          d.y = HEIGHT / 2 + Math.sin(angle) * radius;
-        }
-      });
-    }
-
-    const simulation = d3.forceSimulation(nodes)
-      .force('link', d3.forceLink(links).id(d => d.id)
-        .distance(edge => String(edge.type || edge.edge_type || '').toLowerCase() === 'confused_with' ? 175 : 104)
-        .strength(edge => String(edge.type || edge.edge_type || '').toLowerCase() === 'confused_with' ? 0.18 : 0.62))
-      .force('charge', d3.forceManyBody().strength(isMnistDemo() ? -360 : -230))
-      .force('center', d3.forceCenter(WIDTH / 2, HEIGHT / 2))
-      .force('collision', d3.forceCollide().radius(57).iterations(3));
-
-    if (isMnistDemo()) {
-      simulation
-        .force('x', d3.forceX(d => {
-          if (d.id === 'MD.root') return WIDTH / 2;
-          const index = digitOrder.get(d.id);
-          if (!Number.isFinite(index)) return WIDTH / 2;
-          const angle = (-Math.PI / 2) + (index / Math.max(1, digitOrder.size)) * Math.PI * 2;
-          return WIDTH / 2 + Math.cos(angle) * 178;
-        }).strength(0.18))
-        .force('y', d3.forceY(d => {
-          if (d.id === 'MD.root') return HEIGHT / 2;
-          const index = digitOrder.get(d.id);
-          if (!Number.isFinite(index)) return HEIGHT / 2;
-          const angle = (-Math.PI / 2) + (index / Math.max(1, digitOrder.size)) * Math.PI * 2;
-          return HEIGHT / 2 + Math.sin(angle) * 178;
-        }).strength(0.18));
-    }
-
-    // Settle before the first tap. Use the wider axis for label spacing.
-    simulation.alphaDecay(0.07).tick(90);
-    if (!isMnistDemo()) nodes.forEach(d => { d.x = WIDTH / 2 + 1.26 * (d.x - WIDTH / 2); });
-    simulation.on('tick', () => {
-      nodes.forEach(d => {
-        d.x = Math.max(65, Math.min(WIDTH - 65, d.x));
-        d.y = Math.max(52, Math.min(HEIGHT - 55, d.y));
-      });
-      link
-        .attr('x1', d => d.source.x)
-        .attr('y1', d => d.source.y)
-        .attr('x2', d => d.target.x)
-        .attr('y2', d => d.target.y);
-      node.attr('transform', d => `translate(${d.x},${d.y})`);
-    });
-
-    const visiblePulseIds = new Set(nodes.map(d => d.id).filter(id => pendingPulseNodeIds.has(id)));
-    if (visiblePulseIds.size) {
-      let didPulse = false;
-      const triggerPulse = () => {
-        if (didPulse) return;
-        didPulse = true;
-        pulseNodes(node, visiblePulseIds);
-        visiblePulseIds.forEach(id => pendingPulseNodeIds.delete(id));
-      };
-      simulation.on('end.pulseNew', triggerPulse);
-      window.setTimeout(triggerPulse, 900);
-    }
-
-    function highlight(id) {
-      const neighbors = neighborMap.get(id) || new Set([id]);
-      // Use hover-only classes so we never clobber persistent selection classes.
-      node.classed('hover-dim', d => !neighbors.has(d.id))
-        .classed('hover-trace', d => neighbors.has(d.id));
-      link.classed('hover-dim', d => d.sourceId !== id && d.targetId !== id)
-        .classed('hover-trace', d => d.sourceId === id || d.targetId === id);
-    }
-
-    function clearHighlight() {
-      // Only remove hover classes; selection classes (set by applySelection) stay intact.
-      node.classed('hover-dim hover-trace', false);
-      link.classed('hover-dim hover-trace', false);
-    }
-
-    function dragstarted(event, d) {
-      if (!event.active) simulation.alphaTarget(0.3).restart();
-      d.fx = d.x;
-      d.fy = d.y;
-    }
-
-    function dragged(event, d) {
-      d.fx = event.x;
-      d.fy = event.y;
-    }
-
-    function dragended(event, d) {
-      if (!event.active) simulation.alphaTarget(0);
-      d.fx = null;
-      d.fy = null;
-    }
+    draw({ animate: existing });
+    applySelection(currentFocus, { keepPanel: existing && sameVersion });
+    wake();
   }
 
   function openPolicyNodeById(id) {
@@ -771,7 +1518,8 @@
     const node = (currentPayload.nodes || []).find(item => item.id === nodeId);
     if (!node) return false;
     applySelection(nodeId);
-    qs('#grow')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const target = qs('#grow') || (isShown(view?.canvas) ? qs('.policy-graph-block') : null);
+    target?.scrollIntoView({ behavior: motionOk() ? 'smooth' : 'auto', block: 'start' });
     return true;
   }
 
@@ -914,7 +1662,28 @@
     };
   }
 
+  // Off by default: see PREFETCH_BASELINE at the top of this file.
+  async function prefetchBaseline(version) {
+    const index = availableVersions.indexOf(version);
+    const previous = index > 0 ? availableVersions[index - 1] : '';
+    if (!previous || versionMemo.has(memoKey(previous)) || !window.RUSH_API?.available) return;
+    try {
+      const params = new URLSearchParams({ version: previous, area: policyGraphArea() });
+      const payload = backfillParentEdges(await rushApiGetJson(`/api/policy/graph?${params.toString()}`));
+      buildModel(payload, DEFAULT_WIDTH);
+      if (currentVersion === version && view) {
+        draw({ animate: false });
+        applySelection(currentFocus, { keepPanel: true });
+      }
+    } catch (error) {
+      // The marks are an extra. The graph is already drawn without them.
+    }
+  }
+
   async function loadGraph(version = '') {
+    // A selection carries over to the next version when that guideline is still in it.
+    const keepFocus = currentFocus;
+    const token = ++loadToken;
     // Static-local demos (mnist) can render straight from repo files when the
     // API is unavailable. When the API is present, still prefer the area-scoped
     // /api/policy/* endpoints so selectors never mix versions across demos.
@@ -922,14 +1691,15 @@
       try {
         status('Loading policy graph…');
         const payload = await loadStaticLocalGraph();
+        if (token !== loadToken) return;
         backfillParentEdges(payload);
-        currentFocus = null;
         currentVersion = payload.version || version;
         populateVersions(payload.available_versions, payload.version);
-        renderGraph(payload, null);
+        renderGraph(payload, keepFocus);
         const confusedCount = payload.edges.filter(e => (e.edge_type || e.type) === 'confused_with').length;
         status(`Loaded ${payload.nodes?.length || 0} nodes, ${payload.edges?.length || 0} edges (${confusedCount} confused_with).`);
       } catch (error) {
+        if (token !== loadToken) return;
         const wrap = qs('#policyGraphSvgWrap');
         if (wrap) wrap.innerHTML = `<div class="empty-state">${esc(error.message)}</div>`;
         status(`Policy graph failed: ${error.message}`, true);
@@ -947,23 +1717,25 @@
       const query = `?${params.toString()}`;
       status('Loading policy graph…');
       const payload = await rushApiGetJson(`/api/policy/graph${query}`);
+      // Only the newest request is drawn, so quick stepping cannot land on a stale version.
+      if (token !== loadToken) return;
       backfillParentEdges(payload);
-      currentFocus = null;
       currentVersion = payload.version || version;
       populateVersions(payload.available_versions || window.RUSH_API?.catalog?.policyVersions || [currentVersion], payload.version || currentVersion);
-      renderGraph(payload, null);
+      renderGraph(payload, keepFocus);
       const backfilled = payload._backfilled_edges;
       const backfillNote = backfilled ? ` · inferred parent links · ${backfilled.explicit + backfilled.prefix + backfilled.root}` : '';
       status(`Loaded ${payload.nodes?.length || 0} nodes, ${payload.edges?.length || 0} edges${backfillNote}.`);
+      if (PREFETCH_BASELINE) prefetchBaseline(currentVersion);
     } catch (error) {
+      if (token !== loadToken) return;
       if (demoUsesLocalPolicyGraph()) {
         try {
           const payload = await loadStaticLocalGraph();
           backfillParentEdges(payload);
-          currentFocus = null;
           currentVersion = payload.version || version;
           populateVersions(payload.available_versions, payload.version);
-          renderGraph(payload, null);
+          renderGraph(payload, keepFocus);
           status(`Loaded local fallback ${payload.nodes?.length || 0} nodes, ${payload.edges?.length || 0} edges.`);
           return;
         } catch (fallbackError) {
@@ -998,6 +1770,7 @@
     await loadGraph(selected);
   }
 
+  setupVersionStepper();
   rushApiOnReady(initPolicyGraph);
   window.addEventListener('rush-api-catalog', event => {
     const versions = event.detail?.policyVersions || [];

@@ -1,28 +1,6 @@
-/* Scoped to the run view's policy evidence, including the D3 controls. */
-#policyEvolution .policy-graph-block,
-#policyGraphSvgWrap, #provenance .provenance-card {
-  background: var(--panel);
-  border-color: var(--line);
-  box-shadow: none;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-#policyGraphSvgWrap {border: 0; padding: 0}
-.policy-graph-spotlight, .policy-graph-layout, .policy-graph-copy,
-.provenance-card, .provenance-panel {min-width: 0; grid-auto-columns: minmax(0,1fr)}
-#policyGraphSvgWrap .policy-graph-layout {grid-template-columns: minmax(0, 1.7fr) minmax(275px, 1fr)}
-#policyGraphSvgWrap .policy-graph-canvas {
-  container-type: inline-size;
-  background: var(--panel);
-  border-color: var(--line);
-  align-self: center;
-}
-#policyGraphSvg {max-width: none; display: block}
-.policy-graph-tools {display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px}
-.policy-graph-tools > div {display:flex; gap:6px}
-#policyNodePicker {flex:1 1 220px; max-width:100%; min-width:0; min-height:44px; font-size:16px; text-overflow:ellipsis}
-#policyGraphSvgWrap button, #policyNodePicker, #experimentKgCycles button,
-#provenance .provenance-subsection a {
+/* The policy graph and the provenance section are styled in policy.css, which loads after
+   system.css. This sheet keeps only the cycle strip above the graph, which experiment.js renders. */
+#experimentKgCycles button {
   background:var(--panel);
   border:1px solid var(--line);
   color:var(--text);
@@ -31,73 +9,8 @@
   min-height:40px;
   min-width:0;
 }
-#policyGraphSvgWrap .policy-graph-tools button {min-width:44px;min-height:44px;font-size:16px}
 #experimentKgCycles .experiment-kg-step {width:40px; font-size:20px}
 #experimentKgCycles .experiment-kg-chip--accepted {color:var(--green);border-color:currentColor}
 #experimentKgCycles .experiment-kg-chip--active {background:var(--action);color:var(--on-action)}
-#experimentKgCycles a, #provenance .provenance-subsection a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
-#policyGraphSvgWrap button:hover, #provenance .provenance-subsection a:hover,
+#experimentKgCycles a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
 #experimentKgCycles button:hover {background:var(--active);color:var(--nav-ink);border-color:currentColor}
-#policyGraphSvgWrap .policy-graph-legend, #policyGraphPanel .policy-node-file {color:var(--muted)}
-#policyGraphSvgWrap .root-link {stroke:#93979c;border-top-color:#93979c}
-#policyGraphSvgWrap .same-family {stroke:#46947e;border-top-color:#46947e}
-#policyGraphSvgWrap .cross-family {stroke:#bb812a;border-top-color:#bb812a}
-#policyGraphSvgWrap .confused-with {stroke:#b04e72;border-top-color:#b04e72}
-#policyGraphSvg .policy-link.ancestor-edge {stroke:var(--blue)}
-#policyGraphSvg .policy-link.descendant-edge {stroke:var(--green)}
-#policyGraphSvg .policy-link.hover-trace {stroke:var(--nav-ink)}
-#policyGraphSvg .policy-node text {
-  stroke:var(--panel);
-  stroke-width:4px;
-  fill:var(--text);
-  font:550 14px var(--font-sans,system-ui),sans-serif;
-  pointer-events:auto;
-}
-#policyGraphSvg .policy-node.selected text {font-weight:800}
-#policyGraphSvg .policy-node:is(.selected,.ancestor,.hover-trace) circle {filter:none;fill:var(--active)}
-#policyGraphSvg .policy-node:is(.selected,:focus-visible,.hover-trace) {opacity:1}
-#policyGraphSvg .policy-node:focus-visible {outline:3px solid var(--nav-ink); outline-offset:1px}
-#policyGraphSvg .policy-map-id {display:none}
-#policyGraphPanel {background:var(--well);border-color:var(--line);min-height:0;max-height:450px;min-width:0}
-#policyGraphPanel :is(.policy-node-kicker,.policy-crumb-current,dd,.policy-node-markdown),
-#provenance :is(summary,h3,h4,strong) {color:var(--text)}
-#policyGraphPanel .policy-node-meta {grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
-#policyGraphPanel .policy-node-meta div, #policyGraphPanel code {
-  color:var(--text);
-  background:var(--panel);
-  border-color:var(--line);
-  white-space:normal;
-}
-#policyGraphPanel .policy-node-markdown {font-size:14px}
-#provenance .provenance-subsection {background:var(--well);border-color:var(--line);min-width:0;grid-auto-columns:minmax(0,1fr)}
-#provenance .provenance-status {background:var(--good-fill);color:var(--green);border-color:var(--selected)}
-#provenance pre {color:var(--text);border-color:var(--line);background:var(--panel)}
-#provenance pre code {font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;color:inherit;background:none}
-@container (max-width: 590px) {
-  /* Index nodes by the same keys as the native full-title picker. */
-  #policyGraphSvg .policy-node rect {x:-51px; y:-51px; width:102px; height:102px}
-  #policyGraphSvg .policy-map-title {display:none}
-  #policyGraphSvg .policy-node circle {r:41px;stroke-width:5px}
-  #policyGraphSvg .policy-node .policy-map-id {display:block;font-size:37px;font-weight:700;pointer-events:none;stroke:none}
-  #policyGraphSvg .policy-node.selected circle {stroke-width:9px}
-}
-@container (max-width: 355px) {
-  #policyGraphSvg .policy-node circle {r:46px}
-  #policyGraphSvg .policy-node .policy-map-id {font-size:40px}
-}
-@media (max-width: 1040px) {
-  #policyGraphSvgWrap .policy-graph-layout {grid-template-columns:minmax(0,1fr)}
-  #policyGraphPanel {max-height:420px}
-  .policy-graph-spotlight .policy-graph-copy {display:grid;grid-template-columns:minmax(0,1fr)}
-  .policy-graph-spotlight .policy-graph-version-controls {align-items:stretch;min-width:0}
-  .policy-graph-spotlight .policy-graph-version-stepper {justify-content:start}
-  .policy-graph-spotlight .policy-graph-version-stepper button {min-height:44px;padding:6px 10px}
-  .policy-graph-spotlight .policy-graph-version-stepper #policyGraphNextNote,
-  .policy-graph-spotlight #policyGraphStatus {text-align:left;font-size:13px}
-}
-@media (max-width: 600px) {
-  #policyEvolution .policy-graph-block, #provenance .provenance-card {border:0;padding:0}
-  #policyGraphSvgWrap .policy-graph-legend {gap:8px 12px}
-  #policyGraphPanel button, #provenance .provenance-subsection a {min-height:44px}
-  #provenance .provenance-grid {grid-template-columns:minmax(0,1fr)}
-}
