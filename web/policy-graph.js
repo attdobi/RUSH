@@ -809,7 +809,7 @@
     nodes.forEach(node => {
       const inside = compact || node.digit;
       node.inside = inside ? String(node.key) : '';
-      node.lines = inside ? [] : wrapLabel(node.label, 21, 3);
+      node.lines = inside ? [] : wrapLabel(node.label, 21, 4);
       // Labels inside the rings sit on a plate, because links run behind them.
       node.plate = !inside && (node.id === rootId || inner.has(node.id));
       if (node.id === rootId) node.r = compact ? 19 : 18;
@@ -824,6 +824,7 @@
     const rootRadius = root ? root.r : 0;
     const layout = { rootId, parentOf, cx: width / 2, cy: height / 2, clearance: rootRadius + 16 };
 
+    const margin = compact ? 8 : 12;
     const place = (rx, ry, cx, cy) => {
       const pos = new Map();
       nodes.forEach(node => {
@@ -881,14 +882,17 @@
         const sideFirst = Math.abs(cos) >= 0.42;
         const horizontal = cos >= 0 ? 1 : -1;
         const vertical = sin >= 0 ? 1 : -1;
-        const options = sideFirst
-          ? [side(horizontal), stack(vertical, horizontal), stack(vertical), stack(-vertical, horizontal), stack(-vertical), side(-horizontal)]
+        const options = node.id === rootId ? [stack(1), stack(-1)] : sideFirst
+          ? [side(horizontal), stack(vertical, horizontal), stack(vertical), stack(-vertical, horizontal), stack(-vertical), stack(vertical, -horizontal), side(-horizontal)]
           : [stack(vertical), stack(vertical, horizontal), stack(vertical, -horizontal), side(horizontal), side(-horizontal), stack(-vertical)];
         let best = null;
         let bestCost = Infinity;
         options.forEach((option, index) => {
           const box = { x0: option.x0, y0: option.y0, x1: option.x0 + w, y1: option.y0 + h };
-          let cost = index * 1.6;
+          // A label that would leave the canvas costs more, so the rings can stay large.
+          const outside = Math.max(0, margin - box.x0) + Math.max(0, box.x1 - (width - margin))
+            + Math.max(0, margin - box.y0) + Math.max(0, box.y1 - (height - margin));
+          let cost = index * 1.6 + outside * 0.12;
           pos.forEach((other, id) => {
             if (id === node.id) return;
             const px = Math.max(box.x0, Math.min(other.x, box.x1));
@@ -927,13 +931,12 @@
     };
 
     // Shrink the rings until the nodes and their labels fit, then centre what was drawn.
-    const margin = compact ? 8 : 12;
     let rx = Math.max(70, width / 2 - 26);
     let ry = Math.max(70, height / 2 - 26);
     let cx = width / 2;
     let cy = height / 2;
     let fitted = null;
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       rx = Math.min(rx, ry * 1.42);
       ry = Math.min(ry, rx * 1.28);
       fitted = place(rx, ry, cx, cy);
