@@ -57,3 +57,6 @@ data/policy_proposals/
 
 # SME re-adjudication actions are local runtime state, not committed demo data
 data/adjudication_reviews.jsonl
+
+# Screenshots that tests/layout.cjs writes when SCREENSHOT_DIR is not set.
+tests/detail-*.png

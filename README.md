@@ -170,6 +170,7 @@ Foundation validation checks graph IDs, single `GA.root`, parent chains, edges, 
 
 ## More detail
 
+- [Current handoff: the Mac mini's live build](docs/ai-handoff/HANDOFF-mini-live-build.md)
 - [Repository map and historical handoff](docs/ai-handoff/HANDOFF.md)
 - [Bulk labeling runbook](docs/runbook-bulk-labeling.md)
 - [Original demo walkthrough](docs/DEMO-FLOW.md)
