@@ -138,7 +138,7 @@
     const total = totals(votes);
     const image = sourceImageSrc(record);
     const runId = record.run_id || window.runState?.selectedRunId || '';
-    const truth = record.sme_truth || record.truth;
+    const truth = hasValue(record.sme_truth) ? record.sme_truth : record.truth;
     const anyUsage = Boolean(total.input || total.output || total.cost);
 
     const backdrop = document.createElement('div');
@@ -161,7 +161,7 @@
         <div class="justifications-hero">
           <div class="justifications-image">${image ? `<img src="${attr(image)}" alt="${attr(imageId)}" title="${attr(record.repo_rel_path || imageId)}" loading="lazy" decoding="async" />` : '<span class="justifications-muted">No source image path available.</span>'}</div>
           <dl class="justifications-meta">
-            <div><dt class="ui-kicker">Reference label</dt><dd><span class="result-label">${esc(truth || '—')}</span></dd></div>
+            <div><dt class="ui-kicker">Reference label</dt><dd><span class="result-label">${esc(hasValue(truth) ? truth : '—')}</span></dd></div>
             <div><dt class="ui-kicker">Run</dt><dd><code>${esc(runId || '—')}</code></dd></div>
           </dl>
         </div>
