@@ -385,6 +385,15 @@ What changed:
 - **Guard.** `tests/test_public_hygiene.py` scans every tracked text file for a home folder with a user name, the GitHub folder under a home directory, the macOS private temporary folder and a launch agent label (the patterns are at the top of the test), checks that the notes folder is ignored, checks the `manifest` value, and checks the response filter. Placeholders such as `/Users/someone` pass.
 - **The memory index.** Four chunks of `docs/ai-handoff/memory-embeddings/index.jsonl` had their text patched by hand. Their vectors are unchanged, because the embedding model is not available in a cloud clone. Rebuild with `scripts/build_memory_embeddings.py` on a machine that has it.
 
+Live since 2026-12-19 13:07 Pacific (build `20261219-2107-a31e`, made on the mini from `9adf51a`). The mini swept 473 public GET addresses covering every run, job, experiment, policy version and proposal: none carries the folder path or the account name (72 did on the build before), and all 70 job files answer 404.
+
+What that check found and what is still open:
+
+- **The protected source download.** `/download/rush.zip` (basic auth, off unless two environment variables are set) zipped the checkout including `data/runs/_jobs/`, and would have included the new `local-notes/` folder. Fixed in the commit after `c874b16`: `pipeline/web/download.py` leaves out `data/runs/_*`, `local-notes/` and `*.local.md`. On the mini this file has to be added to the release overlay. Not live yet.
+- **A correct guess can be confirmed.** An error answer that repeats the request is filtered too, so a request that contains the exact home folder comes back with `~` in its place. It does not reveal the name. Left open: the names are in the published git history anyway.
+- **Log tails** in run status can still show where Python is installed (not a home folder). Left open.
+- **Stored run files** under `data/runs/<run id>/` are served as files without the filter. None holds a path today. If a future run writes one, filter at write time or stop serving that file.
+
 Left as it is, on purpose:
 
 - `postgresql:///adobi`, the default label store address in `pipeline/labelstore/__init__.py` and `pipeline/label_cache.py`. It is a working default, and changing it could point a machine at another database. `RUSH_DB_URL` overrides it.
