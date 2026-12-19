@@ -180,6 +180,7 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
 .votes li {display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px;font-size:14.5px;font-weight:500;color:var(--text)}
 .votes li + li {border-top:1px solid var(--line)}
 .votes .ui-chip {margin-left:auto}
+.judge-name {white-space:nowrap}
 .judge-icon {
   flex:none;display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--line);border-radius:var(--r-xs);
   background:var(--panel-2);color:var(--muted);font:600 11px/1 var(--mono);
@@ -215,7 +216,7 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
 .price-summary-scope {display:grid;gap:2px}
 .price-summary-scope b {font-size:16px;font-weight:620;letter-spacing:-.01em;color:var(--text)}
 .price-summary-scope span {font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
-.price-summary-total {display:grid;justify-items:end;gap:3px}
+.price-summary-total {display:grid;justify-items:end;gap:3px;margin-left:auto}
 .price-summary-total small {font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
 #about .price-summary strong {
   font-size:clamp(24px,2.5vw,31px);font-weight:640;line-height:1.05;letter-spacing:-.025em;color:var(--nav-ink);font-variant-numeric:tabular-nums;
@@ -399,7 +400,8 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
   .doc-body {padding:18px 16px 22px}
   .hardware p {padding:16px}
 }
-@media(max-width:620px) {
+/* Below this width the four columns no longer fit, so each judge becomes a card. */
+@media(max-width:860px) {
   .price-scroll {max-height:none}
   .prices,.prices tbody {display:block}
   .prices thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -416,7 +418,7 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
   .prices th code {font-size:11.5px}
   .prices td[colspan] {padding-left:44px;font-size:13.5px}
   .prices td:not([colspan])::before {display:block;margin-bottom:3px;font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-  .prices td:nth-child(2)::before {content:'Input / 1M'}
+  .prices td:nth-child(2):not([colspan])::before {content:'Input / 1M'}
   .prices td:nth-child(3)::before {content:'Output / 1M'}
   .prices td:nth-child(4)::before {content:'Total USD'}
   .cost-bar {position:absolute;left:16px;right:16px;bottom:14px;width:auto;height:5px;margin:0}
@@ -425,10 +427,25 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
     .prices tbody tr:hover > * {background:none}
   }
 }
+@media(min-width:700px) and (max-width:860px) {
+  .prices tr {grid-template-columns:minmax(0,1.7fr) repeat(3,minmax(0,.62fr));align-items:center;gap:8px 14px;padding:14px 22px 30px}
+  .prices tbody th {grid-column:1}
+  .prices td:not([colspan]) {text-align:right}
+  .prices td[colspan] {grid-column:2/-1;padding-left:0;text-align:right}
+  .cost-bar {left:22px;right:22px}
+}
+@media(min-width:861px) and (max-width:1000px) {
+  .prices :is(th,td) {padding-inline:16px}
+  .prices tbody th {padding-left:60px}
+  .provider-mark {left:16px}
+  .cost-bar {width:56px;margin-right:12px}
+}
 @media(max-width:380px) {
   .about-jumps a .glyph {display:none}
   .case-copy {padding-inline:14px}
   .evidence {padding:12px}
   .case-actions {padding-inline:12px}
   #prev-stage span {display:none}
+  .votes li {gap:8px;padding-inline:10px}
+  .votes .judge-icon {display:none}
 }
