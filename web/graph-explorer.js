@@ -77,7 +77,11 @@
     // Records table
     sort: { key: 'key', dir: 1 },
     // Folds of the record that the reader opened. They stay open from one guideline to the next.
-    folds: new Set()
+    folds: new Set(),
+    // The guidelines looked at before the one in the record, newest last.
+    trail: [],
+    trailAt: '',
+    trailBack: false
   };
   const history = { key: '', status: 'idle', error: '', versions: [], byNode: new Map() };
   let memo = { model: null, payload: null, value: null };
@@ -304,36 +308,23 @@
 
   // ---- shortest path between two guidelines -----------------------------------
 
+  // The search itself is graph-path.js, which has its own unit tests (tests/graph-path.test.cjs).
+  // It breaks ties between paths of one length by the order of the links it is given.
   function searchPath(from, to, avoidRoot) {
     const g = graph();
     const v = G.view;
-    if (!g || !g.byId.has(from) || !g.byId.has(to)) return null;
-    const usable = link => !link.synthetic && !v.hiddenLinks.has(link.kind) &&
-      !v.hiddenKinds.has(g.byId.get(link.sourceId).kind) && !v.hiddenKinds.has(g.byId.get(link.targetId).kind);
+    if (!g || !g.byId.has(from) || !g.byId.has(to) || typeof RushGraphPath === 'undefined') return null;
     const blocked = id => avoidRoot && id === g.rootId && id !== from && id !== to;
-    const previous = new Map([[from, null]]);
-    const queue = [from];
-    while (queue.length) {
-      const here = queue.shift();
-      if (here === to) break;
-      // Links that are not to the root are tried first, so that a path of the same length
-      // goes through related guidelines before it goes through the root.
-      const next = g.links.filter(link => usable(link) && (link.sourceId === here || link.targetId === here))
-        .sort((a, b) => (a.kind === 'root-link') - (b.kind === 'root-link'));
-      next.forEach(link => {
-        const other = link.sourceId === here ? link.targetId : link.sourceId;
-        if (previous.has(other) || blocked(other)) return;
-        previous.set(other, { from: here, link });
-        queue.push(other);
-      });
-    }
-    if (!previous.has(to)) return null;
-    const ids = [to];
-    const steps = [];
-    for (let at = to; previous.get(at); at = previous.get(at).from) {
-      steps.unshift(previous.get(at).link);
-      ids.unshift(previous.get(at).from);
-    }
+    const usable = link => !link.synthetic && !v.hiddenLinks.has(link.kind) &&
+      !v.hiddenKinds.has(g.byId.get(link.sourceId).kind) && !v.hiddenKinds.has(g.byId.get(link.targetId).kind) &&
+      !blocked(link.sourceId) && !blocked(link.targetId);
+    // Links that are not to the root go first, so that a path of the same length
+    // goes through related guidelines before it goes through the root.
+    const links = g.links.filter(usable).sort((a, b) => (a.kind === 'root-link') - (b.kind === 'root-link'));
+    const steps = RushGraphPath.shortest(links, from, to);
+    if (!steps) return null;
+    const ids = [from];
+    steps.forEach(link => ids.push(link.sourceId === ids[ids.length - 1] ? link.targetId : link.sourceId));
     return { ids, steps, keys: new Set(steps.map(link => link.key)) };
   }
 
@@ -389,8 +380,20 @@
     const title = id => g.byId.get(id)?.title || id;
     const chip = id => `<button type="button" class="pgx-path-node kind-${g.byId.get(id)?.kind || 'other'}" data-node-id="${esc(id)}" title="${esc(id)}"><i aria-hidden="true"></i><span>${esc(G.truncate(title(id), 30))}</span></button>`;
     const active = path.active;
+    // Each step names the recorded relationship and which of its two guidelines records it.
+    const step = (link, before) => {
+      const records = link.records || [];
+      const types = [...new Set(records.map(edge => edgeLabel(edge.edge_type || edge.type)))].join(', ');
+      const forward = records.some(edge => edge.from === before);
+      const back = records.some(edge => edge.from !== before);
+      const arrow = forward && back ? '\u2194' : forward ? '\u2192' : back ? '\u2190' : '';
+      const way = !records.length ? '' : forward && back ? 'Recorded in both files' : `Recorded in ${title(records[0].from)}`;
+      const sources = [...new Set(records.map(edge => edge.provenance).filter(Boolean))].join(', ');
+      const tip = [kindOfLink(link.kind), way, sources ? `Source: ${sources}` : ''].filter(Boolean).join('. ');
+      return `<li class="pgx-path-link ${link.kind}" title="${esc(tip)}"><i aria-hidden="true"></i><span>${esc(types || kindOfLink(link.kind))}</span>${arrow ? `<b aria-hidden="true">${arrow}</b>` : ''}<span class="ui-sr">${esc(way)}</span></li>`;
+    };
     const body = active
-      ? `<ol class="pgx-path-steps">${active.ids.map((id, index) => `${index ? `<li class="pgx-path-link ${active.steps[index - 1].kind}"><i aria-hidden="true"></i>${esc(kindOfLink(active.steps[index - 1].kind))}</li>` : ''}<li>${chip(id)}</li>`).join('')}</ol>`
+      ? `<ol class="pgx-path-steps">${active.ids.map((id, index) => `${index ? step(active.steps[index - 1], active.ids[index - 1]) : ''}<li>${chip(id)}</li>`).join('')}</ol>`
       : `<p class="pgx-path-none">No path joins ${esc(title(path.from))} and ${esc(title(path.to))} through the links that are switched on.</p>`;
     const around = path.around
       ? `<button type="button" id="pgxPathAround" aria-pressed="${path.avoidRoot}" title="Find a path that does not pass through the root guideline">Avoid the root</button>`
@@ -1490,7 +1493,18 @@
     const open = state.folds;
     // Not data-node-id: the panel reads a click inside anything with that attribute as a jump to the node.
     slot.dataset.recordFor = node.id;
+    if (state.trailAt !== node.id) {
+      if (state.trailAt && !state.trailBack) {
+        state.trail.push(state.trailAt);
+        if (state.trail.length > 40) state.trail.shift();
+      }
+      state.trailAt = node.id;
+      state.trailBack = false;
+    }
+    // Only a guideline of this graph can be gone back to (another demo or version may not have it).
+    const backId = [...state.trail].reverse().find(id => id !== node.id && g.byId.has(id)) || '';
     const front = typeof node.markdown === 'string' ? parseFront(node.markdown) : null;
+    const rawFront = typeof node.markdown === 'string' ? (/^\uFEFF?---\s*\n([\s\S]*?)\n---/.exec(node.markdown) || [])[1] || '' : '';
     const record = historyFor(node.id);
     const waiting = esc(historyNote());
     const chars = typeof node.markdown === 'string' && node.markdown ? G.stripLeadingMarkers(node.markdown).trim().length : charsNow(node.id);
@@ -1520,13 +1534,15 @@
     const fileBody = front
       ? `${targets.length ? `<p class="pgx-sub">Coverage targets</p><dl class="pgx-targets">${targets.map(([name, value]) => `<div><dt>${esc(name.replace(/_/g, ' '))}</dt><dd>${esc(value == null ? '—' : value)}</dd></div>`).join('')}</dl>` : ''}
           ${anchors.length ? `<p class="pgx-sub">Source anchors</p><ul class="pgx-anchors">${anchors.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : ''}
-          <p class="pgx-quiet">${examples == null ? '' : `${plural(examples, 'canonical example')} listed. `}${front.version ? `The file is stamped ${esc(shortVersion(front.version))}.` : ''}</p>`
+          <p class="pgx-quiet">${examples == null ? '' : `${plural(examples, 'canonical example')} listed. `}${front.version ? `The file is stamped ${esc(shortVersion(front.version))}.` : ''}</p>
+          ${rawFront ? `<p class="pgx-sub">Front matter as written</p><pre class="pgx-raw" tabindex="0" aria-label="Front matter of the guideline file, as written">${esc(rawFront)}</pre>` : ''}`
       : '<p class="pgx-quiet">Loading the file…</p>';
 
     const others = g.model.nodes.filter(item => item.id !== node.id);
     const pathTo = state.path && state.path.from === node.id ? state.path.to : '';
     slot.innerHTML = `<dl class="pgx-facts">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${value}</dd></div>`).join('')}</dl>
       <div class="pgx-actions">
+        ${backId ? `<button type="button" id="pgxBack" data-back="${esc(backId)}" title="Back to ${esc(g.byId.get(backId).title)}">\u2190 Back</button>` : ''}
         <button type="button" id="pgxExploreHere" title="Open the Explore view on this guideline and its connections">Explore from here</button>
         <select id="pgxPathTo" aria-label="Trace the shortest path from this guideline to another">
           <option value="">Trace a path to…</option>
@@ -1546,6 +1562,16 @@
     if (version) {
       event.stopPropagation();
       if (version.dataset.version !== G.version) G.pickVersion(version.dataset.version);
+      return;
+    }
+    const back = target.closest('#pgxBack');
+    if (back) {
+      event.stopPropagation();
+      // Everything after the guideline gone back to is dropped, so Back walks the trail one step at a time.
+      const at = state.trail.lastIndexOf(back.dataset.back);
+      state.trail.length = Math.max(0, at);
+      state.trailBack = true;
+      G.select(back.dataset.back);
       return;
     }
     if (target.closest('#pgxExploreHere')) {

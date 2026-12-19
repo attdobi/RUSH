@@ -188,6 +188,7 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
 #policyGraphSvgWrap .pgx-path-steps li {display:inline-flex;align-items:center;min-width:0}
 #policyGraphSvgWrap .pgx-path-link {gap:6px;font:500 11px/1.3 var(--mono);letter-spacing:.02em;color:var(--muted);white-space:nowrap}
 #policyGraphSvgWrap .pgx-path-link i {flex:none;width:18px;height:0;border-top:2px solid var(--link-color)}
+#policyGraphSvgWrap .pgx-path-link b {font-weight:500;color:var(--nav-ink)}
 #policyGraphSvgWrap .pgx-path-link:is(.cross-family) i {border-top-style:dashed}
 #policyGraphSvgWrap .pgx-path-link.confused-with i {border-top-style:dotted}
 #policyGraphSvgWrap .pgx-path-node {
@@ -295,6 +296,8 @@ html[data-theme] main #experiment #pgxPathTo {flex:1 1 150px;width:auto;min-widt
 #policyGraphPanel .pgx-anchors {margin:0;padding-left:18px;font-size:13px;line-height:1.55;color:var(--text)}
 #policyGraphPanel .pgx-anchors li {margin:3px 0}
 #policyGraphPanel .pgx-anchors li::marker {color:var(--muted)}
+#policyGraphPanel .pgx-raw {max-height:240px;margin:0;padding:10px 12px;overflow:auto;font:400 12px/1.55 var(--mono);white-space:pre;color:var(--text);background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm)}
+#policyGraphPanel .pgx-actions #pgxBack {flex:0 1 auto}
 #policyGraphPanel .pgx-spark {
   display:flex;align-items:flex-end;gap:3px;height:60px;padding:6px 6px 0;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--well);
 }

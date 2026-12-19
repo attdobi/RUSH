@@ -279,9 +279,31 @@ async function testScreen(browser, width, height) {
       await at('#tvKey [data-tv-action="unfold"]').click();
       await page.waitForFunction(n => document.querySelectorAll('#tvSvg g.tv-node').length === n, treeNodes);
     }
+    // The learning sandbox refits its tree in the page when a training label changes. Nothing is sent.
+    await at('#policyMode [data-policy-mode="sandbox"]').click();
+    await at('#lab-sandbox:not([hidden]) #labDiagram .lab-node').first().waitFor();
+    await at('#policy-tree').waitFor({state:'hidden'});
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    assert.equal(await page.evaluate(() => location.hash), '#lab-sandbox');
+    assert.ok(await at('#lab-sandbox .lab-sandbox-banner').isVisible(), 'The sandbox says its examples are synthetic');
+    await at('#lab-sandbox .lab-training > summary').click();
+    assert.ok(await at('#labRestore').isDisabled(), 'Nothing to restore before an edit');
+    const fitted = await at('#labDiagram').innerText();
+    const labelCount = at('[data-lab-count="2"]');
+    const most = await labelCount.locator('option').last().getAttribute('value');
+    await labelCount.selectOption(most === await labelCount.inputValue() ? '0' : most);
+    await page.waitForFunction(before => document.querySelector('#labDiagram').innerText !== before, fitted);
+    assert.match(await at('#labComparison').innerText(), /[1-4] of 4 answer pairs changed/);
+    await at('#labComparison button').first().click();
+    await at('#labResult').waitFor();
+    await fit('learning sandbox');
+    await shot('sandbox');
+    await at('#labRestore').click();
+    await page.waitForFunction(before => document.querySelector('#labDiagram').innerText === before, fitted);
+    assert.match(await at('#labComparison').innerText(), /0 of 4 answer pairs changed/);
     await at('#policyMode [data-policy-mode="history"]').click();
     await at('#lab-history').waitFor();
-    await at('#policy-tree').waitFor({state:'hidden'});
+    await at('#lab-sandbox').waitFor({state:'hidden'});
     assert.equal(await at('.policy-graph-block').isVisible(), false);
     await fit('version history');
     await at('#policyMode [data-policy-mode="prompt"]').click();
@@ -300,7 +322,7 @@ async function testScreen(browser, width, height) {
     await at('#lab-prompt').waitFor({state:'hidden'});
     assert.ok(await at('.policy-graph-block').isVisible());
     assert.equal(await at('#provenance').isVisible(), false);
-    console.log(width, 'prompt lab passed: graph search, full window, explore, records, path, decision tree with a folded branch, version history and compiled policy');
+    console.log(width, 'prompt lab passed: graph search, full window, explore, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
     for (const name of ['summary','adjudicate','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);

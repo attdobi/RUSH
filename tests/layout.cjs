@@ -50,7 +50,7 @@ const assert = require('node:assert/strict');
      if(w===390 && view==='loop')await snap('small-history','#run-history');
      if(view==='lab'){
       // Each part of the lab must fit the width too.
-      for(const part of ['tree','history','prompt','graph']){
+      for(const part of ['tree','sandbox','history','prompt','graph']){
        await page.click('#policyMode [data-policy-mode="'+part+'"]');await page.waitForTimeout(350);await fit('lab '+part);
       }
       // So must the graph's Explore and Records views.

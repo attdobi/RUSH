@@ -42,7 +42,7 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
 
 /* 2. The switch between the parts */
 #policyEvolution .policy-mode-head {display:block;margin:0 0 16px}
-#policyEvolution .policy-mode {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%;max-width:760px}
+#policyEvolution .policy-mode {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%;max-width:940px}
 #policyEvolution .policy-mode button {padding:0 10px;white-space:normal;line-height:1.2}
 
 /* 3. The run the graph and the history follow */
@@ -165,8 +165,9 @@ body.view-lab main > #provenance.provenance-section {margin-top:16px}
 
 /* 7. Narrow screens */
 @media (max-width:720px) {
-  /* Four parts in two rows, so each name stays on one line. */
+  /* Five parts in three rows of two, so each name stays on one line. The odd last one takes a full row. */
   #policyEvolution .policy-mode {grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #policyEvolution .policy-mode button:last-child:nth-child(odd) {grid-column:1 / -1}
   #policyEvolution .lab-run {padding:12px 14px;gap:10px 14px}
   #policyEvolution .lab-run-pick {flex:1 1 100%}
   #policyEvolution .lab-run-note {flex:1 1 100%}

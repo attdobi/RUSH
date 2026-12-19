@@ -1,8 +1,9 @@
 // Prompt lab: the view that holds the policy the judges read.
 //
-// It has four parts, switched by the buttons in #policyMode:
+// It has five parts, switched by the buttons in #policyMode:
 //   graph    the knowledge graph (policy-graph.js) with the selected run's cycle stepper
-//   tree     the decision tree view (tree-view.js)
+//   tree     the decision tree view (tree-view.js): trees that a run recorded
+//   sandbox  the learning sandbox (prompt-lab.js): a tree fitted in the page from synthetic examples
 //   history  what each accepted edit changed in the selected run (experiment.js)
 //   prompt   the compiled policy text of one version, and where the policy came from
 //
@@ -29,12 +30,13 @@
     doc: glyph('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>')
   };
 
-  const MODES = ['graph', 'tree', 'history', 'prompt'];
-  const MODE_HASH = { graph: '#lab', tree: '#policy-tree', history: '#lab-history', prompt: '#lab-prompt' };
-  const HASH_MODE = { '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-history': 'history', '#lab-prompt': 'prompt' };
+  const MODES = ['graph', 'tree', 'sandbox', 'history', 'prompt'];
+  const MODE_HASH = { graph: '#lab', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-history', prompt: '#lab-prompt' };
+  // #prompt-lab is the address the sandbox had in the prototype it came from.
+  const HASH_MODE = { '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-history': 'history', '#lab-prompt': 'prompt' };
   // The knowledge graph has three views of its own (graph-explorer.js). Two of them have an address.
   const GRAPH_VIEW = { '#lab-graph': 'map', '#lab-explore': 'explore', '#lab-records': 'records' };
-  const panes = { tree: byId('policy-tree'), history: byId('lab-history'), prompt: byId('lab-prompt') };
+  const panes = { tree: byId('policy-tree'), sandbox: byId('lab-sandbox'), history: byId('lab-history'), prompt: byId('lab-prompt') };
   const provenance = byId('provenance');
 
   const state = {
@@ -44,7 +46,7 @@
 
   const inLab = () => document.body.classList.contains('view-lab');
 
-  // ---- the four parts -------------------------------------------------------
+  // ---- the five parts -------------------------------------------------------
 
   function setMode(mode, { hash = true } = {}) {
     if (!MODES.includes(mode)) mode = 'graph';
@@ -66,6 +68,7 @@
     const target = hash.length > 1 ? byId(hash.slice(1)) : null;
     if (!target) return null;
     if (target.closest('#policy-tree')) return 'tree';
+    if (target.closest('#lab-sandbox')) return 'sandbox';
     if (target.closest('#lab-history')) return 'history';
     if (target.closest('#lab-prompt, #provenance')) return 'prompt';
     return target.closest('#policyEvolution') ? 'graph' : null;

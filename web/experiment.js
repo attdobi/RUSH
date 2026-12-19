@@ -81,7 +81,7 @@
   // Anchors that belong to the Prompt lab. lab.js picks the part to show.
   function isLabAnchor(anchor) {
     if (!anchor) return false;
-    if (anchor.startsWith('lab-') || anchor === 'policy-tree') return true;
+    if (anchor.startsWith('lab-') || anchor === 'policy-tree' || anchor === 'prompt-lab') return true;
     return !!document.getElementById(anchor)?.closest('#policyEvolution, #provenance');
   }
 
@@ -665,23 +665,30 @@
       const target = refocus === 'chip' ? current : host.querySelector(refocus);
       (target && !target.disabled ? target : current)?.focus({ preventScroll: true });
     }
-    const applyK = (k) => {
-      state.kgCycleK = k;
-      state.kgManual = true;
-      kgShowVersion(versionInForceAfter(cycles, k), false);
-      renderKgCycles();
-      renderPolicyChanges();
-    };
     host.querySelectorAll('.experiment-kg-chip').forEach((chip) => {
-      chip.addEventListener('click', () => applyK(Number(chip.dataset.kgK)));
+      chip.addEventListener('click', () => selectPolicyCycle(Number(chip.dataset.kgK)));
     });
     host.querySelectorAll('.experiment-kg-step').forEach((button) => {
       button.addEventListener('click', () => {
         const idx = ks.indexOf(state.kgCycleK);
         const next = ks[Math.min(ks.length - 1, Math.max(0, idx + Number(button.dataset.kgStep)))];
-        applyK(next);
+        selectPolicyCycle(next);
       });
     });
+  }
+
+  // One cycle chosen by hand: the strip, the graph and the list of changes all move
+  // to it, and the automatic follow pauses for this run. Used by the strip and by the
+  // ledger's "View vX" buttons, so the graph never opens beside another cycle's changes.
+  function selectPolicyCycle(k) {
+    const cycles = (state.current?.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open');
+    if (!cycles.some((c) => c.k === k)) return false;
+    state.kgCycleK = k;
+    state.kgManual = true;
+    kgShowVersion(versionInForceAfter(cycles, k), false);
+    renderKgCycles();
+    renderPolicyChanges();
+    return true;
   }
 
   // ---- rendering ------------------------------------------------------------
@@ -1845,7 +1852,7 @@
         ? `${flowHtml(fmtPct(gate.value_before), fmtPct(gate.value_after))} ${deltaChip(gate.value_before, gate.value_after)}`
         : '<span class="hint">—</span>';
       const kgLink = (c.status === 'accepted' && c.new_version)
-        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}" title="Open ${esc(c.new_version)} in the Prompt lab">View ${esc(c.new_version)} ${icon('right')}</button>`
+        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}" data-cycle="${c.k}" title="Open ${esc(c.new_version)} in the Prompt lab">View ${esc(c.new_version)} ${icon('right')}</button>`
         : '<span class="hint">—</span>';
       const coverage = gate.comparison
         ? `<p class="hint">Gate compared ${esc(gate.comparison.n_common)} common test images
@@ -1928,7 +1935,11 @@
     });
 
     host.querySelectorAll('.experiment-kg-link').forEach((button) => {
-      button.addEventListener('click', () => kgShowVersion(button.dataset.version, true));
+      button.addEventListener('click', () => {
+        // The cycle's own version opens with its cycle selected. Without a cycle, only the version moves.
+        const picked = button.dataset.cycle !== undefined && selectPolicyCycle(Number(button.dataset.cycle));
+        kgShowVersion(picked ? '' : button.dataset.version, true);
+      });
     });
     host.querySelectorAll('.experiment-review-buttons button').forEach((button) => {
       button.addEventListener('click', async () => {

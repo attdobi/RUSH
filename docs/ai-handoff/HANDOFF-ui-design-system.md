@@ -10,6 +10,7 @@ Written 2026-12-19 by Claude (cloud thread "Revamp RUSH website UI") for Attila 
 - The second round (below, "Second round: decision tree view and a more interactive graph") added two read-only GET routes to the web server, so the mini has to restart the web service when it takes this branch. Before that round the branch was front end only.
 - The third round (below, "Third round: Prompt lab tab and phone polish") moved the policy views into a new Prompt lab tab. It is front end only.
 - The fourth round (below, "Fourth round: explorer views for the graph and the tree") added an Explore view, a Records table, metadata cards, a path finder and foldable tree branches. It is front end only and reads the same GET routes.
+- The fifth round (below, "Fifth round: the Prompt lab prototype merged in") merged the branch `explore/prompt-lab` into this one. It added a learning sandbox as a fifth part of the Prompt lab. It is front end only and sends no request of its own.
 - Release rule from Attila, 2026-12-19: he asked by voice for finished work to be pushed to main and deployed so he can see it, then chose "Do not release yet" for this pull request. Nothing from this branch goes to `main` or to the site until he says so. `main` (`760841f`) is an ancestor of this branch, so it can be fast-forwarded when he does.
 
 ## What this round did
@@ -41,8 +42,8 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r89`. Bump it with any asset change.
-- `tree.css` comes after `results.css`, then `lab.css`, and `explorer.css` is the last sheet. Scripts load in this order: `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r90`. Bump it with any asset change.
+- `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`, `decision-tree.js`, `prompt-lab.js`.
 
 ## Copy and behaviour changes that need Attila's yes
 
@@ -278,6 +279,91 @@ Screenshots: `screenshots/design-system/explorer-start.jpg`, `explorer-hover-car
 3. Most edges in the two demo policies record no confidence or source, so the link cards and the connection records are thin until the drafter writes those fields.
 4. The tree's flow widths and meters have only been seen on simulated runs. Look at them again when the first real tree run is on disk.
 5. Touch has no hover, so on a phone the card appears for the selected node only, and folding in Explore is a double-tap or the badge.
+
+## Fifth round: the Prompt lab prototype merged in
+
+Asked for by Attila on 2026-12-19 (about 18:04 UTC): "Once you finish, make sure to review and merge with this branch", naming `explore/prompt-lab` at `8016b7e`. He described it as a prototype inspired by d-ai-trader and the Panama Papers interface, with a knowledge graph, decision trees and a learning sandbox where changing a training label refits the tree.
+
+### Where the prototype came from
+
+The branch was not on GitHub. It was a local branch on the mini, made by another agent, in a repository whose history holds notes that are private to the mini. That history was not pushed. With Attila's yes (decision card, 2026-12-19 about 19:25 UTC) a clean copy goes to GitHub instead, as the branch `explore/prompt-lab`: the prototype's files as one commit on top of `claude/mini-live-build` at `07486c1`, plus its handoff note as a second commit. Its content is the same as `8016b7e`. Only the history differs.
+
+State when this was written: the mini had been told to push that branch and it was not on GitHub yet. The ported code below is on this branch already, as a normal commit. Two things follow once `explore/prompt-lab` is on GitHub: a merge commit that names it as second parent, so that GitHub shows the prototype as merged, and with it the prototype's own two documents, `docs/prompt-lab.md` (a guide for reviewers) and `docs/ai-handoff/HANDOFF-prompt-lab.md`. If you read this and `git log --merges` on this branch shows no merge of `explore/prompt-lab`, that step is still open.
+
+### How "merge" was read
+
+The prototype and the third and fourth rounds of this branch answer the same request twice. Both add a Prompt lab tab, both redraw the knowledge graph with search, a path finder and a details panel, and both show a decision tree. Keeping both would give the site two Prompt lab tabs and two graphs. So the merge keeps one Prompt lab, the one from this branch, and brings in what only the prototype had. Attila has not confirmed that reading. If he wants the prototype's page as it was, it is intact on `explore/prompt-lab`.
+
+In git terms: the five files both branches changed (`web/index.html`, `web/experiment.js`, `web/policy-graph.js`, `tests/layout.cjs`, `tests/smoke.cjs`) were taken from this branch and then edited by hand. A line-by-line merge of those files produces a page that loads and is broken (two elements with one id, two click handlers on one button).
+
+### What came across
+
+- **Learning sandbox**, a fifth part of the Prompt lab between "Decision tree" and "Version history". Addresses: `#lab-sandbox`, and the prototype's `#prompt-lab` opens it too. It fits a small decision tree in the page from twelve synthetic examples (retouched portraits in the GenAI demo, handwritten 4 or 9 in MNIST). Changing a label count under "Training examples" refits the tree at once, lists the answer pairs whose outcome changed, and each of them can be replayed against the original tree. "Test a case" walks one case down the tree, a node opens its label distribution, Gini impurity and split gain, and "Max depth" switches between one and two questions. "Related guidelines" opens the matching guideline in the knowledge graph part.
+- `web/decision-tree.js` (the learner) and `web/graph-path.js` (shortest path), byte for byte as the prototype had them, with their unit tests `tests/decision-tree.test.cjs` and `tests/graph-path.test.cjs` (`node --test tests/*.test.cjs`, 9 tests).
+- **The path finder now runs on `graph-path.js`.** `searchPath` in `web/graph-explorer.js` used its own search. It now filters and orders the links (legend switches, "Avoid the root", links that are not to the root first) and hands them to `RushGraphPath.shortest`, which is the tested one. The result is the same as before on both demo policies.
+- **Path steps name the recorded relationship.** Each step in the path bar shows the edge type from the policy files ("boundary with", "confused with") and an arrow for which of the two guidelines records it. The tip adds the kind of link and the source, where one is recorded.
+- **Back in the guideline record.** After moving from one guideline to another the record has a Back button that walks the trail one step at a time.
+- **Front matter as written.** The "Coverage and sources" fold ends with the guideline file's front matter, unparsed.
+- **"View vX" in a run's cycle ledger selects that cycle too**, so the graph does not open beside the changes of another cycle (`selectPolicyCycle` in `web/experiment.js`).
+- **A reply for the wrong policy is refused.** `loadGraph` in `web/policy-graph.js` checks the area and the version of the reply against what it asked for. A loaded version that the version list leaves out still gets an entry in the field.
+- `web/policy-graph.js` now sends a `rush-policy-graph-changed` event on `window` each time a graph is drawn or fails to load. The sandbox listens to it to show only guidelines that the loaded version has.
+
+### What did not come across, and why
+
+| Prototype piece | Why not |
+| --- | --- |
+| `web/policy-network.js`, `web/policy-network.css` (its own graph view) | This branch's map, Explore and Records views cover it. Two renderers for one graph would have to be kept in step. |
+| Its own tab, page head and `#promptLab` section | The lab's switch takes their place. The tab would have been a second "Prompt lab" in the navigation. |
+| A filter by recorded relationship type | The legend here filters by kind of link (to the root, within a family, between families, often confused). A second filter by edge type is a real addition and is listed below. |
+| The browser's Fullscreen API for the graph | "Full window" here fills the page without it. Fullscreen is refused inside some embedded views and on iPhone Safari. |
+| A notice when the graph shows another version than the selected cycle, and run health only for the cycle's own version | A behaviour choice. See "For Attila to decide". |
+| Following the newest catalog version when no run is open | Same. |
+
+### How it is built
+
+- `web/prompt-lab.js` is the prototype's file with four changes: no page switching of its own (`web/lab.js` does that), headings two levels lower (h4 and h5 under the pane's h3), "Related guidelines" reads the loaded graph from `window.rushPolicyGraph` and refreshes on `rush-policy-graph-changed`, and a new header comment. The examples are written in that file. It makes no request and keeps nothing after a reload.
+- `web/prompt-lab.css` is the prototype's tree and editor rules with every selector prefixed by `#lab-sandbox`. That prefix is what lets them win over the shared button, field and table rules of the tool views (`main :is(#experiment,…) button` and friends in `system.css`), because the lab is a view of the Run section. A short block at the end of the sheet puts the site's arrow back on the two kinds of list, keeps the training table at four equal columns on a phone, and lets its head wrap without splitting words.
+- `web/lab.js` knows the fifth part (`MODES`, `MODE_HASH`, `HASH_MODE`, `panes`). `web/lab.css` gives the switch room for five buttons. On a phone they sit two to a row and the fifth takes a full row.
+- With the API offline the lab shows its one notice and hides every part, the sandbox included, although the sandbox needs no API. Left as it was for now.
+
+Files: new `web/prompt-lab.js`, `web/prompt-lab.css`, `web/decision-tree.js`, `web/graph-path.js`, `tests/decision-tree.test.cjs`, `tests/graph-path.test.cjs`. Changed `web/index.html`, `web/lab.js`, `web/lab.css`, `web/experiment.js`, `web/policy-graph.js`, `web/graph-explorer.js`, `web/explorer.css`, `tests/smoke.cjs`, `tests/layout.cjs`, `AGENTS.md`.
+
+Screenshots: `screenshots/design-system/sandbox-desktop.jpg`, `sandbox-edited.jpg`, `sandbox-light.jpg` and `sandbox-phone.jpg`.
+
+### For Attila to decide
+
+1. Whether the learning sandbox ships on the public site. It is labelled "Synthetic" in its banner and under its title, and it says it is not a result. It is still a tree with counts on a page that otherwise shows real policies.
+2. A filter by recorded relationship type in the graph, next to the legend's switches.
+3. Whether the graph should say so when it shows a version other than the selected cycle's, and show run health only for the cycle's own version.
+4. Whether browsing versions by hand should pause the automatic follow of a live run (it does today for the cycle strip), and whether the lab should follow the newest catalog version when no run is open.
+5. The sandbox's wording, which is the prototype's except for the pane head and the banner.
+
+### Checks for the fifth round
+
+Run on the tree of this round's commit in a cloud clone, Chromium through Playwright.
+
+| Check | Result |
+| --- | --- |
+| `RUSH_PORTABLE=1 python -m pytest -q tests` | 716 passed, 3 skipped, 1 failed (the same known failure as before). |
+| `node --test tests/*.test.cjs` | 9 passed. These are the prototype's unit tests for the learner and the path search. |
+| `validate_foundation.py`, `validate_web_sampler.js`, `node --check` on every `web/*.js`, `tests/*.cjs` and `scripts/*.js` | Passed. |
+| The four ported files against the prototype (`web/decision-tree.js`, `web/graph-path.js` and their two tests) | Same SHA-256 as on the mini. |
+| `tests/smoke.cjs` at 390 and 1440 wide with `RUSH_SMOKE_NO_RUN_DATA=1` | Passed. It now also opens the sandbox, checks its address and its synthetic notice, changes a label count with a real selection, waits for the tree to refit, replays the changed decision and restores the examples. The test fails on any request that is not a GET, so it also shows the sandbox sends nothing. |
+| `tests/layout.cjs` | Widths 320 to 1366 pass with the sandbox added to the lab parts, then the expected stop at the Summary detail row. |
+| Overflow, clipped boxes, split words and overlapping tree nodes in the sandbox: 10 widths from 320 to 1440, both demos, four states (start, a changed label, a node opened, depth 1) | None. No page errors. |
+| The earlier sweeps again, because `lab.css` and `explorer.css` changed: the lab parts at 11 widths, and the explorer and tree states at 320, 402, 768 and 1280 | None. |
+| Scripted walk of the graph at 1280 wide (the fourth round's walk) with the path finder on `graph-path.js` | All as expected. The path and "Avoid the root" steps find the same paths as before, now with type and direction on each step. No request other than GET. |
+| Back trail, front matter and path steps at 1280 wide: three guidelines in a row with a real click on a connection, Back twice, the front matter of the file, a traced path | Back walks the trail and disappears at its start. The front matter shows. |
+| Sandbox walk at 1440 and 402 wide: refit, comparison, replay, node details, "Related guidelines" opens the graph on that guideline, `#prompt-lab` opens the sandbox | All as expected. No request other than GET. |
+| "View vX" on a recorded MNIST run's ledger, three cycles | Each opens the lab's graph on its own version with its own cycle selected in the strip ("After k=2: v7.2 in force"). GenAI has no recorded run in a clone. |
+| Both themes, desktop and phone, by eye | Fine. |
+
+### Left for the next round
+
+1. The sandbox learns from examples written into `web/prompt-lab.js`. Learning from real labels and an independent validation are future work, as the prototype's own notes say. The prototype's `docs/prompt-lab.md` lists the checks it proposes before any production use.
+2. The sandbox and the decision tree part are two different things with similar pictures: one fits a toy tree in the page, the other shows the tree a run grew. If the sandbox stays, it could start from a real run's fit answers once a tree run is on disk.
+3. The sandbox is hidden with the rest of the lab when the API is offline.
+4. Items 2 to 4 under "For Attila to decide".
 
 ## Checks
 

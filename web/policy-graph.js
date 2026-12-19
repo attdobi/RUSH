@@ -108,10 +108,16 @@
     rushApiStatus('#policyGraphStatus', message, isError);
   }
 
+  // Other parts of the Prompt lab (the learning sandbox) follow the loaded graph through this event.
+  function announce() {
+    window.dispatchEvent(new CustomEvent('rush-policy-graph-changed'));
+  }
+
   function setUnavailable(message = 'Local API not running — start <code>python scripts/rush_web_server.py</code> to load the policy graph.') {
     const wrap = qs('#policyGraphSvgWrap');
     if (wrap) wrap.innerHTML = `<div class="empty-state">${message}</div>`;
     status('Policy graph unavailable.', true);
+    announce();
   }
 
   function motionOk() {
@@ -261,6 +267,8 @@
     const list = (Array.isArray(versions) ? versions : [])
       .map(version => version?.version || version)
       .filter(Boolean);
+    // A loaded version that the list leaves out still gets an entry, so the field never shows another one.
+    if (selected && list.length && !list.includes(selected)) list.push(selected);
     availableVersions = list;
     if (!list.length) {
       select.innerHTML = rushApiOptionHtml('', 'No policy versions yet', true);
@@ -1917,6 +1925,7 @@
     applySelection(currentFocus, { keepPanel: existing && sameVersion });
     wake();
     playAfterRender();
+    announce();
   }
 
   function openPolicyNodeById(id) {
@@ -2166,6 +2175,10 @@
       const payload = await rushApiGetJson(`/api/policy/graph${query}`);
       // Only the newest request is drawn, so quick stepping cannot land on a stale version.
       if (token !== loadToken) return;
+      // A reply for another area or version is refused, so the map never shows one policy under another's name.
+      const area = policyGraphArea();
+      if (payload.area && payload.area !== area) throw new Error(`The server answered with the ${payload.area} policy, not ${area}.`);
+      if (version && payload.version && payload.version !== version) throw new Error(`The server answered with ${payload.version}, not ${version}.`);
       backfillParentEdges(payload);
       currentVersion = payload.version || version;
       populateVersions(payload.available_versions || window.RUSH_API?.catalog?.policyVersions || [currentVersion], payload.version || currentVersion);
