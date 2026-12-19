@@ -43,7 +43,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r92`. Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r93`. Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`, `decision-tree.js`, `prompt-lab.js`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -403,6 +403,7 @@ The mini tested `97feb7e` with real run data before the release. All tests passe
 - **Summary, phone.** The Cycle and Evaluation pickers sat side by side and cut off their text. At 520 pixels and below each picker has its own row.
 - **Font downloaded twice.** The server adds a build version to every quoted local address in `index.html`, the stylesheet asks for the font without one, so the preloaded copy was never used. The preload address is written without quotes on purpose, with a comment, so the server leaves it alone.
 - Asset string `rush-ui-r92`.
+- **Second pass, asset string `rush-ui-r93`.** The mini then tested `9adf51a` with real data: the four fixes hold, and it found one older fault of the same kind that the previous build had too. At 402 pixels a long cited-rule chip could not wrap and pushed six judge cards 9 pixels past their border. The chip may now wrap (`.summary-citation` in `web/results.css`), and rule and node ids get a break point after each dot and underscore (`idText` in `web/summary.js`), so they wrap there and not inside a word. Checked with a hand-built judge card from 320 to 1440 pixels. Not yet seen with real data.
 
 Checked in a cloud clone with stand-in content (long class names put into the chips, a hand-built judge card, long picker texts): no split word and no overflow from 320 to 1440 pixels, one request per font. `tests/smoke.cjs` passed at 390 and 1440. Not checked: the same pages with real data, which only the mini has.
 

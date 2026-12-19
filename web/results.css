@@ -87,8 +87,9 @@ main :is(#summary,#adjudicate) .summary-votes {display:flex;flex-wrap:wrap;gap:6
 main :is(#summary,#adjudicate) .summary-vote {margin:0;gap:5px;padding-block:3px}
 main :is(#summary,#adjudicate) .summary-vote--abstain {font-style:normal;opacity:1}
 main :is(#summary,#adjudicate) .summary-flag {margin:0;gap:5px}
-main :is(#summary,#adjudicate) .summary-citation {margin:0;font:500 11px/1.5 var(--mono);letter-spacing:0}
-main :is(#summary,#adjudicate) .summary-cites {display:flex;flex-wrap:wrap;gap:5px}
+/* A rule id can be longer than a phone is wide. The chip may wrap, so it never pushes a card or the page sideways. */
+main :is(#summary,#adjudicate) .summary-citation {margin:0;font:500 11px/1.5 var(--mono);letter-spacing:0;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+main :is(#summary,#adjudicate) .summary-cites {display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 
 /* 2. Toolbar and stat strip */
 main :is(#summary,#adjudicate,#benchmarks) .results-toolbar {
@@ -216,7 +217,7 @@ main #summary .result-facts .summary-flag {max-width:100%;height:auto;padding-bl
 main #summary .result-facts .summary-flag .glyph {flex:none}
 main #summary .summary-justification-card p {margin:0;color:var(--text);font-size:14px;line-height:1.6}
 main #summary .summary-justification-card p.hint {color:var(--muted);font-size:13px}
-main #summary .summary-cited {display:grid;gap:7px}
+main #summary .summary-cited {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;min-width:0}
 main #summary .summary-policy-quote {
   margin:0;padding:2px 0 2px 12px;border-left:2px solid var(--cool-ink);color:var(--muted);font-size:13px;line-height:1.55;font-style:italic;
 }

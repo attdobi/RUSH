@@ -288,6 +288,13 @@
       }).join(' ');
   }
 
+  // Rule and node ids are long dotted names. Offer the browser a place to
+  // break after each dot and underscore, so a narrow card wraps them there
+  // instead of in the middle of a word.
+  function idText(value) {
+    return esc(value).replace(/([._])(?=[^\s])/g, '$1<wbr>');
+  }
+
   function fact(term, value, wide = false) {
     return `<div${wide ? ' class="result-fact--wide"' : ''}><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
   }
@@ -299,7 +306,7 @@
       const fullId = String(vote.model_id || vote.labeler_id || 'model');
       const provider = fullId.includes('/') ? fullId.split('/')[0] : '';
       const citations = (vote.policy_citations || []).map((c) =>
-        `<span class="summary-citation">${esc(c)}</span>`).join('');
+        `<span class="summary-citation">${idText(c)}</span>`).join('');
       const quotes = (vote.policy_quotes || []).map((q) =>
         `<blockquote class="summary-policy-quote">${esc(q)}</blockquote>`).join('');
       const pair = (vote.is_boundary_between || []).map(String).join(' ↔ ');
@@ -316,7 +323,7 @@
           : esc(vote.confidence ?? '—')),
         fact('Difficulty', esc(vote.difficulty || '—')),
         fact('Boundary', boundary),
-        vote.l2_label ? fact('Node', `<code>${esc(vote.l2_label)}</code>`, true) : '',
+        vote.l2_label ? fact('Node', `<code>${idText(vote.l2_label)}</code>`, true) : '',
         tokens ? fact('Tokens', tokens) : '',
         vote.cost_usd ? fact('Cost', `$${Number(vote.cost_usd).toFixed(4)}`) : ''
       ].join('');
@@ -419,7 +426,7 @@
       const votes = (r.votes || []).map((v) => voteChip(v, r.sme_truth)).join(' ');
       const rules = citedRules(r);
       const cites = rules.length
-        ? `<div class="summary-cites" title="Policy rules cited by the judges"><span class="summary-cites-label">Cites<span class="results-vh"> rules: </span></span>${rules.map((c) => `<span class="summary-citation">${esc(c)}</span>`).join(' ')}</div>`
+        ? `<div class="summary-cites" title="Policy rules cited by the judges"><span class="summary-cites-label">Cites<span class="results-vh"> rules: </span></span>${rules.map((c) => `<span class="summary-citation">${idText(c)}</span>`).join(' ')}</div>`
         : '';
       const majority = majorityLabel(r);
       const majorityTone = majority === 'tie' ? 'tie' : (majority === '—' ? 'none' : (String(majority) === String(r.sme_truth) ? '' : 'wrong'));
