@@ -346,7 +346,7 @@
 
     <section class="about-section">
       <h3>Where to look for evidence</h3>
-      <p>Open Run summary for per image votes, confidence, boundary flags and costs. In the loop view, inspect the policy evolution panel for clause citations and candidate changes. The Benchmarks board links to the policy bundle. Inspect both the full and compressed renders before comparing models.</p>
+      <p>Open Run summary for per image votes, confidence, boundary flags and costs. In the Prompt lab, inspect the knowledge graph and the version history for clause citations and accepted changes. The Benchmarks board links to the policy bundle. Inspect both the full and compressed renders before comparing models.</p>
       <p>For implementation details see <code>panel_signal</code>, <code>importance_scores</code> and <code>human_confidence</code> in <code>pipeline/experiment</code>.</p>
     </section>
 

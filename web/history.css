@@ -33,8 +33,7 @@ em.ui-chip {font-style:normal}
 
 /* 2. Page states. Until a run is on screen the run panels are hidden and the summary host
       holds a skeleton or an empty state. */
-#experiment:not([data-run-state="ready"]) :is([data-run-block],#experimentKgCycles,#experimentPolicyChanges),
-#experiment:not([data-run-state="ready"]) #policyEvolution .policy-graph-block ~ h3 {display:none}
+#experiment:not([data-run-state="ready"]) :is([data-run-block],#experimentKgCycles,#experimentPolicyChanges) {display:none}
 #experiment .hx-block {min-width:0}
 #experiment .experiment-summary {margin:0}
 .hx-skeleton {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}

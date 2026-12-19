@@ -1,4 +1,4 @@
-/* Decision tree view and the knowledge graph / decision tree switch. Loaded after system.css.
+/* Decision tree view, one part of the Prompt lab. Loaded after system.css.
    See the header of system.css for the rules.
 
    Every colour comes from a token, inside the SVG too, so the view follows the theme toggle
@@ -10,9 +10,8 @@
    a button carry an id and a class so they win, and restate :hover:not(:disabled) where the
    hover look differs. */
 
-/* 1. The switch beside "Policy evolution" */
-#policyEvolution .policy-mode-head {display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin:52px 0 16px}
-#policyEvolution .policy-mode-head h3.experiment-block-title {margin:0}
+/* 1. The switch between the parts of the Prompt lab (laid out in lab.css) and the small
+      switches inside the tree view share one look. */
 #policyEvolution .policy-mode,
 #policy-tree .tv-seg {
   display:inline-grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;margin:0;padding:3px;
@@ -33,10 +32,6 @@
 }
 #policyEvolution .policy-mode button:focus-visible,
 #policy-tree .tv-seg button:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
-
-/* The cycle stepper, the graph and its change list belong to the knowledge graph run. */
-#policyEvolution.is-tree-view :is(#experimentKgCycles,.policy-graph-block,#experimentPolicyChanges),
-#policyEvolution.is-tree-view .policy-graph-block ~ h3 {display:none}
 
 /* 2. Block and tokens */
 #policy-tree {

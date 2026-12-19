@@ -59,6 +59,7 @@
     chartSlot: null,        // index of the step under the crosshair
     ledgerPanes: new Set(), // open "reason" and "files" panes, as `${k}:${pane}`
     liveTimer: null,
+    announcedRun: null,    // last run summary sent to the Prompt lab
     listRetryTimer: null   // keeps polling the list while pendingRunNumber set
   };
 
@@ -70,9 +71,19 @@
     return true;
   }
 
-  // ---- view switcher (loop | summary | adjudicate | benchmarks | about) -----
+  // ---- view switcher (loop | lab | summary | adjudicate | benchmarks | about)
 
-  const VIEWS = ['loop', 'summary', 'adjudicate', 'benchmarks', 'about'];
+  // The Prompt lab ('lab') has no section of its own. It shows the policy block
+  // of the Run section, which the Run view hides (lab.css), so the block keeps
+  // every style and script hook it has as a child of #experiment.
+  const VIEWS = ['loop', 'lab', 'summary', 'adjudicate', 'benchmarks', 'about'];
+
+  // Anchors that belong to the Prompt lab. lab.js picks the part to show.
+  function isLabAnchor(anchor) {
+    if (!anchor) return false;
+    if (anchor.startsWith('lab-') || anchor === 'policy-tree') return true;
+    return !!document.getElementById(anchor)?.closest('#policyEvolution, #provenance');
+  }
 
   function applyView(view) {
     VIEWS.forEach((v) => document.body.classList.toggle(`view-${v}`, view === v));
@@ -83,13 +94,17 @@
     window.dispatchEvent(new CustomEvent('rush-view-changed', { detail: { view } }));
   }
 
+  // For scripts that jump into another view (a "View v7.1" button, a guideline
+  // cited in a justification). The caller sets the address itself.
+  window.rushShowView = (view) => { if (VIEWS.includes(view)) applyView(view); };
+
   function initViewSwitcher() {
     const switcher = $('#viewSwitcher');
     if (!switcher) return;
     function route() {
       const anchor = location.hash.slice(1);
       const view = !anchor || anchor.startsWith('about-') ? 'about' :
-        (VIEWS.includes(anchor) ? anchor : 'loop');
+        (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
       applyView(view);
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
       else if (view === 'loop') document.getElementById(anchor)?.scrollIntoView();
@@ -181,6 +196,7 @@
     refresh: '<path d="M13 3.5v3.2H9.8"/><path d="M12.6 6.7A5 5 0 1 0 13 9.6"/>',
     up: '<path d="M8 13V3.5m-4 4 4-4 4 4"/>',
     down: '<path d="M8 3v9.5m-4-4 4 4 4-4"/>',
+    right: '<path d="M3 8h9.5m-4-4 4 4-4 4"/>',
     out: '<path d="M6 4h6v6M12 4l-7.5 7.5"/>',
     image: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="m2.5 11 3.2-3.2 2.6 2.6 1.8-1.8 3.4 3.4"/><path d="M2 2l12 12"/>',
     inbox: '<path d="M2.5 9.5 4.4 3.6h7.2l1.9 5.9v3h-11z"/><path d="M2.5 9.5h3.2l.8 1.5h3l.8-1.5h3.2"/>'
@@ -554,8 +570,10 @@
       versionSelect.value = version;
       versionSelect.dispatchEvent(new Event('change'));
     }
+    // The graph lives in the Prompt lab, so a jump from the Run page opens it there.
     if (scroll) {
-      document.querySelector('#policyEvolution')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' });
+      if (window.rushLab) window.rushLab.open('graph');
+      else document.querySelector('#policyEvolution')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth' });
     }
   }
 
@@ -628,7 +646,7 @@
     const refocus = focused ? (focused.dataset.kgStep ? `[data-kg-step="${focused.dataset.kgStep}"]` : (focused.dataset.kgK ? 'chip' : '')) : '';
     host.innerHTML = `
       <div class="hx-stepper">
-        <span class="experiment-kg-strip-label">Graph by cycle</span>
+        <span class="experiment-kg-strip-label">Policy by cycle</span>
         <button type="button" class="experiment-kg-step" data-kg-step="-1" aria-label="Previous cycle"${at <= 0 ? ' disabled' : ''}>${icon('chevron')}</button>
         <div class="experiment-kg-chip-row" role="group" aria-label="Cycles">${chips}</div>
         <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next cycle"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
@@ -674,6 +692,27 @@
   function setRunState(value) {
     const root = $('#experiment');
     if (root) root.dataset.runState = value;
+    announceRun(value);
+  }
+
+  // Tells the Prompt lab which run its policy views follow. Sent when it changes.
+  function announceRun(runState) {
+    const exp = runState === 'ready' ? state.current : null;
+    const cycles = exp?.cycles || [];
+    const detail = {
+      state: runState,
+      run: exp ? {
+        id: exp.experiment_id, number: exp.run_number, status: exp.status, dryRun: !!exp.dry_run,
+        baseVersion: exp.base_version, currentVersion: exp.current_version,
+        accepted: cycles.filter((c) => c.status === 'accepted').length,
+        cycles: Math.max(0, cycles.length - 1)
+      } : null
+    };
+    const sig = JSON.stringify(detail);
+    if (sig === state.announcedRun) return;
+    state.announcedRun = sig;
+    window.rushRunContext = detail;
+    window.dispatchEvent(new CustomEvent('rush-run-changed', { detail }));
   }
 
   function emptyStateHtml(kind) {
@@ -1806,7 +1845,7 @@
         ? `${flowHtml(fmtPct(gate.value_before), fmtPct(gate.value_after))} ${deltaChip(gate.value_before, gate.value_after)}`
         : '<span class="hint">—</span>';
       const kgLink = (c.status === 'accepted' && c.new_version)
-        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}">View ${esc(c.new_version)} ${icon('down')}</button>`
+        ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}" title="Open ${esc(c.new_version)} in the Prompt lab">View ${esc(c.new_version)} ${icon('right')}</button>`
         : '<span class="hint">—</span>';
       const coverage = gate.comparison
         ? `<p class="hint">Gate compared ${esc(gate.comparison.n_common)} common test images

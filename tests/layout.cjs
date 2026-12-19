@@ -32,18 +32,28 @@ const assert = require('node:assert/strict');
   await page.click('#resetPanel');
   assert.equal(await page.locator('.model-select-input:checked').count(),3);
   await page.waitForSelector('#experimentChart svg');
-  await snap('history','#run-history');await snap('ledger','#experimentLedger');await snap('graph','#policyEvolution');
-  await page.click('#themeToggle');await snap('graph-light','#policyEvolution');await snap('history-light','#run-history');
+  await snap('history','#run-history');await snap('ledger','#experimentLedger');
+  // The policy graph is in the Prompt lab, which shows the Run section's policy block on its own.
+  await page.click('button[data-view="lab"]');await page.waitForSelector('body.view-lab #policyGraphSvg g.policy-node');
+  await snap('graph','#policyEvolution');
+  await page.click('#themeToggle');await snap('graph-light','#policyEvolution');
+  await page.click('button[data-view="loop"]');await page.waitForSelector('body.view-loop');await snap('history-light','#run-history');
   await page.click('#themeToggle');
   for(const w of [320,360,390,430,768,850,1024,1252,1280,1366]){
     await page.setViewportSize({width:w,height:910});
-    for(const view of ['about','loop','summary','adjudicate','benchmarks']){
+    for(const view of ['about','loop','lab','summary','adjudicate','benchmarks']){
      await page.locator('button[data-view="'+view+'"]').click();
      await page.waitForSelector('body.view-'+view);
      await fit(view);
      if (w===320 && ['about','loop'].includes(view)) await snap('small-'+view,'.hero');
      if(view==='about' && [768,1024].includes(w))await snap('tablet-'+w,'.hero');
      if(w===390 && view==='loop')await snap('small-history','#run-history');
+     if(view==='lab'){
+      // Each part of the lab must fit the width too.
+      for(const part of ['tree','history','prompt','graph']){
+       await page.click('#policyMode [data-policy-mode="'+part+'"]');await page.waitForTimeout(350);await fit('lab '+part);
+      }
+     }
     }
     console.log('Checked',w);
   }

@@ -8,6 +8,8 @@ Written 2026-12-19 by Claude (cloud thread "Revamp RUSH website UI") for Attila 
 - Base: `claude/mini-live-build` at `07486c1`, the dark build that is live on the mini. The pull request targets that branch, not `main`.
 - Nothing here has been deployed. The site runs from the mini, so the mini has to test this branch with real run data and then cut a release as [HANDOFF-mac-mini-rush-ui.md](HANDOFF-mac-mini-rush-ui.md) describes.
 - The second round (below, "Second round: decision tree view and a more interactive graph") added two read-only GET routes to the web server, so the mini has to restart the web service when it takes this branch. Before that round the branch was front end only.
+- The third round (below, "Third round: Prompt lab tab and phone polish") moved the policy views into a new Prompt lab tab. It is front end only.
+- Release rule from Attila, 2026-12-19: he asked by voice for finished work to be pushed to main and deployed so he can see it, then chose "Do not release yet" for this pull request. Nothing from this branch goes to `main` or to the site until he says so. `main` (`760841f`) is an ancestor of this branch, so it can be fast-forwarded when he does.
 
 ## What this round did
 
@@ -38,8 +40,8 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r87`. Bump it with any asset change.
-- `tree.css` is the last sheet, after `results.css`. `tree-view.js` loads after `policy-graph.js`.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r88`. Bump it with any asset change.
+- `tree.css` comes after `results.css`, and `lab.css` is the last sheet. `tree-view.js` loads after `policy-graph.js`, and `lab.js` after `tree-view.js`.
 
 ## Copy and behaviour changes that need Attila's yes
 
@@ -84,7 +86,7 @@ The screenshot was the "Adjudication fields" table on the Overview, on a phone, 
 
 ### Decision tree view
 
-On the Run page, the "Policy evolution" block has a switch: Knowledge graph or Decision tree. The link `#policy-tree` opens the tree directly.
+The tree is one part of the Prompt lab (third round, below). In the second round it sat on the Run page beside the knowledge graph. The link `#policy-tree` still opens the tree directly.
 
 | File | What it does |
 | --- | --- |
@@ -142,8 +144,71 @@ One shared rule changed for this: in `system.css` the view entry animation no lo
 
 1. Run the two arms for real on one split plan and look at both cards with measured numbers. The convergence sentence and the pairing rules were only exercised on simulated numbers.
 2. A knowledge graph run has no "cost per 1,000 decisions" in its record, so that cell reads "Not recorded" for the graph. `scripts/compare_policy_arms.py` on PR 3 computes it. Either record it in the run or have the route compute it the same way.
-3. The Run page's cycle history above "Policy evolution" still describes the knowledge graph run when the tree is showing.
+3. Done in the third round: the cycle stepper and the run bar are hidden while the tree is showing.
 4. Tree runs cannot be started from the page. That is on purpose for now.
+
+## Third round: Prompt lab tab and phone polish
+
+Asked for by Attila on 2026-12-19 (about 15:30 UTC), with two more iPhone screenshots of the live site: the decision tree view is not visible yet, formatting is still off in some expandable sections on the iPhone, and the policy (knowledge graph and decision tree) could move to its own "Prompt lab" tab, with his `attdobi/d-ai-trader` repository as inspiration. That repository was read only (its `templates/prompt_evolution.html`, `templates/policy_graph.html` and README). Nothing was copied from it and none of its code was run.
+
+### The two screenshots
+
+Both are the live build, which does not have this branch. On this branch at 402 wide (iPhone width):
+
+- "Adjudication fields" was already a clean table. It now stacks on phones (name, then meaning across the full width), because the long formula in the Importance row still broke inside the narrow second column.
+- The guideline details panel already shows whole code chips and one paragraph per paragraph (the live build splits a chip across lines and starts a new paragraph at every source line). All 14 MNIST and 18 GenAI guidelines were opened by script at 402 wide: no wrapped chip, no broken paragraph, no overflow. One flaw fixed: in a list, the bullet of a link that wraps sat beside its last line.
+- Every fold on Overview, Run and Benchmarks was opened at 402 wide. The only one that scrolls sideways is the learning curve's data table, which is meant to.
+- The decision tree view is not on the live site because this branch is not released. With no tree run on disk it shows the hand-written example.
+
+### What the Prompt lab is
+
+A sixth entry in the top bar, between Run and Summary. It holds everything about the policy itself, and the Run page is now about configuring and reading a run (about half as long as before).
+
+| Part | Address | What it shows |
+| --- | --- | --- |
+| Knowledge graph | `#lab` | The graph block from the first two rounds, with a run picker and the selected run's cycle stepper above it. |
+| Decision tree | `#policy-tree` | The tree view from the second round, unchanged. |
+| Version history | `#lab-history` | "Changes since the first cycle" for the selected run: one card per changed guideline file with its diff and the images behind the accepted edit. It follows the cycle stepper. |
+| Judge prompt | `#lab-prompt` | New. The compiled policy text of one version, full or compressed, with character and token counts, Copy, Download and "Open as plain text". Under it, the "Policy origin and initial prompt" fold that used to sit at the foot of the Run page. |
+
+How it is built, for whoever edits next:
+
+- **The lab is a view of the Run section, not a new section.** With `view-lab` on the body, `lab.css` hides every child of `#experiment` except `#policyEvolution`, and the Run view hides `#policyEvolution`. This was chosen because the shared button, field and table rules in `system.css`, `history.css` and `policy.css` are scoped to `#experiment`, and moving the block out would have dropped them. Do not move `#policyEvolution` out of `#experiment` without widening those selectors.
+- `web/lab.js` owns the switch (`#policyMode`, four buttons with `data-policy-mode`), sets `data-lab-mode` on `#policyEvolution` and on the body, keeps the address in step with `history.replaceState`, mirrors the Run page's run picker (`#labRunSelect` follows `#experimentSelect`) and builds the Judge prompt part. `tree-view.js` no longer owns the switch. It exposes `rushTreeView.setActive(bool)`.
+- `window.rushLab.open(part)` shows a part of the lab from any page and adds a history entry, so Back returns to where the reader was. "View v7.1" on a gate decision and a guideline cited in a justification (`rushOpenPolicyNode`) use it. `window.rushShowView(view)` in `experiment.js` switches views without touching the address.
+- The router in `experiment.js` sends an address to the lab when it starts with `lab-`, is `policy-tree`, or names an element inside `#policyEvolution` or `#provenance`. So old links such as `#policyEvolution` and `#provenance` still work.
+- `experiment.js` sends a `rush-run-changed` event (also kept on `window.rushRunContext`) when the selected run changes. The lab's run bar is drawn from it.
+- The Judge prompt part reads the existing `GET /api/policy/render?area=&version=&render=full|compressed`. It fetches both renders to show both sizes, drops the server's size line from the text shown, and uses the server's own estimate of four characters per token. Its version picker mirrors the graph's picker, so the lab has one current version. No route was added in this round.
+- Without the local API the Run section shows its one "API offline" notice in the lab too, and the origin fold stays readable under it.
+- At 350 wide and under, the top bar shows "Lab" in place of "Prompt lab" (the button keeps `aria-label="Prompt lab"`), because six names do not fit.
+- A fix that came out of this: the tree's version chips called `scrollIntoView`, which could scroll the whole page when the tree opened. They now scroll only their own row.
+
+Copy changes in this round: the Run page jump "Policy graph" is now "Prompt lab", the gate decision buttons read "View v7.1" with an arrow to the right, the cycle stepper is labelled "Policy by cycle", and the Overview sentence under "Where to look for evidence" points to the Prompt lab.
+
+Files: new `web/lab.js` and `web/lab.css`. Changed `web/index.html`, `web/experiment.js`, `web/tree-view.js`, `web/tree.css`, `web/policy-graph.js`, `web/policy.css`, `web/history.css`, `web/review.css`, `web/reference.js`, `web/provenance.js`, `tests/smoke.cjs`, `tests/layout.cjs`. No Python file changed.
+
+Screenshots: `screenshots/design-system/prompt-lab-graph.jpg`, `prompt-lab-judge-prompt.jpg`, `prompt-lab-version-history.jpg`, `prompt-lab-phone.jpg` and `phone-adjudication-fields.jpg`.
+
+### Checks for the third round
+
+| Check | Result |
+| --- | --- |
+| `RUSH_PORTABLE=1 python -m pytest -q tests` | 716 passed, 3 skipped, 1 failed (the same known failure as before). |
+| `validate_foundation.py`, `validate_web_sampler.js`, `node --check` on every `web/*.js` | Passed. |
+| `tests/smoke.cjs` at 390 and 1440 wide with `RUSH_SMOKE_NO_RUN_DATA=1` | Passed. It now opens the lab, and checks graph search, full window, the tree, the version history and that the compressed policy text is shorter than the full one. |
+| `tests/layout.cjs` | Widths 320 to 1366 pass with the lab and its four parts added, then the expected stop at the Summary detail row. Note that this stop comes before the test's final overflow assertion, so in a clone the overflow result comes from the sweep in the next row. |
+| Overflow sweep: 11 widths from 320 to 1440, both demos, the four lab parts and the Run page | None. No page errors. |
+| Split-word scan at 320, 390 and 402 wide: the four lab parts, Run and Overview, both demos, every fold open | None. |
+| Scripted walk at 1280 and 402 wide: "View v7.1" from Run, Back and Forward, the switch, seven direct addresses, the run picker mirror, the version picker mirror, full and compressed text, Copy, dataset switch, a cited guideline opened from Summary, arrow keys on the switch | All as expected. No request other than GET was sent. |
+| API blocked in the browser | The lab shows the offline notice and the origin fold. No page error. |
+| Both themes, desktop and phone, by eye | Fine. |
+
+### Left for the next round
+
+1. The version history compares a run's first cycle with a later one. Comparing any two stored versions, with no run selected, would need the same diff outside `experiment.js`.
+2. The Judge prompt part shows the policy text. The instruction template around it is shown only for MNIST (in the origin fold); for GenAI the fold links to `docs/llm-prompt-template.md`, which the server does not serve (already item 5 under "What is left").
+3. `styles.css` still has the old rules that hide `#provenance` in four views. `lab.css` now covers every view, so they can go.
+4. Proposing and approving policy edits from the lab (d-ai-trader's "Update prompts" flow) was left out on purpose: it would post to the API and can cost money.
 
 ## Checks
 

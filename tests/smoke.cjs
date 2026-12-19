@@ -70,9 +70,10 @@ async function testScreen(browser, width, height) {
   const view = async name => {
     const choice = at('#viewSwitcher [data-view="' + name + '"]');
     await choice.click();
-    await at('body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
+    // The Prompt lab is the policy block of the Run section, shown on its own.
+    await at(name === 'lab' ? 'body.view-lab #policyEvolution' : 'body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
-    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', about:'.demo-action'}[name];
+    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
     await at(target).first().waitFor();
     await fit(name);
   };
@@ -211,8 +212,13 @@ async function testScreen(browser, width, height) {
     await at('#resetPanel').click();
     assert.deepEqual(await checks(false), selected);
     await spendOff();
-    // Policy graph controls and the decision tree view. They only read, and never start a run.
-    await at('#policyGraphSvg g.policy-node').first().waitFor();
+    // Prompt lab: the policy graph controls, the decision tree, the version history and the
+    // compiled policy text. They only read, and never start a run.
+    assert.equal(await at('#policyEvolution').isVisible(), false, 'The Run page links to the lab instead of holding the policy');
+    assert.ok(await at('#experiment .lab-teaser').isVisible());
+    await view('lab');
+    assert.equal(await at('#run-judges').isVisible(), false);
+    await shot('lab');
     await at('#policyGraphSearch').fill('root');
     assert.match(await at('#policyGraphSearchCount').textContent(), /guidelines? match/);
     await at('#policyGraphSearch').fill('');
@@ -226,10 +232,28 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.policy-graph-block').isVisible(), false);
     await fit('decision tree');
     await shot('tree');
-    await at('#policyMode [data-policy-mode="graph"]').click();
+    await at('#policyMode [data-policy-mode="history"]').click();
+    await at('#lab-history').waitFor();
     await at('#policy-tree').waitFor({state:'hidden'});
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    await fit('version history');
+    await at('#policyMode [data-policy-mode="prompt"]').click();
+    await at('#labPromptText, #labPromptEmpty').first().waitFor();
+    if (await at('#labPromptText').isVisible()) {
+      const full = (await at('#labPromptText code').textContent()).length;
+      assert.ok(full > 200, 'The compiled policy has text');
+      await at('#labPromptRender [data-render="compressed"]').click();
+      await page.waitForFunction(before => document.querySelector('#labPromptText code').textContent.length !== before, full);
+      assert.ok((await at('#labPromptText code').textContent()).length < full, 'The compressed render is shorter');
+    }
+    assert.ok(await at('#provenance').isVisible());
+    await fit('judge prompt');
+    await shot('prompt');
+    await at('#policyMode [data-policy-mode="graph"]').click();
+    await at('#lab-prompt').waitFor({state:'hidden'});
     assert.ok(await at('.policy-graph-block').isVisible());
-    console.log(width, 'graph search, full window and decision tree passed');
+    assert.equal(await at('#provenance').isVisible(), false);
+    console.log(width, 'prompt lab passed: graph search, full window, decision tree, version history and compiled policy');
     for (const name of ['summary','adjudicate','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);

@@ -109,7 +109,7 @@ Return EXACTLY this JSON shape and no extra text:
         <div class="provenance-grid">
           <section class="provenance-subsection">
             <h4 class="ui-kicker">Starting rules</h4>
-            <p>The original RUSH demo uses the Generative_AI policy graph. Choose a version in Policy evolution to inspect the guidelines for that version.</p>
+            <p>The original RUSH demo uses the Generative_AI policy graph. Choose a version in the knowledge graph to inspect the guidelines for that version.</p>
           </section>
           <section class="provenance-subsection">
             <h4 class="ui-kicker">Default drafting model</h4>

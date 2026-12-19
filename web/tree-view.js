@@ -1,4 +1,4 @@
-// Decision tree view on the Run page.
+// Decision tree view in the Prompt lab.
 //
 // A tree policy (schema rush-policy-tree/1) asks yes or no questions and the answers alone pick
 // the label. This view draws the tree for each accepted version, traces the path behind a
@@ -11,9 +11,7 @@
   'use strict';
 
   const section = document.getElementById('policy-tree');
-  const host = document.getElementById('policyEvolution');
-  const modeBar = document.getElementById('policyMode');
-  if (!section || !host || !modeBar) return;
+  if (!section) return;
 
   const glyph = path => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
   const ICONS = {
@@ -498,7 +496,12 @@
         <button type="button" data-tv-step="1" aria-label="Next version" ${state.index === state.versions.length - 1 ? 'disabled' : ''}>${ICONS.next}</button>
       </div>
       <p class="tv-version-note">${esc(versionNote(version))}</p>`;
-    els.versions.querySelector('.tv-chip[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Keep the current version in view inside its own row. The page itself never scrolls.
+    const row = els.versions.querySelector('.tv-chips');
+    const chip = els.versions.querySelector('.tv-chip[aria-pressed="true"]');
+    if (row && chip && row.scrollWidth > row.clientWidth) {
+      row.scrollLeft = chip.offsetLeft - row.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2;
+    }
   }
 
   function showVersion(index, { animate = true } = {}) {
@@ -1309,41 +1312,22 @@
     els.walk.setAttribute('aria-pressed', 'false');
   }
 
-  function setMode(mode, { scroll = false, hash = true } = {}) {
-    const tree = mode === 'tree';
-    state.mode = tree ? 'tree' : 'graph';
-    host.classList.toggle('is-tree-view', tree);
-    section.hidden = !tree;
-    modeBar.querySelectorAll('[data-policy-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.policyMode === state.mode)));
-    if (!tree) stopPlay();
-    if (hash && document.body.classList.contains('view-loop')) {
-      const wanted = tree ? '#policy-tree' : '#loop';
-      if (location.hash !== wanted && (tree || location.hash === '#policy-tree')) history.replaceState(null, '', wanted);
-    }
-    if (tree) {
-      ensureShell();
-      if (!state.started) {
-        state.started = true;
-        const begin = api => { state.api = api || window.RUSH_API || { available: false }; loadRuns(); };
-        if (typeof window.rushApiOnReady === 'function') window.rushApiOnReady(begin);
-        else begin(null);
-      } else if (state.versions.length) {
-        renderTree(false);
-        renderConvergence();
-      }
-      if (scroll) window.requestAnimationFrame(() => host.scrollIntoView({ behavior: 'auto', block: 'start' }));
+  // The Prompt lab (lab.js) owns the switch between the lab's parts. It calls this when the
+  // tree is shown or hidden, so the tree loads its runs on first use and stops playing after.
+  function setActive(active) {
+    state.mode = active ? 'tree' : 'graph';
+    if (!active) { stopPlay(); return; }
+    ensureShell();
+    if (!state.started) {
+      state.started = true;
+      const begin = api => { state.api = api || window.RUSH_API || { available: false }; loadRuns(); };
+      if (typeof window.rushApiOnReady === 'function') window.rushApiOnReady(begin);
+      else begin(null);
+    } else if (state.versions.length) {
+      renderTree(false);
+      renderConvergence();
     }
   }
 
-  modeBar.addEventListener('click', event => {
-    const button = event.target instanceof Element ? event.target.closest('[data-policy-mode]') : null;
-    if (button) setMode(button.dataset.policyMode);
-  });
-  const fromHash = () => {
-    if (location.hash === '#policy-tree') setMode('tree', { scroll: true, hash: false });
-  };
-  window.addEventListener('hashchange', fromHash);
-  fromHash();
-
-  window.rushTreeView = { setMode, state };
+  window.rushTreeView = { setActive, state };
 })();

@@ -1898,6 +1898,8 @@
     if (!nodeId || !currentPayload) return false;
     const node = (currentPayload.nodes || []).find(item => item.id === nodeId);
     if (!node) return false;
+    // The graph lives in the Prompt lab. A guideline cited on another page opens it there.
+    window.rushLab?.open('graph', { scroll: false });
     applySelection(nodeId);
     const target = qs('#grow') || (isShown(view?.canvas) ? qs('.policy-graph-block') : null);
     target?.scrollIntoView({ behavior: motionOk() ? 'smooth' : 'auto', block: 'start' });

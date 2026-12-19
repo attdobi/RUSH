@@ -6,7 +6,7 @@ Use the current [README](README.md) as the entry point. Keep code, experiments, 
 
 | Specialist | Files to own | Check before handoff |
 | --- | --- | --- |
-| Frontend | `web/about.js`, `web/reference.js`, `web/review.css`, `web/workspace.css`, `web/results-light.css`, `web/graph-light.css`, `web/review.svg`, `web/index.html`, `web/experiment.js`, `web/system.css` (shared design system), `web/shell.js`, and the page sheets `web/overview.css`, `web/run.css`, `web/history.css`, `web/policy.css`, `web/results.css`, plus the decision tree view `web/tree-view.js` and `web/tree.css` | Both demos, direct links, browser Back, narrow layouts, keyboard traversal and calculator reset. |
+| Frontend | `web/about.js`, `web/reference.js`, `web/review.css`, `web/workspace.css`, `web/results-light.css`, `web/graph-light.css`, `web/review.svg`, `web/index.html`, `web/experiment.js`, `web/system.css` (shared design system), `web/shell.js`, and the page sheets `web/overview.css`, `web/run.css`, `web/history.css`, `web/policy.css`, `web/results.css`, plus the Prompt lab `web/lab.js` and `web/lab.css` and its decision tree view `web/tree-view.js` and `web/tree.css` | Both demos, direct links, browser Back, narrow layouts, keyboard traversal and calculator reset. |
 | Models and billing | `pipeline/providers/`, `pipeline/policy_diff.py`, `pipeline/scoring/cost*.py`, `web/run-trigger.js` | Check provider docs, wire model parameters and test usage, tiers and cached billing. Regenerate rates. |
 | Experiment design | `pipeline/experiment/`, `scripts/run_experiment.py`, `sim/label-noise/` | Isolate feedback and selection. Log realized flips and seed. Keep the audit hidden. |
 | Data and Policy | `pipeline/policy_render.py`, `pipeline/labelstore/`, `policy-graph/`, `schemas/` | Pin data and policy versions, preserve history and separate adjudication from rule approval. |
@@ -26,6 +26,6 @@ node scripts/validate_web_sampler.js
 python scripts/rush_web_server.py --host 127.0.0.1 --port 8876
 ```
 
-Check that `/` opens About and that Watch a Judge Learn targets the public ChatGPT demonstration. Start with `/web/?demo=genai#about` and switch to MNIST. Follow each stage. Try `#about-prices` with 10,000 input and 1,000 output tokens for 1,000 calls. GPT 5.5 should show $80 at the December rates. Confirm `#about-knobs` opens the parameter list. On Run, check the judge filters and Gemini text restriction without launching. Changing prices requires a worker restart and page reload.
+Check that `/` opens About and that Watch a Judge Learn targets the public ChatGPT demonstration. Start with `/web/?demo=genai#about` and switch to MNIST. Follow each stage. Try `#about-prices` with 10,000 input and 1,000 output tokens for 1,000 calls. GPT 5.5 should show $80 at the December rates. Confirm `#about-knobs` opens the parameter list. On Run, check the judge filters and Gemini text restriction without launching. On Prompt lab, open each of the four parts (knowledge graph, decision tree, version history, judge prompt) and use Back. Changing prices requires a worker restart and page reload.
 
 Report the base revision, files touched, commands run, sample scope, failed or skipped checks and remaining assumptions. Keep measured values separate from simulations, cost scenarios and future targets. The release decision belongs to Policy and the deployment owner.

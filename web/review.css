@@ -82,6 +82,16 @@
   .about-doc .about-eq .eq-note:last-of-type {margin-bottom:0}
   .about-doc .about-eq-span {display:block;margin-top:12px}
   .about-doc .about-tier-table {overflow-x:auto}
+  /* A two-column definition table stacks: the name, then its meaning across the full width,
+     so a long formula keeps to whole terms instead of breaking inside a narrow column. */
+  .about-doc .about-tier-table:not(.about-tier-table--levels) {overflow:visible}
+  .about-doc .about-tier-table:not(.about-tier-table--levels) thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .about-doc .about-tier-table:not(.about-tier-table--levels) :is(tbody,tr,td) {display:block}
+  .about-doc .about-tier-table:not(.about-tier-table--levels) tr {padding:11px 14px;border-bottom:1px solid var(--line)}
+  .about-doc .about-tier-table:not(.about-tier-table--levels) tr:last-child {border-bottom:0}
+  .about-doc .about-tier-table:not(.about-tier-table--levels) td {padding:0;border:0}
+  .about-doc .about-tier-table:not(.about-tier-table--levels) td:first-child {margin-bottom:3px;white-space:normal}
+  .about-doc .about-tier-table:not(.about-tier-table--levels) code {overflow-wrap:break-word;-webkit-box-decoration-break:clone;box-decoration-break:clone}
   /* The four priority levels become cards: tier, the two signals, then the meaning. */
   .about-doc .about-tier-table--levels {border:0;border-radius:0;background:none;overflow:visible}
   .about-doc .about-tier-table--levels thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

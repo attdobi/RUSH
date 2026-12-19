@@ -1,0 +1,359 @@
+// Prompt lab: the view that holds the policy the judges read.
+//
+// It has four parts, switched by the buttons in #policyMode:
+//   graph    the knowledge graph (policy-graph.js) with the selected run's cycle stepper
+//   tree     the decision tree view (tree-view.js)
+//   history  what each accepted edit changed in the selected run (experiment.js)
+//   prompt   the compiled policy text of one version, and where the policy came from
+//
+// The lab has no section of its own. It is the policy block of the Run section, shown when the
+// body carries view-lab (lab.css, and the router in experiment.js). That keeps every style and
+// script hook the block has as a child of #experiment.
+//
+// Everything here reads. Nothing starts a run or posts to the API.
+(function () {
+  'use strict';
+
+  const host = document.getElementById('policyEvolution');
+  const modeBar = document.getElementById('policyMode');
+  if (!host || !modeBar) return;
+
+  const byId = id => document.getElementById(id);
+  const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
+  const count = value => Number(value).toLocaleString('en-US');
+  const glyph = path => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+  const ICONS = {
+    copy: glyph('<rect x="9" y="9" width="10" height="10" rx="2"/><path d="M15 9V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>'),
+    down: glyph('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>'),
+    out: glyph('<path d="M8 16 16 8M9.5 8H16v6.5"/>'),
+    doc: glyph('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>')
+  };
+
+  const MODES = ['graph', 'tree', 'history', 'prompt'];
+  const MODE_HASH = { graph: '#lab', tree: '#policy-tree', history: '#lab-history', prompt: '#lab-prompt' };
+  const HASH_MODE = { '#lab-graph': 'graph', '#policy-tree': 'tree', '#lab-history': 'history', '#lab-prompt': 'prompt' };
+  const panes = { tree: byId('policy-tree'), history: byId('lab-history'), prompt: byId('lab-prompt') };
+  const provenance = byId('provenance');
+
+  const state = {
+    mode: 'graph',
+    prompt: { built: false, render: 'full', token: 0, shown: '', cache: new Map(), provenanceOpened: false }
+  };
+
+  const inLab = () => document.body.classList.contains('view-lab');
+
+  // ---- the four parts -------------------------------------------------------
+
+  function setMode(mode, { hash = true } = {}) {
+    if (!MODES.includes(mode)) mode = 'graph';
+    state.mode = mode;
+    host.dataset.labMode = mode;
+    document.body.dataset.labMode = mode;
+    modeBar.querySelectorAll('[data-policy-mode]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.policyMode === mode));
+    });
+    Object.entries(panes).forEach(([name, pane]) => { if (pane) pane.hidden = name !== mode; });
+    window.rushTreeView?.setActive(mode === 'tree');
+    if (mode === 'prompt') showPrompt();
+    if (hash && inLab() && location.hash !== MODE_HASH[mode]) history.replaceState(null, '', MODE_HASH[mode]);
+  }
+
+  // Which part holds the element an address points at.
+  function modeForHash(hash) {
+    if (HASH_MODE[hash]) return HASH_MODE[hash];
+    const target = hash.length > 1 ? byId(hash.slice(1)) : null;
+    if (!target) return null;
+    if (target.closest('#policy-tree')) return 'tree';
+    if (target.closest('#lab-history')) return 'history';
+    if (target.closest('#lab-prompt, #provenance')) return 'prompt';
+    return target.closest('#policyEvolution') ? 'graph' : null;
+  }
+
+  function fromHash() {
+    if (!inLab()) return;
+    const hash = location.hash;
+    // The tab in the top bar returns to the part that was last open.
+    if (hash === '#lab') { setMode(state.mode); return; }
+    const mode = modeForHash(hash);
+    if (!mode) return;
+    setMode(mode, { hash: false });
+    if (hash === '#provenance' && provenance) provenance.open = true;
+    const part = Boolean(HASH_MODE[hash]);
+    window.requestAnimationFrame(() => {
+      if (part) window.scrollTo({ top: 0, behavior: 'instant' });
+      else byId(hash.slice(1))?.scrollIntoView({ block: 'start' });
+    });
+  }
+
+  // For other scripts: show a part of the lab from any page. Going there adds a history
+  // entry, so Back returns to the page the reader came from.
+  function open(mode, { scroll = true } = {}) {
+    const target = MODES.includes(mode) ? mode : 'graph';
+    if (!inLab()) {
+      history.pushState(null, '', MODE_HASH[target]);
+      window.rushShowView?.('lab');
+    }
+    setMode(target);
+    if (scroll) window.requestAnimationFrame(() => host.scrollIntoView({ block: 'start' }));
+  }
+
+  modeBar.addEventListener('click', event => {
+    const button = event.target instanceof Element ? event.target.closest('[data-policy-mode]') : null;
+    if (button) setMode(button.dataset.policyMode);
+  });
+  // Arrow keys move along the switch, as in a tab list.
+  modeBar.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const buttons = [...modeBar.querySelectorAll('[data-policy-mode]')];
+    const at = buttons.indexOf(document.activeElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+      : (at + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next].focus();
+    setMode(buttons[next].dataset.policyMode);
+  });
+
+  // ---- which run the graph and the history follow ---------------------------
+
+  const runSelect = byId('experimentSelect');
+  const runMirror = byId('labRunSelect');
+  const runNote = byId('labRunNote');
+  const RUN_CHIP = { completed: 'ui-chip--good', running: 'ui-chip--cool', failed: 'ui-chip--risk', stopped: 'ui-chip--warm' };
+
+  // The lab's run picker mirrors the one on the Run page, so there is one selected run.
+  function mirrorRuns() {
+    if (!runSelect || !runMirror) return;
+    const hasRuns = [...runSelect.options].some(option => option.value);
+    runMirror.innerHTML = hasRuns ? runSelect.innerHTML : '<option value="">No runs yet</option>';
+    runMirror.value = runSelect.value;
+    runMirror.disabled = !hasRuns;
+  }
+  if (runSelect && runMirror) {
+    new MutationObserver(mirrorRuns).observe(runSelect, { childList: true });
+    runSelect.addEventListener('change', () => { runMirror.value = runSelect.value; });
+    runMirror.addEventListener('change', () => {
+      if (runSelect.value === runMirror.value) return;
+      runSelect.value = runMirror.value;
+      runSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    mirrorRuns();
+  }
+
+  function renderRun(context) {
+    if (!runNote) return;
+    const run = context?.run;
+    host.dataset.labRun = run ? 'ready' : (context?.state || 'loading');
+    if (!run) {
+      runNote.textContent = context?.state === 'offline'
+        ? 'Run history is unavailable. The graph shows the stored policy versions.'
+        : context?.state === 'empty'
+          ? 'No run yet. The graph shows the stored policy versions.'
+          : 'Loading runs.';
+      return;
+    }
+    mirrorRuns();
+    const moved = run.baseVersion !== run.currentVersion;
+    const edits = `${count(run.accepted)} accepted edit${run.accepted === 1 ? '' : 's'}`;
+    const cycles = `${count(run.cycles)} cycle${run.cycles === 1 ? '' : 's'}`;
+    const policy = moved
+      ? `<strong>${esc(run.baseVersion)}</strong><span aria-hidden="true"> → </span><span class="ui-sr"> to </span><strong>${esc(run.currentVersion)}</strong>`
+      : `<strong>${esc(run.baseVersion)}</strong> unchanged`;
+    runNote.innerHTML = `<span class="ui-chip ui-chip--dot ${RUN_CHIP[run.status] || ''}">${esc(run.status || 'unknown')}</span>`
+      + (run.dryRun ? '<span class="ui-chip">dry run</span>' : '')
+      + `<span class="lab-run-fact">Policy ${policy}</span><span class="lab-run-fact">${edits} in ${cycles}</span>`;
+  }
+  window.addEventListener('rush-run-changed', event => renderRun(event.detail));
+  renderRun(window.rushRunContext || null);
+
+  // ---- compiled policy text --------------------------------------------------
+
+  const graphVersion = byId('policyGraphVersion');
+  const area = () => (typeof window.rushActiveDemo === 'function' ? window.rushActiveDemo() : null)?.policyGraph?.area || 'Generative_AI';
+  const renderUrl = (version, render) => `/api/policy/render?area=${encodeURIComponent(area())}&version=${encodeURIComponent(version)}&render=${render}`;
+
+  // The server puts one size line above the text. It is read for the counts and left out of
+  // the text shown, so the page shows the policy and nothing else.
+  function parseRender(raw) {
+    const text = String(raw || '');
+    const end = text.indexOf('\n');
+    const header = end < 0 ? '' : text.slice(0, end);
+    const sized = /render · (\d+) chars \(~(\d+) tokens\)/.exec(header);
+    const body = sized ? text.slice(end + 1).replace(/^\n+/, '') : text;
+    return {
+      body,
+      chars: sized ? Number(sized[1]) : body.length,
+      tokens: sized ? Number(sized[2]) : Math.floor(body.length / 4),
+      files: (body.match(/^<!-- .+\.md -->$/gm) || []).length
+    };
+  }
+
+  async function fetchRender(version, render) {
+    const key = `${area()}/${version}/${render}`;
+    if (state.prompt.cache.has(key)) return state.prompt.cache.get(key);
+    const response = await fetch(renderUrl(version, render), { cache: 'no-store' });
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    const parsed = parseRender(await response.text());
+    state.prompt.cache.set(key, parsed);
+    return parsed;
+  }
+
+  function buildPrompt() {
+    const pane = panes.prompt;
+    if (!pane || state.prompt.built) return;
+    state.prompt.built = true;
+    pane.innerHTML = `
+      <div class="lab-prompt-card">
+        <div class="lab-prompt-head">
+          <div class="lab-prompt-heading">
+            <h3 id="labPromptTitle">Compiled policy</h3>
+            <p>Every guideline file of one version, joined into the single document a judge labels from. Switch to the compressed render to read the shorter text sent to judges with Compress turned on.</p>
+          </div>
+          <div class="lab-prompt-controls">
+            <label class="lab-prompt-pick"><span class="ui-kicker">Version</span>
+              <select id="labPromptVersion"></select>
+            </label>
+            <div class="lab-seg" id="labPromptRender" role="group" aria-label="Render">
+              <button type="button" data-render="full" aria-pressed="true">Full</button>
+              <button type="button" data-render="compressed" aria-pressed="false">Compressed</button>
+            </div>
+          </div>
+        </div>
+        <dl class="lab-prompt-stats" id="labPromptStats" aria-live="polite"></dl>
+        <div class="lab-prompt-bar">
+          <p class="lab-prompt-note" id="labPromptNote" role="status"></p>
+          <div class="lab-prompt-actions">
+            <button type="button" class="ui-btn ui-btn--sm" id="labPromptCopy" disabled>${ICONS.copy}<span>Copy text</span></button>
+            <a class="ui-btn ui-btn--sm" id="labPromptDownload" hidden>${ICONS.down}<span>Download</span></a>
+            <a class="ui-btn ui-btn--sm" id="labPromptRaw" target="_blank" rel="noopener" hidden><span>Open as plain text</span>${ICONS.out}</a>
+          </div>
+        </div>
+        <pre id="labPromptText" tabindex="0" aria-label="Compiled policy text" hidden><code></code></pre>
+        <div class="ui-empty lab-prompt-empty" id="labPromptEmpty" hidden></div>
+      </div>`;
+
+    const versionMirror = byId('labPromptVersion');
+    // One version across the lab: this picker and the graph's picker move together.
+    const mirrorVersions = () => {
+      if (!graphVersion) return;
+      versionMirror.innerHTML = graphVersion.innerHTML;
+      versionMirror.value = graphVersion.value;
+      versionMirror.disabled = !graphVersion.value;
+    };
+    if (graphVersion) {
+      new MutationObserver(() => { mirrorVersions(); if (state.mode === 'prompt') loadPrompt(); }).observe(graphVersion, { childList: true });
+      graphVersion.addEventListener('change', () => { versionMirror.value = graphVersion.value; if (state.mode === 'prompt') loadPrompt(); });
+      versionMirror.addEventListener('change', () => {
+        if (graphVersion.value === versionMirror.value) return;
+        graphVersion.value = versionMirror.value;
+        graphVersion.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      mirrorVersions();
+    }
+
+    byId('labPromptRender').addEventListener('click', event => {
+      const button = event.target instanceof Element ? event.target.closest('[data-render]') : null;
+      if (!button || button.dataset.render === state.prompt.render) return;
+      state.prompt.render = button.dataset.render;
+      byId('labPromptRender').querySelectorAll('[data-render]').forEach(item => {
+        item.setAttribute('aria-pressed', String(item.dataset.render === state.prompt.render));
+      });
+      loadPrompt();
+    });
+
+    // Copies the text shown on the page. Nothing leaves the browser.
+    byId('labPromptCopy').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      const label = button.querySelector('span');
+      let done = false;
+      try { await navigator.clipboard.writeText(state.prompt.shown); done = true; } catch (error) { done = false; }
+      label.textContent = done ? 'Copied' : 'Copy failed';
+      button.toggleAttribute('data-copied', done);
+      window.setTimeout(() => { label.textContent = 'Copy text'; button.removeAttribute('data-copied'); }, 1800);
+    });
+  }
+
+  function promptEmpty(title, body) {
+    const empty = byId('labPromptEmpty');
+    empty.innerHTML = `${ICONS.doc}<strong>${esc(title)}</strong><p>${esc(body)}</p>`;
+    empty.hidden = false;
+    byId('labPromptText').hidden = true;
+    byId('labPromptStats').innerHTML = '';
+    byId('labPromptNote').textContent = '';
+    byId('labPromptCopy').disabled = true;
+    byId('labPromptDownload').hidden = true;
+    byId('labPromptRaw').hidden = true;
+    state.prompt.shown = '';
+  }
+
+  async function loadPrompt() {
+    const version = graphVersion?.value || '';
+    const render = state.prompt.render;
+    const token = ++state.prompt.token;
+    const note = byId('labPromptNote');
+    if (!window.RUSH_API?.available) {
+      promptEmpty('The compiled text is not available here', 'It is put together by the RUSH web server, which did not answer. The guidelines can still be read one by one in the knowledge graph.');
+      return;
+    }
+    if (!version) {
+      promptEmpty('No policy version yet', 'A version appears here once the policy has its first set of guideline files.');
+      return;
+    }
+    note.textContent = `Loading ${version}.`;
+    let full; let compressed;
+    try {
+      [full, compressed] = await Promise.all([fetchRender(version, 'full'), fetchRender(version, 'compressed')]);
+    } catch (error) {
+      if (token !== state.prompt.token) return;
+      promptEmpty('This version could not be loaded', `The server answered: ${error.message}`);
+      return;
+    }
+    if (token !== state.prompt.token) return;
+    const shown = render === 'compressed' ? compressed : full;
+    const saved = full.chars > 0 ? Math.round((1 - compressed.chars / full.chars) * 100) : 0;
+    const row = (name, data, extra, active) => `
+      <div class="lab-prompt-stat${active ? ' is-shown' : ''}">
+        <dt>${name}</dt>
+        <dd><strong>${count(data.chars)}</strong> characters<span>about ${count(data.tokens)} tokens${extra}</span></dd>
+      </div>`;
+    byId('labPromptStats').innerHTML = row('Full render', full, '', render === 'full')
+      + row('Compressed render', compressed, saved > 0 ? `, ${saved}% shorter` : '', render === 'compressed')
+      + `<div class="lab-prompt-stat"><dt>Guideline files</dt><dd><strong>${count(full.files)}</strong> in ${esc(version)}<span>${esc(area().replace(/_/g, ' '))}</span></dd></div>`;
+    const pre = byId('labPromptText');
+    pre.querySelector('code').textContent = shown.body;
+    pre.hidden = false;
+    pre.scrollTop = 0;
+    byId('labPromptEmpty').hidden = true;
+    state.prompt.shown = shown.body;
+    note.textContent = `Showing the ${render} render of ${version}. Token counts are an estimate at four characters per token.`;
+    byId('labPromptCopy').disabled = false;
+    const download = byId('labPromptDownload');
+    download.href = renderUrl(version, render);
+    download.setAttribute('download', `${area()}-${version}-policy${render === 'compressed' ? '-compressed' : ''}.md`);
+    download.hidden = false;
+    const raw = byId('labPromptRaw');
+    raw.href = renderUrl(version, render);
+    raw.hidden = false;
+  }
+
+  function showPrompt() {
+    buildPrompt();
+    // The origin fold sits under the compiled text. It starts open the first time.
+    if (provenance && !state.prompt.provenanceOpened) { provenance.open = true; state.prompt.provenanceOpened = true; }
+    if (typeof window.rushApiOnReady === 'function') window.rushApiOnReady(() => { if (state.mode === 'prompt') loadPrompt(); });
+    else loadPrompt();
+  }
+
+  // ---- start -----------------------------------------------------------------
+
+  window.addEventListener('hashchange', fromHash);
+  setMode('graph', { hash: false });
+  fromHash();
+  // After load the browser scrolls to the element an address names. For a part of the lab that
+  // would push the switch and the page title out of sight, so the page goes back to the top.
+  window.addEventListener('load', () => {
+    if (inLab() && HASH_MODE[location.hash]) window.scrollTo({ top: 0, behavior: 'instant' });
+  });
+
+  window.rushLab = { open, setMode, mode: () => state.mode };
+})();

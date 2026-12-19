@@ -219,6 +219,9 @@ html[data-theme] main #experiment #policyGraphSearch {width:100%;min-width:0;pad
   text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--nav-ink) 40%,transparent);text-underline-offset:3px;transform:none;
 }
 #policyGraphPanel :is(.policy-crumb,.policy-inline-link):hover {background:none;color:var(--nav-ink);text-decoration-color:currentColor}
+/* A button is one box, and a list bullet lines up with that box's last line when a long link wraps.
+   As a flex box it reports its first line instead, so the bullet stays at the top. */
+#policyGraphPanel .policy-node-markdown li > .policy-inline-link {display:inline-flex}
 #policyGraphPanel .policy-crumb-current {padding:0;color:var(--text);font-weight:560}
 #policyGraphPanel .policy-crumb-sep {color:var(--muted)}
 
@@ -416,6 +419,7 @@ main > #provenance.provenance-section {
 @media (pointer:coarse) {
   #policyGraphPanel :is(.policy-node-chip,#policyGraphClear) {min-height:44px}
   #policyGraphPanel :is(.policy-crumb,.policy-inline-link) {display:inline-flex;align-items:center;min-height:44px}
+  #policyGraphPanel .policy-node-markdown li:has(> .policy-inline-link) {margin-block:0}
   #policyGraphPanel .policy-node-file a {display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
   #policyGraphPanel .policy-crumbs {gap:0 7px}
   #provenance .provenance-subsection a.ui-btn, #provenance .provenance-copy {min-height:44px}

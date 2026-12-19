@@ -8,24 +8,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r87"></script>
+  <script src="theme.js?v=rush-ui-r88"></script>
   <link rel="preload" href="vendor/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r87" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r87" />
-  <script src="demos.js?v=rush-ui-r87"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r88" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r88" />
+  <script src="demos.js?v=rush-ui-r88"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -36,6 +37,7 @@
       <div class="view-switcher" id="viewSwitcher" role="group" aria-label="View">
         <button class="view-switcher-option" type="button" data-view="about" aria-pressed="true">Overview</button>
         <button class="view-switcher-option" type="button" data-view="loop" aria-pressed="false">Run</button>
+        <button class="view-switcher-option" type="button" data-view="lab" aria-pressed="false" aria-label="Prompt lab"><span class="nav-full">Prompt lab</span><span class="nav-short">Lab</span></button>
         <button class="view-switcher-option" type="button" data-view="summary" aria-pressed="false">Summary</button>
         <button class="view-switcher-option" type="button" data-view="adjudicate" aria-pressed="false">Review</button>
         <button class="view-switcher-option" type="button" data-view="benchmarks" aria-pressed="false">Benchmarks</button>
@@ -58,12 +60,19 @@
         </a>
       </div>
     </nav>
-    <section class="hero-grid hero-grid--compact">
+    <section class="hero-grid hero-grid--compact" data-hero="loop">
       <div class="hero-copy">
         <p class="eyebrow" id="heroEyebrow">Run</p>
         <h1 id="heroH1">Configure an experiment</h1>
         <p class="lede" id="heroLede">Compare judges on the same images and test a proposed rule change.</p>
-        <div class="run-jumps"><a href="#run-history">Existing runs <span aria-hidden="true">↓</span></a><a href="#policyEvolution">Policy graph <span aria-hidden="true">↓</span></a><a href="#about-prices">Model costs <span aria-hidden="true">↗</span></a></div>
+        <div class="run-jumps"><a href="#run-history">Existing runs <span aria-hidden="true">↓</span></a><a href="#lab">Prompt lab <span aria-hidden="true">→</span></a><a href="#about-prices">Model costs <span aria-hidden="true">↗</span></a></div>
+      </div>
+    </section>
+    <section class="hero-grid hero-grid--compact" data-hero="lab">
+      <div class="hero-copy">
+        <p class="eyebrow">Prompt lab</p>
+        <h1>The policy the judges read</h1>
+        <p class="lede">Every judge labels from the same written policy. Read it as a knowledge graph or as a tree of yes or no questions, step through its versions, and read the policy text exactly as it goes into a judge's prompt.</p>
       </div>
     </section>
   </header>
@@ -391,13 +400,28 @@
         <div id="experimentHoldout"></div>
       </section>
 
-      <div id="policyEvolution">
+      <a class="lab-teaser" href="#lab">
+        <span class="lab-teaser-icon" aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6.2L4.9 18a2 2 0 0 0 1.7 3h10.8a2 2 0 0 0 1.7-3L14 9.2V3"/><path d="M7.6 14h8.8"/></svg></span>
+        <span class="lab-teaser-copy"><strong>The policy lives in the Prompt lab</strong><span>Knowledge graph, decision tree, version history and the policy text a judge is given.</span></span>
+        <span class="lab-teaser-go">Open Prompt lab <span aria-hidden="true">→</span></span>
+      </a>
+
+      <div id="policyEvolution" data-lab-mode="graph">
         <div class="policy-mode-head">
-          <h3 class="experiment-block-title">Policy evolution</h3>
-          <div class="policy-mode" id="policyMode" role="group" aria-label="Policy structure">
+          <h2 class="hx-sr" id="labTitle">Prompt lab</h2>
+          <div class="policy-mode" id="policyMode" role="group" aria-label="Prompt lab section">
             <button type="button" data-policy-mode="graph" aria-pressed="true">Knowledge graph</button>
             <button type="button" data-policy-mode="tree" aria-pressed="false">Decision tree</button>
+            <button type="button" data-policy-mode="history" aria-pressed="false">Version history</button>
+            <button type="button" data-policy-mode="prompt" aria-pressed="false">Judge prompt</button>
           </div>
+        </div>
+        <div class="lab-run" id="labRun">
+          <label class="lab-run-pick"><span class="ui-kicker">Run</span>
+            <select id="labRunSelect" aria-describedby="labRunNote"></select>
+          </label>
+          <p class="lab-run-note" id="labRunNote" role="status"></p>
+          <a class="lab-run-link" href="#run-history">Run results <span aria-hidden="true">→</span></a>
         </div>
         <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's cycles"></div>
 <div class="policy-graph-block policy-graph-spotlight">
@@ -423,8 +447,15 @@
         </div>
       </div>
         <section id="policy-tree" class="tree-view" aria-labelledby="treeViewTitle" hidden></section>
-        <h3 class="experiment-block-title">Changes since the first cycle</h3>
-        <div id="experimentPolicyChanges"></div>
+        <section id="lab-history" class="lab-pane" aria-labelledby="labHistoryTitle" hidden>
+          <h3 class="experiment-block-title" id="labHistoryTitle">Changes since the first cycle</h3>
+          <div class="ui-empty hx-empty hx-empty--inline lab-history-empty" id="labHistoryEmpty">
+            <strong>No run to compare yet</strong>
+            <p>Version history lists what each accepted edit changed in a run, with the images behind it. It fills in once a run is selected above.</p>
+          </div>
+          <div id="experimentPolicyChanges"></div>
+        </section>
+        <section id="lab-prompt" class="lab-pane" aria-labelledby="labPromptTitle" hidden></section>
       </div>
 
       <section class="hx-block" data-run-block aria-labelledby="hxErrorsTitle">
@@ -515,21 +546,22 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r87"></script>
-  <script src="genai-sampler.js?v=rush-ui-r87"></script>
-  <script src="app.js?v=rush-ui-r87"></script>
-  <script src="run-trigger.js?v=rush-ui-r87"></script>
-  <script src="experiment.js?v=rush-ui-r87"></script>
-  <script src="summary.js?v=rush-ui-r87"></script>
-  <script src="adjudicate.js?v=rush-ui-r87"></script>
-  <script src="benchmarks.js?v=rush-ui-r87"></script>
-  <script src="reference.js?v=rush-ui-r87"></script>
-  <script src="loop-hero.js?v=rush-ui-r87"></script>
-  <script src="about.js?v=rush-ui-r87"></script>
-  <script src="provenance.js?v=rush-ui-r87"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r87"></script>
-  <script src="policy-graph.js?v=rush-ui-r87"></script>
-  <script src="tree-view.js?v=rush-ui-r87"></script>
-  <script src="justifications.js?v=rush-ui-r87"></script>
+  <script src="shell.js?v=rush-ui-r88"></script>
+  <script src="genai-sampler.js?v=rush-ui-r88"></script>
+  <script src="app.js?v=rush-ui-r88"></script>
+  <script src="run-trigger.js?v=rush-ui-r88"></script>
+  <script src="experiment.js?v=rush-ui-r88"></script>
+  <script src="summary.js?v=rush-ui-r88"></script>
+  <script src="adjudicate.js?v=rush-ui-r88"></script>
+  <script src="benchmarks.js?v=rush-ui-r88"></script>
+  <script src="reference.js?v=rush-ui-r88"></script>
+  <script src="loop-hero.js?v=rush-ui-r88"></script>
+  <script src="about.js?v=rush-ui-r88"></script>
+  <script src="provenance.js?v=rush-ui-r88"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r88"></script>
+  <script src="policy-graph.js?v=rush-ui-r88"></script>
+  <script src="tree-view.js?v=rush-ui-r88"></script>
+  <script src="lab.js?v=rush-ui-r88"></script>
+  <script src="justifications.js?v=rush-ui-r88"></script>
 </body>
 </html>
