@@ -89,6 +89,8 @@ main :is(#summary,#adjudicate) .summary-vote--abstain {font-style:normal;opacity
 main :is(#summary,#adjudicate) .summary-flag {margin:0;gap:5px}
 /* A rule id can be longer than a phone is wide. The chip may wrap, so it never pushes a card or the page sideways. */
 main :is(#summary,#adjudicate) .summary-citation {margin:0;font:500 11px/1.5 var(--mono);letter-spacing:0;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+/* The chip is a flex box. Its text sits in one inner span, so the break points inside an id never become flex items with the chip's gap between them. */
+main :is(#summary,#adjudicate) .summary-citation > span {min-width:0;overflow-wrap:anywhere}
 main :is(#summary,#adjudicate) .summary-cites {display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 
 /* 2. Toolbar and stat strip */

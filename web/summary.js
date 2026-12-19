@@ -295,6 +295,14 @@
     return esc(value).replace(/([._])(?=[^\s])/g, '$1<wbr>');
   }
 
+  // A judge's prose names rule ids too. Give only those the same break
+  // points: a word with at least two dots or underscores inside it. Ordinary
+  // words, numbers and "e.g." stay as they are.
+  function proseText(value) {
+    return esc(value).replace(/[A-Za-z][A-Za-z0-9]*(?:[._][A-Za-z0-9]+){2,}/g,
+      (id) => id.replace(/([._])/g, '$1<wbr>'));
+  }
+
   function fact(term, value, wide = false) {
     return `<div${wide ? ' class="result-fact--wide"' : ''}><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
   }
@@ -306,9 +314,9 @@
       const fullId = String(vote.model_id || vote.labeler_id || 'model');
       const provider = fullId.includes('/') ? fullId.split('/')[0] : '';
       const citations = (vote.policy_citations || []).map((c) =>
-        `<span class="summary-citation">${idText(c)}</span>`).join('');
+        `<span class="summary-citation"><span>${idText(c)}</span></span>`).join('');
       const quotes = (vote.policy_quotes || []).map((q) =>
-        `<blockquote class="summary-policy-quote">${esc(q)}</blockquote>`).join('');
+        `<blockquote class="summary-policy-quote">${proseText(q)}</blockquote>`).join('');
       const pair = (vote.is_boundary_between || []).map(String).join(' ↔ ');
       const boundary = vote.is_boundary
         ? `<span class="summary-flag summary-flag--boundary">${ICON.boundary}Boundary ${esc(pair) || 'flagged'}</span>`
@@ -334,7 +342,7 @@
           <span class="summary-vote summary-vote--${tone}"><span class="result-vote-model">label</span> <strong class="result-vote-label">${esc(label)}</strong></span>
         </header>
         <dl class="result-facts">${facts}</dl>
-        ${vote.justification ? `<p class="summary-justification-text">${esc(vote.justification)}</p>` : '<p class="hint">no justification returned</p>'}
+        ${vote.justification ? `<p class="summary-justification-text">${proseText(vote.justification)}</p>` : '<p class="hint">no justification returned</p>'}
         ${vote.justification_too_long ? '<p class="hint">justification_too_long: reply exceeded the ~1500-char budget (shown in full)</p>' : ''}
         ${citations ? `<div class="summary-cited"><span class="ui-kicker">Cited rules</span><div class="summary-cites">${citations}</div></div>` : ''}
         ${quotes}
@@ -426,7 +434,7 @@
       const votes = (r.votes || []).map((v) => voteChip(v, r.sme_truth)).join(' ');
       const rules = citedRules(r);
       const cites = rules.length
-        ? `<div class="summary-cites" title="Policy rules cited by the judges"><span class="summary-cites-label">Cites<span class="results-vh"> rules: </span></span>${rules.map((c) => `<span class="summary-citation">${idText(c)}</span>`).join(' ')}</div>`
+        ? `<div class="summary-cites" title="Policy rules cited by the judges"><span class="summary-cites-label">Cites<span class="results-vh"> rules: </span></span>${rules.map((c) => `<span class="summary-citation"><span>${idText(c)}</span></span>`).join(' ')}</div>`
         : '';
       const majority = majorityLabel(r);
       const majorityTone = majority === 'tie' ? 'tie' : (majority === '—' ? 'none' : (String(majority) === String(r.sme_truth) ? '' : 'wrong'));
