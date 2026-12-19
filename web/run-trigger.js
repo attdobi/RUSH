@@ -40,6 +40,7 @@
     { id: 'google/gemini-3.5-flash-lite', checked: false },
     { id: 'local/qwen3.8-27b', checked: false },
     { id: 'local/qwen4-35b-a3b', checked: false },
+    { id: 'local/inkling-2-mini', checked: false },
     { id: 'google/gemini-3-flash-preview', checked: false },
     // Attila 2026-07-07: haiku out of the defaults (too expensive per
     // unit of quality on this task) — still selectable.
@@ -133,6 +134,7 @@
     "google/gemini-4-neon-medium": {"input": 3.0, "output": 15.0},
     "google/gemini-helium-low": {"input": 1.5, "output": 7.5},
     "local/gemma-4-26b-a4b-qat": {"input": 0.0, "output": 0.0},
+    "local/inkling-2-mini": {"input": 0.0, "output": 0.0},
     "local/qwen2.5-vl-7b": {"input": 0.0, "output": 0.0},
     "local/qwen3.6-27b": {"input": 0.0, "output": 0.0},
     "local/qwen3.6-27b-low": {"input": 0.0, "output": 0.0},
@@ -1180,6 +1182,7 @@
     ['anthropic/claude-opus-4-7', 'anthropic/claude-opus-4-7'],
     ['local/qwen3.8-27b', 'local/qwen3.8-27b'],
     ['local/qwen4-35b-a3b', 'local/qwen4-35b-a3b (two GPUs)'],
+    ['local/inkling-2-mini', 'local/inkling-2-mini (local GPU)'],
     ['local/qwen3.6-35b-a3b', 'local/qwen3.6-35b-a3b (local GPU)']
   ];
 

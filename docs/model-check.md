@@ -49,6 +49,7 @@ Each [RTX 3090](https://www.nvidia.com/en-eu/geforce/graphics-cards/30-series/rt
 | --- | --- | --- |
 | First card | `qwen/qwen3.8-27b` | [Q4_K_M, 16.8 GB plus 931 MB](https://huggingface.co/lmstudio-community/Qwen3.8-27B-GGUF/tree/main) |
 | Second card | `google/gemma-4-26b-a4b-qat` | [QAT Q4_0, 14.4 GB plus 1.19 GB](https://huggingface.co/lmstudio-community/gemma-4-26B-A4B-it-QAT-GGUF/tree/main) |
+| Second card, alternative | `thinkingmachines/inkling-2-mini` | [Q4_K_M, about 17.5 GB plus 0.64 GB](https://lmstudio.ai/models/thinkingmachines/inkling-2-mini). Thinking Machines Lab, 20 November 2026, 26.4B MoE with 3.4B active. Reasoning may not switch fully off. |
 | Separate trial across both cards | `qwen/qwen4-35b-a3b` | [Q4_K_M, 36.1 GB plus 903 MB](https://huggingface.co/lmstudio-community/Qwen4-35B-A3B-GGUF/tree/main) |
 
 The [Qwen3.8](https://huggingface.co/Qwen/Qwen3.8-27B), [Gemma](https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf) and [Qwen4](https://huggingface.co/Qwen/Qwen4-35B-A3B) source cards list Apache 2.0. Record the downloaded build, file hash, projector, runtime and template. [Qwen4](https://lmstudio.ai/models/qwen4) can offload embedding lookups. Its active parameter count understates storage. [LM Studio 0.4.30](https://lmstudio.ai/changelog/lmstudio/lmstudio-v0.4.30) improves its memory estimates.

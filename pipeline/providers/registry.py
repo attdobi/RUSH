@@ -431,6 +431,18 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=2,
         params={"reasoning_effort": "none", "max_completion_tokens": 4000},
     ),
+    # Thinking Machines Lab, open weights, 2026-11-20: 26.4B MoE (3.4B active,
+    # looped middle layers), image input. Q4_K_M is about 17.5 GB plus a
+    # 0.64 GB projector, so it fits one 24 GB card. Its LM Studio page lists a
+    # reasoning effort (default high); reasoning may not switch fully off, so
+    # the first runs must check reasoning tokens. Not yet measured in RUSH.
+    "local/inkling-2-mini": ModelSpec(
+        model_id="local/inkling-2-mini",
+        provider="local",
+        provider_model_name="thinkingmachines/inkling-2-mini",
+        phase=2,
+        params={"reasoning_effort": "none", "max_completion_tokens": 4000},
+    ),
     "local/qwen3.6-27b": ModelSpec(
         model_id="local/qwen3.6-27b",
         provider="local",
