@@ -66,7 +66,7 @@
         <span class="benchmarks-from">${fmtPct(start)}</span> ${ARROW} <strong class="benchmarks-to">${fmtPct(final)}</strong>
         <span class="benchmarks-delta benchmarks-delta--${cls}">${sign}${deltaPp.toFixed(1)}pp</span>
       </span>
-      <span class="hint">accuracy ${fmtPct(block.start_accuracy)} → ${fmtPct(block.final_accuracy)} · n=${esc(block.n)}</span>`;
+      <span class="hint benchmarks-acc"><span>accuracy ${fmtPct(block.start_accuracy)} → ${fmtPct(block.final_accuracy)}</span><span>n=${esc(block.n)}</span></span>`;
   }
 
   const hasScore = (block) => !!block && typeof block.start_macro_f1 === 'number';
@@ -116,7 +116,7 @@
       const withBench = runs.filter((e) => e.benchmark).length;
       statusLine.textContent = runs.length
         ? `${runs.length} live run${runs.length === 1 ? '' : 's'} · ${withBench} with benchmark scores`
-        : '';
+        : 'No live runs yet';
     }
     if (!runs.length) {
       host.innerHTML = emptyState(ICON.runs, 'No live runs for this dataset yet',
@@ -181,14 +181,14 @@
     host.innerHTML = `<div class="benchmarks-table-scroll">
       <table class="benchmarks-table" aria-label="Benchmark results by run">
         <thead><tr>
-          <th>Run</th>
-          <th>Status</th>
-          <th>Policy</th>
-          <th title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
-          <th title="Expand the drafter to see run settings">Setup</th>
-          <th title="System macro-F1 on the FIXED validation split under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1</th>
-          <th title="Same readout on the locked holdout, when the run paid for it (--holdout-final)">Holdout F1</th>
-          <th data-col="cost">Cost</th>
+          <th scope="col">Run</th>
+          <th scope="col">Status</th>
+          <th scope="col">Policy</th>
+          <th scope="col" title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
+          <th scope="col" title="Expand the drafter to see run settings">Setup</th>
+          <th scope="col" title="System macro-F1 on the FIXED validation split under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1</th>
+          <th scope="col" title="Same readout on the locked holdout, when the run paid for it (--holdout-final)">Holdout F1</th>
+          <th scope="col" data-col="cost">Cost</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>

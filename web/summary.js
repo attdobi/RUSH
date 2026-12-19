@@ -442,9 +442,9 @@
     host.innerHTML = `${overview}
       <div class="summary-table-wrap"><table class="summary-table" aria-label="Judge responses by image">
         <thead><tr>
-          <th>Image</th><th>Reference</th><th>Majority</th>
-          <th>Judge responses</th>
-          <th title="Agreement type, with the count of decisive votes disagreeing with SME truth">Agreement</th><th><span class="results-vh">Details</span></th>
+          <th scope="col">Image</th><th scope="col">Reference</th><th scope="col">Majority</th>
+          <th scope="col">Judge responses</th>
+          <th scope="col" title="Agreement type, with the count of decisive votes disagreeing with SME truth">Agreement</th><th scope="col"><span class="results-vh">Details</span></th>
         </tr></thead>
         <tbody>${body}</tbody>
       </table></div>`;
