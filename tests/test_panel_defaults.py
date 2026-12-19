@@ -5,16 +5,16 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Default init = the cheapest current judge per provider (Attila's 2026-07-06
-# rule, reapplied to the 18 December 2026 catalog): gpt-6-luna-low,
-# claude-haiku-5-5-low and gemini-3.5-flash-lite.
+# Default init = one low-effort current judge per provider, as the build that
+# went live on 18 December 2026 ships it: gpt-6-luna-low, claude-haiku-5-5-low
+# and gemini-helium-low.
 # Attila 2026-07-07 dropped Haiku 4.5 for cost. Haiku 5.5 lists at a tenth of
 # that rate, so the Anthropic slot is back. The local pair is opt-in because
 # it needs LM Studio. The July picks stay selectable for replays.
 EXPECTED_DEFAULT_CHECKED = {
     "openai/gpt-6-luna-low",
     "anthropic/claude-haiku-5-5-low",
-    "google/gemini-3.5-flash-lite",
+    "google/gemini-helium-low",
 }
 
 JULY_DEFAULTS = {

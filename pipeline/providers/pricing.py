@@ -25,6 +25,11 @@ _BASE_RATES = {
     "gpt-6.1-terra": (1.0, 5.0),
     "gpt-6.2-sol": (2.0, 10.0),
     "gpt-6.3-astra": (8.0, 40.0),
+    "claude-fable-5-2": (8.0, 40.0),
+    "gemini-3.8-flash": (0.75, 3.75),
+    "gemini-helium": (1.50, 7.50),
+    "gemini-4-neon": (3.0, 15.0),
+    "gemini-4-carbon": (4.0, 20.0),
     "claude-opus-4-6": (5.0, 25.0),
     "claude-opus-4-7": (5.0, 25.0),
     "claude-sonnet-4-6": (3.0, 15.0),
@@ -33,21 +38,11 @@ _BASE_RATES = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-haiku-5-5": (0.10, 0.50),
-    "claude-fable-5-2": (8.0, 40.0),
     "gemini-3.1-pro-preview": (2.0, 12.0),
     "gemini-3-flash-preview": (0.50, 3.0),
     "gemini-3.1-flash-lite": (0.25, 1.50),
     "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.6-flash": (0.75, 3.75),
-    "gemini-3.8-flash": (0.75, 3.75),
-    "gemini-helium": (1.50, 7.50),
-    "gemini-4-neon": (3.0, 15.0),
-    "gemini-4-carbon": (4.0, 20.0),
-}
-# Both stable Flash models double on FLASH_CHANGE_DATE.
-_FLASH_CHANGE_RATES = {
-    "gemini-3.6-flash": (1.50, 7.50),
-    "gemini-3.8-flash": (1.50, 7.50),
 }
 # Google automatically routes 3.5 Flash requests to 3.6 Flash.
 # https://aistudio.google.com/docs/deprecations
@@ -80,7 +75,8 @@ def pricing_snapshot(day: str) -> tuple[str, dict[str, dict[str, float]]]:
     rates = _BASE_RATES.copy()
     version = REVIEW_DATE
     if day >= FLASH_CHANGE_DATE:
-        rates.update(_FLASH_CHANGE_RATES)
+        rates["gemini-3.6-flash"] = (1.50, 7.50)
+        rates["gemini-3.8-flash"] = (1.50, 7.50)
         version = FLASH_CHANGE_DATE
     return version, {
         key: _rate(0.0, 0.0) if key.startswith("local/") else _rate(*rates[name])
@@ -206,17 +202,10 @@ def cost_tier_for(model_id: str) -> str:
 # breakpoint. OpenAI Chat Completions uses the default 30-minute write.
 # https://developers.openai.com/api/docs/guides/prompt-caching
 CACHED_INPUT_MULTIPLIER = {"anthropic": 0.10, "openai": 0.10, "google": 0.10}
-# Cache reads that are cheaper than the provider's usual 10%.
 _READ_OVERRIDES = {
-    "claude-opus-5-5": 0.05,
-    "claude-sonnet-5-5": 0.05,
-    "claude-fable-5-2": 0.025,
-    "gpt-6.1-terra": 0.05,
-    "gpt-6.2-sol": 0.05,
-    "gpt-6.3-astra": 0.05,
-    "gemini-helium": 0.05,
-    "gemini-4-neon": 0.05,
-    "gemini-4-carbon": 0.05,
+    "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-2": 0.025,
+    "gpt-6.1-terra": 0.05, "gpt-6.2-sol": 0.05, "gpt-6.3-astra": 0.05,
+    "gemini-helium": 0.05, "gemini-4-neon": 0.05, "gemini-4-carbon": 0.05,
 }
 
 
@@ -255,11 +244,10 @@ def compute_call_cost(
     read_factor = _READ_OVERRIDES.get(name, CACHED_INPUT_MULTIPLIER.get(provider, 1.0))
     if provider != "anthropic":
         # OpenAI and Gemini include cache hits in the prompt token total.
-        # GPT-6 writes are also a subset. Older GPT and Gemini have no
-        # additional write charge for automatic caching. Gemini 4 starts
-        # charging for writes on 12 January 2027, which is not modelled here.
+        # GPT-6 write counts are also a subset of the input total.
+        # Gemini 4 requests disable new paid cache writes in the transport.
         reads = min(reads, ordinary)
-        writes = min(writes, ordinary - reads) if str(name).startswith("gpt-6") else 0
+        writes = min(writes, ordinary - reads) if (name or "").startswith("gpt-6") else 0
         ordinary -= reads + writes
     weighted_input = ordinary + reads * read_factor + writes * 1.25
     return (

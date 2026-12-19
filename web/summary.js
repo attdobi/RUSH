@@ -282,7 +282,7 @@
         : '';
       const votes = (r.votes || []).map((v) => voteChip(v, r.sme_truth)).join(' ');
       const degree = d.decisive
-        ? `${d.wrong} / ${d.decisive}${d.majorityWrong ? ' · majority ≠ SME' : ''}`
+        ? `${d.wrong} / ${d.decisive}`
         : '—';
       const row = `<tr class="result-entry ${d.majorityWrong ? 'summary-row--majority-wrong' : ''}">
         <td><button type="button" class="experiment-detail-toggle" data-image="${esc(r.image_id)}" aria-label="Judge responses for ${esc(r.image_id)}" aria-expanded="${expanded}">${expanded ? 'Close' : 'Details'}</button></td>
@@ -302,7 +302,7 @@
       <table class="summary-table" aria-label="Judge responses by image">
         <thead><tr>
           <th></th><th>Image</th><th>Reference</th><th>Majority</th>
-          <th>Every judge's response</th>
+          <th>Judge responses</th>
           <th title="decisive votes disagreeing with SME truth">Misaligned</th><th>Agreement</th>
         </tr></thead>
         <tbody>${body}</tbody>

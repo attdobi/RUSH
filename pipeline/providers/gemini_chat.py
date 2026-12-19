@@ -136,9 +136,10 @@ def policy_chat_callable(
             })
 
         config: dict[str, Any] = {"max_output_tokens": max_tokens}
-        level = MODEL_REGISTRY[model_id].params.get("thinking_level")
-        if level:
-            config["thinking_config"] = {"thinking_level": str(level)}
+        # Keep the selected effort and cache behavior identical across roles.
+        for key in ("thinking_config", "http_options"):
+            if key in MODEL_REGISTRY[model_id].params:
+                config[key] = MODEL_REGISTRY[model_id].params[key]
         if system is not None:
             config["system_instruction"] = system
         response = _ensure_client().models.generate_content(

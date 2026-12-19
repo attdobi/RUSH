@@ -22,10 +22,10 @@
     ['macro_fpr', 'FPR (macro)'],
     ['macro_fnr', 'FNR (macro)']
   ];
-  const SERIES_COLORS = ['#245490','#965009','#086b55','#7045aa','#bc422e','#0a6984'];
-  const SYSTEM_COLOR = '#17161b';
-  const GRID_COLOR = '#dbdbdd';
-  const AXIS_TEXT = '#5b5961';
+  const SERIES_COLORS = ['var(--blue)','var(--gold)','var(--green)','var(--purple)','var(--red)','var(--nav-ink)'];
+  const SYSTEM_COLOR = 'var(--text)';
+  const GRID_COLOR = 'var(--line)';
+  const AXIS_TEXT = 'var(--muted)';
 
   const state = {
     list: [],
@@ -159,6 +159,30 @@
 
   // ---- start ----------------------------------------------------------------
 
+  const { panels } = window.RushCatalog;
+  const panelHints = {
+    default: 'One fast judge per provider for routine comparisons.',
+    extended: 'Adds Terra for visual reasoning and Sonnet for a second reading of the rules.',
+    frontier: 'Astra, Opus and Carbon for difficult cases. Check the higher cost before starting.'
+  };
+
+  function setPanel(key) {
+    for (const input of document.querySelectorAll('#runTriggerModels .model-select-input')) {
+      input.checked = panels[key].includes(input.value);
+    }
+    $('#judgeFilter').value = 'selected';
+    $('#experimentAllowSpend').checked = false;
+    renderPanelSummary();
+  }
+
+  function describeRoles() {
+    const draft = $('#experimentDrafterModel');
+    const label = $('#drafterLabel');
+    if (label) label.textContent = draft.selectedOptions[0].textContent.replace(' (default)', '');
+    const roles = [...selectedPanelModels(), draft.value, $('#experimentGateModel').value];
+    $('#fableNote').hidden = !roles.some(id => id.includes('claude-fable-5-2'));
+  }
+
   // This changes visibility only. Hidden, checked judges remain in the estimate and payload.
   function filterPanel(models) {
     const filter = $('#judgeFilter')?.value || 'all';
@@ -174,9 +198,36 @@
       }
       group.hidden = !visible;
     }
+    picker.classList.toggle('show-panel', filter === 'selected');
+    const available = new Set([...picker.querySelectorAll('.model-select-input')].map(el => el.value));
+    let activePanel;
+    for (const button of document.querySelectorAll('[data-panel]')) {
+      const id = button.dataset.panel;
+      const preset = panels[id];
+      button.disabled = !preset.every(model => available.has(model));
+      const active = models.length === preset.length && preset.every(model => models.includes(model));
+      button.setAttribute('aria-pressed', String(active));
+      if (active) activePanel = id;
+    }
+    $('#panelAdvice').textContent = panelHints[activePanel] || 'Custom panel. Select a preset to replace the current judges.';
+    describeRoles();
+    const hidden = picker.querySelectorAll('.model-pick[hidden] .model-select-input:checked').length;
+    const localCount = models.filter(id => id.startsWith('local/')).length;
+    const scope = $('#panelScope');
+    scope.textContent = [
+      (models.length - localCount) + ' hosted', localCount + ' local',
+      hidden ? hidden + ' selected outside this filter will still run' : ''
+    ].filter(Boolean).join(' · ');
+    scope.classList.toggle('has-hidden', hidden > 0);
     const edit = $('#editJudges');
     if (edit) edit.textContent = filter === 'selected' ? 'Edit panel' : 'View selected';
-    const costs = models.map(id => window.RushCatalog.estimate(id));
+    const catalog = window.RushCatalog;
+    const costs = models.map(id => catalog.estimate(id));
+    const outputs = [...new Set(models.filter(id => !id.startsWith('local/')).map(id => catalog.outputTokens(id)))];
+    const budgets = outputs.sort((a,b) => a-b).map(n => n.toLocaleString('en-US')).join(' / ');
+    $('#panelBudget').textContent = budgets
+      ? catalog.inputTokens.toLocaleString('en-US') + ' input · ' + budgets + ' output tokens per hosted call'
+      : '';
     const total = costs.reduce((sum, val) => sum + val, 0);
     status.textContent = models.length + ' selected · ' + (
       models.length < 2 || models.length > 5 ? 'Choose 2 to 5 judges' :
@@ -191,7 +242,7 @@
     const summaryEl = $('#experimentPanelSummary');
     if (summaryEl) {
       summaryEl.textContent = models.length
-        ? `Panel (${models.length}): ${models.join(', ')} · fixed generator k=0 = v0.1 · holdout locked`
+        ? `Selected judges (${models.length}) · ${models.join(', ')}`
         : 'Pick 2–5 judge models above.';
     }
     const button = $('#experimentStart');
@@ -232,7 +283,7 @@
       max_aligned_anchors: Number($('#experimentMaxAlignedAnchors')?.value ?? 5),
       gate_mode: gateMode,
       gate_model: (gateMode === 'agent' || gateMode === 'agent_only')
-        ? gateModel : 'openai/gpt-5.5',
+        ? gateModel : 'anthropic/claude-sonnet-5-5-medium',
       gate_persona: $('#experimentGatePersona')?.value || 'lenient',
       drafter_model: $('#experimentDrafterModel')?.value || 'openai/gpt-6.2-sol-medium',
       drafter_context: $('#experimentDrafterContext')?.value || 'text_only',
@@ -521,9 +572,9 @@
       <div class="experiment-summary-grid">
         <div><span>Run</span><strong>#${esc(exp.run_number)} · seed ${esc(exp.seed)}${exp.dry_run ? ' · dry-run' : ''}</strong></div>
         <div><span>Policy</span><strong>${esc(exp.base_version)} → ${esc(exp.current_version)}</strong></div>
-        <div><span>Accepted / cycles</span><strong>${accepted.length} / ${Math.max(0, cycles.length - 1)} of ${esc(exp.k_max)}</strong></div>
-        <div><span>Test system F1</span><strong>${fmtPct(f1Start)} → ${fmtPct(f1Now)}</strong></div>
-        <div><span>Splits</span><strong>test ${esc(exp.test_n)} · batch ${esc(exp.batch_n)}/cycle · holdout locked</strong></div>
+        <div><span>Accepted edits</span><strong>${accepted.length} in ${Math.max(0, cycles.length - 1)} completed cycles</strong></div>
+        <div><span>Selection F1</span><strong>${fmtPct(f1Start)} → ${fmtPct(f1Now)}</strong></div>
+        <div><span>Splits</span><strong>selection ${esc(exp.test_n)} · batch ${esc(exp.batch_n)}/cycle · holdout locked</strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'OFF — accepts every edit'
           : `${esc(exp.gate_model || 'metric rule')} (${esc(exp.gate_mode)}${(exp.gate_persona && exp.gate_mode !== 'metric_only') ? ` · ${esc(exp.gate_persona)}` : ''})`}</strong></div>
@@ -776,7 +827,7 @@
     // -- x axis ---------------------------------------------------------------
     if (xMode === 'steps') {
       steps.forEach((s) => {
-        svg += `<text x="${x(s.k)}" y="${H - padB + 16}" text-anchor="middle" font-size="10" fill="${s.k === 0 ? AXIS_TEXT : '#106a54'}">${esc(s.label)}</text>`
+        svg += `<text x="${x(s.k)}" y="${H - padB + 16}" text-anchor="middle" font-size="10" fill="${s.k === 0 ? AXIS_TEXT : 'var(--green)'}">${esc(s.label)}</text>`
           + `<text x="${x(s.k)}" y="${H - padB + 28}" text-anchor="middle" font-size="9" fill="${AXIS_TEXT}">k=${s.k}</text>`;
       });
       if (trailingGhosts) {
@@ -791,7 +842,7 @@
         svg += `<text x="${x(k)}" y="${H - padB + 16}" text-anchor="middle" font-size="10" fill="${AXIS_TEXT}">k=${k}</text>`;
       }
       cycles.filter((c) => c.status === 'accepted' && c.new_version).forEach((c) => {
-        svg += `<text x="${x(c.k)}" y="${H - padB + 28}" text-anchor="middle" font-size="9" fill="#106a54">${esc(c.new_version)}</text>`;
+        svg += `<text x="${x(c.k)}" y="${H - padB + 28}" text-anchor="middle" font-size="9" fill="var(--green)">${esc(c.new_version)}</text>`;
       });
     }
 
@@ -819,7 +870,7 @@
         if (p.status === 'accepted') {
           svg += `<path d="M${x(p.k)},${y(p.v) - 5} l5,8 h-10 z" fill="${s.color}"><title>k=${p.k} accepted — ${(p.v * 100).toFixed(1)}%</title></path>`;
         } else if (p.status === 'skipped' || p.status === 'no_misalignments' || p.status === 'failed') {
-          svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="2.6" fill="#fff" stroke="${s.color}" stroke-width="1.5"/>`;
+          svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="2.6" fill="var(--panel)" stroke="${s.color}" stroke-width="1.5"/>`;
         } else {
           svg += `<circle cx="${x(p.k)}" cy="${y(p.v)}" r="2.6" fill="${s.color}"/>`;
         }
@@ -1082,7 +1133,7 @@
         ? ` <span class="experiment-chip experiment-chip--neutral" title="Drafter proposed ${c.n_changes_proposed}; clipped to ${c.n_changes_applied} for reviewability">clipped ${c.n_changes_proposed}→${c.n_changes_applied}</span>`
         : '';
       const rationale = gate.rationale
-        ? `<div class="experiment-rationale" title="${esc(gate.decided_by)}">${esc(gate.rationale)}</div>`
+        ? `<details class="experiment-rationale"><summary title="${esc(gate.decided_by)}">Reason</summary>${esc(gate.rationale)}</details>`
         : (c.error ? `<div class="experiment-rationale">${esc(c.error)}</div>` : '');
       const kgLink = (c.status === 'accepted' && c.new_version)
         ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}">View ${esc(c.new_version)} ↓</button>`
@@ -1103,7 +1154,7 @@
         <td>k=${c.k} ${detailButton}</td>
         <td>${statusChip(c.status)}</td>
         <td title="misaligned in batch / anchors sampled">${c.n_misaligned ?? '—'} / ${(c.anchor_ids || []).length}</td>
-        <td>${edits}${clipNote}</td>
+        <td>${c.edit_summary?.length ? `<details><summary>${c.edit_summary.length} file${c.edit_summary.length === 1 ? '' : 's'}</summary>${edits}</details>` : edits}${clipNote}</td>
         <td>${delta}${rationale}</td>
         <td title="train batch + candidate eval + optimizer (drafter) + gate agent for this cycle">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
           ? `<div class="hint" title="The drafter call(s) that proposed this cycle's edit${c.drafter.cached_input_tokens ? ` — ${Number(c.drafter.cached_input_tokens).toLocaleString()} prompt tokens served from cache` : ''}">opt ${fmtUsd(c.drafter.cost_usd)}</div>`
@@ -1120,7 +1171,7 @@
         <thead><tr>
           <th>Cycle</th><th>Gate</th><th title="Misaligned in batch / anchors sampled (random misalignment anchors)">Misaligned / anchors</th>
           <th>Edit (≤${esc(exp.max_changes)} changes)</th>
-          <th>Test system F1</th>
+          <th>Selection F1</th>
           <th title="What this cycle spent: train batch + candidate eval + optimizer (drafter) + gate agent">Cost (k)</th>
           <th>Policy</th>
           <th title="Was the gate's decision correct? Your verdicts are recorded as training data for the critic agent.">SME review</th>
@@ -1719,6 +1770,12 @@
     const showSplits = () => { sampleDetails.hidden = sampleRow.hidden; };
     new MutationObserver(showSplits).observe(sampleRow, {attributes:true, attributeFilter:['hidden']});
     showSplits();
+    for (const button of document.querySelectorAll('[data-panel]')) {
+      button.addEventListener('click', () => setPanel(button.dataset.panel));
+    }
+    for (const selector of ['#experimentDrafterModel', '#experimentGateModel']) {
+      $(selector).addEventListener('change', describeRoles);
+    }
     $('#judgeFilter')?.addEventListener('change',renderPanelSummary);
     $('#editJudges')?.addEventListener('click', () => {
       const filter = $('#judgeFilter');
@@ -1784,7 +1841,10 @@
       if (event.target?.closest?.('[data-cancel-run]')) cancelCurrentRun();
     });
     document.addEventListener('change', (event) => {
-      if (event.target?.classList?.contains('model-select-input')) renderPanelSummary();
+      if (event.target?.matches('.model-select-input, #experimentDrafterModel, #experimentGateModel')) {
+        $('#experimentAllowSpend').checked = false;
+        renderPanelSummary();
+      }
     });
     window.addEventListener('rush-api-catalog', () => { renderPanelSummary(); loadList(); });
     renderPanelSummary();

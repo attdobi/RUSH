@@ -928,7 +928,7 @@
         populateVersions(payload.available_versions, payload.version);
         renderGraph(payload, null);
         const confusedCount = payload.edges.filter(e => (e.edge_type || e.type) === 'confused_with').length;
-        status(`Loaded ${payload.nodes?.length || 0} node(s), ${payload.edges?.length || 0} edge(s) (${confusedCount} confused_with).`);
+        status(`Loaded ${payload.nodes?.length || 0} nodes, ${payload.edges?.length || 0} edges (${confusedCount} confused_with).`);
       } catch (error) {
         const wrap = qs('#policyGraphSvgWrap');
         if (wrap) wrap.innerHTML = `<div class="empty-state">${esc(error.message)}</div>`;
@@ -953,8 +953,8 @@
       populateVersions(payload.available_versions || window.RUSH_API?.catalog?.policyVersions || [currentVersion], payload.version || currentVersion);
       renderGraph(payload, null);
       const backfilled = payload._backfilled_edges;
-      const backfillNote = backfilled ? ` · backfilled ${backfilled.explicit + backfilled.prefix + backfilled.root} parent edge(s)` : '';
-      status(`Loaded ${payload.nodes?.length || 0} node(s), ${payload.edges?.length || 0} edge(s)${backfillNote}.`);
+      const backfillNote = backfilled ? ` · inferred parent links · ${backfilled.explicit + backfilled.prefix + backfilled.root}` : '';
+      status(`Loaded ${payload.nodes?.length || 0} nodes, ${payload.edges?.length || 0} edges${backfillNote}.`);
     } catch (error) {
       if (demoUsesLocalPolicyGraph()) {
         try {
@@ -964,7 +964,7 @@
           currentVersion = payload.version || version;
           populateVersions(payload.available_versions, payload.version);
           renderGraph(payload, null);
-          status(`Loaded local fallback ${payload.nodes?.length || 0} node(s), ${payload.edges?.length || 0} edge(s).`);
+          status(`Loaded local fallback ${payload.nodes?.length || 0} nodes, ${payload.edges?.length || 0} edges.`);
           return;
         } catch (fallbackError) {
           // Surface the original API error below; fallback only improves offline/old-backend demos.

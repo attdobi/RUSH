@@ -29,12 +29,11 @@ def resolve_temperature(model_id: str, override: float | None = None) -> float |
     Other models keep their explicit override or model-specific default.
     """
     bare_model_id = model_id.split("/", 1)[-1]
-    # This includes the older Flash alias that routes to Gemini 3.6. Gemini 4
-    # and Helium ignore sampling controls, so RUSH never records one for them.
+    # This includes the older Flash alias that routes to Gemini 3.6.
     # https://aistudio.google.com/docs/whats-new-gemini-3.6#sampling-parameter-deprecation
     if bare_model_id.startswith((
-        "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-",
-        "gemini-helium",
+        "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.8-flash",
+        "gemini-4-", "gemini-helium", "claude-fable-5",
     )):
         return None
     if override is not None:
@@ -42,7 +41,7 @@ def resolve_temperature(model_id: str, override: float | None = None) -> float |
 
     if bare_model_id.startswith((
         "gpt-5.", "gpt-6", "claude-opus-4-7", "claude-opus-5",
-        "claude-haiku-5", "claude-sonnet-5", "claude-fable-5",
+        "claude-haiku-5", "claude-sonnet-5",
     )):
         return None
     return LABELING_TEMPERATURE

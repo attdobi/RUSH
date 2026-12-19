@@ -362,16 +362,16 @@
     <details id="about-parameters"><summary>Run settings and defaults</summary>
     <section class="about-section about-section--span" id="about-knobs">
       <h2>Run settings</h2>
-      <p>The gate uses the partition called “test” in the interface. Treat it as selection data. Actual sizes depend on the available manifest.</p>
+      <p>The gate uses the selection set. Reserve separate examples for an independent evaluation. Actual sizes depend on the available manifest.</p>
       <table class="about-knob-table">
         <thead><tr><th>Knob</th><th>Default</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td>Judges</td><td>2–5 models</td><td>The panel. Labels everything, scores everything; each judge also returns confidence, difficulty, is_boundary and a policy-cited justification.</td></tr>
+          <tr><td>Judges</td><td>GPT-6 Luna, Claude Haiku 5.5 and Gemini Helium</td><td>Each judge receives the same examples. The default uses low reasoning effort across three providers. Change the panel to compare two to five models.</td></tr>
           <tr><td>Cycles <var>k</var></td><td>5</td><td>Optimization steps per run — each cycle proposes at most one policy edit. Accepted edits mint version <code>v&lt;run&gt;.&lt;k&gt;</code>.</td></tr>
           <tr><td>Train batch <var>N</var></td><td>20</td><td>Fresh seeded mini-batch labeled every cycle. Its misalignments are the raw gradient signal.</td></tr>
-          <tr><td>Test size <var>T</var></td><td>100</td><td>The run's fixed test partition, drawn once at k=0 and reused all run — the gate's yardstick.</td></tr>
+          <tr><td>Selection set size <var>T</var></td><td>100</td><td>The run's fixed test partition, drawn once at k=0 and reused all run — the gate's yardstick.</td></tr>
           <tr><td>Seed</td><td>13</td><td>Fixes the partition and every batch draw. Same seed ⇒ same data path (reproducibility, and the handle for the chaos/Lyapunov ablation).</td></tr>
-          <tr><td>Drafter</td><td>gpt-6.2-sol-medium</td><td>The model that writes the edit. It sees anchors + the current policy; it never scores. A cheaper drafter is a legitimate config. Its per-cycle spend is recorded on each cycle and shown in the gate ledger.</td></tr>
+          <tr><td>Drafter</td><td>GPT-6.2 Sol · medium</td><td>Proposes an edit using selected examples and the current policy. Run history records its cost separately from the judges.</td></tr>
           <tr><td>Input</td><td>text only</td><td>What the drafter gets per anchor. <code>text only</code> (default): every judge's full text output — label, confidence, difficulty, boundary flag, justification — plus the SME truth. The justifications describe what the judges saw, so this is usually enough, and it keeps optimizer cost flat as anchor counts grow. <code>images + text</code>: additionally attaches the anchor image bytes so the drafter can inspect the pixels itself — stronger evidence on visual boundary cases (a 9 with a broken loop, a plastic-skin artifact) at extra input-token cost per cycle.</td></tr>
           <tr><td>Prompt compression</td><td>Qwen 7B only by default</td><td>Compare full policy text with a structural digest. Keep the same render for model comparisons. Test compression separately.</td></tr>
           <tr><td>Anchors (method)</td><td>random (S1)</td><td>How misalignments are picked for the drafter: <code>random</code> = the null hypothesis every gradient must beat; <code>top |g|</code> = confident-wrong first; <code>top importance</code> = the four-tier rank explained above.</td></tr>

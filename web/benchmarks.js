@@ -45,7 +45,8 @@
       return '<span class="hint">—</span>';
     }
     const start = block.start_macro_f1;
-    const final = (typeof block.final_macro_f1 === 'number') ? block.final_macro_f1 : start;
+    if (typeof block.final_macro_f1 !== 'number') return `<span class="hint">${fmtPct(start)} → unavailable</span>`;
+    const final = block.final_macro_f1;
     const deltaPp = (final - start) * 100;
     const cls = deltaPp > 0.05 ? 'up' : (deltaPp < -0.05 ? 'down' : 'flat');
     const sign = deltaPp > 0 ? '+' : '';
@@ -53,7 +54,7 @@
         ${fmtPct(start)} → ${fmtPct(final)}
         <span class="benchmarks-delta benchmarks-delta--${cls}">${sign}${deltaPp.toFixed(1)}pp</span>
       </span>
-      <span class="hint">accuracy ${fmtPct(block.start_accuracy)} → ${fmtPct((typeof block.final_accuracy === 'number') ? block.final_accuracy : block.start_accuracy)} · n=${esc(block.n)}</span>`;
+      <span class="hint">accuracy ${fmtPct(block.start_accuracy)} → ${fmtPct(block.final_accuracy)} · n=${esc(block.n)}</span>`;
   }
 
   function statusChip(status) {
@@ -90,7 +91,7 @@
     if (statusLine) {
       const withBench = runs.filter((e) => e.benchmark).length;
       statusLine.textContent = runs.length
-        ? `${runs.length} live run(s) · ${withBench} with a benchmark readout`
+        ? `${runs.length} live run${runs.length === 1 ? '' : 's'} · ${withBench} with benchmark scores`
         : '';
     }
     if (!runs.length) {
@@ -118,7 +119,7 @@
       const started = String(e.started_at || '').slice(0, 16).replace('T', ' ');
       const gate = e.gate_mode === 'off' ? 'OFF'
         : (e.gate_mode === 'metric_only' ? 'metric rule'
-          : `${esc(shortModel(e.gate_model))} (${esc(e.gate_mode)}${e.gate_persona ? ` · ${esc(e.gate_persona)}` : ''})`);
+          : `${esc(shortModel(e.gate_model))} (${esc(e.gate_mode === 'agent_only' ? 'critic only' : e.gate_mode === 'agent' ? 'metric + critic' : e.gate_mode)}${e.gate_persona ? ` · ${esc(e.gate_persona)}` : ''})`);
       // Annotate the drafter's Input mode only when the run recorded one —
       // runs predating the knob attached images implicitly, so a fallback
       // label would misreport them.
@@ -138,9 +139,10 @@
         <td data-field="Status">${statusChip(e.status)}<span class="hint">${esc(e.accepted ?? 0)} accepted / ${esc(e.cycles_done ?? 0)}</span></td>
         <td data-field="Policy">${esc(e.base_version)} → ${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
         <td data-field="Gate">${gate}</td>
-        <td data-field="Optimizer">${esc(optimizer)}</td>
-        <td data-field="Anchors">${anchors}</td>
-        <td data-field="Cycles · batch · test">${loop}</td>
+        <td data-field="Setup"><details><summary>${esc(shortModel(e.drafter_model))}</summary>
+          <p>Drafter · ${esc(optimizer)}</p><p>Anchors · ${anchors}</p>
+          <p>Cycles, batch, selection set · ${loop}</p>
+        </details></td>
         <td data-field="Benchmark F1">${readoutCell(e.benchmark)}</td>
         <td data-field="Holdout F1">${readoutCell(e.holdout)}</td>
         <td data-field="Cost">${fmtUsd(e.cost_usd_total)}</td>
@@ -153,9 +155,7 @@
           <th>Status</th>
           <th>Policy</th>
           <th title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
-          <th title="Drafter model · what it reads per anchor (Input knob)">Optimizer</th>
-          <th title="Anchor selection method · misaligned/aligned counts per cycle">Anchors</th>
-          <th title="Cycles k · train batch N · test size T">K · N · T</th>
+          <th title="Expand the drafter to see run settings">Setup</th>
           <th title="System macro-F1 on the FIXED validation split under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1</th>
           <th title="Same readout on the locked holdout, when the run paid for it (--holdout-final)">Holdout F1</th>
           <th>Cost</th>

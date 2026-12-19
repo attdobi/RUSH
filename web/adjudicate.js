@@ -143,7 +143,13 @@
       } },
     { key: 'runs', label: 'Flagged by', dir: -1, get: (it) => it.n_runs || 0,
       title: 'how many runs flagged this image (run numbers shown)',
-      cell: (it) => `<td>${(it.runs || []).map(runChip).join(' ')}</td>` },
+      cell: (it) => {
+        const runs = it.runs || [];
+        const chips = runs.map(runChip).join(' ');
+        return runs.length > 1
+          ? `<td><details><summary>${runs.length} runs</summary>${chips}</details></td>`
+          : `<td>${chips}</td>`;
+      } },
     { key: 'tier', label: 'Tier', dir: 1, get: (it) => currentTier(it) ?? 9,
       title: 'four-tier bucket — after an overturn, the tier RE-SCORED against the new golden label; else the worst tier the item hit. T1 misaligned+high-consensus is most important',
       cell: (it) => `<td>${tierBadge(currentTier(it))}</td>` },
@@ -335,7 +341,7 @@
       const byTier = (t) => state.items.filter((it) => currentTier(it) === t && !isResolved(it)).length;
       const resolved = state.items.filter(isResolved).length;
       summaryHost.innerHTML = `<div class="experiment-summary-grid">
-        <div><span>Open</span><strong>${state.items.length - resolved} item(s)</strong></div>
+        <div><span>Open</span><strong>${state.items.length - resolved}</strong></div>
         <div><span title="${esc(TIER_LABEL[1])}">Tier 1</span><strong>${byTier(1)}</strong></div>
         <div><span title="${esc(TIER_LABEL[2])}">Tier 2</span><strong>${byTier(2)}</strong></div>
         <div><span title="SME confirmed or overturned">Resolved</span><strong>${resolved}</strong></div>
@@ -368,7 +374,7 @@
           <button type="button" class="adjudicate-page-btn" data-page-delta="-1" ${state.page === 0 ? 'disabled' : ''}>‹ Prev</button>
           ${rangeBtns}
           <button type="button" class="adjudicate-page-btn" data-page-delta="1" ${state.page >= pages - 1 ? 'disabled' : ''}>Next ›</button>
-          <span>${items.length} item(s)</span>
+          <span>${items.length} items</span>
         </div>`
       : '';
     const body = pageItems.map((item) => {

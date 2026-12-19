@@ -188,7 +188,7 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
             "max_completion_tokens": 2000,
         },
     ),
-    # Historical panel default. New low-cost candidates remain opt-in.
+    # Historical selection for July replay.
     "openai/gpt-5.4-mini-low": ModelSpec(
         model_id="openai/gpt-5.4-mini-low",
         provider="openai",
@@ -206,30 +206,91 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=2,
         params={"reasoning_effort": "low", "max_completion_tokens": 2000},
     ),
-    # GPT-6 family, checked 18 December 2026. Terra is the fast visual tier,
-    # Sol the everyday tier and Astra the flagship. Sol and Astra reject
-    # reasoning_effort="none", so every entry names an explicit effort.
-    # https://developers.openai.com/api/docs/pricing
+    # RUSH appends the configured effort to the persistence ID only.
     "openai/gpt-6.1-terra-low": ModelSpec(
         model_id="openai/gpt-6.1-terra-low",
         provider="openai",
         provider_model_name="gpt-6.1-terra",
         phase=2,
-        params={"reasoning_effort": "low", "max_completion_tokens": 2000},
+        params={
+            "reasoning_effort": "low",
+            "max_completion_tokens": 4000,
+        },
     ),
     "openai/gpt-6.2-sol-medium": ModelSpec(
         model_id="openai/gpt-6.2-sol-medium",
         provider="openai",
         provider_model_name="gpt-6.2-sol",
         phase=1,
-        params={"reasoning_effort": "medium", "max_completion_tokens": 2000},
+        params={
+            "reasoning_effort": "medium",
+            "max_completion_tokens": 6000,
+        },
     ),
     "openai/gpt-6.3-astra-medium": ModelSpec(
         model_id="openai/gpt-6.3-astra-medium",
         provider="openai",
         provider_model_name="gpt-6.3-astra",
         phase=1,
-        params={"reasoning_effort": "medium", "max_completion_tokens": 2000},
+        params={
+            "reasoning_effort": "medium",
+            "max_completion_tokens": 8000,
+        },
+    ),
+    "anthropic/claude-fable-5-2-high": ModelSpec(
+        model_id="anthropic/claude-fable-5-2-high",
+        provider="anthropic",
+        provider_model_name="claude-fable-5-2",
+        phase=1,
+        params={
+            "max_tokens": 8000,
+            "thinking_effort": "high",
+        },
+    ),
+    "google/gemini-3.8-flash-low": ModelSpec(
+        model_id="google/gemini-3.8-flash-low",
+        provider="gemini",
+        provider_model_name="gemini-3.8-flash",
+        phase=2,
+        params={
+            "max_output_tokens": 4000,
+            "thinking_config": {"thinking_level": "LOW"},
+        },
+    ),
+    # Use the generateContent REST cacheControl field through HttpOptions
+    # on this SDK. Opt out of new Gemini 4 writes before January 12, 2027.
+    "google/gemini-helium-low": ModelSpec(
+        model_id="google/gemini-helium-low",
+        provider="gemini",
+        provider_model_name="gemini-helium",
+        phase=2,
+        params={
+            "max_output_tokens": 4000,
+            "thinking_config": {"thinking_level": "LOW"},
+            "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
+        },
+    ),
+    "google/gemini-4-neon-medium": ModelSpec(
+        model_id="google/gemini-4-neon-medium",
+        provider="gemini",
+        provider_model_name="gemini-4-neon",
+        phase=1,
+        params={
+            "max_output_tokens": 8000,
+            "thinking_config": {"thinking_level": "MEDIUM"},
+            "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
+        },
+    ),
+    "google/gemini-4-carbon-medium": ModelSpec(
+        model_id="google/gemini-4-carbon-medium",
+        provider="gemini",
+        provider_model_name="gemini-4-carbon",
+        phase=1,
+        params={
+            "max_output_tokens": 8000,
+            "thinking_config": {"thinking_level": "MEDIUM"},
+            "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
+        },
     ),
     # Cheap Sonnet 4.6 — low/standard reasoning (NO extended thinking budget).
     "anthropic/claude-sonnet-4-6": ModelSpec(
@@ -310,18 +371,6 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=1,
         params={"max_tokens": 5000, "thinking_effort": "medium"},
     ),
-    # Anthropic's most capable widely released model. Thinking is always on
-    # (adaptive + effort only). It needs 30-day data retention on the account
-    # and can end a call with stop_reason="refusal"; RUSH records that as an
-    # abstention and sends no fallback model, so a vote always comes from the
-    # judge it is attributed to.
-    "anthropic/claude-fable-5-2-high": ModelSpec(
-        model_id="anthropic/claude-fable-5-2-high",
-        provider="anthropic",
-        provider_model_name="claude-fable-5-2",
-        phase=1,
-        params={"max_tokens": 8000, "thinking_effort": "high"},
-    ),
     "google/gemini-3.5-flash-lite": ModelSpec(
         model_id="google/gemini-3.5-flash-lite",
         provider="gemini",
@@ -335,40 +384,6 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         provider_model_name="gemini-3.6-flash",
         phase=2,
         params={"max_output_tokens": 4000},
-    ),
-    # Current stable Flash. Same rate schedule as 3.6 Flash.
-    "google/gemini-3.8-flash-low": ModelSpec(
-        model_id="google/gemini-3.8-flash-low",
-        provider="gemini",
-        provider_model_name="gemini-3.8-flash",
-        phase=2,
-        params={"thinking_level": "low", "max_output_tokens": 4000},
-    ),
-    # Gemini 4 and Helium, checked 18 December 2026. Thinking tokens count
-    # toward max_output_tokens, so Google asks for a cap of at least 32,768.
-    # Sampling controls are ignored and explicit context caches are rejected.
-    # Helium (released 18 December 2026) is the high-volume tier at the
-    # Hydrogen price. https://aistudio.google.com/docs/pricing
-    "google/gemini-helium-low": ModelSpec(
-        model_id="google/gemini-helium-low",
-        provider="gemini",
-        provider_model_name="gemini-helium",
-        phase=2,
-        params={"thinking_level": "low", "max_output_tokens": 32768},
-    ),
-    "google/gemini-4-neon-medium": ModelSpec(
-        model_id="google/gemini-4-neon-medium",
-        provider="gemini",
-        provider_model_name="gemini-4-neon",
-        phase=1,
-        params={"thinking_level": "medium", "max_output_tokens": 32768},
-    ),
-    "google/gemini-4-carbon-medium": ModelSpec(
-        model_id="google/gemini-4-carbon-medium",
-        provider="gemini",
-        provider_model_name="gemini-4-carbon",
-        phase=1,
-        params={"thinking_level": "medium", "max_output_tokens": 32768},
     ),
     # Compatibility ID. Google routes 3.5 Flash to 3.6 Flash.
     "google/gemini-3.5-flash": ModelSpec(
@@ -589,12 +604,10 @@ def build_client(
         )
 
         thinking_budget_tokens = params.pop("thinking_budget_tokens", None)
-        thinking_level = params.pop("thinking_level", None)
         max_output_tokens = params.pop("max_output_tokens", None)
         config = GeminiClientConfig(
             model_name=spec.provider_model_name,
             thinking_budget_tokens=thinking_budget_tokens,
-            thinking_level=thinking_level,
             max_output_tokens=max_output_tokens,
             extra_params=params,
         )
