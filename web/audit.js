@@ -298,7 +298,7 @@
     const lo = Math.min(...before);
     const hi = Math.max(...before);
     if (hi - lo < 1e-9) return '';
-    return `<span class="audit-fact audit-fact--wrap" title="Each cycle's gate labeled the same starting policy again before scoring the edit. Its recall moved this much with no change to the policy: the judges' answers vary from one reading to the next."><i>Same policy re-read</i><b>${a.fmtPct(lo)} to ${a.fmtPct(hi)}</b><small>recall in ${before.length} cycles</small></span>`;
+    return `<span class="audit-fact audit-fact--wrap" title="Each cycle's gate measured the starting policy again beside its edit: on another set of images, or after asking the judges again about the images that edit changed. Its recall moved this much with no change to the policy."><i>Same policy, each gate's reading</i><b>${a.fmtPct(lo)} to ${a.fmtPct(hi)}</b><small>recall in ${before.length} cycles</small></span>`;
   }
 
   function headHtml(a, exp, cycles) {
@@ -586,16 +586,25 @@
   // measured them (with its own judges and images). The panel's points use those, so a point and its
   // gate step always agree; where the gate measured the policy in force differently from the point
   // before (a judge left out of the vote, another set of images), the step is "rebased".
-  // Why the gate's "before" moved without a kept edit: a judge left the vote, or the judges read the
-  // same images again (their answers vary from call to call) or other images.
+  // Why the gate's "before" moved without a kept edit, from the record: a judge left the vote, the
+  // gate asked again about the images this edit changed (gate_reask, a majority of readings), or it
+  // compared another set of images (older "common" basis: the images both versions decided).
   function rebaseWhy(a, exp, p) {
     const panel = a.panelLeftOut ? a.panelLeftOut(exp) : null;
     const prevK = p.prev?.measuredAt ?? p.prev?.c?.k;
+    const why = [];
     if (panel && typeof prevK === 'number' && !panel.same(prevK, p.c.k)) {
       const left = panel.at(p.c.k).filter((m) => !panel.at(prevK).includes(m));
-      if (left.length) return `${(a.modelName ? left.map(a.modelName) : left).join(' and ')} had left the panel's vote`;
+      if (left.length) why.push(`${(a.modelName ? left.map(a.modelName) : left).join(' and ')} had left the panel's vote`);
     }
-    return 'the judges labeled the images again, and their answers vary from one reading to the next, or it compared other images';
+    const reask = p.c?.gate_reask;
+    if (reask && Array.isArray(reask.ids) && reask.ids.length) {
+      why.push(`the gate asked the judges again about the ${reask.ids.length} images this edit changed and took the majority answer, for both versions`);
+    }
+    const nNow = p.c?.gate?.comparison?.n_common;
+    const nBefore = p.prev?.n;
+    if (typeof nNow === 'number' && typeof nBefore === 'number' && nNow !== nBefore) why.push(`it compared other images (${nNow}, not ${nBefore})`);
+    return why.length ? why.join('; ') : 'its reading of the same images changed';
   }
 
   function gateTrade(a, exp, cycles) {
@@ -622,7 +631,7 @@
       } else {
         tries.push(point);
         // The latest measurement of the policy in force is the rebased one.
-        if (moved) cur = { ...cur, recall: g.recall_before, fpr: g.fpr_before, measuredAt: c.k };
+        if (moved) cur = { ...cur, recall: g.recall_before, fpr: g.fpr_before, measuredAt: c.k, n };
       }
     });
     return steps.length ? { steps, tries, end: cur } : null;

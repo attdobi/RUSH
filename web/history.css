@@ -650,4 +650,14 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   #experiment .hx-jt-val {font-size:14px}
   #experiment .hx-jt thead th {white-space:normal}
 }
+/* r113: numbers and head words never break inside (a row without change chips left the columns too
+   narrow on phones); the "left out of the vote" chip may wrap instead. Tested on the mini at 320-414 px. */
+#experiment .hx-jt td, #experiment .hx-jt thead th {overflow-wrap:normal;word-break:normal}
+#experiment .hx-jt .hx-jt-val {white-space:nowrap}
+#experiment .hx-jt th[scope="row"] .experiment-chip {white-space:normal}
+@media (max-width:560px) {
+  #experiment .hx-jt th, #experiment .hx-jt td {padding:9px 6px}
+  #experiment .hx-jt .hx-judge {gap:6px}
+  #experiment .hx-jt thead th {letter-spacing:0}
+}
 .is-narrow .lc-readout .lc-readout-held {flex-basis:100%;font-size:12px}

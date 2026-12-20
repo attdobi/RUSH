@@ -1802,7 +1802,8 @@
     const moved = keptAny && endCycle && endCycle.k !== 0;
     // A panel that left a judge out mid-run is not the same panel at the end: no change chips.
     const panelSame = !moved || panel.same(0, endCycle.k);
-    const fd = scorers.every((sc) => [rate(start[sc], 'fpr'), rate(end[sc], 'fpr')].every((v) => v === null || v < 0.01)) ? 2 : 1;
+    const fprs = scorers.flatMap((sc) => [rate(start[sc], 'fpr'), rate(end[sc], 'fpr')]);
+    const fd = fprs.some((v) => typeof v === 'number' && v !== 0) && fprs.every((v) => v === null || v < 0.01) ? 2 : 1;
     const cell = (before, after, opts = {}) => {
       const value = moved ? after : before;
       const chip = moved && !opts.noChip ? deltaChip(before, after, opts) : '';
