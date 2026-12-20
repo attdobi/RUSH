@@ -168,12 +168,6 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"{_num(val['second_alone']['accuracy'])} | "
         f"{_money(val['second_alone']['cost_per_1k_decisions_usd'])} |",
     ]
-    undecided = val["second_alone"].get("no_decision") or 0
-    if undecided:
-        lines += ["", f"The second source left {undecided} item(s) undecided (a tie). Its macro F1 "
-                  "and accuracy above cover only the items it decided; over all items its "
-                  f"accuracy is {_num(val['second_alone'].get('accuracy_all_items'))}, and its "
-                  "cost counts every item. In the cascade an undecided item keeps the tree's label."]
     at = val.get("at_picked")
     if at:
         lines.append(
@@ -181,6 +175,12 @@ def render_markdown(report: Mapping[str, Any]) -> str:
             f"{_num(at['macro_f1'])} | {_num(at['accuracy'])} | "
             f"{_money(at['cost_per_1k_decisions_usd'])} |"
         )
+    undecided = val["second_alone"].get("no_decision") or 0
+    if undecided:
+        lines += ["", f"The second source left {undecided} item(s) undecided (a tie). Its macro F1 "
+                  "and accuracy above cover only the items it decided; over all items its "
+                  f"accuracy is {_num(val['second_alone'].get('accuracy_all_items'))}, and its "
+                  "cost counts every item. In the cascade an undecided item keeps the tree's label."]
     lines += ["", "## Validation curve", "",
               "| Rule | Escalated | Macro F1 | Accuracy | Cost per 1,000 |",
               "| --- | --- | --- | --- | --- |"]

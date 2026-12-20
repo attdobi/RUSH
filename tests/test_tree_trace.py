@@ -239,6 +239,33 @@ def test_second_source_alone_pays_for_ties_and_counts_them_wrong() -> None:
     assert out["cost_per_1k_decisions_usd"] == pytest.approx(7.5)
 
 
+def test_cascade_markdown_keeps_its_table_whole() -> None:
+    sys.path.insert(0, str(ROOT))
+    from scripts.tree_cascade_report import render_markdown
+
+    row = {"macro_f1": 0.5, "accuracy": 0.5, "cost_per_1k_decisions_usd": 1.0}
+    report = {
+        "model": "m", "tree_version": "t0", "confidence_key": "soft",
+        "picked_on": "gate items", "picked": {"rule": "escalate below 0.9"},
+        "escalation": {"kind": "runs", "source": "x"},
+        "validation": {
+            "tree_alone": row,
+            "second_alone": {**row, "no_decision": 3, "accuracy_all_items": 0.4},
+            "at_picked": {**row, "escalated_share": 0.5},
+            "curve": [],
+        },
+    }
+    lines = render_markdown(report).splitlines()
+    start = lines.index("| Validation | Escalated | Macro F1 | Accuracy | Cost per 1,000 |")
+    table = []
+    for line in lines[start:]:
+        if not line.startswith("|"):
+            break
+        table.append(line)
+    assert table[-1].startswith("| Cascade at the picked threshold")
+    assert any(line.startswith("The second source left 3 item(s)") for line in lines)
+
+
 def test_graph_run_ids_follow_the_final_policy() -> None:
     sys.path.insert(0, str(ROOT))
     from scripts.tree_cascade_report import graph_run_ids
