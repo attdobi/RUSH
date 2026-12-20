@@ -4,7 +4,7 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 **Start with the [hosted About page](https://rush.attiladobi.com/?demo=genai#about) or [run this checkout locally](#quickstart).** The running service serves files from its own checkout. After an authorized update, restart the service to pick up backend changes and compare the public build ID with the server’s `/api/build-id` response. To see this revision, start the server below and open `http://127.0.0.1:8876/web/?demo=genai#about`.
 
-[Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
+[Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md) · [Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)
 
 ## Website and demos
 
