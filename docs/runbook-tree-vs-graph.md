@@ -248,6 +248,20 @@ The report also reads the tree alone through its probabilities (binary tasks, as
 
 Comparison for the write-up, on the same validation items: Decisions on the tree, Luna and Gemini on the tree (`compare_policy_arms.py`), the tree as a full prompt (`--document-final`), the knowledge graph as a full prompt (graph arm), and the cascade at the picked threshold.
 
+## 8. Knowledge graph with a router (**paid**, about $1.30 for 200 images)
+
+Attila's step 4: a cheap router picks which policy nodes the judge sees, so the judge reads fewer input tokens. `data/policy-routing/Generative_AI.v0.1.json` lists the always-on nodes (root, the negative class, the generic boundaries, about 40% of the policy's characters) and one applicability question per other node ("Are any hands visible?", "Is there any text?"); the questions ask whether a node's subject is present, never whether the image is generated. The Decisions API answers all ten in one call per image. A node is kept at P(yes) of at least 0.2, or when unanswered, and the selection pulls in parents, exception children and boundary or confusion neighbours (`pipeline/policy_graph/subgraph.py`). A node without a question stays in, so nodes the graph loop adds are never silently dropped.
+
+```sh
+RUSH_PORTABLE=1 .venv/bin/python scripts/run_kg_subgraph.py \
+    --split-plan data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json --estimate
+RUSH_PORTABLE=1 .venv/bin/python scripts/run_kg_subgraph.py \
+    --split-plan data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json \
+    --arms full,subgraph --live --allow-spend --max-cost-usd 1.5
+```
+
+Every arm sends one image per judge call, so the arms compare like for like; a batched full-policy run (the graph arm) shares one prompt over several images and pays less per image than this script's full arm. The summary reports per judge and arm: accuracy, macro F1, input tokens, judge cost and cost with the router per 1,000 images, how often the label matches the full arm, and how many of the nodes the judge cited under the full policy the router kept. `--arms` also takes `compressed` and `subgraph_compressed` (the deterministic compressed render). Without `--live` it is a dry run with a simulated router and judges.
+
 ## MNIST, second
 
 A tree needs nine accepted splits to give each digit a leaf, and five cycles of one split give at most six leaves. Run the MNIST tree with `--splits-per-cycle 3` or from a seed tree. The graph arm already scores 0.96 to 1.00 on MNIST at the start, so there is little room to show learning there. ai_gen_image is the informative set.
