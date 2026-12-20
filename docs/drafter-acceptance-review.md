@@ -103,6 +103,16 @@ Not built: G (the tree drafter; the growth thread owns it on PR 10), pooling (E)
 Runs:
 
 - The tree arm on gate200.val200 already ran on 20 December (row above), so it was not rerun.
-- The graph arm with A to F started on the Mac mini on 20 December (PR 7 at `ce956c2`, cap $7). Its results go in the handoff.
+- The graph arm with A to F (`exp-20261220T162612-9bb68d`, `8bf2505`, $5.01) kept 0 of 5. The funnel says chance 5.
+  - The screen stopped 3 of 8 drafts, and every gated edit held or raised recall with FPR flat.
+  - After the re-asks, though, the net gain was 0 to 5 of 200 images.
+  - The drafter wrote 70 reasoning tokens in 8 calls, which confirms cause 7.
+  - So the bottleneck moved from bad drafts to small ones.
+  - Next, in order:
+    1. gate several screened drafts together;
+    2. a reasoning drafter (`--drafter-effort high`, or Sol);
+    3. a third judge to cut reading noise (Haiku 5.5 low did best per dollar);
+    4. measured cues before rules (the cue bank on PR 10).
+  - Numbers are in the runbook, section 5.
 
 Older acceptance numbers in `data/experiments/` (July 2026, MNIST) came from an earlier loop and a different gate, so they are not compared here.
