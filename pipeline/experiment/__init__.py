@@ -2787,9 +2787,13 @@ def build_readjudication(
     sources: list[dict[str, Any]] = []
     for cycle in cycles:
         if cycle.get("train_run_id"):
-            sources.append({"kind": "train", "k": cycle["k"],
-                            "run_id": cycle["train_run_id"],
-                            "policy": cycle.get("generator_before")})
+            source = {"kind": "train", "k": cycle["k"],
+                      "run_id": cycle["train_run_id"],
+                      "policy": cycle.get("generator_before")}
+            if cycle.get("stack_open"):
+                # Read under the accepted version plus waiting stacked edits.
+                source["stacked_edits_from_cycles"] = list(cycle["stack_open"])
+            sources.append(source)
     accepted = [c for c in cycles
                 if c.get("status") == "accepted" and c.get("candidate_run_id")]
     if accepted:
