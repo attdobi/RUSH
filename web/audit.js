@@ -100,6 +100,8 @@
   // and after on the images both versions decided, the slack each may move the wrong way, and the
   // same check against the run's starting policy. Older runs have no objective: the F1 rule.
   const rateGate = (g) => (g && g.objective === 'recall_fpr' ? g : null);
+  // Rates under 1% (MNIST's false positives) get two decimals, or a move of a quarter point hides.
+  const rateDigits = (...values) => (values.some((v) => typeof v === 'number') && values.every((v) => typeof v !== 'number' || Math.abs(v) < 0.01) ? 2 : 1);
   const runRateGate = (exp) => closed(exp).map((c) => rateGate(c.gate)).find(Boolean) || null;
   // The gate's reason as the run recorded it, in words and points (the record uses fractions).
   function ruleWords(reason) {
@@ -213,7 +215,7 @@
       : `The policy <em>held</em> at ${esc(startVersion)} for ${plural(edits.length, 'cycle')}`;
     const gate = `${esc(gateRule(exp).sentence)}${open ? ` ${plural(open, 'cycle')} still running.` : ''}`;
     const flow = (name, b, v, lowerBetter, title) => (b !== null && v !== null
-      ? `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}</i><b>${flowHtml(fmtPct(b), fmtPct(v))}</b>${deltaChip(b, v, { lowerBetter })}</span>` : '');
+      ? `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}</i><b>${flowHtml(fmtPct(b, rateDigits(b, v)), fmtPct(v, rateDigits(b, v)))}</b>${deltaChip(b, v, { lowerBetter, digits: rateDigits(b, v) })}</span>` : '');
     const facts = [
       `<span class="audit-fact"><i>Kept</i><b>${kept}</b><small>of ${edits.length}</small></span>`,
       dropped ? `<span class="audit-fact"><i>Not kept</i><b>${dropped}</b></span>` : '',
@@ -660,10 +662,12 @@
     const from = p.from;
     const rules = k === 0 ? [] : learned(c);
     const why = ruleWords(rateGate(c.gate)?.rule?.reason) || c.gate?.rationale || failure(c)?.long || '';
+    // Below 1% a tenth of a point hides the move (0.23% to 0.45% would read 0.2% to 0.5%, +0.2).
+    const fd = rateDigits(from?.fpr, p.fpr);
     const head = k === 0 ? `Start · ${esc(p.version)}` : `Cycle ${k} · ${c.status === 'accepted' ? `kept as ${esc(p.version)}` : 'not kept'}`;
     tip.innerHTML = `<b>${head}</b>
       <span>Recall ${from ? `${flowHtml(fmtPct(from.recall), fmtPct(p.recall))} ${deltaChip(from.recall, p.recall)}` : fmtPct(p.recall)}</span>
-      <span>False positives ${from ? `${flowHtml(fmtPct(from.fpr), fmtPct(p.fpr))} ${deltaChip(from.fpr, p.fpr, { lowerBetter: true })}` : fmtPct(p.fpr)}</span>
+      <span>False positives ${from ? `${flowHtml(fmtPct(from.fpr, fd), fmtPct(p.fpr, fd))} ${deltaChip(from.fpr, p.fpr, { lowerBetter: true, digits: fd })}` : fmtPct(p.fpr, fd)}</span>
       ${typeof p.n === 'number' ? `<small>on the ${p.n} test images ${state.tradeWho === 'system' ? 'the panel' : 'this judge'} decided</small>` : ''}
       ${rules.length ? `<ul>${rules.slice(0, 5).map((r) => `<li><i>${esc(CHANGE_MARK[r.change] || '·')}</i>${esc(r.title)}</li>`).join('')}${rules.length > 5 ? `<li><i>·</i>${rules.length - 5} more</li>` : ''}</ul>` : ''}
       ${why ? `<q>${esc(why.length > 180 ? `${why.slice(0, 179)}…` : why)}</q>` : ''}`;
@@ -715,10 +719,11 @@
     const ordered = scorers.filter((s) => s !== 'system');
     const cell = (b, v, lowerBetter) => {
       if (typeof b !== 'number' && typeof v !== 'number') return '<td>—</td>';
-      if (!after) return `<td>${fmtPct(b)}</td>`;
-      if (typeof v !== 'number') return `<td>${fmtPct(b)} <small>before</small></td>`;
-      if (typeof b !== 'number') return `<td>${fmtPct(v)}</td>`;
-      return `<td>${flowHtml(fmtPct(b), fmtPct(v))} ${deltaChip(b, v, { lowerBetter })}</td>`;
+      const d = rateDigits(b, v);
+      if (!after) return `<td>${fmtPct(b, d)}</td>`;
+      if (typeof v !== 'number') return `<td>${fmtPct(b, d)} <small>before</small></td>`;
+      if (typeof b !== 'number') return `<td>${fmtPct(v, d)}</td>`;
+      return `<td>${flowHtml(fmtPct(b, d), fmtPct(v, d))} ${deltaChip(b, v, { lowerBetter, digits: d })}</td>`;
     };
     const count = (b, v) => {
       if (!after) return `<td>${typeof b === 'number' ? esc(b) : '—'}</td>`;
@@ -841,8 +846,8 @@
       ? `<blockquote class="audit-quote"><p>${esc(g.rationale)}</p><footer>Gate agent ${a.modelHtml(g.gate_model || '')}${g.decided_by === 'metric_rule' ? ', though the rule decided' : ''}</footer></blockquote>` : '';
     return `<div class="audit-kvs">
         <span class="audit-kv"><i>Recall${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.recall_before, 1), fmtPct(g.recall_after, 1))} ${deltaChip(g.recall_before, g.recall_after)}</b><small>may fall ${pts(rule.recall_slack)} ${mark(rule.recall_ok)}</small></span>
-        <span class="audit-kv"><i>False positives${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.fpr_before, 1), fmtPct(g.fpr_after, 1))} ${deltaChip(g.fpr_before, g.fpr_after, { lowerBetter: true })}</b><small>may rise ${pts(rule.fpr_slack)} ${mark(rule.fpr_ok)}</small></span>
-        ${anchor ? `<span class="audit-kv" title="The same tolerance against the policy the run started from, so small allowed losses cannot add up"><i>Against the start</i><b>${flowHtml(fmtPct(anchor.recall_start, 1), fmtPct(anchor.recall_candidate, 1))} <span class="audit-kv-sub">recall</span></b><b>${flowHtml(fmtPct(anchor.fpr_start, 1), fmtPct(anchor.fpr_candidate, 1))} <span class="audit-kv-sub">false positives</span></b><small>${mark(anchor.ok)}</small></span>` : ''}
+        <span class="audit-kv"><i>False positives${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.fpr_before, rateDigits(g.fpr_before, g.fpr_after)), fmtPct(g.fpr_after, rateDigits(g.fpr_before, g.fpr_after)))} ${deltaChip(g.fpr_before, g.fpr_after, { lowerBetter: true, digits: rateDigits(g.fpr_before, g.fpr_after) })}</b><small>may rise ${pts(rule.fpr_slack)} ${mark(rule.fpr_ok)}</small></span>
+        ${anchor ? `<span class="audit-kv" title="The same tolerance against the policy the run started from, so small allowed losses cannot add up"><i>Against the start</i><b>${flowHtml(fmtPct(anchor.recall_start, 1), fmtPct(anchor.recall_candidate, 1))} <span class="audit-kv-sub">recall</span></b><b>${flowHtml(fmtPct(anchor.fpr_start, rateDigits(anchor.fpr_start, anchor.fpr_candidate)), fmtPct(anchor.fpr_candidate, rateDigits(anchor.fpr_start, anchor.fpr_candidate)))} <span class="audit-kv-sub">false positives</span></b><small>${mark(anchor.ok)}</small></span>` : ''}
         ${cmp.n_expected || cmp.n_common ? `<span class="audit-kv" title="Test images both the policy in force and the candidate decided"><i>Compared on</i><b>${esc(cmp.n_common ?? '—')}${cmp.n_expected ? ` of ${esc(cmp.n_expected)}` : ''} images</b></span>` : ''}
         <span class="audit-kv"><i>Macro F1, for information</i><b>${flowHtml(fmtPct(g.value_before, 2), fmtPct(g.value_after, 2))} ${deltaChip(g.value_before, g.value_after, { digits: 2 })}</b></span>
       </div>
