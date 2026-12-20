@@ -34,6 +34,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import json
 import logging
 from pathlib import Path
 from types import SimpleNamespace
@@ -1553,3 +1554,38 @@ def test_gemini_4_requests_leave_room_for_thinking(name, level, cap, label_reque
     assert {"temperature", "top_p", "top_k"}.isdisjoint(config)
     # The drafter and gate transport never gets less room than the judge.
     assert gemini_chat._spec_for(model_id) == (name, max(cap, 8000))
+
+
+def test_gemini_batch_is_one_call_with_an_items_array(label_request):
+    """Gemini had no batch path, so --batch-size never reached it (2026-12-20)."""
+    from dataclasses import replace
+
+    model_id = "google/gemini-3.1-flash-lite"
+    one = json.loads(VALID_JSON_RESPONSE)
+    items = [{**one, "image_id": "b"}, {**one, "image_id": "a"}]  # out of order on purpose
+    answer = _fake_gemini_response(json.dumps({"items": items}))
+    answer.usage_metadata.cached_content_token_count = 100
+    fake = _RecordingGeminiClient(answer)
+    batch = [replace(label_request, model_id=model_id, image_id=i) for i in ("a", "b")]
+    result = build_client(model_id, client=fake).batch_label(batch)
+    assert len(fake.calls) == 1
+    parts = fake.calls[0]["contents"][0]["parts"]
+    assert "BATCH MODE" in parts[0]["text"] and "[POLICY DOCUMENT]" in parts[0]["text"]
+    assert [p.get("text") for p in parts[1::2]] == ["IMAGE 1 image_id=a", "IMAGE 2 image_id=b"]
+    schema = fake.calls[0]["config"]["response_schema"]
+    assert schema["properties"]["items"]["items"]["required"][0] == "image_id"
+    assert [r.image_id for r in result] == ["a", "b"] and {r.error for r in result} == {None}
+    assert sum(r.input_tokens for r in result) == 250
+    assert all(r.request_input_tokens == 250 for r in result)
+    assert sum(r.cost_usd for r in result) > 0
+
+
+def test_gemini_batch_without_items_abstains_but_keeps_usage(label_request):
+    from dataclasses import replace
+
+    model_id = "google/gemini-3.1-flash-lite"
+    fake = _RecordingGeminiClient(_fake_gemini_response(""))
+    batch = [replace(label_request, model_id=model_id, image_id=str(i)) for i in range(3)]
+    result = build_client(model_id, client=fake).batch_label(batch)
+    assert {r.error for r in result} == {"parse_failed"}
+    assert sum(r.input_tokens for r in result) == 250

@@ -13,6 +13,8 @@ Two ways of holding a labeling policy, taught on the same images with the same j
 
 Both arms read one frozen split plan: 100 fit images, 100 gate images and 200 locked validation images per golden set. Validation is scored once, after both policies are frozen.
 
+**Names (20 December 2026).** In standard terms the fit images are the *training* set, the gate images are the *validation* set (they choose between versions: every accept or reject reads them), and the locked images are the *test* or benchmark set (held out from everything, read once at the end). RUSH's own names differ: the split plans call the locked set `validation_ids` (drawn from the `holdout` pool) and the run records and site call the gate partition "test". The gate cannot be the held-out set: dozens of accept/reject decisions would tune the policy to it. The frozen `test200` plan is the final, read-once benchmark.
+
 **The accept rule (both arms, since 20 December 2026).** Recall and false positive rate are two separate gates; F1 is recorded but no longer decides, because it can rise while FPR slips. Counted over every gate item (an item the panel leaves undecided counts as not flagged; `--gate-basis common` counts only items both versions decided, as the F1 rule did), FPR may rise by at most 0.03 while recall improves and recall may fall by at most 0.03 while FPR improves (Attila, 05:56 UTC: "a fixed FPR and recall amount is ideal. Like 0.03 regression in FPR is ok as long as a gain in recall is observed"), never less than one image's worth; at least one of them must strictly improve, and the same tolerance holds against the run's starting policy so small regressions cannot add up. Defaults: `--gate-objective recall_fpr --gate-basis all --gate-fpr-tol 0.03 --gate-recall-tol 0.03 --gate-min-items 1 --gate-rel-tol 0 --gate-abs-tol 0`. The first setting (04:40 UTC) was 5% relative; on the gate sets used so far the two agree on every decision replayed. In the graph loop the judges the gate counts are fixed at the baseline. The rates are the gen_ai class's on ai_gen_image and macro averages on MNIST. With about 30 to 50 negatives among the compared gate items one false positive is 0.02 to 0.03 of FPR, so 5% relative alone allows no extra false positive (and none at all from a start at FPR 0); `--gate-min-items 1` gives one image of room per step and one over the whole run. Replay of the first grown tree (`texp-20261220T043111-6391ea`, free, from its cached answers): both splits the F1 gate accepted fail this rule, the first on FPR 0 to 0.31 on 49 compared images, the second against the start (FPR 0 to 0.26). `--gate-objective macro_f1` restores the old rule (F1 must rise by more than `--epsilon`). Runs started before this change used the F1 rule; their records have no `gate.objective`.
 
 ## Roles and models
@@ -33,7 +35,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 962 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 964 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 

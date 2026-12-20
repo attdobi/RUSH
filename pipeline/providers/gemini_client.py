@@ -53,6 +53,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_SYSTEM_PROMPT = LABELING_SYSTEM_PROMPT
 DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
 USER_INSTRUCTIONS = DEFAULT_USER_PROMPT
+# Ceiling for a batch's scaled output cap (same as the OpenAI batch path).
+BATCH_OUTPUT_CEILING = 32_000
 
 
 @dataclass(frozen=True)
@@ -324,6 +326,212 @@ class GeminiClient(LabelClient):
             policy_quotes=fields["policy_quotes"],
             justification_too_long=fields["justification_too_long"],
         )
+
+    def batch_label(self, requests: list[LabelRequest]) -> list[LabelResponse]:
+        """Label several images in one Gemini request (2026-12-20).
+
+        Until now Gemini had no batch path, so ``--batch-size`` reached only
+        the OpenAI judges and every Gemini image was its own call. Here the
+        shared prompt (system, instructions, policy) is sent once, first, so
+        the implicit prefix cache still applies, followed by each image with
+        its id; the reply is one JSON object with an ``items`` array. Usage
+        and cost are split evenly over the images, as in the OpenAI batch.
+        """
+        if not requests:
+            return []
+        if len(requests) == 1:
+            return [self.label(requests[0])]
+
+        prepared_images = [
+            prepare_image_for_labeling(
+                request.image_path,
+                max_size=request.max_image_size,
+                jpeg_quality=request.jpeg_quality,
+            )
+            for request in requests
+        ]
+        ontology = get_ontology(requests[0].area)
+        system_prompt = ontology.system_prompt.replace(
+            "classify a single image",
+            "classify each supplied image independently",
+        ).replace(
+            "Return EXACTLY one JSON object. No prose, no markdown fences.",
+            "Return EXACTLY one JSON object with an items array. No prose, no markdown fences.",
+        )
+        text = (
+            f"{system_prompt}\n\n"
+            f"{ontology.user_instructions}\n\n"
+            "BATCH MODE. Classify each image below independently against the "
+            "same policy document. Return one JSON object {\"items\": [...]} with "
+            "one item per image, in input order, each echoing its image_id "
+            "exactly.\n\n"
+            f"[POLICY DOCUMENT]\n{requests[0].policy_markdown}\n"
+        )
+        parts: list[dict[str, Any]] = [{"text": text}]
+        for idx, (request, prepared) in enumerate(zip(requests, prepared_images, strict=True),
+                                                  start=1):
+            parts.append({"text": f"IMAGE {idx} image_id={request.image_id}"})
+            parts.append({"inline_data": {"mime_type": prepared.mime_type,
+                                          "data": prepared.to_base64()}})
+        contents = [{"role": "user", "parts": parts}]
+        api_params = self._build_api_params(contents=contents, ontology=ontology)
+        item_schema = ontology.schema_copy()
+        item_schema.setdefault("properties", {})["image_id"] = {"type": "string"}
+        required = list(item_schema.get("required") or [])
+        if "image_id" not in required:
+            item_schema["required"] = ["image_id", *required]
+        api_params["config"]["response_schema"] = {
+            "type": "object",
+            "properties": {"items": {"type": "array", "items": item_schema}},
+            "required": ["items"],
+        }
+        # The per-image output cap is sized for one JSON object; a batch
+        # returns one per image.
+        cap = api_params["config"].get("max_output_tokens")
+        if isinstance(cap, int) and cap > 0:
+            api_params["config"]["max_output_tokens"] = min(
+                cap * len(requests), BATCH_OUTPUT_CEILING
+            )
+
+        attempts_holder = {"n": 0}
+
+        def _do_call() -> Any:
+            attempts_holder["n"] += 1
+            client = self._ensure_client()
+            return client.models.generate_content(**api_params)
+
+        start = time.monotonic()
+        try:
+            response = retry_call(
+                _do_call,
+                is_retryable=self._is_retryable,
+                extract_retry_after=self._retry_after,
+                label="gemini.generate_content.batch",
+            )
+        except BaseException as exc:  # noqa: BLE001
+            elapsed = int((time.monotonic() - start) * 1000)
+            return [
+                abstain_response(
+                    image_id=request.image_id,
+                    model_id=request.model_id,
+                    error=f"provider_error:{type(exc).__name__}",
+                    latency_ms=elapsed,
+                    attempts=attempts_holder["n"],
+                    prepared=prepared,
+                    raw_payload={
+                        "request_model": api_params.get("model"),
+                        "batch_size": len(requests),
+                        "contents": strip_image_bytes(api_params.get("contents")),
+                    },
+                    justification=(
+                        "Gemini batch provider error; abstaining without label "
+                        "so downstream consensus can ignore this vote."
+                    ),
+                )
+                for request, prepared in zip(requests, prepared_images, strict=True)
+            ]
+
+        elapsed = int((time.monotonic() - start) * 1000)
+        text_out = self._extract_text(response)
+        raw_payload = self._serialize_response(response, api_params)
+        input_tokens, output_tokens = self._extract_usage_tokens(response)
+        cached_tokens = self._extract_cached_tokens(response)
+        if input_tokens is None and output_tokens is None:
+            logger.info("usage_unknown for %s batch_size=%s", requests[0].model_id,
+                        len(requests))
+        total_cost = compute_call_cost(
+            requests[0].model_id,
+            input_tokens,
+            output_tokens,
+            image_count=len(requests),
+            cached_input_tokens=cached_tokens,
+        )
+        per_image_cost = None if total_cost is None else total_cost / len(requests)
+
+        def allocate(count: int | None, index: int) -> int | None:
+            if count is None:
+                return None
+            share, remainder = divmod(count, len(requests))
+            return share + int(index < remainder)
+
+        parsed = self._extract_parsed_json(response)
+        if parsed is None:
+            try:
+                parsed = parse_label_json(text_out)
+            except (ValueError, TypeError):
+                parsed = None
+        items = parsed.get("items") if isinstance(parsed, dict) else None
+        if not isinstance(items, list):
+            return [
+                abstain_response(
+                    image_id=request.image_id,
+                    model_id=request.model_id,
+                    error="parse_failed",
+                    latency_ms=elapsed,
+                    attempts=attempts_holder["n"],
+                    prepared=prepared,
+                    raw_payload=raw_payload,
+                    justification=(
+                        "Gemini returned no items array for the batch; abstaining "
+                        "to keep the vote out of consensus."
+                    ),
+                    usage={
+                        "input_tokens": allocate(input_tokens, idx),
+                        "output_tokens": allocate(output_tokens, idx),
+                        "cached_input_tokens": allocate(cached_tokens, idx),
+                        "request_input_tokens": input_tokens,
+                        "cost_usd": per_image_cost,
+                    },
+                )
+                for idx, (request, prepared) in enumerate(
+                    zip(requests, prepared_images, strict=True)
+                )
+            ]
+
+        by_id = {
+            str(item.get("image_id")): item
+            for item in items
+            if isinstance(item, dict) and item.get("image_id") is not None
+        }
+        responses: list[LabelResponse] = []
+        for idx, (request, prepared) in enumerate(zip(requests, prepared_images, strict=True)):
+            item = by_id.get(request.image_id)
+            if item is None and idx < len(items) and isinstance(items[idx], dict):
+                item = items[idx]
+            if item is None:
+                item = {}
+            fields = coerce_label_fields(item, ontology)
+            responses.append(
+                LabelResponse(
+                    image_id=request.image_id,
+                    model_id=request.model_id,
+                    label=fields["label"],
+                    l2_label=fields["l2_label"],
+                    justification=fields["justification"] or "no justification provided",
+                    confidence=fields["confidence"],
+                    difficulty=fields["difficulty"],
+                    is_boundary=fields["is_boundary"],
+                    raw_provider_payload=raw_payload,
+                    error=None,
+                    latency_ms=elapsed,
+                    attempts=attempts_holder["n"],
+                    prepared_image_sha256=prepared.sha256,
+                    prepared_image_width=prepared.width,
+                    prepared_image_height=prepared.height,
+                    prepared_image_mime_type=prepared.mime_type,
+                    prepared_image_byte_size=prepared.byte_size,
+                    input_tokens=allocate(input_tokens, idx),
+                    output_tokens=allocate(output_tokens, idx),
+                    cached_input_tokens=allocate(cached_tokens, idx),
+                    request_input_tokens=input_tokens,
+                    cost_usd=per_image_cost,
+                    is_boundary_between=fields["is_boundary_between"],
+                    policy_citations=fields["policy_citations"],
+                    policy_quotes=fields["policy_quotes"],
+                    justification_too_long=fields["justification_too_long"],
+                )
+            )
+        return responses
 
     # ------------------------------------------------------------------
     # Response helpers

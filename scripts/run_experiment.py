@@ -916,7 +916,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
         state["noncompliant_judges"] = sorted(noncompliant)
         current_test_metrics = _dev_panel_metrics(
-            _run_dir(baseline["run_id"]), test_ids, _sys_excl()
+            _run_dir(baseline["run_id"]), test_ids, gate_exclude
         )
         current_test_run_id = baseline["run_id"]
         # The run's starting policy on the gate items: the 2D gate checks that
@@ -1310,7 +1310,7 @@ def main(argv: list[str] | None = None) -> int:
                         _ingest(incumbent_run["run_id"])
                         current_test_metrics = _dev_panel_metrics(
                             _run_dir(incumbent_run["run_id"]), gate_test_ids,
-                            _sys_excl(),
+                            gate_exclude,
                         )
                         current_test_run_id = incumbent_run["run_id"]
                     else:
@@ -1344,7 +1344,7 @@ def main(argv: list[str] | None = None) -> int:
                 if cand_run.get("errored_calls"):
                     cycle["candidate_errored_calls"] = cand_run["errored_calls"]
                 candidate_metrics = _dev_panel_metrics(
-                    _run_dir(cand_run["run_id"]), gate_test_ids, _sys_excl()
+                    _run_dir(cand_run["run_id"]), gate_test_ids, gate_exclude
                 )
                 cycle["metrics"]["test_candidate"] = candidate_metrics
 
