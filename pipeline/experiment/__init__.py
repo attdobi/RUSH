@@ -1860,15 +1860,17 @@ DRAFTER_FEEDBACK_GUIDANCE = (
 def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) -> list[dict[str, Any]]:
     """This run's earlier edits and what the gate measured, newest last.
 
-    One row per decided cycle (accepted or skipped) whose edit reached the
-    gate or failed the training screen: the nodes the edit touched, the
+    One row per decided cycle (accepted, skipped or stacked) whose edit
+    reached the gate, joined a stack (``--stack-size``) or failed the training
+    screen: the nodes the edit touched, the
     decision and its reason, recall and FPR before and after (on the gate, or
     on the training batch for a failed screen), and the good and bad flips.
     Compact on purpose: it goes into every later drafter packet.
     """
     rows: list[dict[str, Any]] = []
     for cycle in cycles:
-        if int(cycle.get("k") or 0) <= 0 or cycle.get("status") not in ("accepted", "skipped"):
+        if (int(cycle.get("k") or 0) <= 0
+                or cycle.get("status") not in ("accepted", "skipped", "stacked")):
             continue
         gate = cycle.get("gate") or {}
         screens = (cycle.get("draft_screen") or {}).get("screens") or []
@@ -1877,6 +1879,25 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) ->
             + (f" ({row.get('title')})" if row.get("title") else "")
             for row in cycle.get("learned") or [] if row.get("kind") == "node"
         ]
+        if cycle.get("status") == "stacked":
+            # Passed its own screen and joined a stack; the gate numbers sit on
+            # the cycle that took the stack to the gate.
+            last = screens[-1] if screens else {}
+            gated_at = cycle.get("stack_gated_at")
+            rows.append({
+                "cycle_k": cycle.get("k"),
+                "outcome": ("stacked, waiting for the gate" if not cycle.get("stack_outcome")
+                            else f"stacked; the stack was {cycle.get('stack_outcome')}"
+                            + (f" at cycle {gated_at}" if gated_at else "")),
+                "nodes": nodes,
+                "reason": last.get("reason"),
+                "measured_on": "training batch",
+                "recall": [last.get("recall_before"), last.get("recall_after")],
+                "fpr": [last.get("fpr_before"), last.get("fpr_after")],
+                "flips_good": last.get("flips_good"),
+                "flips_bad": last.get("flips_bad"),
+            })
+            continue
         if not gate:
             # A cycle that never reached the gate: list it only when its last
             # draft failed the training screen (a drafter error or an empty
@@ -1898,7 +1919,7 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) ->
             continue
         rule = gate.get("rule") or {}
         flips = gate.get("flips") or {}
-        rows.append({
+        row = {
             "cycle_k": cycle.get("k"),
             "outcome": "kept" if cycle.get("status") == "accepted" else "rejected",
             "nodes": nodes,
@@ -1907,7 +1928,12 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) ->
             "fpr": [gate.get("fpr_before"), gate.get("fpr_after")],
             "flips_good": flips.get("good"),
             "flips_bad": flips.get("bad"),
-        })
+        }
+        stack_cycles = (cycle.get("stack_gate") or {}).get("cycles")
+        if stack_cycles and list(stack_cycles) != [cycle.get("k")]:
+            row["gated_together_with_cycles"] = [c for c in stack_cycles
+                                                 if c != cycle.get("k")]
+        rows.append(row)
     return rows[-limit:]
 
 
@@ -2190,6 +2216,73 @@ def build_drafter_messages(
 # Dry-run fakes (no network): exercise the full loop shape offline
 
 
+# Stacked drafts (Attila 2026-12-20, "let several screened edits go to the
+# gate together, so small gains can add up"): with --stack-size K > 1, an edit
+# that passes its training screen joins a working candidate instead of going
+# to the gate alone. The next cycles read and draft against that candidate,
+# and the gate judges the whole stack against the accepted version once K
+# edits have joined (or at the last cycle). One gate, one decision: the stack
+# is kept or rejected as a unit.
+DEFAULT_STACK_SIZE = 1
+MAX_STACK_SIZE = 5
+
+
+def policy_dir_changes(base_dir: Path, cand_dir: Path) -> tuple[dict[str, str], list[str]]:
+    """The top-level policy files ``cand_dir`` adds or changes against
+    ``base_dir`` (name to new text), and the files it removes. Policy version
+    folders are flat (node ``.md`` files plus ``edges.json``)."""
+    def _files(folder: Path) -> dict[str, Path]:
+        return {p.name: p for p in sorted(folder.iterdir()) if p.is_file()}
+
+    base, cand = _files(base_dir), _files(cand_dir)
+    files: dict[str, str] = {}
+    for name, path in cand.items():
+        text = path.read_text(encoding="utf-8")
+        if name not in base or base[name].read_text(encoding="utf-8") != text:
+            files[name] = text
+    removed = sorted(name for name in base if name not in cand)
+    return files, removed
+
+
+def stack_context(stack: Iterable[dict[str, Any]], *, stack_size: int) -> dict[str, Any] | None:
+    """What the drafter is told about edits already in the working candidate
+    that the gate has not judged yet, or None when the stack is empty."""
+    rows = [
+        {"cycle_k": entry.get("k"),
+         "changes": [f"{c.get('change')} {c.get('path')}" for c in entry.get("changes") or []]}
+        for entry in stack
+    ]
+    if not rows:
+        return None
+    return {
+        "stack_size": stack_size,
+        "edits_waiting": rows,
+        "note": (
+            f"The policy you see already contains {len(rows)} earlier edit(s) from "
+            "this run that fixed their own training samples but have not been "
+            "through the validation gate yet. The gate will judge them together "
+            f"with yours once {stack_size} edits are waiting. Keep them: do not undo "
+            "or repeat them. Add a different cue that these samples need."
+        ),
+    }
+
+
+def resolve_stack(cycles: Iterable[dict[str, Any]], stack_ks: Iterable[int], *,
+                  outcome: str, gated_at: int | None) -> None:
+    """Record the stack's gate result on every cycle whose edit was in it:
+    ``stack_outcome`` (kept, rejected, failed, or not gated) and
+    ``stack_gated_at``; a kept stack marks those cycles' learned rows as
+    accepted."""
+    members = {int(k) for k in stack_ks}
+    for cycle in cycles:
+        if int(cycle.get("k") or 0) not in members:
+            continue
+        cycle["stack_outcome"] = outcome
+        cycle["stack_gated_at"] = gated_at
+        for row in cycle.get("learned") or []:
+            row["accepted"] = outcome == "kept"
+
+
 def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
     """Deterministic offline drafter: one benign modification to one node.
 
@@ -2250,8 +2343,8 @@ SUMMARY_METRIC_KEYS = (
 # Where each cycle's edit stopped (drafter review 2026-12-20): low acceptance
 # has different fixes depending on whether edits move nothing, move images at
 # chance, or move them the wrong way on one rate.
-FUNNEL_STAGES = ("no_edit", "failed_screen", "moved_nothing", "rate_limit", "chance",
-                 "other", "kept")
+FUNNEL_STAGES = ("no_edit", "failed_screen", "stacked", "moved_nothing", "rate_limit",
+                 "chance", "other", "kept")
 
 
 def funnel_stage(cycle: dict[str, Any]) -> str | None:
@@ -2260,7 +2353,9 @@ def funnel_stage(cycle: dict[str, Any]) -> str | None:
 
     ``no_edit``: no edit was tried (drafter error, empty edit, nothing
     misaligned, a failed cycle). ``failed_screen``: no draft passed the
-    training screen. ``moved_nothing``: the gate saw no image change.
+    training screen. ``stacked``: the edit passed its screen and joined a
+    stack that a later cycle took to the gate (``--stack-size``); that cycle
+    carries the gate's stage. ``moved_nothing``: the gate saw no image change.
     ``rate_limit``: a rate moved past its tolerance, or both are worse than
     at the start. ``chance``: images moved but the sign test (or no net gain)
     rejected it. ``other``: rejected another way (an F1 gate, the gate
@@ -2270,6 +2365,8 @@ def funnel_stage(cycle: dict[str, Any]) -> str | None:
         return None
     if cycle.get("status") == "accepted":
         return "kept"
+    if cycle.get("status") == "stacked":
+        return "stacked"
     gate = cycle.get("gate") or {}
     if not gate:
         screen = cycle.get("draft_screen") or {}
@@ -2301,9 +2398,15 @@ def drafter_funnel(cycles: Iterable[dict[str, Any]]) -> dict[str, Any]:
         counts[stage] += 1
         flips = (cycle.get("gate") or {}).get("flips") or {}
         screen = cycle.get("draft_screen") or {}
-        rows.append({"k": cycle.get("k"), "stage": stage,
-                     "n_drafts": screen.get("n_drafts"),
-                     "flips_good": flips.get("good"), "flips_bad": flips.get("bad")})
+        row = {"k": cycle.get("k"), "stage": stage,
+               "n_drafts": screen.get("n_drafts"),
+               "flips_good": flips.get("good"), "flips_bad": flips.get("bad")}
+        if cycle.get("stack_gate"):
+            row["stack_cycles"] = (cycle.get("stack_gate") or {}).get("cycles")
+        if stage == "stacked":
+            row["stack_gated_at"] = cycle.get("stack_gated_at")
+            row["stack_outcome"] = cycle.get("stack_outcome")
+        rows.append(row)
     return {"n_cycles": len(rows), "counts": counts, "cycles": rows}
 
 
@@ -2362,7 +2465,7 @@ def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
                 "max_aligned_anchors", "epsilon", "strategy", "gate_mode",
                 "gate_model", "drafter_model", "judge_models", "concurrency",
                 "dry_run", "aligned_mode", "drafter_feedback", "draft_screen",
-                "draft_attempts",
+                "draft_attempts", "stack_size",
             )
         },
         "policy": {

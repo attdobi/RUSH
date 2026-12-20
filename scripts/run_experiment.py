@@ -481,6 +481,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Drafts per cycle with --draft-screen on (default 2: the draft "
                          "and one redraft). Each extra draft costs one drafter call and "
                          "one read of the training batch.")
+    ap.add_argument("--stack-size", type=int, default=exp.DEFAULT_STACK_SIZE,
+                    help="Screened drafts the gate judges together (default 1: every "
+                         "draft goes to the gate alone). With K > 1, a draft that passes "
+                         "its training screen joins a working candidate; later cycles "
+                         "read and draft against it, and the gate judges the K edits "
+                         "together (or what is waiting at the last cycle). Needs "
+                         f"--draft-screen on; 1-{exp.MAX_STACK_SIZE}.")
     ap.add_argument("--max-aligned-anchors", type=int,
                     default=exp.DEFAULT_MAX_ALIGNED_ANCHORS,
                     help="Max ALIGNED anchors per edit — a sample of correctly-classified "
@@ -649,6 +656,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not 0 <= args.gate_reask <= 5:
         print("[experiment] --gate-reask must be 0..5", file=sys.stderr)
+        return 2
+    if not 1 <= args.stack_size <= exp.MAX_STACK_SIZE:
+        print(f"[experiment] --stack-size must be 1..{exp.MAX_STACK_SIZE}", file=sys.stderr)
+        return 2
+    if args.stack_size > 1 and args.draft_screen != "on":
+        print("[experiment] --stack-size above 1 needs --draft-screen on (only screened "
+              "drafts join a stack)", file=sys.stderr)
         return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
@@ -847,6 +861,7 @@ def main(argv: list[str] | None = None) -> int:
         "draft_screen": args.draft_screen,
         "draft_attempts": args.draft_attempts,
         "drafter_effort": args.drafter_effort,
+        "stack_size": args.stack_size,
         "judge_models": models,
         "gate_model": args.gate_model,
         "gate_mode": args.gate_mode,
@@ -1090,6 +1105,13 @@ def main(argv: list[str] | None = None) -> int:
         _sync()
 
         # ---- the crank
+        # Stacked drafts (--stack-size): screened edits waiting for the gate,
+        # the working candidate that holds them, and their anchors for the
+        # gate agent.
+        stack_size = int(args.stack_size)
+        stack: list[dict[str, Any]] = []
+        stack_anchors: list[dict[str, Any]] = []
+        work_dir: Path | None = None
         for k in range(1, args.k_max + 1):
             if _STOP_REQUESTED:
                 raise ExperimentStopped(f"before cycle {k}")
@@ -1103,6 +1125,14 @@ def main(argv: list[str] | None = None) -> int:
             }
             state["cycles"].append(cycle)
             base_dir = _version_dir(ROOT, state["current_version"], area)
+            # With a stack open, the cycle reads and drafts against the working
+            # candidate (accepted version + the waiting edits), not base_dir.
+            draft_base = work_dir if (stack and work_dir is not None) else base_dir
+            under = state["current_version"]
+            if draft_base != base_dir:
+                cycle["stack_open"] = [entry["k"] for entry in stack]
+                under = (f"{state['current_version']} + {len(stack)} stacked "
+                         f"edit{'s' if len(stack) != 1 else ''}")
 
             # 1. seeded train mini-batch under the current policy
             train_ids = exp.sample_train_batch(
@@ -1111,15 +1141,17 @@ def main(argv: list[str] | None = None) -> int:
             used_train_ids.update(train_ids)
             cycle["train_ids"] = train_ids
             _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
-                   f"under {state['current_version']}")
+                   f"under {under}")
             train_run = _run_child(
                 models=models, area=area, sample_ids=train_ids, manifest=manifest,
                 concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                 policy_version=state["current_version"], label=f"k{k} train batch",
                 on_progress=_progress_phase(
-                    f"cycle {k}/{args.k_max}: labeling train batch "
-                    f"under {state['current_version']}"
+                    f"cycle {k}/{args.k_max}: labeling train batch under {under}"
                 ),
+                **({"policy_dir": draft_base,
+                    "policy_label": f"{area}.{experiment_id}.k{k}.stack"}
+                   if draft_base != base_dir else {}),
             )
             last_run_id = cycle["train_run_id"] = train_run["run_id"]
             _add_cost(_run_cost(train_run["run_id"]))
@@ -1280,7 +1312,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.drafter_feedback == "on":
                 decided = [c for c in state["cycles"]
                            if int(c.get("k") or 0) > 0
-                           and c.get("status") in ("accepted", "skipped")]
+                           and c.get("status") in ("accepted", "skipped", "stacked")]
                 gate_context: dict[str, Any] = {
                     "rule": exp.gate_rule_text(
                         args.gate_objective, rel_tol=args.gate_rel_tol,
@@ -1291,6 +1323,9 @@ def main(argv: list[str] | None = None) -> int:
                     ),
                     "validation_images": len(test_ids),
                 }
+                waiting = exp.stack_context(stack, stack_size=stack_size)
+                if waiting:
+                    gate_context["stack"] = waiting
                 gated = [c for c in decided if c.get("gate")]
                 if gated:
                     last_gate = gated[-1].get("gate") or {}
@@ -1320,7 +1355,7 @@ def main(argv: list[str] | None = None) -> int:
                 _load_anchor_images(aligned_anchors, "aligned") if live and with_images else []
             )
             messages = exp.build_drafter_messages(
-                policy_markdown=load_policy_markdown(base_dir),
+                policy_markdown=load_policy_markdown(draft_base),
                 base_version=state["current_version"],
                 area=area,
                 anchors=anchors,
@@ -1335,7 +1370,7 @@ def main(argv: list[str] | None = None) -> int:
                 judge_health=cycle["judge_health"] or None,
                 **feedback,
             )
-            chat = drafter_chat or exp.fake_drafter_callable(base_dir)
+            chat = drafter_chat or exp.fake_drafter_callable(draft_base)
             n_drafter_calls = len(usage_drafter)
 
             def _close_drafter_cost(cycle: dict[str, Any], n_before: int) -> float:
@@ -1379,7 +1414,7 @@ def main(argv: list[str] | None = None) -> int:
 
             def _screen_draft(clip: dict[str, Any], attempt: int) -> dict[str, Any]:
                 screen_dir = exp.materialize_candidate(
-                    base_dir=base_dir,
+                    base_dir=draft_base,
                     out_dir=exp_dir / "candidates" / f"k{k}-screen{attempt}",
                     files=clip["files"], removed=clip["removed"],
                 )
@@ -1445,7 +1480,7 @@ def main(argv: list[str] | None = None) -> int:
                 _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages,
                                         raw=raw)
                 clip = exp.clip_changes(
-                    proposed_files, removed, base_dir=base_dir, max_changes=args.max_changes
+                    proposed_files, removed, base_dir=draft_base, max_changes=args.max_changes
                 )
                 if not screen_on or clip["n_applied"] == 0:
                     break
@@ -1468,43 +1503,110 @@ def main(argv: list[str] | None = None) -> int:
                     "passed": bool(screens and screens[-1]["pass"]),
                     "cost_usd": round(screen_cost, 6), "screens": screens,
                 }
-            if draft_exc is not None:
-                cycle["status"] = "skipped"
-                cycle["error"] = (f"drafter_error: {type(draft_exc).__name__}: "
-                                  f"{draft_exc}")[:400]
-                cycle["metrics"]["test"] = current_test_metrics
-                cycle["generator_after"] = cycle["generator_before"]
-                cycle["cost_usd"] = round(
-                    _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
-                cycle["closed_at"] = exp.utcnow_iso()
-                _phase(f"cycle {k}/{args.k_max}: drafter failed — cycle skipped")
-                _sync()
-                continue
-            assert clip is not None
-            cycle["n_changes_proposed"] = clip["n_proposed"]
-            cycle["n_changes_applied"] = clip["n_applied"]
-            cycle["edit_summary"] = clip["changes"]
-            cycle["edit_clipped"] = clip["clipped"]
             screen_failed = bool(screens) and not screens[-1]["pass"]
-            if clip["n_applied"] == 0 or screen_failed:
+            own_error: str | None = None
+            if draft_exc is not None:
+                own_error = (f"drafter_error: {type(draft_exc).__name__}: "
+                             f"{draft_exc}")[:400]
+            else:
+                assert clip is not None
+                cycle["n_changes_proposed"] = clip["n_proposed"]
+                cycle["n_changes_applied"] = clip["n_applied"]
+                cycle["edit_summary"] = clip["changes"]
+                cycle["edit_clipped"] = clip["clipped"]
+                if clip["n_applied"] == 0 or screen_failed:
+                    own_error = (
+                        "drafter proposed no effective changes" if clip["n_applied"] == 0
+                        else f"no draft passed the training screen in {len(screens)} "
+                             f"attempt(s): {screens[-1]['reason']}"
+                    )[:400]
+            own_learned = (screens[-1]["learned"]
+                           if screen_failed and draft_exc is None else None)
+            # The last cycle still takes a waiting stack to the gate when its
+            # own draft does not join it.
+            flush_stack = own_error is not None and bool(stack) and k == args.k_max
+            if own_error is not None and not flush_stack:
                 cycle["status"] = "skipped"
-                cycle["error"] = (
-                    "drafter proposed no effective changes" if clip["n_applied"] == 0
-                    else f"no draft passed the training screen in {len(screens)} "
-                         f"attempt(s): {screens[-1]['reason']}"
-                )[:400]
-                if screen_failed:
-                    cycle["learned"] = screens[-1]["learned"]
+                cycle["error"] = own_error
+                if own_learned is not None:
+                    cycle["learned"] = own_learned
                 cycle["metrics"]["test"] = current_test_metrics
                 cycle["generator_after"] = cycle["generator_before"]
                 cycle["cost_usd"] = round(
                     _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
                 cycle["closed_at"] = exp.utcnow_iso()
                 _phase(f"cycle {k}/{args.k_max}: "
-                       + ("no effective changes" if clip["n_applied"] == 0
+                       + ("drafter failed" if draft_exc is not None
+                          else "no effective changes" if clip and clip["n_applied"] == 0
                           else "no draft passed the training screen") + " — cycle skipped")
                 _sync()
                 continue
+            if flush_stack:
+                cycle["own_draft"] = {"error": own_error, "learned": own_learned or []}
+                _phase(f"cycle {k}/{args.k_max}: this cycle's draft did not join the stack "
+                       f"({str(own_error)[:80]}); taking the {len(stack)} waiting "
+                       f"edit{'s' if len(stack) != 1 else ''} to the gate")
+
+            # 3c. stacked drafts (--stack-size): a screened edit joins the
+            # working candidate; the gate judges the stack once it is full or
+            # at the last cycle.
+            if stack_size > 1 and own_error is None:
+                assert clip is not None
+                work_dir = exp_dir / "candidates" / f"k{k}-screen{screens[-1]['attempt']}"
+                stack.append({"k": k, "changes": clip["changes"]})
+                stack_anchors.extend(anchors)
+                cycle["learned"] = exp.learned_from_edit(clip, accepted=False)
+                cycle["stack"] = {"size": stack_size, "position": len(stack),
+                                  "cycles": [entry["k"] for entry in stack]}
+                if len(stack) < stack_size and k < args.k_max:
+                    cycle["status"] = "stacked"
+                    cycle["metrics"]["test"] = current_test_metrics
+                    cycle["generator_after"] = cycle["generator_before"]
+                    cycle["cost_usd"] = round(
+                        _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
+                    cycle["closed_at"] = exp.utcnow_iso()
+                    _phase(f"cycle {k}/{args.k_max}: draft passed its screen and joined the "
+                           f"stack ({len(stack)}/{stack_size} waiting for the gate)")
+                    _sync()
+                    continue
+            stack_ks: list[int] = []
+            if stack_size > 1:
+                assert work_dir is not None
+                stack_ks = [entry["k"] for entry in stack]
+                gate_files, gate_removed = exp.policy_dir_changes(base_dir, work_dir)
+                gate_changes = (
+                    [{"change": "modified" if (base_dir / name).exists() else "added",
+                      "path": name} for name in gate_files]
+                    + [{"change": "removed", "path": name} for name in gate_removed]
+                )
+                gate_anchors = list(stack_anchors)
+                cycle["stack_gate"] = {"cycles": stack_ks, "n_changes": len(gate_changes),
+                                       "changes": gate_changes}
+                if not gate_changes:
+                    exp.resolve_stack(state["cycles"], stack_ks, outcome="cancelled out",
+                                      gated_at=k)
+                    stack.clear()
+                    stack_anchors.clear()
+                    work_dir = None
+                    cycle["status"] = "skipped"
+                    cycle["error"] = "the stacked edits cancel out: nothing to gate"
+                    cycle["metrics"]["test"] = current_test_metrics
+                    cycle["generator_after"] = cycle["generator_before"]
+                    cycle["cost_usd"] = round(
+                        _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
+                    cycle["closed_at"] = exp.utcnow_iso()
+                    _phase(f"cycle {k}/{args.k_max}: the stacked edits cancel out — "
+                           "cycle skipped")
+                    _sync()
+                    continue
+                _phase(f"cycle {k}/{args.k_max}: taking the stack of cycles "
+                       f"{', '.join(str(x) for x in stack_ks)} ({len(gate_changes)} "
+                       f"file change{'s' if len(gate_changes) != 1 else ''}) to the gate")
+            else:
+                assert clip is not None
+                gate_files, gate_removed = clip["files"], clip["removed"]
+                gate_changes = clip["changes"]
+                gate_anchors = anchors
 
             # 4-6. stage -> candidate eval -> gate rule. Contained per cycle:
             # a failure here archives the pending proposal, marks the CYCLE
@@ -1522,8 +1624,8 @@ def main(argv: list[str] | None = None) -> int:
                         if args.drafter_model in ALLOWED_POLICY_MODELS
                         else None
                     ),
-                    proposed_files=clip["files"],
-                    files_removed=clip["removed"],
+                    proposed_files=gate_files,
+                    files_removed=gate_removed,
                 )
                 cycle["proposal_id"] = inflight_proposal["id"] = proposal["proposal_id"]
 
@@ -1588,8 +1690,8 @@ def main(argv: list[str] | None = None) -> int:
                 candidate_dir = exp.materialize_candidate(
                     base_dir=base_dir,
                     out_dir=exp_dir / "candidates" / f"k{k}",
-                    files=clip["files"],
-                    removed=clip["removed"],
+                    files=gate_files,
+                    removed=gate_removed,
                 )
                 _phase(f"cycle {k}/{args.k_max}: evaluating candidate on the validation (gate) set ({len(gate_test_ids)})")
                 cand_run = _run_child(
@@ -1682,6 +1784,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise
             except Exception as cycle_exc:  # noqa: BLE001 - contain to this cycle
                 _archive_inflight_proposal("cycle failed")
+                if stack_ks:
+                    exp.resolve_stack(state["cycles"], stack_ks, outcome="failed",
+                                      gated_at=k)
+                    stack.clear()
+                    stack_anchors.clear()
+                    work_dir = None
                 cycle["status"] = "failed"
                 cycle["error"] = f"{type(cycle_exc).__name__}: {cycle_exc}"[:400]
                 cycle["metrics"]["test"] = current_test_metrics
@@ -1745,7 +1853,7 @@ def main(argv: list[str] | None = None) -> int:
                     metrics_after=candidate_metrics,
                     diffs=get_proposal(repo_root=ROOT, proposal_id=proposal["proposal_id"])
                     .get("diffs", []),
-                    anchors=anchors, k=k, comparison=comparison,
+                    anchors=gate_anchors, k=k, comparison=comparison,
                     agent_is_sole_gate=args.gate_mode == "agent_only",
                     persona=args.gate_persona,
                     bundle_chars_before=bundle_before,
@@ -1865,7 +1973,7 @@ def main(argv: list[str] | None = None) -> int:
                 _phase(
                     f"cycle {k}/{args.k_max}: ACCEPTED -> {accepted['new_version']} "
                     f"({rates_text}, system F1 {value_before} -> {value_after}, "
-                    f"{clip['n_applied']} change{'s' if clip['n_applied'] != 1 else ''})"
+                    f"{len(gate_changes)} change{'s' if len(gate_changes) != 1 else ''})"
                 )
             else:
                 try:
@@ -1879,9 +1987,20 @@ def main(argv: list[str] | None = None) -> int:
                     f"cycle {k}/{args.k_max}: skipped ({outcome['decided_by']}; "
                     f"{rates_text}, system F1 {value_before} -> {value_after})"
                 )
-            cycle["learned"] = exp.learned_from_edit(
-                clip, accepted=outcome["decision"] == "accept"
-            )
+            if own_error is None:
+                assert clip is not None
+                cycle["learned"] = exp.learned_from_edit(
+                    clip, accepted=outcome["decision"] == "accept"
+                )
+            if stack_ks:
+                exp.resolve_stack(
+                    state["cycles"], stack_ks,
+                    outcome="kept" if outcome["decision"] == "accept" else "rejected",
+                    gated_at=k,
+                )
+                stack.clear()
+                stack_anchors.clear()
+                work_dir = None
             cycle["metrics"]["test"] = current_test_metrics
             cycle["cost_usd"] = round(
                 _run_cost(train_run["run_id"]) + _run_cost(cand_run["run_id"])
@@ -1889,6 +2008,18 @@ def main(argv: list[str] | None = None) -> int:
                 + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
             )
             cycle["closed_at"] = exp.utcnow_iso()
+            _sync()
+
+        if stack:
+            # A stack the gate never judged (the last cycle stopped before its
+            # draft: scoring failed or nothing was misaligned).
+            left = [entry["k"] for entry in stack]
+            exp.resolve_stack(state["cycles"], left, outcome="not gated", gated_at=None)
+            state["stack_not_gated"] = left
+            _phase(f"the run ended with {len(left)} stacked edit"
+                   f"{'s' if len(left) != 1 else ''} the gate never judged "
+                   f"(cycles {', '.join(str(x) for x in left)})")
+            stack.clear()
             _sync()
 
         # ---- optional locked-holdout before/after readout
