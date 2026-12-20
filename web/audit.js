@@ -900,7 +900,10 @@
     const why = ruleWords(rateGate(c.gate)?.rule?.reason) || c.gate?.rationale || failure(c)?.long || '';
     // Below 1% a tenth of a point hides the move (0.23% to 0.45% would read 0.2% to 0.5%, +0.2).
     const fd = rateDigits(from?.fpr, p.fpr);
-    const head = k === 0 ? `Start · ${esc(p.version)}` : `Cycle ${k} · ${c.status === 'accepted' ? `kept as ${esc(p.version)}` : 'not kept'}`;
+    // A stacked gate (PR 7 --stack-size) judged several cycles' drafts at once.
+    const stackKs = Array.isArray(c.stack_gate?.cycles) && c.stack_gate.cycles.length > 1 ? c.stack_gate.cycles : null;
+    const head = k === 0 ? `Start · ${esc(p.version)}`
+      : `Cycle ${k} · ${stackKs ? `drafts of cycles ${esc(stackKs.join(', '))} ` : ''}${c.status === 'accepted' ? `kept as ${esc(p.version)}` : 'not kept'}`;
     tip.innerHTML = `<b>${head}</b>
       <span>Recall ${from ? `${flowHtml(fmtPct(from.recall), fmtPct(p.recall))} ${deltaChip(from.recall, p.recall)}` : fmtPct(p.recall)}</span>
       <span>False positives ${from ? `${flowHtml(fmtPct(from.fpr, fd), fmtPct(p.fpr, fd))} ${deltaChip(from.fpr, p.fpr, { lowerBetter: true, digits: fd })}` : fmtPct(p.fpr, fd)}</span>

@@ -12,7 +12,7 @@ catch { playwright = require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/nod
 
 const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').origin;
 assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
 const output = process.env.SCREENSHOT_DIR;
 if (output) assert.ok(path.relative(__dirname, output).startsWith('..' + path.sep));
 

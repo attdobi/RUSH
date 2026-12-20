@@ -62,7 +62,7 @@ RUSH_PORTABLE=1 .venv/bin/python scripts/run_bulk_labeling.py --area Generative_
 .venv/bin/python scripts/rush_web_server.py --host 127.0.0.1 --port 8876
 ```
 
-Runs made in another checkout reach the site with `scripts/publish_runs.py --source <path-to-runs-checkout> --target <path-to-site-checkout>`: it reports what it would copy (finished runs, their scoring runs and kept policy versions), checks each text file for a home folder or a pattern from a local file, never overwrites, and copies only with `--apply`, writing a manifest that `--rollback` undoes. The site reads the new folders on the next request.
+Runs made in another checkout reach the site with `scripts/publish_runs.py --source <path-to-runs-checkout> --target <path-to-site-checkout>`: it reports what it would copy (finished runs, their scoring runs, kept policy versions and finished sets of trees from `data/tree-forests/`; a simulated set is never copied), checks each text file for a home folder or a pattern from a local file, never overwrites, and copies only with `--apply`, writing a manifest that `--rollback` undoes. The site reads the new folders on the next request.
 
 The UI uses the RUSH HTTP server for run history, evaluation and labeling. The Allow paid calls control starts unchecked. Starting a live run can incur charges, even with local judges if a hosted drafter or critic is selected. Provider access, authorization and a verified local endpoint are separate from a successful dry run. No key is required to inspect About.
 

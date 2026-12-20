@@ -67,7 +67,15 @@
     : window.RushCatalog?.displayName ? window.RushCatalog.displayName(String(id || '')) : shortModel(id));
   const CYCLE_WORD = { accepted: 'kept', skipped: 'not kept', no_misalignments: 'nothing to fix', failed: 'failed', stopped: 'stopped', open: 'running', stacked: 'waiting for the gate' };
   // A cycle left open in a run that stopped without finishing did not finish (it is not running).
-  const cycleWord = (status) => (status === 'open' && state.exp?.status === 'unfinished' ? 'did not finish' : (CYCLE_WORD[status] || status || ''));
+  // A stacked draft (PR 7 --stack-size) carries its stack's verdict once a later cycle gated it.
+  const cycleWord = (c) => {
+    const status = c?.status;
+    if (status === 'open' && state.exp?.status === 'unfinished') return 'did not finish';
+    if (status === 'stacked' && c.stack_outcome) return `in a stack, ${c.stack_outcome}`;
+    return CYCLE_WORD[status] || status || '';
+  };
+  const stackKs = (c) => (Array.isArray(c?.stack_gate?.cycles) ? c.stack_gate.cycles.map(Number).filter(Number.isFinite) : []);
+  const listKs = (ks) => (ks.length < 2 ? String(ks[0] ?? '') : `${ks.slice(0, -1).join(', ')} and ${ks[ks.length - 1]}`);
 
   // ---- pickers --------------------------------------------------------------
 
@@ -124,7 +132,7 @@
     const cycles = (state.exp.cycles || []).filter((c) => typeof c.k === 'number');
     const cycleSelect = $('#summaryCycleSelect');
     cycleSelect.innerHTML = cycles.map((c) => {
-      const label = c.k === 0 ? 'Start' : `Cycle ${c.k} · ${cycleWord(c.status)}`;
+      const label = c.k === 0 ? 'Start' : `Cycle ${c.k} · ${cycleWord(c)}`;
       return `<option value="${c.k}">${esc(label)}</option>`;
     }).join('') || '<option value="">—</option>';
     // Default to the last cycle with anything to show.
@@ -251,10 +259,14 @@
     };
     let head;
     if (cycle.k === 0) head = `<b>The start of run #${esc(exp.run_number)}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
-    else if (cycle.status === 'accepted') head = `<b>Cycle ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
+    else if (stackKs(cycle).length > 1 && (cycle.status === 'accepted' || cycle.status === 'skipped')) {
+      head = `<b>Cycle ${esc(cycle.k)} took the drafts of cycles ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy stayed ${before}.`}`;
+    } else if (cycle.status === 'stacked') {
+      head = `<b>Cycle ${esc(cycle.k)}’s draft passed its training check and joined a stack.</b> ${cycle.stack_outcome ? `The gate judged the stack${typeof cycle.stack_gated_at === 'number' ? ` in cycle ${esc(cycle.stack_gated_at)}` : ''}: ${esc(cycle.stack_outcome)}.` : 'It waits for the gate with the next drafts.'} The policy stayed ${before} in this cycle.`;
+    } else if (cycle.status === 'accepted') head = `<b>Cycle ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
     else if (cycle.status === 'skipped') head = `<b>Cycle ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
     else if (cycle.status === 'open' && exp.status === 'unfinished') head = `<b>Cycle ${esc(cycle.k)} did not finish.</b> The run stopped before this cycle ended; these are the answers stored by then.`;
-    else head = `<b>Cycle ${esc(cycle.k)}: ${esc(cycleWord(cycle.status))}.</b>`;
+    else head = `<b>Cycle ${esc(cycle.k)}: ${esc(cycleWord(cycle))}.</b>`;
     let scores = '';
     if (gate.objective === 'recall_fpr' && num(gate.recall_before)) {
       scores = ` On the validation images recall went from ${fmtPct(gate.recall_before)} to ${fmtPct(gate.recall_after)}${pts(gate.recall_before, gate.recall_after)} and false positives from ${fmtPct(gate.fpr_before)} to ${fmtPct(gate.fpr_after)}${pts(gate.fpr_before, gate.fpr_after)}.`;

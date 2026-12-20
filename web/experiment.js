@@ -1848,7 +1848,7 @@
   // against images it turned wrong, first reading and after asking again).
   const STAGES = [
     ['kept', 'Kept', 'good'],
-    ['stacked', 'Waiting in a stack', 'cool'],
+    ['stacked', 'In a stack', 'cool'],
     ['chance', 'Gain within chance', 'flat'],
     ['rate_limit', 'Broke a rate limit', 'risk'],
     ['moved_nothing', 'Changed no validation image', 'flat'],
@@ -1858,7 +1858,7 @@
   ];
   const STAGE_HINT = {
     kept: 'The gate kept this edit.',
-    stacked: 'The draft passed its training check and waited for the gate with the next drafts.',
+    stacked: 'The draft passed its training check and waited for the next drafts; the gate judges them together.',
     chance: 'Images moved, but no more turned right than turned wrong beyond chance.',
     rate_limit: 'Recall or the false positive rate moved past its tolerance, or both ended worse than at the start.',
     moved_nothing: 'The edit changed no answer on the validation images.',
@@ -1907,16 +1907,46 @@
     const count = Object.fromEntries(STAGES.map(([key]) => [key, staged.filter((r) => r.stage === key).length]));
     const word = Object.fromEntries(STAGES.map(([key, label]) => [key, label]));
     const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-    const reasons = STAGES.filter(([key]) => key !== 'kept' && count[key])
-      .map(([key, label]) => `${count[key]} ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
-    const lead = `<p class="hx-why-lead"><b>${count.kept} of ${plural(staged.length, 'edit')} kept.</b>${reasons.length ? ` The rest: ${esc(reasons.join(', '))}.` : ''}</p>`;
+    // Stacked drafts (PR 7 --stack-size): several screened drafts go to the gate together in a
+    // later cycle, which carries the gate's verdict; the earlier ones read "In a stack". A draft
+    // counts as kept when its stack was kept.
+    const stackOf = (c) => (Array.isArray(c.stack_gate?.cycles) ? c.stack_gate.cycles.map(Number).filter(Number.isFinite) : null);
+    const gates = staged.filter((r) => stackOf(r.c)?.length);
+    const inStack = new Set(gates.flatMap((r) => stackOf(r.c)));
+    const isKept = (r) => (r.c.stack_outcome ? r.c.stack_outcome === 'kept' : r.stage === 'kept');
+    const keptN = staged.filter(isKept).length;
+    const listK = (ks) => (ks.length < 2 ? String(ks[0] ?? '') : `${ks.slice(0, -1).join(', ')} and ${ks[ks.length - 1]}`);
+    const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+    const stackLines = gates.map(({ c, stage }) => {
+      const ks = stackOf(c);
+      const verdict = stage === 'kept' ? 'kept' : lower(word[stage] || stage);
+      return ks.length > 1
+        ? `Cycles ${listK(ks)} went to the gate together in cycle ${c.k}: ${verdict}.`
+        : `Cycle ${ks[0]}’s draft went to the gate alone in cycle ${c.k}: ${verdict}.`;
+    });
+    const waiting = staged.filter((r) => r.stage === 'stacked' && !r.c.stack_outcome && !inStack.has(r.c.k)).length;
+    if (waiting) stackLines.push(`${plural(waiting, 'draft')} ${waiting === 1 ? 'waits' : 'wait'} in a stack for the gate.`);
+    const rest = staged.filter((r) => !inStack.has(r.c.k) && !stackOf(r.c) && r.stage !== 'stacked' && !isKept(r));
+    const reasons = STAGES.filter(([key]) => key !== 'kept')
+      .map(([key, label]) => [label, rest.filter((r) => r.stage === key).length]).filter(([, n]) => n)
+      .map(([label, n]) => `${n} ${lower(label)}`);
+    const restLead = gates.length ? (reasons.length ? ` Of the others, ${reasons.join(', ')}.` : '') : (reasons.length ? ` The rest: ${reasons.join(', ')}.` : '');
+    const lead = `<p class="hx-why-lead"><b>${keptN} of ${plural(staged.length, 'edit')} kept.</b>${stackLines.length ? ` ${esc(stackLines.join(' '))}` : ''}${esc(restLead)}</p>`;
     const tiles = staged.map(({ c, stage }) => {
       const tone = (STAGES.find(([key]) => key === stage) || [])[2] || 'flat';
       const flips = gateFlips(c);
       const moved = flips && (typeof flips.good === 'number' || typeof flips.bad === 'number')
         ? `<small>${esc(flips.good ?? 0)} turned right, ${esc(flips.bad ?? 0)} turned wrong</small>` : '';
-      return `<button type="button" class="hx-why-tile is-${tone}" data-why-k="${c.k}" title="${esc(STAGE_HINT[stage] || '')} Opens the cycle's row.">
-          <span class="hx-why-k">${esc(cycleName(c.k))}</span><b>${esc(word[stage] || stage)}</b>${moved}</button>`;
+      const ks = stackOf(c);
+      const stackNote = ks && ks.length > 1 ? `<small>Cycles ${esc(listK(ks))} together</small>`
+        : stage === 'stacked' && c.stack_outcome
+          ? `<small>${typeof c.stack_gated_at === 'number' ? `Judged in cycle ${esc(c.stack_gated_at)}: ` : ''}${esc(c.stack_outcome)}</small>`
+          : '';
+      const hint = stage === 'stacked' && typeof c.stack_gated_at === 'number'
+        ? `The draft passed its training check and waited for the next drafts; the gate judged the stack in cycle ${c.stack_gated_at}.`
+        : STAGE_HINT[stage] || '';
+      return `<button type="button" class="hx-why-tile is-${tone}" data-why-k="${c.k}" title="${esc(hint)} Opens the cycle's row.">
+          <span class="hx-why-k">${esc(cycleName(c.k))}</span><b>${esc(word[stage] || stage)}</b>${stackNote}${moved}</button>`;
     }).join('');
 
     // The flip check: one row per cycle that reached the gate with flips recorded.
@@ -1946,10 +1976,12 @@
         : '';
       const rowHtml = rows.map((r) => {
         const pass = typeof r.p === 'number' ? r.p <= r.alpha : null;
-        const label = `${cycleName(r.c.k)}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} turned right and ${r.bad} turned wrong`
+        const ks = stackOf(r.c);
+        const others = ks && ks.length > 1 ? ks.filter((k) => k !== r.c.k) : [];
+        const label = `${cycleName(r.c.k)}${others.length ? ` (the stack of cycles ${listK(ks)})` : ''}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} turned right and ${r.bad} turned wrong`
           + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, sign test p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
         return `<button type="button" class="hx-flip-row" data-why-k="${r.c.k}" aria-label="${esc(label)}" title="${esc(label)}">
-            <span class="hx-flip-k">${esc(cycleName(r.c.k))}</span>
+            <span class="hx-flip-k">${esc(cycleName(r.c.k))}${others.length ? `<small>with ${esc(others.join(', '))}</small>` : ''}</span>
             <span class="hx-flip-bars" aria-hidden="true">
               <span class="hx-flip-side is-bad">${r.first ? `<i class="is-first" style="width:${pct(r.first.bad)}"></i>` : ''}<i class="is-now" style="width:${pct(r.bad)}"></i><em style="right:${pct(r.bad)}">${esc(r.bad)}</em>${firstLabel(r.first?.bad, r.bad, 'right')}</span>
               <span class="hx-flip-side is-good">${r.first ? `<i class="is-first" style="width:${pct(r.first.good)}"></i>` : ''}<i class="is-now" style="width:${pct(r.good)}"></i><em style="left:${pct(r.good)}">${esc(r.good)}</em>${firstLabel(r.first?.good, r.good, 'left')}</span>
@@ -1959,7 +1991,7 @@
       }).join('');
       flipsHtml = `<div class="hx-flips">
           <h4>The flip check</h4>
-          <p class="hx-why-sub">For each edit the gate saw: validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}). ${passed} of ${plural(rows.length, 'edit')} passed.${esc(insight)}</p>
+          <p class="hx-why-sub">For each edit${gates.length ? ' or stack of edits' : ''} the gate saw: validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}). ${passed} of ${rows.length} passed.${esc(insight)}</p>
           <div class="hx-flip-axis" aria-hidden="true"><span>turned wrong</span><span>turned right</span></div>
           <div class="hx-flip-rows">${rowHtml}</div>
           ${reasked ? '<p class="hx-why-key"><i class="is-first"></i>first reading <i class="is-now"></i>after asking again</p>' : ''}
@@ -2287,8 +2319,10 @@
         hasReason ? toggle('reason', 'Reason') : ''
       ].join('');
       const anyOpen = (hasEvidence && isOpen(c.k, 'evidence')) || (files.length && isOpen(c.k, 'files')) || (hasReason && isOpen(c.k, 'reason'));
+      const stackKs = Array.isArray(c.stack_gate?.cycles) ? c.stack_gate.cycles : [];
+      const stackBy = stackKs.length > 1 ? ` · drafts of cycles ${stackKs.join(', ')} together` : '';
       const decided = gate.decided_by
-        ? `<small class="hx-rec-by" title="${esc(gate.decided_by)}">${esc(DECIDED_BY[gate.decided_by] || String(gate.decided_by).replace(/_/g, ' '))}</small>`
+        ? `<small class="hx-rec-by" title="${esc(gate.decided_by)}">${esc(DECIDED_BY[gate.decided_by] || String(gate.decided_by).replace(/_/g, ' '))}${esc(stackBy)}</small>`
         : c.status === 'stacked'
           ? `<small class="hx-rec-by">${c.stack_outcome ? `${esc(c.stack_outcome)}${typeof c.stack_gated_at === 'number' ? ` with the stack in cycle ${esc(c.stack_gated_at)}` : ''}` : 'waiting for the gate with the next drafts'}</small>`
           : '';
