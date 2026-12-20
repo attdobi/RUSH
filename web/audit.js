@@ -565,6 +565,76 @@
     });
   }
   const CHANGE_MARK = { added: '+', modified: '~', removed: MINUS };
+
+  // ---- the key rule of a step: its own words, from the policy files -------------
+  // Attila (2026-12-20 22:47 UTC): beside the plot, "a summary of the key rule that was learned for
+  // the improvement… The primary driver." The run records which guidelines changed; their text
+  // comes from the full render of the version, one section per file ("<!-- id.md -->").
+  function policyNodes(area, version) {
+    const key = `${area}/${version}`;
+    if (!state.texts) state.texts = new Map();
+    if (state.texts.has(key)) return state.texts.get(key);
+    const q = `area=${encodeURIComponent(area)}&version=${encodeURIComponent(version)}`;
+    const bust = (url) => (window.cacheBust ? window.cacheBust(url) : url);
+    const promise = fetch(bust(`/api/policy/render?${q}&render=full`)).then((r) => (r.ok ? r.text() : '')).catch(() => '').then((text) => {
+      const nodes = new Map();
+      const parts = String(text).split(/<!--\s*(\S+?)\.md\s*-->/);
+      for (let i = 1; i < parts.length; i += 2) {
+        nodes.set(parts[i].split('/').pop(), String(parts[i + 1] || '').replace(/^\s*---\n[\s\S]*?\n---\s*\n/, '').trim());
+      }
+      if (!nodes.size) state.texts.delete(key); // try again next time
+      return nodes;
+    });
+    state.texts.set(key, promise);
+    return promise;
+  }
+  // A few lines that say the rule: for a new guideline its decisive test (else its first criteria);
+  // for an edited one the lines it gained.
+  function ruleExcerpt(body, before) {
+    const lines = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Boolean);
+    const isHead = (l) => /^#/.test(l);
+    const clean = (l) => {
+      const t = l.replace(/^[-*]\s+/, '').replace(/^\d+\.\s+/, '').replace(/\*\*|__|`/g, '').trim();
+      return t.length > 220 ? `${t.slice(0, 219)}…` : t;
+    };
+    if (typeof before === 'string') {
+      const old = new Set(lines(before));
+      const fresh = lines(body).filter((l) => !isHead(l) && !old.has(l));
+      return { kind: 'gained', lines: fresh.slice(0, 3).map(clean), more: Math.max(0, fresh.length - 3) };
+    }
+    const all = lines(body);
+    const section = (re) => {
+      const i = all.findIndex((l) => /^##/.test(l) && re.test(l));
+      if (i < 0) return null;
+      const out = [];
+      for (let j = i + 1; j < all.length && !isHead(all[j]); j += 1) out.push(all[j]);
+      return out.length ? { name: all[i].replace(/^#+\s*/, ''), out } : null;
+    };
+    const pick = section(/decisive/i) || section(/positive criteria|decide|use this/i) || { name: '', out: all.filter((l) => !isHead(l)) };
+    return { kind: 'new', section: pick.name, lines: pick.out.slice(0, 3).map(clean), more: Math.max(0, pick.out.length - 3) };
+  }
+  // The change most likely to carry a step: a new guideline first, then an edited one.
+  const keyRuleOf = (rules) => [...rules].sort((x, y) => ({ added: 0, modified: 1 }[x.change] ?? 2) - ({ added: 0, modified: 1 }[y.change] ?? 2))[0] || null;
+  async function fillKeyRule(box, exp) {
+    const el = box.querySelector('.audit-story-key[data-key-after]');
+    if (!el) return;
+    const area = exp.area || '';
+    const id = el.dataset.keyId;
+    const [after, before] = await Promise.all([
+      policyNodes(area, el.dataset.keyAfter),
+      el.dataset.keyBefore ? policyNodes(area, el.dataset.keyBefore) : Promise.resolve(new Map())
+    ]);
+    if (!el.isConnected) return;
+    const quote = el.querySelector('.audit-story-quote');
+    const body = after.get(id);
+    if (!quote) return;
+    if (!body) { quote.remove(); return; }
+    const ex = ruleExcerpt(body, el.dataset.keyChange === 'modified' && before.has(id) ? before.get(id) : null);
+    const esc = api()?.esc || ((t) => String(t));
+    if (!ex.lines.length) { quote.innerHTML = '<p class="audit-story-small">Only its settings changed, not its wording.</p>'; return; }
+    const lead = ex.kind === 'gained' ? 'What it now says' : ex.section ? ex.section : 'What it says';
+    quote.innerHTML = `<small>${esc(lead)}</small><ul>${ex.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>${ex.more ? `<small>and ${plural(ex.more, 'more line')}</small>` : ''}`;
+  }
   const missOf = (p) => (p && typeof p.recall === 'number' ? 1 - p.recall : null);
 
   function tradeHtml(a, exp, cycles, ctx = MAIN) {
@@ -888,7 +958,13 @@
     const active = document.activeElement;
     const keep = active instanceof Element && svg.contains(active) && active.dataset.tradeK !== undefined
       ? { k: active.dataset.tradeK, kind: active.dataset.tradeKind } : ctx.st.focusPoint;
-    svg.innerHTML = `${defs}${grid}${band}${rebases}${legs}${path}${pointMarks}${labels}${better}${hits}`;
+    // Dashed lines through the start, as a baseline at the origin on Attila's slide (22:47 UTC):
+    // a point below and left of both is better than the start on both rates.
+    const start = steps[0];
+    const base = start && start.c.k === 0 && missOf(start) !== null
+      ? `<line class="audit-base" x1="${f(x(start.fpr))}" x2="${f(x(start.fpr))}" y1="${f(y(ya.max))}" y2="${f(y(0))}"/><line class="audit-base" x1="${f(x(0))}" x2="${f(x(xa.max))}" y1="${f(y(missOf(start)))}" y2="${f(y(missOf(start)))}"/>`
+      : '';
+    svg.innerHTML = `${defs}${grid}${band}${base}${rebases}${legs}${path}${pointMarks}${labels}${better}${hits}`;
     if (keep) {
       const el = svg.querySelector(`[data-trade-k="${keep.k}"][data-trade-kind="${keep.kind}"]`);
       if (el) { el.focus({ preventScroll: true }); ctx.st.focusPoint = null; }
@@ -900,6 +976,7 @@
         tries.some((t) => t.recall !== null) ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-try-leg" d="M1,5H22"/><path class="audit-ah is-try" d="M21,1.5L28,5L21,8.5z"/></svg>dropped candidate</span>' : '',
         band ? `<span><i class="audit-key-band${slack.recorded ? ' is-recorded' : ''}"></i>${slack.recorded ? `where the gate could keep cycle ${a.esc(picked.k)}’s candidate` : 'where a what-if gate would keep it'}</span>` : '',
         rebased.length ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-rebase" d="M1,5H29"/></svg>measured again by the gate</span>' : '',
+        base ? '<span><i class="audit-key-base"></i>the start: below and left of both lines is better on both</span>' : '',
         '<span>Numbers are cycles</span>'
       ].filter(Boolean).join('');
     }
@@ -929,6 +1006,25 @@
         : c.status === 'stacked' ? '<span class="ui-chip ui-chip--cool">in a stack</span>'
           : '<span class="ui-chip ui-chip--risk">not kept</span>';
     const parts = [];
+    // The key rule first: what this step learned, in the policy's own words (filled in below).
+    const members = stackKs ? stackKs.map((sk) => cycles.find((x) => x.k === sk)).filter(Boolean) : [c];
+    const rules = c.k > 0 ? members.flatMap((mc) => learned(mc).map((r) => ({ ...r, k: mc.k }))) : [];
+    const key = keyRuleOf(rules);
+    if (key) {
+      const others = rules.filter((r) => r !== key);
+      const before = at > 0 ? a.versionInForceAfter(prevC.k) : '';
+      const head = kept ? 'Key rule learned' : c.status === 'stacked' ? 'Rule waiting in a stack' : 'Rule it tried';
+      const kindWord = key.change === 'added' ? 'new rule' : key.change === 'modified' ? 'edited rule' : key.change === 'removed' ? 'removed' : '';
+      const together = others.length
+        ? `With ${plural(others.length, 'more change')}: ${others.slice(0, 3).map((r) => r.title).join('; ')}${others.length > 3 ? '…' : ''}. They were ${kept ? 'kept' : 'tried'} together, so the change in the rates belongs to ${others.length === 1 ? 'both' : 'all of them'}.`
+        : (kept ? 'The only change in this step, so it drove the change in the rates.' : '');
+      parts.push(`<div class="audit-story-key${kept ? ' is-kept' : ''}"${kept && p?.version && key.change !== 'removed' ? ` data-key-id="${esc(String(key.id).split('/').pop())}" data-key-after="${esc(p.version)}" data-key-before="${esc(before)}" data-key-change="${esc(key.change || '')}"` : ''}>
+          <h5>${head}</h5>
+          <p class="audit-story-key-title"><i>${esc(CHANGE_MARK[key.change] || '·')}</i><b>${esc(key.title)}</b>${kindWord ? `<small>${kindWord}${stackKs ? ` · cycle ${esc(key.k)}` : ''}</small>` : ''}</p>
+          ${kept && key.change !== 'removed' ? '<div class="audit-story-quote"><small>Reading the rule…</small></div>' : ''}
+          ${together ? `<p class="audit-story-small">${esc(together)}</p>` : ''}
+        </div>`);
+    }
     if (p && p.recall !== null) {
       const from = c.k === 0 ? null : p.from;
       const row = (name, b, v) => {
@@ -950,11 +1046,10 @@
       const screen = c.draft_screen;
       if (screen && typeof screen.n_drafts === 'number') cause.push(screen.passed ? `Its draft passed the check on the training images${screen.n_drafts > 1 ? ` on try ${screen.n_drafts}` : ''}.` : `No draft passed the check on the training images in ${plural(screen.n_drafts, 'try', 'tries')}.`);
       if (cause.length) parts.push(`<div class="audit-story-sec"><h5>What led to it</h5><p>${esc(cause.join(' '))}</p></div>`);
-      // What the edit changed; a stacked gate judged the drafts of several cycles together.
-      const members = stackKs ? stackKs.map((sk) => cycles.find((x) => x.k === sk)).filter(Boolean) : [c];
-      const rules = members.flatMap((mc) => learned(mc).map((r) => ({ ...r, k: mc.k })));
-      if (rules.length) {
-        parts.push(`<div class="audit-story-sec"><h5>What it changed${stackKs ? ` · drafts of cycles ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${rules.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>cycle ${esc(r.k)}</small>` : ''}</span></li>`).join('')}${rules.length > 6 ? `<li><i>·</i><span>${rules.length - 6} more</span></li>` : ''}</ul></div>`);
+      // Every change, when there is more than the key rule; a stacked gate judged the drafts of
+      // several cycles together.
+      if (rules.length > 1) {
+        parts.push(`<div class="audit-story-sec"><h5>All ${rules.length} changes${stackKs ? ` · drafts of cycles ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${rules.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>cycle ${esc(r.k)}</small>` : ''}</span></li>`).join('')}${rules.length > 6 ? `<li><i>·</i><span>${rules.length - 6} more</span></li>` : ''}</ul></div>`);
       }
       // Why the gate decided.
       const why = c.status === 'stacked'
@@ -985,6 +1080,7 @@
     const k = ctx.st.previewK ?? pinned;
     box.innerHTML = storyHtml(a, exp, ctx, k);
     box.classList.toggle('is-preview', ctx.st.previewK != null && ctx.st.previewK !== pinned);
+    fillKeyRule(box, exp);
   }
   // Hovering or focusing a point shows its story; leaving it shows the picked cycle again.
   function previewStory(el, ctx = MAIN) {

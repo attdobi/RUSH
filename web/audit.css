@@ -301,6 +301,20 @@ html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg:foc
 :is(#labAudit,#experimentTrade) .audit-story-rate i {font-style:normal;color:var(--muted)}
 :is(#labAudit,#experimentTrade) .audit-story-rate b {font-weight:620;font-variant-numeric:tabular-nums}
 :is(#labAudit,#experimentTrade) .audit-story-small {font-size:12.5px;color:var(--muted)}
+:is(#labAudit,#experimentTrade) .audit-story-key {display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:var(--r-sm,8px);background:var(--panel)}
+:is(#labAudit,#experimentTrade) .audit-story-key.is-kept {border-left-color:var(--good-ink)}
+:is(#labAudit,#experimentTrade) .audit-story-key h5 {margin:0;font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+:is(#labAudit,#experimentTrade) .audit-story-key.is-kept h5 {color:var(--good-ink)}
+:is(#labAudit,#experimentTrade) .audit-story-key-title {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:0;min-width:0}
+:is(#labAudit,#experimentTrade) .audit-story-key-title i {flex:none;font-style:normal;font-weight:700;color:var(--nav-ink)}
+:is(#labAudit,#experimentTrade) .audit-story-key-title b {font-size:15px;font-weight:650;line-height:1.3;color:var(--text);overflow-wrap:anywhere}
+:is(#labAudit,#experimentTrade) .audit-story-key-title small {font-size:12px;color:var(--muted)}
+:is(#labAudit,#experimentTrade) .audit-story-quote {display:grid;gap:4px;margin:0;padding:0 0 0 10px;border-left:2px solid var(--line)}
+:is(#labAudit,#experimentTrade) .audit-story-quote > small {font-size:11.5px;color:var(--muted)}
+:is(#labAudit,#experimentTrade) .audit-story-quote ul {display:grid;gap:4px;margin:0;padding:0 0 0 16px}
+:is(#labAudit,#experimentTrade) .audit-story-quote li {font-size:13.5px;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
+:is(#labAudit,#experimentTrade) .audit-base {stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4;opacity:.55}
+:is(#labAudit,#experimentTrade) .audit-key-base {display:inline-block;width:18px;height:10px;margin-right:6px;border-left:1px dashed var(--muted);border-bottom:1px dashed var(--muted);vertical-align:-1px}
 :is(#labAudit,#experimentTrade) .audit-story-sec {display:grid;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
 :is(#labAudit,#experimentTrade) .audit-story-sec h5 {margin:0;font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 :is(#labAudit,#experimentTrade) .audit-story-rules {display:grid;gap:3px;margin:0;padding:0;list-style:none}
