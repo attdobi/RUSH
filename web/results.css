@@ -253,8 +253,9 @@ main #adjudicate .result-id-name {color:var(--text)}
    does not widen the page (the mini's layout check, 2026-12-20). The wrapper must not scroll:
    a scroll container would hold the sticky table head down inside it. */
 @media(min-width:1251px) {
-  main #adjudicate .adjudicate-table td[data-col=image] {min-width:196px}
   main #adjudicate .adjudicate-table td[data-col=image] .result-id {max-width:136px;vertical-align:top}
+  /* Heads wrap to two lines (cells pad 4 px, below): the column heads, not the cells, set most widths. */
+  main #adjudicate .adjudicate-table th {white-space:normal;vertical-align:bottom}
   main #adjudicate .adjudicate-table td[data-col=image] .result-id-name {white-space:normal;overflow-wrap:anywhere}
   main #adjudicate .adjudicate-table .result-ratio {white-space:nowrap}
 }
@@ -274,7 +275,7 @@ main #adjudicate .adjudicate-res--open {color:var(--muted)}
 main #adjudicate .adjudicate-res-note {display:block;width:0;min-width:100%;margin-top:3px;font-size:12px;line-height:1.35;color:var(--muted);white-space:normal;font-variant-numeric:tabular-nums}
 main #adjudicate .adjudicate-tier {margin:0;font-family:var(--mono);font-weight:650;cursor:help}
 @media(min-width:1251px) {
-  main #adjudicate .adjudicate-table :is(th,td) {padding-inline:7px}
+  main #adjudicate .adjudicate-table :is(th,td) {padding-inline:4px}
   main #adjudicate .adjudicate-table th {font-size:10px;letter-spacing:.05em}
   main #adjudicate .adjudicate-table td:is([data-col=conf],[data-col=grad],[data-col=tier],[data-col=truth],[data-col=boundary]) {white-space:nowrap}
   main #adjudicate td[data-col=importance] {white-space:nowrap}
