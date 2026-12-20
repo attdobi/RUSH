@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 934 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 936 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -111,6 +111,16 @@ Read the run folder under `data/runs/` for `errors.jsonl`, `parse_failed`, a 400
 ```
 
 Both files are in `data/split-plans/`. Rerunning the command on an unchanged manifest reproduces the same file. The script refuses to overwrite a plan whose fingerprint would change.
+
+**Final test set (20 December 2026).** The small test run's 40/40/80 plan (built on the RUSH machine, fingerprint `e121804c2470`) draws its 80 validation images from the same seed, so all 80 sit inside the 200 of `val200`, and their scores were read several times that night. To keep one locked set that nobody has looked at, a second plan holds the same fit and gate items and 200 different `holdout` images (100 per class):
+
+```sh
+.venv/bin/python scripts/build_split_plan.py --area Generative_AI --seed 42 --validation-n 200 \
+    --exclude-validation-of data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json \
+    --out data/split-plans/Generative_AI.seed42.fit100.gate100.test200.json   # fingerprint 2aafa0b62101
+```
+
+Use `val200` as the working validation set. Pick every threshold and setting on gate items. Score `test200` once, at the end, with each frozen policy (tree: `--k-max 0 --init-tree <run>/tree.final.json --split-plan ...test200.json --validation-final`). The GenAI holdout has 454 images, so these two sets use 400 of them; a larger test needs more labeled images. `tests/test_split_plan.py` checks the two plans share no locked item and touch no development item.
 
 ## 4. Estimate and rehearse (free)
 

@@ -75,6 +75,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "drop = also keep flagged items out of validation.")
     ap.add_argument("--near-dup-distance", type=int, default=0,
                     help="Hash bits that may differ (0 = identical at 9x8 grayscale).")
+    ap.add_argument("--exclude-validation-of", type=Path, action="append", default=[],
+                    metavar="PLAN",
+                    help="Never draw validation items that this frozen plan already uses for "
+                         "validation (repeatable). Builds a fresh final test set next to a "
+                         "working validation set: same seed, fit and gate, new locked items.")
     ap.add_argument("--manifest", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--force", action="store_true",
@@ -116,6 +121,19 @@ def main(argv: list[str] | None = None) -> int:
                   "near-duplicate check is partial "
                   f"({report['n_locked_missing_files']} locked, "
                   f"{report['n_pool_missing_files']} pool)", file=sys.stderr)
+
+    excluded_by_plans: list[str] = []
+    for other in args.exclude_validation_of:
+        try:
+            other_plan = json.loads(other.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"[split-plan] bad --exclude-validation-of {other}: {exc}", file=sys.stderr)
+            return 2
+        excluded_by_plans += [str(i) for i in other_plan.get("validation_ids", [])]
+        leak_checks.setdefault("excludes_validation_of", []).append(  # type: ignore[union-attr]
+            {"plan": other.name, "fingerprint": other_plan.get("fingerprint"),
+             "n_validation": len(other_plan.get("validation_ids", []))})
+    exclude = sorted(set(exclude) | set(excluded_by_plans))
 
     try:
         manifest_label = str(Path(manifest).resolve().relative_to(ROOT))

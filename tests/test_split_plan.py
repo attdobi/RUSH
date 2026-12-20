@@ -179,3 +179,23 @@ def test_near_duplicates_catch_a_resized_reencoded_copy(tmp_path: Path) -> None:
     assert report["n_locked_missing_files"] == 1 and report["n_pool_hashed"] == 1
     assert nd.cross_pairs({"a": 0b1010}, {"b": 0b1010, "c": 0b0101}, max_distance=0) == [
         {"locked_id": "a", "pool_id": "b", "distance": 0}]
+
+
+def test_genai_final_test_set_is_fresh_and_separate() -> None:
+    """The working validation set (val200) and the final test set (test200)
+    share fit and gate, never share a locked item, and neither touches the
+    development pool. The test set is scored once, after every choice is made
+    on gate (Attila, 2026-12-20: keep validation separate from development)."""
+    root = Path(__file__).resolve().parents[1] / "data" / "split-plans"
+    val = json.loads((root / "Generative_AI.seed42.fit100.gate100.val200.json").read_text())
+    test = json.loads((root / "Generative_AI.seed42.fit100.gate100.test200.json").read_text())
+    assert test["fit_ids"] == val["fit_ids"] and test["gate_ids"] == val["gate_ids"]
+    dev = set(val["fit_ids"]) | set(val["gate_ids"])
+    assert not set(test["validation_ids"]) & set(val["validation_ids"])
+    assert not dev & (set(test["validation_ids"]) | set(val["validation_ids"]))
+    assert test["validation_split"] == val["validation_split"] == "holdout"
+    assert len(test["validation_ids"]) == len(val["validation_ids"]) == 200
+    excluded = test["leak_checks"]["excludes_validation_of"]
+    assert [e["fingerprint"] for e in excluded] == [val["fingerprint"]]
+    assert test["leak_checks"]["near_duplicates"]["n_flagged_locked"] == 0
+    sp.validate_split_plan(test)
