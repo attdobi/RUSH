@@ -64,7 +64,8 @@ def _write_tree_run(root: Path, run_id: str, *, area: str = "Generative_AI",
         "current_tree": {"version": "t1", "n_leaves": 2, "n_questions": 1, "max_depth": 1, "fingerprint": "b"},
         "config": {"k_max": 1, "models": ["openai/gpt-6-luna-low"], "init_tree": "/Users/someone/seed.json",
                    "carry_over": 1, "refine_rounds": 2, "gate_objective": "recall_fpr",
-                   "gate_rel_tol": 0.05, "gate_abs_tol": 0.0, "gate_min_items": 1},
+                   "gate_rel_tol": 0.05, "gate_abs_tol": 0.0, "gate_min_items": 1,
+                   "gate_basis": "all"},
         "split_plan": {"area": area, "fingerprint": FINGERPRINT, "seed": 42, "fit_n": 4, "gate_n": 4,
                        "validation_n": 4, "fit_ids_sha256": "x"},
         "splits": {"pool_split": "dev_golden", "test_ids": ["a", "b", "c", "d"], "train_pool_n": 4,
@@ -152,6 +153,7 @@ def test_detail_returns_accepted_trees_and_hides_local_details(tmp_path: Path) -
     assert "manifest" not in text
     assert state["config"]["gate_objective"] == "recall_fpr" and state["config"]["gate_min_items"] == 1
     assert state["config"]["carry_over"] == 1 and state["config"]["refine_rounds"] == 2
+    assert state["config"]["gate_basis"] == "all"
     assert "test_ids" not in state["splits"] and state["splits"]["gate_n"] == 4
     assert "fit_ids_sha256" not in state["split_plan"]
     assert state["simulated"] is False

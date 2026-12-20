@@ -102,6 +102,18 @@
   const rateGate = (g) => (g && g.objective === 'recall_fpr' ? g : null);
   // Rates under 1% (MNIST's false positives) get two decimals, or a move of a quarter point hides.
   const rateDigits = (...values) => (values.some((v) => typeof v === 'number') && values.every((v) => typeof v !== 'number' || Math.abs(v) < 0.01) ? 2 : 1);
+  // Since PR 7's 54a525d the gate counts every test image by default (gate.basis "all"; an image the
+  // panel leaves undecided counts as not flagged). Older records have no basis: "common", the images
+  // both versions decided.
+  const gateBasis = (g) => (g?.basis || g?.comparison?.basis || 'common');
+  function comparedKv(a, g) {
+    const cmp = g?.comparison || {};
+    if (!(cmp.n_expected || cmp.n_common)) return '';
+    if (gateBasis(g) === 'all') {
+      return `<span class="audit-kv" title="Every test image counts. One the panel left undecided, because the judges tied, counts as not flagged: a miss if it is positive, no false alarm if not."><i>Counted</i><b>all ${a.esc(cmp.n_common ?? cmp.n_expected)} images</b><small>undecided count as not flagged</small></span>`;
+    }
+    return `<span class="audit-kv" title="Test images both the policy in force and the candidate decided"><i>Compared on</i><b>${a.esc(cmp.n_common ?? '—')}${cmp.n_expected ? ` of ${a.esc(cmp.n_expected)}` : ''} images</b><small>both versions decided</small></span>`;
+  }
   const runRateGate = (exp) => closed(exp).map((c) => rateGate(c.gate)).find(Boolean) || null;
   // The gate's reason as the run recorded it, in words and points (the record uses fractions).
   // Since PR 7's d1f5bd0 a failed gate lists every failed check, joined by "; ".
@@ -443,7 +455,7 @@
       ? `<span class="audit-trade-tol" title="The tolerance this run's gate used">Gate tolerance: ${esc(tolWords(rg))}</span>`
       : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.02, 0.05, 0.1].map((t) => `<option value="${t}"${t === state.tradeTol ? ' selected' : ''}>${t ? `${t * 100}% relative` : 'none'}</option>`).join('')}</select></label>`;
     const note = rg
-      ? "The band is the gate's slack around the step before the picked cycle: a candidate inside it that is better in one of the two rates can be kept. The gate compares only the images both versions decided, so its numbers can differ a little from the points."
+      ? `The band is the gate's slack around the step before the picked cycle: a candidate inside it that is better in one of the two rates can be kept. ${gateBasis(rg) === 'all' ? 'The gate counts every test image, an undecided one as not flagged, while the points use the images the panel decided' : 'The gate compares only the images both versions decided'}, so its numbers can differ a little from the points.`
       : `This run's gate ${exp.gate_mode === 'agent_only' ? 'was its agent alone' : exp.gate_mode === 'off' ? 'was off' : 'decided on macro F1'}. The band shows where a recall and false positive gate with the tolerance above would have let a candidate through, around the step before the picked cycle. It is a view, not the run's decision.`;
     return `<section class="audit-trade" aria-labelledby="auditTradeTitle">
         <div class="audit-trade-head">
@@ -777,8 +789,11 @@
     const nb = before.system?.n;
     const na = after.system?.n;
     const nc = cmp.n_common;
+    const gateSide = gateBasis(c.gate) === 'all'
+      ? `The gate counted all ${nc} test images, an undecided one as not flagged`
+      : `The gate compared only the ${nc} images both versions decided`;
     const note = typeof nc === 'number' && (nc !== nb || nc !== na)
-      ? `<p class="audit-note">The panel's scores here rest on ${typeof nb === 'number' ? nb : '?'} images before and ${typeof na === 'number' ? na : '?'} after: every image where most judges gave an answer. The gate compared only the ${nc} images both versions decided, so its numbers can differ from these.</p>` : '';
+      ? `<p class="audit-note">The panel's scores here rest on ${typeof nb === 'number' ? nb : '?'} images before and ${typeof na === 'number' ? na : '?'} after: every image where most judges gave an answer. ${gateSide}, so its numbers can differ from these.</p>` : '';
     // Classes whose panel F1 moved by half a point or more.
     const pcB = before.system?.per_class || {};
     const pcA = after.system?.per_class || {};
@@ -869,7 +884,8 @@
         <span class="audit-kv"><i>Recall${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.recall_before, 1), fmtPct(g.recall_after, 1))} ${deltaChip(g.recall_before, g.recall_after)}</b><small title="${esc(slackTitle(g.recall_before, rule.recall_unit))}">may fall ${pts(rule.recall_slack)} ${mark(rule.recall_ok)}</small></span>
         <span class="audit-kv"><i>False positives${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.fpr_before, rateDigits(g.fpr_before, g.fpr_after)), fmtPct(g.fpr_after, rateDigits(g.fpr_before, g.fpr_after)))} ${deltaChip(g.fpr_before, g.fpr_after, { lowerBetter: true, digits: rateDigits(g.fpr_before, g.fpr_after) })}</b><small title="${esc(slackTitle(g.fpr_before, rule.fpr_unit))}">may rise ${pts(rule.fpr_slack)} ${mark(rule.fpr_ok)}</small></span>
         ${anchor ? `<span class="audit-kv" title="The same tolerance against the policy the run started from, so small allowed losses cannot add up"><i>Against the start</i><b>${flowHtml(fmtPct(anchor.recall_start, 1), fmtPct(anchor.recall_candidate, 1))} <span class="audit-kv-sub">recall</span></b><b>${flowHtml(fmtPct(anchor.fpr_start, rateDigits(anchor.fpr_start, anchor.fpr_candidate)), fmtPct(anchor.fpr_candidate, rateDigits(anchor.fpr_start, anchor.fpr_candidate)))} <span class="audit-kv-sub">false positives</span></b><small>${mark(anchor.ok)}</small></span>` : ''}
-        ${cmp.n_expected || cmp.n_common ? `<span class="audit-kv" title="Test images both the policy in force and the candidate decided"><i>Compared on</i><b>${esc(cmp.n_common ?? '—')}${cmp.n_expected ? ` of ${esc(cmp.n_expected)}` : ''} images</b></span>` : ''}
+        ${comparedKv(a, g)}
+        ${Array.isArray(g.system_exclude) && g.system_exclude.length ? `<span class="audit-kv" title="Judges the gate leaves out of the panel's vote, fixed when the run started"><i>Left out of the vote</i><b>${g.system_exclude.map((m) => esc(a.seriesName(m))).join(', ')}</b></span>` : ''}
         <span class="audit-kv"><i>Macro F1, for information</i><b>${flowHtml(fmtPct(g.value_before, 2), fmtPct(g.value_after, 2))} ${deltaChip(g.value_before, g.value_after, { digits: 2 })}</b></span>
       </div>
       ${rule.reason ? `<p class="audit-rule${rule.pass ? ' is-pass' : ' is-fail'}"><b>${metricDecides ? 'The rule' : 'The rule, for information'}:</b> ${esc(ruleWords(rule.reason))}</p>` : ''}

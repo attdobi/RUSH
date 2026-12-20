@@ -172,7 +172,9 @@
     const gateBlock = rule ? `<div class="audit-kvs">
         <span class="audit-kv"><i>Recall</i><b>${pct(gate.recall_before)} → ${pct(gate.recall_after)} ${delta(gate.recall_before, gate.recall_after)}</b><small>may fall ${slack(rule.recall_slack)}${rule.recall_ok === false ? ', outside' : ''}</small></span>
         <span class="audit-kv"><i>False positives</i><b>${pct(gate.fpr_before)} → ${pct(gate.fpr_after)} ${delta(gate.fpr_before, gate.fpr_after, true)}</b><small>may rise ${slack(rule.fpr_slack)}${rule.fpr_ok === false ? ', outside' : ''}</small></span>
-        ${gate.comparison?.n_common ? `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)}${gate.comparison.n_expected ? ` of ${count(gate.comparison.n_expected)}` : ''} items</b></span>` : ''}
+        ${gate.comparison?.n_common ? ((gate.basis || gate.comparison.basis) === 'all'
+          ? `<span class="audit-kv" title="Every gate item counts. One the routers left undecided counts as not flagged."><i>Counted</i><b>all ${count(gate.comparison.n_common)} items</b></span>`
+          : `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)}${gate.comparison.n_expected ? ` of ${count(gate.comparison.n_expected)}` : ''} items</b></span>`) : ''}
         <span class="audit-kv"><i>F1, for information</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)}</b></span>
         <span class="audit-kv"><i>Decided</i><b>${esc(label(gate.decision))}</b></span>
       </div>${rule.reason ? `<p class="tt-line"><b>The rule:</b> ${esc((window.rushAudit?.ruleWords || String)(rule.reason))}</p>` : ''}` : gate ? `<div class="audit-kvs">
