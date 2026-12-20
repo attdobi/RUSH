@@ -195,9 +195,12 @@ def _scan(folder: Path, rel: str, extra: list[str], notes: list[str] | None = No
         except (OSError, UnicodeDecodeError):
             continue
         for number, line in enumerate(text.splitlines(), start=1):
-            homes += _redact(line)[1]
+            # The patterns are checked on the line as it will be published, after the home folder
+            # is written as ~ (a patterns file can hold the home folder itself).
+            shown, changed = _redact(line)
+            homes += changed
             for index, literal in enumerate(extra, start=1):
-                if literal and literal in line:
+                if literal and literal in shown:
                     hits.append(f"{name}:{number}: pattern {index} of the patterns file")
             if len(hits) > 20:
                 return hits

@@ -110,6 +110,12 @@ def test_writes_a_home_folder_as_tilde_and_stops_on_a_local_pattern(tmp_path: Pa
     copied = (dst / "data/runs" / RUN_B / "votes.jsonl").read_text()
     assert "alice" not in copied and json.loads(copied)["path"] == "~/work/x.png"
     assert "alice" in (src / "data/runs" / RUN_B / "votes.jsonl").read_text()  # the source is left as it is
+    # A patterns file may hold the home folder itself: it is checked on the text as published.
+    home_dir = "/" + "Users" + "/" + "alice"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    [plan2] = pub.plan_runs(src, elsewhere, extra_patterns=[home_dir])
+    assert not plan2.problems
     # Published again later, the copy counts as the same folder, not as other content.
     [again] = pub.plan_runs(src, dst)
     assert again.skipped == "already on the site"
