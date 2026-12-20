@@ -141,6 +141,33 @@ Suggested home page text (the site work owns the final wording):
 
 > If you hold your hand over a stove, you don't learn "blue rings cause pain"; you learn that fire makes heat and heat damages skin if you stay too long, and you never need to test your neighbor's stove. RUSH teaches AI labelers the same way: each rule in its policy says why a label applies and when it does not, not just which pixels came with it. Our bet, which we are testing, is that strong priors like these keep a labeler from overfitting, so it can learn from a handful of examples, as a person does.
 
+## How the policy grows: one or two rules per step
+
+The policy grows by one or two rules per iteration, so every change in recall and FPR can be traced to the rule that drove it. A full cycle is 10 or 20 iterations, and a run can have several cycles, each starting from the last accepted version (the project owner, 20 December 2026).
+
+| Term | Meaning | In the code today |
+| --- | --- | --- |
+| Iteration (step) | The drafter proposes one or two rules, as new or changed graph nodes or one tree split, and the gate keeps or rejects them | One "cycle" of the loop. The graph arm allows up to 3 changed node files per edit (`--max-changes`, cap 5); the tree arm grows at most one split |
+| Cycle | 10 or 20 iterations over the training pool | One run at `--k-max 10` or `20` (default 5) |
+| Multiple cycles | Further cycles start from the last accepted policy, like epochs | Not one command yet; a run can start from a later version with `--policy-version` |
+
+Why one or two rules at a time:
+
+- **Attribution.** A step's change in recall and FPR then has one primary driver, so the audit trail can say which rule did it and why. With many rules per step the credit is spread, and a shortcut can hide behind a good rule.
+- **A clean test of the priors hypothesis.** Each kept rule carries its own rule level, mechanism and recall and FPR change, so H1 can be read straight off the trail.
+- **The stove.** One experience confirms one rule.
+
+To match this, the graph arm's default should drop to `--max-changes 2`, and a stack of drafts (`--stack-size`) should hold at most two rules, or the record must split the gain per rule.
+
+Each accepted step records and shows:
+
+- The key rule: its text, rule level, mechanism and exceptions.
+- Its change in recall and FPR on validation, from the step before and from the start of the run.
+- The validation images it flipped, wrong to right and right to wrong.
+- When a step kept two rules, each rule's share. For a tree split this is exact, because the flipped images passed through it; for a graph, re-read only the flipped images with each rule alone, a few cents per step.
+
+On the site's 2D plot (misses against false alarms, bottom left better), choosing a step opens a panel on the right with this summary: the primary driver of the improvement, and why it moved recall and FPR. The owner's reference is a slide that plots each point as a change from a baseline, with the good quadrant (more recall, fewer false positives) shaded. The site owns the drawing; this note says what the record behind it must hold.
+
 ## Risks and confounds
 
 | Risk | Why it matters | How the plan handles it |
