@@ -44,7 +44,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r109` (ninth round, fourth commit, its follow-ups, the set names, the flip check, the plainer Run and Results pages and the site-wide simplify pass). Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r110` (ninth round, fourth commit, its follow-ups, the set names, the flip check, the plainer Run and Results pages and the site-wide simplify pass). Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `tree-audit.js`, `lab.js`, `audit.js`, `decision-tree.js`, `prompt-lab.js`. `audit.css` comes right after `lab.css`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -612,6 +612,7 @@ Attila (2026-12-20, 5:34 AM Pacific): "Keep polishing the website. There’s a l
 - Prompt lab graph, below 600 px: one row of tools (search, zoom to selection, reset, full window). The guideline list picker and the zoom-in and zoom-out buttons are hidden there (search and pinch do the same). The "Loaded N nodes" line and the "Policy truth lives in Markdown nodes" note are gone; the foot shows only a loading error.
 - Run form, below 560 px: a picked judge is a short row (mark, name, effort, price, cost badge); the launch line reads "3 judges: GPT-6 Luna (low), …".
 - Checked: prompt-lab, smoke at 390 and 1440 (`RUSH_SMOKE_NO_RUN_DATA=1`), layout (MNIST), run-switch-race, graph-follows-run, hygiene and tree API tests pass; no page wider than the window at 320 px on any view.
+- Follow-up `rush-ui-r110`: the mini's GenAI layout check found the Review table 1305 px wide at 1252 to 1300 px (long GenAI image names). In the table layout the image column now has a 196 px floor, the name wraps inside 136 px, and "4 of 4" stays on one line. Do not make the table's wrapper scroll: a scroll container would hold the sticky table head down inside it.
 
 ### Known, not fixed
 

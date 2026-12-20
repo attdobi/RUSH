@@ -249,6 +249,15 @@ main #adjudicate .adjudicate-misaligned .result-ratio {color:var(--risk-ink);fon
 main #adjudicate .result-ratio {font-variant-numeric:tabular-nums}
 main #adjudicate .result-id {display:inline-grid;gap:1px}
 main #adjudicate .result-id-name {color:var(--text)}
+/* Table layout: a long image name (GenAI file names) wraps inside a capped column, so the table
+   does not widen the page (the mini's layout check, 2026-12-20). The wrapper must not scroll:
+   a scroll container would hold the sticky table head down inside it. */
+@media(min-width:1251px) {
+  main #adjudicate .adjudicate-table td[data-col=image] {min-width:196px}
+  main #adjudicate .adjudicate-table td[data-col=image] .result-id {max-width:136px;vertical-align:top}
+  main #adjudicate .adjudicate-table td[data-col=image] .result-id-name {white-space:normal;overflow-wrap:anywhere}
+  main #adjudicate .adjudicate-table .result-ratio {white-space:nowrap}
+}
 main #adjudicate .result-id .hint {font:450 11px/1.35 var(--font-sans)}
 main #adjudicate td[data-col=boundary] .summary-flag {padding:3px 5px;vertical-align:middle}
 main #adjudicate td[data-col=importance] strong {font-weight:620}
