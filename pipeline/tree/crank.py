@@ -845,6 +845,7 @@ class TreeCrank:
                     allow_label_questions=cfg.allow_label_questions,
                     already_tried=[*tried, *(q for q, _ in tested)],
                     forbidden_terms=record["example_ids"],
+                    reject_format_cues=feedback,
                 )
 
             parsed, meta = self._draft(messages, _parse, k=k, tag=f"drafter-s{j}-r{round_no}")

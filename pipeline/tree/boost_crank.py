@@ -34,7 +34,7 @@ from typing import Any, Mapping, Sequence
 
 from pipeline import experiment as exp
 from pipeline.experiment import soft_gate
-from pipeline.tree import boost, growth
+from pipeline.tree import boost, drafter_quality, growth
 from pipeline.tree.answers import AnswerStore, Question, answers_by_pair
 from pipeline.tree.crank import (
     BudgetExceeded,
@@ -347,6 +347,25 @@ class BoostCrank(TreeCrank):
         record["gate_metrics_after"] = self._model_metrics(d_after, self.gate_ids)
         return record
 
+    def _boost_gate_context(self) -> dict[str, Any]:
+        """The gate rule and the current model's recall and FPR on the gate
+        items, from answers already logged (no call, no gate image id)."""
+        cfg = self.config
+        _, decisions = self._decide_model(self.model, self.gate_ids)
+        votes = growth.votes_from_decisions(decisions)
+        basis = cfg.gate_basis if cfg.gate_objective == "recall_fpr" else "common"
+        now = exp.gate_comparison(votes, votes, {i: self.truth[i] for i in self.gate_ids},
+                                  task=self.task, basis=basis)
+        return drafter_quality.gate_context(
+            rule_text=exp.gate_rule_text(
+                cfg.gate_objective, rel_tol=cfg.gate_rel_tol, abs_tol=cfg.gate_abs_tol,
+                epsilon=cfg.epsilon, min_items=cfg.gate_min_items, basis=cfg.gate_basis,
+                recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol,
+                flip_alpha=cfg.gate_flip_alpha),
+            recall=now.get("recall_before"), fpr=now.get("fpr_before"),
+            recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol,
+            n_gate=len(self.gate_ids))
+
     # ------------------------------------------------------------------
     # One boosting round
 
@@ -359,9 +378,19 @@ class BoostCrank(TreeCrank):
         margins = {pair: d.margin for pair, d in decisions.items()}
         grads = boost.gradients(margins, self.truth, positive_class=pos, fp_cost=cfg.fp_cost)
         hard = boost.hard_items(grads, self.truth, margins, n=cfg.hard_n)
-        easy = boost.easy_items(grads, self.truth, margins, n=cfg.easy_n,
-                                seed=f"{cfg.seed}:{k}",
-                                exclude=[h["image_id"] for h in hard])
+        contrast_pairs: list[dict[str, Any]] = []
+        easy: list[dict[str, Any]] = []
+        if cfg.examples_mode == "contrast":
+            # The easy slot holds the hardest images' partners: an image of
+            # the other class that the rules score about the same.
+            easy = boost.contrast_items(grads, self.truth, margins, hard, n=cfg.easy_n)
+            contrast_pairs = [{"pair": e["pair"], "a": e["partner_of"], "b": e["image_id"]}
+                              for e in easy]
+        if not contrast_pairs:
+            easy = boost.easy_items(grads, self.truth, margins, n=cfg.easy_n,
+                                    seed=f"{cfg.seed}:{k}",
+                                    exclude=[h["image_id"] for h in hard])
+        feedback = cfg.drafter_feedback == "on"
         record: dict[str, Any] = {
             "status": "open",
             "model_before": self.model.version,
@@ -370,6 +399,7 @@ class BoostCrank(TreeCrank):
             "G": round(sum(g for g, _ in grads.values()), 6),
             "H": round(sum(h for _, h in grads.values()), 6),
             "hard": hard, "easy": easy,
+            "contrast_pairs": contrast_pairs,
             "carried_questions": [q for q, _ in carried],
             "drafter": [], "rejected_questions": [],
         }
@@ -378,13 +408,18 @@ class BoostCrank(TreeCrank):
         tried_now = [*self._tried, *(q for q, _ in carried)]
         messages = boost.build_boost_messages(
             model=self.model, hard=hard, easy=easy, max_candidates=cfg.candidates, k=k,
-            tried=tried_now, images=images or None, provider=self.drafter_provider)
+            tried=tried_now, images=images or None, provider=self.drafter_provider,
+            gate_context=self._boost_gate_context() if feedback else None,
+            tried_questions=(drafter_quality.tried_table(self._tried_rows) or None
+                             if feedback else None),
+            contrast_pairs=contrast_pairs or None)
 
         def _parse(raw: str) -> Any:
             return boost.parse_boost_candidates(
                 raw, model=self.model, max_candidates=cfg.candidates,
                 allow_label_questions=cfg.allow_label_questions, already_tried=tried_now,
-                forbidden_terms=[e["image_id"] for e in examples])
+                forbidden_terms=[e["image_id"] for e in examples],
+                reject_format_cues=feedback)
 
         parsed, meta = self._draft(messages, _parse, k=k, tag="boost-drafter")
         record["drafter"].append(meta)
@@ -412,17 +447,37 @@ class BoostCrank(TreeCrank):
         settings = boost.GrowSettings(
             max_depth=cfg.boost_depth, reg_lambda=cfg.reg_lambda, gamma=cfg.min_split_loss,
             learning_rate=cfg.learning_rate, min_child_weight=cfg.min_child_weight,
-            min_leaf=cfg.min_leaf, alpha=cfg.chance_alpha, n_permutations=cfg.permutations)
+            min_leaf=cfg.min_leaf, alpha=cfg.chance_alpha, n_permutations=cfg.permutations,
+            screen_min_yes=cfg.screen_min_yes, screen_min_agreement=cfg.screen_min_agreement)
         n_accepted = int(self.state.get("n_accepted", 0))
         version = f"b{n_accepted + 1}"
         rnd, grown = boost.grow_round(
             candidates, pairs, by_q, grads, area=cfg.area, classes=self.task.classes,
             positive_class=pos, n_models=len(cfg.models), settings=settings,
-            seed=f"{cfg.seed}:{k}", version=version)
+            seed=f"{cfg.seed}:{k}", version=version, truth=self.truth)
         record["growth"] = grown
         carried_texts = {q for q, _ in carried}
+        root_q = (rnd.tree.node("r").question if rnd is not None else None)
+        chosen_rows: list[dict[str, Any]] = []
         for row in grown["candidates"]:
             row["carried"] = row["question"] in carried_texts
+            quality = drafter_quality.candidate_quality(
+                row.get("counts_yes"), row.get("counts_no"), positive_class=pos,
+                router_agreement=row.get("router_agreement"))
+            row["quality"] = quality
+            self._qualities.append(quality)
+            tried_row = {
+                "question": row["question"], "cycle_k": k, "where": "root",
+                "separation": quality["separation"], "n_yes": quality["n_yes"],
+                "router_agreement": quality["router_agreement"],
+                "outcome": ("chosen, validation gate pending" if row["question"] == root_q
+                            else f"rejected: {row.get('reject_reason')}"
+                            if not row.get("valid") else "not chosen"),
+            }
+            self._tried_rows.append(tried_row)
+            if row["question"] == root_q:
+                chosen_rows.append(tried_row)
+        self.state["drafter_quality"] = drafter_quality.hit_rate(self._qualities)
         near = sorted((c for c in grown["candidates"]
                        if not c["valid"] and c["gain"] > 0 and c["n_yes"] and c["n_no"]),
                       key=lambda c: (-c["gain"], c["question_id"]))[: cfg.carry_over]
@@ -448,6 +503,9 @@ class BoostCrank(TreeCrank):
             "kind": "rule", "questions": grown.get("questions", []),
             "weights": grown.get("weights"), "accepted": bool(gate["accept"]),
         }]
+        for tried_row in chosen_rows:
+            tried_row["outcome"] = ("kept" if gate["accept"]
+                                    else "rejected: the validation gate did not accept it")
         if gate["accept"]:
             carried.clear()
             record["carry_next"] = []

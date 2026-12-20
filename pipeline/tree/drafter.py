@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
-from pipeline.tree.drafter_quality import DRAFTER_FEEDBACK_GUIDANCE
+from pipeline.tree.drafter_quality import DRAFTER_FEEDBACK_GUIDANCE, format_cue_reason
 from pipeline.tree.model import DecisionTree, normalize_question, question_id
 
 MAX_QUESTION_CHARS = 300
@@ -265,6 +265,7 @@ def parse_candidates(
     allow_label_questions: bool = False,
     already_tried: Sequence[str] = (),
     forbidden_terms: Sequence[str] = (),
+    reject_format_cues: bool = False,
 ) -> tuple[list[Candidate], list[dict[str, str]]]:
     """Parse the drafter's JSON into candidates.
 
@@ -308,6 +309,8 @@ def parse_candidates(
             reason = "already tried at this leaf"
         elif any(term in text.lower() for term in forbidden):
             reason = "names a specific training item"
+        elif reject_format_cues and format_cue_reason(text):
+            reason = format_cue_reason(text)
         elif not allow_label_questions:
             reason = label_leak_reason(text, area=tree.area, classes=tree.classes)
         if reason:

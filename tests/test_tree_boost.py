@@ -16,7 +16,7 @@ import pytest
 
 from pipeline.experiment.split_plan import build_split_plan
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
-from pipeline.tree import boost
+from pipeline.tree import boost, drafter_quality
 from pipeline.tree.answers import FakeRouter, ImageRef
 from pipeline.tree.boost_crank import BoostConfig, BoostCrank
 from pipeline.tree.crank import ValidationLocked
@@ -262,3 +262,61 @@ def test_hard_gate_is_the_default_and_soft_allows_only_one_rate_worse() -> None:
     ok, rec = soft_gate.combine_with_guardrails(dict(loss), rule, both_worse)
     assert not ok and not rec["one_rate_worse_at_most"]
     assert "only one may get worse" in rec["reason"]
+
+
+# ---------------------------------------------------------------------------
+# Drafter fixes (plan step G, docs/drafter-acceptance-review.md)
+
+
+def test_boost_screen_counts_and_format_guard() -> None:
+    pairs, truth, q, noise, answers, grads = _perfect_world()
+    ev = boost.evaluate_question(q, pairs, answers[question_id(q)], grads, n_models=2,
+                                 truth=truth)
+    assert sum(ev.counts_yes.values()) == ev.n_yes and ev.counts_yes.get(POS)
+    # The screen refuses a question with too few yes answers before the chance test.
+    few = boost.evaluate_question(q, pairs, answers[question_id(q)], grads, n_models=2,
+                                  screen_min_yes=10_000)
+    assert not few.valid and few.reject_reason.startswith("screen:")
+    model = boost.BoostedTrees.from_seed_tree(_seed_tree(), positive_class=POS)
+    raw = json.dumps({"candidates": [{"question": "Are the image's width and height equal?"},
+                                     {"question": "Do the eye reflections differ?"}]})
+    kept, rejected = boost.parse_boost_candidates(raw, model=model, max_candidates=3,
+                                                  reject_format_cues=True)
+    assert [k for k, _ in kept] == ["Do the eye reflections differ?"]
+    assert "image file" in rejected[0]["reason"]
+    kept_all, _ = boost.parse_boost_candidates(raw, model=model, max_candidates=3)
+    assert len(kept_all) == 2   # off by default
+
+
+def test_contrast_items_pair_the_other_class_at_a_similar_score() -> None:
+    truth = {"a1": POS, "a2": POS, "r1": NEG, "r2": NEG, "r3": NEG}
+    margins = {("a1", "m"): -2.0, ("a2", "m"): 1.5, ("r1", "m"): -1.9, ("r2", "m"): 0.0,
+               ("r3", "m"): 1.0}
+    grads = boost.gradients(margins, truth, positive_class=POS)
+    hard = boost.hard_items(grads, truth, margins, n=1)
+    assert hard[0]["image_id"] == "a1"
+    partners = boost.contrast_items(grads, truth, margins, hard, n=5)
+    assert len(partners) == 1 and partners[0]["image_id"] == "r1"
+    assert partners[0]["pair"] == 1 and partners[0]["partner_of"] == "a1"
+
+
+def test_boost_feedback_packet_and_hit_rate(tmp_path: Path) -> None:
+    plan, truth, images = _world()
+    strategy = weak_signal_strategy(truth, POS, max_strength=0.7, router_noise=0.05, seed=3)
+    drafter = _counting_drafter()
+    crank = _boost(tmp_path, plan=plan, truth=truth, images=images, strategy=strategy,
+                   drafter=drafter, init_tree=_seed_tree(), k_max=2, drafter_feedback="on",
+                   examples_mode="contrast", screen_min_yes=10, screen_min_agreement=0.7)
+    state = crank.run()
+    assert state["status"] == "completed", state.get("error")
+    first, second = (json.loads(c[1]["content"]) for c in drafter.calls[:2])
+    assert "gate_context" in first and first["gate_context"]["validation_images"] == 60
+    assert "tried_questions" not in first        # nothing measured yet
+    rows = second["tried_questions"]
+    assert rows and all("separation" in r and "router_agreement" in r for r in rows)
+    assert drafter.calls[0][0]["content"].endswith(drafter_quality.DRAFTER_FEEDBACK_GUIDANCE)
+    assert first.get("contrast_pairs")
+    dq = state["drafter_quality"]
+    assert dq["n_candidates"] >= 4 and dq["hit_rate"] is not None
+    cycle = state["cycles"][1]
+    assert all("quality" in c for c in cycle["round"]["growth"]["candidates"])

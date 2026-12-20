@@ -387,6 +387,30 @@ def easy_items(
     return sorted(rng.sample(rows, n), key=lambda r: r["image_id"])
 
 
+def contrast_items(
+    grads: Mapping[Pair, tuple[float, float]], truth: Mapping[str, str],
+    margins: Mapping[Pair, float], hard: Sequence[Mapping[str, Any]], *, n: int,
+) -> list[dict[str, Any]]:
+    """Contrast partners for the hardest images: for each of the first ``n``
+    hard images, the image of another class (not hard, not used yet) whose
+    current P(positive) is closest, i.e. one the rules treat the same way.
+    Each row carries ``pair`` (1-based) and ``partner_of``."""
+    rows = hard_items(grads, truth, margins, n=-1)
+    hard_ids = {str(h.get("image_id")) for h in hard}
+    pool = [r for r in rows if r["image_id"] not in hard_ids]
+    used: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for idx, h in enumerate(hard[: max(0, n)], start=1):
+        options = [r for r in pool if r["truth"] != h.get("truth") and r["image_id"] not in used]
+        if not options:
+            continue
+        p = float(h.get("mean_p_positive") or 0.5)
+        best = min(options, key=lambda r: (abs(r["mean_p_positive"] - p), r["image_id"]))
+        used.add(best["image_id"])
+        out.append({**best, "pair": idx, "partner_of": h.get("image_id")})
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Scoring one candidate question
 
@@ -431,6 +455,9 @@ class QuestionEval:
     reject_reason: str | None = None
     rationale: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+    # Class counts of the samples on each branch (when truth is given).
+    counts_yes: dict[str, int] = field(default_factory=dict)
+    counts_no: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         out = asdict(self)
@@ -515,8 +542,16 @@ def evaluate_question(
     n_permutations: int = 200,
     seed: int | str = 0,
     rationale: str = "",
+    truth: Mapping[str, str] | None = None,
+    screen_min_yes: int = 0,
+    screen_min_agreement: float = 0.0,
 ) -> QuestionEval:
     """Score ``question`` as a split of ``pairs`` by Newton gain.
+
+    ``truth`` (optional) records the class counts on each branch. The screen
+    (``screen_min_yes`` yes samples, judges agreeing on ``screen_min_agreement``
+    of images; 0 = off) runs before the chance test, see
+    :func:`pipeline.tree.drafter_quality.screen`.
 
     Valid when both children keep ``min_child_weight`` of hessian and
     ``min_leaf`` effective images, the gain (after ``gamma``) is positive,
@@ -549,6 +584,11 @@ def evaluate_question(
         w_no=leaf_weight(gn, hn, reg_lambda=reg_lambda, learning_rate=learning_rate),
         router_agreement=agreement, rationale=rationale,
     )
+    if truth is not None:
+        for pair in pairs:
+            side = ev.counts_yes if branch[pair] == YES else ev.counts_no
+            label = str(truth.get(pair[0]))
+            side[label] = side.get(label, 0) + 1
     floor = min_leaf * max(1, n_models)
     if not pairs:
         ev.valid, ev.reject_reason = False, "no samples"
@@ -565,6 +605,10 @@ def evaluate_question(
     elif gain <= 0:
         ev.valid = False
         ev.reject_reason = f"gain {gain:.4g} not above gamma {gamma:g}"
+    elif (screen_min_yes > 0 or screen_min_agreement > 0) and _screen_reason(
+            ev, screen_min_yes, screen_min_agreement):
+        ev.valid = False
+        ev.reject_reason = _screen_reason(ev, screen_min_yes, screen_min_agreement)
     elif alpha > 0:
         level = alpha / max(1, n_candidates)
         ev.alpha = round(level, 6)
@@ -580,6 +624,13 @@ def evaluate_question(
     return ev
 
 
+def _screen_reason(ev: QuestionEval, min_yes: int, min_agreement: float) -> str | None:
+    from pipeline.tree.drafter_quality import screen
+
+    return screen({"n_yes": ev.n_yes, "router_agreement": ev.router_agreement},
+                  min_yes=min_yes, min_agreement=min_agreement)
+
+
 @dataclass
 class GrowSettings:
     max_depth: int = 2
@@ -590,6 +641,8 @@ class GrowSettings:
     min_leaf: int = 3
     alpha: float = 0.05
     n_permutations: int = 200
+    screen_min_yes: int = 0
+    screen_min_agreement: float = 0.0
 
 
 def grow_round(
@@ -605,6 +658,7 @@ def grow_round(
     settings: GrowSettings,
     seed: int | str,
     version: str,
+    truth: Mapping[str, str] | None = None,
 ) -> tuple[BoostRound | None, dict[str, Any]]:
     """Fit one round (a stump, or depth 2) over ``candidates`` by Newton gain.
 
@@ -624,6 +678,8 @@ def grow_round(
             gamma=s.gamma, learning_rate=s.learning_rate,
             min_child_weight=s.min_child_weight, min_leaf=s.min_leaf, alpha=s.alpha,
             n_candidates=n_cand, n_permutations=s.n_permutations, seed=seed, rationale=r,
+            truth=truth, screen_min_yes=s.screen_min_yes,
+            screen_min_agreement=s.screen_min_agreement,
         )
 
     evals = [_eval(q, r, pairs, "r", len(candidates)) for q, r in candidates]
@@ -744,8 +800,16 @@ def build_boost_messages(
     tried: Sequence[str] = (),
     images: Sequence[Mapping[str, Any]] | None = None,
     provider: str = "openai",
+    gate_context: Mapping[str, Any] | None = None,
+    tried_questions: Sequence[Mapping[str, Any]] | None = None,
+    contrast_pairs: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """The drafter packet for one boosting round (training images only)."""
+    """The drafter packet for one boosting round (training images only).
+
+    ``gate_context``, ``tried_questions`` and ``contrast_pairs`` are the
+    drafter fixes (``pipeline.tree.drafter_quality``); when any is given the
+    payload carries it and the system prompt gains ``DRAFTER_FEEDBACK_GUIDANCE``.
+    With ``contrast_pairs`` the easy images are the hard images' partners."""
     payload: dict[str, Any] = {
         "task": ("Propose yes/no questions that separate the hard positives from "
                  "the hard negatives."),
@@ -763,9 +827,18 @@ def build_boost_messages(
     }
     if tried:
         payload["questions_already_tried"] = list(dict.fromkeys(tried))
-    system = {"role": "system",
-              "content": boost_drafter_system_prompt(area=model.area,
-                                                     max_candidates=max_candidates)}
+    if gate_context:
+        payload["gate_context"] = dict(gate_context)
+    if tried_questions:
+        payload["tried_questions"] = [dict(row) for row in tried_questions]
+    if contrast_pairs:
+        payload["contrast_pairs"] = [dict(row) for row in contrast_pairs]
+    system_text = boost_drafter_system_prompt(area=model.area, max_candidates=max_candidates)
+    if gate_context or tried_questions or contrast_pairs:
+        from pipeline.tree.drafter_quality import DRAFTER_FEEDBACK_GUIDANCE
+
+        system_text += "\n\n" + DRAFTER_FEEDBACK_GUIDANCE
+    system = {"role": "system", "content": system_text}
     if not images:
         return [system, {"role": "user", "content": json.dumps(payload, indent=2)}]
     parts: list[dict[str, Any]] = [
@@ -775,10 +848,16 @@ def build_boost_messages(
     ]
     kinds = {str(h.get("image_id")): "HARD" for h in hard}
     kinds.update({str(e.get("image_id")): "EASY" for e in easy})
+    pair_of: dict[str, int] = {}
+    for row in contrast_pairs or ():
+        pair_of[str(row.get("a"))] = int(row.get("pair") or 0)
+        pair_of[str(row.get("b"))] = int(row.get("pair") or 0)
     for image in images:
+        image_id = str(image.get("image_id"))
+        pair_note = f" (pair {pair_of[image_id]})" if image_id in pair_of else ""
         parts.append({"type": "text", "text": (
-            f"{kinds.get(str(image.get('image_id')), 'example')} {image.get('image_id')}"
-            f" — true label: {image.get('truth')}")})
+            f"{kinds.get(image_id, 'example')} {image.get('image_id')}"
+            f" — true label: {image.get('truth')}{pair_note}")})
         mime = image.get("mime_type") or "image/jpeg"
         if provider == "anthropic":
             parts.append({"type": "image", "source": {"type": "base64", "media_type": mime,
@@ -797,6 +876,7 @@ def parse_boost_candidates(
     allow_label_questions: bool = False,
     already_tried: Sequence[str] = (),
     forbidden_terms: Sequence[str] = (),
+    reject_format_cues: bool = False,
 ) -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
     """Parse the drafter's JSON into (question, rationale) candidates.
 
@@ -804,6 +884,7 @@ def parse_boost_candidates(
     of a question in the model or already tried, no training item ids.
     """
     from pipeline.tree.drafter import MAX_QUESTION_CHARS, _loads_object, label_leak_reason
+    from pipeline.tree.drafter_quality import format_cue_reason
 
     obj = _loads_object(raw)
     entries = obj.get("candidates") if isinstance(obj, dict) else obj
@@ -837,6 +918,8 @@ def parse_boost_candidates(
             reason = "already tried"
         elif any(term in text.lower() for term in forbidden):
             reason = "names a specific training item"
+        elif reject_format_cues and format_cue_reason(text):
+            reason = format_cue_reason(text)
         elif not allow_label_questions:
             reason = label_leak_reason(text, area=model.area, classes=model.classes)
         if reason:

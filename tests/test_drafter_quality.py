@@ -66,3 +66,26 @@ def test_gate_context_and_guidance_name_the_rule() -> None:
     assert ctx["current_fpr"] == 0.1 and ctx["validation_images"] == 200
     text = dq.DRAFTER_FEEDBACK_GUIDANCE
     assert "false positive" in text and "tried_questions" in text and "contrast_pairs" in text
+
+
+def test_format_cues_are_named_and_the_tree_parser_can_refuse_them() -> None:
+    import json
+
+    from pipeline.tree.drafter import parse_candidates
+    from pipeline.tree.model import DecisionTree
+
+    # The 20 December tree run on gate200 drafted this one (recall 0.07 -> 0.87,
+    # FPR 0.00 -> 0.41 at the gate).
+    assert dq.format_cue_reason("Are the image's width and height equal?")
+    assert dq.format_cue_reason("Is there visible JPEG compression blocking?")
+    assert dq.format_cue_reason("Are the hands deformed?") is None
+    tree = DecisionTree.stump(area="Generative_AI", classes=("gen_ai", "not_gen_ai"),
+                              label="not_gen_ai")
+    raw = json.dumps({"candidates": [{"question": "Is the image resolution low?"},
+                                     {"question": "Do shadows fall two ways?"}]})
+    ok, rejected = parse_candidates(raw, tree=tree, leaf_id="r", max_candidates=3,
+                                    reject_format_cues=True)
+    assert [c.question for c in ok] == ["Do shadows fall two ways?"]
+    assert "image file" in rejected[0]["reason"]
+    ok_all, _ = parse_candidates(raw, tree=tree, leaf_id="r", max_candidates=3)
+    assert len(ok_all) == 2

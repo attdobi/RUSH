@@ -26,6 +26,7 @@ None of this calls a model.
 """
 from __future__ import annotations
 
+import re
 import statistics
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -140,6 +141,30 @@ def tried_table(rows: Sequence[Mapping[str, Any]], *,
     return list(latest.values())[-limit:]
 
 
+# Questions about the image FILE rather than its content. They separate the
+# classes through how the data set was collected (the 20 December tree run on
+# gate200 drafted "Are the image's width and height equal?": recall 0.07 to
+# 0.87 at the gate, FPR 0.00 to 0.41), not through how an image was made.
+_FORMAT_CUE = re.compile(
+    r"\b(aspect[ -]ratio|width and height|height and width|square (image|frame|format)"
+    r"|(image|file|pixel) (size|dimensions?|format)|resolution|megapixels?"
+    r"|portrait or landscape|landscape or portrait|orientation of the (image|frame)"
+    r"|jpe?g|png|webp|heic|file type|compress(ed|ion)|exif|metadata"
+    r"|letterbox(ed|ing)?|black bars?|padding|cropp?ed to)\b",
+    re.IGNORECASE,
+)
+
+
+def format_cue_reason(question: str) -> str | None:
+    """Why ``question`` is about the image file (size, shape, format,
+    compression, metadata) rather than what it shows, or None."""
+    m = _FORMAT_CUE.search(question or "")
+    if m is None:
+        return None
+    return (f"asks about the image file ('{m.group(0)}'), a data set shortcut, "
+            "not evidence of how the image was made")
+
+
 def gate_context(*, rule_text: str, recall: float | None, fpr: float | None,
                  recall_tol: float, fpr_tol: float, n_gate: int) -> dict[str, Any]:
     """What the drafter is told about the gate (no image ids)."""
@@ -166,9 +191,12 @@ DRAFTER_FEEDBACK_GUIDANCE = (
     "that sends real photos to the generated side raises the false positive "
     "rate and is rejected. So ask about evidence of HOW the image was made "
     "(rendering, light and shadow physics, reflections, text, anatomy, "
-    "repeated textures, sensor noise and compression traces), not WHAT it "
-    "shows: a subject (an animal, a face, glasses) is not evidence unless the "
-    "counts show that subject is where the errors are. "
+    "repeated textures, lens and sensor behaviour), not WHAT it shows: a "
+    "subject (an animal, a face, glasses) is not evidence unless the counts "
+    "show that subject is where the errors are. Never ask about the image "
+    "file: its size, width and height or aspect ratio, resolution, borders, "
+    "compression, file format or metadata. Those reflect how the data set "
+    "was collected and are rejected. "
     "TRIED QUESTIONS. tried_questions lists every question this run has "
     "already measured, with its separation (the yes rate on the positive "
     "class minus the yes rate on the others: near 0 means it does not "
@@ -190,6 +218,7 @@ __all__ = [
     "HIT_MIN_AGREEMENT",
     "HIT_MIN_SEPARATION",
     "candidate_quality",
+    "format_cue_reason",
     "gate_context",
     "hit_rate",
     "is_hit",
