@@ -254,7 +254,9 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
 
         # ----- experiment crank (seeded PPO iteration runs) ----------------
         if method == "GET" and path == "/api/experiments":
-            status, body = handlers_experiment.handle_list_experiments(handler.repo_root)
+            status, body = handlers_experiment.handle_list_experiments(
+                handler.repo_root, jobs_fn=registry.list_jobs
+            )
             send_json(handler, status, body)
             return
         if method == "GET" and path == "/api/area-stats":
@@ -320,7 +322,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             experiment_id = exp_parts[3]
             if method == "GET" and len(exp_parts) == 4:
                 status, body = handlers_experiment.handle_get_experiment(
-                    handler.repo_root, experiment_id
+                    handler.repo_root, experiment_id, jobs_fn=registry.list_jobs
                 )
                 send_json(handler, status, body)
                 return

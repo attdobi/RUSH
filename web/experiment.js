@@ -313,7 +313,7 @@
       no_misalignments: 'nothing to fix',
       failed: 'failed',
       stopped: 'stopped',
-      open: 'running',
+      open: state.current?.status === 'unfinished' ? 'did not finish' : 'running',
       // PR 7 2c9949c (--stack-size): the draft passed its screen and waits for the gate with others.
       stacked: 'stacked'
     }[status] || status;
@@ -531,7 +531,20 @@
   const OLD_RUN_DAYS = 30;
   const runDate = (e) => { const t = Date.parse(e?.started_at || ''); return Number.isFinite(t) ? new Date(t) : null; };
   const isOldRun = (e) => { const d = runDate(e); return !!d && Date.now() - d.getTime() > OLD_RUN_DAYS * 864e5; };
-  const STATUS_WORD = { completed: 'finished', running: 'running', stopped: 'stopped', failed: 'failed', open: 'running' };
+  const STATUS_WORD = { completed: 'finished', running: 'running', stopped: 'stopped', failed: 'failed', open: 'running', unfinished: 'unfinished' };
+  // A record can say "running" long after its job died: the server marks such a run `stalled`
+  // (a dead job, or no change for two hours) with the time of its last update. The page calls it
+  // unfinished (Attila, 2026-12-20, on July's MNIST run #10: "It says running"). Cycles keep
+  // their recorded status; a cycle left open in an unfinished run reads "did not finish".
+  function settleRun(e) {
+    if (e && e.stalled && (e.status === 'running' || e.status === 'open')) {
+      e.recorded_status = e.status;
+      e.status = 'unfinished';
+    }
+    return e;
+  }
+  const lastUpdate = (e) => { const t = Date.parse(e?.last_activity_at || e?.finished_at || e?.started_at || ''); return Number.isFinite(t) ? new Date(t) : null; };
+  const longDate = (d) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   function runOptionLabel(e, list) {
     const d = runDate(e);
     const day = d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'no date';
@@ -616,7 +629,7 @@
     const names = (ids || []).map(modelName);
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
   };
-  window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
+  window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, lastUpdate, longDate, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
 
   async function loadList(preserveSelection = true) {
     let payload;
@@ -631,7 +644,7 @@
       return;
     }
     const area = activeArea();
-    state.list = (payload?.experiments || []).filter((e) => e.area === area);
+    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settleRun);
     const select = $('#experimentSelect');
     const previous = preserveSelection ? select.value : '';
     select.innerHTML = state.list.length
@@ -690,7 +703,7 @@
       return;
     }
     if (seq !== detailSeq) return;
-    state.current = detail;
+    state.current = settleRun(detail);
     setRunBusy(false);
     renderDetail();
     schedulePoll();
@@ -888,7 +901,7 @@
   }
 
   const RUN_STATUS_CHIP = {
-    completed: 'ui-chip--good', running: 'ui-chip--cool', failed: 'ui-chip--risk', stopped: 'ui-chip--warm'
+    completed: 'ui-chip--good', running: 'ui-chip--cool', failed: 'ui-chip--risk', stopped: 'ui-chip--warm', unfinished: 'ui-chip--warm'
   };
 
   // Status as a chip, then the rest of the phase line. Live runs stream their
@@ -902,6 +915,10 @@
     if (detail.toLowerCase().startsWith(`${status.toLowerCase()}:`)) detail = detail.slice(status.length + 1);
     else if (detail === status) detail = '';
     if (status === 'completed') detail = '';
+    if (status === 'unfinished') {
+      const last = lastUpdate(exp);
+      detail = last ? `stopped without finishing; last update ${longDate(last)}, ${last.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'stopped without finishing';
+    }
     detail = detail.trim().replace(/\s*->\s*/g, ' \u2192 ');
     statusLine.innerHTML = `<span class="ui-chip ${running ? '' : 'ui-chip--dot '}${RUN_STATUS_CHIP[status] || ''}">`
       + `${running ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(STATUS_WORD[status] || status || 'unknown')}</span>`
@@ -956,7 +973,9 @@
       completed: 'finished',
       running: `is running, ${plural(tried.length, 'cycle')} of ${exp.k_max ?? '?'} done`,
       stopped: `stopped after ${plural(tried.length, 'cycle')}`,
-      failed: `failed after ${plural(tried.length, 'cycle')}`
+      failed: `failed after ${plural(tried.length, 'cycle')}`,
+      unfinished: `stopped without finishing${lastUpdate(exp) ? ` on ${longDate(lastUpdate(exp))}` : ''}, ${cycles.some((c) => c.k >= 1 && c.status === 'open')
+        ? `during cycle ${cycles.filter((c) => c.k >= 1 && c.status === 'open').pop().k}` : `after ${plural(tried.length, 'cycle')}`} of ${exp.k_max ?? '?'}`
     }[exp.status] || String(exp.status || '');
     const kept = tried.length
       ? `It kept ${accepted.length} of ${plural(tried.length, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`

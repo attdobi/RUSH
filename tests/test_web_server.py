@@ -754,3 +754,51 @@ def test_handle_adjudication_review_records_and_returns_queue(tmp_path) -> None:
             assert False, f"expected APIError for {bad}"
         except APIError:
             pass
+
+
+def test_a_run_that_stopped_without_finishing_reads_as_stalled(tmp_path: Path) -> None:
+    """Attila, 2026-12-20: MNIST run #10 from July still said "running"."""
+    from datetime import datetime, timezone
+
+    from pipeline import experiment as exp
+    from pipeline.web import handlers_experiment as he
+
+    old = exp.mint_experiment_id()
+    exp.write_state(tmp_path, {
+        "experiment_id": old, "area": "MNIST_Digits", "status": "running",
+        "started_at": "2026-07-07T15:16:14+00:00",
+        "cycles": [{"k": 0, "started_at": "2026-07-07T15:16:14+00:00"},
+                   {"k": 1, "status": "open", "started_at": "2026-07-07T15:22:26+00:00"}],
+    })
+    state = exp.load_state(tmp_path, old)
+    state["updated_at"] = "2026-07-07T15:34:19+00:00"
+    exp.state_path(tmp_path, old).write_text(json.dumps(state), encoding="utf-8")
+    now = datetime(2026, 12, 20, 20, 0, tzinfo=timezone.utc)
+
+    entry = {"experiment_id": old, "status": "running"}
+    he.annotate_liveness(entry, state, [], now=now)
+    assert entry == {"experiment_id": old, "status": "running",
+                     "last_activity_at": "2026-07-07T15:34:19+00:00", "stalled": True}
+
+    # A recent command-line run with no job is still running.
+    fresh = {"experiment_id": old, "status": "running"}
+    he.annotate_liveness(fresh, {**state, "updated_at": "2026-12-20T19:30:00Z"}, [], now=now)
+    assert fresh["stalled"] is False
+
+    # The server's own job decides when it knows the run.
+    alive = {"experiment_id": old, "status": "open"}
+    he.annotate_liveness(alive, state, [{"experiment_id": old, "running": True}], now=now)
+    assert alive["stalled"] is False
+    dead = {"experiment_id": old, "status": "running"}
+    he.annotate_liveness(dead, {**state, "updated_at": "2026-12-20T19:59:00Z"},
+                         [{"experiment_id": old, "running": False}], now=now)
+    assert dead["stalled"] is True
+
+    # Finished runs are left alone; the endpoints carry the flag.
+    done = {"experiment_id": old, "status": "completed"}
+    he.annotate_liveness(done, state, [], now=now)
+    assert "stalled" not in done
+    _, body = he.handle_list_experiments(tmp_path, jobs_fn=lambda: [])
+    assert body["experiments"][0]["stalled"] is True
+    _, detail = he.handle_get_experiment(tmp_path, old, jobs_fn=lambda: [])
+    assert detail["stalled"] is True and detail["last_activity_at"]

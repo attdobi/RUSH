@@ -65,7 +65,9 @@
   const shortModel = (id) => String(id || '').split('/').pop();
   const judgeName = (id) => (window.rushRunPicker?.modelName ? window.rushRunPicker.modelName(String(id || ''))
     : window.RushCatalog?.displayName ? window.RushCatalog.displayName(String(id || '')) : shortModel(id));
-  const CYCLE_WORD = { accepted: 'kept', skipped: 'not kept', no_misalignments: 'nothing to fix', failed: 'failed', stopped: 'stopped', open: 'running' };
+  const CYCLE_WORD = { accepted: 'kept', skipped: 'not kept', no_misalignments: 'nothing to fix', failed: 'failed', stopped: 'stopped', open: 'running', stacked: 'waiting for the gate' };
+  // A cycle left open in a run that stopped without finishing did not finish (it is not running).
+  const cycleWord = (status) => (status === 'open' && state.exp?.status === 'unfinished' ? 'did not finish' : (CYCLE_WORD[status] || status || ''));
 
   // ---- pickers --------------------------------------------------------------
 
@@ -84,7 +86,8 @@
       return;
     }
     const area = activeArea();
-    state.list = (payload?.experiments || []).filter((e) => e.area === area);
+    const settle = window.rushRunPicker?.settle || ((e) => e);
+    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settle);
     const select = $('#summaryRunSelect');
     const previous = preserve ? select.value : '';
     select.innerHTML = state.list.length
@@ -117,11 +120,11 @@
       return;
     }
     if (token !== state.expToken) return; // superseded by a newer selection
-    state.exp = exp;
+    state.exp = window.rushRunPicker?.settle ? window.rushRunPicker.settle(exp) : exp;
     const cycles = (state.exp.cycles || []).filter((c) => typeof c.k === 'number');
     const cycleSelect = $('#summaryCycleSelect');
     cycleSelect.innerHTML = cycles.map((c) => {
-      const label = c.k === 0 ? 'Start' : `Cycle ${c.k} · ${CYCLE_WORD[c.status] || c.status}`;
+      const label = c.k === 0 ? 'Start' : `Cycle ${c.k} · ${cycleWord(c.status)}`;
       return `<option value="${c.k}">${esc(label)}</option>`;
     }).join('') || '<option value="">—</option>';
     // Default to the last cycle with anything to show.
@@ -211,6 +214,24 @@
     return top[0][0];
   }
 
+  // Which run this is and how old (Attila, 2026-12-20: an August-looking run read as current).
+  // Shown for a run older than 30 days or one that stopped without finishing.
+  function runNote(exp) {
+    const rp = window.rushRunPicker;
+    const t = Date.parse(exp?.started_at || '');
+    if (!rp || !Number.isFinite(t)) return '';
+    const unfinished = exp.status === 'unfinished';
+    if (!unfinished && !rp.isOld(exp)) return '';
+    const last = rp.lastUpdate(exp);
+    const judges = rp.judgeNames ? rp.judgeNames(exp.judge_models || []) : '';
+    const when = rp.longDate(new Date(t));
+    const lead = unfinished
+      ? `<b>Run #${esc(exp.run_number)} stopped without finishing.</b> ${last && rp.longDate(last) !== when
+        ? `It started on ${esc(when)}; its last update was on ${esc(rp.longDate(last))}.` : `It started and stopped on ${esc(when)}.`}`
+      : `<b>An older run.</b> Run #${esc(exp.run_number)} ran on ${esc(when)}.`;
+    return `<p class="hx-old-note summary-run-note">${lead}${judges ? ` Its judges were ${esc(judges)}.` : ''} The newest runs are at the top of the run picker.</p>`;
+  }
+
   // The picked cycle in one or two sentences (2026-12-20: the tile grid read as a form).
   function renderCycleCard() {
     const host = $('#summaryCycleCard');
@@ -232,7 +253,8 @@
     if (cycle.k === 0) head = `<b>The start of run #${esc(exp.run_number)}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
     else if (cycle.status === 'accepted') head = `<b>Cycle ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
     else if (cycle.status === 'skipped') head = `<b>Cycle ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
-    else head = `<b>Cycle ${esc(cycle.k)}: ${esc(CYCLE_WORD[cycle.status] || cycle.status || '')}.</b>`;
+    else if (cycle.status === 'open' && exp.status === 'unfinished') head = `<b>Cycle ${esc(cycle.k)} did not finish.</b> The run stopped before this cycle ended; these are the answers stored by then.`;
+    else head = `<b>Cycle ${esc(cycle.k)}: ${esc(cycleWord(cycle.status))}.</b>`;
     let scores = '';
     if (gate.objective === 'recall_fpr' && num(gate.recall_before)) {
       scores = ` On the validation images recall went from ${fmtPct(gate.recall_before)} to ${fmtPct(gate.recall_after)}${pts(gate.recall_before, gate.recall_after)} and false positives from ${fmtPct(gate.fpr_before)} to ${fmtPct(gate.fpr_after)}${pts(gate.fpr_before, gate.fpr_after)}.`;
@@ -243,7 +265,7 @@
     const wrong = num(cycle.n_misaligned)
       ? ` ${cycle.n_misaligned} training ${cycle.n_misaligned === 1 ? 'image was' : 'images were'} answered wrong${shown ? `; ${shown} went to the drafter` : ''}.` : '';
     const cost = num(cycle.cost_usd) ? ` It cost $${cycle.cost_usd.toFixed(2)}.` : '';
-    host.innerHTML = `<p class="summary-cycle-note">${head}${scores}${wrong}${cost}</p>`;
+    host.innerHTML = `${runNote(exp)}<p class="summary-cycle-note">${head}${scores}${wrong}${cost}</p>`;
   }
 
   function voteChip(vote, truth) {

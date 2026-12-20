@@ -78,7 +78,7 @@
 
   const hasScore = (block) => !!block && typeof block.start_macro_f1 === 'number';
 
-  const STATUS_WORD = { completed: 'finished', running: 'running', stopped: 'stopped', failed: 'failed' };
+  const STATUS_WORD = { completed: 'finished', running: 'running', stopped: 'stopped', failed: 'failed', unfinished: 'unfinished' };
   function statusChip(status) {
     const cls = status === 'completed' ? 'experiment-chip--accepted'
       : (status === 'failed' ? 'experiment-chip--failed' : 'experiment-chip--neutral');
@@ -119,7 +119,8 @@
     }
     const area = activeArea();
     const runs = (payload?.experiments || [])
-      .filter((e) => e.area === area && !e.dry_run);
+      .filter((e) => e.area === area && !e.dry_run)
+      .map(window.rushRunPicker?.settle || ((e) => e));
     // Only runs that scored the benchmark have numbers to compare; when none did, the score
     // columns go and one sentence says why (Attila, 2026-12-20: rows of dashes read as broken).
     const scored = runs.filter((e) => hasScore(e.benchmark) || hasScore(e.holdout)).length;
