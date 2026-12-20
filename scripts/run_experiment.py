@@ -425,6 +425,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--gate-min-items", type=int, default=exp.DEFAULT_GATE_MIN_ITEMS,
                     help="recall_fpr: the allowance is at least this many images' worth of "
                          "each rate on the compared items (default 1; 0 turns it off).")
+    ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
+                    default=exp.DEFAULT_GATE_BASIS,
+                    help="recall_fpr: all (default) counts every gate item, undecided as "
+                         "not flagged; common counts only items both versions decided. "
+                         "The judges the gate counts are fixed at the baseline either way.")
     ap.add_argument("--policy-version", default="v0.1",
                     help="Starting generator (k=0). FIXED at v0.1 by default so every "
                          "run number starts from the same baseline; accepted versions "
@@ -705,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_rel_tol": args.gate_rel_tol,
         "gate_abs_tol": args.gate_abs_tol,
         "gate_min_items": args.gate_min_items,
+        "gate_basis": args.gate_basis,
         "strategy": args.strategy,
         "judge_models": models,
         "gate_model": args.gate_model,
@@ -883,6 +889,14 @@ def main(argv: list[str] | None = None) -> int:
 
         def _sys_excl() -> frozenset[str]:
             return frozenset(noncompliant) if deweight else frozenset()
+
+        # The gate counts the same judges all run long: those flagged on the
+        # baseline (100 gate items) are left out, later flags from a small
+        # training batch are not. A judge dropped mid-run changed the gate's
+        # basis from both judges to one (exp-20261220T053027-ae3254, where a
+        # 20-image batch with 12 real images flagged Luna at 18 of 20).
+        gate_exclude = frozenset(noncompliant) if deweight else frozenset()
+        gate_basis = args.gate_basis if args.gate_objective == "recall_fpr" else "common"
 
         for h in baseline_health:
             if not h["compliant"]:
@@ -1336,7 +1350,8 @@ def main(argv: list[str] | None = None) -> int:
                     exp.load_votes(_run_dir(cand_run["run_id"])),
                     gate_truth,
                     task=task,
-                    system_exclude=_sys_excl(),
+                    system_exclude=gate_exclude,
+                    basis=gate_basis,
                 )
                 anchor_comparison = None
                 if args.gate_objective == "recall_fpr":
@@ -1345,7 +1360,8 @@ def main(argv: list[str] | None = None) -> int:
                         else exp.gate_comparison(
                             exp.load_votes(_run_dir(anchor_test_run_id)),
                             exp.load_votes(_run_dir(cand_run["run_id"])),
-                            gate_truth, task=task, system_exclude=_sys_excl(),
+                            gate_truth, task=task, system_exclude=gate_exclude,
+                            basis=gate_basis,
                         )
                     )
             except ExperimentStopped:
@@ -1422,7 +1438,7 @@ def main(argv: list[str] | None = None) -> int:
                     rule_text=exp.gate_rule_text(
                         args.gate_objective, rel_tol=args.gate_rel_tol,
                         abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
-                        min_items=args.gate_min_items,
+                        min_items=args.gate_min_items, basis=gate_basis,
                     ),
                 )
                 n_gate_calls = len(usage_gate)
@@ -1479,6 +1495,8 @@ def main(argv: list[str] | None = None) -> int:
                 "rel_tol": args.gate_rel_tol,
                 "abs_tol": args.gate_abs_tol,
                 "min_items": args.gate_min_items,
+                "basis": gate_basis,
+                "system_exclude": sorted(gate_exclude),
                 "recall_before": comparison.get("recall_before"),
                 "recall_after": comparison.get("recall_after"),
                 "fpr_before": comparison.get("fpr_before"),

@@ -89,6 +89,15 @@ DEFAULT_GATE_ABS_TOL = 0.0
 # one image unless the rate is already very high, so a relative tolerance alone
 # allows no regression at all. 0 turns it off.
 DEFAULT_GATE_MIN_ITEMS = 1
+# Which gate items the recall/FPR rule counts (2026-12-20). "all": every gate
+# item; an item the panel did not decide (a tie, or every call failed) counts
+# as not flagged, so it is a miss if it is positive and not a false alarm if
+# it is negative. "common": only items both versions decided (the F1 rule's
+# basis), which cannot see an edit that makes the judges agree on more
+# positives. The macro_f1 objective always uses "common".
+GATE_BASES = ("all", "common")
+DEFAULT_GATE_BASIS = "all"
+UNDECIDED = "__undecided__"
 
 _EXPERIMENT_ID_RE = re.compile(r"^exp-[0-9]{8}T[0-9]{6}-[a-f0-9]{6}$")
 
@@ -864,8 +873,13 @@ def gate_comparison(
     *,
     task: ScoringTask,
     system_exclude: frozenset[str] | set[str] = frozenset(),
+    basis: str = "common",
 ) -> dict[str, Any]:
     """The gate's before/after values, computed over the SAME images.
+
+    ``basis="all"`` scores every item in ``truth_labels`` instead, with an
+    undecided item standing as ``UNDECIDED`` (a miss for its own class, a
+    false alarm for none); ``n_common`` is then the number of items scored.
 
     Errored calls (partial-error child runs) and majority-vote ties both
     remove images from one side's system verdicts — comparing full-run
@@ -881,8 +895,14 @@ def gate_comparison(
     after = system_decisions(
         votes_after, truth_labels, task=task, system_exclude=system_exclude
     )
-    common = sorted(set(before) & set(after))
+    if basis not in GATE_BASES:
+        raise ValueError(f"basis must be one of {GATE_BASES}")
+    if basis == "all":
+        common = sorted(truth_labels)
+    else:
+        common = sorted(set(before) & set(after))
     result: dict[str, Any] = {
+        "basis": basis,
         "n_common": len(common),
         "n_before": len(before),
         "n_after": len(after),
@@ -893,10 +913,12 @@ def gate_comparison(
         return result
     truths = [truth_labels[i] for i in common]
     metrics_before = compute_multiclass_metrics(
-        [before[i] for i in common], truths, classes=task.classes, abstain=task.abstain
+        [before.get(i, UNDECIDED) for i in common], truths, classes=task.classes,
+        abstain=task.abstain,
     )
     metrics_after = compute_multiclass_metrics(
-        [after[i] for i in common], truths, classes=task.classes, abstain=task.abstain
+        [after.get(i, UNDECIDED) for i in common], truths, classes=task.classes,
+        abstain=task.abstain,
     )
     result.update(
         {
@@ -1064,14 +1086,18 @@ def learned_from_edit(clip: dict[str, Any], *, accepted: bool) -> list[dict[str,
 
 
 def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: float,
-                   min_items: int = DEFAULT_GATE_MIN_ITEMS) -> str:
+                   min_items: int = DEFAULT_GATE_MIN_ITEMS,
+                   basis: str = DEFAULT_GATE_BASIS) -> str:
     """One paragraph for the gate agent: which hard rule ``metric_pass`` applied."""
     if objective == "macro_f1":
         return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
                 f"value before by more than epsilon {epsilon:g}.")
     return (
         "Hard rule this run (it replaces the macro F1 rule above): recall and false "
-        "positive rate are the two gates. On the common gate items, recall may fall and "
+        "positive rate are the two gates. "
+        + ("On every gate item (an item the panel left undecided counts as not flagged), "
+           if basis == "all" else "On the gate items both versions decided, ")
+        + "recall may fall and "
         f"FPR may rise by at most max({rel_tol:g} x the value before, {abs_tol:g}, "
         f"{min_items} image(s) worth of that rate on the compared items); at least "
         "one of the two must strictly improve; and neither may drift past that tolerance "

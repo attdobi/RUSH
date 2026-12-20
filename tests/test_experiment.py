@@ -1808,3 +1808,32 @@ def test_min_items_gives_one_image_of_room() -> None:
     assert not exp.recall_fpr_rule(_cmp(0.6, 0.7, 0.0, 0.03), min_items=1)["pass"]
     with pytest.raises(ValueError):
         exp.recall_fpr_rule(one_more, min_items=-1)
+
+
+def test_gate_comparison_all_items_counts_undecided_as_not_flagged() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truth = {"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"}
+
+    def votes(per_judge):
+        return [{"image_id": i, "model_id": m, "label": lab}
+                for m, labels in per_judge.items() for i, lab in labels.items()]
+
+    # Before: the judges disagree on a and c (undecided), b right, d right.
+    before = votes({"j1": {"a": "gen_ai", "b": "gen_ai", "c": "gen_ai", "d": "not_gen_ai"},
+                    "j2": {"a": "not_gen_ai", "b": "gen_ai", "c": "not_gen_ai",
+                           "d": "not_gen_ai"}})
+    # After: they agree on a (flagged) and on c (not flagged).
+    after = votes({"j1": {"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"},
+                   "j2": {"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"}})
+    common = exp.gate_comparison(before, after, truth, task=GENAI_BINARY)
+    assert common["n_common"] == 2 and common["recall_before"] == common["recall_after"] == 1.0
+    assert not exp.recall_fpr_rule(common)["pass"]  # the gain on a is invisible
+    every = exp.gate_comparison(before, after, truth, task=GENAI_BINARY, basis="all")
+    assert every["basis"] == "all" and every["n_common"] == 4
+    assert (every["recall_before"], every["recall_after"]) == (0.5, 1.0)
+    assert (every["fpr_before"], every["fpr_after"]) == (0.0, 0.0)  # undecided c: no alarm
+    assert every["recall_unit"] == 0.5 and every["fpr_unit"] == 0.5
+    assert exp.recall_fpr_rule(every)["pass"]
+    with pytest.raises(ValueError):
+        exp.gate_comparison(before, after, truth, task=GENAI_BINARY, basis="some")

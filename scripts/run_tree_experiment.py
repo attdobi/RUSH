@@ -166,6 +166,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--gate-min-items", type=int, default=exp.DEFAULT_GATE_MIN_ITEMS,
                     help="recall_fpr: the allowance is at least this many images' worth of "
                          "each rate on the compared items (default 1; 0 turns it off).")
+    ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
+                    default=exp.DEFAULT_GATE_BASIS,
+                    help="recall_fpr: all (default) counts every gate item, undecided as "
+                         "not flagged; common counts only items both versions decided.")
     ap.add_argument("--gate-mode", choices=list(GATE_MODES), default="metric")
     ap.add_argument("--ask-scope", choices=list(ASK_SCOPES), default="path",
                     help="path = one question per call, only along the item's path; "
@@ -215,7 +219,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         chance_alpha=args.chance_alpha, permutations=args.permutations,
         epsilon=args.epsilon, gate_objective=args.gate_objective,
         gate_rel_tol=args.gate_rel_tol, gate_abs_tol=args.gate_abs_tol,
-        gate_min_items=args.gate_min_items,
+        gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
         gate_mode=args.gate_mode, ask_scope=args.ask_scope,
         drafter_context=args.drafter_context,
         allow_label_questions=args.allow_label_questions,

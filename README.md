@@ -30,7 +30,7 @@ The overview is the default landing page. It opens in dark mode, and the header 
 
 Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and the decision tree loop (`scripts/run_tree_experiment.py`) accept an edit with a two-dimensional rule. The aim is to raise recall and lower FPR, while keeping time and cost down. A single F1 score can hide a trade: recall climbs while FPR slips, and the score still rises. In trust and safety work a rising FPR is the costly error, so F1 is no longer the gate.
 
-The rule, on the items both versions decided (`n_common`), with gen_ai as the positive class for a binary task and macro averages for a multiclass task:
+The rule counts every gate item, with gen_ai as the positive class for a binary task and macro averages for a multiclass task. An item the panel leaves undecided (the judges tie) counts as not flagged: a miss if it is positive, no false alarm if it is negative. The judges the gate counts are fixed at the run’s baseline, so a judge flagged as one-sided on a later training batch still counts at the gate.
 
 - Recall may fall by at most `slack = max(rel_tol × recall before, abs_tol, min_items images’ worth)`.
 - FPR may rise by at most the same kind of slack, `max(rel_tol × FPR before, abs_tol, min_items images’ worth)`.
@@ -42,6 +42,7 @@ The rule, on the items both versions decided (`n_common`), with gen_ai as the po
 | `--gate-objective` | `recall_fpr` | `macro_f1` brings back the old rule (F1 must rise by more than `--epsilon`). |
 | `--gate-rel-tol` | `0.05` | Relative tolerance, 5% of the value before. A first guess, to be tested. |
 | `--gate-abs-tol` | `0.0` | Absolute floor on the tolerance. |
+| `--gate-basis` | `all` | `common` counts only the items both versions decided, as the F1 rule does. That basis cannot see an edit that makes the judges agree on more positives. |
 | `--gate-min-items` | `1` | The tolerance is at least this many images’ worth of each rate on the compared items: 1 / positives for recall, 1 / negatives for FPR. `0` turns it off. |
 
 On a small gate set a relative tolerance alone is very strict. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. `--gate-min-items 1` therefore gives one image of room per step, and the check against the start holds the whole run to that same one image. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks and the anchor check), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.

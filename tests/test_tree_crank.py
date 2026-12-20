@@ -512,8 +512,10 @@ def test_the_gate_records_recall_fpr_and_what_was_learned(tmp_path: Path, object
     if objective == "recall_fpr":
         assert gate["metric"] == "gate_system_recall_fpr"
         assert gate["rule"]["pass"] is True and gate["rule"]["anchor"]["ok"] is True
+        assert gate["basis"] == "all" and gate["comparison"]["n_common"] == len(plan["gate_ids"])
     else:
         assert gate["metric"] == tc.GATE_METRIC and gate["rule"] is None
+        assert gate["basis"] == "common"
     assert split["learned"] == [{
         "kind": "question", "question": GOOD, "question_id": question_id(GOOD),
         "leaf_id": "r", "yes_label": "gen_ai", "no_label": "not_gen_ai", "accepted": True,
@@ -524,3 +526,5 @@ def test_gate_objective_is_checked(tmp_path: Path) -> None:
     plan, truth, images = _world()
     with pytest.raises(ValueError, match="gate_objective"):
         _crank(tmp_path, plan=plan, truth=truth, images=images, gate_objective="f2").run()
+    with pytest.raises(ValueError, match="gate_basis"):
+        _crank(tmp_path, plan=plan, truth=truth, images=images, gate_basis="some").run()
