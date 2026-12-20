@@ -73,6 +73,20 @@ The rule counts every validation (gate) item, with gen_ai as the positive class 
 
 Why fixed amounts: the first setting, 5% relative, was very strict on a small gate set. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. A fixed 0.03 means the same thing on every set: on 50 negatives it allows one extra false alarm, on 100 it allows three. On the first two runs (50 positives and 50 negatives on the gate) it made exactly the decisions the one-image rule made. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks, the anchor check, and `flips_good`, `flips_bad`, `flip_p`, `flip_ok`), `gate.flips` (the image ids each way and the counts by true class), `gate_reask` (the re-read ids, the flips before and after, the extra runs and their cost), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
 
+### The graph drafter (since 20 December 2026)
+
+Few drafted edits passed the gate on 20 December, so the graph loop's drafter changed ([review and plan](docs/drafter-acceptance-review.md)). Each change is on by default and has an off switch that brings back the old behaviour.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--drafter-feedback` | `on` | The drafter's packet carries the gate rule, the current gate recall and FPR, this run's earlier edits with their outcomes, and the error mix by class. `off` sends the old packet. |
+| `--aligned-mode` | `contrast` | The correct calls shown next to the errors are, first, images of the other class that cite the same nodes. `random` is the old sample. |
+| `--draft-screen` | `on` | Before the gate, the judges read the cycle's training batch under the draft. A draft must fix more of those images than it breaks, within the rate tolerances. Otherwise it goes back to the drafter with the numbers, and a cycle whose last draft still fails skips the gate. `off` sends one draft straight to the gate. |
+| `--draft-attempts` | `2` | Drafts per cycle with the screen on: the draft and one redraft. |
+| `--drafter-effort` | the model id's | Reasoning effort for an OpenAI drafter. Each cycle records the drafter's reasoning tokens. |
+
+Each run summary has `drafter_funnel`, which counts where each cycle stopped: no edit, failed the screen, moved no gate image, broke a rate limit, chance, or kept.
+
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 
 ## What production would require
