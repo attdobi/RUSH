@@ -54,7 +54,7 @@ The rule counts every validation (gate) item, with gen_ai as the positive class 
 
 - FPR may rise by at most a fixed amount (`--gate-fpr-tol`, 0.03) as long as recall improves, and recall may fall by at most a fixed amount (`--gate-recall-tol`, 0.03) as long as FPR improves.
 - At least one of the two must strictly improve.
-- The same tolerance holds against the run’s starting policy, so small allowed regressions cannot add up over many cycles.
+- The same tolerance holds against the run’s starting policy, so small allowed regressions cannot add up over many cycles. Against the start, too, only one of the two may be worse at a time: a candidate below the start on recall and above it on FPR is refused (Attila, 20 December 2026: "Only allow regression in one dimension").
 - The slack is never less than one image’s worth of the rate (`--gate-min-items 1`), and `--gate-rel-tol` can add a share of the value before (off by default).
 - The images the edit changed must lean right (paired flip check, `--gate-flip-alpha 0.10`). Rates on 100 gate images move in steps of 2 to 3 points, so a “gain” can be two or three images flipping by chance. The check counts only the gate images whose answer changed from wrong to right (good flips) or right to wrong (bad flips), and passes when a one-sided sign test gives p ≤ 0.10. Four good flips and no bad one pass (p 0.0625); three and none do not (p 0.125); five good and one bad do not (p 0.109). `1` turns it off.
 - Before that check, the flipped images are read twice more under both versions (`--gate-reask 2`), and each judge’s answer on them is its majority over the three readings. A flip that is the judge’s own noise rarely survives that. Only flipped images are re-read, so the extra cost is a few dozen calls per edit. `0` turns it off.
@@ -225,6 +225,7 @@ Foundation validation checks graph IDs, single `GA.root`, parent chains, edges, 
 - [Bulk labeling runbook](docs/runbook-bulk-labeling.md)
 - [Tree versus knowledge graph runbook](docs/runbook-tree-vs-graph.md)
 - [Impurity-guided growth and boosted question trees](docs/DESIGN-impurity-guided-growth.md)
+- [Why drafted rules fail the gate (review and plan)](docs/drafter-acceptance-review.md)
 - [Original demo walkthrough](docs/DEMO-FLOW.md)
 - [Technical report](docs/TECHNICAL-REPORT.md)
 - [Specialist ownership and verification](AGENTS.md)

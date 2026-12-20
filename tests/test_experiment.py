@@ -1781,6 +1781,23 @@ def test_recall_fpr_rule_stops_drift_against_the_start() -> None:
     assert rule["reason"].startswith("FPR rose") and "drifted" in rule["reason"]
 
 
+def test_recall_fpr_rule_allows_one_dimension_worse_than_the_start() -> None:
+    # Attila 2026-12-20: "Hard gate for sure. Only allow regression in one
+    # dimension". Per step one rate must improve; against the start, the
+    # candidate may not be worse on both, even if each is within tolerance.
+    params = {"recall_tol": 0.03, "fpr_tol": 0.03, "rel_tol": 0.0, "flip_alpha": 1.0}
+    step = _cmp(0.70, 0.68, 0.10, 0.09)                 # FPR improves, recall -0.02
+    both_worse = _cmp(0.70, 0.68, 0.08, 0.09)           # vs start: recall -0.02, FPR +0.01
+    rule = exp.recall_fpr_rule(step, anchor=both_worse, **params)
+    assert not rule["pass"] and rule["anchor"]["both_worse"] is True
+    assert rule["reason"] == "both recall and FPR are worse than at the run's start"
+    one_worse = _cmp(0.70, 0.68, 0.09, 0.09)            # vs start: recall -0.02, FPR equal
+    rule = exp.recall_fpr_rule(step, anchor=one_worse, **params)
+    assert rule["pass"] and rule["anchor"]["both_worse"] is False
+    text = exp.gate_rule_text("recall_fpr", rel_tol=0.0, abs_tol=0.0, epsilon=0.0)
+    assert "may not both be worse than at the start" in text
+
+
 def test_gate_comparison_reports_recall_and_fpr_of_the_positive_class() -> None:
     from pipeline.scoring.tasks import GENAI_BINARY
 

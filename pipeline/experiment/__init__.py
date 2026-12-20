@@ -1208,7 +1208,10 @@ def recall_fpr_rule(
     * at least one of the two strictly improves, and
     * against the run's starting policy (``anchor``, a ``gate_comparison``
       of the start against the candidate), neither has drifted past the same
-      slack: small regressions may not add up over the cycles, and
+      slack, and the two are not both worse than at the start: small
+      regressions may not add up over the cycles, and only one of the two
+      rates may sit below the start at a time (Attila, 2026-12-20: "Hard gate
+      for sure. Only allow regression in one dimension"), and
     * the images the edit changed are more than a coin flip: good flips
       (wrong to right) outnumber bad flips (right to wrong) with a one-sided
       sign test p <= ``flip_alpha`` (1.0 turns this off; a comparison with
@@ -1252,21 +1255,26 @@ def recall_fpr_rule(
     out.update({"recall_slack": round(recall_slack, 6), "fpr_slack": round(fpr_slack, 6),
                 "recall_ok": recall_ok, "fpr_ok": fpr_ok, "improved": improved})
     anchor_ok = True
+    anchor_both_worse = False
     if anchor is not None:
         arb, ara = anchor.get("recall_before"), anchor.get("recall_after")
         afb, afa = anchor.get("fpr_before"), anchor.get("fpr_after")
         if None in (arb, ara, afb, afa):
             anchor_ok = False
         else:
-            anchor_ok = (
+            within = (
                 ara >= arb - _slack(arb, rel_tol, recall_abs, anchor.get("recall_unit"),
                                     min_items) - _RATE_EPS
                 and afa <= afb + _slack(afb, rel_tol, fpr_abs, anchor.get("fpr_unit"),
                                         min_items) + _RATE_EPS
             )
+            # One dimension at a time, also against the start: after several
+            # steps recall may sit below the start or FPR above it, not both.
+            anchor_both_worse = ara < arb - _RATE_EPS and afa > afb + _RATE_EPS
+            anchor_ok = within and not anchor_both_worse
         out["anchor"] = {"recall_start": arb, "recall_candidate": ara, "fpr_start": afb,
                          "fpr_candidate": afa, "n_common": anchor.get("n_common"),
-                         "ok": anchor_ok}
+                         "both_worse": anchor_both_worse, "ok": anchor_ok}
     flip_ok = True
     if flip_checked:
         flip_ok = float(flips.get("sign_p", 1.0)) <= flip_alpha + 1e-9
@@ -1293,7 +1301,9 @@ def recall_fpr_rule(
                            f"right and {flips.get('bad')} right to wrong (sign test p "
                            f"{float(flips.get('sign_p', 1.0)):.3f} > {flip_alpha:g})")
         if not anchor_ok:
-            reasons.append("drifted past the tolerance against the run's starting policy")
+            reasons.append("both recall and FPR are worse than at the run's start"
+                           if anchor_both_worse else
+                           "drifted past the tolerance against the run's starting policy")
         reason = "; ".join(reasons)
     out.update({"pass": passed, "reason": reason})
     return out
@@ -1336,7 +1346,8 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
         f"most {max(fpr_tol, abs_tol):g} (or, if larger, {rel_tol:g} x the value before or "
         f"{min_items} image(s) worth of that rate on the compared items); at least "
         "one of the two must strictly improve; neither may drift past that tolerance "
-        "against the run's starting policy"
+        "against the run's starting policy, and the two may not both be worse than at "
+        "the start"
         + (f"; and the gate images the edit changed must lean right: more went wrong to "
            f"right than right to wrong, with a one-sided sign test p <= {flip_alpha:g}"
            if flip_alpha < 1 else "")

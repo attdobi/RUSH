@@ -2,7 +2,7 @@
 
 Written 2026-12-20 for Attila's request (13:29 UTC): "At difficult boundaries, decisions, new splits should be created. Like a gini index or entropy in random forest. Like each node in the KG has purity (f1, recall, fpr, accuracy stats .. etc). Use a tree growth optimizer and document it. ... think xgb gb decision trees. We should have a similar method for growing our knowledge graph already." Isolation-forest style mining of hard items is left for later (section 9).
 
-**Important (Attila, 2026-12-20): few rules pass the gate because the drafter proposes weak cues. Section 11 has the numbers and what to change in the drafter.**
+**Important (Attila, 2026-12-20): few rules pass the gate because the drafter proposes weak cues. Section 11 has the numbers and what to change in the drafter; the full review is [drafter-acceptance-review.md](drafter-acceptance-review.md).**
 
 Set names as in the README: **training** (fit), **validation** (the gate set, part of development), **benchmark (test)** (locked, scored once at the end). Nothing here changes the gate's recall/FPR rule for the existing arms, and every new behavior is behind a flag whose default keeps today's runs as they were.
 
@@ -94,7 +94,7 @@ Defaults (`BoostConfig`): `learning_rate` 0.5, `reg_lambda` 1, `min_split_loss` 
 
 **Decision (2026-12-20):** the hard gate, for both the tree and the knowledge graph. Attila first tapped "soft" on a card (14:05 UTC), then, once the difference from the tolerances was explained, wrote (14:08 UTC) "Hard gate for sure. Only allow regression in one dimension (one of the two in this case)" and "Both tree and Kg". So `--boost-gate hard` is the default, the knowledge graph loop keeps its hard rule, and the graph has no soft option.
 
-The hard rule (`pipeline.experiment.recall_fpr_rule`, unchanged): recall or FPR must strictly improve on the validation images; the other may get worse by at most its tolerance (0.03, or one image's worth); neither may drift past that tolerance against the run's start; and the images the change flipped must lean right (sign test, `gate_flip_alpha` 0.10). Because one rate must improve, at most one of them gets worse in a step.
+The hard rule (`pipeline.experiment.recall_fpr_rule`, unchanged): recall or FPR must strictly improve on the validation images; the other may get worse by at most its tolerance (0.03, or one image's worth); against the run's start neither may drift past that tolerance and the two may not both be worse (`anchor.both_worse`, PR 7 `3d2a48a`); and the images the change flipped must lean right (sign test, `gate_flip_alpha` 0.10). So at most one of the two rates is worse, both within a step and against the start.
 
 The cost of that choice for boosting: a round moves every image's score a little, and from a seed at plus or minus 1 a single round rarely flips a decision, so many early rounds that help are refused. In the simulation below the hard gate accepted 0.6 rounds per run against 4.6 for the soft gate. Ways to keep the hard rule and still let rounds through, not built: a larger learning rate or a weaker seed weight (`--learning-rate`, `--seed-weight`), so a round can flip decisions; or accumulating two or three rounds before the gate reads them.
 
@@ -210,4 +210,4 @@ So the drafter's questions separate the classes weakly, some are about subject m
 8. **Point it at the blind spot.** Both arms miss AI images that show none of the listed artifacts (section 7). `--strategy impurity_focus` names that node for the graph drafter; the tree and boost drafters should get the same target.
 9. **Boosting only:** a round can only pass the hard gate if it flips decisions, so use bigger steps (`--learning-rate` 1, `--seed-weight` 0.5) when a cue is real.
 
-The experiment thread ("Set up tree versus graph experiment") is reviewing the drafter on the real runs; its findings go into the runbook and the decision-tree handoff.
+The review of the drafter on the real runs, with the graph arm and the plan, is [drafter-acceptance-review.md](drafter-acceptance-review.md) (experiment thread, PR 7). Read it with this section.
