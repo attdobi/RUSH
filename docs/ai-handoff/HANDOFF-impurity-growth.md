@@ -5,7 +5,7 @@ Written 2026-12-20 (evening, UTC) by the thread "Design impurity-based tree and 
 ## Where it stands
 
 - PR 10 on `attdobi/RUSH`, branch `claude/project-thread-e3gvoa`. Its base is PR 7's branch `claude/project-thread-8i5h30` (the tree-vs-graph experiment), not `main`. PR 7's commits up to `763c629` are merged in (branch tip `b2ba47a` or later). Neither PR is merged or released; that needs Attila's go-ahead.
-- `python -m pytest -q tests` gives 1,113 passed, 3 skipped. `tests/test_public_hygiene.py` passes.
+- `python -m pytest -q` from the repository root gives 1,114 passed, 3 skipped (`python -m pytest -q tests` alone: 1,072). `tests/test_public_hygiene.py` passes.
 - **No paid call was made by this branch.** Every number below comes from run folders already paid for, read again without new calls, or from `--estimate`.
 - Ownership: PR 7's thread ("Set up tree versus graph experiment") owns the graph loop (`scripts/run_experiment.py`, `pipeline/experiment/__init__.py`), the providers, the gate code and the runbook. This branch owns `pipeline/tree/boost*.py`, `pipeline/tree/drafter_quality.py`, `pipeline/experiment/purity.py`, `pipeline/experiment/soft_gate.py` and the tree drafter fixes. Merge PR 7 into this branch with `git merge` (never rebase or force-push), and tell that thread when its files change here.
 
@@ -117,4 +117,5 @@ python scripts/build_question_bank.py data/tree-experiments/<texp-id> [...] --ou
 - `run_tree_forest.py` sets each tree's seed, id, output folder, cap and mode itself, so `--seed`, `--experiment-id`, `--out-root`, `--mode`, `--flip-repeats` and the final-readout flags are refused (its own `--max-cost-usd` is the forest total). Rerunning with the same `--forest-id` keeps finished trees, merges a killed tree from its last accepted version, and counts earlier readout and merge spend (`forest.spend.json`) against the cap. Set the machine's watchdog about $1 above `--max-cost-usd`: trees, the readout and the merge can each overrun by one call.
 - After a forest finishes, re-score it for free with the same command plus `--analyse-only` (no call; reuses the stored model merge). Never rerun a live forest without `--live --allow-spend`: it is refused.
 - Forest convergence is measured on benchmark decisions, but nothing is chosen on them: the best single tree and every merge verdict use validation.
+- `--gate-shape shared` keeps each split's screen companions on its node (`asked_with`) and asks them with that question everywhere the tree runner asks it; a tree grown alone has none, so `--init-tree` with such a tree asks its questions alone. It refuses `--ask-scope tree`.
 - The repository is public: no home paths, user names, host names or service labels in tracked files; machine notes go in `local-notes/`.

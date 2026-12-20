@@ -249,6 +249,9 @@ class TreeConfig:
         if self.gate_shape == "shared" and self.candidate_batching != "per_image":
             raise ValueError("gate_shape shared needs candidate_batching per_image "
                              "(the gate then asks the way the screen did)")
+        if self.gate_shape == "shared" and self.ask_scope != "path":
+            raise ValueError("gate_shape shared needs ask_scope path (tree scope already "
+                             "asks every tree question in one call)")
         if self.question_bank and self.candidate_batching != "per_image":
             raise ValueError("question_bank needs candidate_batching per_image "
                              "(one call per image and judge for every question)")
@@ -562,16 +565,19 @@ class TreeCrank:
         phase: str,
         k: int | None,
         store: AnswerStore | None = None,
-        companions: Sequence[Question] = (),
     ) -> None:
         """Ask whatever is still needed to decide ``image_ids`` under ``tree``.
 
-        ``path`` scope asks one question per call, lazily along each
+        ``path`` scope asks one tree question per call, lazily along each
         (image, router) path — the next question depends on the last answer.
         ``tree`` scope asks every unanswered question in the tree in one call
         per (image, router). Cached answers are never asked again.
-        ``companions`` ride along in any call made for an (image, router)
-        that has not answered them yet (the shared gate shape).
+
+        With the shared gate shape, a tree question goes out with the
+        questions it was screened and gated with (its node's ``asked_with``)
+        that the (image, router) has not answered yet, so it is read in the
+        same kind of call at every step: the gate, its re-asks, new training
+        images and any later readout.
         """
         self._guard_roles(image_ids, phase)
         store = store if store is not None else self.store
@@ -584,11 +590,14 @@ class TreeCrank:
                 image = self.images[image_id]
                 for router in self.routers:
                     known = store.answers_for(image.key, router.model_id)
+                    companions: list[Question] = []
                     if self.config.ask_scope == "tree":
                         need = [n for n in question_nodes if str(n.question_id) not in known]
                     else:
                         nxt = tree.next_question(known)
                         need = [nxt] if nxt is not None else []
+                        if nxt is not None:
+                            companions = self._asked_with(nxt)
                     if need:
                         seen: set[str] = set()
                         questions = []
@@ -604,6 +613,14 @@ class TreeCrank:
             if not jobs:
                 return
             self._dispatch(jobs, phase=phase, k=k, store=store)
+
+    def _asked_with(self, node: Any) -> list[Question]:
+        """The questions ``node``'s question was gated with (shared shape only)."""
+        if self.config.gate_shape != "shared":
+            return []
+        return [Question(str(q["question_id"]), str(q["question"]))
+                for q in (node.provenance or {}).get("asked_with") or []
+                if q.get("question_id") and q.get("question")]
 
     def _ask_question(
         self, question: Question, pairs: Sequence[tuple[str, str]], *, phase: str, k: int | None,
@@ -1206,15 +1223,19 @@ class TreeCrank:
                             "gain": best.gain, "yes_label": best.yes_label,
                             "no_label": best.no_label, "p_value": best.p_value,
                             "carried": best.question in carried_texts}
+        companions = ([Question(str(ev.question_id), str(ev.question)) for ev in evals
+                       if ev is not best] if cfg.gate_shape == "shared" else [])
+        if companions:
+            # The new question keeps the questions it was screened with, so
+            # every later call that asks it is the same shared call.
+            candidate_tree.nodes[best.leaf_id].provenance["asked_with"] = [
+                {"question_id": q.question_id, "question": q.text} for q in companions]
         trees_dir = self.out_dir / "trees"
         candidate_tree.save(trees_dir / f"k{k}.s{j}.candidate.json")
 
         # The gate: same rule and same code as the knowledge-graph loop.
         self._phase(f"cycle {k}/{cfg.k_max}: gate eval of the candidate split at {leaf_id}")
-        companions = ([Question(str(ev.question_id), str(ev.question)) for ev in evals
-                       if ev is not best] if cfg.gate_shape == "shared" else [])
-        self._ensure_routed(candidate_tree, self.gate_ids, phase="gate", k=k,
-                            companions=companions)
+        self._ensure_routed(candidate_tree, self.gate_ids, phase="gate", k=k)
         _, before = self._decide(tree, self.gate_ids)
         _, after = self._decide(candidate_tree, self.gate_ids)
         gate_truth = {i: self.truth[i] for i in self.gate_ids}
@@ -1226,8 +1247,9 @@ class TreeCrank:
         )
         # Re-ask only the gate images the split flipped (same rule as the
         # graph loop): each repeat is a fresh answer store, so every question
-        # on their paths is asked again, and the before and after trees read
-        # the same answers up to the new question.
+        # on their paths is asked again (each in its own shared call when the
+        # gate shape is shared), and the before and after trees read the same
+        # answers up to the new question.
         reask_ids = (exp.flipped_ids(comparison)
                      if cfg.gate_objective == "recall_fpr" and cfg.gate_reask else [])
         if reask_ids:
@@ -1238,10 +1260,8 @@ class TreeCrank:
                 self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
                             f"images, reading {r + 1}")
                 store = AnswerStore(self.out_dir / f"answers.gate-reask.k{k}.s{j}.r{r + 1}.jsonl")
-                self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k, store=store,
-                                    companions=companions)
-                self._ensure_routed(tree, reask_ids, phase="gate", k=k, store=store,
-                                    companions=companions)
+                self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k, store=store)
+                self._ensure_routed(tree, reask_ids, phase="gate", k=k, store=store)
                 _, b = self._decide(tree, reask_ids, store)
                 _, a = self._decide(candidate_tree, reask_ids, store)
                 again_before.append(growth.votes_from_decisions(b))

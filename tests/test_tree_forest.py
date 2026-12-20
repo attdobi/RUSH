@@ -376,3 +376,48 @@ def test_a_shared_gate_asks_the_candidate_with_its_screen_companions(tmp_path: P
     asked = {r["question_id"] for r in rows if r["image_id"] in gate_ids}
     assert set(first["gate"]["companions"]) <= asked
     assert first["chosen"]["question_id"] in asked
+
+
+def test_a_shared_gate_asks_every_tree_question_with_its_own_companions(tmp_path: Path) -> None:
+    """Below the root too: gate re-asks (fresh stores) and new training images
+    ask each tree question with the questions it was screened with, not the
+    root's companions in the first call and the rest alone."""
+    from pipeline.tree.crank import TreeConfig
+
+    with pytest.raises(ValueError):
+        TreeConfig(area="MNIST_Digits", models=["a"], seed=1, gate_shape="shared",
+                   candidate_batching="per_image", ask_scope="tree").validate()
+    rtf = _script()
+    args = _forest_args(tmp_path, "--gate-shape", "shared")
+    args[args.index("--k-max") + 1] = "4"
+    assert rtf.main(args) == 0
+    checked = {"fit": 0, "reask_below_root": 0}
+    for run in sorted((tmp_path / "fexp-test" / "trees").glob("fexp-test-t*")):
+        asked_with: dict[str, set[str]] = {}
+        for path in (run / "trees").glob("*.json"):
+            nodes = json.loads(path.read_text()).get("nodes") or []
+            for node in (nodes.values() if isinstance(nodes, dict) else nodes):
+                rows = (node.get("provenance") or {}).get("asked_with")
+                if node.get("question_id") and rows:
+                    asked_with[node["question_id"]] = {r["question_id"] for r in rows}
+        assert asked_with, "no split kept the questions it was screened with"
+        for store in [run / "answers.jsonl", *sorted(run.glob("answers.gate-reask.*.jsonl"))]:
+            reask = store.name != "answers.jsonl"
+            known: dict[tuple[str, str], set[str]] = {}
+            calls: dict[str, list[dict]] = {}
+            for line in store.read_text().splitlines():
+                row = json.loads(line)
+                calls.setdefault(row["call_id"], []).append(row)
+            for rows in calls.values():
+                pair = (rows[0]["image_id"], rows[0]["model_id"])
+                qids = [r["question_id"] for r in rows]
+                before = known.setdefault(pair, set())
+                if rows[0]["phase"] in ("fit", "gate") and qids[0] in asked_with:
+                    expected = asked_with[qids[0]] - before - {qids[0]}
+                    assert set(qids[1:]) == expected, (store.name, qids)
+                    if expected and rows[0]["phase"] == "fit":
+                        checked["fit"] += 1
+                    if expected and reask and before:
+                        checked["reask_below_root"] += 1
+                before.update(qids)
+    assert checked["fit"] and checked["reask_below_root"], checked

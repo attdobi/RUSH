@@ -494,8 +494,11 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
          for mid in config.models}
         if extra_tokens else per_model
     )
-    # A shared gate call carries the screened candidates too.
-    shaped_calls = candidate_calls + (gate_calls if config.gate_shape == "shared" else 0)
+    # With the shared gate shape every tree question carries the questions it
+    # was screened with, wherever it is asked (gate, re-asks, new training
+    # images, readout); only the seed tree's own questions go alone.
+    shaped_calls = (router_calls - calls["gate_baseline"] if config.gate_shape == "shared"
+                    else candidate_calls)
     candidate_calls_per_model = shaped_calls / max(1, m)
 
     def _total(key: str) -> float | None:
