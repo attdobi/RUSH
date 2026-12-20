@@ -637,7 +637,7 @@ html[data-theme] .justifications-drawer :focus-visible {outline:2px solid var(--
 
 /* Benchmarks: the sentence that stands in for empty score columns, and the muted "not scored". */
 main #benchmarks .benchmarks-note {max-width:68ch;margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--well);color:var(--muted);font-size:14px;line-height:1.5}
-main #benchmarks .result-none {font-size:13px}
+main #benchmarks .result-none {font-size:13px;white-space:nowrap;overflow-wrap:normal;word-break:normal}
 main #benchmarks td:is([data-col=run],[data-col=status]) .hint {white-space:nowrap}
 
 /* Review: one sentence instead of five count tiles; on phones the pager keeps Prev, the current range and Next. */

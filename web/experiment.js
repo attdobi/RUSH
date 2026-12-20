@@ -545,11 +545,75 @@
       + `<optgroup label="Older runs">${older.map(option).join('')}</optgroup>`;
   }
   const cycleName = (k) => (Number(k) === 0 ? 'Start' : `Cycle ${k}`);
+
+  // What the run's gate weighed. Runs before PR 7's f6c3076 record no objective: the F1 rule.
+  const runObjective = (exp) => exp?.gate_objective
+    || (exp?.cycles || []).map((c) => c?.gate?.objective).find(Boolean) || 'macro_f1';
+
+  // Who the panel's vote counted, cycle by cycle (the Mac mini's preview, 2026-12-20: a judge that left
+  // the vote mid-run read as a recall gain). A judge that answers nearly every training image the
+  // same way is flagged in that cycle's judge_health and stays flagged (exp.noncompliant_judges).
+  // Gate records since PR 7's 54a525d name the judges the gate left out (gate.system_exclude, fixed
+  // at the start). Older records do not: there a flagged judge left the vote from the cycle that
+  // flagged it to the end of the run, when deweighting was on.
+  function panelLeftOut(exp) {
+    const cycles = (exp?.cycles || []).filter((c) => typeof c?.k === 'number').slice().sort((x, y) => x.k - y.k);
+    const deweight = exp?.compliance_deweight !== false;
+    const recorded = cycles.some((c) => Array.isArray(c.gate?.system_exclude));
+    const judges = new Map();
+    cycles.forEach((c) => (c.judge_health || []).forEach((h) => {
+      if (h?.model && (h.compliant === false || h.degenerate === true) && !judges.has(h.model)) {
+        judges.set(h.model, { model: h.model, k: c.k, share: h.top_share, label: h.top_label });
+      }
+    }));
+    (Array.isArray(exp?.noncompliant_judges) ? exp.noncompliant_judges : [])
+      .forEach((m) => { if (!judges.has(m)) judges.set(m, { model: m, k: null }); });
+    const at = (k) => {
+      const c = cycles.find((x) => x.k === k);
+      if (Array.isArray(c?.gate?.system_exclude)) return c.gate.system_exclude.slice().sort();
+      if (!deweight) return [];
+      return [...judges.values()].filter((j) => j.k !== null && (recorded ? j.k === 0 : j.k <= k)).map((j) => j.model).sort();
+    };
+    judges.forEach((j) => {
+      const first = cycles.find((c) => at(c.k).includes(j.model));
+      j.voteFrom = first ? first.k : null;
+    });
+    const same = (k1, k2) => at(k1).join('|') === at(k2).join('|');
+    return { judges: [...judges.values()], at, same, deweight };
+  }
+  // One sentence per flagged judge, for the Run page and the Audit.
+  function leftOutWords(exp, judgeIds = exp?.judge_models || []) {
+    const info = panelLeftOut(exp);
+    return info.judges.map((j) => {
+      const share = typeof j.share === 'number' ? `${Math.round(j.share * 100)}% of its answers on ${j.k === 0 ? 'the first' : `cycle ${j.k}’s`} training batch were “${String(j.label || '').replace(/_/g, ' ')}”` : 'it answered nearly every training image the same way';
+      if (j.voteFrom !== null) {
+        const rest = judgeIds.filter((m) => m !== j.model && !info.at(j.voteFrom).includes(m));
+        const alone = rest.length === 1 ? ` From then on the panel is ${modelName(rest[0])} alone.` : '';
+        return `${j.voteFrom === 0 ? 'From the start' : `From cycle ${j.voteFrom}`}, ${modelName(j.model)} was left out of the panel’s vote: ${share}, a sign it was not following the policy.${alone}`;
+      }
+      return `${modelName(j.model)} was flagged${j.k !== null ? ` in ${cycleName(j.k).toLowerCase()}` : ''}: ${share}. Its votes stopped shaping the examples sent to the drafter; the panel’s vote still counted it.`;
+    });
+  }
+  // Since PR 7's 54a525d the gate counts every validation image (basis "all"), an undecided one as
+  // not flagged; older gates compared only the images both versions decided ("common").
+  const gateBasisOf = (g) => (g?.basis || g?.comparison?.basis || 'common');
+  // The start and the policy in force at the end, scored side by side. The last kept cycle's gate
+  // re-measures the starting policy against the edit it kept (rule.anchor), with the same judges and
+  // images; stored per-cycle scores can come from different panels.
+  function likeForLike(exp) {
+    const cycles = exp?.cycles || [];
+    const kept = [...cycles].reverse().find((c) => c.status === 'accepted');
+    const an = kept?.gate?.rule?.anchor;
+    const num = (v) => typeof v === 'number' && Number.isFinite(v);
+    if (!an || ![an.recall_start, an.recall_candidate, an.fpr_start, an.fpr_candidate].every(num)) return null;
+    return { k: kept.k, n: an.n_common ?? kept.gate?.comparison?.n_common ?? null, basis: gateBasisOf(kept.gate),
+      start: { recall: an.recall_start, fpr: an.fpr_start }, end: { recall: an.recall_candidate, fpr: an.fpr_candidate } };
+  }
   const judgeNames = (ids) => {
     const names = (ids || []).map(modelName);
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
   };
-  window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, judgeNames, modelName };
+  window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
 
   async function loadList(preserveSelection = true) {
     let payload;
@@ -896,19 +960,44 @@
       : `No edit has been tried yet; the policy is ${esc(exp.base_version)}.`;
     const startScores = baseline?.metrics?.test?.system;
     const endScores = inForce?.metrics?.test?.system;
+    // Headline in what the gate weighed: recall and false positives, or macro F1 for older runs.
+    const byRates = runObjective(exp) === 'recall_fpr';
     const pos = positiveClassOf(startScores);
+    const panel = panelLeftOut(exp);
+    const digitsFor = (...v) => (v.some((x) => typeof x === 'number' && x !== 0) && v.every((x) => typeof x !== 'number' || Math.abs(x) < 0.01) ? 2 : 1);
+    const rateOf = (m, key) => (pos ? m?.per_class?.[pos]?.[key] : m?.[key === 'recall' ? 'macro_recall' : 'macro_fpr']);
+    const ratesSentence = (lead, a, b) => {
+      const fd = digitsFor(a.fpr, b?.fpr);
+      return b
+        ? `${lead} the panel’s recall went from ${fmtPct(a.recall)} to ${fmtPct(b.recall)} and its false positives from ${fmtPct(a.fpr, fd)} to ${fmtPct(b.fpr, fd)}.`
+        : `${lead} the panel’s recall was ${fmtPct(a.recall)} and its false positives ${fmtPct(a.fpr, fd)}.`;
+    };
+    const firstGate = cycles.find((c) => c.k >= 1 && c.gate && typeof c.gate.recall_before === 'number' && typeof c.gate.fpr_before === 'number')?.gate;
+    const same = likeForLike(exp);
     let scored = '';
-    if (startScores && endScores && inForce !== baseline) {
-      const n = exp.test_n ?? endScores.n ?? startScores.n;
-      const on = `On ${n ? `the ${esc(n)} ` : 'the '}validation images`;
-      scored = pos
-        ? `${on} the panel’s recall went from ${fmtPct(startScores.per_class[pos].recall)} to ${fmtPct(endScores.per_class?.[pos]?.recall)} and its false positives from ${fmtPct(startScores.per_class[pos].fpr)} to ${fmtPct(endScores.per_class?.[pos]?.fpr)}.`
-        : `${on} the panel’s macro F1 went from ${fmtPct(startScores.macro_f1)} to ${fmtPct(endScores.macro_f1)}.`;
+    // The gate's numbers name their base: every image (an undecided one counts as not flagged) or
+    // the images both versions decided. The stored panel scores count only decided images.
+    const onImages = (n, basis) => (basis === 'all'
+      ? `on all ${n ? `${esc(n)} ` : ''}validation images (an undecided image counts as not flagged)`
+      : `on the same ${n ? `${esc(n)} ` : ''}validation images`);
+    if (byRates && accepted.length && same) {
+      scored = ratesSentence(`Scored side by side ${onImages(same.n, same.basis)},`, same.start, same.end);
+    } else if (byRates && !accepted.length && firstGate) {
+      scored = ratesSentence(`At the start, ${onImages(firstGate.comparison?.n_common, gateBasisOf(firstGate)).replace('the same ', 'the ')},`, { recall: firstGate.recall_before, fpr: firstGate.fpr_before });
+    } else if (byRates && startScores && typeof rateOf(startScores, 'recall') === 'number') {
+      const a = { recall: rateOf(startScores, 'recall'), fpr: rateOf(startScores, 'fpr') };
+      const moved = accepted.length && endScores && inForce !== baseline && panel.same(0, inForce.k);
+      const decided = startScores.n ? `on the ${esc(startScores.n)} validation images the panel decided` : 'on the validation images';
+      scored = moved
+        ? ratesSentence(`${decided[0].toUpperCase()}${decided.slice(1)},`, a, { recall: rateOf(endScores, 'recall'), fpr: rateOf(endScores, 'fpr') })
+        : ratesSentence(`At the start, ${decided},`, a);
     } else if (startScores) {
-      scored = pos
-        ? `At the start the panel’s recall was ${fmtPct(startScores.per_class[pos].recall)} and its false positives ${fmtPct(startScores.per_class[pos].fpr)} on the validation images.`
+      const moved = accepted.length && endScores && inForce !== baseline && panel.same(0, inForce.k);
+      scored = moved
+        ? `On the validation images the panel’s macro F1 went from ${fmtPct(startScores.macro_f1)} to ${fmtPct(endScores.macro_f1)}.`
         : `At the start the panel’s macro F1 was ${fmtPct(startScores.macro_f1)} on the validation images.`;
     }
+    const leftOut = leftOutWords(exp);
     const cost = typeof exp.cost_usd_total === 'number' ? ` It cost ${fmtUsd(exp.cost_usd_total)}${exp.status === 'running' ? ' so far' : ''}.` : '';
     const started = runDate(exp);
     const oldNote = isOldRun(exp)
@@ -917,12 +1006,15 @@
     const sees = exp.drafter_context === 'text_and_images' ? 'sees the images' : exp.drafter_context === 'text_only' ? 'text only' : '';
     summary.innerHTML = `${oldNote}
       <p class="hx-headline"><b>Run #${esc(exp.run_number)} ${esc(ran)}.</b> ${kept} ${scored}${cost}${exp.dry_run ? ' <em class="ui-chip">dry run</em>' : ''}</p>
+      ${leftOut.length ? `<p class="hx-panel-note"><b>The panel changed.</b> ${leftOut.map(esc).join(' ')}</p>` : ''}
       <div class="experiment-summary-grid hx-tiles">
         <div><span>Judges</span><strong class="hx-judges">${(exp.judge_models || []).map((m) => modelHtml(m)).join('<br>') || '—'}</strong></div>
         <div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all cycles"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'Off <small>keeps every edit</small>'
-          : `${exp.gate_model && exp.gate_mode !== 'metric_only' ? modelHtml(exp.gate_model) : 'Metric rule'} <small>${esc(gateMode)}${(exp.gate_persona && exp.gate_mode !== 'metric_only') ? ` · ${esc(exp.gate_persona)}` : ''}</small>`}</strong></div>
+          : exp.gate_mode === 'metric_only' || !exp.gate_model
+            ? `Metric rule <small>${byRates ? 'recall and false positives' : 'macro F1'}</small>`
+            : `${modelHtml(exp.gate_model)} <small>${esc(gateMode)}${exp.gate_persona ? ` · ${esc(exp.gate_persona)}` : ''} · ${byRates ? 'recall and false positives' : 'macro F1'}</small>`}</strong></div>
         <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)} per cycle</b><b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
       </div>`;
 
@@ -1693,33 +1785,49 @@
       .sort((a, b) => ((a === 'system') - (b === 'system')) || a.localeCompare(b));
     if (!scorers.length) { host.innerHTML = ''; show(false); return; }
     show(true);
+    // The gate may count every image (an undecided one as not flagged) where this table counts the
+    // images each judge, or most judges, decided: say so, or the headline and the Panel row disagree.
+    const allGate = cycles.find((c) => c.gate && gateBasisOf(c.gate) === 'all')?.gate;
+    const panelN = (end.system || start.system)?.n;
+    const countNote = allGate && typeof panelN === 'number' && allGate.comparison?.n_common > panelN
+      ? ` The Panel row counts the ${esc(panelN)} images most judges agreed on; the gate counts all ${esc(allGate.comparison.n_common)}, an undecided one as not flagged, so the headline’s numbers differ.` : '';
     const ordered = runScorers(cycles.filter((c) => typeof c.k === 'number'));
     const healthByJudge = {};
     cycles.forEach((c) => (c.judge_health || []).forEach((h) => { if (h?.model) healthByJudge[h.model] = h; }));
     const deweighted = exp.compliance_deweight !== false;
-    const moved = endCycle && endCycle.k !== 0;
+    const panel = panelLeftOut(exp);
+    const outFrom = new Map(panel.judges.map((j) => [j.model, j]));
+    // With no kept edit the policy at the end is the start: no change to show.
+    const keptAny = cycles.some((c) => c.status === 'accepted');
+    const moved = keptAny && endCycle && endCycle.k !== 0;
+    // A panel that left a judge out mid-run is not the same panel at the end: no change chips.
+    const panelSame = !moved || panel.same(0, endCycle.k);
     const fd = scorers.every((sc) => [rate(start[sc], 'fpr'), rate(end[sc], 'fpr')].every((v) => v === null || v < 0.01)) ? 2 : 1;
     const cell = (before, after, opts = {}) => {
       const value = moved ? after : before;
-      const chip = moved ? deltaChip(before, after, opts) : '';
+      const chip = moved && !opts.noChip ? deltaChip(before, after, opts) : '';
       return `<td><span class="hx-jt-val">${fmtPct(value, opts.digits || 1)}</span>${chip ? `<span class="hx-jt-chip">${chip}</span>` : ''}</td>`;
     };
     const rows = scorers.map((scorer) => {
       const isSystem = scorer === 'system';
       const a = start[scorer];
       const b = end[scorer];
-      const health = healthByJudge[scorer];
-      const nonCompliant = health && (health.compliant === false || health.degenerate === true);
-      const flag = nonCompliant
-        ? `<span class="experiment-chip experiment-chip--failed" title="${esc(`${Math.round((health.top_share || 0) * 100)}% of its training answers were '${health.top_label || ''}': it is not following the policy text, so no policy edit can move it.${deweighted ? ' Its votes were left out of the panel’s majority.' : ''}`)}">ignores the policy${deweighted ? ', left out' : ''}</span>`
+      const flagged = outFrom.get(scorer);
+      const health = flagged && typeof flagged.share === 'number' ? flagged : null;
+      const why = health ? `${Math.round(health.share * 100)}% of its answers on ${health.k === 0 ? 'the first' : `cycle ${health.k}’s`} training batch were '${String(health.label || '').replace(/_/g, ' ')}': it is not following the policy text, so no policy edit can move it.` : 'It answered nearly every training image the same way.';
+      const flag = flagged
+        ? (flagged.voteFrom !== null
+          ? `<span class="experiment-chip experiment-chip--failed" title="${esc(`${why} It was left out of the panel’s vote from ${cycleName(flagged.voteFrom).toLowerCase()}.`)}">left out of the vote</span>`
+          : `<span class="experiment-chip experiment-chip--failed" title="${esc(`${why}${deweighted ? ' Its votes stopped shaping the examples sent to the drafter; the panel’s vote still counted it.' : ''}`)}">ignores the policy</span>`)
         : '';
       const name = isSystem ? '<b class="hx-model">Panel <i>majority vote</i></b>' : modelHtml(scorer);
       const n = (b || a)?.n;
+      const noChip = isSystem && !panelSame;
       return `<tr class="${isSystem ? 'hx-jt-system' : ''}">
         <th scope="row"><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${flag}${n ? `<small class="hx-jt-n">${esc(n)} images</small>` : ''}</th>
-        ${cell(rate(a, 'recall'), rate(b, 'recall'))}
-        ${cell(rate(a, 'fpr'), rate(b, 'fpr'), { lowerBetter: true, digits: fd })}
-        ${cell(f1(a), f1(b))}
+        ${cell(rate(a, 'recall'), rate(b, 'recall'), { noChip })}
+        ${cell(rate(a, 'fpr'), rate(b, 'fpr'), { lowerBetter: true, digits: fd, noChip })}
+        ${cell(f1(a), f1(b), { noChip })}
       </tr>`;
     }).join('');
     const which = pos ? ` <small>${esc(String(pos).replace(/_/g, ' '))}</small>` : ' <small>macro</small>';
@@ -1735,7 +1843,8 @@
       </table></div>
       <p class="legend-note">${moved
         ? `On the validation images, with the policy in force at the end (${esc(versionInForceAfter(cycles, endCycle.k) || exp.current_version || '')}). The chips are the change from the start, in points; green is better.`.replace(' ()', '')
-        : 'On the validation images, with the starting policy. No later scores were stored.'}</p>`;
+        + (panelSame ? '' : ` The panel’s row has no chips: its vote left out ${esc(judgeNames(panel.at(endCycle.k)))} partway through, so its start and end are not like for like.`)
+        : `On the validation images, with the starting policy${keptAny || !endCycle || endCycle.k === 0 ? '. No later scores were stored.' : ', which no edit replaced.'}`}${countNote}</p>`;
   }
 
   // ---- gate ledger with expandable evidence ---------------------------------
@@ -1968,16 +2077,24 @@
         : '';
       const measured = gate.value_before !== null && gate.value_before !== undefined
         || gate.value_after !== null && gate.value_after !== undefined;
-      const f1 = measured
-        ? `${flowHtml(fmtPct(gate.value_before), fmtPct(gate.value_after))} ${deltaChip(gate.value_before, gate.value_after)}`
-        : '<span class="hint">—</span>';
+      const rated = gate.objective === 'recall_fpr' && typeof gate.recall_before === 'number' && typeof gate.recall_after === 'number'
+        && typeof gate.fpr_before === 'number' && typeof gate.fpr_after === 'number';
+      const fdg = [gate.fpr_before, gate.fpr_after].some((v) => typeof v === 'number' && v !== 0) && [gate.fpr_before, gate.fpr_after].every((v) => typeof v !== 'number' || Math.abs(v) < 0.01) ? 2 : 1;
+      const f1 = rated
+        ? `<span class="hx-rec-rate"><span class="hx-rec-rate-k">Recall</span><span class="hx-rec-rate-v">${flowHtml(fmtPct(gate.recall_before), fmtPct(gate.recall_after))} ${deltaChip(gate.recall_before, gate.recall_after)}</span></span>`
+          + `<span class="hx-rec-rate"><span class="hx-rec-rate-k">False positives</span><span class="hx-rec-rate-v">${flowHtml(fmtPct(gate.fpr_before, fdg), fmtPct(gate.fpr_after, fdg))} ${deltaChip(gate.fpr_before, gate.fpr_after, { lowerBetter: true, digits: fdg })}</span></span>`
+        : measured
+          ? `${flowHtml(fmtPct(gate.value_before), fmtPct(gate.value_after))} ${deltaChip(gate.value_before, gate.value_after)}`
+          : '<span class="hint">—</span>';
       const kgLink = (c.status === 'accepted' && c.new_version)
         ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}" data-cycle="${c.k}" title="Open ${esc(c.new_version)} in the Prompt lab">View ${esc(c.new_version)} ${icon('right')}</button>`
         : '<span class="hint">—</span>';
       const coverage = gate.comparison
-        ? `<p class="hint">Gate compared ${esc(gate.comparison.n_common)} common validation images
-           (baseline decided ${esc(gate.comparison.n_before)}, candidate ${esc(gate.comparison.n_after)},
-           partition ${esc(gate.comparison.n_expected)}).</p>`
+        ? (gateBasisOf(gate) === 'all'
+          ? `<p class="hint">The gate counted all ${esc(gate.comparison.n_common)} validation images, an undecided one as not flagged
+           (the panel decided ${esc(gate.comparison.n_before)} with the policy in force and ${esc(gate.comparison.n_after)} with the edit).</p>`
+          : `<p class="hint">The gate compared the ${esc(gate.comparison.n_common)} validation images both versions decided
+           (the policy in force decided ${esc(gate.comparison.n_before)}, the edit ${esc(gate.comparison.n_after)}, of ${esc(gate.comparison.n_expected)}).</p>`)
         : '';
       const risks = flags.length
         ? `<p class="experiment-risk-flags"><span>Gate agent flags</span>${flags.map((flag) => `<em class="ui-chip ui-chip--warm">${esc(String(flag).replace(/_/g, ' '))}</em>`).join('')}</p>`
@@ -2017,7 +2134,7 @@
         <thead><tr>
           <th scope="col">Cycle</th><th scope="col">Decision</th><th scope="col" title="Training images the panel got wrong this cycle, and how many went to the drafter">Wrong in training</th>
           <th scope="col" title="At most ${esc(exp.max_changes)} changes per edit">Edit</th>
-          <th scope="col">Validation F1</th>
+          <th scope="col" title="What the gate measured on the validation images: the policy in force, then the edit">${runObjective(exp) === 'recall_fpr' ? 'On validation' : 'Validation F1'}</th>
           <th scope="col" title="What this cycle spent: training batch + candidate eval on the validation set + optimizer (drafter) + gate agent">Cost</th>
           <th scope="col">Policy</th>
           <th scope="col" title="Was the gate's decision right? Your answers are kept as training data for the critic agent.">Your review</th>
@@ -2127,7 +2244,7 @@
     };
     blocks.push(readout(state.current?.holdout, 'Locked benchmark (test)', 'untouched by the loop'));
     blocks.push(readout(state.current?.benchmark,
-      'Cross-run benchmark (test)', 'the same images every run, comparable across runs'));
+      'Cross-run benchmark (test)', 'scored at the start and the end of the run'));
     host.innerHTML = blocks.filter(Boolean).join('');
   }
 
@@ -2776,6 +2893,10 @@
     select: (k) => selectPolicyCycle(k),
     showVersion: (version) => kgShowVersion(version, true),
     area: activeArea,
+    panelLeftOut,
+    leftOutWords,
+    likeForLike,
+    modelName,
     versionInForceAfter: (k) => versionInForceAfter(
       (state.current?.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open'), k),
     fetchAnchors,

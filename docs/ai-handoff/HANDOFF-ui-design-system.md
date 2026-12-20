@@ -44,7 +44,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r111` (ninth round, fourth commit, its follow-ups, the set names, the flip check, the plainer Run and Results pages and the site-wide simplify pass). Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r112` (ninth round, fourth commit, its follow-ups, the set names, the flip check, the plainer Run and Results pages, the site-wide simplify pass and the honest-numbers fixes for the December runs). Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `tree-audit.js`, `lab.js`, `audit.js`, `decision-tree.js`, `prompt-lab.js`. `audit.css` comes right after `lab.css`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -614,6 +614,30 @@ Attila (2026-12-20, 5:34 AM Pacific): "Keep polishing the website. There’s a l
 - Checked: prompt-lab, smoke at 390 and 1440 (`RUSH_SMOKE_NO_RUN_DATA=1`), layout (MNIST), run-switch-race, graph-follows-run, hygiene and tree API tests pass; no page wider than the window at 320 px on any view.
 - Follow-up `rush-ui-r110`: the mini's GenAI layout check found the Review table 1305 px wide at 1252 to 1300 px (long GenAI image names). In the table layout the image column now has a 196 px floor, the name wraps inside 136 px, and "4 of 4" stays on one line. Do not make the table's wrapper scroll: a scroll container would hold the sticky table head down inside it.
 - Second follow-up `rush-ui-r111`: on the real GenAI rows the names were short and the column heads set the widths (no wrap, letter spacing). From 1251 px the Review heads may wrap and cells pad 4 px; the 196 px image floor is gone; split hints are shorter ("benchmark", "locked benchmark"). With realistic rows the table equals its container at 1252 to 1440 px.
+
+### Honest numbers on the December runs (asset string `rush-ui-r112`, 2026-12-20, branch `claude/project-thread-q6v8xe`)
+
+The Mac mini's preview of the release (PR 9 with PR 7 and this week's three December graph runs) passed every test, but its walk found texts that misread the records. Two record facts drive the fixes:
+
+- A judge that answers nearly every training image the same way is flagged in that cycle's `judge_health` (`compliant: false`) and stays in the run's `noncompliant_judges`. Before PR 7's `54a525d` the gate and the stored panel scores left that judge out of the vote from the flagging cycle to the end of the run (exp-20261220T053027-ae3254: Luna from cycle 3, so the panel became Gemini alone and its stored scores moved from 72 decided images to 100). Those records have no `gate.system_exclude`; newer ones do (fixed at the start).
+- Since `54a525d` the gate counts all validation images (`gate.basis` "all", an undecided one as not flagged), while `metrics.test.system` counts only decided images (exp-20261220T162612-9bb68d: 130 of 200, recall 80% there against 35% on all 200).
+
+What changed:
+
+- `web/experiment.js` has `runObjective`, `panelLeftOut` (who was out of the vote at each cycle: `gate.system_exclude` when recorded, else from the flagging cycle on), `leftOutWords` and `likeForLike` (the last kept cycle's `gate.rule.anchor`: the start and the kept edit scored side by side with the same judges and images). All are on `window.rushRunPicker` and `window.rushRunAudit`.
+- Run headline: recall/FPR runs use `likeForLike` when an edit was kept, else the first gate's reading of the start, and name the base ("on all 200 validation images (an undecided image counts as not flagged)" or "on the same 100"). F1-gated runs headline in macro F1. A run with no kept edit shows the start only. A warm note "The panel changed" names a judge left out and from which cycle.
+- Gate tile: "Metric rule · recall and false positives" or "· macro F1" (it read "Metric rule metric only").
+- Judge table: no change chips on the Panel row when its vote changed, and none at all when no edit was kept; the flagged judge reads "left out of the vote" (or "ignores the policy" when the gate kept it); a note says the Panel row counts decided images while the gate counts all.
+- Cycle table: recall/FPR runs show the gate's recall and false positives ("On validation"), not macro F1; the coverage line says "counted all 200 … an undecided one as not flagged" or "compared the N both versions decided".
+- Cross-run benchmark note: "scored at the start and the end of the run" (it claimed the same images every run).
+- Audit head: start to end from `likeForLike`; a held policy shows "at the start" values and "Same policy re-read: 34.0% to 42.0% recall in 5 cycles" (the gate labels the same policy again each cycle); the left-out note under the sentence.
+- Audit effect step: when a judge left the vote between the two scores, the Panel row shows only the after score and a note gives the gate's like-for-like numbers.
+- Audit plot: the start point carries the gate's basis ("all 200"); the re-measure note says why ("GPT-6 Luna (low) had left the panel's vote", or "the judges labeled the images again …"), not "other judges or other images" for every case.
+- Gate step: a "First reading, before asking again" box from `cycle.gate_reask` (PR 7 `fbf2d58`): first-reading flips and sign test beside the after-re-ask counts. On 9bb68d four of five edits passed the sign test on the first reading and failed after the re-ask.
+- Benchmarks: "not scored" no longer breaks inside the word on phones.
+- Checked locally on stand-ins shaped like ae3254 and 9bb68d (made from the mini's record read, git-ignored, `data/experiments/exp-2099*`): prompt-lab, smoke at 390 and 1440, layout (MNIST; GenAI checks every width, then the usual local stop at the Summary detail row), run-switch-race, graph-follows-run, JS units, hygiene; no page wider than the window at 320 and 390.
+
+Known, not fixed in r112 (from the mini's list): Benchmarks mix holdout and validation splits under one column and its Gate cell reads "Metric rule" for every December run; Summary still counts a left-out judge; Review chips have no date; judge views quote the panel's gate reason; tree tiles show the gate's F1 beside a chart that ends lower; the graph version stepper is global; plot labels can sit beside the wrong point when points crowd, and phone tap targets of points at one x are 8.6 px apart; flip ids only in the record download; minor wording ("1 points", p 0.1445 vs 0.145).
 
 ### Known, not fixed
 

@@ -104,7 +104,7 @@
   // same check against the run's starting policy. Older runs have no objective: the F1 rule.
   const rateGate = (g) => (g && g.objective === 'recall_fpr' ? g : null);
   // Rates under 1% (MNIST's false positives) get two decimals, or a move of a quarter point hides.
-  const rateDigits = (...values) => (values.some((v) => typeof v === 'number') && values.every((v) => typeof v !== 'number' || Math.abs(v) < 0.01) ? 2 : 1);
+  const rateDigits = (...values) => (values.some((v) => typeof v === 'number' && v !== 0) && values.every((v) => typeof v !== 'number' || Math.abs(v) < 0.01) ? 2 : 1);
   // Since PR 7's 54a525d the gate counts every test image by default (gate.basis "all"; an image the
   // panel leaves undecided counts as not flagged). Older records have no basis: "common", the images
   // both versions decided.
@@ -213,6 +213,19 @@
     return `<span class="audit-kv" title="${esc(title)}"><i>Images it changed</i><b>${f.good} wrong → right${goodSub}</b><b>${f.bad} right → wrong${badSub}</b><small>${f.p !== null ? `sign test p ${esc(pText(f.p))}${esc(need)} ` : ''}${verdict}</small></span>`;
   }
 
+  // The gate's re-ask (PR 7 fbf2d58): the images the edit changed were labeled again, and the counts
+  // above are after that. The first reading can tell another story (Mac mini preview, 2026-12-20: four of
+  // five edits passed the sign test on the first reading and failed it after the re-ask).
+  function reaskKv(c, esc = String) {
+    const r = c?.gate_reask;
+    const first = r?.first_reading;
+    if (!r || !first || typeof first.good !== 'number' || typeof first.bad !== 'number') return '';
+    const n = Array.isArray(r.ids) ? r.ids.length : null;
+    const p = typeof first.sign_p === 'number' ? ` · sign test p ${pText(first.sign_p)}` : '';
+    const reads = typeof r.repeats === 'number' ? `${r.repeats} more reading${r.repeats === 1 ? '' : 's'}` : 'more readings';
+    return `<span class="audit-kv" title="${esc(`Judges' answers vary from one reading to the next, so the gate asked again about the ${n ?? ''} images the edit changed (${reads} of each version, majority answer) before counting them. The counts under "Images it changed" are after that.`.replace('the  images', 'the images'))}"><i>First reading, before asking again</i><b>${first.good} wrong → right</b><b>${first.bad} right → wrong</b><small>${esc(`${n !== null ? `${n} images asked again, ${reads}` : reads}${p}`)}</small></span>`;
+  }
+
   // How the run's gate decided, from its mode. Unknown modes are named as recorded.
   function gateRule(exp) {
     const agent = String(exp.gate_model || 'the gate agent').split('/').pop();
@@ -276,6 +289,18 @@
 
   // ---- the head ----------------------------------------------------------------
 
+  // With no kept edit each gate labels the same policy again; how far its recall moved between those
+  // readings is the run's noise, worth seeing beside the gate's tolerance.
+  function spreadFact(a, exp, grew) {
+    if (grew) return '';
+    const before = closed(exp).map((c) => rateGate(c.gate)).filter((g) => g && typeof g.recall_before === 'number').map((g) => g.recall_before);
+    if (before.length < 2) return '';
+    const lo = Math.min(...before);
+    const hi = Math.max(...before);
+    if (hi - lo < 1e-9) return '';
+    return `<span class="audit-fact audit-fact--wrap" title="Each cycle's gate labeled the same starting policy again before scoring the edit. Its recall moved this much with no change to the policy: the judges' answers vary from one reading to the next."><i>Same policy re-read</i><b>${a.fmtPct(lo)} to ${a.fmtPct(hi)}</b><small>recall in ${before.length} cycles</small></span>`;
+  }
+
   function headHtml(a, exp, cycles) {
     const { esc, flowHtml, fmtPct, fmtUsd, deltaChip } = a;
     const edits = cycles.filter((c) => c.k > 0);
@@ -291,25 +316,40 @@
     const endVersion = a.versionInForceAfter(last.k);
     const cls = positiveClass(exp);
     const names = rateNames(cls);
+    const grew = endVersion !== startVersion;
     let rStart = rates(first.metrics?.test?.system, cls);
     let rEnd = rates(scored.metrics?.test?.system, cls);
+    let byGate = '';
+    // The last kept cycle's gate scored the start and the edit it kept side by side, with the same
+    // judges and images (rule.anchor). Other stored numbers can come from different panels (a judge
+    // left out of the vote mid-run) or other images, so they do not make a start-to-end change.
+    const same = grew && a.likeForLike ? a.likeForLike(exp) : null;
     const measured = gateMeasured(exp);
-    if (measured) { rStart = measured.start; rEnd = measured.end; }
-    const byGate = measured ? ', as the gate measured them' : '';
-    const grew = endVersion !== startVersion;
+    const panel = a.panelLeftOut ? a.panelLeftOut(exp) : null;
+    if (same) {
+      rStart = same.start; rEnd = same.end;
+      byGate = `, the start and the policy in force scored side by side by cycle ${same.k}'s gate`;
+    } else if (measured) {
+      rStart = measured.start; rEnd = grew ? measured.end : { recall: null, fpr: null };
+      byGate = grew ? ', as the gate measured them' : ', as the first gate measured the starting policy';
+    } else if (!grew || (panel && !panel.same(first.k, scored.k))) {
+      rEnd = { recall: null, fpr: null };
+    }
     const open = exp.status === 'running' ? (exp.cycles || []).filter((c) => c.k > 0 && c.status === 'open').length : 0;
     const title = grew
       ? `The policy <em>grew</em> from ${esc(startVersion)} to ${esc(endVersion)} in ${plural(edits.length, 'cycle')}`
       : `The policy <em>held</em> at ${esc(startVersion)} for ${plural(edits.length, 'cycle')}`;
     const gate = `${esc(gateRule(exp).sentence)}${open ? ` ${plural(open, 'cycle')} still running.` : ''}`;
-    const flow = (name, b, v, lowerBetter, title) => (b !== null && v !== null
-      ? `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}</i><b>${flowHtml(fmtPct(b, rateDigits(b, v)), fmtPct(v, rateDigits(b, v)))}</b>${deltaChip(b, v, { lowerBetter, digits: rateDigits(b, v) })}</span>` : '');
+    const flow = (name, b, v, lowerBetter, title) => (b === null ? ''
+      : v === null ? `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}${grew ? '' : ' at the start'}</i><b>${fmtPct(b, rateDigits(b))}</b></span>`
+        : `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}</i><b>${flowHtml(fmtPct(b, rateDigits(b, v)), fmtPct(v, rateDigits(b, v)))}</b>${deltaChip(b, v, { lowerBetter, digits: rateDigits(b, v) })}</span>`);
     const facts = [
       `<span class="audit-fact"><i>Kept</i><b>${kept}</b><small>of ${edits.length}</small></span>`,
       dropped ? `<span class="audit-fact"><i>Not kept</i><b>${dropped}</b></span>` : '',
       early ? `<span class="audit-fact" title="Cycles that stopped or failed before the gate decided"><i>Ended early</i><b>${early}</b></span>` : '',
       flow('Recall', rStart.recall, rEnd.recall, false, `${names.recall} of the panel (majority vote) on the validation set${byGate}: higher is better`),
       flow('False positives', rStart.fpr, rEnd.fpr, true, `${names.fpr} of the panel (majority vote) on the validation set${byGate}: lower is better`),
+      spreadFact(a, exp, grew),
       typeof exp.cost_usd_total === 'number' ? `<span class="audit-fact"><i>Cost</i><b>${fmtUsd(exp.cost_usd_total)}</b></span>` : ''
     ].join('');
     return `<div class="audit-head">
@@ -317,6 +357,7 @@
           <p class="ui-kicker">Audit trail · Run #${esc(exp.run_number ?? '')}${exp.dry_run ? ' · dry run' : ''}</p>
           <h3 class="audit-title" id="labAuditTitle">${title}</h3>
           <p class="audit-sub">${gate} Pick a cycle to trace its change back to the images, the votes and the gate's decision.</p>
+          ${a.leftOutWords && a.leftOutWords(exp).length ? `<p class="audit-note audit-panel-note">${a.leftOutWords(exp).map(esc).join(' ')}</p>` : ''}
         </div>
         <div class="audit-head-side">
           <div class="audit-facts">${facts}</div>
@@ -545,6 +586,18 @@
   // measured them (with its own judges and images). The panel's points use those, so a point and its
   // gate step always agree; where the gate measured the policy in force differently from the point
   // before (a judge left out of the vote, another set of images), the step is "rebased".
+  // Why the gate's "before" moved without a kept edit: a judge left the vote, or the judges read the
+  // same images again (their answers vary from call to call) or other images.
+  function rebaseWhy(a, exp, p) {
+    const panel = a.panelLeftOut ? a.panelLeftOut(exp) : null;
+    const prevK = p.prev?.measuredAt ?? p.prev?.c?.k;
+    if (panel && typeof prevK === 'number' && !panel.same(prevK, p.c.k)) {
+      const left = panel.at(p.c.k).filter((m) => !panel.at(prevK).includes(m));
+      if (left.length) return `${(a.modelName ? left.map(a.modelName) : left).join(' and ')} had left the panel's vote`;
+    }
+    return 'the judges labeled the images again, and their answers vary from one reading to the next, or it compared other images';
+  }
+
   function gateTrade(a, exp, cycles) {
     if (!runRateGate(exp)) return null;
     const num = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -557,7 +610,7 @@
       const g = rateGate(c.gate);
       if (!g || !num(g.recall_before) || !num(g.fpr_before)) { tries.push({ c, recall: null, fpr: null, from: cur }); return; }
       const n = g.comparison?.n_common ?? null;
-      if (!cur) { cur = { c: base, recall: g.recall_before, fpr: g.fpr_before, n, version: a.versionInForceAfter(0), gate: true }; steps.push(cur); }
+      if (!cur) { cur = { c: base, recall: g.recall_before, fpr: g.fpr_before, n, version: a.versionInForceAfter(0), gate: true, basis: gateBasis(g) }; steps.push(cur); }
       const moved = Math.abs(g.recall_before - cur.recall) > 1e-9 || Math.abs(g.fpr_before - cur.fpr) > 1e-9;
       const from = moved ? { c: cur.c, recall: g.recall_before, fpr: g.fpr_before, version: cur.version, rebased: true } : cur;
       const after = num(g.recall_after) && num(g.fpr_after) ? { recall: g.recall_after, fpr: g.fpr_after } : { recall: null, fpr: null };
@@ -839,7 +892,7 @@
       <span>Recall ${from ? `${flowHtml(fmtPct(from.recall), fmtPct(p.recall))} ${deltaChip(from.recall, p.recall)}` : fmtPct(p.recall)}</span>
       <span>False positives ${from ? `${flowHtml(fmtPct(from.fpr, fd), fmtPct(p.fpr, fd))} ${deltaChip(from.fpr, p.fpr, { lowerBetter: true, digits: fd })}` : fmtPct(p.fpr, fd)}</span>
       ${typeof p.n === 'number' ? `<small>${p.gate ? `as the gate measured them, on ${p.basis === 'all' ? `all ${p.n} validation images` : `the ${p.n} validation images both versions decided`}` : `on the ${p.n} validation images ${state.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}</small>` : ''}
-      ${from?.rebased ? `<small class="audit-trade-rebase">The gate measured the policy in force at ${fmtPct(from.recall)} recall and ${fmtPct(from.fpr, fd)} false positives before this step, not at the point before: it counted other judges or other images.</small>` : ''}
+      ${from?.rebased ? `<small class="audit-trade-rebase">The gate measured the policy in force at ${fmtPct(from.recall)} recall and ${fmtPct(from.fpr, fd)} false positives before this step, not at the point before: ${rebaseWhy(a, exp, p)}.</small>` : ''}
       ${rules.length ? `<ul>${rules.slice(0, 5).map((r) => `<li><i>${esc(CHANGE_MARK[r.change] || '·')}</i>${esc(r.title)}</li>`).join('')}${rules.length > 5 ? `<li><i>·</i>${rules.length - 5} more</li>` : ''}</ul>` : ''}
       ${why ? `<q>${esc(why.length > 180 ? `${why.slice(0, 179)}…` : why)}</q>` : ''}`;
     tip.hidden = false;
@@ -929,6 +982,20 @@
     }
     const scorers = a.runScorers([c]).filter((s) => before[s] || after[s]);
     if (!scorers.length) return '<p class="hint">No validation scores were stored for this cycle.</p>';
+    // A judge left the panel's vote between the two scores: its before and after are different panels.
+    const panel = a.panelLeftOut ? a.panelLeftOut(exp) : null;
+    const left = panel && prev && !panel.same(prev.k, c.k)
+      ? panel.at(c.k).filter((m) => !panel.at(prev.k).includes(m)) : [];
+    if (left.length) {
+      const who = a.modelName ? left.map(a.modelName) : left;
+      const g = c.gate || {};
+      const sideBySide = typeof g.recall_before === 'number' && typeof g.recall_after === 'number'
+        ? ` The gate scored both versions without ${esc(who.join(' and '))}: recall ${fmtPct(g.recall_before)} to ${fmtPct(g.recall_after)}, false positives ${fmtPct(g.fpr_before, rateDigits(g.fpr_before, g.fpr_after))} to ${fmtPct(g.fpr_after, rateDigits(g.fpr_before, g.fpr_after))}.` : '';
+      const beforeKept = { ...before };
+      delete beforeKept.system;
+      return `${scoreTable(a, exp, beforeKept, after, scorers, 'Validation scores before and after this edit')}`
+        + `<p class="audit-note">From this cycle the panel's vote leaves out ${esc(who.join(' and '))}, so the Panel row shows only the score after: the one before came from a vote that still counted ${left.length === 1 ? 'it' : 'them'}.${sideBySide}</p>`;
+    }
     // The gate compares only the images both versions decided; this table uses every image each
     // version decided. Say so when the counts differ, or the two steps seem to disagree.
     const cmp = c.gate?.comparison || {};
@@ -1032,6 +1099,7 @@
         <span class="audit-kv"><i>Recall${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.recall_before, 1), fmtPct(g.recall_after, 1))} ${deltaChip(g.recall_before, g.recall_after)}</b><small title="${esc(slackTitle(g.recall_before, rule.recall_unit, 'recall'))}">may fall ${pts(rule.recall_slack)} ${mark(rule.recall_ok)}</small></span>
         <span class="audit-kv"><i>False positives${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.fpr_before, rateDigits(g.fpr_before, g.fpr_after)), fmtPct(g.fpr_after, rateDigits(g.fpr_before, g.fpr_after)))} ${deltaChip(g.fpr_before, g.fpr_after, { lowerBetter: true, digits: rateDigits(g.fpr_before, g.fpr_after) })}</b><small title="${esc(slackTitle(g.fpr_before, rule.fpr_unit, 'fpr'))}">may rise ${pts(rule.fpr_slack)} ${mark(rule.fpr_ok)}</small></span>
         ${flipsKv(g, esc)}
+        ${reaskKv(c, esc)}
         ${anchor ? `<span class="audit-kv" title="The same tolerance against the policy the run started from, so small allowed losses cannot add up"><i>Against the start</i><b>${flowHtml(fmtPct(anchor.recall_start, 1), fmtPct(anchor.recall_candidate, 1))} <span class="audit-kv-sub">recall</span></b><b>${flowHtml(fmtPct(anchor.fpr_start, rateDigits(anchor.fpr_start, anchor.fpr_candidate)), fmtPct(anchor.fpr_candidate, rateDigits(anchor.fpr_start, anchor.fpr_candidate)))} <span class="audit-kv-sub">false positives</span></b><small>${mark(anchor.ok)}</small></span>` : ''}
         ${comparedKv(a, g)}
         ${Array.isArray(g.system_exclude) && g.system_exclude.length ? `<span class="audit-kv" title="Judges the gate leaves out of the panel's vote, fixed when the run started"><i>Left out of the vote</i><b>${g.system_exclude.map((m) => esc(a.seriesName(m))).join(', ')}</b></span>` : ''}
