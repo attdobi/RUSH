@@ -67,7 +67,11 @@
     .replace(/<\s*min_leaf (\d+)/g, 'fewer than the $1 a leaf needs')
     .replace(/below min_gain ([\d.]+)/g, 'below the smallest drop allowed, $1')
     .replace(/\bp(?:-value)? ([\d.e-]+) (?:>|above) alpha(?:\/\w+)? ([\d.e-]+)/g, 'p-value $1, above the level $2')
+    .replace(/^carried question: no new samples to retest it on$/, 'carried over, but no new answers to retest it on')
     .replace(/\bmin_leaf\b/g, 'the leaf minimum').replace(/\bmin_gain\b/g, 'the smallest drop allowed');
+  // A question carried over from an earlier try at the leaf (--carry-over) is retested for chance only
+  // on the answers added since (candidate extra.n_test, extra.test_gain).
+  const CARRIED = 'Carried over from an earlier try at this leaf. Its chance test used only the answers added since.';
   // An impurity drop, readable however small.
   const drop = (gain) => (!isNum(gain) ? '—' : gain === 0 ? '0' : Math.abs(gain) < 0.001 ? gain.toPrecision(2) : gain.toFixed(3));
 
@@ -95,7 +99,7 @@
         <button type="button" class="tt-sum" data-tt-row="${esc(id)}" aria-expanded="${open.has(id)}" aria-controls="tt-${esc(id.replace(':', '-'))}">
           <span class="tt-k"><b>Cycle ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
           <span class="tt-leaf"><i>Leaf</i><code>${esc(split?.leaf_id || '—')}</code><small>${split ? `${count(split.n_samples)} answers` : 'none picked'}</small></span>
-          <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? label(split.reason) : !split && c.note ? sentence(c.note) : 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'candidate')} passed the guards` : ''}</small></span>
+          <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? label(split.reason) : !split && c.note ? sentence(c.note) : 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'candidate')} passed the guards` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
           <span class="tt-stats">${chosen ? `<span><i>drop</i>${drop(chosen.gain)}</span><span><i>p</i>${isNum(chosen.p_value) ? (chosen.p_value < 0.001 ? '<0.001' : chosen.p_value.toFixed(3)) : '—'}</span>` : ''}</span>
           <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${made ? `<small>became <code>${esc(made)}</code></small>` : ''}${gate ? gateLine(gate) : ''}</span>
           <span class="tt-cost">${usd(c.cost_usd)}</span>
@@ -114,11 +118,11 @@
       const chosen = cand.question_id === chosenId;
       const result = chosen ? '<b class="tt-pick">Chosen</b>' : cand.valid ? 'Passed, lower drop' : esc(reason(cand) || 'Failed a guard');
       return `<tr class="${chosen ? 'is-chosen' : cand.valid ? '' : 'is-invalid'}">
-          <th scope="row"><span class="tt-cq">${esc(cand.question)}</span>${cand.rationale ? `<small class="tt-why">${esc(cand.rationale)}</small>` : ''}</th>
+          <th scope="row"><span class="tt-cq">${esc(cand.question)}</span>${cand.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}${cand.rationale ? `<small class="tt-why">${esc(cand.rationale)}</small>` : ''}</th>
           <td><span class="tt-branch is-yes">Yes → ${esc(label(cand.yes_label))}</span><span class="tt-branch is-no">No → ${esc(label(cand.no_label))}</span></td>
           <td>${count(cand.n_yes)} / ${count(cand.n_no)}${cand.n_unknown ? ` <small title="Answers that were neither yes nor no follow the branch most answers took, so they are counted in the two numbers before.">incl. ${count(cand.n_unknown)} unclear</small>` : ''}</td>
           <td>${drop(cand.gain)}</td>
-          <td>${isNum(cand.p_value) ? (cand.p_value < 0.001 ? '&lt;0.001' : cand.p_value.toFixed(3)) : '—'}</td>
+          <td>${isNum(cand.p_value) ? (cand.p_value < 0.001 ? '&lt;0.001' : cand.p_value.toFixed(3)) : '—'}${isNum(cand.extra?.n_test) ? ` <small title="${esc(`The chance test ran on the ${cand.extra.n_test} answers added since the question was carried over${isNum(cand.extra.test_gain) ? `, where its drop was ${drop(cand.extra.test_gain)}` : ''}.`)}">on ${count(cand.extra.n_test)} new</small>` : ''}</td>
           <td>${pct(cand.router_agreement, 0)}</td>
           <td>${result}</td>
         </tr>`;

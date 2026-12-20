@@ -47,6 +47,9 @@ _CONFIG_FIELDS = (
     "epsilon", "examples_per_class", "flip_n", "flip_repeats", "gate_mode", "k_max",
     "max_cost_usd", "max_depth", "max_leaves", "min_gain", "min_leaf", "models",
     "permutations", "seed", "splits_per_cycle", "validation_final",
+    # Since PR 7: carried questions, refine rounds and the recall and FPR gate.
+    "carry_over", "refine_rounds", "gate_objective", "gate_rel_tol", "gate_abs_tol",
+    "gate_min_items",
 )
 _SPLIT_PLAN_FIELDS = (
     "area", "fingerprint", "seed", "fit_n", "gate_n", "validation_n", "pool_split",
