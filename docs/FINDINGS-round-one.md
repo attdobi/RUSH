@@ -135,7 +135,25 @@ Add their results below when they land, with run ids, spend, gate outcomes and b
 
 ### Results of the in-flight runs
 
-_Pending._
+"Both" means both judges give the right answer; a disagreement counts as not flagged (GenAI) or wrong (MNIST).
+
+**1. Stacked GenAI graph run** (`exp-20261220T203715-1b5796`, PR 7 at `cdcbc0e`, gate200.val200, `--k-max 6 --stack-size 3`): $3.87, against $5.01 for the unstacked run on the same plan. The policy stayed at v0.1.
+
+- The stack of cycles 1, 3 and 4 (4 file changes) had, after the re-asks, 4 good and 7 bad flips: recall 0.40 to 0.37, FPR 0 to 0. Rejected as chance.
+- The stack of cycles 5 and 6 had 5 good and 5 bad flips: recall 0.41 to 0.41. Rejected as chance.
+- Funnel: stacked 3, failed screen 1, chance 2.
+- Validation under v0.1, both must flag: recall 0.41, FPR 0. The unstacked run's read of the same images gave 0.36, so the panel's read-to-read noise is as large as the edits.
+- Benchmark under v0.1: Gemini 173 right (83 AI found, 9 real flagged), Luna 137 (40, 3), both must flag 40 found and 1 flagged.
+
+**3. Stacked MNIST graph run** (`exp-20261220T210144-9cc0f1`, `97083a9`, fit100.gate100.val200, `--batch-n 100 --k-max 3 --stack-size 3`): $2.22. The policy stayed at v0.1.
+
+- The stack of cycles 1 and 2 (a new "8 versus 6" node and edits to the 0, 6 and 8 nodes) cut training mistakes from 5 to 2. At the gate it had 1 good and 0 bad flips (macro recall 0.89 to 0.90) and was rejected as chance: the flip check needs at least 4 good and 0 bad.
+- Validation under v0.1: Gemini 94, Luna 92, both right 89 of 100.
+- Benchmark under v0.1: Gemini 185, Luna 192, both right 179 of 200, with 21 disagreements and no image both judges got wrong.
+
+**Reading:** stacking made the graph arm cheaper and the gate's reasons clearer, but it did not make the edits big enough to pass. With 100 to 200 validation images the gate cannot confirm edits this small, and on MNIST the two-judge tie rule costs more than any edit gains (both right 179 against Luna alone 192).
+
+**2. Five MNIST trees and the merges:** _pending._
 
 ## Where else to read
 
