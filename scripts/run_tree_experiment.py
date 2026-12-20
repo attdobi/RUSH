@@ -375,6 +375,7 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     growth_steps = config.k_max * config.splits_per_cycle
     d_final = max(d0, min(config.max_depth, d0 + growth_steps))
     tree_scope = config.ask_scope == "tree"
+    per_image = config.candidate_batching == "per_image"
     # Calls per (item, router) to decide under the start / the final tree.
     per_item_start = (1 if d0 else 0) if tree_scope else d0
     per_item_final = (
@@ -395,8 +396,13 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
             fit_calls += (batch * m if depth_k else 0) + fit_seen * m * config.splits_per_cycle
         else:
             fit_calls += batch * m * depth_k
-        per_attempt = config.candidates * (1 + config.refine_rounds) + (
-            config.carry_over if k > 1 else 0)
+        if per_image:
+            # One call per (image, router) per drafter round holds every new
+            # candidate; the carried questions ride in the first round's call.
+            per_attempt = 1 + config.refine_rounds
+        else:
+            per_attempt = config.candidates * (1 + config.refine_rounds) + (
+                config.carry_over if k > 1 else 0)
         candidate_calls += fit_seen * m * per_attempt * config.splits_per_cycle
         gate_calls += gate_n * m * config.splits_per_cycle
     calls = {
@@ -422,10 +428,29 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     per_model = {mid: _router_call_cost(mid, input_tokens=input_tokens) for mid in config.models}
     calls_per_model = router_calls / max(1, m)
 
+    # per_image: a candidate call carries up to candidates + carry_over
+    # questions, so its assumed input is larger than a one-question call's.
+    candidate_questions = config.candidates + config.carry_over if per_image else 1
+    extra_tokens = EST_QUESTION_TOKENS * max(
+        0, candidate_questions - max(1, questions_per_call))
+    per_model_candidate = (
+        {mid: _router_call_cost(mid, input_tokens=input_tokens + extra_tokens)
+         for mid in config.models}
+        if extra_tokens else per_model
+    )
+    candidate_calls_per_model = candidate_calls / max(1, m)
+
     def _total(key: str) -> float | None:
-        if any(per_model[mid][key] is None for mid in config.models):
+        if any(per_model[mid][key] is None or per_model_candidate[mid][key] is None
+               for mid in config.models):
             return None
-        return round(sum(per_model[mid][key] * calls_per_model for mid in config.models), 4)
+        if not extra_tokens:
+            return round(sum(per_model[mid][key] * calls_per_model
+                             for mid in config.models), 4)
+        return round(sum(
+            per_model[mid][key] * calls_per_model
+            + (per_model_candidate[mid][key] - per_model[mid][key]) * candidate_calls_per_model
+            for mid in config.models), 4)
 
     # The drafter sees example images of the leaf it splits by default since
     # 2026-12-20 (drafter_context text_and_images): up to examples_per_class
@@ -479,6 +504,10 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
         "total_cost_usd_upper_bound": _sum(bound, drafter_cost, document_cost),
         "assumptions": {
             "router_input_tokens_per_call": input_tokens,
+            **({"candidate_batching": "per_image: one call per (image, router) per drafter "
+                                      f"round, up to {candidate_questions} questions and "
+                                      f"{input_tokens + extra_tokens} input tokens each"}
+               if per_image else {}),
             "image_tokens": image_tokens,
             "router_output_tokens": "pricing.estimate_output_tokens_for(model)",
             "upper_bound": "every router call priced as one full knowledge-graph judge "

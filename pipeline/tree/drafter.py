@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
+from pipeline.tree.drafter_quality import DRAFTER_FEEDBACK_GUIDANCE
 from pipeline.tree.model import DecisionTree, normalize_question, question_id
 
 MAX_QUESTION_CHARS = 300
@@ -140,6 +141,9 @@ def build_question_messages(
     images: Sequence[Mapping[str, Any]] | None = None,
     provider: str = "openai",
     tried_here: Sequence[str] | None = None,
+    gate_context: Mapping[str, Any] | None = None,
+    tried_questions: Sequence[Mapping[str, Any]] | None = None,
+    contrast_pairs: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The drafter packet for one leaf.
 
@@ -153,6 +157,16 @@ def build_question_messages(
     refinement round can improve on them. ``images`` (``{"image_id",
     "truth", "mime_type", "b64"}``) are attached provider-shaped when given;
     without them the user message is one JSON string.
+
+    The drafter fixes (plan step G of ``docs/drafter-acceptance-review.md``):
+    ``gate_context`` (how the gate judges a change, and the tree's current
+    recall and FPR), ``tried_questions`` (every question measured so far in
+    the run, with its separation and judge agreement) and ``contrast_pairs``
+    (``{"pair", "a", "b"}``: a wrongly labelled image next to a rightly
+    labelled one of another class at this leaf; the examples then carry a
+    ``pair`` number). When any of the three is given the payload carries it
+    and the system prompt gains ``DRAFTER_FEEDBACK_GUIDANCE``; with none the
+    messages are exactly what they were before these existed.
     """
     leaf = tree.node(leaf_id)
     payload: dict[str, Any] = {
@@ -176,17 +190,26 @@ def build_question_messages(
         },
         "questions_already_in_tree": sorted(tree.questions().values()),
         "examples": [
-            {"image_id": e.get("image_id"), "truth": e.get("truth")} for e in examples
+            {"image_id": e.get("image_id"), "truth": e.get("truth"),
+             **({"pair": e["pair"]} if "pair" in e else {})}
+            for e in examples
         ],
     }
     if tried_here:
         payload["questions_already_tried_at_this_leaf"] = list(dict.fromkeys(tried_here))
     if previous_attempts:
         payload["previous_attempts"] = list(previous_attempts)
-    system = {
-        "role": "system",
-        "content": drafter_system_prompt(area=tree.area, max_candidates=max_candidates),
-    }
+    feedback = bool(gate_context or tried_questions or contrast_pairs)
+    if gate_context:
+        payload["gate_context"] = dict(gate_context)
+    if tried_questions:
+        payload["tried_questions"] = [dict(row) for row in tried_questions]
+    if contrast_pairs:
+        payload["contrast_pairs"] = [dict(pair) for pair in contrast_pairs]
+    system_text = drafter_system_prompt(area=tree.area, max_candidates=max_candidates)
+    if feedback:
+        system_text += "\n\n" + DRAFTER_FEEDBACK_GUIDANCE
+    system = {"role": "system", "content": system_text}
     if not images:
         return [system, {"role": "user", "content": json.dumps(payload, indent=2)}]
     parts: list[dict[str, Any]] = [
@@ -197,8 +220,9 @@ def build_question_messages(
         )},
     ]
     for image in images:
+        pair_note = f" (pair {image['pair']})" if image.get("pair") is not None else ""
         parts.append({"type": "text", "text": (
-            f"example {image.get('image_id')} — true label: {image.get('truth')}"
+            f"example {image.get('image_id')} — true label: {image.get('truth')}{pair_note}"
         )})
         mime = image.get("mime_type") or "image/jpeg"
         if provider == "anthropic":
