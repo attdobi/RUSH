@@ -405,7 +405,7 @@
     const summaryEl = $('#experimentPanelSummary');
     if (summaryEl) {
       summaryEl.textContent = models.length
-        ? `Selected judges (${models.length}) · ${models.join(', ')}`
+        ? `${models.length} judges: ${judgeNames(models)}`
         : 'Pick 2–5 judge models above.';
     }
     const button = $('#experimentStart');

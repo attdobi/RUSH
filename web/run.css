@@ -188,6 +188,21 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
   }
   #experiment #runTriggerModels.show-panel .model-pick .cost-badge {margin-top:8px}
 }
+/* Phones: a picked judge is a short row, mark at the left, name and price beside it
+   (Attila, 2026-12-20: simplify; the cards were about 200 px each). */
+@media(max-width:560px) {
+  #experiment #runTriggerModels.show-panel .model-pick-select {
+    grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto;
+    grid-template-areas:"mark name check" "mark note note" "mark price badge" "mark speed speed";
+    gap:2px 12px;padding:12px 14px;
+  }
+  #experiment #runTriggerModels.show-panel .model-mark {align-self:start;margin-top:2px}
+  #experiment #runTriggerModels.show-panel .model-provider {display:none}
+  #experiment #runTriggerModels.show-panel .model-pick strong {margin-top:0;font-size:16px}
+  #experiment #runTriggerModels.show-panel .model-pick .rough-estimate {margin-top:4px}
+  #experiment #runTriggerModels.show-panel .model-pick .rough-estimate b {font-size:15px}
+  #experiment #runTriggerModels.show-panel .model-pick .cost-badge {align-self:center;margin:4px 0 0}
+}
 #runTriggerModels.show-panel .model-pick-options {
   display:flex;flex-wrap:wrap;gap:0 18px;padding:0 16px;border-top:1px solid var(--hairline);
   background:color-mix(in srgb,var(--panel) 55%,transparent);

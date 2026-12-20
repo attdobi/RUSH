@@ -594,7 +594,7 @@
     return `<div class="policy-panel-empty">
         <span class="policy-panel-empty-mark">${ICONS.graph}</span>
         <h3>Guideline details</h3>
-        <p class="muted">Select a node or choose a guideline from the list to read the rule, its source and its parent.</p>
+        <p class="muted">Select a node or search for a guideline to read its rule, its source and its parent.</p>
         ${hasRoot ? `<button type="button" class="policy-panel-start" data-node-id="${esc(rootId)}">Open the root guideline</button>` : ''}
       </div>`;
   }

@@ -44,7 +44,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r108` (ninth round, fourth commit, its follow-ups, the set names, the flip check and the plainer Run and Results pages). Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r109` (ninth round, fourth commit, its follow-ups, the set names, the flip check, the plainer Run and Results pages and the site-wide simplify pass). Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `tree-audit.js`, `lab.js`, `audit.js`, `decision-tree.js`, `prompt-lab.js`. `audit.css` comes right after `lab.css`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -601,6 +601,17 @@ Attila (2026-12-20, 5:07 AM Pacific, iPhone pictures of the live site): "Are the
 - Results: header "What each judge answered", run, cycle ("Start", "Cycle N · kept") and image set pickers (validation images first, then the training batch), one sentence about the picked cycle instead of the cycle card, display names on vote chips and cards, a short how-to line.
 - Drafter (matches PR 7 `c6ff90e`): Input defaults to images and text, text only for Gemini drafters (the choice comes back when the drafter changes again); "Wrong examples" 10 (1 to 20) and "Right examples" 5 (0 to 20) with a hint; fallbacks in `experiment.js`. `tests/smoke.cjs` checks the defaults and the restored choice.
 - Checked in a clone: prompt-lab, smoke at 390 and 1440 (`RUSH_SMOKE_NO_RUN_DATA=1`), run-switch-race, graph-follows-run, layout (MNIST), hygiene and tree API tests pass. Pictures at 402 and 1440 px on MNIST run #7 and a hand-built stopped run with skipped cycles (not committed). The Results picture used made-up answers for run #7 cycle 3 (a clone has no `data/runs`).
+
+### Simplify across the site (asset string `rush-ui-r109`)
+
+Attila (2026-12-20, 5:34 AM Pacific): "Keep polishing the website. There’s a lot to simplify for the UI. Review and refine". Each view was walked at 402 and 1440 px (MNIST, motion reduced so reveal-on-scroll content shows in full-page pictures).
+
+- Benchmarks: when no run scored the benchmark (test), the two score columns are left out and one note says why; otherwise an unscored cell reads "not scored". Runs read "Run #7", dates "Jul 7, 2026, 11:25 PM", status finished/stopped and "kept 3 of 3 edits". The seed, judges (display names), drafter, examples per edit, cycles, batch and validation size sit in one "Settings" fold. The status line counts runs, not "live runs".
+- Review: 25 images a page (was 100; a page was over 12,000 px tall on a phone), and on phones the pager shows Prev, the current range and Next. One sentence ("132 open, 0 resolved by experts. 89 … called borderline") replaces five count tiles; the tier bar stays. Column and card labels: Expert, Agree with expert ("0 of 4"), Panel ("4 of 4"), Gradient |g|; split names in words (`dev_golden` reads "development").
+- Overview, Model costs: below 700 px each judge is one compact row (name and total, then "In $0.10 Out $0.50 per 1M tokens"), the raw id hidden; about a third of the old length.
+- Prompt lab graph, below 600 px: one row of tools (search, zoom to selection, reset, full window). The guideline list picker and the zoom-in and zoom-out buttons are hidden there (search and pinch do the same). The "Loaded N nodes" line and the "Policy truth lives in Markdown nodes" note are gone; the foot shows only a loading error.
+- Run form, below 560 px: a picked judge is a short row (mark, name, effort, price, cost badge); the launch line reads "3 judges: GPT-6 Luna (low), …".
+- Checked: prompt-lab, smoke at 390 and 1440 (`RUSH_SMOKE_NO_RUN_DATA=1`), layout (MNIST), run-switch-race, graph-follows-run, hygiene and tree API tests pass; no page wider than the window at 320 px on any view.
 
 ### Known, not fixed
 

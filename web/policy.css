@@ -416,14 +416,18 @@ main > #provenance.provenance-section {
   .policy-graph-spotlight .policy-graph-version-controls {flex:1 1 100%;justify-items:stretch}
   .policy-graph-spotlight .policy-graph-version-stepper #policyGraphVersion {flex:1 1 auto;min-width:0}
   #policyEvolution #policyGraphSvgWrap {padding:0}
-  #policyGraphSvgWrap .policy-graph-tools {gap:8px}
-  #policyGraphSvgWrap .policy-graph-find {flex-basis:100%}
-  #policyGraphSvgWrap .policy-graph-zoom {gap:6px;flex:1 1 100%;margin-left:0}
-  #policyGraphSvgWrap .policy-graph-zoom button:not([data-scale=reset]) {flex:1 1 0;width:auto}
+  /* Phones: one row of tools. Search finds a guideline (the list picker stays for wider screens),
+     pinch replaces the zoom buttons, and selection, reset and full window sit beside the search. */
+  #policyGraphSvgWrap .policy-graph-tools {gap:6px;flex-wrap:nowrap}
+  #policyGraphSvgWrap .policy-graph-find {flex:1 1 auto}
+  #policyGraphSvgWrap #policyNodePicker {display:none}
+  #policyGraphSvgWrap .policy-graph-zoom {gap:6px;flex:none;margin-left:0}
+  #policyGraphSvgWrap .policy-graph-zoom button:is([data-scale="0.75"],[data-scale="1.33"]) {display:none}
+  #policyGraphSvgWrap .policy-graph-zoom button:not([data-scale=reset]) {flex:none;width:var(--control-h)}
   .policy-graph-spotlight #policyGraphPlay span {display:none}
   .policy-graph-spotlight #policyGraphPlay {width:var(--control-h);padding:0}
   #policyGraphSvgWrap .policy-graph-zoom button[data-scale=reset] span {display:none}
-  #policyGraphSvgWrap .policy-graph-zoom button[data-scale=reset] {flex:1 1 0;width:auto;padding:0}
+  #policyGraphSvgWrap .policy-graph-zoom button[data-scale=reset] {flex:none;width:var(--control-h);padding:0}
   #policyGraphSvgWrap .policy-graph-canvas {height:clamp(340px,108vw,470px)}
   #policyGraphSvgWrap .policy-graph-hint {white-space:normal}
   #policyGraphSvgWrap #policyGraphPanel {padding:16px 16px 20px}
@@ -465,3 +469,5 @@ html.policy-graph-expanded {overflow:hidden}
    accessible name. */
 .policy-graph-spotlight .policy-graph-version-stepper :is(#policyGraphPrevVersion,#policyGraphNextVersion) span {display:none}
 .policy-graph-spotlight .policy-graph-version-stepper :is(#policyGraphPrevVersion,#policyGraphNextVersion) {width:var(--control-h);padding:0}
+/* The load count and data note are for developers; the line shows only when loading fails. */
+.policy-graph-spotlight .policy-graph-foot:not(:has(#policyGraphStatus.error)) {display:none}

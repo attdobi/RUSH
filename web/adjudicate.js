@@ -47,7 +47,10 @@
 
   // One page of rows at a time: every row carries a thumbnail <img>, so an
   // unpaged 500-item queue means 500 image fetches on open. 100/page bounds it.
-  const PAGE_SIZE = 100;
+  // 25 a page (Attila, 2026-12-20: a 100-card page was over 12,000 px tall on a phone).
+  const PAGE_SIZE = 25;
+  // Data split names in plain words; anything else shows as stored.
+  const SPLIT_WORD = { dev_golden: 'development', golden: 'development', holdout: 'benchmark (test)', validation: 'cross-run benchmark' };
 
   const state = {
     items: null,
@@ -163,29 +166,29 @@
       cell: (it) => {
         const img = it.repo_rel_path
           ? `<button type="button" class="result-thumb" data-evidence-key="${esc(it.key || it.image_id)}" aria-label="Full evidence for ${esc(it.image_id)}" title="Open the full record: each judge’s vote, confidence, difficulty and boundary flag"><img src="/api/thumbnail?path=${encodeURIComponent(it.repo_rel_path)}" alt="" loading="lazy" class="adjudicate-thumb" /></button>` : '';
-        return `<td>${img}<span class="result-id"><span class="result-id-name">${esc(it.image_id)}</span><span class="hint">${esc(it.split ?? '')}</span></span></td>`;
+        return `<td>${img}<span class="result-id"><span class="result-id-name">${esc(it.image_id)}</span><span class="hint" title="${esc(it.split ?? '')}">${esc(SPLIT_WORD[it.split] || it.split || '')}</span></span></td>`;
       } },
     { key: 'tier', label: 'Tier', dir: 1, get: (it) => currentTier(it) ?? 9,
       title: 'four-tier bucket — after an overturn, the tier RE-SCORED against the new golden label; else the worst tier the item hit. T1 misaligned+high-consensus is most important',
       cell: (it) => `<td>${tierBadge(currentTier(it))}</td>` },
-    { key: 'truth', label: 'Reference', dir: 1, get: (it) => String(it.sme_truth || ''),
+    { key: 'truth', label: 'Expert', dir: 1, get: (it) => String(it.sme_truth || ''),
       title: 'the human (golden) label',
       cell: (it) => `<td>${labelToken(it.sme_truth)}</td>` },
-    { key: 'sme', label: 'SME match', dir: 1, get: (it) => it.agg?.sme_fraction,
+    { key: 'sme', label: 'Agree with expert', dir: 1, get: (it) => it.agg?.sme_fraction,
       title: 'LLM↔HUMAN: fraction of judges matching the SME label (m/N). Low = misaligned. Sorts ascending (most misaligned first).',
       cell: (it) => {
         const s = (it.latest || {}).sme_agreement || {};
         const frac = it.agg?.sme_fraction;
-        const md = s.decisive ? `${s.n_agree}/${s.decisive}` : '—';
+        const md = s.decisive ? `${s.n_agree} of ${s.decisive}` : '—';
         return `<td class="${isNum(frac) && frac < 0.5 ? 'adjudicate-misaligned' : ''}"><span class="result-ratio">${md}</span> <span class="hint">${fmt(frac)}</span></td>`;
       } },
-    { key: 'consensus', label: 'LLM consensus', dir: -1, get: (it) => it.agg?.consensus_fraction,
+    { key: 'consensus', label: 'Panel', dir: -1, get: (it) => it.agg?.consensus_fraction,
       title: 'Share of judges on the most common label. This measure excludes the reference.',
       cell: (it) => {
         const latest = it.latest || {};
         const c = latest.consensus || {};
         const frac = it.agg?.consensus_fraction;
-        const md = c.decisive ? `${c.majority_count}/${c.decisive}${c.tie ? ' tie' : ''}` : '—';
+        const md = c.decisive ? `${c.majority_count} of ${c.decisive}${c.tie ? ', tie' : ''}` : '—';
         // The label the panel majority chose in the latest run, beside how many judges chose it.
         const majority = latest.majority_label;
         const hasMajority = majority !== null && majority !== undefined && majority !== '';
@@ -202,7 +205,7 @@
     { key: 'boundary', label: 'Boundary', dir: -1, get: (it) => it.agg?.boundary_rate,
       title: 'fraction of judges flagging is_boundary (a documented confusion case)',
       cell: (it) => `<td>${fmt(it.agg?.boundary_rate)}${it.agg?.any_boundary ? ` <span class="summary-flag summary-flag--boundary" title="≥1 judge flagged a boundary">${ICON.boundary}<span class="results-vh">boundary flagged</span></span>` : ''}</td>` },
-    { key: 'grad', label: '|g|', dir: -1, get: (it) => it.agg?.grad_magnitude,
+    { key: 'grad', label: 'Gradient |g|', dir: -1, get: (it) => it.agg?.grad_magnitude,
       title: 'gradient magnitude |g| = 1 − p, p = confidence if correct else 1 − confidence; confident-wrong ≈ 1',
       cell: (it) => `<td>${fmt(it.agg?.grad_magnitude)}</td>` },
     { key: 'importance', label: 'Importance', dir: -1,
@@ -471,13 +474,10 @@
               `<li data-tip="${esc(TIER_LABEL[t])}"><i class="result-dot result-dot--tier${t}" aria-hidden="true"></i>T${t} <strong>${n}</strong></li>`).join('')}</ul>
           </div>`
         : '';
-      summaryHost.innerHTML = `<div class="experiment-summary-grid">
-        <div><span>Open</span><strong>${open}</strong></div>
-        <div class="adjudicate-stat--t1"><span title="${esc(TIER_LABEL[1])}">Tier 1</span><strong>${byTier(1)}</strong></div>
-        <div class="adjudicate-stat--t2"><span title="${esc(TIER_LABEL[2])}">Tier 2</span><strong>${byTier(2)}</strong></div>
-        <div><span title="SME confirmed or overturned">Resolved</span><strong>${resolved}</strong></div>
-        <div><span>Boundary flags</span><strong>${state.items.filter((it) => it.agg?.any_boundary && !isResolved(it)).length}</strong></div>
-      </div>${tierBar}`;
+      // One sentence instead of five tiles; the tier bar below carries the per-tier counts.
+      const flagged = state.items.filter((it) => it.agg?.any_boundary && !isResolved(it)).length;
+      summaryHost.innerHTML = `<p class="adjudicate-stat-line"><strong>${open}</strong> open, <strong>${resolved}</strong> resolved by experts.`
+        + `${flagged ? ` <strong>${flagged}</strong> of the open images were called borderline by a judge.` : ''}</p>${tierBar}`;
     }
     if (!state.items.length) {
       host.innerHTML = emptyState(ICON.inbox, 'The queue is empty',

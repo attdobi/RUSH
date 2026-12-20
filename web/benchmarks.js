@@ -31,6 +31,13 @@
   function shortModel(id) {
     return String(id || '').split('/').pop() || '—';
   }
+  // The Run page's display names ("GPT-5.4 mini (low)"), with the bare id as a fallback.
+  const modelName = (id) => (id ? (window.rushRunPicker?.modelName?.(String(id)) || shortModel(id)) : '—');
+  const runDay = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? String(iso || '').slice(0, 16).replace('T', ' ')
+      : d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  };
 
   const STRATEGY_LABELS = {
     random_misalignment: 'random (S1)',
@@ -43,7 +50,7 @@
     offline: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5m0 3.5v.5M4.5 19h15a1.5 1.5 0 0 0 1.3-2.25l-7.5-13a1.5 1.5 0 0 0-2.6 0l-7.5 13A1.5 1.5 0 0 0 4.5 19Z"/></svg>'
   };
   const ARROW = '<span class="result-arrow" aria-hidden="true">→</span><span class="results-vh"> to </span>';
-  const NONE = '<span class="result-none" title="No score recorded">—</span>';
+  const NONE = '<span class="result-none" title="This run did not score these images">not scored</span>';
 
   // A designed empty state. `action` is optional trusted markup (a link or button).
   function emptyState(icon, title, text, action = '') {
@@ -71,10 +78,11 @@
 
   const hasScore = (block) => !!block && typeof block.start_macro_f1 === 'number';
 
+  const STATUS_WORD = { completed: 'finished', running: 'running', stopped: 'stopped', failed: 'failed' };
   function statusChip(status) {
     const cls = status === 'completed' ? 'experiment-chip--accepted'
       : (status === 'failed' ? 'experiment-chip--failed' : 'experiment-chip--neutral');
-    return `<span class="experiment-chip ${cls}">${esc(status || '?')}</span>`;
+    return `<span class="experiment-chip ${cls}">${esc(STATUS_WORD[status] || status || '?')}</span>`;
   }
 
   // Protocol A runs (label-noise lab): a seeded fraction of this run's
@@ -112,14 +120,16 @@
     const area = activeArea();
     const runs = (payload?.experiments || [])
       .filter((e) => e.area === area && !e.dry_run);
+    // Only runs that scored the benchmark have numbers to compare; when none did, the score
+    // columns go and one sentence says why (Attila, 2026-12-20: rows of dashes read as broken).
+    const scored = runs.filter((e) => hasScore(e.benchmark) || hasScore(e.holdout)).length;
     if (statusLine) {
-      const withBench = runs.filter((e) => e.benchmark).length;
       statusLine.textContent = runs.length
-        ? `${runs.length} live run${runs.length === 1 ? '' : 's'} · ${withBench} with benchmark scores`
-        : 'No live runs yet';
+        ? `${runs.length} run${runs.length === 1 ? '' : 's'} · ${scored ? `${scored} scored on the benchmark (test)` : 'none scored on the benchmark (test) yet'}`
+        : 'No runs yet';
     }
     if (!runs.length) {
-      host.innerHTML = emptyState(ICON.runs, 'No live runs for this dataset yet',
+      host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
         'Select Benchmark readout on the run form to compare results here.',
         '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>');
       return;
@@ -141,53 +151,56 @@
     }
 
     const rows = runs.map((e) => {
-      const started = String(e.started_at || '').slice(0, 16).replace('T', ' ');
+      const started = runDay(e.started_at);
       // Gate mode first, then the critic model and its persona when a critic reviewed.
-      const critic = `${esc(shortModel(e.gate_model))}${e.gate_persona ? ` · ${esc(e.gate_persona)}` : ''}`;
+      const critic = `${esc(modelName(e.gate_model))}${e.gate_persona ? ` · ${esc(e.gate_persona)}` : ''}`;
       const gate = e.gate_mode === 'off' ? '<strong>Off</strong>'
         : (e.gate_mode === 'metric_only' ? '<strong>Metric rule</strong>'
           : `<strong>${esc(e.gate_mode === 'agent_only' ? 'Critic only' : e.gate_mode === 'agent' ? 'Metric + critic' : e.gate_mode)}</strong><span class="hint">${critic}</span>`);
       // Annotate the drafter's Input mode only when the run recorded one —
       // runs predating the knob attached images implicitly, so a fallback
       // label would misreport them.
-      const inputLabel = e.drafter_context === 'text_and_images' ? ' · images+text'
-        : (e.drafter_context === 'text_only' ? ' · text only' : '');
-      const optimizer = `${shortModel(e.drafter_model)}${inputLabel}`;
-      const anchors = `${STRATEGY_LABELS[e.strategy] || esc(e.strategy || '—')} · ${esc(e.max_anchors ?? '—')} misaligned, ${esc(e.max_aligned_anchors ?? '—')} aligned`;
+      const inputLabel = e.drafter_context === 'text_and_images' ? ', sees the images'
+        : (e.drafter_context === 'text_only' ? ', text only' : '');
+      const optimizer = `${modelName(e.drafter_model)}${inputLabel}`;
+      const anchors = `${esc(e.max_anchors ?? '—')} wrong, ${esc(e.max_aligned_anchors ?? '—')} right · ${STRATEGY_LABELS[e.strategy] || esc(e.strategy || '—')}`;
+      const judgeList = (e.judge_models || []).map(modelName).join(', ');
       // policy-rendering × judge-scale: flag judges that labeled under the
       // compressed render so cross-run rows are comparable at a glance.
       const compressed = Array.isArray(e.compressed_models) ? e.compressed_models : [];
       const judgesCell = compressed.length
-        ? `${esc((e.judge_models || []).length)} judges <span class="hint" title="labeled under the compressed policy render: ${esc(compressed.join(', '))}">· ${compressed.length} compressed</span>`
-        : `${esc((e.judge_models || []).length)} judges`;
+        ? `<span title="${esc(judgeList)}">${esc((e.judge_models || []).length)} judges</span> <span class="hint" title="labeled under the compressed policy render: ${esc(compressed.map(modelName).join(', '))}">· ${compressed.length} compressed</span>`
+        : `<span title="${esc(judgeList)}">${esc((e.judge_models || []).length)} judges</span>`;
       const done = e.cycles_done ?? 0;
       return `<tr class="result-entry ${e.benchmark ? '' : 'benchmarks-row--none'}">
-        <td data-field="Run" data-col="run" class="benchmarks-run-cell"><span class="benchmarks-run"><strong>#${esc(e.run_number ?? '?')}</strong><span class="benchmarks-seed"><span class="results-vh"> · </span>seed ${esc(e.seed)}</span></span>${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
-        <td data-field="Status" data-col="status">${statusChip(e.status)}<span class="hint">${esc(e.accepted ?? 0)} of ${esc(done)} cycle${done === 1 ? '' : 's'} accepted</span></td>
+        <td data-field="Run" data-col="run" class="benchmarks-run-cell"><span class="benchmarks-run"><strong>Run #${esc(e.run_number ?? '?')}</strong></span>${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
+        <td data-field="Status" data-col="status">${statusChip(e.status)}<span class="hint">kept ${esc(e.accepted ?? 0)} of ${esc(done)} edit${done === 1 ? '' : 's'}</span></td>
         <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(e.base_version)} ${ARROW} ${e.current_version ? `<strong>${esc(e.current_version)}</strong>` : '<span class="result-none">—</span>'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
         <td data-field="Gate" data-col="gate">${gate}</td>
-        <td data-field="Setup" data-col="setup"><details class="benchmarks-setup"><summary>${esc(shortModel(e.drafter_model))}</summary>
+        <td data-field="Settings" data-col="setup"><details class="benchmarks-setup"><summary>Settings</summary>
           <dl class="result-facts">
+            ${fact('Judges', esc(judgeList || '—'))}
             ${fact('Drafter', esc(optimizer))}
-            ${fact('Anchors', anchors)}
-            ${fact('Cycles', esc(e.k_max ?? '—'))}${fact('Training batch', esc(e.batch_n ?? '—'))}${fact('Validation set', esc(e.test_n ?? '—'))}
+            ${fact('Examples per edit', anchors)}
+            ${fact('Cycles', esc(e.k_max ?? '—'))}${fact('Training batch', esc(e.batch_n ?? '—'))}${fact('Validation images', esc(e.test_n ?? '—'))}${fact('Seed', esc(e.seed ?? '—'))}
           </dl>
         </details></td>
-        <td data-field="Benchmark (test) F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
-        <td data-field="Locked benchmark (test) F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>
+        ${scored ? `<td data-field="Benchmark (test) F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
+        <td data-field="Locked benchmark (test) F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>` : ''}
         <td data-field="Cost" data-col="cost">${fmtUsd(e.cost_usd_total)}</td>
       </tr>`;
     }).join('');
-    host.innerHTML = `<div class="benchmarks-table-scroll">
+    const note = scored ? '' : `<p class="benchmarks-note">None of these runs scored the benchmark (test) images, so there is nothing to compare yet. A run started with the benchmark readout on shows its panel score before and after its edits here.</p>`;
+    host.innerHTML = `${note}<div class="benchmarks-table-scroll">
       <table class="benchmarks-table" aria-label="Benchmark results by run">
         <thead><tr>
           <th scope="col">Run</th>
           <th scope="col">Status</th>
           <th scope="col">Policy</th>
           <th scope="col" title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
-          <th scope="col" title="Expand the drafter to see run settings">Setup</th>
-          <th scope="col" title="System macro-F1 on the cross-run benchmark (data name: validation split) under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark (test) F1</th>
-          <th scope="col" title="Same readout on the locked benchmark (data name: holdout), when the run paid for it (--holdout-final)">Locked benchmark (test) F1</th>
+          <th scope="col" title="Open to see how the run was set up">Settings</th>
+          ${scored ? `<th scope="col" title="System macro-F1 on the cross-run benchmark (data name: validation split) under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark (test) F1</th>
+          <th scope="col" title="Same readout on the locked benchmark (data name: holdout), when the run paid for it (--holdout-final)">Locked benchmark (test) F1</th>` : ''}
           <th scope="col" data-col="cost">Cost</th>
         </tr></thead>
         <tbody>${rows}</tbody>
