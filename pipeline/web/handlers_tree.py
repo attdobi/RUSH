@@ -49,7 +49,7 @@ _CONFIG_FIELDS = (
     "permutations", "seed", "splits_per_cycle", "validation_final",
     # Since PR 7: carried questions, refine rounds and the recall and FPR gate.
     "carry_over", "refine_rounds", "gate_objective", "gate_rel_tol", "gate_abs_tol",
-    "gate_min_items", "gate_basis",
+    "gate_min_items", "gate_basis", "gate_recall_tol", "gate_fpr_tol",
 )
 _SPLIT_PLAN_FIELDS = (
     "area", "fingerprint", "seed", "fit_n", "gate_n", "validation_n", "pool_split",
