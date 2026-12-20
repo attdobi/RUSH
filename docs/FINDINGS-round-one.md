@@ -153,7 +153,13 @@ Add their results below when they land, with run ids, spend, gate outcomes and b
 
 **Reading:** stacking made the graph arm cheaper and the gate's reasons clearer, but it did not make the edits big enough to pass. With 100 to 200 validation images the gate cannot confirm edits this small, and on MNIST the two-judge tie rule costs more than any edit gains (both right 179 against Luna alone 192).
 
-**2. Five MNIST trees and the merges:** _pending._
+**2. Five MNIST trees and the merges: in progress.**
+
+- The first attempt (`fexp-mnist5-20261220T212354`, PR 10 at `2c95850`) was stopped at $2.87 during tree 3, because a rule kept a tree with no split from ever taking its first split. It was not merged or read out and is kept as evidence. Tree 1 grew three questions (closed oval: 0; single straight stroke: 1; closed loop: 8; else 3), validation accuracy 0.10 to 0.41. Tree 2 drafted good questions but stayed a single leaf, because the flip check refused every first split.
+- **On digits the drafter does far better than on generated images:** a hit rate of 0.34 to 0.45 and a median separation near 0.6, against 3 hits in 18 and 0.16 on the Generative_AI tree run. On MNIST the bottleneck was the gate at the first split, not the drafter.
+- **The call shape changes Luna's answers.** Candidate questions are screened 8 or 9 to a call; the gate used to ask one per call. On the same root candidates Luna said yes 19% of the time in shared calls and 46% alone; Gemini barely moved (19% and 20%). A question that looks clean at screening could therefore split the judges at the gate. The gate now asks in the screen's shape (`--gate-shape shared`, PR 10 at `075411d`).
+- **100 training images are used up by iteration 5** with `--batch-n 20`, so later iterations of a 10-iteration run mostly do nothing. A 10 to 20 iteration cycle needs a bigger training pool or smaller batches.
+- The rerun of five trees with these fixes (seeds 102 to 106, cap $13, hard stop $14) is approved and waiting to start on the RUSH machine. Its results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md` on PR 10, and a summary here.
 
 ## Where else to read
 
