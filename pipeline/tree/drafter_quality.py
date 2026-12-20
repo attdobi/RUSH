@@ -224,6 +224,36 @@ DRAFTER_FEEDBACK_GUIDANCE = (
     "current rules treat the same way. Ask what differs within the pairs."
 )
 
+# The same feedback for handwritten digits: there the cue IS what the image
+# shows (strokes), and the gate's rates are averages over the ten classes.
+DRAFTER_FEEDBACK_GUIDANCE_DIGITS = (
+    "HOW A QUESTION IS JUDGED. gate_context states the rule: the routers "
+    "answer your question on a fixed validation set you never see, larger "
+    "than these examples. A change is kept only if one of recall and false "
+    "positive rate (averaged over the classes) improves and the other gets "
+    "worse by no more than its tolerance, never both worse than at the run's "
+    "start, and more validation images go wrong to right than right to wrong "
+    "beyond chance. So ask about stroke shape and topology that splits the "
+    "classes mixed at this leaf (closed loops and how many, open tops or "
+    "bottoms, bars, stems, crossings, stroke ends), coarse enough that two "
+    "cheap judges would answer alike. "
+    "TRIED QUESTIONS. tried_questions lists every question this run has "
+    "already measured, with router_agreement (the share of images on which "
+    "the judges gave the same answer: low means the judges cannot see the "
+    "cue reliably) and outcome. Do not propose a paraphrase of one, and learn "
+    "from them. "
+    "CONTRAST. When examples come in pairs (contrast_pairs), each pair puts "
+    "an image the leaf labels wrongly next to an image of another class that "
+    "the current rules treat the same way. Ask what differs within the pairs."
+)
+
+
+def feedback_guidance(area: str) -> str:
+    """The feedback guidance for an area (digits get their own)."""
+    return (DRAFTER_FEEDBACK_GUIDANCE_DIGITS if area == "MNIST_Digits"
+            else DRAFTER_FEEDBACK_GUIDANCE)
+
+
 QUESTION_BANK_GUIDANCE = (
     "QUESTION BANK. question_bank_at_this_leaf lists questions the judges "
     "have already answered on this leaf's training images, with the same "
@@ -242,7 +272,9 @@ __all__ = [
     "DEFAULT_SCREEN_MIN_YES",
     "DEFAULT_TRIED_LIMIT",
     "DRAFTER_FEEDBACK_GUIDANCE",
+    "DRAFTER_FEEDBACK_GUIDANCE_DIGITS",
     "QUESTION_BANK_GUIDANCE",
+    "feedback_guidance",
     "HIT_MIN_AGREEMENT",
     "HIT_MIN_SEPARATION",
     "candidate_quality",

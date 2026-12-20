@@ -464,3 +464,13 @@ def test_estimate_counts_one_candidate_call_per_image_and_round(tmp_path: Path) 
     assert "candidate_batching" not in one["assumptions"]
     # Up to candidates + carry_over questions ride in one candidate call.
     assert "up to 4 questions" in many["assumptions"]["candidate_batching"]
+
+
+def test_digits_feedback_guidance_talks_about_strokes_not_files():
+    from pipeline.tree.drafter_quality import (
+        DRAFTER_FEEDBACK_GUIDANCE, DRAFTER_FEEDBACK_GUIDANCE_DIGITS, feedback_guidance)
+
+    assert feedback_guidance("MNIST_Digits") == DRAFTER_FEEDBACK_GUIDANCE_DIGITS
+    assert feedback_guidance("Generative_AI") == DRAFTER_FEEDBACK_GUIDANCE
+    assert "loops" in DRAFTER_FEEDBACK_GUIDANCE_DIGITS
+    assert "averaged over the classes" in DRAFTER_FEEDBACK_GUIDANCE_DIGITS

@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
 from pipeline.tree.drafter_quality import (
-    DRAFTER_FEEDBACK_GUIDANCE,
     QUESTION_BANK_GUIDANCE,
+    feedback_guidance,
     format_cue_reason,
 )
 from pipeline.tree.model import DecisionTree, normalize_question, question_id
@@ -226,7 +226,7 @@ def build_question_messages(
     system_text = drafter_system_prompt(area=tree.area, max_candidates=max_candidates,
                                         feedback=feedback)
     if feedback:
-        system_text += "\n\n" + DRAFTER_FEEDBACK_GUIDANCE
+        system_text += "\n\n" + feedback_guidance(tree.area)
     if question_bank:
         system_text += "\n\n" + QUESTION_BANK_GUIDANCE
     system = {"role": "system", "content": system_text}
