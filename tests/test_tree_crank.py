@@ -183,10 +183,12 @@ def test_label_blind_answers_never_grow_the_tree(tmp_path: Path) -> None:
 
 def test_no_answer_is_bought_twice(tmp_path: Path) -> None:
     plan, truth, images = _world()
-    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, validation_final=True)
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, validation_final=True,
+                   gate_reask=0)
     state = crank.run()
     asked = sum(r.n_questions for r in crank.routers)
     assert asked == len(crank.store) + len(crank.validation_store)
+    assert not list((tmp_path / "run").glob("answers.gate-reask.*"))
     ledger = state["ledger_total"]
     assert ledger["router_calls"] == sum(r.n_calls for r in crank.routers)
     assert ledger["drafter_calls"] == 1  # one drafter call per split attempt, one attempt
@@ -529,3 +531,43 @@ def test_gate_objective_is_checked(tmp_path: Path) -> None:
         _crank(tmp_path, plan=plan, truth=truth, images=images, gate_objective="f2").run()
     with pytest.raises(ValueError, match="gate_basis"):
         _crank(tmp_path, plan=plan, truth=truth, images=images, gate_basis="some").run()
+
+
+def test_gate_reasks_only_flipped_images_and_takes_the_majority(tmp_path: Path) -> None:
+    """2026-12-20: the gate images a split flipped are read twice more under
+    both trees; each router's answer is its majority over the three readings.
+    The re-asks are the only answers bought twice."""
+    plan, truth, images = _world()
+    good = question_id(GOOD)
+    oracle = _oracle(truth)
+    gate = set(plan["gate_ids"])
+    seen: dict[tuple[str, str, str], int] = {}
+
+    def _first_read_off(model_id: str, image: ImageRef, question: Question) -> str:
+        # m1 misreads four gen_ai gate images on GOOD the first time only.
+        key = (model_id, image.key, question.question_id)
+        seen[key] = seen.get(key, 0) + 1
+        answer = oracle(model_id, image, question)
+        wobbly = sorted(i for i in gate if truth[i] == "gen_ai")[:4]
+        if (model_id == "m1" and question.question_id == good and image.image_id in wobbly
+                and seen[key] == 1):
+            return NO
+        return answer
+
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, k_max=1,
+                   routers=[FakeRouter(m, strategy=_first_read_off) for m in MODELS])
+    state = crank.run()
+    split = state["cycles"][1]["splits"][0]
+    reask = split["gate_reask"]
+    flips = split["gate"]["flips"]
+    assert reask["repeats"] == 2 and len(reask["ids"]) == reask["first_reading"]["good"]
+    assert set(reask["ids"]) <= gate
+    # After the majority over three readings nothing hinges on m1's misreads.
+    assert flips["good"] == reask["after_reask"]["good"] == len(reask["ids"])
+    assert split["gate"]["reask"] == 2 and split["status"] == "accepted"
+    out = tmp_path / "run"
+    assert sorted(p.name for p in out.glob("answers.gate-reask.*")) == [
+        "answers.gate-reask.k1.s0.r2.jsonl", "answers.gate-reask.k1.s0.r3.jsonl"]
+    reasked = sum(len(tc.AnswerStore(p)) for p in out.glob("answers.gate-reask.*"))
+    assert reasked > 0
+    assert sum(r.n_questions for r in crank.routers) == len(crank.store) + reasked

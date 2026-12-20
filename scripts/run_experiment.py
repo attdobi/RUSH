@@ -177,6 +177,49 @@ def _sum_jsonl_cost(path: Path) -> float:
     return total
 
 
+def reask_flipped_gate(
+    comparison: dict[str, Any],
+    reask_ids: list[str],
+    *,
+    repeats: int,
+    votes_before: list[dict[str, Any]],
+    votes_after: list[dict[str, Any]],
+    read: Callable[[str, int], dict[str, Any]],
+    compare: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]],
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Re-read the flipped gate images ``repeats`` more times under the current
+    (``read("current", n)``) and candidate (``read("candidate", n)``) versions,
+    take each judge's majority over all readings, and compare again.
+
+    ``read`` returns ``{run_id, votes, cost_usd, errored_calls}``. Returns the
+    new comparison, both smoothed vote lists and the cycle's ``gate_reask``
+    record.
+    """
+    first_flips = comparison.get("flips") or {}
+    again: dict[str, list[list[dict[str, Any]]]] = {"current": [], "candidate": []}
+    runs: list[dict[str, Any]] = []
+    for r in range(1, repeats + 1):
+        for side in ("current", "candidate"):
+            got = read(side, r + 1)
+            again[side].append(got["votes"])
+            runs.append({"side": side, "reading": r + 1, "run_id": got["run_id"],
+                         "errored_calls": got.get("errored_calls") or 0,
+                         "cost_usd": round(float(got.get("cost_usd") or 0.0), 6)})
+    votes_before = exp.majority_over_readings(votes_before, again["current"], reask_ids)
+    votes_after = exp.majority_over_readings(votes_after, again["candidate"], reask_ids)
+    new = compare(votes_before, votes_after)
+    after_flips = new.get("flips") or {}
+    record = {
+        "repeats": repeats,
+        "ids": list(reask_ids),
+        "first_reading": {key: first_flips.get(key) for key in ("good", "bad", "sign_p")},
+        "after_reask": {key: after_flips.get(key) for key in ("good", "bad", "sign_p")},
+        "runs": runs,
+        "cost_usd": round(sum(run["cost_usd"] for run in runs), 6),
+    }
+    return new, votes_before, votes_after, record
+
+
 def _run_child(
     *,
     models: list[str],
@@ -436,6 +479,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "good flips (wrong to right) outnumber bad flips (right to wrong) "
                          "with a one-sided sign test p at or below this (default 0.10; "
                          "4 good and 0 bad pass, 3 and 0 do not). 1 turns it off.")
+    ap.add_argument("--gate-reask", type=int, default=exp.DEFAULT_GATE_REASK,
+                    help="recall_fpr: re-ask the gate images an edit flipped this many more "
+                         "times under both versions, and count each judge's majority over "
+                         "all readings before the rule decides (default 2; 0 turns it off). "
+                         "Only flipped images are re-read, so the extra cost is small.")
     ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
                     default=exp.DEFAULT_GATE_BASIS,
                     help="recall_fpr: all (default) counts every gate item, undecided as "
@@ -555,6 +603,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not (math.isfinite(args.gate_flip_alpha) and 0 < args.gate_flip_alpha <= 1):
         print("[experiment] --gate-flip-alpha must be in (0, 1]", file=sys.stderr)
+        return 2
+    if not 0 <= args.gate_reask <= 5:
+        print("[experiment] --gate-reask must be 0..5", file=sys.stderr)
         return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
@@ -727,6 +778,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_fpr_tol": args.gate_fpr_tol,
         "gate_min_items": args.gate_min_items,
         "gate_flip_alpha": args.gate_flip_alpha,
+        "gate_reask": args.gate_reask,
         "gate_basis": args.gate_basis,
         "strategy": args.strategy,
         "judge_models": models,
@@ -1362,21 +1414,62 @@ def main(argv: list[str] | None = None) -> int:
                 # errored calls or majority ties can't flip the gate on
                 # coverage alone. Non-compliant judges are deweighted from
                 # BOTH sides' system verdicts (same rule, fair comparison).
+                gate_votes_before = exp.load_votes(_run_dir(current_test_run_id))
+                gate_votes_after = exp.load_votes(_run_dir(cand_run["run_id"]))
                 comparison = exp.gate_comparison(
-                    exp.load_votes(_run_dir(current_test_run_id)),
-                    exp.load_votes(_run_dir(cand_run["run_id"])),
+                    gate_votes_before,
+                    gate_votes_after,
                     gate_truth,
                     task=task,
                     system_exclude=gate_exclude,
                     basis=gate_basis,
                 )
+                # Re-ask only the gate images the edit flipped (2026-12-20):
+                # a flip that is the judge's own noise rarely survives a
+                # majority over three readings.
+                reask_ids = (
+                    exp.flipped_ids(comparison)
+                    if args.gate_objective == "recall_fpr" and args.gate_reask else []
+                )
+                if reask_ids:
+                    def _read(side: str, reading: int) -> dict[str, Any]:
+                        extra = ({"policy_dir": candidate_dir, "policy_label": candidate_gen}
+                                 if side == "candidate" else {})
+                        note = (f"cycle {k}/{args.k_max}: re-asking {len(reask_ids)} "
+                                f"flipped gate images, {side} version, reading {reading}")
+                        _phase(note)
+                        rerun = _run_child(
+                            models=models, area=area, sample_ids=reask_ids,
+                            manifest=manifest, concurrency=args.concurrency,
+                            batch_size=args.batch_size, live=live,
+                            policy_version=state["current_version"],
+                            label=f"k{k} gate re-ask {side} r{reading}",
+                            on_progress=_progress_phase(note), **extra,
+                        )
+                        run_cost = _run_cost(rerun["run_id"])
+                        _add_cost(run_cost)
+                        return {"run_id": rerun["run_id"], "cost_usd": run_cost,
+                                "errored_calls": rerun.get("errored_calls") or 0,
+                                "votes": exp.load_votes(_run_dir(rerun["run_id"]))}
+
+                    comparison, gate_votes_before, gate_votes_after, cycle["gate_reask"] = (
+                        reask_flipped_gate(
+                            comparison, reask_ids, repeats=args.gate_reask,
+                            votes_before=gate_votes_before, votes_after=gate_votes_after,
+                            read=_read,
+                            compare=lambda b, a: exp.gate_comparison(
+                                b, a, gate_truth, task=task, system_exclude=gate_exclude,
+                                basis=gate_basis),
+                        )
+                    )
+                    last_run_id = cycle["gate_reask"]["runs"][-1]["run_id"]
                 anchor_comparison = None
                 if args.gate_objective == "recall_fpr":
                     anchor_comparison = (
                         comparison if current_test_run_id == anchor_test_run_id
                         else exp.gate_comparison(
                             exp.load_votes(_run_dir(anchor_test_run_id)),
-                            exp.load_votes(_run_dir(cand_run["run_id"])),
+                            gate_votes_after,
                             gate_truth, task=task, system_exclude=gate_exclude,
                             basis=gate_basis,
                         )
@@ -1395,7 +1488,8 @@ def main(argv: list[str] | None = None) -> int:
                     if cycle.get("candidate_run_id") else 0.0
                 )
                 cycle["cost_usd"] = round(
-                    _run_cost(train_run["run_id"]) + drafter_cost + cand_cost, 6
+                    _run_cost(train_run["run_id"]) + drafter_cost + cand_cost
+                    + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
                 )
                 cycle["closed_at"] = exp.utcnow_iso()
                 _phase(f"cycle {k}/{args.k_max}: FAILED ({cycle['error']}) — continuing")
@@ -1520,6 +1614,7 @@ def main(argv: list[str] | None = None) -> int:
                 "min_items": args.gate_min_items,
                 "flip_alpha": args.gate_flip_alpha,
                 "flips": comparison.get("flips"),
+                "reask": args.gate_reask,
                 "basis": gate_basis,
                 "system_exclude": sorted(gate_exclude),
                 "recall_before": comparison.get("recall_before"),
@@ -1587,7 +1682,8 @@ def main(argv: list[str] | None = None) -> int:
             cycle["metrics"]["test"] = current_test_metrics
             cycle["cost_usd"] = round(
                 _run_cost(train_run["run_id"]) + _run_cost(cand_run["run_id"])
-                + incumbent_cost + drafter_cost + gate_cost, 6
+                + incumbent_cost + drafter_cost + gate_cost
+                + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
             )
             cycle["closed_at"] = exp.utcnow_iso()
             _sync()

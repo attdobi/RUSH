@@ -177,6 +177,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "good flips (wrong to right) outnumber bad flips (right to wrong) "
                          "with a one-sided sign test p at or below this (default 0.10; "
                          "4 good and 0 bad pass, 3 and 0 do not). 1 turns it off.")
+    ap.add_argument("--gate-reask", type=int, default=exp.DEFAULT_GATE_REASK,
+                    help="recall_fpr: re-ask the gate images a split flipped this many more "
+                         "times (fresh answers for every question on their paths) and count "
+                         "each router's majority over all readings (default 2; 0 turns it "
+                         "off).")
     ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
                     default=exp.DEFAULT_GATE_BASIS,
                     help="recall_fpr: all (default) counts every gate item, undecided as "
@@ -232,7 +237,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         gate_rel_tol=args.gate_rel_tol, gate_abs_tol=args.gate_abs_tol,
         gate_recall_tol=args.gate_recall_tol, gate_fpr_tol=args.gate_fpr_tol,
         gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
-        gate_flip_alpha=args.gate_flip_alpha,
+        gate_flip_alpha=args.gate_flip_alpha, gate_reask=args.gate_reask,
         gate_mode=args.gate_mode, ask_scope=args.ask_scope,
         drafter_context=args.drafter_context,
         allow_label_questions=args.allow_label_questions,

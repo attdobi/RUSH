@@ -1968,3 +1968,67 @@ def test_gate_rule_text_names_the_flip_check() -> None:
     assert "sign test p <= 0.1" in text
     off = exp.gate_rule_text("recall_fpr", rel_tol=0, abs_tol=0, epsilon=0, flip_alpha=1.0)
     assert "sign test" not in off
+
+
+def test_majority_over_readings_smooths_only_the_named_images() -> None:
+    def v(image_id, model, label, **extra):
+        return {"image_id": image_id, "model_id": model, "label": label, **extra}
+
+    first = [v("a", "j1", "gen_ai", l2_label="x1"), v("a", "j2", "not_gen_ai"),
+             v("b", "j1", "gen_ai"), v("c", "j1", "not_gen_ai")]
+    again = [[v("a", "j1", "not_gen_ai", l2_label="x2"), v("a", "j2", "not_gen_ai"),
+              v("c", "j1", "gen_ai"), v("d", "j1", "gen_ai")],
+             [v("a", "j1", "not_gen_ai", l2_label="x3"), v("a", "j2", "gen_ai"),
+              v("c", "j1", "abstain"), v("d", "j1", "gen_ai")]]
+    out = exp.majority_over_readings(first, again, ["a", "c", "d"])
+    by = {(r["image_id"], r["model_id"]): r for r in out}
+    # j1 on a: gen_ai once, not_gen_ai twice -> not_gen_ai, from the earliest such reading.
+    assert by[("a", "j1")]["label"] == "not_gen_ai" and by[("a", "j1")]["l2_label"] == "x2"
+    assert by[("a", "j1")]["n_readings"] == 3
+    assert by[("a", "j2")]["label"] == "not_gen_ai"
+    assert by[("b", "j1")] == first[2]                      # not named: untouched
+    assert by[("c", "j1")]["label"] == "not_gen_ai"         # three-way tie keeps the first
+    assert by[("d", "j1")]["label"] == "gen_ai"             # no first reading: majority of repeats
+    assert len(out) == 5
+
+
+def test_flipped_ids_lists_good_then_bad() -> None:
+    cmp = {"flips": {"good_ids": ["p1", "p2"], "bad_ids": ["n1"]}}
+    assert exp.flipped_ids(cmp) == ["p1", "p2", "n1"]
+    assert exp.flipped_ids({}) == []
+    assert exp.DEFAULT_GATE_REASK == 2
+
+
+def test_graph_loop_reask_turns_a_noisy_flip_back() -> None:
+    """The graph loop's re-ask helper: a candidate 'fixes' two images on the
+    first reading only; the two extra readings outvote it, the flip check then
+    sees nothing, and every run and its cost are recorded."""
+    from pipeline.scoring.tasks import GENAI_BINARY
+    from scripts.run_experiment import reask_flipped_gate
+
+    truth = {"p1": "gen_ai", "p2": "gen_ai", "p3": "gen_ai", "n1": "not_gen_ai"}
+
+    def votes(labels):
+        return [{"image_id": i, "model_id": "j1", "label": lab} for i, lab in labels.items()]
+
+    before = votes({"p1": "not_gen_ai", "p2": "not_gen_ai", "p3": "gen_ai", "n1": "not_gen_ai"})
+    after = votes({"p1": "gen_ai", "p2": "gen_ai", "p3": "gen_ai", "n1": "not_gen_ai"})
+    compare = lambda b, a: exp.gate_comparison(b, a, truth, task=GENAI_BINARY, basis="all")
+    first = compare(before, after)
+    ids = exp.flipped_ids(first)
+    assert ids == ["p1", "p2"]
+    calls = []
+
+    def read(side, reading):
+        calls.append((side, reading))
+        # On a re-read the candidate misses p1 and p2 like the current version.
+        return {"run_id": f"{side}-{reading}", "cost_usd": 0.01, "errored_calls": 0,
+                "votes": votes({"p1": "not_gen_ai", "p2": "not_gen_ai"})}
+
+    new, vb, va, record = reask_flipped_gate(first, ids, repeats=2, votes_before=before,
+                                             votes_after=after, read=read, compare=compare)
+    assert calls == [("current", 2), ("candidate", 2), ("current", 3), ("candidate", 3)]
+    assert record["first_reading"]["good"] == 2 and record["after_reask"]["good"] == 0
+    assert new["recall_after"] == new["recall_before"] == pytest.approx(1 / 3, abs=1e-6)
+    assert record["cost_usd"] == pytest.approx(0.04) and len(record["runs"]) == 4
+    assert not exp.recall_fpr_rule(new)["pass"]

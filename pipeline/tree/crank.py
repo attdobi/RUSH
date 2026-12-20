@@ -118,6 +118,7 @@ class TreeConfig:
     gate_min_items: int = exp.DEFAULT_GATE_MIN_ITEMS
     gate_basis: str = exp.DEFAULT_GATE_BASIS
     gate_flip_alpha: float = exp.DEFAULT_GATE_FLIP_ALPHA
+    gate_reask: int = exp.DEFAULT_GATE_REASK
     gate_mode: str = "metric"
     ask_scope: str = "path"
     examples_per_class: int = 4
@@ -155,6 +156,8 @@ class TreeConfig:
             raise ValueError(f"gate_basis must be one of {exp.GATE_BASES}")
         if not 0 < self.gate_flip_alpha <= 1:
             raise ValueError("gate_flip_alpha must be in (0, 1]")
+        if not 0 <= self.gate_reask <= 5:
+            raise ValueError("gate_reask must be 0..5")
         if self.criterion not in growth.CRITERIA:
             raise ValueError(f"criterion must be one of {growth.CRITERIA}")
         if self.min_leaf < 1 or self.max_depth < 1 or self.max_leaves < 2:
@@ -781,17 +784,49 @@ class TreeCrank:
         _, after = self._decide(candidate_tree, self.gate_ids)
         gate_truth = {i: self.truth[i] for i in self.gate_ids}
         basis = cfg.gate_basis if cfg.gate_objective == "recall_fpr" else "common"
+        votes_before = growth.votes_from_decisions(before)
+        votes_after = growth.votes_from_decisions(after)
         comparison = exp.gate_comparison(
-            growth.votes_from_decisions(before), growth.votes_from_decisions(after),
-            gate_truth, task=self.task, basis=basis,
+            votes_before, votes_after, gate_truth, task=self.task, basis=basis,
         )
+        # Re-ask only the gate images the split flipped (same rule as the
+        # graph loop): each repeat is a fresh answer store, so every question
+        # on their paths is asked again, and the before and after trees read
+        # the same answers up to the new question.
+        reask_ids = (exp.flipped_ids(comparison)
+                     if cfg.gate_objective == "recall_fpr" and cfg.gate_reask else [])
+        if reask_ids:
+            first_flips = comparison.get("flips") or {}
+            again_before: list[list[dict[str, Any]]] = []
+            again_after: list[list[dict[str, Any]]] = []
+            for r in range(1, cfg.gate_reask + 1):
+                self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
+                            f"images, reading {r + 1}")
+                store = AnswerStore(self.out_dir / f"answers.gate-reask.k{k}.s{j}.r{r + 1}.jsonl")
+                self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k, store=store)
+                self._ensure_routed(tree, reask_ids, phase="gate", k=k, store=store)
+                _, b = self._decide(tree, reask_ids, store)
+                _, a = self._decide(candidate_tree, reask_ids, store)
+                again_before.append(growth.votes_from_decisions(b))
+                again_after.append(growth.votes_from_decisions(a))
+            votes_before = exp.majority_over_readings(votes_before, again_before, reask_ids)
+            votes_after = exp.majority_over_readings(votes_after, again_after, reask_ids)
+            comparison = exp.gate_comparison(
+                votes_before, votes_after, gate_truth, task=self.task, basis=basis,
+            )
+            after_flips = comparison.get("flips") or {}
+            record["gate_reask"] = {
+                "repeats": cfg.gate_reask, "ids": reask_ids,
+                "first_reading": {key: first_flips.get(key) for key in ("good", "bad", "sign_p")},
+                "after_reask": {key: after_flips.get(key) for key in ("good", "bad", "sign_p")},
+            }
         gate_rule = None
         if cfg.gate_objective == "recall_fpr":
             # Against the run's starting tree too, so allowed small
             # regressions cannot add up over the cycles.
             _, start = self._decide(self.base_tree, self.gate_ids)
             anchor = exp.gate_comparison(
-                growth.votes_from_decisions(start), growth.votes_from_decisions(after),
+                growth.votes_from_decisions(start), votes_after,
                 gate_truth, task=self.task, basis=basis,
             )
             gate_rule = exp.recall_fpr_rule(comparison, rel_tol=cfg.gate_rel_tol,
@@ -820,6 +855,7 @@ class TreeCrank:
             "min_items": cfg.gate_min_items,
             "flip_alpha": cfg.gate_flip_alpha,
             "flips": comparison.get("flips"),
+            "reask": cfg.gate_reask,
             "basis": basis,
             "recall_before": comparison.get("recall_before"),
             "recall_after": comparison.get("recall_after"),

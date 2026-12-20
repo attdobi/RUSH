@@ -113,6 +113,12 @@ UNDECIDED = "__undecided__"
 # 1.0 turns it off. At 0.10, four good flips and no bad one pass (p 0.0625),
 # three and none do not (p 0.125).
 DEFAULT_GATE_FLIP_ALPHA = 0.10
+# Re-ask the flipped gate images (2026-12-20, same request): before the rule
+# decides, the gate images whose right/wrong status changed are read this many
+# more times under both versions, and each judge's answer on them is its
+# majority over all readings (the first one breaks a tie). Images that did not
+# flip keep their single reading. 0 turns it off.
+DEFAULT_GATE_REASK = 2
 
 _EXPERIMENT_ID_RE = re.compile(r"^exp-[0-9]{8}T[0-9]{6}-[a-f0-9]{6}$")
 
@@ -813,6 +819,64 @@ def load_truth_labels(
         for image_id, gt in truth.items()
         if allowed is None or image_id in allowed
     }
+
+
+def majority_over_readings(
+    first: list[dict[str, Any]],
+    repeats: list[list[dict[str, Any]]],
+    image_ids: Iterable[str],
+) -> list[dict[str, Any]]:
+    """Votes where each judge's answer on ``image_ids`` is its majority over
+    the first reading and the repeats.
+
+    A tie keeps the first reading's answer (or, with no first reading, gives
+    no vote). Other images keep the first reading unchanged. The vote dict
+    kept is the earliest reading with the winning label, so fields such as
+    ``l2_label`` stay consistent with it; ``n_readings`` records how many
+    readings were counted.
+    """
+    ids = {str(i) for i in image_ids}
+    readings: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for votes in [first, *repeats]:
+        for vote in votes:
+            image_id = str(vote.get("image_id") or "")
+            if image_id in ids:
+                readings[(image_id, _common.labeler_id_for(vote))].append(vote)
+
+    def _winner(rows: list[dict[str, Any]], fallback: dict[str, Any] | None):
+        counts = Counter(str(r.get("label")) for r in rows).most_common()
+        if not counts:
+            return fallback
+        if len(counts) > 1 and counts[0][1] == counts[1][1]:
+            return fallback
+        return next(r for r in rows if str(r.get("label")) == counts[0][0])
+
+    out: list[dict[str, Any]] = []
+    done: set[tuple[str, str]] = set()
+    for vote in first:
+        image_id = str(vote.get("image_id") or "")
+        key = (image_id, _common.labeler_id_for(vote))
+        if image_id not in ids:
+            out.append(vote)
+            continue
+        if key in done:
+            continue
+        done.add(key)
+        rows = readings.get(key, [])
+        out.append({**_winner(rows, vote), "n_readings": len(rows)})
+    for key, rows in sorted(readings.items()):
+        if key in done:
+            continue
+        chosen = _winner(rows, None)
+        if chosen is not None:
+            out.append({**chosen, "n_readings": len(rows)})
+    return out
+
+
+def flipped_ids(comparison: dict[str, Any]) -> list[str]:
+    """The gate images whose right/wrong status changed, good flips first."""
+    flips = comparison.get("flips") or {}
+    return [*(flips.get("good_ids") or []), *(flips.get("bad_ids") or [])]
 
 
 def load_votes(run_dir: Path) -> list[dict[str, Any]]:
