@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from pipeline import experiment as exp
+from pipeline.experiment import soft_gate
 from pipeline.tree import boost, growth
 from pipeline.tree.answers import AnswerStore, Question, answers_by_pair
 from pipeline.tree.crank import (
@@ -62,33 +63,29 @@ def soft_gate_check(
 ) -> dict[str, Any]:
     """Did the candidate lower the gate log loss, beyond chance?
 
-    Per image: the mean over routers of the weighted log loss. The candidate
-    passes when the mean falls by more than ``min_loss_gain`` and the images
-    whose loss fell outnumber those whose loss rose with a one-sided sign test
-    p <= ``alpha`` (images that did not move are left out).
+    Per image: the mean over routers of the log loss. The candidate passes
+    when the mean (negatives weighted by ``fp_cost``) falls by more than
+    ``min_loss_gain`` and the images whose loss fell outnumber those whose
+    loss rose with a one-sided sign test p <= ``alpha`` (images that did not
+    move are left out). Shared with the graph loop:
+    :mod:`pipeline.experiment.soft_gate`.
     """
     def _per_image(decisions: Mapping[tuple[str, str], Any]) -> dict[str, float]:
         acc: dict[str, list[float]] = defaultdict(list)
         for (image_id, model_id), d in decisions.items():
             loss = boost.log_loss({(image_id, model_id): d.margin}, truth,
-                                  positive_class=positive_class, fp_cost=fp_cost)
+                                  positive_class=positive_class, fp_cost=1.0)
             acc[image_id].append(float(loss or 0.0))
         return {i: sum(v) / len(v) for i, v in acc.items()}
 
     b, a = _per_image(before), _per_image(after)
-    common = sorted(set(b) & set(a))
-    better = [i for i in common if a[i] < b[i] - 1e-9]
-    worse = [i for i in common if a[i] > b[i] + 1e-9]
-    lb = sum(b[i] for i in common) / len(common) if common else None
-    la = sum(a[i] for i in common) / len(common) if common else None
-    p = exp.sign_test_p(len(better), len(worse))
-    gain = (lb - la) if lb is not None and la is not None else None
-    ok = gain is not None and gain > min_loss_gain and p <= alpha + 1e-9
-    return {"loss_before": None if lb is None else round(lb, 6),
-            "loss_after": None if la is None else round(la, 6),
-            "loss_gain": None if gain is None else round(gain, 6),
-            "n_better": len(better), "n_worse": len(worse), "sign_p": round(p, 6),
-            "alpha": alpha, "min_loss_gain": min_loss_gain, "pass": ok}
+    weights = {i: (1.0 if truth.get(i) == positive_class else float(fp_cost))
+               for i in set(b) | set(a)}
+    soft = soft_gate.loss_drop_check(b, a, alpha=alpha, min_loss_gain=min_loss_gain,
+                                     weights=weights)
+    for key in ("better_ids", "worse_ids", "n_common"):
+        soft.pop(key, None)
+    return soft
 
 
 @dataclass
@@ -113,16 +110,16 @@ class BoostConfig(TreeConfig):
     seed_weight: float = 1.0        # margin of the seed tree's leaves
     threshold: float = 0.0          # decide positive when margin > threshold
     # How a round is judged on the validation (gate) images:
-    #   "soft": recall and FPR are guardrails (each within its tolerance of
-    #           the current model and of the start, and no net bad flips);
-    #           the improvement must show in the gate log loss, with a sign
-    #           test over the images whose loss moved. Boosting improves the
-    #           score a little per round, so single rounds rarely flip a
-    #           decision; this is how XGBoost's early stopping reads a
-    #           validation set.
-    #   "hard": the tree and graph rule unchanged: recall or FPR must
-    #           strictly improve, with the flip check.
-    boost_gate: str = "soft"
+    #   "hard" (default; Attila, 2026-12-20 14:08 UTC, "Hard gate for sure",
+    #           for both tree and graph): the tree and graph rule unchanged.
+    #           Recall or FPR must strictly improve, the other may get worse
+    #           by at most its tolerance, with the flip check.
+    #   "soft" (option): the improvement may show in the gate log loss
+    #           instead, with a sign test over the images whose loss moved;
+    #           recall and FPR stay guardrails (each within its tolerance of
+    #           the current model and of the start), at most one of them may
+    #           get worse in a round, and no net bad flips.
+    boost_gate: str = "hard"
 
     def validate(self) -> None:
         super().validate()
@@ -314,27 +311,7 @@ class BoostCrank(TreeCrank):
                 soft = soft_gate_check(d_before, d_after, gate_truth,
                                        positive_class=self.task.positive_class,
                                        fp_cost=cfg.fp_cost, alpha=cfg.gate_flip_alpha)
-                flips = comparison.get("flips") or {}
-                no_net_bad = int(flips.get("bad") or 0) <= int(flips.get("good") or 0)
-                guards = bool(rule.get("recall_ok") and rule.get("fpr_ok")
-                              and (rule.get("anchor") or {}).get("ok", True))
-                metric_pass = guards and no_net_bad and soft["pass"]
-                reasons = []
-                if not soft["pass"]:
-                    reasons.append(
-                        f"gate log loss {soft['loss_before']} -> {soft['loss_after']} "
-                        f"({soft['n_better']} images better, {soft['n_worse']} worse, "
-                        f"sign test p {soft['sign_p']:.3f})")
-                if not guards:
-                    reasons.append("recall or FPR past its tolerance (now or against the start)")
-                if not no_net_bad:
-                    reasons.append(f"more images went right to wrong ({flips.get('bad')}) "
-                                   f"than wrong to right ({flips.get('good')})")
-                soft["guardrails_ok"] = guards
-                soft["no_net_bad_flips"] = no_net_bad
-                soft["reason"] = ("; ".join(reasons) if reasons else
-                                  "gate log loss fell beyond chance with recall and FPR "
-                                  "within their tolerances")
+                metric_pass, soft = soft_gate.combine_with_guardrails(soft, rule, comparison)
                 record["soft_gate"] = soft
         else:
             metric_pass = exp.metric_passes(comparison["value_before"],

@@ -191,7 +191,8 @@ def test_boost_run_grows_on_weak_cues_and_locks_the_benchmark(tmp_path: Path) ->
     strategy = weak_signal_strategy(truth, POS, max_strength=0.7, router_noise=0.05, seed=3)
     drafter = _counting_drafter()
     crank = _boost(tmp_path, plan=plan, truth=truth, images=images, strategy=strategy,
-                   drafter=drafter, validation_final=True, init_tree=_seed_tree())
+                   drafter=drafter, validation_final=True, init_tree=_seed_tree(),
+                   boost_gate="soft")
     # Nothing may ask about a benchmark item while growing.
     with pytest.raises(ValidationLocked):
         crank._ask_all([("q_x", "x?")], plan["validation_ids"][:1], phase="fit", k=1)
@@ -239,3 +240,25 @@ def test_boost_config_validation() -> None:
         with pytest.raises(ValueError):
             BoostConfig(**base, **bad).validate()
     BoostConfig(**base).validate()
+
+
+def test_hard_gate_is_the_default_and_soft_allows_only_one_rate_worse() -> None:
+    """Attila, 2026-12-20 14:08 UTC: "Hard gate for sure. Only allow regression in
+    one dimension" (tree and graph). Soft stays an option and obeys the same
+    one-dimension rule."""
+    from pipeline.experiment import soft_gate
+
+    assert BoostConfig(area="Generative_AI", models=["m1"], seed=1).boost_gate == "hard"
+    loss = {"pass": True, "loss_before": 0.6, "loss_after": 0.5, "n_better": 9,
+            "n_worse": 1, "sign_p": 0.01}
+    rule = {"recall_ok": True, "fpr_ok": True, "anchor": {"ok": True}}
+    flips = {"good": 3, "bad": 1}
+    one_worse = {"recall_before": 0.60, "recall_after": 0.62, "fpr_before": 0.10,
+                 "fpr_after": 0.12, "flips": flips}
+    ok, rec = soft_gate.combine_with_guardrails(dict(loss), rule, one_worse)
+    assert ok and rec["one_rate_worse_at_most"]
+    both_worse = {"recall_before": 0.60, "recall_after": 0.59, "fpr_before": 0.10,
+                  "fpr_after": 0.11, "flips": flips}
+    ok, rec = soft_gate.combine_with_guardrails(dict(loss), rule, both_worse)
+    assert not ok and not rec["one_rate_worse_at_most"]
+    assert "only one may get worse" in rec["reason"]

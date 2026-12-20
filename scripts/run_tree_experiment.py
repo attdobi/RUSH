@@ -152,9 +152,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--mode", choices=["tree", "boost"], default="tree",
                     help="tree (one decision tree, default) or boost (gradient-boosted "
                          "question trees, binary tasks; docs/DESIGN-impurity-guided-growth.md).")
-    ap.add_argument("--boost-gate", choices=["soft", "hard"], default="soft",
-                    help="boost: soft = recall/FPR as guardrails, improvement in the "
-                         "validation log loss with a sign test; hard = the tree rule.")
+    ap.add_argument("--boost-gate", choices=["hard", "soft"], default="hard",
+                    help="boost: hard (default) = the tree and graph rule, recall or FPR "
+                         "must improve and only the other may get worse within its "
+                         "tolerance; soft = improvement in the validation log loss with a "
+                         "sign test, recall/FPR as guardrails, at most one of them worse.")
     ap.add_argument("--learning-rate", type=float, default=0.5, help="boost: eta.")
     ap.add_argument("--reg-lambda", type=float, default=1.0, help="boost: L2 on leaf weights.")
     ap.add_argument("--min-split-loss", type=float, default=0.0, help="boost: gamma.")

@@ -88,16 +88,15 @@ Why this answers section 1: every question is chosen on all training images, not
 
 Defaults (`BoostConfig`): `learning_rate` 0.5, `reg_lambda` 1, `min_split_loss` 0, `min_child_weight` 1, `boost_depth` 2, `hard_n` 10, `easy_n` 5, `seed_weight` 1, `carry_over` 0 (a near miss re-scored on the same samples is biased, found for the tree arm on 2026-12-20). Binary tasks only for now: MNIST needs one score per class (softmax boosting), not built.
 
-## 6. The gate for a boosted round: a decision for Attila
+## 6. The gate for a boosted round: hard, decided by Attila
 
-A boosting round moves every image's score a little. From a seed at plus or minus 1 a single round rarely flips a decision, so under today's rule ("recall or FPR must strictly improve", with the flip check) nearly every early round is refused even when it helps: in the simulation below the hard gate accepted 0.6 rounds per run against 4.6 for the soft gate.
+**Decision (2026-12-20):** the hard gate, for both the tree and the knowledge graph. Attila first tapped "soft" on a card (14:05 UTC), then, once the difference from the tolerances was explained, wrote (14:08 UTC) "Hard gate for sure. Only allow regression in one dimension (one of the two in this case)" and "Both tree and Kg". So `--boost-gate hard` is the default, the knowledge graph loop keeps its hard rule, and the graph has no soft option.
 
-Two gates are built (`--boost-gate`):
+The hard rule (`pipeline.experiment.recall_fpr_rule`, unchanged): recall or FPR must strictly improve on the validation images; the other may get worse by at most its tolerance (0.03, or one image's worth); neither may drift past that tolerance against the run's start; and the images the change flipped must lean right (sign test, `gate_flip_alpha` 0.10). Because one rate must improve, at most one of them gets worse in a step.
 
-* **soft** (default in boost mode): recall and FPR stay the guardrails, each within its tolerance (0.03) of the current model and of the run's start, and no more images may go right to wrong than wrong to right; the **improvement** must show in the validation log loss, with a one-sided sign test over the images whose loss moved (p at most `gate_flip_alpha`, 0.10). This is how XGBoost's early stopping reads a validation set.
-* **hard**: the tree and graph rule, unchanged.
+The cost of that choice for boosting: a round moves every image's score a little, and from a seed at plus or minus 1 a single round rarely flips a decision, so many early rounds that help are refused. In the simulation below the hard gate accepted 0.6 rounds per run against 4.6 for the soft gate. Ways to keep the hard rule and still let rounds through, not built: a larger learning rate or a weaker seed weight (`--learning-rate`, `--seed-weight`), so a round can flip decisions; or accumulating two or three rounds before the gate reads them.
 
-This changes what "a gain" means for the new arm only, so it was Attila's call. **Decided 2026-12-20 14:05 UTC: soft gate** (his pick on the decision card). It stays the default in boost mode; `--boost-gate hard` remains for comparison.
+`--boost-gate soft` stays as an option for comparison (`pipeline/experiment/soft_gate.py`): the improvement may show in the validation log loss instead (one-sided sign test over the images whose loss moved, p at most `gate_flip_alpha`), with recall and FPR as guardrails within their tolerance now and against the start, at most one of them worse in the round (his one-dimension rule), and no more images right to wrong than wrong to right. This is how XGBoost's early stopping reads a validation set.
 
 ## 7. What the December runs already say (no new spend)
 
@@ -163,7 +162,7 @@ python scripts/run_tree_experiment.py ... --leaf-priority impurity [--fp-cost 2]
 
 # Boosted question trees
 python scripts/run_tree_experiment.py ... --mode boost --init-tree data/seed-trees/<seed>.json \
-    [--boost-gate soft|hard] [--learning-rate 0.5] [--boost-depth 2] [--hard-n 10] [--easy-n 5]
+    [--boost-gate hard|soft] [--learning-rate 0.5] [--boost-depth 2] [--hard-n 10] [--easy-n 5]
 
 # The simulation of section 8
 python scripts/simulate_growth_rules.py --seeds 8
@@ -177,9 +176,9 @@ New flags and defaults:
 | `--fp-cost` | graph, tree, boost | 1 | weight of a negative in error mass, impurity and loss |
 | `--leaf-priority` | tree | `errors` (unchanged) | `impurity` = best-first by split potential |
 | `--mode` | tree runner | `tree` (unchanged) | `boost` runs the boosted arm |
-| `--boost-gate` | boost | `soft` | section 6 |
+| `--boost-gate` | boost | `hard` | section 6 |
 | `--learning-rate`, `--reg-lambda`, `--min-split-loss`, `--min-child-weight`, `--boost-depth`, `--hard-n`, `--easy-n`, `--seed-weight` | boost | 0.5, 1, 0, 1, 2, 10, 5, 1 | section 5 |
 
-Recorded fields added (the old ones are unchanged): graph cycles `node_purity` (always) and `growth_target` (with the flag), config `fp_cost`; tree cycles `nodes` (purity of every node), config `leaf_priority` and `fp_cost`; boost runs `policy_kind: boosted_trees`, `cycles[].round` (hard and easy items, every candidate's G, H, gain, weights and guards, the gate with its `soft` block), `boost/` model versions, `boost.final.json`, the scorecard and the traces.
+Recorded fields added (the old ones are unchanged): graph cycles `node_purity` (always) and `growth_target` (with the flag), config `fp_cost`; tree cycles `nodes` (purity of every node), config `leaf_priority` and `fp_cost`; boost runs `policy_kind: boosted_trees`, `cycles[].round` (hard and easy items, every candidate's G, H, gain, weights and guards, the gate, with a `soft` block only under `--boost-gate soft`), `boost/` model versions, `boost.final.json`, the scorecard and the traces.
 
 **Cost of one boosted run** (from `--estimate`, priced at the per-call rates of 2026-12-20; no call was made): `--mode boost --k-max 5 --batch-n 20 --validation-final` on `Generative_AI.seed42.fit100.gate200.val200.json` with Luna and Gemini 3.1 Flash-Lite as routers asks at most 3,560 router calls (600 candidate, 160 new training, 2,000 validation, 800 benchmark for the start and final models): $2.9 assumed, $5.9 upper bound. The drafter (GPT-6.3 Astra medium, as in the runbook) sees 15 images per call (10 hard, 5 easy, about 1,500 tokens each), about $0.33 a call: $1.6 at one call per round, $4.9 if every reply had to be asked for three times (the worst case the estimate prints). In all about $4.5 expected, $7.8 assumed worst case, $10.8 upper bound, so a live run should carry `--max-cost-usd` inside the day's budget. Re-asks of flipped validation images are not priced. A seed tree (`--init-tree`) adds its questions on every image once.

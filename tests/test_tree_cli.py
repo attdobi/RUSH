@@ -267,7 +267,7 @@ def test_boost_mode_estimate_dry_run_and_simulation(
     dry = json.loads((tmp_path / "runs" / "bdry" / "experiment.json").read_text())
     assert dry["policy_kind"] == "boosted_trees" and dry["dry_run"] is True
     assert dry["n_accepted"] == 0 and dry["cost_usd_total"] == 0.0
-    assert dry["config"]["carry_over"] == 0 and dry["config"]["boost_gate"] == "soft"
+    assert dry["config"]["carry_over"] == 0 and dry["config"]["boost_gate"] == "hard"
 
     assert rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
                                "--simulate-accuracy", "1.0", "--validation-final",
@@ -279,8 +279,9 @@ def test_boost_mode_estimate_dry_run_and_simulation(
     assert sim["n_accepted"] >= 1
     accepted = [c for c in sim["cycles"] if c.get("status") == "accepted"]
     gate = accepted[0]["round"]["gate"]
-    assert gate["decided_by"] == "soft_rule" and gate["soft"]["pass"] is True
-    assert gate["rule"]["recall_ok"] and gate["rule"]["fpr_ok"]
+    assert gate["boost_gate"] == "hard" and gate["soft"] is None
+    assert gate["decided_by"] == "metric_rule"
+    assert gate["rule"]["pass"] and gate["rule"]["improved"]
     assert (run / "boost.final.json").is_file()
     assert (run / "policy" / "Generative_AI.boost.md").is_file()
 
