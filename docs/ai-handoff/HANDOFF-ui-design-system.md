@@ -639,6 +639,10 @@ What changed:
 
 Follow-up `rush-ui-r113` (the mini's check of r112): the phone judge table broke numbers and head words inside ("RECA / LL", "84.0 / %") once the change chips were gone; the cells now never break inside a word or number and the "left out of the vote" chip wraps instead (rule tested by the mini on 18 runs at 320 to 414 px). The plot's re-measure note now says why from the record: a judge left the vote, the gate asked again about the N images the edit changed (`gate_reask`), or it compared other images ("63, not 60", older "common" basis); it no longer says "labeled the images again" where nothing was re-asked. Exact zero rates read "0.0%" in the Run judge table as on the Audit.
 
+### Released 2026-12-20 18:24:58 UTC
+
+`d4fafb8` (asset `rush-ui-r113`) is live as build `20261220-1824-6959` under Attila's tap "Release after preview passes" (16:34:13 UTC): this branch's web folder and `pipeline/web/handlers_tree.py` only, no PR 7 file, plus this week's December graph and tree runs added as new data folders on the site checkout (66 folders, nothing overwritten; the list stays on the mini). `main` was fast-forwarded to `d4fafb8`. Rollback: build `20261220-0057-0a1e`. Runs started from the live site still use the July runner and its macro F1 gate; bringing it up to PR 7 needs its own approval. Not live yet on this branch: `scripts/publish_runs.py` and `rush-ui-r114` below.
+
 ### Publishing runs to the site (`scripts/publish_runs.py`, 2026-12-20, branch `claude/project-thread-q6v8xe`)
 
 Attila, 18:04 UTC, after looking at the live Prompt lab: the graph and trees "should evolve. Remember this prompt lab is the core of the demo. The policy is what we are building to drive decision quality". Runs are made in a separate checkout on the mini, so a run reached the site only when someone copied it by hand (as for the December runs at this release).
