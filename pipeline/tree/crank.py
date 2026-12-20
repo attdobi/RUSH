@@ -692,9 +692,11 @@ class TreeCrank:
             record["rejected_questions"].extend(rejected)
             if not candidates:
                 break
+            n_carried = len(carried) if round_no == 0 else 0
+            carried_note = f" plus {n_carried} carried" if n_carried else ""
             self._phase(
-                f"cycle {k}/{cfg.k_max}: testing {len(candidates)} candidate question(s) "
-                f"on {len(members)} fit samples at leaf {leaf_id}"
+                f"cycle {k}/{cfg.k_max}: testing {len(candidates)} new candidate question(s)"
+                f"{carried_note} on {len(members)} fit samples at leaf {leaf_id}"
             )
             for cand in candidates:
                 self._ask_question(Question(cand.question_id, cand.question), pairs,
