@@ -771,6 +771,100 @@
     return version;
   }
 
+  // The numbers a growth card shows: the gate's own after a recall and FPR gate (the candidate's,
+  // kept or not), else the panel's stored scores. Missed is 1 − recall, as on the 2D plot.
+  function learnedOf(c) {
+    if (Array.isArray(c.learned) && c.learned.length) return c.learned.filter((row) => row && (row.kind === 'node' || row.node_id));
+    return c.edit_summary || [];
+  }
+  function growthRates(c, cycles) {
+    const pick = (recall, fpr) => (typeof recall === 'number' && typeof fpr === 'number'
+      ? { miss: 1 - recall, fpr, digits: 1, fpd: Math.abs(fpr) < 0.01 && fpr !== 0 ? 2 : 1 } : null);
+    const g = c.gate;
+    if (g?.objective === 'recall_fpr') return pick(g.recall_after, g.fpr_after);
+    if (c.k === 0) {
+      const first = cycles.find((x) => x.gate?.objective === 'recall_fpr' && typeof x.gate.recall_before === 'number');
+      if (first) return pick(first.gate.recall_before, first.gate.fpr_before);
+    }
+    const scores = c.k === 0 || c.status === 'accepted' ? c.metrics?.test?.system : c.metrics?.test_candidate?.system;
+    if (!scores) return null;
+    const pos = positiveClassOf(scores);
+    const pc = pos ? scores.per_class?.[pos] : null;
+    return pick(pc ? pc.recall : scores.macro_recall, pc ? pc.fpr : scores.macro_fpr);
+  }
+  // A small drawing of a graph version: the root in the middle, each branch on a ring around it,
+  // nodes new in this version filled, nodes the cycle's edit touched ringed (red when dropped).
+  const kgGraphCache = new Map();
+  function kgGraph(area, version) {
+    const key = `${area}|${version}`;
+    if (!kgGraphCache.has(key)) {
+      kgGraphCache.set(key, window.rushApiGetJson(`/api/policy/graph?area=${encodeURIComponent(area)}&version=${encodeURIComponent(version)}`)
+        .then((g) => ({ nodes: Array.isArray(g?.nodes) ? g.nodes : [] }))
+        .catch(() => null));
+    }
+    return kgGraphCache.get(key);
+  }
+  function growthGlyph(nodes, { added = new Set(), touched = new Set(), dropped = false } = {}) {
+    if (!nodes.length) return '';
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const depth = (n) => { let d = 0; let cur = n; const seen = new Set(); while (cur?.parent && byId.has(cur.parent) && !seen.has(cur.parent)) { seen.add(cur.parent); d += 1; cur = byId.get(cur.parent); } return d; };
+    const roots = nodes.filter((n) => !n.parent || !byId.has(n.parent));
+    const firsts = nodes.filter((n) => depth(n) === 1).sort((a2, b2) => String(a2.id).localeCompare(String(b2.id)));
+    const angle = new Map();
+    firsts.forEach((n, i) => angle.set(n.id, -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, firsts.length)));
+    const pos = new Map();
+    const cx = 66, cy = 29;
+    roots.forEach((n, i) => pos.set(n.id, [cx + (i - (roots.length - 1) / 2) * 10, cy]));
+    const branchOf = (n) => { let cur = n; while (cur && depth(cur) > 1) cur = byId.get(cur.parent); return cur; };
+    const deeper = nodes.filter((n) => depth(n) >= 1).sort((a2, b2) => depth(a2) - depth(b2) || String(a2.id).localeCompare(String(b2.id)));
+    const spread = Math.PI / Math.max(2, firsts.length);
+    const siblings = new Map();
+    deeper.forEach((n) => {
+      const d = depth(n);
+      const base = angle.get(branchOf(n)?.id) ?? 0;
+      let a2 = base;
+      if (d > 1) {
+        const key = `${branchOf(n)?.id}|${d}`;
+        const i = siblings.get(key) || 0;
+        siblings.set(key, i + 1);
+        a2 = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * spread * 0.45;
+      }
+      const rx = 18 + 17 * Math.min(d, 3), ry = 8 + 7 * Math.min(d, 3);
+      pos.set(n.id, [cx + Math.cos(a2) * rx, cy + Math.sin(a2) * ry]);
+    });
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const links = nodes.filter((n) => n.parent && pos.has(n.parent) && pos.has(n.id))
+      .map((n) => { const [x1, y1] = pos.get(n.parent); const [x2, y2] = pos.get(n.id); return `<line x1="${r1(x1)}" y1="${r1(y1)}" x2="${r1(x2)}" y2="${r1(y2)}"/>`; }).join('');
+    const dots = nodes.filter((n) => pos.has(n.id)).map((n) => {
+      const [x0, y0] = pos.get(n.id);
+      const cls = added.has(n.id) ? 'is-new' : touched.has(n.id) ? (dropped ? 'is-tried' : 'is-touched') : (!n.parent ? 'is-root' : '');
+      return `<circle class="${cls}" cx="${r1(x0)}" cy="${r1(y0)}" r="${!n.parent ? 3.6 : added.has(n.id) || touched.has(n.id) ? 3.4 : 2.4}"/>`;
+    }).join('');
+    return `<g class="kgg-links">${links}</g><g class="kgg-dots${dropped ? ' is-dropped' : ''}">${dots}</g>`;
+  }
+  async function fillGrowthGlyphs(host, exp, cycles) {
+    const area = exp.area || activeArea();
+    const idOf = (row) => String(row.node_id || row.path || '').replace(/\.md$/, '').split('/').pop();
+    await Promise.all([...host.querySelectorAll('.kgg-glyph')].map(async (svg) => {
+      const k = Number(svg.dataset.kggK);
+      const c = cycles.find((x) => x.k === k);
+      const now = await kgGraph(area, svg.dataset.kggVersion);
+      if (!svg.isConnected) return;
+      if (!now) {
+        // The version's files are not on this site (a run saved elsewhere): say so instead of a blank.
+        svg.classList.add('is-missing');
+        svg.innerHTML = '<text x="66" y="33" text-anchor="middle">graph not saved here</text>';
+        return;
+      }
+      const prev = svg.dataset.kggBefore ? await kgGraph(area, svg.dataset.kggBefore) : null;
+      const accepted = c?.status === 'accepted';
+      const ids = new Set(now.nodes.map((n) => n.id));
+      const added = accepted && prev ? new Set(now.nodes.map((n) => n.id).filter((id) => !prev.nodes.some((n) => n.id === id))) : new Set();
+      const touched = new Set(c && c.k > 0 ? learnedOf(c).map(idOf).filter((id) => ids.has(id)) : []);
+      svg.innerHTML = growthGlyph(now.nodes, { added, touched, dropped: c && c.k > 0 && !accepted });
+    }));
+  }
+
   function renderKgCycles() {
     const host = $('#experimentKgCycles');
     if (!host) return;
@@ -781,16 +875,29 @@
     if (!state.kgManual || state.kgCycleK === null || !ks.includes(state.kgCycleK)) {
       state.kgCycleK = ks[ks.length - 1];
     }
-    // A timeline: one node per closed cycle. A filled node changed the policy.
-    const chips = cycles.map((c) => {
+    // How the graph grew (Attila, 2026-12-20 22:04 UTC, after the trees' strip: "We'll also have one
+    // for the KG growth"): one card per closed cycle with a small drawing of the graph in force
+    // after it, its new nodes marked, the gate's numbers, and why a dropped edit was dropped.
+    // Cards keep the stepper's classes and data-kg-k, so picking one steps the graph as before.
+    const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+    const chips = cycles.map((c, i) => {
       const accepted = c.status === 'accepted';
       const active = c.k === state.kgCycleK;
-      const version = c.k === 0 ? exp.base_version : (accepted ? c.new_version : '');
-      const title = c.k === 0
-        ? 'baseline generator (fixed for every run)'
-        : (accepted ? `accepted — policy became ${c.new_version}` : `${c.status} — policy unchanged`);
-      return `<button type="button" class="experiment-kg-chip${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}${c.k === 0 ? ' experiment-kg-chip--base' : ''}" data-kg-k="${c.k}" title="${esc(title)}" aria-pressed="${active}">`
-        + `<i class="hx-node" aria-hidden="true"></i><b>k=${c.k}</b><small>${version ? esc(version) : `<span class="hx-sr">${esc(c.status)}</span>`}</small></button>`;
+      const inForce = versionInForceAfter(cycles, c.k);
+      const before = i > 0 ? versionInForceAfter(cycles, cycles[i - 1].k) : null;
+      const r = growthRates(c, cycles);
+      const stage = c.k > 0 && !accepted ? funnelStage(c) : null;
+      const stageWord = stage ? (STAGES.find(([key]) => key === stage) || [])[1] || stage : '';
+      const tag = c.k === 0 ? 'starting policy'
+        : accepted ? `kept · ${plural(learnedOf(c).length || 1, 'change')}` : stageWord || c.status;
+      const name = c.k === 0 ? 'Start' : `Cycle ${c.k}`;
+      const title = c.k === 0 ? `The policy the run started from, ${exp.base_version}`
+        : accepted ? `Cycle ${c.k} kept its edit: the policy became ${c.new_version}` : `Cycle ${c.k} did not keep its edit (${stageWord || c.status}); ${inForce} stayed in force`;
+      return `<button type="button" class="experiment-kg-chip kgg-card${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}${c.k === 0 ? ' experiment-kg-chip--base' : ''}${c.k > 0 && !accepted ? ' is-dropped' : ''}" data-kg-k="${c.k}" title="${esc(title)}" aria-pressed="${active}">`
+        + `<svg class="kgg-glyph" viewBox="0 0 132 58" aria-hidden="true" data-kgg-version="${esc(inForce)}" data-kgg-before="${esc(before || '')}" data-kgg-k="${c.k}"></svg>`
+        + `<span class="kgg-name"><b>${esc(name)}</b>${c.k === 0 || accepted ? `<em>${esc(inForce)}</em>` : ''}</span>`
+        + `<small class="kgg-rates">${r ? `<span>missed ${esc(fmtPct(r.miss, r.digits))}</span> · <span>FP ${esc(fmtPct(r.fpr, r.fpd))}</span>` : '&nbsp;'}</small>`
+        + `<small class="kgg-tag">${esc(tag)}</small></button>`;
     }).join('');
     const version = versionInForceAfter(cycles, state.kgCycleK);
     // The final accepted policy is the run's PRODUCT for downstream
@@ -812,7 +919,7 @@
     const refocus = focused ? (focused.dataset.kgStep ? `[data-kg-step="${focused.dataset.kgStep}"]` : (focused.dataset.kgK ? 'chip' : '')) : '';
     host.innerHTML = `
       <div class="hx-stepper">
-        <span class="experiment-kg-strip-label">Policy by cycle</span>
+        <span class="experiment-kg-strip-label">How the graph grew</span>
         <button type="button" class="experiment-kg-step" data-kg-step="-1" aria-label="Previous cycle"${at <= 0 ? ' disabled' : ''}>${icon('chevron')}</button>
         <div class="experiment-kg-chip-row" role="group" aria-label="Cycles">${chips}</div>
         <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next cycle"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
@@ -834,6 +941,7 @@
     host.querySelectorAll('.experiment-kg-chip').forEach((chip) => {
       chip.addEventListener('click', () => selectPolicyCycle(Number(chip.dataset.kgK)));
     });
+    fillGrowthGlyphs(host, exp, cycles);
     host.querySelectorAll('.experiment-kg-step').forEach((button) => {
       button.addEventListener('click', () => {
         const idx = ks.indexOf(state.kgCycleK);

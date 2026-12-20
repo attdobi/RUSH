@@ -97,20 +97,20 @@
 
   // The core idea (Attila, 2026-12-20 22:04 UTC): someone who holds a hand over a stove learns
   // "fire causes heat, which damages cells when I hold my hand close for too long", not "the
-  // blue ring causes pain", and needs no new test on the neighbour's stove, a turned hand or a
+  // blue ring causes pain", and needs no new test on the neighbor's stove, a turned hand or a
   // red campfire. Priors prevent overfitting. Each case: where the hand goes, then what the rule
   // learned from the example says and what the fundamental rule says, with each answer's kind.
   const stove = [
     ['This stove, blue flame', 'The case it was learned from.',
       ['Pain', 'The one case it saw.', 'right'],
       ['Pain', 'Fire makes heat, and the hand is close.', 'right']],
-    ['The neighbour’s stove', 'A different stove with the same flame.',
+    ['The neighbor’s stove', 'A different stove with the same flame.',
       ['Not sure', 'Another stove: it needs its own test.', 'test'],
       ['Pain', 'Any fire makes heat.', 'right']],
     ['Same flame, hand turned', 'The palm faces the other way.',
       ['Not sure', 'A turned hand: it needs its own test.', 'test'],
       ['Pain', 'Turning the hand does not change the heat.', 'right']],
-    ['A red campfire', 'A slightly cooler flame of another colour.',
+    ['A red campfire', 'A slightly cooler flame of another color.',
       ['No pain', 'Red is not a blue ring, so it misses a real burn.', 'miss'],
       ['Pain', 'A red flame is a little cooler than a blue one, but it is still fire.', 'right']],
     ['A blue ring, gas off', 'The same ring, cold.',
@@ -158,7 +158,7 @@
     </nav>
     <section class="topic" id="about-rules" aria-labelledby="rules-title">
       ${head('The core idea', 'Learn the rule, <em>not the example</em>', '', 'rules-title')}
-      <p class="topic-lede" data-reveal>Hold your hand over a stove once, and you do not learn “the blue ring causes pain”. You learn “fire makes heat, and heat damages skin held close for too long”. You do not go to the neighbour’s house to test it again on their stove, turn your hand to test it, or try a red campfire. Pick where the hand goes:</p>
+      <p class="topic-lede" data-reveal>Hold your hand over a stove once, and you do not learn “the blue ring causes pain”. You learn “fire makes heat, and heat damages skin held close for too long”. You do not go to the neighbor’s house to test it again on their stove, turn your hand to test it, or try a red campfire. Pick where the hand goes:</p>
       <div class="stove" data-reveal>
         <div class="stove-cases" role="group" aria-label="Where the hand goes">
           ${stove.map(([name], i) => `<button type="button" class="stove-case" data-stove="${i}" aria-pressed="${i === 0}">${name}</button>`).join('')}
@@ -179,8 +179,8 @@
           </article>
         </div>
         <div class="stove-priors">
-          <div><b>Priors do the work.</b> The rule rests on what you already know: heat does the harm, not colour; turning the hand changes nothing; a flame’s colour tracks its heat. Strong priors prevent overfitting, which is why a person, and an AI labeler reading a written policy, can learn from a few examples.</div>
-          <div><b>What it means here.</b> RUSH keeps what the judges learn as a written policy. A knowledge graph can hold concepts and causes like these, so an edit can state the fundamental rule. A decision tree grown only from the examples it saw has no such priors and can settle on a surface cue, its own blue ring, such as an image’s size or shape. Our working hypothesis, which the next experiments test: these priors let a knowledge graph generalise from fewer examples than a tree.</div>
+          <div><b>Priors do the work.</b> The rule rests on what you already know: heat does the harm, not color; turning the hand changes nothing; a flame’s color tracks its heat. Strong priors keep a person from overfitting, so a few examples are enough. Our bet, which we are testing, is that an AI labeler reading a written policy can learn the same way.</div>
+          <div><b>What it means here.</b> RUSH keeps what the judges learn as a written policy. A knowledge graph can hold concepts and causes like these, so an edit can state the fundamental rule. A decision tree grown only from the examples it saw has no such priors and can settle on a surface cue, its own blue ring, such as an image’s size or shape. Our bet, which the next experiments test: priors like these let a knowledge graph learn from fewer examples than a tree.</div>
         </div>
       </div>
     </section>

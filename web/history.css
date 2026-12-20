@@ -450,6 +450,34 @@ main #experimentKgCycles .experiment-kg-chip b {font:600 12px/1.3 var(--mono);co
 main #experimentKgCycles .experiment-kg-chip small {min-height:1.25em;font-size:11.5px;font-weight:500;font-variant-numeric:tabular-nums}
 main #experimentKgCycles .experiment-kg-chip--accepted small {color:var(--good-ink)}
 main #experimentKgCycles .experiment-kg-chip--active {background:var(--active);color:var(--text)}
+/* How the graph grew: the cycle stepper's nodes are cards with a small drawing of the graph in
+   force after each cycle (new nodes filled, touched nodes ringed, red when the edit was dropped). */
+#experiment .experiment-kg-chip-row:has(.kgg-card) {gap:8px;padding:4px 2px 6px}
+main #experimentKgCycles .experiment-kg-chip.kgg-card {
+  justify-items:start;align-content:start;gap:2px;width:156px;min-width:156px;min-height:0;padding:8px 10px 9px;
+  border:1px solid var(--line);border-radius:var(--r-md,12px);background:var(--panel-2);color:var(--text);text-align:left;white-space:normal;
+}
+main #experimentKgCycles .experiment-kg-chip.kgg-card::before {display:none}
+main #experimentKgCycles .experiment-kg-chip.kgg-card:hover {border-color:color-mix(in srgb,var(--nav-ink) 40%,var(--line));background:var(--panel-2)}
+main #experimentKgCycles .experiment-kg-chip.kgg-card.is-dropped {border-style:dashed;background:var(--panel)}
+main #experimentKgCycles .experiment-kg-chip.kgg-card.experiment-kg-chip--active {border-color:var(--nav-ink);box-shadow:0 0 0 2px color-mix(in srgb,var(--nav-ink) 30%,transparent);background:var(--active)}
+.kgg-glyph {display:block;width:100%;height:auto;aspect-ratio:132/58;margin-bottom:4px}
+.kgg-glyph.is-missing text {font:500 9px/1 var(--mono);fill:var(--muted)}
+.kgg-links line {stroke:color-mix(in srgb,var(--muted) 45%,transparent);stroke-width:.8}
+.kgg-dots circle {fill:color-mix(in srgb,var(--muted) 70%,transparent)}
+.kgg-dots circle.is-root {fill:var(--text)}
+.kgg-dots circle.is-new {fill:var(--good-ink)}
+.kgg-dots circle.is-touched {fill:var(--panel);stroke:var(--good-ink);stroke-width:1.6}
+.kgg-dots circle.is-tried {fill:var(--panel);stroke:var(--risk-ink);stroke-width:1.6}
+.kgg-dots.is-dropped circle:not(.is-tried) {opacity:.55}
+main #experimentKgCycles .kgg-card .kgg-name {display:flex;align-items:baseline;gap:6px;min-width:0}
+main #experimentKgCycles .kgg-card .kgg-name b {font:640 13px/1.3 var(--font-sans);color:var(--text)}
+main #experimentKgCycles .kgg-card .kgg-name em {font:600 12px/1.3 var(--mono);font-style:normal;color:var(--nav-ink)}
+main #experimentKgCycles .kgg-card small {min-height:0;font-size:11.5px;line-height:1.35;font-weight:500;color:var(--muted)}
+main #experimentKgCycles .kgg-card .kgg-tag {font-weight:600}
+main #experimentKgCycles .kgg-card .kgg-rates span {white-space:nowrap}
+main #experimentKgCycles .kgg-card.experiment-kg-chip--accepted .kgg-tag {color:var(--good-ink)}
+main #experimentKgCycles .kgg-card.is-dropped .kgg-tag {color:var(--risk-ink)}
 .hx-stepper-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;font-size:13px;color:var(--muted)}
 #experiment .experiment-kg-note {font-size:13px;color:var(--muted)}
 #experiment .experiment-kg-note strong {color:var(--text);font-weight:620;font-variant-numeric:tabular-nums}
@@ -619,6 +647,7 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   }
   main #experimentKgCycles .experiment-kg-step {width:44px;min-width:44px;min-height:44px}
   main #experimentKgCycles .experiment-kg-chip {min-width:62px}
+  main #experimentKgCycles .experiment-kg-chip.kgg-card {width:136px;min-width:136px}
   #experiment #experimentKgCycles .experiment-kg-artifact a {min-height:44px}
 
   #experiment .experiment-node-card-head {padding:12px 14px}
