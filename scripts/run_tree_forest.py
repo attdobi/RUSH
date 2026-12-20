@@ -139,6 +139,25 @@ def _setup(targs: argparse.Namespace) -> dict[str, Any]:
             "images": images, "manifest": manifest}
 
 
+def _forest_facts(targs: argparse.Namespace, args: argparse.Namespace) -> dict[str, Any]:
+    """What a reader needs without parsing tree_args (no folders: the split
+    plan is named by its file name only)."""
+    task = MNIST_MULTICLASS if targs.area == MNIST_POLICY_AREA else GENAI_BINARY
+    return {
+        "area": targs.area,
+        "classes": list(task.classes),
+        "positive_class": task.positive_class,
+        "models": [m.strip() for m in targs.models.split(",") if m.strip()],
+        "drafter_model": targs.drafter_model,
+        "merge_model": None if args.no_llm_merge else args.merge_model,
+        "split_plan": Path(targs.split_plan).name if targs.split_plan else None,
+        "k_max": targs.k_max,
+        "max_depth": targs.max_depth,
+        "max_leaves": targs.max_leaves,
+        "per_tree_max_cost_usd": args.per_tree_max_cost_usd,
+    }
+
+
 def _tree_state(run_dir: Path) -> dict[str, Any] | None:
     path = run_dir / "experiment.json"
     if not path.is_file():
@@ -203,7 +222,9 @@ def estimate(args: argparse.Namespace, rest: list[str]) -> int:
 
 
 def grow(args: argparse.Namespace, rest: list[str], forest_dir: Path, live: bool,
-         ) -> list[dict[str, Any]]:
+         on_tree: Any = None) -> list[dict[str, Any]]:
+    """Grow the trees one after another. ``on_tree(rows)`` is called after
+    each finished or kept tree (the runner rewrites forest.json there)."""
     trees_dir = forest_dir / "trees"
     trees_dir.mkdir(parents=True, exist_ok=True)
     per_tree = args.per_tree_max_cost_usd
@@ -219,6 +240,8 @@ def grow(args: argparse.Namespace, rest: list[str], forest_dir: Path, live: bool
             rows.append(_tree_row(i, tree_id, state, args))
             print(f"{TAG} tree {i}: kept from an earlier call ({state.get('status')})",
                   flush=True)
+            if on_tree is not None:
+                on_tree(rows)
             continue
         if args.readout_only:
             continue
@@ -240,6 +263,8 @@ def grow(args: argparse.Namespace, rest: list[str], forest_dir: Path, live: bool
             print(f"{TAG} tree {i} failed to start (exit {rc}); stopping", flush=True)
             break
         rows.append(_tree_row(i, tree_id, state, args))
+        if on_tree is not None:
+            on_tree(rows)
         if state.get("status") not in USABLE:
             print(f"{TAG} tree {i} ended {state.get('status')}; stopping", flush=True)
             break
@@ -448,14 +473,23 @@ def main(argv: list[str] | None = None) -> int:
     forest_dir = root / forest_id
     forest_dir.mkdir(parents=True, exist_ok=True)
     started = _utcnow()
-    rows = grow(args, rest, forest_dir, live)
-    done = [r for r in rows if r["status"] in USABLE]
-    spent = sum(float(r.get("cost_usd") or 0.0) for r in rows)
     record: dict[str, Any] = {
         "schema": "rush.tree_forest.v1", "forest_id": forest_id, "started_at": started,
-        "live": live, "trees_requested": args.trees, "seed_base": args.seed_base,
-        "tree_args": rest, "max_cost_usd": args.max_cost_usd, "runs": rows,
+        "live": live, "status": "growing", **_forest_facts(targs, args),
+        "trees_requested": args.trees, "seed_base": args.seed_base,
+        "tree_args": rest, "max_cost_usd": args.max_cost_usd, "runs": [],
     }
+
+    def _write(rows: list[dict[str, Any]]) -> None:
+        record["runs"] = rows
+        record["cost_usd_total"] = round(sum(float(r.get("cost_usd") or 0.0) for r in rows), 6)
+        (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+
+    _write([])
+    rows = grow(args, rest, forest_dir, live, on_tree=_write)
+    done = [r for r in rows if r["status"] in USABLE]
+    spent = sum(float(r.get("cost_usd") or 0.0) for r in rows)
+    record["runs"] = rows
     if len(done) < 2:
         record["status"] = "too few trees to merge"
         record["cost_usd_total"] = round(spent, 6)

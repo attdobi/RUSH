@@ -150,6 +150,11 @@ def test_forest_runs_offline_end_to_end_and_resumes(tmp_path: Path, capsys) -> N
     assert "scores" in record["merges"]["llm"]                # the offline fake merge
     assert (out / "merge.fit.json").is_file() and (out / "merge.llm.json").is_file()
     assert record["runs"][0]["seed"] != record["runs"][1]["seed"]
+    # Facts a reader needs without tree_args; the plan by file name only.
+    assert record["area"] == "MNIST_Digits" and len(record["classes"]) == 10
+    assert record["models"] == ["openai/gpt-6-luna-low", "google/gemini-3.1-flash-lite"]
+    assert record["split_plan"] == "MNIST_Digits.seed42.fit100.gate100.val200.json"
+    assert record["k_max"] == 2
     # A second call keeps both trees and grows nothing.
     capsys.readouterr()
     assert rtf.main(_forest_args(tmp_path, "--readout-only")) == 0
@@ -170,3 +175,20 @@ def test_forest_estimate(tmp_path: Path, capsys) -> None:
     est = json.loads(capsys.readouterr().out)
     assert est["trees"] == 2 and est["readout"]["questions_assumed"] == 4
     assert est["total_cost_usd_assumed"] > 0
+
+
+def test_forest_json_says_growing_after_each_tree(tmp_path: Path, monkeypatch) -> None:
+    rtf = _script()
+    seen: list[tuple[str, int]] = []
+    real_grow = rtf.grow
+
+    def spy(args, rest, forest_dir, live, on_tree=None):
+        def note(rows):
+            on_tree(rows)
+            rec = json.loads((forest_dir / "forest.json").read_text())
+            seen.append((rec["status"], len(rec["runs"])))
+        return real_grow(args, rest, forest_dir, live, on_tree=note)
+
+    monkeypatch.setattr(rtf, "grow", spy)
+    assert rtf.main(_forest_args(tmp_path)) == 0
+    assert seen == [("growing", 1), ("growing", 2)]
