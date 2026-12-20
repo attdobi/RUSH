@@ -34,6 +34,7 @@ Per step, both rates cannot get worse together, because one must improve. Over s
 | Same five edits replayed under today's gate (free, cached answers) | 5 | 1 clean pass | Each edit moved about 10 of 100 gate images, in both directions. The flip check passes edits 1, 4 and 5 and calls 2 and 3 chance. Only edit 1 is a clean replay, because the later edits started from the version that kept edit 3. |
 | Tree arm, same plan, `texp-20261220T043111-6391ea` | 2 splits | 2 under the old F1 gate | Both rejected when replayed under today's gate. On the benchmark, false alarms went from 3% to 36%. |
 | Tree regrow, depth 6, `texp-20261220T041240-865e4a` | 1 leaf, 3 candidates plus refinements | 0 | Best question (eye reflections) p 0.030 against the 0.017 needed. |
+| Tree arm, gate200.val200 plan, `texp-20261220T063458-d47958` ($2.80, today's gate, drafter with images) | 5 cycles, 15 questions on one leaf | 0 | Cycles 1 to 4: no question passed the split checks on training images (6 gave both children the same label, 5 gained under 0.01, 4 failed the chance check). Cycle 5: "Are the image's width and height equal?" passed them (62 of 68 training AI images square, 55 of 99 real) and the gate rejected it: recall 0.07 to 0.87, FPR 0.00 to 0.41. Aspect ratio is a dataset shortcut, not a content cue. |
 
 How the graph arm's errors split, measured on 200 development images (Generative_AI, mixed batches): Luna at 10 per call finds 53 of 100 AI images and flags no real photo. Gemini at one per call finds 78 and flags 10. In a 20-image batch (10 AI, 10 real) that is about 5 misses from Luna, 2 from Gemini and 1 false alarm. So roughly 85% of the misaligned anchors the drafter sees are AI images the panel called real.
 
@@ -51,12 +52,12 @@ How the graph arm's errors split, measured on 200 development images (Generative
 
 **6. The graph drafter saw no images on 20 December.** Until `c6ff90e` the graph drafter got only the judges' justifications, cut to 400 characters each, which is the reasoning that was already wrong. It now sees 10 misaligned and 5 aligned images by default. The first run with images is the queued 23 December graph arm. *Confidence: high that it was text only; unknown how much it matters.*
 
-**7. Does the drafter reason?** The drafter is `gpt-6.3-astra-medium`, with 8,000 completion tokens for reasoning plus the full-file reply. An earlier look reported 0 reasoning tokens on drafter calls. The usage record (`pipeline/providers/openai_chat.py`) does not store reasoning tokens, so this is unchecked. *Confidence: low; cheap to check.*
+**7. Does the drafter reason?** The drafter is `gpt-6.3-astra-medium`, with 8,000 completion tokens for reasoning plus the full-file reply. The small graph run's two drafter calls reported 0 reasoning tokens in 1,611 output tokens, and the tree arm's five drafter calls on `texp-20261220T063458-d47958` wrote 1,007 output tokens in all, about 200 a call. That is too little for a model reasoning at medium effort. Since `ce956c2` the usage record stores reasoning tokens, the effort sent and the finish reason, and each graph cycle's `drafter` record sums them, so the next graph run settles it. *Confidence: medium that it does not reason on this path.*
 
 **Tree drafter, the same pattern.** It is told to maximize separation at one leaf, but not that a question routing real photos to an AI leaf breaks the FPR limit. It sees 4 examples per class, so it proposes cues it saw in a few images. Measured for free on the 18 candidates of `texp-20261220T043111-6391ea`, each read on its leaf's training images (details in `docs/DESIGN-impurity-guided-growth.md`, section 11, on PR 10):
 
 - **Separation** (yes rate on AI minus yes rate on real): median 0.16. Only 6 of 18 reached 0.2, and 12 of 18 gained less than 0.02 Gini.
-- **Router agreement**: median 0.79, and as low as 0.53 on the outline question that was kept.
+- **Router agreement**: median 0.75, and as low as 0.53 on the outline question that was kept. Only 3 of the 18 would pass the growth thread's quality screen (10 or more yes answers and 0.7 agreement).
 - **What was kept**: one subject proxy ("a nonhuman animal is the main subject"). The other kept question, the outline cue, answered yes for 74 of 100 AI images and 60 of 100 real photos on the benchmark.
 - **Repeats**: hair or fur was proposed 2 times, eyes on a line 2 times and grain 3 times.
 
@@ -68,7 +69,7 @@ So most tree questions are weak cues that the cheap judges answer inconsistently
 | --- | --- | --- | --- |
 | A | Put the gate rule (`gate_rule_text`) and the run's current recall and FPR on the gate in the drafter packet. Tell it plainly that any rise in false alarms on real photos above 0.03 is rejected. | none | both |
 | B | Give the drafter the run's earlier edits with their outcomes: nodes touched, accepted or rejected and why, recall and FPR before and after, good and bad flips. | none | graph (the tree has part of it) |
-| C | Draft 3 candidate edits per cycle, re-read the training batch under each, and send only the best to the gate: the most anchors fixed, no aligned image broken, no new false alarm. | about $0.1 per cycle, saves gate reads on weak drafts | graph |
+| C | Screen each draft on the cycle's training batch before the gate, and redraft with the measured result when it fails. (Built as a screen plus one redraft; drafting 3 candidates at once is the alternative.) | about $0.03 per screen and $0.35 per redraft; saves a gate read on a failed draft | graph |
 | D | Pair each misaligned anchor with aligned anchors of the other class that cite the same node, so the drafter sees the real photos its rule would also catch. PR 10's `impurity_focus` does part of this. | none | graph |
 | E | Pool misalignments across cycles and require a new rule to rest on at least 3 anchors. Try `--batch-n 50`. | small | both |
 | F | Record the drafter's reasoning tokens. Try Astra at high reasoning, or Sol, on one run. | about $1 per run | both |
@@ -85,4 +86,23 @@ Read on the 23 December runs, the funnel says which step matters most. Step 1 po
 
 ## Status
 
-Built on PR 7 (graph arm, default on): A and B as `--drafter-feedback on` (the packet gains `gate_context`, `edit_history` and `error_mix`, and the system prompt gains `DRAFTER_FEEDBACK_GUIDANCE`; `off` keeps the old packet byte for byte), and D as `--aligned-mode contrast` (`random` is the old sample). Each cycle records `drafter_feedback` and `aligned_mode`. An offline rehearsal on the gate200 plan ran three cycles with the history growing 0, 1, 2 rows. Not built yet: C (screening drafts on the training batch), E, F, G. The 23 December graph arm runs PR 7's tip as queued unless Attila decides otherwise. Older acceptance numbers in `data/experiments/` (July 2026, MNIST) came from an earlier loop and a different gate, so they are not compared here.
+Built on PR 7 (graph arm, all default on):
+
+- **A and B** as `--drafter-feedback on`: the packet gains `gate_context`, `edit_history` and `error_mix`, and the system prompt gains `DRAFTER_FEEDBACK_GUIDANCE`. `off` keeps the old packet byte for byte.
+- **D** as `--aligned-mode contrast` (`random` is the old sample).
+- **C** as `--draft-screen on` with `--draft-attempts 2` (`ce956c2`). The judges read the cycle's 20 training images under the draft. It passes when more images went wrong to right than right to wrong and recall and FPR stay within the gate's per-step tolerances (`exp.screen_draft_rule`; no sign test and no start check on 20 images). A failed draft goes back to the drafter as a JSON turn with the numbers and the image ids that moved each way (`exp.drafter_screen_message`). If the last draft still fails, the cycle skips the gate with "no draft passed the training screen". Each cycle records `draft_screen` (every screen, its run id, cost and flips), and the edit history lists failed screens with their training numbers. The batch is the drafter's own evidence, so a pass is necessary, not sufficient.
+- **F** (`ce956c2`): OpenAI chat usage stores `reasoning_tokens`, `reasoning_effort` and `finish_reason`, and each cycle's `drafter` record sums them. `--drafter-effort` overrides the effort an id pins. Sol or Astra at high effort is one flag away; neither has been tried.
+- **Format cues**: the guidance forbids rules about the image file (size, width or height, aspect ratio, resolution, compression, format, metadata), after the tree arm's square-image question. On PR 10 both tree arms also refuse such questions when they parse them.
+- **E, part**: the guidance asks for cues that at least three misaligned samples share. Pooling errors across cycles is not built. With a 100-image training pool and 20 per cycle, every image is seen by cycle 5 anyway, so pooling mostly matters for a larger screen set.
+- **Funnel**: every run summary has `drafter_funnel` with the stages `no_edit`, `failed_screen`, `moved_nothing`, `rate_limit`, `chance`, `other` and `kept`, and each cycle's stage (`exp.funnel_stage`).
+
+An offline rehearsal on the gate200 plan ran both paths. With the screen on, the dry-run drafter's no-op edit failed every screen, as it should. With `--draft-screen off`, the gate path ran as before.
+
+Not built: G (the tree drafter; the growth thread owns it on PR 10), pooling (E) and drafting several candidates at once (C's alternative).
+
+Runs:
+
+- The tree arm on gate200.val200 already ran on 20 December (row above), so it was not rerun.
+- The graph arm with A to F started on the Mac mini on 20 December (PR 7 at `ce956c2`, cap $7). Its results go in the handoff.
+
+Older acceptance numbers in `data/experiments/` (July 2026, MNIST) came from an earlier loop and a different gate, so they are not compared here.

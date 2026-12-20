@@ -462,6 +462,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "gate rule and the current gate recall and FPR, this run's "
                          "earlier edits with their gate results, and the error mix by "
                          "class. off: the earlier packet and prompt exactly.")
+    ap.add_argument("--drafter-effort", choices=["low", "medium", "high", "xhigh"],
+                    default=None,
+                    help="Reasoning effort for an OpenAI drafter, overriding the effort its "
+                         "id pins (gpt-6.3-astra-medium sends medium). Default: the id's. "
+                         "Each cycle records the drafter's reasoning tokens, so a run shows "
+                         "whether the drafter reasoned at all.")
+    ap.add_argument("--draft-screen", choices=list(exp.DRAFT_SCREEN_MODES),
+                    default=exp.DEFAULT_DRAFT_SCREEN,
+                    help="on (default since 2026-12-20): before the validation gate the "
+                         "judges read the cycle's training batch under each draft; a "
+                         "draft that does not fix more of those images than it breaks, "
+                         "within the rate tolerances, goes back to the drafter with the "
+                         "numbers (--draft-attempts drafts per cycle), and a cycle whose "
+                         "last draft still fails skips the gate. off: one draft straight "
+                         "to the gate, as before.")
+    ap.add_argument("--draft-attempts", type=int, default=exp.DEFAULT_DRAFT_ATTEMPTS,
+                    help="Drafts per cycle with --draft-screen on (default 2: the draft "
+                         "and one redraft). Each extra draft costs one drafter call and "
+                         "one read of the training batch.")
     ap.add_argument("--max-aligned-anchors", type=int,
                     default=exp.DEFAULT_MAX_ALIGNED_ANCHORS,
                     help="Max ALIGNED anchors per edit — a sample of correctly-classified "
@@ -836,6 +855,9 @@ def main(argv: list[str] | None = None) -> int:
         "fp_cost": args.fp_cost,
         "aligned_mode": args.aligned_mode,
         "drafter_feedback": args.drafter_feedback,
+        "draft_screen": args.draft_screen,
+        "draft_attempts": args.draft_attempts,
+        "drafter_effort": args.drafter_effort,
         "judge_models": models,
         "gate_model": args.gate_model,
         "gate_mode": args.gate_mode,
@@ -1309,9 +1331,10 @@ def main(argv: list[str] | None = None) -> int:
                     ),
                     "validation_images": len(test_ids),
                 }
-                if decided:
-                    last_gate = decided[-1].get("gate") or {}
-                    kept = decided[-1].get("status") == "accepted"
+                gated = [c for c in decided if c.get("gate")]
+                if gated:
+                    last_gate = gated[-1].get("gate") or {}
+                    kept = gated[-1].get("status") == "accepted"
                     gate_context["current_recall"] = last_gate.get(
                         "recall_after" if kept else "recall_before")
                     gate_context["current_fpr"] = last_gate.get(
@@ -1376,60 +1399,151 @@ def main(argv: list[str] | None = None) -> int:
                     "input_tokens": _sum_usage_field(rows, "input_tokens"),
                     "output_tokens": _sum_usage_field(rows, "output_tokens"),
                     "cached_input_tokens": _sum_usage_field(rows, "cached_input_tokens"),
+                    "reasoning_tokens": _sum_usage_field(rows, "reasoning_tokens"),
+                    "reasoning_effort": sorted({str(r["reasoning_effort"]) for r in rows
+                                                if r.get("reasoning_effort")}) or None,
+                    "finish_reasons": [r.get("finish_reason") for r in rows],
                 }
                 return cost
 
-            try:
-                # Transport errors retry inside _call_chat_with_retries; a
-                # syntactically bad completion (empty / prose / broken JSON)
-                # gets re-asked with the parse error echoed back instead of
-                # skipping the cycle — the train batch is already paid for.
-                raw, (proposed_files, removed), messages = call_and_parse_with_reask(
-                    chat, messages,
-                    parse=_proposal_from_llm_json,
-                    parse_attempts=3,
-                    on_parse_retry=lambda attempt, exc: _phase(
-                        f"cycle {k}/{args.k_max}: drafter reply unparseable "
-                        f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
-                    ),
-                    model_id=args.drafter_model,
-                    reasoning_effort="high", timeout_s=300.0, retries=2, backoff_s=2.0,
-                    # OpenAI cache routing: the drafter prefix (system + policy
-                    # bundle) repeats across cycles while the policy is unchanged.
-                    prompt_cache_key=(
-                        f"rush:drafter:{args.area}:{state['current_version']}"
-                        if args.drafter_model.startswith("openai/") else None
-                    ),
+            # 3b. draft screen (docs/drafter-acceptance-review.md, fix C): the
+            # judges read this cycle's training batch under each draft; a draft
+            # that does not fix more of its own images than it breaks goes back
+            # to the drafter with the numbers, up to --draft-attempts drafts.
+            screen_on = args.draft_screen == "on"
+            draft_attempts = max(1, int(args.draft_attempts)) if screen_on else 1
+            screens: list[dict[str, Any]] = []
+            screen_cost = 0.0
+            train_truth = _corrupted(
+                exp.load_truth_labels(manifest, task=task, restrict_ids=train_ids)
+            ) if screen_on else {}
+
+            def _screen_draft(clip: dict[str, Any], attempt: int) -> dict[str, Any]:
+                screen_dir = exp.materialize_candidate(
+                    base_dir=base_dir,
+                    out_dir=exp_dir / "candidates" / f"k{k}-screen{attempt}",
+                    files=clip["files"], removed=clip["removed"],
                 )
-            except Exception as draft_exc:  # noqa: BLE001 - a bad draft skips the cycle
-                drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
+                note = (f"cycle {k}/{args.k_max}: screening draft {attempt}/{draft_attempts} "
+                        f"on the training batch ({len(train_ids)})")
+                _phase(note)
+                run = _run_child(
+                    models=models, area=area, sample_ids=train_ids, manifest=manifest,
+                    concurrency=args.concurrency, batch_size=args.batch_size, live=live,
+                    policy_version=state["current_version"], policy_dir=screen_dir,
+                    policy_label=f"{area}.{experiment_id}.k{k}.screen{attempt}",
+                    label=f"k{k} draft screen {attempt}",
+                    on_progress=_progress_phase(note),
+                )
+                run_cost = _run_cost(run["run_id"])
+                _add_cost(run_cost)
+                comparison = exp.gate_comparison(
+                    exp.load_votes(_run_dir(train_run["run_id"])),
+                    exp.load_votes(_run_dir(run["run_id"])),
+                    train_truth, task=task, system_exclude=gate_exclude, basis=gate_basis,
+                )
+                rule = exp.screen_draft_rule(
+                    comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
+                    min_items=args.gate_min_items, recall_tol=args.gate_recall_tol,
+                    fpr_tol=args.gate_fpr_tol,
+                )
+                return {"attempt": attempt, "run_id": run["run_id"],
+                        "cost_usd": round(run_cost, 6),
+                        "errored_calls": run.get("errored_calls") or 0,
+                        "n_changes": clip["n_applied"], "edit_summary": clip["changes"],
+                        "learned": exp.learned_from_edit(clip, accepted=False), **rule}
+
+            clip: dict[str, Any] | None = None
+            draft_exc: Exception | None = None
+            for attempt in range(1, draft_attempts + 1):
+                try:
+                    # Transport errors retry inside _call_chat_with_retries; a
+                    # syntactically bad completion (empty / prose / broken JSON)
+                    # gets re-asked with the parse error echoed back instead of
+                    # skipping the cycle — the train batch is already paid for.
+                    raw, (proposed_files, removed), messages = call_and_parse_with_reask(
+                        chat, messages,
+                        parse=_proposal_from_llm_json,
+                        parse_attempts=3,
+                        on_parse_retry=lambda attempt, exc: _phase(
+                            f"cycle {k}/{args.k_max}: drafter reply unparseable "
+                            f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
+                        ),
+                        model_id=args.drafter_model,
+                        reasoning_effort="high", timeout_s=300.0, retries=2, backoff_s=2.0,
+                        **({"reasoning_effort_override": args.drafter_effort}
+                           if args.drafter_effort else {}),
+                        # OpenAI cache routing: the drafter prefix (system + policy
+                        # bundle) repeats across cycles while the policy is unchanged.
+                        prompt_cache_key=(
+                            f"rush:drafter:{args.area}:{state['current_version']}"
+                            if args.drafter_model.startswith("openai/") else None
+                        ),
+                    )
+                except Exception as exc:  # noqa: BLE001 - a bad draft skips the cycle
+                    draft_exc = exc
+                    break
+                _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages,
+                                        raw=raw)
+                clip = exp.clip_changes(
+                    proposed_files, removed, base_dir=base_dir, max_changes=args.max_changes
+                )
+                if not screen_on or clip["n_applied"] == 0:
+                    break
+                screen = _screen_draft(clip, attempt)
+                screen_cost += screen["cost_usd"]
+                screens.append(screen)
+                _phase(f"cycle {k}/{args.k_max}: draft {attempt} screen "
+                       f"{'passed' if screen['pass'] else 'failed'} ({screen['reason']})")
+                if screen["pass"] or attempt == draft_attempts:
+                    break
+                messages = messages + [
+                    {"role": "assistant", "content": (raw or "")[:12000]},
+                    {"role": "user", "content": exp.drafter_screen_message(
+                        screen, k=k, attempt=attempt, attempts=draft_attempts)},
+                ]
+            drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
+            if screen_on:
+                cycle["draft_screen"] = {
+                    "attempts": draft_attempts, "n_drafts": len(screens),
+                    "passed": bool(screens and screens[-1]["pass"]),
+                    "cost_usd": round(screen_cost, 6), "screens": screens,
+                }
+            if draft_exc is not None:
                 cycle["status"] = "skipped"
-                cycle["error"] = f"drafter_error: {type(draft_exc).__name__}: {draft_exc}"[:400]
+                cycle["error"] = (f"drafter_error: {type(draft_exc).__name__}: "
+                                  f"{draft_exc}")[:400]
                 cycle["metrics"]["test"] = current_test_metrics
                 cycle["generator_after"] = cycle["generator_before"]
-                cycle["cost_usd"] = round(_run_cost(train_run["run_id"]) + drafter_cost, 6)
+                cycle["cost_usd"] = round(
+                    _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
                 cycle["closed_at"] = exp.utcnow_iso()
                 _phase(f"cycle {k}/{args.k_max}: drafter failed — cycle skipped")
                 _sync()
                 continue
-            _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages, raw=raw)
-            drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
-
-            clip = exp.clip_changes(
-                proposed_files, removed, base_dir=base_dir, max_changes=args.max_changes
-            )
+            assert clip is not None
             cycle["n_changes_proposed"] = clip["n_proposed"]
             cycle["n_changes_applied"] = clip["n_applied"]
             cycle["edit_summary"] = clip["changes"]
             cycle["edit_clipped"] = clip["clipped"]
-            if clip["n_applied"] == 0:
+            screen_failed = bool(screens) and not screens[-1]["pass"]
+            if clip["n_applied"] == 0 or screen_failed:
                 cycle["status"] = "skipped"
-                cycle["error"] = "drafter proposed no effective changes"
+                cycle["error"] = (
+                    "drafter proposed no effective changes" if clip["n_applied"] == 0
+                    else f"no draft passed the training screen in {len(screens)} "
+                         f"attempt(s): {screens[-1]['reason']}"
+                )[:400]
+                if screen_failed:
+                    cycle["learned"] = screens[-1]["learned"]
                 cycle["metrics"]["test"] = current_test_metrics
                 cycle["generator_after"] = cycle["generator_before"]
-                cycle["cost_usd"] = round(_run_cost(train_run["run_id"]) + drafter_cost, 6)
+                cycle["cost_usd"] = round(
+                    _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
                 cycle["closed_at"] = exp.utcnow_iso()
-                _phase(f"cycle {k}/{args.k_max}: no effective changes — cycle skipped")
+                _phase(f"cycle {k}/{args.k_max}: "
+                       + ("no effective changes" if clip["n_applied"] == 0
+                          else "no draft passed the training screen") + " — cycle skipped")
                 _sync()
                 continue
 
@@ -1618,7 +1732,7 @@ def main(argv: list[str] | None = None) -> int:
                     if cycle.get("candidate_run_id") else 0.0
                 )
                 cycle["cost_usd"] = round(
-                    _run_cost(train_run["run_id"]) + drafter_cost + cand_cost
+                    _run_cost(train_run["run_id"]) + drafter_cost + cand_cost + screen_cost
                     + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
                 )
                 cycle["closed_at"] = exp.utcnow_iso()
@@ -1812,7 +1926,7 @@ def main(argv: list[str] | None = None) -> int:
             cycle["metrics"]["test"] = current_test_metrics
             cycle["cost_usd"] = round(
                 _run_cost(train_run["run_id"]) + _run_cost(cand_run["run_id"])
-                + incumbent_cost + drafter_cost + gate_cost
+                + incumbent_cost + drafter_cost + gate_cost + screen_cost
                 + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
             )
             cycle["closed_at"] = exp.utcnow_iso()
