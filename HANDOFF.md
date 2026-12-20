@@ -1,0 +1,113 @@
+# RUSH: shared working notes (start here)
+
+This is the running record for everyone who works on RUSH: Claude Code threads, Codex sessions and the project owner. It is not a one-way handover. The work has been a continuous collaboration, with several agents on parallel branches, so read this file before you start and add a dated entry to the [notes log](#notes-log) before you stop: what you did, on which branch, and what is left.
+
+The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks it). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
+
+## Read in this order
+
+1. [AGENTS.md](AGENTS.md): rules for this public repo, who owns which files, how to verify a change.
+2. This file: where everything is, the standing decisions, what is in flight and what is next.
+3. [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md): what the tree versus knowledge graph study measured (18 to 20 December 2026).
+4. [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md): how the prompt optimization loop works (arms, drafter, gate, records).
+5. The handoff for the area you will touch (table below). Most of the experiment code and its notes are on PR 7's and PR 10's branches, not on `main` yet.
+
+## Where things stand (20 December 2026, about 21:00 UTC)
+
+- **Live site:** the build of PR 9 at `d4fafb8`, live since 20 December 18:24 UTC, with the new look, the Prompt lab (knowledge graph, decision tree, learning sandbox, audit trail, judge prompt), the 2D recall against FPR plot and the December runs. The site is served from the RUSH machine and changes only with a release there; a push to `main` does not deploy. Every release needs the project owner's word, after a local test on that machine.
+- **`main`** is at `d4fafb8` (the site code). The experiment code is not on `main`.
+- **Round one of the study is done:** the hand-written graph read by Gemini 3.1 Flash-Lite is the best arm; the gate is now a strict two-dimensional recall and FPR rule; the bottleneck has moved to the quality and size of proposed changes and to the two-judge vote. Details in the findings.
+- **In flight:** three approved runs on the RUSH machine (below).
+
+## Branches and pull requests
+
+| PR | Branch | Base | State | What it holds | Notes to read |
+| --- | --- | --- | --- | --- | --- |
+| 7 | `claude/project-thread-8i5h30` | `main` | open, tip `cdcbc0e` | Tree arm on current code, split plans, runbook, recall/FPR gate with flip check and re-ask, images per call, drafter fixes (feedback, contrast, screen, funnel), stacked drafts, MNIST graph arm, Decisions API readout and cascade, routed sub-graph | `docs/runbook-tree-vs-graph.md`, `docs/ai-handoff/HANDOFF-decision-trees.md`, `docs/drafter-acceptance-review.md` |
+| 10 | `claude/project-thread-e3gvoa` | PR 7's branch | open, tip `d6a6487` or later | Node purity for both arms, impurity-guided growth, boosted question trees (`--mode boost`), tree drafter fixes, cue bank, shortcut check, many trees merged (`scripts/run_tree_forest.py`). Contains PR 7 up to `56d8777` (PR 7's last two commits are docs only) | `docs/ai-handoff/HANDOFF-impurity-growth.md`, `docs/DESIGN-impurity-guided-growth.md` |
+| 9 | `claude/project-thread-q6v8xe` | `main` | open, live at `d4fafb8` | The site: new look, Prompt lab growth rings, tree split trail, audit trail. Commits after `d4fafb8` wait for a release | `docs/ai-handoff/HANDOFF-ui-design-system.md` |
+| 3 | `claude/project-thread-3uzc1s` | `main` | open | The first tree arm. Fully contained in PR 7; close it when PR 7 merges | `docs/ai-handoff/HANDOFF-decision-trees.md` |
+| 5 | `claude/project-thread-sm1qim` | `main` | open | One docs note for the trees versus graphs research plan | |
+| 1 | `codex/labeling-workspace` | `main` | open since November | An earlier Codex branch: labeling workspace with versioned gold and policy graph traces. Not reviewed in round one | its PR description |
+| 2, 4, 6, 8 | | `main` | merged | December model catalog and Gemini default, the site redesign and Prompt lab, small site fixes | `docs/ai-handoff/HANDOFF.md`, `docs/model-check.md` |
+
+**Which branch to start from.** For experiment work, branch from PR 10's branch (it has everything) and merge PR 7's branch into yours if you need its last docs commits. For site work, branch from `main`. Merge, do not rebase or force-push branches other agents use, and tell the owner of a branch when you touch its files (ownership in [AGENTS.md](AGENTS.md) and in each handoff).
+
+**Merge order, when the owner says go:** PR 7 into `main` (it is 26 commits behind `main` and merges cleanly as of `d4fafb8`), then retarget PR 10 to `main` and merge it, then close PR 3. Merging does not change the live site.
+
+## How to run things
+
+- Set up the environment as in the [README](README.md) Quickstart. Tests: `python -m pytest -q tests` (1,104 tests pass on PR 10 at `d6a6487`), `node --test tests/*.test.cjs` for the site's unit tests.
+- Every experiment script is a dry run unless it gets `--live --allow-spend`. Use `--estimate` (tree arms) before any paid run. Offline rehearsals use fake judges (`pipeline/tree/simulate.py`, dry judges in the graph loop); they are not measurements.
+- On a machine that holds the full source images, set `RUSH_PORTABLE=1` or the committed GenAI split plan fails on load. Point `RUSH_DB_URL` at a scratch database for test runs.
+- Commands for every arm are in `docs/runbook-tree-vs-graph.md` (PR 7) and in `docs/ai-handoff/HANDOFF-impurity-growth.md` (PR 10). The standard panel and drafter:
+
+```sh
+M=openai/gpt-6-luna-low,google/gemini-3.1-flash-lite
+D=openai/gpt-6.3-astra-medium
+PLAN=data/split-plans/Generative_AI.seed42.fit100.gate200.val200.json
+
+# Graph arm, dry by default
+python scripts/run_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --drafter-model $D --k-max 6 --batch-n 20 --gate-mode metric_only --validation-final \
+    --batch-size 10 --batch-size-for google/gemini-3.1-flash-lite=1 --stack-size 3
+
+# Tree arm with the drafter fixes, estimate only
+python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
+    --drafter-model $D --k-max 5 --batch-n 20 --validation-final \
+    --drafter-feedback on --examples-mode contrast --candidate-batching per_image \
+    --screen-min-yes 10 --screen-min-agreement 0.7 --candidates 8 --shortcut-check on --estimate
+```
+
+- The tree arms' seed tree (`data/seed-trees/Generative_AI.v0.1.tree.json`) is not committed; build it from the v0.1 bundle with `scripts/compile_policy_tree.py`.
+- **Paid runs need the project owner's approval.** A standing budget of $10 a day covers experiment steps; anything larger needs the owner's explicit go for that run. Use only the OpenAI and Gemini keys for now (Anthropic is paused for budget), from the environment, never in a file.
+
+## Standing decisions (set by the project owner)
+
+- **Gate:** recall and FPR are two separate gates with a fixed tolerance of 0.03 each; one must improve and only one may get worse, per step and against the run's start. Hard gate in every arm (tree, boosted, graph); the soft gate is an opt-in for the boosted arm only. F1 stays only for the one-dimensional plots. Aim: maximize recall, minimize FPR, and keep time and cost down. In trust and safety work a rising FPR is the costly error.
+- **Plots:** keep the one-dimensional plots and the 2D recall against FPR plot with annotations of the rules learned at each step.
+- **Names:** training, validation (the gate set, part of development), benchmark (test) (locked, read once at the end). Top-level split: development and benchmark. Never call the benchmark "validation".
+- **Judges:** Gemini 3.1 Flash-Lite and GPT-6 Luna at low reasoning. No Gemini 3.5 Flash-Lite in experiments or tests unless the owner asks. Terra is about ten times Luna's price and is not a default. Drafter: GPT-6.3 Astra at medium.
+- **No image cropping,** unless an attention layer is added. A size or shape rule is kept only if it really helps to classify (the shortcut check decides, not a word list).
+- **Data:** validation of 100 to 200 images now, strictly separate from training; 500 to 1,000 next. The final benchmark `test200` stays unread until the whole job ends.
+- **Trees:** depth, maximum leaves and split purity matter. Growing several trees and merging them is wanted as a convergence test for a paper (same rules and paths regardless of inputs and order).
+- **Write-ups** go to Google Docs in the owner's Drive; working notes go in this file and the per-area handoffs.
+- **Pace:** few, bundled updates; design first, then runs.
+
+## Google Drive (the owner's Drive; open to the owner, not public)
+
+| Document | Link |
+| --- | --- |
+| RUSH round one: findings, studies and APO architecture (the findings and architecture docs of this repo, as a Google Doc) | _added after creation, see the notes log_ |
+| RUSH tree versus graph learnings and next steps (20 December, with charts; latest copy) | https://docs.google.com/document/d/1fGdkptz_DXofS8wFDKenLDJeuqqVyWKtnSX2g5_OM3U/edit |
+| RUSH trees versus knowledge graphs from binary labels, KDD 2027 research plan | https://docs.google.com/document/d/1TLTXC0WwVFvPg_a565ImDJaIXGvnfNWVUD_hHZdCLag/edit |
+| RUSH and the cost of a wrong label, KDD 2027 research plan | https://docs.google.com/document/d/1nNuMA5U4_rTF12GLU0XHjtwXfFFE-lqkgiEbD1jhi8Q/edit |
+
+Two earlier copies of the learnings doc exist (13:08 and 13:30 UTC on 20 December); the 18:00 UTC copy above supersedes them. Per the research plans, the KDD 2027 abstract is due 18 January 2027 and the paper 25 January 2027 (AoE); which plan goes to that cycle is not decided.
+
+## In flight
+
+Approved by the owner on 20 December (up to $25 for the three together), started about 20:30 UTC on the RUSH machine, one at a time:
+
+1. Stacked GenAI graph run, `--k-max 6 --stack-size 3` on gate200.val200, cap $6 (PR 7).
+2. Five MNIST trees and the merges, `scripts/run_tree_forest.py` on PR 10 at `d6a6487` or later, cap $15, $2.50 per tree. Results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md`.
+3. Stacked MNIST graph run, `--batch-n 100 --k-max 4 --stack-size 2`, cap $4.
+
+When they land, add the results to [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) ("Results of the in-flight runs") and a line to the notes log.
+
+## Next steps (round two: more tests, solidify the logic)
+
+1. **Read the three in-flight runs.** Does stacking let small graph gains pass the flip check? Do the five MNIST trees converge on the same questions, and does any merge beat the best single tree on validation?
+2. **Fix the panel's vote.** Two judges tie on every disagreement, so the panel flags only what both flag. Choose a third judge (Haiku 5.5 low found 62 to 63 of 100 AI images in a three-judge majority, against 46 for two) or a confidence-weighted tie-break; fix Haiku's "violative" label first. The owner has not chosen yet.
+3. **Better proposals before the gate.** Bring PR 10's cue bank to the graph arm: the drafter proposes 15 to 20 yes/no cues, the judges answer them in one call per training image, and only cues that clearly separate the classes (and survive the shortcut check) become nodes or questions. Try a drafter that reasons (`--drafter-effort high`, or GPT-6.2 Sol) on one run.
+4. **Run the tree arm with the fixes on, then the boosted arm,** on gate200.val200 (estimates about $6.8 to $11.3 and $4.5 to $10.8; not both on one $10 day).
+5. **Solidify the logic.** Fix the three known accounting issues (the graph's benchmark runs record their split as development; the benchmark's system score and the gate can count different judges; a judge's failed call lets the other judge decide alone). Add a proposal funnel to the tree and boosted arms like the graph arm's `drafter_funnel`. Move Luna to the Responses API with cache breakpoints. Keep the tests offline and add one for each fix.
+6. **More data.** Grow the GenAI validation set toward its 344-image ceiling; 500 to 1,000 images need newly labeled ones (about 19,000 unused source images exist; reading them needs the owner's OK). MNIST has 1,000 validation images ready.
+7. **Merge PR 7 and PR 10** when the owner says go, then bring the site's own runner up to the recall/FPR gate (runs started from the site still use the older F1 gate). Stronger protection for starting paid runs from the public site is also on the list.
+8. Keep `test200` locked until the end.
+
+## Notes log
+
+Newest last. One entry per working session: date, who (Claude thread or Codex session, no personal names), branch, what changed, what is left.
+
+- **2026-12-20, Claude (cloud thread "Write round one handoff and findings"), branch `claude/project-thread-9sqwn2`, docs only.** Wrote this file, [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) from the handoffs, runbook and design notes on PR 7, PR 9 and PR 10 and the learnings doc in Drive; pointed AGENTS.md and the README here. No code changed and no paid call. Left: the results of the three in-flight runs, and the link to the round-one Google Doc.

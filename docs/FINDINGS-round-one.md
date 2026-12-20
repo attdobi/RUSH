@@ -1,0 +1,144 @@
+# RUSH round one: findings (18 to 20 December 2026)
+
+A summary of what the first round of the tree versus knowledge graph study measured, for whoever works on RUSH next, Claude or Codex. Start at [HANDOFF.md](../HANDOFF.md) for where the code is and how to run it, and read [ARCHITECTURE-apo.md](ARCHITECTURE-apo.md) for how the prompt optimization loop works.
+
+Every number is on the Generative_AI golden set (real photos against AI-generated images) unless it says MNIST. Paid numbers come from run folders on the RUSH machine, priced from API-reported usage at list rates. The full records, with every run id and commit, are in `docs/runbook-tree-vs-graph.md` (section 5) and `docs/ai-handoff/HANDOFF-decision-trees.md` on PR 7's branch, and in `docs/DESIGN-impurity-guided-growth.md` (sections 7, 8 and 13) on PR 10's branch.
+
+## The short version
+
+1. **The hand-written policy graph, read whole by Gemini 3.1 Flash-Lite, is still the best arm.** 173 of 200 benchmark images right (83% of AI images found, 9% of real photos flagged) at $1.31 per 1,000 images. No tree beat it: the 4-question seed tree got 158 and the grown tree 152. The graph's lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).
+2. **The gate is now strict and statistically aware, and it changed what we learn.** Recall and false positive rate (FPR) are two separate gates with a fixed 0.03 tolerance, only one may regress per step, every gate image counts, flipped images are re-read twice, and a sign test must show that more images flipped right than wrong beyond chance. Under the old F1 gate a tree was accepted that tripled its false alarms; under the new gate it is refused.
+3. **Since the gate was fixed, nothing has been kept, and the bottleneck moved to the proposals.** The last tree run kept 0 of 5 splits and the last graph run 0 of 5 edits. The graph edits were no longer bad (each held or raised recall with FPR flat), but they were too small: a net 0 to 5 images of 200, inside the reading noise.
+4. **Reading noise is as large as the edits.** Re-reading the flipped gate images removed 69 of 115 first-reading flips. Four of five edits would have passed on first readings alone.
+5. **A two-judge panel holds recall down.** A disagreement is a tie and a tie counts as not flagged, so the panel flags an AI image only when both judges do: 46 of 100 AI images found on development images. A third judge lifts that to 60 to 63 with no real photo flagged.
+6. **Batching is a per-judge setting.** Gemini is best at one image per call, Luna at ten (at a quarter of the cost).
+7. **Trees starve.** With 100 training images, a leaf three or four questions down sees a handful of images, and one wrong yes or no from a judge sends an image down the wrong branch for good. The graph lets the judge weigh every cue at once.
+8. **Data shortcuts are real.** 249 of 250 AI images in the gate200 plan are square against 171 of 250 real ones. A tree question "are width and height equal?" passed every training check and was refused only by the gate. Images are never cropped; a shortcut check now decides instead.
+9. **MNIST is near the ceiling for these judges.** On the v0.1 graph, Luna gets 194 of 200 benchmark digits and Gemini 185. It is useful for convergence studies, not for showing gains.
+10. **Spend for the round: about $20 in paid calls** from the first smoke test (19 December, 23:11 UTC) to 20:00 UTC on 20 December. Three more runs, capped at $25 together, started at about 20:30 UTC on 20 December (see "In flight" below).
+
+## Setup
+
+| Item | Value |
+| --- | --- |
+| Judges (the panel) | GPT-6 Luna at low reasoning (`openai/gpt-6-luna-low`) and Gemini 3.1 Flash-Lite (`google/gemini-3.1-flash-lite`). No Gemini 3.5 Flash-Lite in experiments. Anthropic judges paused for budget, except one third-judge test. |
+| Drafter | GPT-6.3 Astra at medium reasoning (`openai/gpt-6.3-astra-medium`). It proposes graph edits and tree questions. |
+| Images per call | Luna 10, Gemini 1 (`--batch-size 10 --batch-size-for google/gemini-3.1-flash-lite=1`), batches mixed across classes. |
+| Graph arm | The hand-written policy graph v0.1 (17 nodes), sent whole to the judge. |
+| Tree arm | Yes/no questions the judges answer per image, from a 4-question seed tree compiled from v0.1 or from one leaf. |
+| Split plans | Frozen and committed in `data/split-plans/`: 100 training, 100 or 200 validation (gate), 200 benchmark per plan. |
+
+Set names, used everywhere since 20 December: **training** (the drafter learns from it, a batch per cycle), **validation** (the gate set, part of development, decides keep or reject), **benchmark (test)** (locked, scored once at the end). `val200` in a plan's file name is a working benchmark that every arm has now read many times; `test200` is the final benchmark and has never been read.
+
+## Results on the 200 benchmark images (val200)
+
+100 AI images and 100 real photos. One image is half a point of accuracy; differences under about 10 images are within noise unless a paired test says otherwise.
+
+| Arm | Run | Right of 200 | AI found | Real flagged | Cost per 1,000 images |
+| --- | --- | --- | --- | --- | --- |
+| Graph v0.1, Gemini, 1 per call | several | 173 to 174 | 83 to 84% | 9% | $1.31 |
+| Graph v0.1, routed sub-graph, Gemini | `kgs-20261220T051836` | 177 | | | more than the whole graph, router included |
+| Graph v0.1, Luna, 10 per call | several | 144 to 150 | 45% | 1% | about $0.29 |
+| Graph v0.1, both judges must flag | `exp-20261220T162612-9bb68d` | 143 | 43% | 0% | |
+| Seed tree (4 questions), Gemini routing | `texp-20261220T043111-6391ea` | 158 | 61% | 3% | |
+| Grown tree (old F1 gate), Gemini routing | same run | 152 | 88% | 36% | |
+| Seed tree, Luna routing | same run | 108 | | 2% | |
+| Seed tree, Decisions API, cut 0.5 | `texp-20261220T051030-63c5f0` | 105 | | | $0.15 to $0.18 |
+| Seed tree, Decisions API, cut 0.03 picked on gate | same run | 152 | 81% | 29% | $0.15 to $0.18 |
+
+- **Routing a sub-graph** (step 4 of the plan): a router kept about 13 of 17 nodes per image and cut judge input by 17%. Accuracy was the same within noise, but the router cost more than it saved, and a prompt that changes per image loses Gemini's prompt cache.
+- **Cascade** (tree first through the Decisions API, unsure images escalated to Gemini reading the full graph), on the small 80-image plan: 64% escalated, 0.850 accuracy at $1.00 per 1,000 against Gemini alone at 0.863 and $1.30. A cost lever, not yet a quality lever.
+- **Decisions API probabilities** sit near 0 for real photos and about 0.05 for AI images, so the plain 0.5 rule calls almost everything real. Any cut must be picked on validation under an FPR limit.
+
+## What we learned about the gate
+
+1. **F1 hides FPR slipping.** The grown tree's two questions raised gate F1 from 0.7609 to 0.7617 while Gemini's false alarms on benchmark real photos went from 3% to 36%. Replayed for free under the recall and FPR gate, both splits are refused.
+2. **A fixed tolerance per rate, not a relative one.** 5% relative allowed no extra false alarm on 50 real images and none at all from a start at FPR 0. The rule is now: FPR may rise by at most 0.03 while recall improves, recall may fall by at most 0.03 while FPR improves, never less than one image's worth, and the same against the run's start.
+3. **Only one dimension may regress.** A candidate worse than the run's start on both recall and FPR is refused, in every arm.
+4. **Count every gate image.** Counting only images both versions decided hid two edits that made the judges agree on 7 and 9 more AI images with no new false alarm. An undecided image now counts as not flagged.
+5. **Keep the gate's judges fixed at the baseline.** A 20-image training batch marked Luna as one-sided, and the gate then compared Gemini alone for three cycles.
+6. **On 100 gate images, a small gain is often chance.** Hence the paired flip check (sign test, p at most 0.10: 4 good and 0 bad flips pass, 3 and 0 do not), the re-ask of flipped images (each judge's majority over three readings), and a 200-image gate. The development pool caps the GenAI gate at 344 images.
+
+## What we learned about batching, cost and noise
+
+| Images per call (mixed batches, 200 development images) | 1 | 10 | 25 | 50 |
+| --- | --- | --- | --- | --- |
+| Gemini 3.1 Flash-Lite, right of 200 | 168 | 154 | 140 | 125 |
+| Luna low, right of 200 | 118 | 153 | 155 | 144 |
+| Gemini, $ per 1,000 | 1.31 | 0.55 | 0.46 | 0.57 |
+| Luna, $ per 1,000 | 1.14 | 0.29 | 0.22 | 0.19 |
+
+- Gemini at 10 per call is worse than at 1 beyond chance (26 images right only single, 12 only batched, p 0.034).
+- **Batch order matters.** Image ids sort by source and class, so the first batched test put mostly one class in each call and flattered almost every batched result. RUSH now mixes images across calls by default (`--batch-order mixed`).
+- **Noise floor:** Gemini at one image per call read 100 gate images twice with identical labels. Luna at 10 per call, with different batch-mates, kept 90 of 100.
+- **Luna pays to write its whole prompt to the cache and never reads it back** (GPT-6 on Chat Completions). Explicit cache breakpoints exist only on the Responses API. Not fixed.
+
+## What we learned about the drafter (the proposals)
+
+- Early acceptance was about 0.6 edits in 10. The review in `docs/drafter-acceptance-review.md` (PR 7) found the causes mostly around the drafter: it did not know the gate rule, had no memory of rejected edits, saw lopsided evidence (about 85% of GenAI errors are AI images called real, which pushes edits toward false alarms), sent one unscreened draft to the gate, and saw only 20 training images per cycle.
+- Built since (graph arm, each on by default with an off switch): feedback with the gate rule and earlier outcomes, contrast examples, a training screen with one redraft, reasoning-token records, a funnel of where each cycle stopped, and stacked drafts that the gate judges together (`--stack-size`).
+- With the fixes the drafts are no longer harmful, just small: at 200 gate images an edit needs about 8 good flips against 2 bad to pass, and these were worth 2 to 5.
+- **The drafter barely reasons:** 70 reasoning tokens over 8 calls at medium effort. A drafter that reasons (`--drafter-effort high`, or GPT-6.2 Sol) has not been tried.
+- **Tree arm:** in the gate200 tree run no question passed the training checks in cycles 1 to 4 (5 gave both children the same label, 6 gained under 0.01, 4 failed the chance test). One question's gain fell from 0.091 to 0.004 as samples grew. The tree drafter fixes, a question quality screen, a cue bank and the shortcut check are built on PR 10 and not yet run live.
+
+## What we learned about trees versus the graph
+
+- **The seed tree is a weaker prompt than the graph** at the same depth: 158 against 173 with Gemini (p 0.013).
+- **Growing the tree under the old gate made it worse where it matters:** "thin bright outline" and "eyeglasses" raised AI found from 61% to 88% and real flagged from 3% to 36%. The eyeglasses question rested on 6 yes answers.
+- **Depth was not the limit; images per leaf were.** A regrow at depth 6 found no question that passed the chance test (best p 0.030 against 0.017 needed).
+- **The chance test was too lenient** because the two judges send different mixes of images to a leaf (3.2% false passes at a 1% target). It now shuffles within images seen by the same judges, and a carried question is retested only on new images.
+- **Purity tables** (PR 10) show one blind spot shared by both arms: AI images that show none of the listed artifacts fall into the policy's negative default (the graph's `GA.negative.authentic_photo`, the tree's last "no" leaf).
+- **Simulation, not a measurement:** a boosted question-tree arm under the hard gate reached 0.710 benchmark accuracy with 0.6 rounds kept, against 0.816 and 4.6 under a soft gate (8 seeds, `scripts/simulate_growth_rules.py`). The project keeps the hard gate; the work is on better proposals.
+
+## The panel's vote
+
+| 200 development images, v0.1 | Right of 200 | AI found | Real flagged | $ per 1,000 |
+| --- | --- | --- | --- | --- |
+| Gemini alone, 1 per call | 168 | 78 | 10 | 1.31 |
+| Luna alone, 10 per call | 153 | 53 | 0 | 0.29 |
+| Haiku 5.5 low alone, 1 per call | 142 to 146 | 43 to 47 | 1 | 0.66 |
+| Terra low alone, 10 per call | 140 | 44 | 4 | 2.65 |
+| Gemini + Luna, both must flag | 146 | 46 | 0 | |
+| Gemini + Luna + Haiku, majority | 162 to 163 | 62 to 63 | 0 | |
+| Gemini + Luna + Terra, majority | 160 | 60 | 0 | |
+
+Haiku wrote the label "violative" on 4 images, which RUSH refuses (the ranges count them both ways). The panel was picked on development images and has not been read on validation. A third judge or a confidence-weighted tie-break is an open choice for the project owner.
+
+## MNIST
+
+- v0.1 graph on the 200 benchmark digits: Luna 194, Gemini 185, both agreeing 180 (20 ties, all of which one judge had right). The two-judge tie rule loses to Luna alone.
+- Two graph runs (`exp-20261220T182042-03c0a1`, $0.79; `exp-20261220T184803-5751ee`, $1.55): the first made no edit (training batches of 20 held 0 or 1 error, and the drafter got the GenAI advice), the second drafted two real edits that passed the screen, and the gate kept neither (1 good and 0 bad flips after re-asks, then 0 and 1).
+- With two judges every disagreement on ten classes is a tie, and one wrong digit moves macro FPR by about 0.001, so the 0.03 FPR tolerance cannot bind: on MNIST the gate is in effect accuracy plus the flip check.
+- The judges read the digits at their native 28 pixels. Whether to enlarge them is open.
+
+## Local models
+
+Qwen3.8 27B (reasoning off) and Inkling 2 Mini (low) on two RTX 3090 cards through LM Studio: both 10 of 10 on an MNIST sample, but both call nearly every AI image real, so they do not separate Generative_AI yet. Inkling's "none" setting reasons more than "low". Parked for now.
+
+## Caveats
+
+- One main dataset, two cheap judges, and a working benchmark (val200) that every arm has read. Final claims need the unread `test200`.
+- 200 images is small. The findings above quote paired tests where they exist.
+- Luna's 150 on the graph came from class-sorted batches; mixed batches gave 153 on development images, but it was not re-measured on the benchmark.
+- Runs before commit `f6c3076` (PR 7) used the F1 gate; their records have no `gate.objective`.
+- Three accounting issues are known and not fixed: the graph's benchmark runs record their split as development; the benchmark's system score and the gate can count different judges; and a judge's failed call lets the other judge decide alone.
+
+## In flight (started about 20:30 UTC on 20 December, results pending)
+
+Approved by the project owner, up to $25 together, run one at a time on the RUSH machine:
+
+1. Stacked GenAI graph run, `--k-max 6 --stack-size 3` on gate200.val200, cap $6 (PR 7).
+2. Five MNIST trees and the merges (`scripts/run_tree_forest.py`, PR 10 at `d6a6487` or later), cap $15. Results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md`.
+3. Stacked MNIST graph run, `--batch-n 100 --k-max 4 --stack-size 2`, cap $4.
+
+Add their results below when they land, with run ids, spend, gate outcomes and benchmark numbers.
+
+### Results of the in-flight runs
+
+_Pending._
+
+## Where else to read
+
+- Google Drive (owner access): "RUSH tree versus graph learnings and next steps" (charts, 20 December, the latest copy), and the two KDD 2027 research plans. Links in [HANDOFF.md](../HANDOFF.md).
+- PR 7 (`claude/project-thread-8i5h30`): `docs/runbook-tree-vs-graph.md`, `docs/ai-handoff/HANDOFF-decision-trees.md`, `docs/drafter-acceptance-review.md`.
+- PR 10 (`claude/project-thread-e3gvoa`): `docs/DESIGN-impurity-guided-growth.md`, `docs/ai-handoff/HANDOFF-impurity-growth.md`.
