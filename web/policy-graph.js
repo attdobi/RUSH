@@ -49,6 +49,11 @@
   // run, added, edited, removed }. Where it is known, the graph marks the guidelines a cycle
   // added or edited, and "new" means new since the version that cycle started from.
   let growth = new Map();
+  // The versions the picked run went through, base first: { area, run, versions }. Play follows
+  // them while the version on show is one of them, so playback shows that run's growth.
+  let lineage = null;
+  // The newest version the catalog named last, so a catalog refresh can tell whether the graph was on it.
+  let catalogLatest = '';
   // Playback steps the version picker forward on a timer. internal marks the picker changes it makes itself.
   const play = { on: false, timer: 0, internal: false };
   const PLAY_STEP_MS = 1900;
@@ -319,12 +324,17 @@
   function updatePlayButton() {
     const button = qs('#policyGraphPlay');
     if (!button) return;
-    const many = availableVersions.filter(Boolean).length > 1;
+    const list = playList();
+    const many = list.length > 1;
+    const run = lineageFor(qs('#policyGraphVersion')?.value || currentVersion);
     button.disabled = !many;
     button.setAttribute('aria-pressed', String(play.on));
     button.innerHTML = play.on ? `${ICONS.pause}<span>Pause</span>` : `${ICONS.play}<span>Play</span>`;
-    button.title = play.on ? 'Pause' : (many ? 'Step through every policy version from the first' : 'Playback needs at least two policy versions');
-    button.setAttribute('aria-label', play.on ? 'Pause the playback of policy versions' : 'Play the policy versions in order');
+    button.title = play.on ? 'Pause'
+      : run ? `Play how run #${run.run} grew the policy: ${list.join(', ')}`
+      : (many ? 'Step through every policy version from the first' : 'Playback needs at least two policy versions');
+    button.setAttribute('aria-label', play.on ? 'Pause the playback of policy versions'
+      : run ? `Play how run #${run.run} grew the policy, ${list.length} versions` : 'Play the policy versions in order');
   }
 
   function pickVersion(version) {
@@ -338,7 +348,7 @@
   }
 
   function startPlay() {
-    const list = availableVersions.filter(Boolean);
+    const list = playList();
     const select = qs('#policyGraphVersion');
     if (!select || list.length < 2) return;
     play.on = true;
@@ -359,7 +369,7 @@
     window.clearTimeout(play.timer);
     if (!play.on) return;
     play.timer = window.setTimeout(() => {
-      const list = availableVersions.filter(Boolean);
+      const list = playList();
       const index = list.indexOf(qs('#policyGraphVersion')?.value);
       if (!play.on || index < 0 || index >= list.length - 1 || !isShown(view?.canvas)) { stopPlay(); return; }
       pickVersion(list[index + 1]);
@@ -370,7 +380,7 @@
 
   function playAfterRender() {
     if (!play.on) return;
-    const list = availableVersions.filter(Boolean);
+    const list = playList();
     if (list.indexOf(currentVersion) >= list.length - 1) stopPlay();
     else queuePlayStep();
   }
@@ -1429,9 +1439,23 @@
     return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Cycle ${esc(g.k)}${g.run ? ` of run #${esc(g.run)}` : ''}</span>${parts || '<span class="policy-legend-item">no guideline changed</span>'}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the audit trail of the cycle that made ${esc(g.version)}: the images, votes, edit and gate decision">Trace this change \u2192</button></div>`;
   }
 
-  function setGrowth(map) {
+  function setGrowth(map, path = null) {
     growth = map instanceof Map ? map : new Map();
+    lineage = path && Array.isArray(path.versions) && path.versions.length ? path : null;
+    updatePlayButton();
     if (view && currentPayload && view.model) draw();
+  }
+
+  // The run's own versions when the version on show is one of them and the run kept at least one edit.
+  function lineageFor(version = currentVersion) {
+    if (!lineage || lineage.area !== policyGraphArea()) return null;
+    const list = lineage.versions.filter(v => availableVersions.includes(v));
+    return list.length > 1 && list.includes(version) ? { ...lineage, versions: list } : null;
+  }
+
+  function playList() {
+    const select = qs('#policyGraphVersion');
+    return lineageFor(select?.value || currentVersion)?.versions || availableVersions.filter(Boolean);
   }
 
   function nodeAria(node, model) {
@@ -1979,6 +2003,7 @@
     applySelection(currentFocus, { keepPanel: existing && sameVersion });
     wake();
     playAfterRender();
+    updatePlayButton();
     announce();
   }
 
@@ -2009,6 +2034,7 @@
     select: applySelection,
     pickVersion,
     setGrowth,
+    lineageFor,
     setHover,
     setKeyFocus,
     repaint: paintState,
@@ -2275,7 +2301,12 @@
       return;
     }
     const versionPayload = await loadPolicyVersionsForArea();
-    populateVersions(versionPayload.versions, versionPayload.current);
+    // The field starts empty, so a value here was set while the list loaded: the picked run's
+    // version (the Run page follows it). Keep it, or the graph opens on the newest version
+    // while the run's ledger names an older one.
+    const early = qs('#policyGraphVersion')?.value || '';
+    catalogLatest = catalogLatest || versionPayload.current || '';
+    populateVersions(versionPayload.versions, early || versionPayload.current);
     if (window.RUSH_API?.catalog) {
       window.RUSH_API.catalog.policyVersions = versionPayload.versions;
       window.RUSH_API.catalog.currentPolicyVersion = versionPayload.current;
@@ -2291,7 +2322,12 @@
     const versions = event.detail?.policyVersions || [];
     const latestItem = versions[versions.length - 1];
     const latest = event.detail?.currentPolicyVersion || latestItem?.version || latestItem || '';
-    if (latest && latest !== currentVersion) loadGraph(latest);
+    // Move to a new newest version only from the newest one, or from nothing. A version picked
+    // on purpose (a run's version, a ledger link, the field) stays on show.
+    const shown = qs('#policyGraphVersion')?.value || currentVersion || '';
+    const onNewest = !shown || shown === catalogLatest;
+    if (latest) catalogLatest = latest;
+    if (latest && latest !== currentVersion && onNewest) loadGraph(latest);
   });
   window.addEventListener('rush-policy-accepted', event => {
     const files = [

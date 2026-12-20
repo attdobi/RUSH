@@ -44,7 +44,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r95` (ninth round). Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r96` (ninth round, second commit). Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `tree-audit.js`, `lab.js`, `audit.js`, `decision-tree.js`, `prompt-lab.js`. `audit.css` comes right after `lab.css`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -533,10 +533,19 @@ Cloud clone, Chromium through Playwright, MNIST runs #3, #6 and #7 and the two s
 - `tests/layout.cjs` with MNIST: passes every lab part and stops at the Summary detail row, as before.
 - Sweep of the lab parts and the Run page at 320, 402, 768, 1081, 1280 and 1440 in light and 402 and 1440 in dark: no page wider than its screen, no script error. Two faults found and fixed on the way: the audit grid sized itself to its content (fixed with `minmax(0,1fr)`), and screen-reader text inside the table scrollers widened the page (the scrollers are now positioned).
 
+### Second commit: the picked run's own versions, and the graph on the run's version
+
+Same branch, after `57d9f42`. Asset string `rush-ui-r96`.
+
+- The Audit part now also tells the graph the versions the picked run went through (base first, then each kept version). `setGrowth(map, lineage)` in `web/policy-graph.js` keeps it, and `lineageFor(version)` gives it back when the version on show is one of them and the run kept at least one edit.
+- Play follows that lineage (its tooltip says "Play how run #n grew the policy: v0.1, v0.2, v0.3"). Previous and Next still step through every version of the area.
+- A guideline's History fold and "Last edited" follow the same lineage, with a line "Along run #n: ..." (`historyPath()` in `web/graph-explorer.js`). Without a run, or on a version outside it, they read the newest versions of the area as before.
+- Fixed: the graph could open on the area's newest version under a ledger that named an older one (seen live on MNIST: "Final policy v0.1" above a graph of v9.2). Two causes, both timing: the graph's start-up set the field to the newest version over the run's version picked while the list loaded, and the catalog event loaded the newest version over it. The start-up now keeps a version already in the field, and the catalog event moves to a new newest version only from the newest one or from nothing. New test: `tests/graph-follows-run.cjs` (holds the version list back by 1.5 s and drops the newest run; fails on `57d9f42`, passes now).
+- `tests/prompt-lab.cjs` also checks that Play's tooltip names the run and that the History fold lists only the run's versions.
+- Checks: `tests/prompt-lab.cjs`, `tests/smoke.cjs` at 390 and 1440, `tests/graph-follows-run.cjs` and `node --test tests/*.test.cjs` passed.
+
 ### Known, not fixed
 
-- The graph's Play button steps through every version of the area, not only the selected run's lineage (MNIST has two runs' versions, v0.x and v7.x).
-- The details panel's "Last edited" and its History fold compare each version with the previous one in the list, so across two runs' versions they can name another run's version. The new "In run" fold is per run and correct.
 - "Read the diff" of a dropped edit needs the proposal on the server. A clone has none, so it says so.
 - Real GenAI runs, Firefox, Safari and a real phone were not seen.
 

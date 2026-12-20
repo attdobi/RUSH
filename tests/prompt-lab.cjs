@@ -163,6 +163,16 @@ async function checkDataset(page, demo, label, other, source) {
     await at('#labAudit .audit-col[data-audit-k="' + cycle + '"]').click();
     await at('#labAudit [data-audit-node="' + edited + '"]').click();
     await at('body.view-lab .policy-graph-block').waitFor();
+    // Play and the guideline's history follow the run's own versions, not every version of the area.
+    const path = await page.evaluate(() => window.rushPolicyGraph.lineageFor()?.versions || null);
+    if (path) {
+      assert.match(await at('#policyGraphPlay').getAttribute('title'), /^Play how run #\d+ grew the policy: /);
+      if (!(await at('#policyNodeRecord details[data-fold="history"][open]').count())) await at('#policyNodeRecord details[data-fold="history"] > summary').click();
+      await at('#policyNodeRecord .pgx-along').waitFor();
+      const listed = (await at('#policyNodeRecord .pgx-history .pgx-version').allInnerTexts()).map(v => v.trim());
+      assert.ok(listed.length && listed.every(v => path.includes(v)), "The history lists only the run's versions: " + listed.join(', '));
+      console.log(demo, 'history along the run:', path.join(', '), '| this guideline:', listed.join(', '));
+    }
     await at('#policyNodeRecord [data-fold="trail"][open] [data-trail-k="' + cycle + '"]').waitFor();
     await at('#policyNodeRecord [data-trail-k="' + cycle + '"]').click();
     await page.waitForFunction(k => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === k, cycle);

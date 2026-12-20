@@ -86,7 +86,7 @@
     trailAt: '',
     trailBack: false
   };
-  const history = { key: '', status: 'idle', error: '', versions: [], byNode: new Map() };
+  const history = { key: '', status: 'idle', error: '', versions: [], run: null, byNode: new Map() };
   let memo = { model: null, payload: null, value: null };
 
   const count = value => Number(value).toLocaleString('en-US');
@@ -159,8 +159,15 @@
 
   // ---- history: one guideline across the policy versions ----------------------
 
+  // Along the picked run's own versions when the version on show is one of them, so "Last edited"
+  // never names a version from another run. Otherwise the newest versions of the area, in order.
+  function historyPath() {
+    const run = G.lineageFor?.(G.version) || null;
+    return run ? { run: run.run, versions: run.versions } : { run: null, versions: G.versions.slice(-HISTORY_CAP) };
+  }
+
   function historyKey() {
-    return `${G.area()}\n${G.versions.join(',')}`;
+    return `${G.area()}\n${historyPath().versions.join(',')}`;
   }
 
   function historyPossible() {
@@ -187,7 +194,9 @@
     history.key = key;
     history.byNode = new Map();
     history.error = '';
-    history.versions = G.versions.slice(-HISTORY_CAP);
+    const path = historyPath();
+    history.versions = path.versions;
+    history.run = path.run;
     if (!historyPossible()) {
       history.status = 'unavailable';
       return;
@@ -1491,7 +1500,9 @@
       return `<li class="is-${event.type}"><button type="button" class="pgx-version" data-version="${esc(event.version)}"${event.version === G.version ? ' aria-current="true"' : ''}>${esc(event.version)}</button><span><b>${names[event.type]}</b> ${esc(changed)}</span></li>`;
     }).join('');
     const quiet = versions.length - record.events.length;
-    return `<div class="pgx-spark" role="group" aria-label="Length of this guideline in each policy version">${bars}</div>
+    const along = history.run != null ? `run #${history.run}` : '';
+    return `${along ? `<p class="pgx-quiet pgx-along">Along ${esc(along)}: ${versions.map(esc).join(', ')}.</p>` : ''}
+      <div class="pgx-spark" role="group" aria-label="Length of this guideline in each policy version${along ? ` of ${esc(along)}` : ''}">${bars}</div>
       <p class="pgx-quiet">Each bar is one policy version, by the length of this guideline. Select one to show that version.</p>
       <ol class="pgx-history">${events}</ol>
       ${quiet > 0 ? `<p class="pgx-quiet">Unchanged in ${plural(quiet, 'other version')}.</p>` : ''}`;

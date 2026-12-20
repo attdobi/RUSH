@@ -560,7 +560,10 @@
       });
       map.set(c.new_version, entry);
     });
-    window.rushPolicyGraph?.setGrowth?.(map);
+    // The versions this run went through, so Play and a guideline's history follow the run.
+    const versions = exp ? [a.versionInForceAfter(-1), ...cycles.filter((c) => c.k > 0 && c.status === 'accepted' && c.new_version).map((c) => c.new_version)] : [];
+    const lineage = exp ? { area: exp.area || '', run: exp.run_number, versions: [...new Set(versions)] } : null;
+    window.rushPolicyGraph?.setGrowth?.(map, lineage);
   }
 
   // The cycles of the selected run that touched one guideline, for the graph's details panel.
