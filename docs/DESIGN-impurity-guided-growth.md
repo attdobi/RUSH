@@ -2,6 +2,8 @@
 
 Written 2026-12-20 for Attila's request (13:29 UTC): "At difficult boundaries, decisions, new splits should be created. Like a gini index or entropy in random forest. Like each node in the KG has purity (f1, recall, fpr, accuracy stats .. etc). Use a tree growth optimizer and document it. ... think xgb gb decision trees. We should have a similar method for growing our knowledge graph already." Isolation-forest style mining of hard items is left for later (section 9).
 
+**Important (Attila, 2026-12-20): few rules pass the gate because the drafter proposes weak cues. Section 11 has the numbers and what to change in the drafter.**
+
 Set names as in the README: **training** (fit), **validation** (the gate set, part of development), **benchmark (test)** (locked, scored once at the end). Nothing here changes the gate's recall/FPR rule for the existing arms, and every new behavior is behind a flag whose default keeps today's runs as they were.
 
 ## 1. Why
@@ -182,3 +184,30 @@ New flags and defaults:
 Recorded fields added (the old ones are unchanged): graph cycles `node_purity` (always) and `growth_target` (with the flag), config `fp_cost`; tree cycles `nodes` (purity of every node), config `leaf_priority` and `fp_cost`; boost runs `policy_kind: boosted_trees`, `cycles[].round` (hard and easy items, every candidate's G, H, gain, weights and guards, the gate, with a `soft` block only under `--boost-gate soft`), `boost/` model versions, `boost.final.json`, the scorecard and the traces.
 
 **Cost of one boosted run** (from `--estimate`, priced at the per-call rates of 2026-12-20; no call was made): `--mode boost --k-max 5 --batch-n 20 --validation-final` on `Generative_AI.seed42.fit100.gate200.val200.json` with Luna and Gemini 3.1 Flash-Lite as routers asks at most 3,560 router calls (600 candidate, 160 new training, 2,000 validation, 800 benchmark for the start and final models): $2.9 assumed, $5.9 upper bound. The drafter (GPT-6.3 Astra medium, as in the runbook) sees 15 images per call (10 hard, 5 easy, about 1,500 tokens each), about $0.33 a call: $1.6 at one call per round, $4.9 if every reply had to be asked for three times (the worst case the estimate prints). In all about $4.5 expected, $7.8 assumed worst case, $10.8 upper bound, so a live run should carry `--max-cost-usd` inside the day's budget. Re-asks of flipped validation images are not priced. A seed tree (`--init-tree`) adds its questions on every image once.
+
+## 11. Why few rules pass: revisit the drafter (important)
+
+Attila, 2026-12-20 14:09 UTC, on the 0.6 rounds kept per run under the hard gate: "If only 0.6 of 10 are passing then we're not learning good rules. Might have to revisit the drafter agent and the prompt ... Important". The hard gate stays (section 6); the work is on what the drafter proposes.
+
+**What the numbers say.** The 0.6 of 10 comes from the simulation of section 8, where every cue is weak by construction, so on its own it says nothing about the real drafter. The real runs say the same thing, though:
+
+* Tree run `texp-20261220T043111-6391ea` (100 training, Astra medium drafter with images, 3 candidates per call; measured from its `experiment.json`, no new call): 18 candidates in 5 cycles. On each candidate's training samples at its leaf, the class separation (yes rate on AI images minus yes rate on real ones) has a median of 0.16 in absolute value and a maximum of 0.39; 6 of 18 reach 0.2. Gini gain is under 0.02 for 12 of 18. Router agreement (Luna and Gemini giving the same answer) has a median of 0.79 and a minimum of 0.53.
+* The two splits kept there under the old F1 gate are both weak in a telling way: "Is a nonhuman animal the main subject of the image?" (separation 0.31, agreement 0.98) is about what the picture shows, not how it was made, a shortcut through the data set's mix; "a thin bright outline tracing the main subject's edge" (separation 0.36 at its leaf, agreement 0.53) gets yes on 74 of 100 AI and 60 of 100 real validation images. The recall/FPR rule rejects both on replay.
+* Repeats: hair and fur twice, eyes on one line twice, grain three times across the run.
+* The regrow `texp-20261220T041240-865e4a` kept nothing (best gain 0.124, chance test failed); the graph arm `exp-20261220T053027-ae3254` kept 1 of 5 edits with no change on validation.
+
+So the drafter's questions separate the classes weakly, some are about subject matter, and the cheap routers often disagree on the subtle ones. A stricter or looser gate does not fix that.
+
+**What to change, cheapest first (proposals, none built):**
+
+1. **Measure the drafter, not only the gate.** Per candidate record separation and router agreement (both are already computable from the stored counts), and report a hit rate per run: the share of candidates with separation at least 0.2 and agreement at least 0.8 on training images. Compare drafters and prompts on that number before paying for gate runs.
+2. **Screen more candidates.** In the boosted arm one router call already asks every candidate about an image, so 8 to 10 candidates instead of 3 cost a few tokens more per image. The tree arm asks one question per call, so there it costs one call per candidate per training image at the leaf; asking all candidates in one call, as the boosted arm does, would make screening cheap there too. Gate only the best one or two after screening on training images.
+3. **Contrastive packets.** Show the drafter pairs from the same leaf or node: an AI image the policy calls real next to a real image it also calls real, and ask what differs. Today the examples come as a set: 10 wrong and 5 right for the graph drafter, up to 4 per class for the tree drafter, 10 hard and 5 easy for the boosted one.
+4. **Feed back what failed.** Give the drafter a table of the questions already tried with their measured separation and agreement, across cycles. `--refine-rounds` already passes this within one cycle (off by default); carrying it across cycles is not built.
+5. **No subject-matter proxies.** The tree prompt allows "objects, composition"; add a rule that a question must be about how the image was made (rendering, physics, light, text, anatomy, sensor and compression traces), unless the purity table shows that a subject is where the errors are.
+6. **Ask what the routers can see.** Prefer coarse, checkable cues; drop a candidate whose two routers agree on under about 70% of training images, or test answer stability on a repeat before gating.
+7. **Drafter strength.** Astra medium reported 0 reasoning tokens on drafter calls although the request carried medium; confirm the effort is applied, then try a frontier drafter on one cycle (drafter calls are a few per run, so this is cheap).
+8. **Point it at the blind spot.** Both arms miss AI images that show none of the listed artifacts (section 7). `--strategy impurity_focus` names that node for the graph drafter; the tree and boost drafters should get the same target.
+9. **Boosting only:** a round can only pass the hard gate if it flips decisions, so use bigger steps (`--learning-rate` 1, `--seed-weight` 0.5) when a cue is real.
+
+The experiment thread ("Set up tree versus graph experiment") is reviewing the drafter on the real runs; its findings go into the runbook and the decision-tree handoff.
