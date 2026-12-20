@@ -340,3 +340,17 @@ def test_the_flip_check_starts_after_the_stump(tmp_path: Path) -> None:
                         / "experiment.json").read_text())
     gates = [s["gate"] for c in state["cycles"] for s in c.get("splits", []) if s.get("gate")]
     assert gates and gates[0]["flip_check"].startswith("off")
+
+
+def test_a_first_split_from_a_stump_must_get_more_images_right() -> None:
+    from pipeline.tree.crank import stump_first_split
+
+    def cmp(good, bad):
+        return {"flips": {"good": good, "bad": bad}}
+
+    # The stopped forest's root candidates (flips good/bad):
+    assert stump_first_split(cmp(7, 0))[0]            # zero-oval root, kept then too
+    assert not stump_first_split(cmp(9, 10))[0]       # fewer right than the stump
+    assert not stump_first_split(cmp(10, 10))[0]      # as many right
+    assert stump_first_split(cmp(14, 10))[0] and stump_first_split(cmp(10, 6))[0]
+    assert not stump_first_split(cmp(6, 10))[0]

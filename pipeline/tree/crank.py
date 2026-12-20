@@ -134,8 +134,11 @@ class TreeConfig:
     # was given (on MNIST every validation "0" is right by default, so the
     # first split that moves the zeros counts ten bad flips and the sign test
     # refuses it whatever the gain; found on the RUSH machine, 20 December).
-    # So the flip check starts with the first real rule; recall/FPR and the
-    # anchor still apply. True restores the old behaviour.
+    # So the flip check starts with the first real rule. In its place the
+    # first split must get more validation images right than the stump (a
+    # falling FPR alone is not enough: a stump labels every image, so almost
+    # any split lowers it). Recall/FPR and the anchor still apply. True
+    # restores the old behaviour.
     flip_check_at_stump: bool = False
     gate_reask: int = exp.DEFAULT_GATE_REASK
     gate_mode: str = "metric"
@@ -314,6 +317,20 @@ def _tree_info(tree: DecisionTree) -> dict[str, Any]:
         "n_questions": tree.n_questions,
         "max_depth": tree.max_depth,
     }
+
+
+def stump_first_split(comparison: Mapping[str, Any]) -> tuple[bool, str]:
+    """The test for a first split from a one-leaf stump, in place of the
+    flip check: more gate images right than the stump (wrong to right
+    outnumbers right to wrong). Not a recall rise: a binary stump labelled
+    with the positive class already has recall 1."""
+    flips = comparison.get("flips") or {}
+    good, bad = int(flips.get("good") or 0), int(flips.get("bad") or 0)
+    if good > bad:
+        return True, (f"first split from a stump: {good} gate image(s) went wrong to right "
+                      f"and {bad} right to wrong")
+    return False, (f"first split from a stump must get more gate images right than the "
+                   f"stump: {good} wrong to right, {bad} right to wrong")
 
 
 def flip_alpha_for(tree: DecisionTree, cfg: "TreeConfig") -> float:
@@ -1230,6 +1247,13 @@ class TreeCrank:
                                             fpr_tol=cfg.gate_fpr_tol,
                                             min_items=cfg.gate_min_items, anchor=anchor,
                                             flip_alpha=flip_alpha_for(tree, cfg))
+            if flip_alpha_for(tree, cfg) >= 1 > cfg.gate_flip_alpha:
+                ok, why = stump_first_split(comparison)
+                gate_rule = {**gate_rule, "stump_first_split": {"pass": ok, "reason": why}}
+                if gate_rule["pass"] and not ok:
+                    gate_rule["pass"] = False
+                    gate_rule["reason"] = "; ".join(
+                        r for r in (gate_rule.get("reason"), why) if r)
             metric_pass = gate_rule["pass"]
         else:
             metric_pass = exp.metric_passes(
@@ -1249,7 +1273,8 @@ class TreeCrank:
             "fpr_tol": cfg.gate_fpr_tol,
             "min_items": cfg.gate_min_items,
             "flip_alpha": cfg.gate_flip_alpha,
-            "flip_check": ("off: the incumbent is a one-leaf stump"
+            "flip_check": ("off: the incumbent is a one-leaf stump; more images right "
+                           "than the stump instead"
                            if flip_alpha_for(tree, cfg) >= 1 > cfg.gate_flip_alpha
                            else "on"),
             "flips": comparison.get("flips"),
