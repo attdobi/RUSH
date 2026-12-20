@@ -67,6 +67,20 @@ class BudgetExceeded(RuntimeError):
     """The run's ``max_cost_usd`` cap was reached; no further call is made."""
 
 
+class RouterFailing(RuntimeError):
+    """Every live call a router made so far failed with no usage reported.
+
+    Such a call may still have been billed (the SDK can fail after the reply
+    arrives), and its cost is unknown, so ``max_cost_usd`` cannot see it.
+    The run stops instead of paying on.
+    """
+
+
+# Stop once a router has made this many live calls and every one failed
+# with no usage reported (see RouterFailing).
+ROUTER_FAILURE_MIN_CALLS = 8
+
+
 class ValidationLocked(RuntimeError):
     """Something tried to ask about a validation item before growth ended."""
 
@@ -286,6 +300,8 @@ class TreeCrank:
         self.ledger = _blank_ledger()
         self.state: dict[str, Any] = {}
         self._t0 = time.monotonic()
+        # model id -> [live calls, failed calls with no usage reported]
+        self._router_health: dict[str, list[int]] = {}
 
     # ------------------------------------------------------------------
     # State I/O
@@ -346,6 +362,14 @@ class TreeCrank:
                 "the next router or drafter call"
             )
 
+    def _check_routers_alive(self) -> None:
+        for model_id, (n_calls, n_unpriced) in sorted(self._router_health.items()):
+            if n_calls >= ROUTER_FAILURE_MIN_CALLS and n_unpriced == n_calls:
+                raise RouterFailing(
+                    f"all {n_calls} live calls to {model_id} failed with no usage reported "
+                    "(they may still have been billed); stopping before the next call"
+                )
+
     def _dispatch(
         self,
         jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
@@ -359,6 +383,7 @@ class TreeCrank:
         chunk = max(1, self.config.concurrency) * 8
         for start in range(0, len(jobs), chunk):
             self._check_budget()
+            self._check_routers_alive()
             for call in ask_many(jobs[start : start + chunk],
                                  concurrency=self.config.concurrency):
                 store.put_call(call, phase=phase, k=k)
@@ -369,6 +394,10 @@ class TreeCrank:
                 row["input_tokens"] += int(call.input_tokens or 0)
                 row["output_tokens"] += int(call.output_tokens or 0)
                 row["cost_usd"] = round(row["cost_usd"] + float(call.cost_usd or 0.0), 6)
+                if call.source == "live":
+                    health = self._router_health.setdefault(call.model_id, [0, 0])
+                    health[0] += 1
+                    health[1] += 1 if (call.error and call.cost_usd is None) else 0
                 self._append_jsonl("calls.jsonl", {
                     "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
                     "model_id": call.model_id, "image_id": call.image_id,
@@ -1046,6 +1075,10 @@ class TreeCrank:
             self.state["status"] = "stopped_budget"
             self.state["error"] = str(exc)
             self._log(str(exc))
+        except RouterFailing as exc:
+            self.state["status"] = "stopped_router_errors"
+            self.state["error"] = str(exc)
+            self._log(str(exc))
         except Exception as exc:  # noqa: BLE001 - finalize state, keep artifacts
             self.state["status"] = "failed"
             self.state["error"] = f"{type(exc).__name__}: {exc}"[:600]
@@ -1127,6 +1160,8 @@ class TreeCrank:
 
 
 __all__ = [
+    "ROUTER_FAILURE_MIN_CALLS",
+    "RouterFailing",
     "ASK_SCOPES",
     "BudgetExceeded",
     "GATE_METRIC",

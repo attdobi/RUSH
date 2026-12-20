@@ -633,9 +633,11 @@ class DecisionsRouter:
         resource = getattr(client, "decisions", None)
         if resource is not None and hasattr(resource, "create"):
             return resource.create(**payload)
-        # Older SDKs: the documented escape hatch for endpoints without a
-        # typed resource.
-        return client.post("/decisions", body=payload, cast_to=dict)
+        # SDKs without a typed resource (openai 1.x, checked on 1.109.1): the
+        # generic POST. ``cast_to=object`` returns the parsed JSON body; a
+        # bare ``dict`` made the SDK raise AFTER the request was sent and
+        # billed, so the call was logged as an unknown answer costing $0.
+        return client.post("/decisions", body=payload, cast_to=object)
 
     @staticmethod
     def _field(obj: Any, name: str) -> Any:

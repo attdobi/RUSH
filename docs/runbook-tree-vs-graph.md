@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 917 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 919 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -196,7 +196,7 @@ TREE=data/tree-experiments/<texp-id of the grown tree>
     --validation-final --flip-repeats 2 --live --allow-spend --max-cost-usd 0.25
 ```
 
-The Decisions router has not been called live before this step, so read the first lines of its `calls.jsonl` for `error` fields and token counts before trusting the numbers. Since general availability the API caches the shared input by default and charges for cache writes; RUSH prices them at 1.25 times input, an assumption the docs do not confirm.
+The Decisions router has not been called live before this step, so read the first lines of its `calls.jsonl` for `error` fields and token counts before trusting the numbers. The installed openai SDK (1.x) has no typed `decisions` resource, so the router uses the SDK's generic POST; before this fix it cast the reply to a bare `dict`, which made the SDK raise after the billed request had returned, logging an unknown answer at $0 (found in a loopback check before any paid call, now covered by `test_decisions_router_through_the_real_sdk_on_loopback`). As a guard, a tree run now stops with status `stopped_router_errors` once a router has made 8 live calls that all failed with no usage reported, since such calls may be billed where `--max-cost-usd` cannot see them. Since general availability the API caches the shared input by default and charges for cache writes; RUSH prices them at 1.25 times input, an assumption the docs do not confirm.
 
 Then the cascade: the tree decides first and an item whose confidence is under a threshold goes to a judge with the full policy prompt. Both sources' answers on these items are already paid for, so the curve for every threshold is free. The threshold is picked on the gate items and read off the validation curve:
 

@@ -395,3 +395,36 @@ def test_k_max_zero_scores_a_finished_tree_with_another_router(tmp_path: Path) -
     assert digest["mean_confidence"] == pytest.approx(0.85)
     with pytest.raises(ValueError, match="k_max must be >= 0"):
         tc.TreeConfig(area="Generative_AI", models=["m1"], seed=1, k_max=-1).validate()
+
+
+class _BrokenLiveRouter:
+    """Every live call fails after the request went out: no usage, no cost."""
+
+    def __init__(self, model_id: str) -> None:
+        self.model_id = model_id
+        self.n_calls = 0
+
+    def ask(self, image: ImageRef, questions):
+        self.n_calls += 1
+        return RouterCall(
+            model_id=self.model_id, image_id=image.image_id, image_key=image.key,
+            question_ids=[q.question_id for q in questions],
+            answers={q.question_id: "unknown" for q in questions},
+            error="provider_error:ValueError:boom", source="live",
+        )
+
+
+def test_a_router_that_only_fails_unpriced_stops_the_run(tmp_path: Path) -> None:
+    plan, truth, images = _world()
+    tree = DecisionTree.stump(area="Generative_AI", classes=("gen_ai", "not_gen_ai"),
+                              label="gen_ai").split_leaf(
+        "r", question=GOOD, yes_label="gen_ai", no_label="not_gen_ai", version="t1")
+    router = _BrokenLiveRouter("decisions/gpt-6-luna")
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, init_tree=tree, k_max=0,
+                   models=["decisions/gpt-6-luna"], ask_scope="tree", concurrency=1,
+                   validation_final=True, routers=[router], drafter=_scripted_drafter())
+    state = crank.run()
+    assert state["status"] == "stopped_router_errors"
+    assert "may still have been billed" in state["error"]
+    # One chunk (concurrency x 8) went out, then the check stopped the run.
+    assert router.n_calls == 8 and state["benchmark"] is None

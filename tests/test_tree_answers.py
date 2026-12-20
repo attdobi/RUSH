@@ -357,3 +357,48 @@ def test_build_router_dispatches_by_id() -> None:
         ans.build_router("openai/gpt-6-luna-low", client=_OpenAI("{}")), ans.RegistryRouter)
     known = ans.known_router_ids()
     assert "decisions/gpt-6-luna" in known and "anthropic/claude-haiku-5-5-low" in known
+
+
+def test_decisions_router_through_the_real_sdk_on_loopback(image: ans.ImageRef) -> None:
+    """The installed openai SDK, pointed at a local fake server: the generic
+    POST path must hand back the parsed reply (a bare ``dict`` cast made the
+    SDK raise after the billed request had gone out)."""
+    import http.server
+
+    openai = pytest.importorskip("openai")
+    seen: list[dict[str, Any]] = []
+    reply = {
+        "answers": [{"type": "predicate", "name": Q1.question_id, "probability": 0.91}],
+        "usage": {"input_tokens": 1400,
+                  "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 1200}},
+    }
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append({"path": self.path, "body": json.loads(body)})
+            data = json.dumps(reply).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = openai.OpenAI(api_key="test-key", max_retries=0,
+                               base_url=f"http://127.0.0.1:{server.server_port}/v1")
+        call = ans.DecisionsRouter(client=client).ask(image, [Q1])
+    finally:
+        server.shutdown()
+    assert len(seen) == 1 and seen[0]["path"] == "/v1/decisions"
+    assert seen[0]["body"]["questions"][0]["name"] == Q1.question_id
+    assert call.error is None and call.answers == {Q1.question_id: YES}
+    assert call.probabilities == {Q1.question_id: 0.91}
+    assert call.input_tokens == 1400 and call.cache_creation_input_tokens == 1200
+    assert call.cost_usd == pytest.approx((200 + 1200 * 1.25) * 0.10 / 1_000_000)
