@@ -315,4 +315,4 @@ def test_cascade_report_carries_the_probability_cut(tmp_path: Path) -> None:
     cut = json.loads(out.read_text())["probability_cut"]
     assert cut["positive"] == "gen_ai" and cut["picked"] is not None
     assert cut["validation_at_half"]["cut"] == 0.5
-    assert "cut-off picked on gate" in out.with_suffix(".md").read_text()
+    assert "cut-off picked on the validation (gate) set" in out.with_suffix(".md").read_text()

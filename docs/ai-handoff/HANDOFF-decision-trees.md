@@ -23,6 +23,8 @@ Written 2026-12-19 by a Claude cloud thread ("Add decision tree growth") for the
 
 ## Update, 20 December 2026 (same thread and branch)
 
+Names: Attila asked (06:07 UTC) for standard terminology everywhere. Training = fit, validation = the gate set, held-out test = the plan's locked images (README "Names for the image sets"). Entries below written before that use "validation" for the locked held-out test images; flags and data keys (`--validation-final`, `validation_ids`) keep the old names.
+
 - The small test run (40 fit, 40 gate, 80 validation, Luna low and Gemini 3.1 Flash-Lite, Astra medium drafter, at most $6) started on 20 December. Results go into the runbook when it returns.
 - Request (Attila, 20 December): once the tree is grown, test the decision quality of the OpenAI Decisions API on it, and compare cost and quality with the knowledge graph and with feeding the full policy into the prompt. Record each branch's result and confidence per image and in aggregate, so every item's decision path can be traced in every run. The idea: once the tree has converged, a cheap model answers the yes/no questions and only inconclusive items escalate to a more expensive model with the full policy prompt.
 - New: `pipeline/tree/trace.py` and `traces/<role>-<version>.jsonl` in every tree run (see section 7 of [the runbook](../runbook-tree-vs-graph.md)); `experiment.json` gains `traces` and a `confidence` digest in each validation block.

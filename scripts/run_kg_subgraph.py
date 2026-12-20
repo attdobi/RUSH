@@ -299,9 +299,17 @@ def summarize(policy: Policy, routes: Sequence[Mapping[str, Any]],
                 "accuracy_all_items": (round(sum(1 for lab in done if lab["correct"]) / len(mine), 4)
                                        if mine else None),
                 "mean_policy_chars": _mean([lab.get("policy_chars") for lab in mine]),
-                "mean_input_tokens": _mean([lab.get("input_tokens") for lab in done]),
-                "mean_cached_input_tokens": _mean([lab.get("cached_input_tokens") for lab in done]),
-                "mean_output_tokens": _mean([lab.get("output_tokens") for lab in done]),
+                # Token means are per billed call, over every call (an empty
+                # reply is billed too); a call that reported input but no
+                # cached count read nothing from the cache. Accuracy is over
+                # answered images (n_answered), accuracy_all_items over all.
+                "n_answered": len(done),
+                "mean_input_tokens": _mean([lab.get("input_tokens") for lab in mine]),
+                "mean_cached_input_tokens": _mean([
+                    (lab.get("cached_input_tokens") or 0)
+                    if lab.get("input_tokens") is not None else None for lab in mine
+                ]),
+                "mean_output_tokens": _mean([lab.get("output_tokens") for lab in mine]),
                 "judge_cost_usd": round(cost, 6), "judge_cost_per_1k_usd": per_1k,
                 "router_cost_per_1k_usd": router_per_1k if routed_arm else 0.0,
                 "total_cost_per_1k_usd": (round((per_1k or 0.0) + (router_per_1k or 0.0), 4)

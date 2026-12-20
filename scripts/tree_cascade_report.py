@@ -218,22 +218,24 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     if cut and cut.get("picked"):
         at, half = cut["validation_at_picked"], cut["validation_at_half"]
         lines += [
-            "", "## The tree's probabilities with a cut-off picked on gate", "",
+            "", "## The tree's probabilities with a cut-off picked on the validation (gate) set",
+            "",
             f"Label `{cut['positive']}` when the tree's soft P({cut['positive']}) is above "
             f"the cut. Picked on {cut['picked_on']}: **{cut['picked']['cut']:g}** "
             f"(gate accuracy {_num(cut['picked']['accuracy'])}). Rank AUC: gate "
-            f"{_num(cut['auc']['gate'])}, validation {_num(cut['auc']['validation'])}. "
+            f"{_num(cut['auc']['gate'])}, held-out test {_num(cut['auc']['validation'])}. "
             "Same answers and cost as the tree alone.", "",
-            "| Validation | Macro F1 | Accuracy |", "| --- | --- | --- |",
+            "| Held-out test | Macro F1 | Accuracy |", "| --- | --- | --- |",
             f"| Cut {cut['picked']['cut']:g} (picked on gate) | {_num(at['macro_f1'])} | "
             f"{_num(at['accuracy'])} |",
         ]
         if half:
             lines.append(f"| Cut 0.5 | {_num(half['macro_f1'])} | {_num(half['accuracy'])} |")
-        lines += ["", "| Cut | Gate accuracy | Validation accuracy |", "| --- | --- | --- |"]
+        lines += ["", "| Cut | Gate accuracy | Held-out test accuracy |",
+                  "| --- | --- | --- |"]
         for g, v in zip(cut["gate_curve"], cut["validation_curve"]):
             lines.append(f"| {g['cut']:g} | {_num(g['accuracy'])} | {_num(v['accuracy'])} |")
-    lines += ["", "## Validation curve", "",
+    lines += ["", "## Held-out test curve", "",
               "| Rule | Escalated | Macro F1 | Accuracy | Cost per 1,000 |",
               "| --- | --- | --- | --- | --- |"]
     for row in val["curve"]:

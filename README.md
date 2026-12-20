@@ -23,14 +23,26 @@ The overview is the default landing page. It opens in dark mode, and the header 
 
 1. Two to five judges label a seeded batch. Each records a decision and confidence. The system compares agreement with the reference and consensus among models separately.
 2. A drafter reads selected examples and proposes one patch to the Markdown nodes in `policy-graph/`. The default limit is three files, with a maximum of five. The full and compressed renders can differ. Pin the exact render when comparing models.
-3. The default gate treats recall and false positive rate (FPR) as two separate gates on the run’s selection partition, labeled “test” in the UI (see [The gate](#the-gate-recall-and-fpr-not-f1)). The optional critic can veto a passing edit. Critic only and gate off are experimental alternatives. A selection win gives no guarantee of improvement on unseen data.
+3. The default gate treats recall and false positive rate (FPR) as two separate gates on the run’s validation set (see [Names for the image sets](#names-for-the-image-sets) and [The gate](#the-gate-recall-and-fpr-not-f1)). The optional critic can veto a passing edit. Critic only and gate off are experimental alternatives. A selection win gives no guarantee of improvement on unseen data.
 4. A reviewer can inspect the new version, examine residual disagreements and review the gate. Shared citations and near constant votes are diagnostic signals. Inspect prompt length and class balance before blaming a rule.
+
+### Names for the image sets
+
+RUSH uses the standard names (since 2026-12-20; older docs, data keys and flags still use the old ones):
+
+| Name | What it does | Older names you will still see |
+| --- | --- | --- |
+| Training set | The images the drafter learns from, a batch per cycle. | “fit”, “train pool”, `fit_ids`, `--batch-n` |
+| Validation set | Scores every proposed edit and decides keep or reject. It comes from the development pool and never reaches the drafter. | “gate”, “test”, “selection partition”, `gate_ids`, `--test-n` |
+| Held-out test set (benchmark) | Locked away from everything above and read once, at the end, to report a result. It never decides anything. | “validation”, “holdout”, “locked validation”, `validation_ids`, `--validation-final`, `--holdout-final` |
+
+The validation set is read by every decision, so a policy slowly fits it; only the held-out test set gives an unbiased number. Use a held-out test set once per frozen policy; a set that has been read many times becomes a second validation set. In the data files `dev_golden` is the development pool (training and validation sets) and `holdout` is the locked pool behind the held-out test sets.
 
 ### The gate: recall and FPR, not F1
 
 Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and the decision tree loop (`scripts/run_tree_experiment.py`) accept an edit with a two-dimensional rule. The aim is to raise recall and lower FPR, while keeping time and cost down. A single F1 score can hide a trade: recall climbs while FPR slips, and the score still rises. In trust and safety work a rising FPR is the costly error, so F1 is no longer the gate.
 
-The rule counts every gate item, with gen_ai as the positive class for a binary task and macro averages for a multiclass task. An item the panel leaves undecided (the judges tie) counts as not flagged: a miss if it is positive, no false alarm if it is negative. The judges the gate counts are fixed at the run’s baseline, so a judge flagged as one-sided on a later training batch still counts at the gate.
+The rule counts every validation (gate) item, with gen_ai as the positive class for a binary task and macro averages for a multiclass task. An item the panel leaves undecided (the judges tie) counts as not flagged: a miss if it is positive, no false alarm if it is negative. The judges the gate counts are fixed at the run’s baseline, so a judge flagged as one-sided on a later training batch still counts at the gate.
 
 - FPR may rise by at most a fixed amount (`--gate-fpr-tol`, 0.03) as long as recall improves, and recall may fall by at most a fixed amount (`--gate-recall-tol`, 0.03) as long as FPR improves.
 - At least one of the two must strictly improve.
@@ -120,7 +132,7 @@ Expand the full 70k MNIST set locally from the committed archive, then resample 
   --n-train 2000 --n-val 500 --seed 20260703 --source-root ~/Downloads/mnist_png --force
 ```
 
-Use the same underlying source tree and seed to reproduce the full GenAI manifest. The default sizes are 2,000 development items, 1,000 holdout items and 200 benchmark items with seed 20260510.
+Use the same underlying source tree and seed to reproduce the full GenAI manifest. The default sizes are 2,000 development items (training and validation), 1,000 holdout items (held-out test) and 200 benchmark items with seed 20260510.
 ```bash
 rsync -avh /path/to/genai/source-datasets/ \
   data/images/genai-classification/source-datasets/
@@ -182,7 +194,7 @@ Initial labels: `gen_ai` means likely fully/materially AI-generated or synthetic
 
 Expandable positives cover impossible hands/fingers/limbs, garbled text/logos/symbols, plastic skin, inconsistent perspective/reflections/shadows/geometry, and synthetic disclosure metadata/watermark/context. Boundary nodes cover photo editing, CGI/game/3D assets, and low-quality uncertain cases.
 
-Subject matter experts can correct any reference through independent review. Consensus helps prioritize cases. Keep legacy labels, model votes, arbiter decisions, SME canonical labels, tiers, and exports separate. Use reviewable Markdown/JSON graph diffs. Metrics must be split-aware, denominator-explicit, confidence-interval-aware, and based on gold/platinum labels. Validation/holdout/boundary/sentinel examples must not leak into prompts, policy tuning, or adaptive discovery. Adaptive batches improve coverage; sentinel/random batches measure prevalence. Seed metrics report `not_enough_data` until real media, truth, and paired predictions exist.
+Subject matter experts can correct any reference through independent review. Consensus helps prioritize cases. Keep legacy labels, model votes, arbiter decisions, SME canonical labels, tiers, and exports separate. Use reviewable Markdown/JSON graph diffs. Metrics must be split-aware, denominator-explicit, confidence-interval-aware, and based on gold/platinum labels. Held-out test, boundary and sentinel examples must not leak into prompts, policy tuning, or adaptive discovery. Adaptive batches improve coverage; sentinel/random batches measure prevalence. Seed metrics report `not_enough_data` until real media, truth, and paired predictions exist.
 
 ## Validate
 
