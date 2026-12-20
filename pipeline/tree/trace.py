@@ -471,6 +471,68 @@ def pick_threshold(curve: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | No
                                        r["cost_usd"]))[0]
 
 
+# Cut-offs on a soft label probability (binary tasks). Fine steps near zero:
+# the Decisions API gives most images a P(yes) of 0.00 to 0.08 (20 December
+# 2026), so a cut that matters can sit far below 0.5.
+PROBABILITY_CUTS: tuple[float, ...] = (
+    0.0, 0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.15, 0.2, 0.3, 0.4,
+    0.5, 0.6, 0.7, 0.8, 0.9, 0.95,
+)
+
+
+def _positive_probability(t: Mapping[str, Any], positive: str) -> float | None:
+    probs = (t.get("soft") or {}).get("label_probs")
+    if not probs or t.get("truth") is None:
+        return None
+    return float(probs.get(positive, 0.0))
+
+
+def probability_auc(traces: Sequence[Mapping[str, Any]], positive: str) -> float | None:
+    """Rank AUC of soft P(positive) against the truth (ties count half).
+    Only traces with a complete soft distribution count."""
+    pos, neg = [], []
+    for t in traces:
+        p = _positive_probability(t, positive)
+        if p is None:
+            continue
+        (pos if t["truth"] == positive else neg).append(p)
+    if not pos or not neg:
+        return None
+    wins = sum((1.0 if a > b else 0.5 if a == b else 0.0) for a in pos for b in neg)
+    return _round(wins / (len(pos) * len(neg)))
+
+
+def probability_cut_curve(
+    traces: Sequence[Mapping[str, Any]], classes: Sequence[str], positive: str,
+    cuts: Sequence[float] = PROBABILITY_CUTS,
+) -> list[dict[str, Any]]:
+    """Binary tasks: label ``positive`` when soft P(positive) > cut, else the
+    other class. Reads the tree's probabilities instead of its yes/no answers,
+    at no extra cost. Pick the cut on gate items (:func:`pick_cut`)."""
+    others = [c for c in classes if c != positive]
+    if len(classes) != 2 or len(others) != 1:
+        raise ValueError("a probability cut needs a binary task with the positive class in it")
+    usable = [(p, t["truth"]) for t in traces
+              if (p := _positive_probability(t, positive)) is not None]
+    rows: list[dict[str, Any]] = []
+    for cut in cuts:
+        pairs = [(positive if p > cut else others[0], truth) for p, truth in usable]
+        rows.append({"cut": cut, "n_usable": len(usable), "n_traces": len(traces),
+                     **label_metrics(pairs, classes)})
+    return rows
+
+
+def pick_cut(curve: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    """Best accuracy (then macro F1). When several cuts tie, the middle one
+    of the tied run, so the pick does not sit on the edge of a cliff."""
+    rows = [r for r in curve if r.get("accuracy") is not None]
+    if not rows:
+        return None
+    best = max((r["accuracy"], r["macro_f1"] or 0.0) for r in rows)
+    tied = [r for r in rows if (r["accuracy"], r["macro_f1"] or 0.0) == best]
+    return tied[(len(tied) - 1) // 2]
+
+
 __all__ = [
     "CONFIDENCE_BANDS",
     "CONFIDENCE_KEYS",
@@ -488,6 +550,10 @@ __all__ = [
     "label_metrics",
     "load_traces",
     "pick_threshold",
+    "PROBABILITY_CUTS",
+    "pick_cut",
+    "probability_auc",
+    "probability_cut_curve",
     "soft_label_distribution",
     "write_traces",
 ]

@@ -133,6 +133,39 @@ def second_source_alone(
             "cost_per_1k_decisions_usd": round(cost / n * 1000, 4) if n else None}
 
 
+def probability_cut_report(
+    gate_traces: Sequence[Mapping[str, Any]], val_traces: Sequence[Mapping[str, Any]],
+    classes: Sequence[str], *, positive: str | None,
+) -> dict[str, Any] | None:
+    """The tree alone, read through its soft P(positive) with a cut picked on
+    gate items. None when the task is not binary or no trace has a complete
+    soft distribution (path scope)."""
+    if len(classes) != 2:
+        return None
+    positive = positive or ("gen_ai" if "gen_ai" in classes else None)
+    if positive not in classes:
+        return None
+    val_curve = trace.probability_cut_curve(val_traces, classes, positive)
+    if not val_curve or not val_curve[0]["n_usable"]:
+        return None
+    gate_curve = trace.probability_cut_curve(gate_traces, classes, positive) if gate_traces else []
+    picked = trace.pick_cut(gate_curve) if gate_curve and gate_curve[0]["n_usable"] else None
+    at_picked = (next(r for r in val_curve if r["cut"] == picked["cut"])
+                 if picked is not None else None)
+    at_half = next((r for r in val_curve if r["cut"] == 0.5), None)
+    return {
+        "positive": positive,
+        "picked_on": f"gate items ({len(gate_traces)})" if picked else None,
+        "picked": picked,
+        "auc": {"gate": trace.probability_auc(gate_traces, positive) if gate_traces else None,
+                "validation": trace.probability_auc(val_traces, positive)},
+        "validation_at_picked": at_picked,
+        "validation_at_half": at_half,
+        "gate_curve": gate_curve,
+        "validation_curve": val_curve,
+    }
+
+
 def _repo_relative(path: Path) -> str:
     """A path inside the checkout as ``<repo>``-relative text (the repo is
     public, so no absolute path is written)."""
@@ -181,6 +214,25 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                   "and accuracy above cover only the items it decided; over all items its "
                   f"accuracy is {_num(val['second_alone'].get('accuracy_all_items'))}, and its "
                   "cost counts every item. In the cascade an undecided item keeps the tree's label."]
+    cut = report.get("probability_cut")
+    if cut and cut.get("picked"):
+        at, half = cut["validation_at_picked"], cut["validation_at_half"]
+        lines += [
+            "", "## The tree's probabilities with a cut-off picked on gate", "",
+            f"Label `{cut['positive']}` when the tree's soft P({cut['positive']}) is above "
+            f"the cut. Picked on {cut['picked_on']}: **{cut['picked']['cut']:g}** "
+            f"(gate accuracy {_num(cut['picked']['accuracy'])}). Rank AUC: gate "
+            f"{_num(cut['auc']['gate'])}, validation {_num(cut['auc']['validation'])}. "
+            "Same answers and cost as the tree alone.", "",
+            "| Validation | Macro F1 | Accuracy |", "| --- | --- | --- |",
+            f"| Cut {cut['picked']['cut']:g} (picked on gate) | {_num(at['macro_f1'])} | "
+            f"{_num(at['accuracy'])} |",
+        ]
+        if half:
+            lines.append(f"| Cut 0.5 | {_num(half['macro_f1'])} | {_num(half['accuracy'])} |")
+        lines += ["", "| Cut | Gate accuracy | Validation accuracy |", "| --- | --- | --- |"]
+        for g, v in zip(cut["gate_curve"], cut["validation_curve"]):
+            lines.append(f"| {g['cut']:g} | {_num(g['accuracy'])} | {_num(v['accuracy'])} |")
     lines += ["", "## Validation curve", "",
               "| Rule | Escalated | Macro F1 | Accuracy | Cost per 1,000 |",
               "| --- | --- | --- | --- | --- |"]
@@ -199,6 +251,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
 def build_report(
     *, tree_run: Path, model: str | None, escalation: Mapping[str, Any],
     escalate_model: str, key: str, thresholds: Sequence[float] = trace.DEFAULT_THRESHOLDS,
+    positive: str | None = None,
 ) -> dict[str, Any]:
     state = load_state(tree_run)
     tree = DecisionTree.load(tree_run / "tree.final.json")
@@ -240,6 +293,8 @@ def build_report(
     if picked is not None:
         at_picked = next(r for r in val_curve if r["threshold"] == picked["threshold"])
     return {
+        "probability_cut": probability_cut_report(gate_traces, val_traces, classes,
+                                                  positive=positive),
         "schema": "rush-tree-cascade/1",
         "tree_run": state.get("experiment_id"),
         "tree_version": version,
@@ -277,6 +332,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="Take the second source's panel majority (system, default) or "
                          "one judge's label (its model id).")
     ap.add_argument("--confidence", choices=list(trace.CONFIDENCE_KEYS), default="soft")
+    ap.add_argument("--positive", default=None,
+                    help="Binary tasks: the class whose soft probability is cut "
+                         "(default gen_ai when the task has it).")
     ap.add_argument("--runs-root", type=Path, default=ROOT / "data" / "runs")
     ap.add_argument("--out", type=Path, default=None,
                     help="Where to write the JSON (default <tree-run>/cascade.json); the "
@@ -289,7 +347,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         escalation = resolve_escalation(args.escalate, runs_root=args.runs_root)
         report = build_report(tree_run=tree_run, model=args.model, escalation=escalation,
-                              escalate_model=args.escalate_model, key=args.confidence)
+                              escalate_model=args.escalate_model, key=args.confidence,
+                              positive=args.positive)
     except (OSError, ValueError, KeyError) as exc:
         print(f"[cascade] {exc}", file=sys.stderr)
         return 2

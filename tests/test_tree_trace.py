@@ -280,3 +280,39 @@ def test_graph_run_ids_follow_the_final_policy() -> None:
         "benchmark": {"final": {"run_id": "run-val"}},
     }
     assert graph_run_ids(state) == {"gate": "run-cand-2", "validation": "run-val"}
+
+
+def test_a_probability_cut_picked_on_gate_reads_small_probabilities() -> None:
+    # Like the Decisions API on 20 December: AI images near 0.05, real ones at 0.
+    gate = _traces([(f"g{i}", "gen_ai", 0.0, 0.05) for i in range(4)]
+                   + [(f"h{i}", "not_gen_ai", 0.0, 0.0) for i in range(3)]
+                   + [("h9", "not_gen_ai", 0.0, 0.05)])
+    val = _traces([(f"v{i}", "gen_ai", 0.0, 0.04) for i in range(3)]
+                  + [(f"w{i}", "not_gen_ai", 0.0, 0.0) for i in range(3)])
+    half = next(r for r in trace.probability_cut_curve(val, CLASSES, "gen_ai") if r["cut"] == 0.5)
+    assert half["accuracy"] == pytest.approx(0.5)          # every image called real
+    curve = trace.probability_cut_curve(gate, CLASSES, "gen_ai")
+    picked = trace.pick_cut(curve)
+    assert picked["cut"] < 0.04 and picked["accuracy"] == pytest.approx(7 / 8)
+    at = next(r for r in trace.probability_cut_curve(val, CLASSES, "gen_ai")
+              if r["cut"] == picked["cut"])
+    assert at["accuracy"] == 1.0
+    assert trace.probability_auc(val, "gen_ai") == 1.0
+    assert trace.probability_auc(gate, "gen_ai") == pytest.approx((12 + 4 * 0.5) / 16)
+    with pytest.raises(ValueError):
+        trace.probability_cut_curve(val, ("0", "1", "2"), "0")
+
+
+def test_cascade_report_carries_the_probability_cut(tmp_path: Path) -> None:
+    sys.path.insert(0, str(ROOT))
+    from scripts import tree_cascade_report as report_mod
+
+    run = _write_run(tmp_path)
+    val, gate = _write_votes(tmp_path / "val"), _write_votes(tmp_path / "gate")
+    out = tmp_path / "out" / "cascade.json"
+    assert report_mod.main(["--tree-run", str(run), "--escalate", f"runs:{val},{gate}",
+                            "--out", str(out)]) == 0
+    cut = json.loads(out.read_text())["probability_cut"]
+    assert cut["positive"] == "gen_ai" and cut["picked"] is not None
+    assert cut["validation_at_half"]["cut"] == 0.5
+    assert "cut-off picked on gate" in out.with_suffix(".md").read_text()

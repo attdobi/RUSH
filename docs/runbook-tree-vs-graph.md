@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 936 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 938 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -243,6 +243,8 @@ Then the cascade: the tree decides first and an item whose confidence is under a
 ```
 
 Options: `--escalate-model <judge id>` takes one judge's label instead of the panel majority (a two judge tie is no decision, and the tree's label stands), and `--confidence soft|path|min_step` picks the number compared with the threshold. The report is written to `cascade.json` and `cascade.md` in the tree run's folder.
+
+The report also reads the tree alone through its probabilities (binary tasks, ask scope `tree`): label `gen_ai` when the tree's soft P(gen_ai) is above a cut, picked on gate items (best accuracy, the middle of a tied run), with the rank AUC on gate and validation (`probability_cut` in `cascade.json`, `--positive` to name the class). On the seed tree the Decisions API gave real photos mostly 0.00 and AI images about 0.05, so the 0.5 yes rule called nearly everything real (41 of 80) while the gate-picked cut 0.03 got 65 of 80 at the same $0.17 per 1,000 decisions (Gemini with the full policy: 69 of 80 at $1.30). The window is narrow (0.02 to 0.04), so confirm it on `val200`, then once on `test200`.
 
 Comparison for the write-up, on the same validation items: Decisions on the tree, Luna and Gemini on the tree (`compare_policy_arms.py`), the tree as a full prompt (`--document-final`), the knowledge graph as a full prompt (graph arm), and the cascade at the picked threshold.
 
