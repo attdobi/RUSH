@@ -921,7 +921,7 @@
       <div class="hx-stepper">
         <span class="experiment-kg-strip-label">How the graph grew</span>
         <button type="button" class="experiment-kg-step" data-kg-step="-1" aria-label="Previous iteration"${at <= 0 ? ' disabled' : ''}>${icon('chevron')}</button>
-        <div class="experiment-kg-chip-row" role="group" aria-label="Cycles">${chips}</div>
+        <div class="experiment-kg-chip-row" role="group" aria-label="Iterations">${chips}</div>
         <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next iteration"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
       </div>
       <div class="hx-stepper-meta">
