@@ -267,3 +267,21 @@ Attila: "maybe we should grow multiple trees and combine them at the end like gr
 - **The flip check starts after the stump** (`--flip-check-at-stump` restores the old behaviour). The first MNIST forest, `fexp-mnist5-20261220T212354`, was stopped during tree 3 because tree 2 ended a one-leaf stump after 10 cycles ($1.14): the starting stump labels every image "0", so the ten validation zeros are right by default, and any first split whose leaves take other labels counts them as ten bad flips. Its five root candidates had good/bad flips of 6/10, 10/10, 14/10, 9/10 and 10/6, and the sign test at 0.10 needs about 18 good against 10 bad. Tree 1 grew only because its first kept split happened to keep the zeros on one side ("centre empty, single oval outline": yes 0, no 8; 7 good, 0 bad), so convergence would have been forced by the gate, not found in the data. A stump has no rule to protect, so the first split from it is judged by the recall/FPR rule and the anchor only; every later split gets the flip check. Found by the RUSH machine's run notes; the gate record says `flip_check: off: the incumbent is a one-leaf stump`.
 - **forest.json for readers** (the site's Prompt lab): `schema` `rush.tree_forest.v1`; top level `area`, `classes`, `positive_class`, `models`, `drafter_model`, `merge_model`, `split_plan` (file name only), `k_max`, `max_depth`, `max_leaves`, `per_tree_max_cost_usd`; `status` is `growing` while trees grow (rewritten after each tree), then `completed`, `readout_incomplete` or `too few trees to merge`. `tree_args` holds the raw command line and is not for serving.
 
+
+
+### 13.2 Results
+
+**First attempt, `fexp-mnist5-20261220T212354` (stopped, $2.87).** Started 21:23:54 UTC at `2c95850`, stopped 22:16:54 UTC during tree 3 because of the stump flaw above. 4,755 router responses, 0 errors. Not merged and not read out; kept as evidence.
+
+| tree (seed) | outcome | splits kept | spend | drafter hit rate | median abs separation | judge agreement |
+| --- | --- | --- | --- | --- | --- | --- |
+| t1 (102) | completed, 10 cycles | 3 (4 leaves, depth 3) | $1.48 | 25 of 74 (0.34) | 0.61 | 0.73 |
+| t2 (103) | completed, stump | 0 | $1.14 | 20 of 44 (0.45) | 0.56 | 0.81 |
+| t3 (104) | stopped in cycle 2 | 0 | $0.25 | | | |
+
+- Tree 1's tree: "Is the centre empty with a single oval outline?" yes: 0; else "a single straight stroke from the top third to the bottom third?" yes: 1; else "at least one closed loop?" yes: 8, no: 3. Validation accuracy 0.10 to 0.41, macro F1 0.18 to 0.58. Its first root candidate ("horizontal bar on top, stroke down from its right end", 9 good against 10 bad flips, the bad ones exactly the zeros) was refused by the flip check.
+- Tree 2 drafted good questions (max separation 0.97, judges agreeing on 0.81 of images), but every root candidate was refused by the flip check (good/bad 6/10, 10/10, 14/10, 9/10, 10/6).
+- On digits the drafter does far better than on generated images: a hit rate of 0.34 to 0.45 and a median separation near 0.6, against 3 hits of 18 and 0.16 on the 20 December Generative_AI tree run. The bottleneck there was the gate's flip check at the stump, not the drafter.
+- The 100 training images are used up after cycle 5. Tree 2 then had no candidate in cycles 6 to 10, and tree 1 none in cycles 8 to 10 (why is not yet checked). Those cycles cost little but added nothing; a later run should use a bigger training pool or stop when nothing is left to try.
+
+**Second attempt:** with the stump fix (`e5837c8`), waiting on Attila's go-ahead (cap $14).
