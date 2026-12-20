@@ -2272,3 +2272,19 @@ def test_funnel_and_edit_history_show_stacked_cycles_and_the_stack_gate():
     assert rows[0]["nodes"] == ["modified n1 (Hands)"]
     assert rows[1]["gated_together_with_cycles"] == [1]
     assert "gated_together_with_cycles" not in rows[2]
+
+
+def test_next_run_number_passes_runs_and_versions_in_other_checkouts(tmp_path):
+    runs, site = tmp_path / "runs", tmp_path / "site"
+    for root, rid, number in ((runs, "exp-20261220T000000-aaaaaa", 3),
+                              (site, "exp-20260707T000000-bbbbbb", 4)):
+        d = exp.experiments_root(root) / rid
+        d.mkdir(parents=True)
+        (d / "experiment.json").write_text(json.dumps(
+            {"experiment_id": rid, "run_number": number, "area": "Generative_AI",
+             "cycles": []}), encoding="utf-8")
+    for name in ("v0.1", "v5.3", "v2.1", "notes"):
+        (site / "policy-graph" / "Generative_AI" / name).mkdir(parents=True)
+    assert exp.next_run_number(runs, "Generative_AI") == 4
+    assert exp.next_run_number(runs, "Generative_AI", also_count=[site]) == 6
+    assert exp.next_run_number(runs, "MNIST_Digits", also_count=[site]) == 1

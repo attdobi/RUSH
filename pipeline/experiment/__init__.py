@@ -3288,13 +3288,33 @@ def list_experiments(repo_root: Path | str) -> list[dict[str, Any]]:
     return out
 
 
-def next_run_number(repo_root: Path | str, area: str) -> int:
-    """Human-friendly sequential run number per area (Attila's 'run numbers')."""
+def next_run_number(repo_root: Path | str, area: str, *,
+                    also_count: Iterable[Path | str] = ()) -> int:
+    """Human-friendly sequential run number per area (Attila's 'run numbers').
+
+    ``also_count`` names other checkouts whose runs the number must pass
+    (``--count-runs-in``): a runs checkout whose finished runs are copied to
+    the site's checkout must not mint ``v<run>.<k>`` names the site already
+    holds. For those, both their experiment records and their policy
+    version folders named ``v<n>.<k>`` count."""
     numbers = [
         int(e["run_number"])
         for e in list_experiments(repo_root)
         if e.get("area") == area and isinstance(e.get("run_number"), int)
     ]
+    for other in also_count:
+        other = Path(other)
+        numbers += [
+            int(e["run_number"])
+            for e in list_experiments(other)
+            if e.get("area") == area and isinstance(e.get("run_number"), int)
+        ]
+        versions = other / "policy-graph" / area
+        if versions.is_dir():
+            for entry in versions.iterdir():
+                match = re.fullmatch(r"v(\d+)\.\d+", entry.name)
+                if entry.is_dir() and match:
+                    numbers.append(int(match.group(1)))
     return (max(numbers) + 1) if numbers else 1
 
 

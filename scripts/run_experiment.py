@@ -481,6 +481,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Drafts per cycle with --draft-screen on (default 2: the draft "
                          "and one redraft). Each extra draft costs one drafter call and "
                          "one read of the training batch.")
+    ap.add_argument("--count-runs-in", type=Path, action="append", default=[],
+                    metavar="CHECKOUT",
+                    help="Another RUSH checkout whose runs this run's number must pass "
+                         "(repeatable). Its experiment records and its policy version "
+                         "folders named v<run>.<cycle> count, so a run copied to that "
+                         "checkout never reuses a version name it holds. The path is not "
+                         "written into the run record.")
     ap.add_argument("--stack-size", type=int, default=exp.DEFAULT_STACK_SIZE,
                     help="Screened drafts the gate judges together (default 1: every "
                          "draft goes to the gate alone). With K > 1, a draft that passes "
@@ -656,6 +663,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not 0 <= args.gate_reask <= 5:
         print("[experiment] --gate-reask must be 0..5", file=sys.stderr)
+        return 2
+    missing = [str(path) for path in args.count_runs_in if not path.is_dir()]
+    if missing:
+        print("[experiment] --count-runs-in: not a folder: " + ", ".join(missing),
+              file=sys.stderr)
         return 2
     if not 1 <= args.stack_size <= exp.MAX_STACK_SIZE:
         print(f"[experiment] --stack-size must be 1..{exp.MAX_STACK_SIZE}", file=sys.stderr)
@@ -834,7 +846,7 @@ def main(argv: list[str] | None = None) -> int:
 
     state: dict[str, Any] = {
         "experiment_id": experiment_id,
-        "run_number": exp.next_run_number(ROOT, area),
+        "run_number": exp.next_run_number(ROOT, area, also_count=args.count_runs_in),
         "area": area,
         "seed": seed,
         "k_max": args.k_max,
