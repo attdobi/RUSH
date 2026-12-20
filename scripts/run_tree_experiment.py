@@ -115,6 +115,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Extra drafter calls per split attempt that see measured results "
                          "of the earlier candidates (0 = one drafter call per cycle, "
                          "matching the knowledge-graph loop).")
+    ap.add_argument("--carry-over", type=int, default=1,
+                    help="Best rejected questions per leaf that are asked again, on more "
+                         "fit items, the next time that leaf is tried (default 1; 0 = off). "
+                         "They join that attempt's chance-test family and the gate still "
+                         "decides.")
     ap.add_argument("--splits-per-cycle", type=int, default=1)
     ap.add_argument("--criterion", choices=list(CRITERIA), default="gini")
     ap.add_argument("--min-gain", type=float, default=0.01)
@@ -170,7 +175,8 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
     return TreeConfig(
         area=args.area, models=models, seed=seed, drafter_model=args.drafter_model,
         k_max=args.k_max, batch_n=args.batch_n, candidates=args.candidates,
-        refine_rounds=args.refine_rounds, splits_per_cycle=args.splits_per_cycle,
+        refine_rounds=args.refine_rounds, carry_over=args.carry_over,
+        splits_per_cycle=args.splits_per_cycle,
         criterion=args.criterion, min_gain=args.min_gain, min_leaf=args.min_leaf,
         max_depth=args.max_depth, max_leaves=args.max_leaves,
         chance_alpha=args.chance_alpha, permutations=args.permutations,
@@ -245,7 +251,8 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
             fit_calls += (batch * m if depth_k else 0) + fit_seen * m * config.splits_per_cycle
         else:
             fit_calls += batch * m * depth_k
-        per_attempt = config.candidates * (1 + config.refine_rounds)
+        per_attempt = config.candidates * (1 + config.refine_rounds) + (
+            config.carry_over if k > 1 else 0)
         candidate_calls += fit_seen * m * per_attempt * config.splits_per_cycle
         gate_calls += gate_n * m * config.splits_per_cycle
     calls = {

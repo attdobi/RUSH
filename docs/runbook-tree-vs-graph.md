@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 931 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 934 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -171,6 +171,17 @@ The tree run checks `--max-cost-usd` before each batch of router calls and befor
 **Measured, graph arm of the small test run (20 December 2026, 40/40/80, v0.1, two cycles):** $0.74 in 4 min 53 s with no request error. Luna low: 84 calls, 862,638 input tokens (all written to the cache, none read), 65,325 output tokens of which 24,615 reasoning, $0.14. Gemini 3.1 Flash-Lite: 240 calls, 2,099,657 input tokens (1,362,243 cached), 68,263 output, $0.32. Astra medium drafter: 2 calls, 22,499 input (21,305 cache writes), 1,611 output with 0 reasoning tokens reported, $0.28. Neither drafted edit passed the gate, so the policy stayed at v0.1. On the 80 validation images Gemini was right 86% of the time and Luna 68% (Luna answered `not_gen_ai` 77% of the time on a balanced set); the two agreed on 57 images, 88% of them right.
 
 Found in that run and fixed afterwards: Luna batches of 10 hit the 2,000 token output cap on 6 of 24 calls (all reasoning, no JSON), so 60 images were re-asked one at a time, and the six cut-off calls were billed but missing from RUSH's ledger. A batched OpenAI call now gets the per-image cap times the batch size (at most 32,000), and a billed call with no usable reply is booked in `costs.jsonl` with an `error` field. Not fixed: on Chat Completions GPT-6 models write the whole prompt to the cache by default (1.25 times input) and a batch's images make every prompt different, so nothing is read back; an explicit cache breakpoint is documented only for the Responses API.
+
+**Measured, tree arm of the small test run (20 December 2026, 40/40/80):**
+
+| Run | What it did | Cost | Result |
+| --- | --- | --- | --- |
+| `texp-20261220T035330-3801b1` | from one leaf, drafter `text_only` | $0.14 | no split (the drafter saw neither images nor policy), one leaf, 0.50 |
+| `texp-20261220T040007-19172d` | from the v0.1 seed tree (4 questions) | $0.39 | could not grow: its one mixed leaf sits at depth 4 = default `--max-depth 4`. Validation: Gemini 0.76, Luna 0.53 (Luna said yes 5 times in 636), graph arm 0.86 and 0.68 |
+| `texp-20261220T040957-619515` | Decisions readout of that tree, `--k-max 0`, ask scope `tree` | $0.034 | 0.51 (yes 5 times in 1,120), no answer changed on two repeats, $0.17 per 1,000 decisions |
+| `texp-20261220T041240-865e4a` | regrow, `--max-depth 6`, drafter sees images | $0.60 | no split: best question gain 0.124, chance test p 0.030 against 0.017; seed tree rescored within 1 to 2 labels of 80 |
+
+Cascade on the Decisions traces (threshold picked on gate, read on validation): with Gemini reading the full policy as the second source, 64% escalated, 0.850 accuracy at $1.00 per 1,000 decisions, against Gemini alone at 0.863 and $1.30. The tree contributed only the not_gen_ai images it was sure of. Since then the best rejected question is carried to the next try at the same leaf (`--carry-over`, default 1).
 
 A live graph run also mirrors its state to Postgres when `RUSH_DB_URL` or the default database answers. Point `RUSH_DB_URL` at a scratch database for a test run that should stay out of a shared one. The files under `data/experiments/` are complete either way.
 

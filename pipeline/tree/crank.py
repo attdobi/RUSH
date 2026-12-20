@@ -95,6 +95,10 @@ class TreeConfig:
     batch_n: int = 20
     candidates: int = 3
     refine_rounds: int = 0
+    # Best rejected questions per leaf that are asked again, on more fit
+    # data, the next time that leaf is tried (they join the Bonferroni family
+    # there, and the gate still decides). 0 turns it off.
+    carry_over: int = 1
     splits_per_cycle: int = 1
     criterion: str = "gini"
     min_gain: float = 0.01
@@ -130,6 +134,8 @@ class TreeConfig:
             raise ValueError(f"candidates must be 1..{MAX_CANDIDATES_HARD_CAP}")
         if self.refine_rounds < 0 or self.splits_per_cycle < 1:
             raise ValueError("refine_rounds must be >= 0 and splits_per_cycle >= 1")
+        if self.carry_over < 0:
+            raise ValueError("carry_over must be >= 0")
         if self.criterion not in growth.CRITERIA:
             raise ValueError(f"criterion must be one of {growth.CRITERIA}")
         if self.min_leaf < 1 or self.max_depth < 1 or self.max_leaves < 2:
@@ -615,8 +621,16 @@ class TreeCrank:
 
     def _attempt_split(
         self, leaf_id: str, members: Sequence[growth.Sample], *, k: int, j: int,
-        tried: list[str],
+        tried: list[str], carried: list[tuple[str, str]] | None = None,
     ) -> dict[str, Any]:
+        """Draft, test and gate one split at ``leaf_id``.
+
+        ``carried`` holds (question, rationale) pairs rejected at this leaf
+        before, the near misses: they are asked again on today's members next
+        to the drafter's new questions. On return the list holds this
+        attempt's near misses (or nothing, if the leaf was split).
+        """
+        carried = carried if carried is not None else []
         cfg = self.config
         tree = self.tree
         leaf = tree.node(leaf_id)
@@ -639,6 +653,13 @@ class TreeCrank:
 
         tested: list[tuple[str, str]] = []  # (question text, rationale)
         previous: list[dict[str, Any]] = []
+        from pipeline.tree.model import question_id as _qid
+
+        record["carried_questions"] = [q for q, _ in carried]
+        for question, rationale in carried:
+            self._ask_question(Question(_qid(question), question), pairs,
+                               phase="candidates", k=k)
+            tested.append((question, rationale))
         for round_no in range(1 + cfg.refine_rounds):
             messages = build_question_messages(
                 tree=tree, leaf_id=leaf_id, class_counts=counts, examples=examples,
@@ -690,7 +711,19 @@ class TreeCrank:
             for q, r in tested
         ]
         record["candidates"] = [ev.to_dict() for ev in evals]
+        carried_texts = set(record["carried_questions"])
+        for row in record["candidates"]:
+            row["carried"] = row["question"] in carried_texts
         best = growth.choose_best(evals)
+        # Near misses for the next try at this leaf: rejected, but they
+        # separated the classes at least a little.
+        near = sorted(
+            (ev for ev in evals if not ev.valid and ev.gain > 0 and ev.n_yes and ev.n_no),
+            key=lambda ev: (-ev.gain, ev.p_value if ev.p_value is not None else 1.0,
+                            ev.question_id),
+        )[: cfg.carry_over]
+        carried[:] = [(ev.question, ev.rationale) for ev in near]
+        record["carry_next"] = [ev.question for ev in near]
         if best is None:
             record["status"] = "no_valid_split"
             record["reason"] = (
@@ -741,6 +774,8 @@ class TreeCrank:
             ),
         }
         if accept:
+            carried.clear()  # the leaf is split; its children start fresh
+            record["carry_next"] = []
             self.tree = candidate_tree
             self.versions.append((k, candidate_tree))
             self.state["n_accepted"] = n_accepted + 1
@@ -957,6 +992,7 @@ class TreeCrank:
         self._write()
         failed_leaves: dict[str, int] = {}
         tried_by_leaf: dict[str, list[str]] = {}
+        carried_by_leaf: dict[str, list[tuple[str, str]]] = {}
         fit_seen: list[str] = []
         try:
             # ---- k = 0: the starting tree on the gate items
@@ -1022,6 +1058,7 @@ class TreeCrank:
                     attempt = self._attempt_split(
                         leaf_id, by_leaf[leaf_id], k=k, j=j,
                         tried=tried_by_leaf.setdefault(leaf_id, []),
+                        carried=carried_by_leaf.setdefault(leaf_id, []),
                     )
                     cycle["splits"].append(attempt)
                     if attempt["status"] == "accepted":

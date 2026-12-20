@@ -203,7 +203,8 @@ def test_estimate_prints_bounds_and_touches_nothing(
     calls = est["worst_case_router_calls"]
     # k_max 2, batch 15, 3 routers, 3 candidates, stump start -> deepest path 2.
     assert calls["gate_baseline"] == 0 and calls["fit"] == 15 * 3 * 0 + 15 * 3 * 1
-    assert calls["candidates"] == (15 + 30) * 3 * 3 and calls["gate"] == 2 * 20 * 3
+    # From the second cycle on, the carried near miss is asked again (--carry-over 1).
+    assert calls["candidates"] == 15 * 3 * 3 + 30 * 3 * (3 + 1) and calls["gate"] == 2 * 20 * 3
     assert calls["validation"] == 20 * 3 * 2 and calls["repeat"] == 3 * 3 * 2 * 10
     assert calls["total"] == sum(v for k, v in calls.items() if k != "total")
     assert est["worst_case_drafter_calls"] == 2 * 3

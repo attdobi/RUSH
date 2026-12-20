@@ -428,3 +428,65 @@ def test_a_router_that_only_fails_unpriced_stops_the_run(tmp_path: Path) -> None
     assert "may still have been billed" in state["error"]
     # One chunk (concurrency x 8) went out, then the check stopped the run.
     assert router.n_calls == 8 and state["benchmark"] is None
+
+
+NEAR = "Are there sharp highlights in both eyes?"
+
+
+def _weak_oracle(truth: dict[str, str]):
+    """NEAR tracks the label on about three images in four; the rest is noise."""
+    near = question_id(NEAR)
+    base = _oracle(truth)
+
+    def _strategy(model_id: str, image: ImageRef, question: Question) -> str:
+        if question.question_id == near:
+            right = YES if truth[image.image_id] == "gen_ai" else NO
+            wrong = NO if right == YES else YES
+            digest = hashlib.sha256(f"near|{image.key}".encode()).digest()
+            return wrong if digest[0] % 4 == 0 else right
+        return base(model_id, image, question)
+
+    return _strategy
+
+
+def _drafter_sequence(*rounds: tuple[str, ...]):
+    """Call n returns ``rounds[n]`` (the last one repeats)."""
+    state = {"n": 0}
+
+    def _chat(messages: list[dict[str, Any]], **_: Any) -> str:
+        questions = rounds[min(state["n"], len(rounds) - 1)]
+        state["n"] += 1
+        return json.dumps({"candidates": [{"question": q, "rationale": "scripted"}
+                                          for q in questions]})
+
+    return _chat
+
+
+@pytest.mark.parametrize("carry_over", [1, 0])
+def test_a_near_miss_is_asked_again_on_more_fit_items(tmp_path: Path, carry_over: int) -> None:
+    plan, truth, images = _world()
+    # min_gain 0.99 rejects every question, so the cycle 1 near miss is the
+    # best rejected one; cycle 2 must ask it again on the new fit items.
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, k_max=2, min_gain=0.99,
+                   routers=[FakeRouter(m, strategy=_weak_oracle(truth)) for m in MODELS],
+                   drafter=_drafter_sequence((NEAR, NOISE), (NOISE + " Really?",)),
+                   carry_over=carry_over)
+    state = crank.run()
+    first, second = (c["splits"][0] for c in state["cycles"][1:3])
+    assert first["status"] == "no_valid_split" and second["status"] == "no_valid_split"
+    assert first["carried_questions"] == []
+    if carry_over:
+        assert first["carry_next"] == [NEAR]
+        assert second["carried_questions"] == [NEAR]
+        near_rows = [row for row in second["candidates"] if row["question"] == NEAR]
+        assert len(near_rows) == 1 and near_rows[0]["carried"] is True
+        assert near_rows[0]["n"] == second["n_samples"] > first["n_samples"]
+    else:
+        assert first["carry_next"] == [] and second["carried_questions"] == []
+        assert all(row["question"] != NEAR for row in second["candidates"])
+
+
+def test_carry_over_must_not_be_negative(tmp_path: Path) -> None:
+    plan, truth, images = _world()
+    with pytest.raises(ValueError, match="carry_over"):
+        _crank(tmp_path, plan=plan, truth=truth, images=images, carry_over=-1).run()
