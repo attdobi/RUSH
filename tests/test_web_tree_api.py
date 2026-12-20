@@ -257,3 +257,63 @@ def test_routes_are_served_and_read_only(web_server) -> None:
     # The run folder itself is not a static path.
     status, _ = _request(web_server, "GET", "/data/tree-experiments/texp-http/experiment.json")
     assert status == 404
+
+
+def _forest_record(forest_id: str, area: str = "MNIST_Digits") -> dict:
+    tree = {"schema": "rush-policy-tree/1", "area": area, "classes": ["0", "1"], "version": "t2",
+            "n_leaves": 2, "max_depth": 1, "meta": {},
+            "nodes": [{"node_id": "r", "kind": "question", "label": "0", "question": "Is there a loop?",
+                       "question_id": "q1", "default_branch": "no"},
+                      {"node_id": "r.n", "kind": "leaf", "label": "1"},
+                      {"node_id": "r.y", "kind": "leaf", "label": "0"}]}
+    scores = {"validation": {"n_samples": 100, "accuracy": 0.9, "recall": 0.9, "fpr": 0.1, "secret": 1}}
+    return {
+        "schema": "rush.tree_forest.v1", "forest_id": forest_id, "status": "completed", "live": True,
+        "area": area, "classes": ["0", "1"], "models": ["m1", "m2"],
+        "split_plan": "/home/someone/RUSH/data/split-plans/plan.json",
+        "tree_args": ["--split-plan", "/home/someone/RUSH/data/split-plans/plan.json"],
+        "started_at": "2026-12-20T21:00:00Z", "runs": [{"tree": "t1", "status": "completed", "cost_usd": 1.2,
+                                                         "drafter_quality": {"x": 1}}],
+        "questions": [{"question_id": "q1", "question": "Is there a loop?", "rule": "R1", "sign": 1}],
+        "trees": {"t1": {"tree": tree, "scores": scores}, "t2": {"tree": tree, "scores": scores}},
+        "best_single_by_validation_accuracy": "t1",
+        "convergence": {"n_trees": 2, "mean_rule_jaccard": 1.0, "pairs": [{"a": "t1", "b": "t2", "rule_jaccard": 1.0}]},
+        "merges": {"fit": {"tree": tree, "scores": scores,
+                           "gate_vs_best": {"pass": True, "flips": {"good": 3, "bad": 0, "sign_p": 0.12,
+                                                                    "good_ids": ["a", "b", "c"]}}},
+                   "llm": {"model": "m", "usage": [{"input_tokens": 5}], "error": None, "tree": tree,
+                           "rationale": "merged", "scores": scores, "gate_vs_best": {"pass": False}}},
+    }
+
+
+def test_forest_endpoints_list_and_serve_an_allowlisted_record(tmp_path: Path) -> None:
+    from pipeline.web import handlers_tree as ht
+
+    root = tmp_path / "data" / "tree-forests"
+    for fid, area in (("fexp-20261220T210000-aaaaaa", "MNIST_Digits"), ("fexp-20261219T210000-bbbbbb", "Generative_AI")):
+        (root / fid).mkdir(parents=True)
+        (root / fid / "forest.json").write_text(json.dumps(_forest_record(fid, area)), encoding="utf-8")
+    (root / "not-a-forest").mkdir()
+
+    status, body = ht.handle_list_tree_forests(tmp_path, {"area": ["MNIST_Digits"]})
+    assert status == 200 and [f["forest_id"] for f in body["forests"]] == ["fexp-20261220T210000-aaaaaa"]
+    row = body["forests"][0]
+    assert row["n_trees"] == 2 and row["merged"] == ["fit", "llm"] and row["best_single"] == "t1"
+
+    status, body = ht.handle_get_tree_forest(tmp_path, "fexp-20261220T210000-aaaaaa")
+    forest = body["forest"]
+    text = json.dumps(forest)
+    assert "tree_args" not in forest and "/home/" not in text and "someone" not in text
+    assert forest["split_plan"] == "plan.json"
+    assert "drafter_quality" not in forest["runs"][0] and "usage" not in forest["merges"]["llm"]
+    assert "good_ids" not in text and forest["merges"]["fit"]["gate_vs_best"]["flips"] == {"good": 3, "bad": 0, "sign_p": 0.12}
+    assert "secret" not in forest["trees"]["t1"]["scores"]["validation"]
+    assert forest["trees"]["t1"]["tree"]["nodes"][0]["question"] == "Is there a loop?"
+    assert forest["questions"][0]["rule"] == "R1"
+
+    for bad in ("../x", "texp-20261220T210000-aaaaaa", "fexp-"):
+        with pytest.raises(APIError):
+            ht.handle_get_tree_forest(tmp_path, bad)
+    with pytest.raises(APIError) as excinfo:
+        ht.handle_get_tree_forest(tmp_path, "fexp-20991231T000000-cccccc")
+    assert excinfo.value.status == 404

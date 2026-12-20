@@ -95,6 +95,43 @@
       </div>`;
   }
 
+  // The core idea (Attila, 2026-12-20 22:04 UTC): someone who holds a hand over a stove learns
+  // "fire causes heat, which damages cells when I hold my hand close for too long", not "the
+  // blue ring causes pain", and needs no new test on the neighbor's stove, a turned hand or a
+  // red campfire. Priors prevent overfitting. Each case: where the hand goes, then what the rule
+  // learned from the example says and what the fundamental rule says, with each answer's kind.
+  const stove = [
+    ['This stove, blue flame', 'The case it was learned from.',
+      ['Pain', 'The one case it saw.', 'right'],
+      ['Pain', 'Fire makes heat, and the hand is close.', 'right']],
+    ['The neighbor’s stove', 'A different stove with the same flame.',
+      ['Not sure', 'Another stove: it needs its own test.', 'test'],
+      ['Pain', 'Any fire makes heat.', 'right']],
+    ['Same flame, hand turned', 'The palm faces the other way.',
+      ['Not sure', 'A turned hand: it needs its own test.', 'test'],
+      ['Pain', 'Turning the hand does not change the heat.', 'right']],
+    ['A red campfire', 'A slightly cooler flame of another color.',
+      ['No pain', 'Red is not a blue ring, so it misses a real burn.', 'miss'],
+      ['Pain', 'A red flame is a little cooler than a blue one, but it is still fire.', 'right']],
+    ['A blue ring, gas off', 'The same ring, cold.',
+      ['Pain', 'It sees a blue ring: a false alarm.', 'false'],
+      ['No pain', 'No fire, no heat.', 'right']]
+  ];
+  const STOVE_KIND = { right: 'Right', test: 'Needs a new test', miss: 'Missed', false: 'False alarm' };
+  const stoveTally = (col) => {
+    const kinds = stove.map((c) => c[col][2]);
+    const n = (k) => kinds.filter((x) => x === k).length;
+    const parts = [`${n('right')} of ${stove.length} right`];
+    if (n('test')) parts.push(`${n('test')} new tests`);
+    if (n('miss')) parts.push(`${n('miss')} missed`);
+    if (n('false')) parts.push(`${n('false')} false alarm`);
+    return parts.join(' · ');
+  };
+  const stoveAnswer = (i, col) => {
+    const [word, why, kind] = stove[i][col];
+    return `<p class="stove-verdict is-${kind}"><b>${word}</b><small>${STOVE_KIND[kind]}</small></p><p class="stove-why">${why}</p>`;
+  };
+
   host.innerHTML = `
     <div class="intro-spread">
       <div class="intro-copy">
@@ -114,10 +151,39 @@
     </div>
     <nav class="about-jumps" aria-label="On this page">
       <span class="ui-kicker" aria-hidden="true">On this page</span>
+      <a href="#about-rules">${icon('M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8Z')}The core idea ${down}</a>
       <a href="#about-example">${icon('M18 5a8 8 0 1 0 2 10M18 2v5h-5')}Review loop ${down}</a>
       <a href="#about-prices">${icon('M12 2v20m5-15H9a2.5 2.5 0 0 0 0 5h6a2.5 2.5 0 0 1 0 5H7')}Model costs ${down}</a>
       <a href="#about-details">${icon('M12 6C9 4 6 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-1.5-10 1v13')}Technical reference ${down}</a>
     </nav>
+    <section class="topic" id="about-rules" aria-labelledby="rules-title">
+      ${head('The core idea', 'Learn the rule, <em>not the example</em>', '', 'rules-title')}
+      <p class="topic-lede" data-reveal>Hold your hand over a stove once, and you do not learn “the blue ring causes pain”. You learn “fire makes heat, and heat damages skin held close for too long”. You do not go to the neighbor’s house to test it again on their stove, turn your hand to test it, or try a red campfire. Pick where the hand goes:</p>
+      <div class="stove" data-reveal>
+        <div class="stove-cases" role="group" aria-label="Where the hand goes">
+          ${stove.map(([name], i) => `<button type="button" class="stove-case" data-stove="${i}" aria-pressed="${i === 0}">${name}</button>`).join('')}
+        </div>
+        <p class="stove-case-note" id="stoveCaseNote">${stove[0][1]}</p>
+        <div class="stove-rules">
+          <article class="stove-rule is-example">
+            <p class="overline">Learned from the example</p>
+            <h3>“The blue ring causes pain.”</h3>
+            <div class="stove-answer" data-stove-col="2" aria-live="polite">${stoveAnswer(0, 2)}</div>
+            <p class="stove-tally">Over all five: ${stoveTally(2)}</p>
+          </article>
+          <article class="stove-rule is-rule">
+            <p class="overline">The fundamental rule</p>
+            <h3>“Fire makes heat, and heat damages skin held close for too long.”</h3>
+            <div class="stove-answer" data-stove-col="3" aria-live="polite">${stoveAnswer(0, 3)}</div>
+            <p class="stove-tally">Over all five: ${stoveTally(3)}</p>
+          </article>
+        </div>
+        <div class="stove-priors">
+          <div><b>Priors do the work.</b> The rule rests on what you already know: heat does the harm, not color; turning the hand changes nothing; a flame’s color tracks its heat. Strong priors keep a person from overfitting, so a few examples are enough. Our bet, which we are testing, is that an AI labeler reading a written policy can learn the same way.</div>
+          <div><b>What it means here.</b> RUSH keeps what the judges learn as a written policy. A knowledge graph can hold concepts and causes like these, so an edit can state the fundamental rule. A decision tree grown only from the examples it saw has no such priors and can settle on a surface cue, its own blue ring, such as an image’s size or shape. Our bet, which the next experiments test: priors like these let a knowledge graph learn from fewer examples than a tree.</div>
+        </div>
+      </div>
+    </section>
     <section class="topic demo-showcase" aria-labelledby="demos-title">
       ${head('Hosted demos', 'See the loop in motion', '<p class="context-note">Two interactive demos. Each opens in a new tab.</p>', 'demos-title')}
       <div class="demo-cards" data-reveal>
@@ -218,6 +284,15 @@
     if (walk.getBoundingClientRect().top < 0) walk.scrollIntoView({ block: 'start', behavior: gentle() });
   }
   buttons.forEach((b, i) => b.addEventListener('click', () => selectStep(i)));
+  const stoveBox = host.querySelector('.stove');
+  stoveBox?.addEventListener('click', (event) => {
+    const pick = event.target.closest('[data-stove]');
+    if (!pick) return;
+    const i = Number(pick.dataset.stove);
+    stoveBox.querySelectorAll('[data-stove]').forEach((b) => b.setAttribute('aria-pressed', String(b === pick)));
+    stoveBox.querySelector('#stoveCaseNote').textContent = stove[i][1];
+    stoveBox.querySelectorAll('[data-stove-col]').forEach((el) => { el.innerHTML = stoveAnswer(i, Number(el.dataset.stoveCol)); });
+  });
   next.addEventListener('click', () => stepFromButton((current + 1) % steps.length));
   previous.addEventListener('click', () => stepFromButton(Math.max(0, current - 1)));
   // Arrow keys move along the stages, as they would on a row of tabs.

@@ -12,7 +12,7 @@ const [, , base, prefix] = process.argv;
 assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
 const origin = new URL(base).origin;
 assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
 // A fresh clone has no run outputs. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing run file as optional.
 const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/runs\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
 const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
@@ -255,8 +255,9 @@ async function testScreen(browser, width, height) {
     await page.waitForTimeout(250);
     assert.ok(await at('#policyGraphSvg').isVisible(), 'The old Explore address opens the graph');
     assert.equal(await at('.pgx-modes [data-graph-mode="map"]').getAttribute('aria-pressed'), 'true');
-    // With the graph, the cycle timeline is hidden and only the run's final policy links show.
-    assert.equal(await at('#experimentKgCycles .hx-stepper').isVisible(), false, 'The cycle timeline is hidden with the graph');
+    // With the graph, the strip of how it grew shows one card per closed cycle, with the final policy links.
+    const growthCards = await at('#experimentKgCycles .kgg-card').count();
+    if (growthCards) assert.ok(await at('#experimentKgCycles .kgg-card').first().isVisible(), 'The graph shows how it grew');
     const finalLinks = await at('#experimentKgCycles .experiment-kg-artifact a').count();
     if (finalLinks) assert.ok(await at('#experimentKgCycles .experiment-kg-artifact a').first().isVisible(), 'The final policy links show with the graph');
     await at('.pgx-modes [data-graph-mode="records"]').click();

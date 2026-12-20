@@ -13,6 +13,7 @@ The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated i
 
 | View | Menu | Address |
 | --- | --- | --- |
+| [The core idea](#the-core-idea) | Overview, then The core idea | `#about-rules` |
 | [About](#about) | Overview, then Review loop | `#about-example` |
 | [Model costs](#model-costs) | Overview, then Model costs | `#about-prices` |
 | [Prompt lab](#prompt-lab) | Prompt lab | `#lab` |
@@ -21,6 +22,12 @@ The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated i
 | [Adjudicate](#adjudicate) | Results, then Review | `#adjudicate` |
 | [Benchmarks](#benchmarks) | Results, then Benchmarks | `#benchmarks` |
 | [Technical reference](#technical-reference) | Overview, then Technical reference | `#about-details` |
+
+## The core idea
+
+**Menu:** Overview, then **The core idea** under "On this page". **Address:** `#about-rules`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#about-rules)
+
+"Learn the rule, not the example": hold your hand over a stove once and you learn that fire makes heat and heat damages skin, not that the blue ring causes pain. Pick one of five situations (this stove, the neighbor's stove, a turned hand, a red campfire, a blue ring with the gas off) to see how the rule learned from the example and the fundamental rule each answer it. The page states as a bet, which the experiments test, that priors like these let an AI labeler learn from a few examples.
 
 ## About
 
@@ -48,10 +55,10 @@ The Prompt lab shows the policy the judges read, how it was learned and why each
 
 | Part | Address | What it shows |
 | --- | --- | --- |
-| Graph | `#lab` (records: `#lab-records`) | The knowledge graph of versioned guidelines. Select a node to read the rule, trace related clauses and step through a run's cycles. |
+| Graph | `#lab` (records: `#lab-records`) | The knowledge graph of versioned guidelines. Select a node to read the rule, trace related clauses and step through a run's iterations: one card per iteration shows how the graph grew, with its missed and false positive rates. |
 | Tree | `#policy-tree` | The decision tree for each accepted version. It traces the path behind a decision, plots the score after each accepted split and sets the tree run beside a knowledge graph run on the same items. |
 | Sandbox | `#lab-sandbox` | Twelve made-up examples. Change a training label and watch the tree refit, then replay the decisions that changed. Nothing is saved, and no policy or run is updated. |
-| Audit | `#lab-history` | How each cycle changed the policy and why: what each accepted edit changed, the images behind it, and the net change since the first cycle. |
+| Audit | `#lab-history` | How each iteration changed the policy and why: the path on missed against false positives with the key rule of each step, what each accepted edit changed, the images behind it, and the net change since the first iteration. |
 | Prompt | `#lab-prompt` | The compiled policy: every guideline file of one version joined into the single document a judge labels from, in full or compressed form. |
 
 More in this repository: the [Prompt lab review guide](prompt-lab.md) has step by step exercises for the sandbox and the graph, and the policy files themselves are in [`policy-graph/`](../policy-graph/).
@@ -60,7 +67,7 @@ More in this repository: the [Prompt lab review guide](prompt-lab.md) has step b
 
 **Menu:** Run. **Address:** `#loop`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#loop)
 
-Set up and start a policy experiment, and follow past runs. Use **Edit panel** to see every judge, and filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, the drafter, the gate and the benchmark before starting. **Allow paid calls** starts unchecked, and a live run can incur charges. Below the form, **Run history** shows each run's learning curve, how each judge did, and each cycle's edit with the gate's decision.
+Set up and start a policy experiment, and follow past runs. Use **Edit panel** to see every judge, and filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, the drafter, the gate and the benchmark before starting. **Allow paid calls** starts unchecked, and a live run can incur charges. Below the form, **Run history** shows each run's path on missed (1 − recall) against false positives, lower left being better, with the key rule each step learned (**One metric** shows the older learning curve), why edits were kept or dropped, how each judge did, and each iteration's edit with the gate's decision.
 
 More in this repository: [What the loop learns](../README.md#what-the-loop-learns) in the README, the [experiment design](RESEARCH.md), and [one mini-batch, end to end](DESIGN-minibatch-gradient-descent.md).
 
@@ -68,7 +75,7 @@ More in this repository: [What the loop learns](../README.md#what-the-loop-learn
 
 **Menu:** Results, then **Summary**. **Address:** `#summary`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#summary)
 
-Results image by image. Pick a run, a cycle and a set of images. Images the judges got wrong come first. Open one to read each judge's reasoning and the clauses it cited. A majority can repeat a common error, so check the reasoning as well as the vote count.
+Results image by image. Pick a run, an iteration and a set of images. Images the judges got wrong come first. Open one to read each judge's reasoning and the clauses it cited. A majority can repeat a common error, so check the reasoning as well as the vote count.
 
 ## Adjudicate
 

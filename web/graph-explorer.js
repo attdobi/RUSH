@@ -1474,9 +1474,9 @@
     if (!list.length) return '';
     const run = list[0].run;
     const words = { added: 'added it', modified: 'edited it', removed: 'removed it' };
-    const items = list.map(item => `<li class="${item.kept ? 'is-kept' : 'is-dropped'}"><button type="button" class="pgx-trail" data-trail-k="${esc(item.k)}">Cycle ${esc(item.k)}</button><span>${esc(words[item.change] || item.change)}, ${item.kept ? `kept as ${esc(item.version)}` : 'not kept'}</span></li>`).join('');
+    const items = list.map(item => `<li class="${item.kept ? 'is-kept' : 'is-dropped'}"><button type="button" class="pgx-trail" data-trail-k="${esc(item.k)}">Iteration ${esc(item.k)}</button><span>${esc(words[item.change] || item.change)}, ${item.kept ? `kept as ${esc(item.version)}` : 'not kept'}</span></li>`).join('');
     const body = `<ol class="pgx-history pgx-trail-list">${items}</ol>
-      <p class="pgx-quiet">Select a cycle to read its trail: the images, the votes, the edit and the gate's decision.</p>`;
+      <p class="pgx-quiet">Select an iteration to read its trail: the images, the votes, the edit and the gate's decision.</p>`;
     return fold('trail', run != null ? `In run #${run}` : 'In this run', plural(list.length, 'change'), body, open.has('trail'));
   }
 

@@ -33,7 +33,9 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
    Download and Digest links, under the run picker. The graph has its own version stepper. */
 #policyEvolution:not([data-lab-mode="graph"],[data-lab-mode="history"]) #experimentKgCycles {display:none}
 #policyEvolution[data-lab-mode="graph"] #experimentKgCycles {justify-content:flex-end;margin:-8px 0 10px;padding:0 4px 0 0;border:0;border-radius:0;background:none;box-shadow:none}
-#policyEvolution[data-lab-mode="graph"] #experimentKgCycles :is(.hx-stepper,.hx-stepper-meta > .experiment-kg-note:not(.experiment-kg-artifact)) {display:none}
+/* The graph shows how it grew, one card per cycle (Attila, 2026-12-20: a growth view for the graph like the trees' strip). */
+#policyEvolution[data-lab-mode="graph"] #experimentKgCycles .hx-stepper-meta > .experiment-kg-note:not(.experiment-kg-artifact) {display:none}
+#policyEvolution[data-lab-mode="graph"] #experimentKgCycles .hx-stepper {flex:1 1 100%}
 @media(max-width:700px) {
   #policyEvolution[data-lab-mode="graph"] #experimentKgCycles {justify-content:flex-start;margin:-4px 0 12px;padding:0}
 }

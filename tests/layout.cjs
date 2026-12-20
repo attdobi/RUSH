@@ -31,7 +31,8 @@ const assert = require('node:assert/strict');
   assert.equal(await page.locator('.model-pick--local .model-select-input:checked').count(),0);
   await page.click('#resetPanel');
   assert.equal(await page.locator('.model-select-input:checked').count(),3);
-  await page.waitForSelector('#experimentChart svg');
+  // The run's progress opens on recall against false positives; one metric over the cycles is the fallback.
+  await page.waitForSelector('#experimentTrade svg, #experimentChart svg');
   await snap('history','#run-history');await snap('ledger','#experimentLedger');
   // The policy graph is in the Prompt lab, which shows the Run section's policy block on its own.
   await page.click('button[data-view="lab"]');await page.waitForSelector('body.view-lab #policyGraphSvg g.policy-node');
