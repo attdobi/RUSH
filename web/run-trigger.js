@@ -549,9 +549,10 @@
   }
 
   function localReasoningLabel(modelId, level) {
-    // LM Studio calls Inkling's lowest level None, and it still reasons a
-    // little there; for Qwen and the rest none means thinking off.
-    if (level === 'none' && localReasoningLevels(modelId).choices.includes('minimal')) return 'None';
+    // LM Studio calls Inkling's lowest level None, but measured in RUSH
+    // (2026-12-20) it reasons about twice as much there as on Minimal or Low
+    // and is slowest; for Qwen and the rest none means thinking off.
+    if (level === 'none' && localReasoningLevels(modelId).choices.includes('minimal')) return 'None (reasons more)';
     return LOCAL_REASONING_LABELS[level] || level;
   }
 

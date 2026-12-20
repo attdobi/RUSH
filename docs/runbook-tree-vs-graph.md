@@ -76,7 +76,18 @@ Local calls have a 600 second limit (`RUSH_LOCAL_TIMEOUT_S`) where hosted calls 
 
 Reasoning for local judges (Attila, 20 December): thinking off by default, with a level picker. The Run page shows a Reasoning menu on each local model. Qwen and the other local models offer Off (the default), Low, Medium and High. Inkling 2 Mini cannot switch reasoning fully off, so it offers None, Minimal, Low, Medium and High and starts at Low. The levels and defaults live in `pipeline/providers/registry.py` (`local_reasoning_choices`, `local_reasoning_default`, the default being each entry's own `reasoning_effort`) and are mirrored in `web/run-trigger.js` between the `local-reasoning-levels` markers; `tests/test_local_reasoning_levels.py` keeps the two in step. The API (`local_reasoning` in the start payload) takes a level the model offers, or the older on/off boolean. `scripts/run_bulk_labeling.py --local-reasoning` takes `on`, `off` or any effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`), for example `--local-reasoning local/qwen3.8-27b=off,local/inkling-2-mini=minimal`. The experiment drivers have no switch yet and use the registry default.
 
-On 20 December 2026 the workstation was set to load models in priority order, one per card. LM Studio's own chat then showed Inkling 2 Mini at 78.9 tokens per second on low reasoning and 70.9 on minimal, and Qwen3.8 27B at 70 with thinking off, 55 on low and 26 on its default extra high. The RUSH measurement under that setup follows below.
+On 20 December 2026 the workstation was set to load models in priority order, one per card. Measured in RUSH afterwards, 10 Generative_AI dev_golden images per row (5 AI, 5 real), both models side by side unless noted, no errors or parse failures. Tokens per second here is output over the whole request; RUSH sends about 8,300 input tokens per Generative_AI image and 5,500 per MNIST image, so LM Studio's own generation speed is higher: Qwen 60 to 66 (any level), Inkling 77 to 79 alone and 71 to 74 while Qwen generates.
+
+| Model, reasoning | Seconds per image (slowest) | Output tokens per second | Reasoning tokens per image | Correct |
+| --- | --- | --- | --- | --- |
+| `local/qwen3.8-27b`, off | 14.1 (16.0); alone 14.6 | 35.6 | 0 | 5 of 10; alone 6 |
+| `local/qwen3.8-27b`, low | 25.1 (36.6) | 46.5 | 701 | 6 of 10 |
+| `local/inkling-2-mini`, none | 18.0 (24.4) | 59.9 | 683 | 5 of 10 |
+| `local/inkling-2-mini`, minimal | 11.6 (16.8) | 55.1 | 338 | 5 of 10 |
+| `local/inkling-2-mini`, low, alone | 10.3 (14.7) | 67.3 | 364 | 5 of 10 |
+| MNIST_Digits: Qwen off / Inkling minimal | 7.0 / 11.1 | 58.3 / 65.0 | 0 / 427 | 10 / 10 of 10 |
+
+Inkling's `none` is not off: it reasons about twice as much as on minimal or low and is its slowest setting, so the default is low and the picker labels None accordingly. On Generative_AI neither local model separates the classes yet (Inkling called all 10 images real at every level, Qwen 9 or 10 of 10), so accuracy there says nothing about the reasoning level. The older measurements below were taken with both models spread over both cards.
 
 ## 2. Smoke test the hosted models (**paid**, well under $1)
 
