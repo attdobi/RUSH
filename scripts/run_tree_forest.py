@@ -115,6 +115,9 @@ def parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, list[str]]:
     ap.add_argument("--analyse-only", action="store_true",
                     help="Free: no call at all. Re-score a finished forest from its stored "
                          "answers and reuse its stored model merge.")
+    ap.add_argument("--run-ended", action="store_true",
+                    help="With --analyse-only: the run's process is known to have ended, "
+                         "so a record still saying growing may be re-analysed.")
     ap.add_argument("--estimate", action="store_true")
     args, rest = ap.parse_known_args(argv)
     bad = [a for a in rest if a.split("=")[0] in RESERVED]
@@ -596,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
         return estimate(args, rest)
     targs = _tree_args(rest)
     live = bool(targs.live and targs.allow_spend)
-    if live and args.max_cost_usd is None:
+    if live and args.max_cost_usd is None and not args.analyse_only:
         print(f"{TAG} a live forest needs --max-cost-usd", file=sys.stderr)
         return 2
     if targs.mode != "tree":
@@ -681,10 +684,13 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
               forest_dir: Path, prev: dict[str, Any]) -> int:
     """Re-score a finished forest from its stored answers: no call, no spend.
     The record before the first re-analysis is kept as forest.original.json."""
-    if prev.get("status") == "growing":
-        print(f"{TAG} the forest's record says growing: let the run end (or stop it) and "
-              "re-analyse a copy, not a live folder", file=sys.stderr)
+    if prev.get("status") == "growing" and not args.run_ended:
+        print(f"{TAG} the forest's record says growing: let the run end. If its process "
+              "died, add --run-ended to re-analyse what it left", file=sys.stderr)
         return 2
+    # The forest's own shape comes from the record, not this command line.
+    args.trees = int(prev.get("trees_requested") or args.trees)
+    args.seed_base = int(prev.get("seed_base") or args.seed_base)
     paid_flags = {"--live", "--allow-spend"}
     stored = [a for a in (prev.get("tree_args") or []) if a not in paid_flags]
     given = [a for a in rest if a not in paid_flags]
@@ -693,9 +699,6 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
               f"(tree_args in forest.json), apart from --live and --allow-spend",
               file=sys.stderr)
         return 2
-    original = forest_dir / "forest.original.json"
-    if not original.is_file():
-        original.write_text(json.dumps(prev, indent=1), encoding="utf-8")
     args.readout_only = True
     rows = grow(args, rest, forest_dir, live=False)
     trees_dir = forest_dir / "trees"
@@ -703,6 +706,9 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
     if len(done) < 2:
         print(f"{TAG} {len(done)} usable tree(s); nothing to re-analyse", file=sys.stderr)
         return 2
+    original = forest_dir / "forest.original.json"
+    if not original.is_file():
+        original.write_text(json.dumps(prev, indent=1), encoding="utf-8")
     setup = _setup(targs)
     trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
              for r in done}
@@ -723,6 +729,8 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
                 "reserve_usd"):
         if key in prev:
             record[key] = prev[key]     # what the run itself used
+    if prev.get("status") == "growing":
+        record["status"] = "ended_early"   # its process died before the end
     (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     _print_summary(record)
     return 0

@@ -260,6 +260,12 @@ def test_answer_store_skips_a_torn_last_line(tmp_path: Path) -> None:
     store.put(__import__("pipeline.tree.answers", fromlist=["Answer"]).Answer(
         **json.loads(src[3])))
     assert len(AnswerStore(path)._rows) == 4
+    # A last row without its newline is kept, and the next append starts a new line.
+    path.write_text("\n".join(src[:2]))
+    store = AnswerStore(path)
+    store.put(__import__("pipeline.tree.answers", fromlist=["Answer"]).Answer(
+        **json.loads(src[2])))
+    assert len(AnswerStore(path)._rows) == 3
     path.write_text(src[0][:10] + "\n" + "\n".join(src[1:3]) + "\n")
     with pytest.raises(json.JSONDecodeError):
         AnswerStore(path)
@@ -295,6 +301,21 @@ def test_analyse_only_is_free_reuses_the_model_merge_and_reports_coverage(tmp_pa
     grown = json.loads((out / "forest.json").read_text())
     (out / "forest.json").write_text(json.dumps({**grown, "status": "growing"}))
     assert rtf.main(_forest_args(tmp_path, "--analyse-only")) == 2
+    # ... unless the run is known to have ended.
+    assert rtf.main(_forest_args(tmp_path, "--analyse-only", "--run-ended")) == 0
+    # The paid flags may differ from the run's command line.
+    assert rtf.main(_forest_args(tmp_path, "--analyse-only", "--live", "--allow-spend")) == 0
+    # A failed call is not an answer: one error row makes its image incomplete.
+    lines = (out / "answers.jsonl").read_text().splitlines()
+    used = {q["question_id"] for q in json.loads((out / "forest.json").read_text())["questions"]}
+    row = next(r for r in map(json.loads, lines) if r["question_id"] in used)
+    row["error"] = "timeout"
+    (out / "answers.jsonl").write_text("\n".join(lines + [json.dumps(row)]) + "\n")
+    before = json.loads((out / "forest.json").read_text())["coverage"]
+    assert rtf.main(_forest_args(tmp_path, "--analyse-only")) == 0
+    now = json.loads((out / "forest.json").read_text())["coverage"]
+    assert sum(c["complete"] for c in now.values()) == sum(
+        c["complete"] for c in before.values()) - 1
     # --no-llm-merge does not drop the stored merge.
     (out / "forest.json").write_text(json.dumps(grown))
     assert rtf.main(_forest_args(tmp_path, "--analyse-only", "--no-llm-merge")) == 0

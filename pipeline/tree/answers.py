@@ -183,22 +183,29 @@ class AnswerStore:
         self._by_item: dict[tuple[str, str], dict[str, str]] = {}
         self._lock = threading.Lock()
         if self.path is not None and self.path.exists():
-            lines = [ln for ln in self.path.read_text(encoding="utf-8").splitlines()
-                     if ln.strip()]
-            for n, line in enumerate(lines, start=1):
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    if n == len(lines):
-                        # A process killed mid-write leaves a torn last line:
-                        # cut it off the file, and that answer is asked again.
-                        data = self.path.read_bytes()
-                        cut = data.rstrip(b"\n").rfind(b"\n") + 1
-                        with self.path.open("r+b") as fh:
-                            fh.truncate(cut)
-                        break
+            self._load(self.path)
+
+    def _load(self, path: Path) -> None:
+        """Index every row. A process killed mid-write leaves a torn last
+        line: it is cut off the file (decided and cut from one read), and
+        that answer is asked again. A file whose last row lacks its newline
+        gets one, so the next append starts a line of its own."""
+        data = path.read_bytes()
+        lines = [ln for ln in data.decode("utf-8").splitlines() if ln.strip()]
+        for n, line in enumerate(lines, start=1):
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                if n != len(lines):
                     raise
-                self._index(Answer(**row))
+                cut = data.rstrip(b"\n").rfind(b"\n") + 1
+                with path.open("r+b") as fh:
+                    fh.truncate(cut)
+                return
+            self._index(Answer(**row))
+        if data and not data.endswith(b"\n"):
+            with path.open("ab") as fh:
+                fh.write(b"\n")
 
     def _index(self, answer: Answer) -> None:
         self._rows[(answer.image_key, answer.question_id, answer.model_id)] = answer
