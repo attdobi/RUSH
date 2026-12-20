@@ -72,10 +72,26 @@ def annotate_liveness(
     job = next((j for j in (jobs or []) if j.get("experiment_id") == exp_id), None)
     if job is not None:
         entry["stalled"] = not bool(job.get("running"))
+        if entry["stalled"]:
+            _count_closed_cycles(entry, state)
         return
     when = _parse_utc(last)
     now = now or datetime.now(timezone.utc)
     entry["stalled"] = when is None or (now - when).total_seconds() > STALL_AFTER_S
+    if entry["stalled"]:
+        _count_closed_cycles(entry, state)
+
+
+def _count_closed_cycles(entry: dict[str, Any], state: Mapping[str, Any]) -> None:
+    """A stalled run's open cycle never tried its edit: count only the cycles that closed."""
+    if "cycles_done" not in entry:
+        return
+    cycles = state.get("cycles") or []
+    entry["cycles_done"] = sum(
+        1 for c in cycles
+        if isinstance(c, Mapping) and isinstance(c.get("k"), int) and c["k"] >= 1
+        and c.get("status") not in ("open", "stopped")
+    )
 
 
 def handle_list_experiments(

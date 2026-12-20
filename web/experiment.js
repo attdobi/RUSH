@@ -977,7 +977,13 @@
       unfinished: `stopped without finishing${lastUpdate(exp) ? ` on ${longDate(lastUpdate(exp))}` : ''}, ${cycles.some((c) => c.k >= 1 && c.status === 'open')
         ? `during cycle ${cycles.filter((c) => c.k >= 1 && c.status === 'open').pop().k}` : `after ${plural(tried.length, 'cycle')}`} of ${exp.k_max ?? '?'}`
     }[exp.status] || String(exp.status || '');
-    const kept = tried.length
+    // Stacked drafts (PR 7 --stack-size): the gate judged stacks, not single edits.
+    const stackGates = tried.filter((c) => Array.isArray(c.stack_gate?.cycles) && c.stack_gate.cycles.length);
+    const stackDrafts = tried.filter((c) => c.stack).length;
+    const keptStacks = stackGates.filter((c) => c.status === 'accepted').length;
+    const kept = stackGates.length
+      ? `It took ${plural(stackDrafts, 'draft')} to the gate in ${plural(stackGates.length, 'stack')} and kept ${keptStacks ? plural(keptStacks, 'stack') : 'none'}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
+      : tried.length
       ? `It kept ${accepted.length} of ${plural(tried.length, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
       : `No edit has been tried yet; the policy is ${esc(exp.base_version)}.`;
     const startScores = baseline?.metrics?.test?.system;
@@ -1850,6 +1856,7 @@
     ['kept', 'Kept', 'good'],
     ['stacked', 'In a stack', 'cool'],
     ['chance', 'Gain within chance', 'flat'],
+    ['no_gain', 'No gain', 'flat'],
     ['rate_limit', 'Broke a rate limit', 'risk'],
     ['moved_nothing', 'Changed no validation image', 'flat'],
     ['failed_screen', 'Failed the training check', 'warm'],
@@ -1860,6 +1867,7 @@
     kept: 'The gate kept this edit.',
     stacked: 'The draft passed its training check and waited for the next drafts; the gate judges them together.',
     chance: 'Images moved, but no more turned right than turned wrong beyond chance.',
+    no_gain: 'Neither recall nor the false positive rate improved on the validation images.',
     rate_limit: 'Recall or the false positive rate moved past its tolerance, or both ended worse than at the start.',
     moved_nothing: 'The edit changed no answer on the validation images.',
     failed_screen: 'No draft passed the check on the training images, so nothing went to the gate.',
@@ -1881,7 +1889,10 @@
     const rule = gate.rule || {};
     if (Object.keys(rule).length) {
       if (rule.recall_ok === false || rule.fpr_ok === false || rule.anchor?.ok === false) return 'rate_limit';
-      if (rule.flip_ok === false || rule.improved === false) return 'chance';
+      if (rule.flip_ok === false) return 'chance';
+      // PR 7 calls this "chance" too; with no flip check recorded (records before it), the record
+      // only says that nothing improved.
+      if (rule.improved === false) return Object.keys(flips).length ? 'chance' : 'no_gain';
     }
     return 'other';
   }
@@ -1931,7 +1942,11 @@
       .map(([key, label]) => [label, rest.filter((r) => r.stage === key).length]).filter(([, n]) => n)
       .map(([label, n]) => `${n} ${lower(label)}`);
     const restLead = gates.length ? (reasons.length ? ` Of the others, ${reasons.join(', ')}.` : '') : (reasons.length ? ` The rest: ${reasons.join(', ')}.` : '');
-    const lead = `<p class="hx-why-lead"><b>${keptN} of ${plural(staged.length, 'edit')} kept.</b>${stackLines.length ? ` ${esc(stackLines.join(' '))}` : ''}${esc(restLead)}</p>`;
+    const draftsN = staged.filter((r) => r.c.stack || r.stage === 'stacked').length;
+    const keptHead = gates.length
+      ? (keptN ? `${keptN} of ${plural(draftsN, 'stacked draft')} kept.` : 'No draft kept.')
+      : `${keptN} of ${plural(staged.length, 'edit')} kept.`;
+    const lead = `<p class="hx-why-lead"><b>${keptHead}</b>${stackLines.length ? ` ${esc(stackLines.join(' '))}` : ''}${esc(restLead)}</p>`;
     const tiles = staged.map(({ c, stage }) => {
       const tone = (STAGES.find(([key]) => key === stage) || [])[2] || 'flat';
       const flips = gateFlips(c);

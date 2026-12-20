@@ -100,7 +100,7 @@ def _why_not(state: Any, kind: str) -> str | None:
     notes = state.get("notes")
     if isinstance(notes, dict) and notes.get("simulation"):
         return "simulation"
-    if kind == "graph" and isinstance(state.get("k_max"), int) and state["k_max"] < 1:
+    if kind in ("graph", "tree") and isinstance(state.get("k_max"), int) and state["k_max"] < 1:
         return "read-out with no cycle"
     return None
 

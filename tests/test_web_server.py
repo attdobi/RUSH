@@ -800,5 +800,7 @@ def test_a_run_that_stopped_without_finishing_reads_as_stalled(tmp_path: Path) -
     assert "stalled" not in done
     _, body = he.handle_list_experiments(tmp_path, jobs_fn=lambda: [])
     assert body["experiments"][0]["stalled"] is True
+    # Its open cycle never tried an edit, so it does not count as done.
+    assert body["experiments"][0]["cycles_done"] == 0
     _, detail = he.handle_get_experiment(tmp_path, old, jobs_fn=lambda: [])
     assert detail["stalled"] is True and detail["last_activity_at"]

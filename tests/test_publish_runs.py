@@ -65,6 +65,9 @@ def test_skips_dry_running_simulated_readout_and_hidden_runs(tmp_path: Path) -> 
     _graph_run(src, "_exp-20261220T100000-000005")
     _write(src / "data/tree-experiments/texp-20261220T100000-000006/experiment.json",
            {"area": "Generative_AI", "status": "completed", "notes": {"simulation": {"accuracy": 0.5}}})
+    # A tree read-out (k_max 0) is not a run either, whatever paths its record holds.
+    _write(src / "data/tree-experiments/texp-20261220T100000-000007/experiment.json",
+           {"area": "MNIST_Digits", "status": "completed", "k_max": 0, "dry_run": False})
     dst = tmp_path / "dst"
     dst.mkdir()
     why = {p.run_id: p.skipped for p in pub.plan_runs(src, dst)}
@@ -72,6 +75,7 @@ def test_skips_dry_running_simulated_readout_and_hidden_runs(tmp_path: Path) -> 
     assert why["exp-20261220T100000-000003"].startswith("not finished")
     assert why["exp-20261220T100000-000004"] == "read-out with no cycle"
     assert why["texp-20261220T100000-000006"] == "simulation"
+    assert why["texp-20261220T100000-000007"] == "read-out with no cycle"
     assert "_exp-20261220T100000-000005" not in why
 
 
