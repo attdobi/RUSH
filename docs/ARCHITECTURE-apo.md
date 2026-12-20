@@ -119,7 +119,7 @@ Why so strict: in trust and safety work a rising FPR is the costly error, and on
 
 ## Iterations, cycles and the rule behind each step
 
-The project owner's working model (20 December 2026): the policy grows **one or two rules per iteration**, a full **cycle** is 10 to 20 iterations, and there can be **several cycles** in a row. Every step on the recall and FPR path should be explained by the key rule that drove it.
+The project owner's working model (20 December 2026): the policy grows **one or two rules per iteration**, a full **cycle** is 10 to 20 iterations, and there can be **several cycles** in a row. Every step on the recall and FPR path should be explained by the key rule that drove it. The same cadence, with what each accepted step should record (the rule's text and mechanism, its recall and FPR change, the images it flipped), is in "How the policy grows" in `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12).
 
 Names, because the code uses "cycle" differently:
 
