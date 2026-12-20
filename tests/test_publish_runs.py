@@ -143,3 +143,23 @@ def test_report_only_by_default(tmp_path: Path, capsys) -> None:
     out = capsys.readouterr().out
     assert "1 run(s) ready to publish" in out
     assert not (dst / "data").exists()
+
+
+def test_a_finished_live_set_of_trees_is_published_whole_and_a_simulated_one_is_not(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    live = "fexp-20261220T210000-abcdef"
+    sim = "fexp-20261220T200000-000000"
+    growing = "fexp-20261220T220000-111111"
+    for fid, extra in ((live, {"status": "completed", "live": True}), (sim, {"status": "completed", "live": False}),
+                       (growing, {"status": "growing", "live": True})):
+        _write(src / "data/tree-forests" / fid / "forest.json",
+               {"schema": "rush.tree_forest.v1", "forest_id": fid, "area": "MNIST_Digits",
+                "started_at": "2026-12-20T21:00:00Z", **extra})
+        _write(src / "data/tree-forests" / fid / "trees" / f"{fid}-t1" / "experiment.json", {"status": "completed"})
+    plans = {p.run_id: p for p in pub.plan_runs(src, dst)}
+    assert plans[live].skipped is None and plans[live].folders == [f"data/tree-forests/{live}"]
+    assert plans[live].kind == "forest" and "set of trees" in plans[live].label
+    assert plans[sim].skipped == "simulation"
+    assert plans[growing].skipped == "not finished (growing)"

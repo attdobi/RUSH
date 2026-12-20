@@ -8,6 +8,7 @@ when someone copied its folders over by hand. This script does that copy, the sa
 * it picks finished runs only: graph runs (``data/experiments/exp-*``) and tree runs
   (``data/tree-experiments/texp-*``) whose status is completed or stopped, that are not dry runs,
   not simulations and not read-outs with no cycle (``k_max`` 0); folders starting with ``_`` stay out;
+  sets of trees (``data/tree-forests/fexp-*``, PR 10's ``forest.json``) once completed and live;
 * with each run it takes the scoring runs its record names (``data/runs/<id>``) and, for a graph
   run, the policy versions its kept edits made (``policy-graph/<area>/<version>``);
 * it never overwrites: a folder that already exists on the site with the same content is skipped,
@@ -40,6 +41,10 @@ from pathlib import Path
 from typing import Any, Iterable
 
 FINISHED = {"completed", "stopped"}
+# A set of trees is finished once its readout and merges ran ("readout_incomplete" still has every
+# tree and is published with a note on the page).
+FOREST_FINISHED = {"completed", "readout_incomplete"}
+RECORD = {"graph": "experiment.json", "tree": "experiment.json", "forest": "forest.json"}
 RUN_ID = re.compile(r"\b\d{8}T\d{6}-[0-9a-f]{6,12}\b")
 # A home folder with a real-looking user name, as tests/test_public_hygiene.py defines it.
 HOME_PATH = re.compile(r"(?<![A-Za-z0-9_.-])/(?:Users|home)/([A-Za-z0-9_.-]+)/")
@@ -52,7 +57,7 @@ MAX_SCAN_BYTES = 64 * 1024 * 1024
 @dataclass
 class Plan:
     run_id: str
-    kind: str  # "graph" or "tree"
+    kind: str  # "graph", "tree" or "forest"
     area: str
     label: str
     folders: list[str] = field(default_factory=list)  # repo-relative, to copy
@@ -82,6 +87,12 @@ def _digest(folder: Path) -> str:
 def _why_not(state: Any, kind: str) -> str | None:
     if not isinstance(state, dict):
         return "no readable record"
+    if kind == "forest":
+        if state.get("schema") != "rush.tree_forest.v1":
+            return "not a forest record"
+        if state.get("status") not in FOREST_FINISHED:
+            return f"not finished ({state.get('status') or 'no status'})"
+        return None if state.get("live") else "simulation"
     if state.get("status") not in FINISHED:
         return f"not finished ({state.get('status') or 'no status'})"
     if state.get("dry_run"):
@@ -97,7 +108,7 @@ def _why_not(state: Any, kind: str) -> str | None:
 def _label(state: dict[str, Any], kind: str, run_id: str) -> str:
     started = str(state.get("started_at") or "")[:16].replace("T", " ")
     number = state.get("run_number")
-    what = f"{'graph' if kind == 'graph' else 'tree'} run" + (f" #{number}" if number is not None else "")
+    what = {"graph": "graph run", "tree": "tree run", "forest": "set of trees"}[kind] + (f" #{number}" if number is not None else "")
     return f"{what} {run_id} ({state.get('area') or '?'}, {started or 'no date'})"
 
 
@@ -162,7 +173,8 @@ def plan_runs(source: Path, target: Path, *, area: str | None = None, only: Iter
         state = _read_json(run_dir / "experiment.json")
         if isinstance(state, dict) and isinstance(state.get("run_number"), int):
             site_numbers[(str(state.get("area")), state["run_number"])] = str(state.get("started_at") or "")[:10]
-    for kind, base, prefix in (("graph", "data/experiments", "exp-"), ("tree", "data/tree-experiments", "texp-")):
+    for kind, base, prefix in (("graph", "data/experiments", "exp-"), ("tree", "data/tree-experiments", "texp-"),
+                               ("forest", "data/tree-forests", "fexp-")):
         root = source / base
         if not root.is_dir():
             continue
@@ -170,7 +182,7 @@ def plan_runs(source: Path, target: Path, *, area: str | None = None, only: Iter
             run_id = run_dir.name
             if only and run_id not in only:
                 continue
-            state = _read_json(run_dir / "experiment.json")
+            state = _read_json(run_dir / RECORD[kind])
             plan = Plan(run_id=run_id, kind=kind, area=str((state or {}).get("area") or ""),
                         label=_label(state or {}, kind, run_id))
             plans.append(plan)
