@@ -120,7 +120,8 @@
     const area = activeArea();
     const runs = (payload?.experiments || [])
       .filter((e) => e.area === area && !e.dry_run)
-      .map(window.rushRunPicker?.settle || ((e) => e));
+      .map(window.rushRunPicker?.settle || ((e) => e))
+      .filter(window.rushRunPicker?.shown || (() => true));
     // Only runs that scored the benchmark have numbers to compare; when none did, the score
     // columns go and one sentence says why (Attila, 2026-12-20: rows of dashes read as broken).
     const scored = runs.filter((e) => hasScore(e.benchmark) || hasScore(e.holdout)).length;

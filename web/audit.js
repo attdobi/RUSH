@@ -530,11 +530,15 @@
     });
   }
 
-  // ---- recall against false positives ---------------------------------------------------
-  // One point per policy in force (the baseline, then each kept edit), joined in order, with the
-  // candidates the run dropped as hollow points off the step they started from. Up and left is
-  // better. Around the step before the picked cycle, a band shows how far each rate may move the
-  // wrong way: the gate's own slack where the run recorded one, otherwise a what-if tolerance.
+  // ---- missed against false positives ---------------------------------------------------
+  // Attila, 2026-12-20 22:04 UTC: plot recall as its miss rate (1 − recall, the false negative
+  // rate) so that both axes are lower-is-better and the bottom left is better; bigger, with cleaner
+  // arrows and an interactive summary of what led to each change. One point per policy in force
+  // (the start, then each kept edit), joined by solid arrows; each candidate the run dropped is a
+  // hollow point at the end of a dashed arrow from the step it started from. The panel beside the
+  // plot tells the picked (or hovered) cycle's story: what moved, what the edit changed, and why the
+  // gate decided. Around the step the picked cycle started from, a shaded area shows where the gate
+  // could keep a candidate: its own slack where the run recorded one, otherwise a what-if tolerance.
 
   const ruleName = (id) => state.titles.get(id) || String(id || '').replace(/^[A-Z]+\./, '').replace(/\./g, ' › ').replace(/_/g, ' ');
   // What a cycle learned: the run's own list since 2026-12-20, else the files it changed.
@@ -549,12 +553,12 @@
     });
   }
   const CHANGE_MARK = { added: '+', modified: '~', removed: MINUS };
+  const missOf = (p) => (p && typeof p.recall === 'number' ? 1 - p.recall : null);
 
   function tradeHtml(a, exp, cycles, ctx = MAIN) {
     const { esc } = a;
     const st = ctx.st;
     const cls = positiveClass(exp);
-    const names = rateNames(cls);
     const rg = runRateGate(exp);
     const scorers = a.runScorers(cycles).filter((sc) => cycles.some((c) => rates(c.metrics?.test?.[sc], cls).recall !== null));
     if (!scorers.length) return '';
@@ -564,24 +568,28 @@
     const tol = rg
       ? `<span class="audit-trade-tol" title="The tolerance this run's gate used">Gate tolerance: ${esc(tolLabel(rg))}</span>`
       : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === st.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} points` : 'none'}</option>`).join('')}</select></label>`;
+    const what = cls ? `the share of “${cls.replace(/_/g, ' ')}” items it missed (1 − recall)` : 'the share of items it missed, averaged over the classes (1 − macro recall)';
     const note = rg
-      ? `The band is the gate's slack around the policy the picked cycle started from: a candidate inside it that is better in one of the two rates can be kept. The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A dotted line marks where the gate measured the policy in force differently from the point before, for example after a judge was left out of the vote. A judge's view uses that judge's own validation scores.`
-      : `This run's gate ${exp.gate_mode === 'agent_only' ? 'was its agent alone' : exp.gate_mode === 'off' ? 'was off' : 'decided on macro F1'}. The band shows where a recall and false positive gate with the tolerance above (and at least one image's worth) would have let a candidate through, around the step before the picked cycle. It is a view, not the run's decision.`;
+      ? `The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A judge's view uses that judge's own validation scores.`
+      : `This run's gate ${exp.gate_mode === 'agent_only' ? 'was its agent alone' : exp.gate_mode === 'off' ? 'was off' : 'decided on macro F1'}, so the shaded area is a what-if: where a missed and false positive gate with the tolerance above would have let a candidate through. It is a view, not the run's decision.`;
     return `<section class="audit-trade" aria-labelledby="${ctx.idp}TradeTitle">
         <div class="audit-trade-head">
           <div>
-            <h4 id="${ctx.idp}TradeTitle">Recall against false positives</h4>
-            <p>${esc(names.recall)} up, ${esc(names.fpr.charAt(0).toLowerCase() + names.fpr.slice(1))} along, on the validation set. Up and left is better. Filled points are the policy in force after each kept edit; hollow points are candidates the run dropped. Hover a point for the rules it learned; click it to open ${esc(ctx.opens)}.</p>
+            <h4 id="${ctx.idp}TradeTitle">Missed against false positives</h4>
+            <p>Each point is a version of the policy on the validation set: ${esc(what)} up, its false positive rate along. Lower is better on both, so the bottom left is best. Hover or tap a point to read what led to it.</p>
           </div>
           <div class="audit-trade-controls">
             <div class="audit-segs" role="group" aria-label="Whose rates to plot">${who}</div>
             ${tol}
           </div>
         </div>
-        <div class="audit-trade-plot">
-          <svg class="audit-trade-svg" role="group" aria-label="Recall against false positive rate for each cycle"></svg>
-          <div class="audit-trade-tip" role="status" hidden></div>
+        <div class="audit-trade-body">
+          <div class="audit-trade-plot">
+            <svg class="audit-trade-svg" role="group" aria-label="Missed against false positive rate for each cycle"></svg>
+          </div>
+          <aside class="audit-story" aria-live="polite" aria-label="What led to the picked cycle"></aside>
         </div>
+        <p class="audit-trade-key"></p>
         <p class="audit-trade-note">${esc(note)} <span class="audit-trade-missing"></span></p>
       </section>`;
   }
@@ -716,208 +724,254 @@
     const cycles = closed(exp);
     const { steps, tries } = tradeData(a, exp, cycles, ctx.st.tradeWho);
     const width = svg.clientWidth || svg.parentElement.clientWidth;
-    if (!width || !steps.length) { svg.innerHTML = ''; return; }
+    if (!width || !steps.length) { svg.innerHTML = ''; renderStory(ctx); return; }
     const narrow = width < 560;
-    const height = Math.round(Math.max(250, Math.min(380, width * 0.4)));
+    // Bigger than before (Attila: "it needs to be bigger"): about two thirds as tall as it is wide.
+    const height = Math.round(narrow ? Math.max(300, Math.min(420, width * 0.95)) : Math.max(360, Math.min(620, width * 0.72)));
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('height', String(height));
-    const m = { l: 52, r: 18, t: 18, b: 42 };
+    const m = { l: 56, r: 16, t: 14, b: 48 };
     const selectedK = a.selectedK() ?? cycles[cycles.length - 1].k;
     const picked = cycles.find((c) => c.k === selectedK);
     const pickedPoint = picked ? [...steps, ...tries].find((p) => p.c.k === picked.k && p.from) : null;
     const pickedFrom = picked && picked.k > 0
-      ? pickedPoint?.from || [...steps].reverse().find((st) => st.c.k < picked.k) || steps[0] : null;
+      ? pickedPoint?.from || [...steps].reverse().find((s0) => s0.c.k < picked.k) || steps[0] : null;
     const slack = picked && pickedFrom ? slackFor(picked, pickedFrom, ctx) : null;
     const known = [...steps, ...tries.filter((t) => t.recall !== null)];
     const fprs = known.map((p) => p.fpr);
-    const recalls = known.map((p) => p.recall);
-    if (slack && pickedFrom) { fprs.push(pickedFrom.fpr + slack.fpr); recalls.push(pickedFrom.recall - slack.recall); }
-    // Axes fit the data with a round step (0.1 to 20 points): FPR from 0, recall up to at most 100%.
-    const STEPS = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2];
-    const fit = (lo, hi, n, floor, ceil) => {
-      const span = Math.max(hi - lo, 0.004);
-      const a0 = Math.max(floor, lo - span * 0.25);
-      const b0 = Math.min(ceil, hi + span * 0.25);
-      const stepV = STEPS.find((st) => (b0 - a0) / st <= n) || 0.25;
-      return { lo: Math.max(floor, Math.floor(a0 / stepV + 1e-9) * stepV), hi: Math.min(ceil, Math.ceil(b0 / stepV - 1e-9) * stepV), step: stepV };
+    const misses = known.map(missOf);
+    // The shaded area widens the axes only up to half again the data's own reach; past that it is
+    // cut at the edge (MNIST's false positives sit under 1%, where a 3-point room would squash
+    // every point into a corner).
+    if (slack && pickedFrom) {
+      const fx = Math.max(...fprs, 1e-4), my = Math.max(...misses, 1e-4);
+      fprs.push(Math.min(pickedFrom.fpr + slack.fpr, fx * 1.5));
+      misses.push(Math.min(missOf(pickedFrom) + slack.recall, my * 1.5));
+    }
+    // Both axes start at 0, the perfect corner, and end a round step above the data.
+    const STEPS = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.25];
+    const axis = (hi, n) => {
+      const top = Math.max(hi * 1.1, 0.004);
+      const step = STEPS.find((v) => top / v <= n) || 0.25;
+      return { max: Math.min(1, Math.ceil(top / step - 1e-9) * step), step };
     };
-    const xs = fit(0, Math.max(...fprs), narrow ? 3 : 5, 0, 1);
-    xs.lo = 0;
-    const ys = fit(Math.min(...recalls), Math.max(...recalls), 4, 0, 1);
-    const xMax = xs.hi || 0.01;
-    const yMin = ys.lo;
-    const yMax = ys.hi > yMin ? ys.hi : Math.min(1, yMin + ys.step);
-    // A small inset keeps a point at 0% or at the bottom off the tick labels.
-    const inL = 12, inT = 6, inB = 12;
-    const x = (v) => m.l + inL + (v / xMax) * (width - m.l - m.r - inL);
-    const y = (v) => m.t + inT + (1 - (v - yMin) / (yMax - yMin || 1)) * (height - m.t - m.b - inT - inB);
+    const xa = axis(Math.max(...fprs), narrow ? 4 : 6);
+    const ya = axis(Math.max(...misses), narrow ? 5 : 6);
+    const inset = 14;
+    const x = (v) => m.l + inset + (v / xa.max) * (width - m.l - m.r - inset);
+    const y = (v) => height - m.b - inset - (v / ya.max) * (height - m.t - m.b - inset);
     const f = (n) => Math.round(n * 10) / 10;
     const pct = (v) => `${(v * 100).toFixed(1)}%`;
-    const ticks = (lo, hi, stepV) => {
-      const out = [];
-      for (let v = lo; v <= hi + 1e-9; v += stepV) out.push(+v.toFixed(5));
-      return out;
-    };
-    const tickText = (v, stepV) => `${(v * 100).toFixed(stepV < 0.01 ? 1 : 0)}%`;
-    const xt = ticks(0, xMax, xs.step);
-    const yt = ticks(yMin, yMax, ys.step);
-    const grid = xt.map((v) => `<line class="audit-tg" x1="${f(x(v))}" x2="${f(x(v))}" y1="${m.t}" y2="${height - m.b}"/><text class="audit-tt" x="${f(x(v))}" y="${height - m.b + 16}" text-anchor="middle">${tickText(v, xs.step)}</text>`).join('')
-      + yt.map((v) => `<line class="audit-tg" x1="${m.l}" x2="${width - m.r}" y1="${f(y(v))}" y2="${f(y(v))}"/><text class="audit-tt" x="${m.l - 8}" y="${f(y(v) + 4)}" text-anchor="end">${tickText(v, ys.step)}</text>`).join('')
-      + `<text class="audit-ta" x="${f((m.l + width - m.r) / 2)}" y="${height - 6}" text-anchor="middle">False positive rate · lower is better</text>`
-      + `<text class="audit-ta" transform="translate(13 ${f((m.t + height - m.b) / 2)}) rotate(-90)" text-anchor="middle">Recall · higher is better</text>`;
-    // The band around the step the picked cycle started from.
+    const ticks = (max, step) => { const out = []; for (let v = 0; v <= max + 1e-9; v += step) out.push(+v.toFixed(5)); return out; };
+    const tickText = (v, step) => `${(v * 100).toFixed(step < 0.01 ? 1 : 0)}%`;
+    const grid = ticks(xa.max, xa.step).map((v) => `<line class="audit-tg${v === 0 ? ' is-zero' : ''}" x1="${f(x(v))}" x2="${f(x(v))}" y1="${f(y(ya.max))}" y2="${f(y(0))}"/><text class="audit-tt" x="${f(x(v))}" y="${f(y(0) + 20)}" text-anchor="middle">${tickText(v, xa.step)}</text>`).join('')
+      + ticks(ya.max, ya.step).map((v) => `<line class="audit-tg${v === 0 ? ' is-zero' : ''}" x1="${f(x(0))}" x2="${f(x(xa.max))}" y1="${f(y(v))}" y2="${f(y(v))}"/><text class="audit-tt" x="${f(x(0) - 10)}" y="${f(y(v) + 4)}" text-anchor="end">${tickText(v, ya.step)}</text>`).join('')
+      + `<text class="audit-ta" x="${f((x(0) + x(xa.max)) / 2)}" y="${height - 6}" text-anchor="middle">False positive rate · lower is better</text>`
+      + `<text class="audit-ta" transform="translate(13 ${f((y(0) + y(ya.max)) / 2)}) rotate(-90)" text-anchor="middle">Missed (1 − recall) · lower is better</text>`;
+    // Where the gate could keep a candidate, around the step the picked cycle started from.
     let band = '';
     if (slack && pickedFrom) {
-      const x0 = x(0);
-      const x1 = x(Math.min(xMax, pickedFrom.fpr + slack.fpr));
-      const y0 = y(yMax);
-      const y1 = y(Math.max(yMin, pickedFrom.recall - slack.recall));
-      band = `<rect class="audit-band${slack.recorded ? ' is-recorded' : ''}" x="${f(x0)}" y="${f(y0)}" width="${f(Math.max(2, x1 - x0))}" height="${f(Math.max(2, y1 - y0))}"><title>${slack.recorded ? "The gate's slack" : 'What-if tolerance'}: recall may fall ${pct(slack.recall)}, false positives may rise ${pct(slack.fpr)} from the step before cycle ${picked.k}</title></rect>`;
+      const x1 = x(Math.min(xa.max, pickedFrom.fpr + slack.fpr));
+      const y1 = y(Math.min(ya.max, missOf(pickedFrom) + slack.recall));
+      band = `<rect class="audit-band${slack.recorded ? ' is-recorded' : ''}" x="${f(x(0))}" y="${f(y1)}" width="${f(Math.max(2, x1 - x(0)))}" height="${f(Math.max(2, y(0) - y1))}"><title>${slack.recorded ? "The gate's room" : 'What-if tolerance'} for cycle ${picked.k}: missed may rise ${pct(slack.recall)} or false positives ${pct(slack.fpr)} from the step it started from, if the other rate improves</title></rect>`;
     }
-    const seg = (p0, p1) => `M${f(x(p0.fpr))},${f(y(p0.recall))}L${f(x(p1.fpr))},${f(y(p1.recall))}`;
-    const path = steps.slice(1).map((st) => seg(st.from, st)).join('');
-    const rebases = [...steps, ...tries].filter((p) => p.from?.rebased && p.prev && p.recall !== null)
-      .map((p) => `<path class="audit-rebase" d="${seg(p.prev, p.from)}"/><circle class="audit-rebase-pt" cx="${f(x(p.from.fpr))}" cy="${f(y(p.from.recall))}" r="3"><title>The gate measured the policy in force here before cycle ${p.c.k}</title></circle>`).join('');
-    const arrows = steps.slice(1).map((st) => {
-      const x0 = x(st.from.fpr), y0 = y(st.from.recall), x1 = x(st.fpr), y1 = y(st.recall);
-      const len = Math.hypot(x1 - x0, y1 - y0);
-      if (len < 26) return '';
-      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, ang = Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
-      return `<path class="audit-arrow" d="M-5,-4L3,0L-5,4" transform="translate(${f(mx)} ${f(my)}) rotate(${f(ang)})"/>`;
-    }).join('');
-    const legs = tries.filter((t) => t.recall !== null && t.from).map((t) => `<line class="audit-try-leg" x1="${f(x(t.from.fpr))}" y1="${f(y(t.from.recall))}" x2="${f(x(t.fpr))}" y2="${f(y(t.recall))}"/>`).join('');
-    // Labels: the cycle beside each step, and the first rule each kept step learned, where there is room.
-    const boxes = [];
-    const lineBoxes = [];
-    const hits0 = (list, bx) => list.some((o) => bx.x < o.x + o.w && o.x < bx.x + bx.w && bx.y < o.y + o.h && o.y < bx.y + bx.h);
-    const free = (bx, overLines = false) => !hits0(boxes, bx) && (overLines || !hits0(lineBoxes, bx));
-    // Right of the point where it fits, else left, else a line higher or lower. A step's name may
-    // cross a line when nothing else is free (it has a halo); other text is then left out.
-    const NAME_SPOTS = [[true, 0], [false, 0], [true, -16], [false, -16], [true, 16], [false, 16]];
-    const labelAt = (text, px, py, cls, spots = NAME_SPOTS, overLines = false) => {
-      const w = Math.min(260, text.length * 6.6 + 6);
-      for (const pass of overLines ? [false, true] : [false]) {
-        for (const [right, dy] of spots) {
-          const bx = { x: right ? px + 12 : px - 12 - w, y: py + dy - 9, w, h: 15 };
-          if (bx.x < m.l || bx.x + bx.w > width - m.r || bx.y < m.t - 4 || bx.y + bx.h > height - m.b || !free(bx, pass)) continue;
-          boxes.push(bx);
-          return { right, dy, html: `<text class="${cls}" x="${f(right ? px + 12 : px - 12)}" y="${f(py + dy + 4)}" text-anchor="${right ? 'start' : 'end'}">${a.esc(text)}</text>` };
-        }
-      }
-      return null;
-    };
-    // Points with the same scores would hide each other: spread each such group sideways, a few
-    // pixels apart, so every point can be seen, hovered and clicked. The lines keep the true positions.
-    const plotted = [...steps.map((p) => ({ p, kind: 'step' })), ...tries.filter((t) => t.recall !== null).map((p) => ({ p, kind: 'try' }))];
+    // Points with the same scores would hide each other: spread each such group sideways so every
+    // point can be seen and picked. The arrows keep the true positions.
+    const R = { base: 8, kept: 11, try: 10 };
+    const plotted = [...steps.map((p) => ({ p, kind: 'step', r: p.c.k === 0 ? R.base : R.kept })),
+      ...tries.filter((t) => t.recall !== null).map((p) => ({ p, kind: 'try', r: R.try }))];
     const groups = [];
     plotted.forEach((item) => {
       const tx = x(item.p.fpr);
-      const ty = y(item.p.recall);
-      const near = groups.find((list) => list.some((o) => Math.hypot(x(o.p.fpr) - tx, y(o.p.recall) - ty) < 8));
+      const ty = y(missOf(item.p));
+      const near = groups.find((list) => list.some((o) => Math.hypot(x(o.p.fpr) - tx, y(missOf(o.p)) - ty) < 14));
       if (near) near.push(item); else groups.push([item]);
     });
     groups.forEach((list) => list.forEach((item, i) => {
-      item.px = x(item.p.fpr) + (i - (list.length - 1) / 2) * 15;
-      item.py = y(item.p.recall);
+      item.px = x(item.p.fpr) + (i - (list.length - 1) / 2) * 23;
+      item.py = y(missOf(item.p));
       item.shared = list.length > 1;
     }));
-    // A hit target as large as the space around its point allows, so a near neighbour's target
-    // never covers it.
     plotted.forEach((item) => {
-      const gap = Math.min(...plotted.filter((o) => o !== item).map((o) => Math.hypot(o.px - item.px, o.py - item.py)), 28);
-      item.hitR = Math.max(5.5, Math.min(14, gap / 2));
+      const gap = Math.min(...plotted.filter((o) => o !== item).map((o) => Math.hypot(o.px - item.px, o.py - item.py)), 40);
+      item.hitR = Math.max(item.r + 2, Math.min(20, gap / 2));
     });
-    const pointMarks = [];
-    const hits = [];
-    plotted.forEach(({ p, kind, px, py, shared, hitR }) => {
+    const at = (p) => plotted.find((item) => item.p === p) || { px: x(p.fpr), py: y(missOf(p)), r: 3 };
+    // Arrows end at the edge of the point they reach, with a head; a short one keeps its head only.
+    const arrow = (p0, p1, cls, head) => {
+      const s0 = at(p0), s1 = at(p1);
+      const dx = s1.px - s0.px, dy = s1.py - s0.py;
+      const len = Math.hypot(dx, dy);
+      const gap0 = s0.r + 2, gap1 = s1.r + 3;
+      if (len <= gap0 + gap1 + 2) return '';
+      const ux = dx / len, uy = dy / len;
+      return `<path class="${cls}" d="M${f(s0.px + ux * gap0)},${f(s0.py + uy * gap0)}L${f(s1.px - ux * gap1)},${f(s1.py - uy * gap1)}" marker-end="url(#${head})"/>`;
+    };
+    const idp = String(ctx.idp || 'trade').replace(/[^A-Za-z0-9_-]/g, '');
+    const defs = `<defs>
+        <marker id="${idp}-ah-kept" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="audit-ah is-kept" d="M0,0.8L9.5,5L0,9.2z"/></marker>
+        <marker id="${idp}-ah-try" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="audit-ah is-try" d="M0,0.8L9.5,5L0,9.2z"/></marker>
+      </defs>`;
+    const rebased = [...steps, ...tries].filter((p) => p.from?.rebased && p.prev && p.recall !== null);
+    const rebases = rebased.map((p) => {
+      const s0 = at(p.prev);
+      return `<path class="audit-rebase" d="M${f(s0.px)},${f(s0.py)}L${f(x(p.from.fpr))},${f(y(missOf(p.from)))}"/><circle class="audit-rebase-pt" cx="${f(x(p.from.fpr))}" cy="${f(y(missOf(p.from)))}" r="3.5"><title>The gate measured the policy in force here before cycle ${p.c.k}</title></circle>`;
+    }).join('');
+    const legs = tries.filter((t) => t.recall !== null && t.from).map((t) => arrow(t.from, t, 'audit-try-leg', `${idp}-ah-try`)).join('');
+    const path = steps.slice(1).map((s1) => arrow(s1.from, s1, 'audit-step-leg', `${idp}-ah-kept`)).join('');
+    const pointMarks = plotted.map(({ p, kind, px, py, r }) => {
       const k = p.c.k;
-      const sel = k === selectedK;
-      if (kind === 'step') {
-        pointMarks.push(`${sel ? `<circle class="audit-sel" cx="${f(px)}" cy="${f(py)}" r="11"/>` : ''}<circle class="audit-step-pt ${k === 0 ? 'is-base' : 'is-kept'}" cx="${f(px)}" cy="${f(py)}" r="${k === 0 ? 5.5 : 6.5}"/>`);
-      } else {
-        pointMarks.push(`${sel ? `<circle class="audit-sel is-try" cx="${f(px)}" cy="${f(py)}" r="10"/>` : ''}<circle class="audit-try-pt" cx="${f(px)}" cy="${f(py)}" r="5"/>`);
-      }
-      const label = k === 0 ? `Baseline, ${p.version}` : `Cycle ${k}, ${kind === 'step' ? `kept as ${p.version}` : 'not kept'}`;
-      hits.push(`<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}: recall ${pct(p.recall)}, false positive rate ${pct(p.fpr)}${shared ? ', the same as a neighbouring point' : ''}. Open its trail.`)}"/>`);
-    });
-    // Reserve the points and the lines before placing text, so labels never sit on either.
-    plotted.forEach((item) => boxes.push({ x: item.px - 7, y: item.py - 7, w: 14, h: 14 }));
+      const ring = k === selectedK ? `<circle class="audit-sel${kind === 'try' ? ' is-try' : ''}" cx="${f(px)}" cy="${f(py)}" r="${r + 5}"/>` : '';
+      if (kind === 'step' && k === 0) return `${ring}<circle class="audit-step-pt is-base" cx="${f(px)}" cy="${f(py)}" r="${r}"/>`;
+      const num = `<text class="audit-pt-num${kind === 'try' ? ' is-try' : ''}" x="${f(px)}" y="${f(py + 3.8)}" text-anchor="middle">${k}</text>`;
+      return kind === 'step'
+        ? `${ring}<circle class="audit-step-pt is-kept" cx="${f(px)}" cy="${f(py)}" r="${r}"/>${num}`
+        : `${ring}<circle class="audit-try-pt" cx="${f(px)}" cy="${f(py)}" r="${r}"/>${num}`;
+    }).join('');
+    const hits = plotted.map(({ p, kind, px, py, hitR, shared }) => {
+      const k = p.c.k;
+      const label = k === 0 ? `Start, ${p.version}` : `Cycle ${k}, ${kind === 'step' ? `kept as ${p.version}` : 'not kept'}`;
+      return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}: missed ${pct(missOf(p))}, false positive rate ${pct(p.fpr)}${shared ? ', the same as a neighbouring point' : ''}. Shows what led to it.`)}"/>`;
+    }).join('');
+    // Text only where it helps: the start's name and each kept version, placed off the points and arrows.
+    const boxes = plotted.map((item) => ({ x: item.px - item.r - 2, y: item.py - item.r - 2, w: 2 * item.r + 4, h: 2 * item.r + 4 }));
+    const lineBoxes = [];
     const reserveLine = (x0, y0, x1, y1) => {
       const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 5));
       for (let i = 0; i <= n; i += 1) lineBoxes.push({ x: x0 + (x1 - x0) * i / n - 2, y: y0 + (y1 - y0) * i / n - 2, w: 4, h: 4 });
     };
-    steps.slice(1).forEach((st) => reserveLine(x(st.from.fpr), y(st.from.recall), x(st.fpr), y(st.recall)));
-    [...steps, ...tries].filter((p) => p.from?.rebased && p.prev && p.recall !== null).forEach((p) => reserveLine(x(p.prev.fpr), y(p.prev.recall), x(p.from.fpr), y(p.from.recall)));
-    tries.filter((t) => t.recall !== null && t.from).forEach((t) => reserveLine(x(t.from.fpr), y(t.from.recall), x(t.fpr), y(t.recall)));
-    const at = (p) => plotted.find((item) => item.p === p) || { px: x(p.fpr), py: y(p.recall) };
-    const labels = [
-      ...steps.map((st) => {
-        const name = st.c.k === 0 ? `Start ${st.version}` : `${st.version} · cycle ${st.c.k}`;
-        const rule = st.c.k > 0 && (!narrow || st.c.k === selectedK) ? learned(st.c)[0] : null;
-        const more = st.c.k > 0 ? learned(st.c).length - 1 : 0;
-        const ruleText = rule ? `${CHANGE_MARK[rule.change] || ''}${rule.title}${more > 0 ? ` +${more}` : ''}` : '';
-        // The rule goes under its step's name, on the same side, so only where the name found room.
-        const { px, py } = at(st);
-        const named = labelAt(name, px, py, 'audit-tl', NAME_SPOTS, true);
-        const rule2 = named && ruleText ? labelAt(ruleText.length > 38 ? `${ruleText.slice(0, 37)}…` : ruleText, px, py + named.dy + 16, 'audit-tr', [[named.right, 0]]) : null;
-        return `${named?.html || ''}${rule2?.html || ''}`;
-      }),
-      ...tries.filter((t) => t.recall !== null && (t.c.k === selectedK || !narrow)).map((t) => labelAt(`cycle ${t.c.k}`, at(t).px, at(t).py, 'audit-tl is-try')?.html || '')
-    ].join('');
-    // "Better" points up and left; it takes the first free corner, top left first.
-    const betterSpots = [[m.l + 10, m.t + 14, 'start'], [width - m.r - 10, m.t + 14, 'end'], [m.l + 10, height - m.b - 8, 'start'], [width - m.r - 10, height - m.b - 8, 'end']];
-    const betterAt = betterSpots.find(([bx, by, anchor]) => free({ x: anchor === 'start' ? bx : bx - 64, y: by - 12, w: 64, h: 16 }));
-    const better = betterAt ? `<text class="audit-better" x="${f(betterAt[0])}" y="${f(betterAt[1])}" text-anchor="${betterAt[2]}">↖ better</text>` : '';
-    // D. A re-draw (after Enter or Space, a resize, a new render) keeps the keyboard on its point.
+    [...steps.slice(1), ...tries.filter((t) => t.recall !== null && t.from)].forEach((p) => { const s0 = at(p.from), s1 = at(p); reserveLine(s0.px, s0.py, s1.px, s1.py); });
+    const overlaps = (list, bx) => list.some((o) => bx.x < o.x + o.w && o.x < bx.x + bx.w && bx.y < o.y + o.h && o.y < bx.y + bx.h);
+    const labelAt = (text, item, cls) => {
+      const w = Math.min(200, text.length * 6.9 + 6);
+      const spots = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1]];
+      for (const loose of [false, true]) {
+        for (const [sx, sy] of spots) {
+          const cx = item.px + sx * (item.r + 6);
+          const cy = item.py + sy * (item.r + 12);
+          const bx = { x: sx > 0 ? cx : sx < 0 ? cx - w : cx - w / 2, y: cy - 10, w, h: 15 };
+          if (bx.x < m.l || bx.x + bx.w > width - m.r || bx.y < m.t - 6 || bx.y + bx.h > y(0) + 4) continue;
+          if (overlaps(boxes, bx) || (!loose && overlaps(lineBoxes, bx))) continue;
+          boxes.push(bx);
+          return `<text class="${cls}" x="${f(sx > 0 ? bx.x : sx < 0 ? bx.x + w : cx)}" y="${f(cy + 4)}" text-anchor="${sx > 0 ? 'start' : sx < 0 ? 'end' : 'middle'}">${a.esc(text)}</text>`;
+        }
+      }
+      return '';
+    };
+    const labels = plotted.filter((item) => item.kind === 'step')
+      .map((item) => labelAt(item.p.c.k === 0 ? `Start · ${item.p.version}` : item.p.version, item, item.p.c.k === 0 ? 'audit-tl is-base' : 'audit-tl')).join('');
+    // "Better" points to the bottom left from the first free corner.
+    const betterSpots = [[x(0) + 4, y(0) - 6, 'start'], [x(xa.max), y(ya.max) + 12, 'end'], [x(0) + 4, y(ya.max) + 12, 'start'], [x(xa.max), y(0) - 6, 'end']];
+    const betterAt = betterSpots.find(([bx, by, anchor]) => !overlaps(boxes, { x: anchor === 'start' ? bx : bx - 70, y: by - 12, w: 70, h: 16 }) && !overlaps(lineBoxes, { x: anchor === 'start' ? bx : bx - 70, y: by - 12, w: 70, h: 16 }));
+    const better = betterAt ? `<text class="audit-better" x="${f(betterAt[0])}" y="${f(betterAt[1])}" text-anchor="${betterAt[2]}">↙ better</text>` : '';
+    // A re-draw (after Enter or Space, a resize, a new render) keeps the keyboard on its point.
     const active = document.activeElement;
     const keep = active instanceof Element && svg.contains(active) && active.dataset.tradeK !== undefined
       ? { k: active.dataset.tradeK, kind: active.dataset.tradeKind } : ctx.st.focusPoint;
-    svg.innerHTML = `${grid}${band}${legs}${rebases}<path class="audit-trade-path" d="${path}"/>${arrows}${pointMarks.join('')}${labels}${better}${hits.join('')}`;
+    svg.innerHTML = `${defs}${grid}${band}${rebases}${legs}${path}${pointMarks}${labels}${better}${hits}`;
     if (keep) {
       const el = svg.querySelector(`[data-trade-k="${keep.k}"][data-trade-kind="${keep.kind}"]`);
       if (el) { el.focus({ preventScroll: true }); ctx.st.focusPoint = null; }
     }
+    const key = ctx.root.querySelector('.audit-trade-key');
+    if (key) {
+      key.innerHTML = [
+        '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-step-leg" d="M1,5H22"/><path class="audit-ah is-kept" d="M21,1L29,5L21,9z"/></svg>kept edit</span>',
+        tries.some((t) => t.recall !== null) ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-try-leg" d="M1,5H22"/><path class="audit-ah is-try" d="M21,1.5L28,5L21,8.5z"/></svg>dropped candidate</span>' : '',
+        band ? `<span><i class="audit-key-band${slack.recorded ? ' is-recorded' : ''}"></i>${slack.recorded ? `where the gate could keep cycle ${a.esc(picked.k)}’s candidate` : 'where a what-if gate would keep it'}</span>` : '',
+        rebased.length ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-rebase" d="M1,5H29"/></svg>measured again by the gate</span>' : '',
+        '<span>Numbers are cycles</span>'
+      ].filter(Boolean).join('');
+    }
     const missing = tries.filter((t) => t.recall === null).length;
     const note = ctx.root.querySelector('.audit-trade-missing');
-    if (note) note.textContent = missing ? `${plural(missing, 'cycle')} without a scored candidate ${missing === 1 ? 'is' : 'are'} not plotted.` : '';
+    if (note) note.textContent = missing ? `${plural(missing, 'cycle')} without a scored candidate ${missing === 1 ? 'is' : 'are'} not plotted; the panel beside the plot still tells ${missing === 1 ? 'its' : 'their'} story.` : '';
+    renderStory(ctx);
   }
 
-  function tradeTip(a, el, ctx = MAIN) {
-    const tip = ctx.root.querySelector('.audit-trade-tip');
-    const exp = a.run();
-    if (!tip || !exp) return;
-    if (!el) { tip.hidden = true; ctx.st.tipKey = null; return; }
-    const k = Number(el.dataset.tradeK);
-    ctx.st.tipKey = `${el.dataset.tradeK}:${el.dataset.tradeKind}`;
+  // The story of one cycle, beside the plot: what moved, what the edit changed, what led to it and
+  // why the gate decided. It follows the picked cycle; hovering or focusing a point shows that one.
+  function storyHtml(a, exp, ctx, k) {
+    const { esc, fmtPct, deltaChip, flowHtml } = a;
     const cycles = closed(exp);
+    const c = cycles.find((x) => x.k === k) || cycles[cycles.length - 1];
+    if (!c) return '';
     const { steps, tries } = tradeData(a, exp, cycles, ctx.st.tradeWho);
-    const p = (el.dataset.tradeKind === 'step' ? steps : tries).find((item) => item.c.k === k);
-    if (!p) { tip.hidden = true; ctx.st.tipKey = null; return; }
-    const { esc, flowHtml, fmtPct, deltaChip } = a;
-    const c = p.c;
-    const from = p.from;
-    const rules = k === 0 ? [] : learned(c);
-    const why = ruleWords(rateGate(c.gate)?.rule?.reason) || c.gate?.rationale || failure(c)?.long || '';
-    // Below 1% a tenth of a point hides the move (0.23% to 0.45% would read 0.2% to 0.5%, +0.2).
-    const fd = rateDigits(from?.fpr, p.fpr);
-    // A stacked gate (PR 7 --stack-size) judged several cycles' drafts at once.
-    const stackKs = Array.isArray(c.stack_gate?.cycles) && c.stack_gate.cycles.length > 1 ? c.stack_gate.cycles : null;
-    const head = k === 0 ? `Start · ${esc(p.version)}`
-      : `Cycle ${k} · ${stackKs ? `drafts of cycles ${esc(stackKs.join(', '))} ` : ''}${c.status === 'accepted' ? `kept as ${esc(p.version)}` : 'not kept'}`;
-    tip.innerHTML = `<b>${head}</b>
-      <span>Recall ${from ? `${flowHtml(fmtPct(from.recall), fmtPct(p.recall))} ${deltaChip(from.recall, p.recall)}` : fmtPct(p.recall)}</span>
-      <span>False positives ${from ? `${flowHtml(fmtPct(from.fpr, fd), fmtPct(p.fpr, fd))} ${deltaChip(from.fpr, p.fpr, { lowerBetter: true, digits: fd })}` : fmtPct(p.fpr, fd)}</span>
-      ${typeof p.n === 'number' ? `<small>${p.gate ? `as the gate measured them, on ${p.basis === 'all' ? `all ${p.n} validation images` : `the ${p.n} validation images both versions decided`}` : `on the ${p.n} validation images ${ctx.st.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}</small>` : ''}
-      ${from?.rebased ? `<small class="audit-trade-rebase">The gate measured the policy in force at ${fmtPct(from.recall)} recall and ${fmtPct(from.fpr, fd)} false positives before this step, not at the point before: ${rebaseWhy(a, exp, p)}.</small>` : ''}
-      ${rules.length ? `<ul>${rules.slice(0, 5).map((r) => `<li><i>${esc(CHANGE_MARK[r.change] || '·')}</i>${esc(r.title)}</li>`).join('')}${rules.length > 5 ? `<li><i>·</i>${rules.length - 5} more</li>` : ''}</ul>` : ''}
-      ${why ? `<q>${esc(why.length > 180 ? `${why.slice(0, 179)}…` : why)}</q>` : ''}`;
-    tip.hidden = false;
-    const plot = tip.parentElement.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    const left = Math.min(Math.max(8, r.left - plot.left + 20), plot.width - tip.offsetWidth - 8);
-    const top = r.top - plot.top + 20 + tip.offsetHeight > plot.height ? Math.max(4, r.top - plot.top - tip.offsetHeight - 8) : r.top - plot.top + 20;
-    tip.style.left = `${Math.round(left)}px`;
-    tip.style.top = `${Math.round(top)}px`;
+    const p = [...steps, ...tries].find((item) => item.c.k === c.k && (c.k === 0 || item.from))
+      || [...steps, ...tries].find((item) => item.c.k === c.k) || null;
+    const at = cycles.indexOf(c);
+    const prevC = at > 0 ? cycles[at - 1] : null;
+    const nextC = at >= 0 && at < cycles.length - 1 ? cycles[at + 1] : null;
+    const kept = c.k > 0 && steps.includes(p);
+    const stackKs = Array.isArray(c.stack_gate?.cycles) && c.stack_gate.cycles.length > 1 ? c.stack_gate.cycles.map(Number) : null;
+    const chip = c.k === 0 ? '<span class="ui-chip">start</span>'
+      : kept ? `<span class="ui-chip ui-chip--good">kept as ${esc(p.version)}</span>`
+        : c.status === 'stacked' ? '<span class="ui-chip ui-chip--cool">in a stack</span>'
+          : '<span class="ui-chip ui-chip--risk">not kept</span>';
+    const parts = [];
+    if (p && p.recall !== null) {
+      const from = c.k === 0 ? null : p.from;
+      const row = (name, b, v) => {
+        const d = rateDigits(b, v);
+        return `<div class="audit-story-rate"><i>${name}</i><b>${from ? `${flowHtml(fmtPct(b, d), fmtPct(v, d))} ${deltaChip(b, v, { lowerBetter: true, digits: d })}` : fmtPct(v, d)}</b></div>`;
+      };
+      parts.push(`<div class="audit-story-rates">${row('Missed', missOf(from), missOf(p))}${row('False positives', from?.fpr, p.fpr)}</div>`);
+      if (typeof p.n === 'number') parts.push(`<p class="audit-story-small">${p.gate ? `As the gate measured them, on ${p.basis === 'all' ? `all ${esc(p.n)} validation images` : `the ${esc(p.n)} validation images both versions decided`}` : `On the ${esc(p.n)} validation images ${ctx.st.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}${from ? `, from ${kept || c.k === 0 ? 'the policy before it' : 'the policy it was tried on'}` : ''}.</p>`);
+    }
+    if (c.k === 0) {
+      parts.push(`<p>The policy the run started from${p?.version ? `, ${esc(p.version)}` : ''}. Every later point is measured against the step before it.</p>`);
+    } else {
+      // What led to it: the training mistakes the drafter worked from.
+      const nWrong = typeof c.n_misaligned === 'number' ? c.n_misaligned : null;
+      const shown = Array.isArray(c.anchors) ? c.anchors.length : Array.isArray(c.anchor_ids) ? c.anchor_ids.length : null;
+      const cause = [];
+      const saw = !shown ? '' : shown >= nWrong ? `; the drafter saw ${nWrong === 1 ? 'it' : 'all of them'}` : `; the drafter saw ${shown} of them`;
+      if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} ${nWrong === 1 ? 'was' : 'were'} answered wrong${saw}.`);
+      const screen = c.draft_screen;
+      if (screen && typeof screen.n_drafts === 'number') cause.push(screen.passed ? `Its draft passed the check on the training images${screen.n_drafts > 1 ? ` on try ${screen.n_drafts}` : ''}.` : `No draft passed the check on the training images in ${plural(screen.n_drafts, 'try', 'tries')}.`);
+      if (cause.length) parts.push(`<div class="audit-story-sec"><h5>What led to it</h5><p>${esc(cause.join(' '))}</p></div>`);
+      // What the edit changed; a stacked gate judged the drafts of several cycles together.
+      const members = stackKs ? stackKs.map((sk) => cycles.find((x) => x.k === sk)).filter(Boolean) : [c];
+      const rules = members.flatMap((mc) => learned(mc).map((r) => ({ ...r, k: mc.k })));
+      if (rules.length) {
+        parts.push(`<div class="audit-story-sec"><h5>What it changed${stackKs ? ` · drafts of cycles ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${rules.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>cycle ${esc(r.k)}</small>` : ''}</span></li>`).join('')}${rules.length > 6 ? `<li><i>·</i><span>${rules.length - 6} more</span></li>` : ''}</ul></div>`);
+      }
+      // Why the gate decided.
+      const why = c.status === 'stacked'
+        ? `Its draft waited for the next drafts${typeof c.stack_gated_at === 'number' ? `; the gate judged the stack in cycle ${c.stack_gated_at}${c.stack_outcome ? `: ${c.stack_outcome}` : ''}` : ''}.`
+        : ruleWords(rateGate(c.gate)?.rule?.reason) || c.gate?.rationale || failure(c)?.long || '';
+      const facts = flipFacts(c.gate);
+      const flips = facts ? `${plural(facts.good, 'validation image')} went wrong → right and ${facts.bad} right → wrong${facts.p !== null ? ` (sign test p ${pText(facts.p)})` : ''}.` : '';
+      if (why || flips) parts.push(`<div class="audit-story-sec"><h5>Why the gate ${kept ? 'kept it' : c.status === 'stacked' ? 'waited' : 'decided so'}</h5>${why ? `<p>${esc(why.length > 320 ? `${why.slice(0, 319)}…` : why)}</p>` : ''}${flips ? `<p class="audit-story-small">${esc(flips)}</p>` : ''}</div>`);
+    }
+    if (!p || p.recall === null) {
+      if (c.k > 0 && c.status !== 'stacked') parts.unshift('<p class="audit-story-small">No point on the plot: this cycle has no scored candidate.</p>');
+    }
+    const nav = `<div class="audit-story-nav">
+        <button type="button" class="ui-btn" data-story-step="${prevC ? prevC.k : ''}"${prevC ? '' : ' disabled'} aria-label="Previous cycle">‹ ${prevC ? (prevC.k === 0 ? 'Start' : `Cycle ${esc(prevC.k)}`) : 'Start'}</button>
+        <button type="button" class="ui-btn" data-story-step="${nextC ? nextC.k : ''}"${nextC ? '' : ' disabled'} aria-label="Next cycle">${nextC ? `Cycle ${esc(nextC.k)}` : 'Last'} ›</button>
+        ${c.k > 0 ? `<button type="button" class="ui-btn" data-story-open="${c.k}">Open ${esc(ctx.opens)}</button>` : ''}
+      </div>`;
+    return `<header class="audit-story-head"><b>${c.k === 0 ? 'Start' : `Cycle ${esc(c.k)}`}</b>${chip}</header>${parts.join('')}${nav}`;
+  }
+  function renderStory(ctx = MAIN) {
+    const box = ctx.root.querySelector('.audit-story');
+    if (!box) return;
+    const a = api();
+    const exp = a?.run();
+    if (!a || !exp) { box.innerHTML = ''; return; }
+    const cycles = closed(exp);
+    const pinned = a.selectedK() ?? cycles[cycles.length - 1]?.k;
+    const k = ctx.st.previewK ?? pinned;
+    box.innerHTML = storyHtml(a, exp, ctx, k);
+    box.classList.toggle('is-preview', ctx.st.previewK != null && ctx.st.previewK !== pinned);
+  }
+  // Hovering or focusing a point shows its story; leaving it shows the picked cycle again.
+  function previewStory(el, ctx = MAIN) {
+    const k = el ? Number(el.dataset.tradeK) : null;
+    if ((ctx.st.previewK ?? null) === k) return;
+    ctx.st.previewK = k;
+    renderStory(ctx);
   }
 
   // ---- the case file ------------------------------------------------------------------
@@ -1362,12 +1416,18 @@
     if (!target || !a) return;
     const col = target.closest('[data-audit-k]');
     if (col) { a.select(Number(col.dataset.auditK)); return; }
+    // A point, or a step in the story beside the plot, picks that cycle; the story's last button
+    // opens the cycle's trail below.
     const point = target.closest('[data-trade-k]');
-    // C. On a touch screen the first tap shows the point's card; a second tap opens its cycle.
-    if (point && state.touchTap && !state.touchTap.shown) { state.touchTap = null; tradeTip(a, point); return; }
-    state.touchTap = null;
-    if (point) { a.select(Number(point.dataset.tradeK)); return; }
-    if (target.closest('.audit-trade-svg')) tradeTip(a, null);
+    if (point) { state.previewK = null; a.select(Number(point.dataset.tradeK)); return; }
+    const stepBtn = target.closest('[data-story-step]');
+    if (stepBtn && stepBtn.dataset.storyStep !== '') { state.previewK = null; a.select(Number(stepBtn.dataset.storyStep)); return; }
+    const openBtn = target.closest('[data-story-open]');
+    if (openBtn) {
+      a.select(Number(openBtn.dataset.storyOpen));
+      host.querySelector('.audit-case')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      return;
+    }
     const seg = target.closest('[data-trade-who]');
     if (seg) { state.tradeWho = seg.dataset.tradeWho; host.querySelectorAll('[data-trade-who]').forEach((b) => b.setAttribute('aria-pressed', String(b === seg))); drawTrade(); return; }
     const graph = target.closest('[data-audit-graph]');
@@ -1396,22 +1456,23 @@
     state.tradeTol = Number(select.value) || 0;
     drawTrade();
   });
-  // The plot's tooltip follows the pointer or the keyboard focus.
+  // The story beside the plot follows the pointer or the keyboard focus over a point.
   host.addEventListener('pointerover', (event) => {
+    if (event.pointerType === 'touch') return; // a tap picks the cycle instead
     const point = event.target instanceof Element ? event.target.closest('[data-trade-k]') : null;
-    if (!point) return;
-    // Was this point's card already up before the tap? Then the tap opens the cycle.
-    if (event.pointerType === 'touch') state.touchTap = { shown: state.tipKey === `${point.dataset.tradeK}:${point.dataset.tradeKind}` };
-    tradeTip(api(), point);
+    if (point) previewStory(point);
   });
   host.addEventListener('pointerout', (event) => {
-    if (event.pointerType === 'touch') return; // a tapped card stays up until the next tap
     const point = event.target instanceof Element ? event.target.closest('[data-trade-k]') : null;
-    if (point && !point.contains(event.relatedTarget)) tradeTip(api(), null);
+    if (point && !point.contains(event.relatedTarget)) previewStory(null);
   });
   host.addEventListener('focusin', (event) => {
     const point = event.target instanceof Element ? event.target.closest('[data-trade-k]') : null;
-    tradeTip(api(), point || null);
+    if (point) previewStory(point);
+  });
+  host.addEventListener('focusout', (event) => {
+    const point = event.target instanceof Element ? event.target.closest('[data-trade-k]') : null;
+    if (point) previewStory(null);
   });
 
   // Arrow keys move along the cycles, as in a tab list.
@@ -1457,20 +1518,21 @@
   // The plot in another part of the page: the Run page's learning curve shows it by default
   // (Attila, 2026-12-20: "multi objective gradient descent (here it's 2D … fpr and recall… or only
   // f1 if the user chooses. But by default 2d)"). Clicking a point picks that cycle everywhere
-  // (Prompt lab graph, Audit) and calls onPick, so the Run page can open its row.
+  // (Prompt lab graph, Audit); the story's "Open" button calls onPick, so the Run page can open its row.
   function mountTrade(root, { onPick, opens = 'its cycle' } = {}) {
-    const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, tipKey: null, touchTap: null }, idp: root.id || 'trade', opens };
-    const pick = (k) => { api()?.select(k); onPick?.(k); };
+    const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, previewK: null }, idp: root.id || 'trade', opens };
+    const pick = (k) => { ctx.st.previewK = null; api()?.select(k); };
     const pointOf = (event) => (event.target instanceof Element ? event.target.closest('[data-trade-k]') : null);
     root.addEventListener('click', (event) => {
       const target = event.target instanceof Element ? event.target : null;
       const a = api();
       if (!target || !a) return;
       const point = target.closest('[data-trade-k]');
-      if (point && ctx.st.touchTap && !ctx.st.touchTap.shown) { ctx.st.touchTap = null; tradeTip(a, point, ctx); return; }
-      ctx.st.touchTap = null;
       if (point) { pick(Number(point.dataset.tradeK)); return; }
-      if (target.closest('.audit-trade-svg')) tradeTip(a, null, ctx);
+      const stepBtn = target.closest('[data-story-step]');
+      if (stepBtn && stepBtn.dataset.storyStep !== '') { pick(Number(stepBtn.dataset.storyStep)); return; }
+      const openBtn = target.closest('[data-story-open]');
+      if (openBtn) { pick(Number(openBtn.dataset.storyOpen)); onPick?.(Number(openBtn.dataset.storyOpen)); return; }
       const seg = target.closest('[data-trade-who]');
       if (seg) { ctx.st.tradeWho = seg.dataset.tradeWho; root.querySelectorAll('[data-trade-who]').forEach((b) => b.setAttribute('aria-pressed', String(b === seg))); drawTrade(ctx); }
     });
@@ -1480,18 +1542,13 @@
       ctx.st.tradeTol = Number(select.value) || 0;
       drawTrade(ctx);
     });
-    root.addEventListener('pointerover', (event) => {
-      const point = pointOf(event);
-      if (!point) return;
-      if (event.pointerType === 'touch') ctx.st.touchTap = { shown: ctx.st.tipKey === `${point.dataset.tradeK}:${point.dataset.tradeKind}` };
-      tradeTip(api(), point, ctx);
-    });
+    root.addEventListener('pointerover', (event) => { if (event.pointerType !== 'touch' && pointOf(event)) previewStory(pointOf(event), ctx); });
     root.addEventListener('pointerout', (event) => {
-      if (event.pointerType === 'touch') return;
       const point = pointOf(event);
-      if (point && !point.contains(event.relatedTarget)) tradeTip(api(), null, ctx);
+      if (point && !point.contains(event.relatedTarget)) previewStory(null, ctx);
     });
-    root.addEventListener('focusin', (event) => { tradeTip(api(), pointOf(event), ctx); });
+    root.addEventListener('focusin', (event) => { if (pointOf(event)) previewStory(pointOf(event), ctx); });
+    root.addEventListener('focusout', (event) => { if (pointOf(event)) previewStory(null, ctx); });
     root.addEventListener('keydown', (event) => {
       const point = pointOf(event);
       if (!point || (event.key !== 'Enter' && event.key !== ' ')) return;

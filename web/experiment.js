@@ -536,6 +536,9 @@
   // (a dead job, or no change for two hours) with the time of its last update. The page calls it
   // unfinished (Attila, 2026-12-20, on July's MNIST run #10: "It says running"). Cycles keep
   // their recorded status; a cycle left open in an unfinished run reads "did not finish".
+  // The pickers leave unfinished runs out (Attila, 22:04 UTC, on that run's "did not finish"
+  // card: "just toss it"); the wording stays for a run that stalls while its page is open.
+  const shownRun = (e) => e?.status !== 'unfinished';
   function settleRun(e) {
     if (e && e.stalled && (e.status === 'running' || e.status === 'open')) {
       e.recorded_status = e.status;
@@ -629,7 +632,7 @@
     const names = (ids || []).map(modelName);
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
   };
-  window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, lastUpdate, longDate, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
+  window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
 
   async function loadList(preserveSelection = true) {
     let payload;
@@ -644,7 +647,7 @@
       return;
     }
     const area = activeArea();
-    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settleRun);
+    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settleRun).filter(shownRun);
     const select = $('#experimentSelect');
     const previous = preserveSelection ? select.value : '';
     select.innerHTML = state.list.length
@@ -1356,8 +1359,8 @@
       state.chartHidden.clear();
       state.chartSlot = null;
     }
-    // Recall against false positives is the default view of a run's progress; one metric (macro F1
-    // first) when the reader picks it.
+    // Missed (1 − recall) against false positives is the default view of a run's progress; one
+    // metric (macro F1 first) when the reader picks it.
     if (renderTradeView()) return;
 
     // -- x layout ------------------------------------------------------------
@@ -1807,7 +1810,7 @@
     document.querySelectorAll('#experiment [data-lc-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lcView === (wantTrade ? 'trade' : 'line'))));
     let shown = false;
     if (wantTrade && tradeHost && window.rushAudit?.mountTrade) {
-      if (!state.trade) state.trade = window.rushAudit.mountTrade(tradeHost, { onPick: pickCycleRow, opens: 'its row in the cycle table' });
+      if (!state.trade) state.trade = window.rushAudit.mountTrade(tradeHost, { onPick: pickCycleRow, opens: 'the cycle row' });
       tradeHost.hidden = false; // the plot measures its width while drawing
       shown = state.trade.render();
     }
@@ -1837,12 +1840,12 @@
     const who = rows.who === 'system' ? 'the panel' : modelName(rows.who);
     const cell = (v, d = 1) => (typeof v === 'number' ? fmtPct(v, d) : '—');
     dataHost.innerHTML = `<table class="lc-data-table">
-      <caption class="hx-sr">Recall and false positive rate of ${esc(who)} on the validation set, by cycle</caption>
-      <thead><tr><th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Recall</th><th scope="col">False positives</th></tr></thead>
+      <caption class="hx-sr">Missed (1 − recall) and false positive rate of ${esc(who)} on the validation set, by cycle</caption>
+      <thead><tr><th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Missed</th><th scope="col">False positives</th><th scope="col">Recall</th></tr></thead>
       <tbody>${all.map(({ p, kept }) => `<tr>
         <th scope="row">${esc(cycleName(p.c.k))}</th><td>${p.c.k === 0 ? '<span class="hint">start</span>' : statusChip(p.c.status)}</td>
         <td>${kept ? esc(p.version || '') : '<span class="hint">not kept</span>'}</td>
-        <td>${cell(p.recall)}</td><td>${cell(p.fpr, fd)}</td>
+        <td>${cell(typeof p.recall === 'number' ? 1 - p.recall : null)}</td><td>${cell(p.fpr, fd)}</td><td>${cell(p.recall)}</td>
       </tr>`).join('')}</tbody></table>
       <p class="hint">${rows.who === 'system' ? 'The panel’s numbers are the gate’s own, before and after each step.' : 'A judge’s numbers are its own scores on the validation images it decided.'}</p>`;
   }

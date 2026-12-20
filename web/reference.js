@@ -287,7 +287,7 @@
         <li>The images the edit changed must lean right. Only the validation images whose answer changed are counted, wrong to right against right to wrong, and a one-sided sign test must say more went right than a coin flip would give (p at most 0.10). Four fixed and none broken pass; three and none do not. On 100 images a two- or three-image gain can be luck.</li>
       </ul>
       <p>Why a fixed amount: the first setting, 5% of the value before, was too strict on a small validation set. With 50 real images one extra false positive moves the rate by 2 points, while 5% of a 10% rate is half a point, and a policy that starts with no false positives would get no room at all. A fixed 3 points means the same on every set: on 50 real images it allows one extra false alarm, on 100 it allows three. Some slack matters: with two objectives, a step that costs a little on one can open the way to a better policy a few cycles later. The amounts are a first choice, to be tested.</p>
-      <p>F1 is still recorded, and the Prompt lab keeps its F1 lanes. Runs from before 20 December 2026 were gated on macro F1. The Prompt lab’s Audit part draws each run as a path of recall against false positives, with the band each step was allowed and the guidelines each step learned.</p>
+      <p>F1 is still recorded, and the Prompt lab keeps its F1 lanes. Runs from before 20 December 2026 were gated on macro F1. The Run page and the Prompt lab’s Audit part draw each run as a path of missed (1 − recall) against false positives, where the bottom left is better, with the room each step was allowed and the story of what led to each step.</p>
     </section>
     </div>
     </details>

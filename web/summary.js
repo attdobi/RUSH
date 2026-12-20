@@ -95,7 +95,8 @@
     }
     const area = activeArea();
     const settle = window.rushRunPicker?.settle || ((e) => e);
-    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settle);
+    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settle)
+      .filter(window.rushRunPicker?.shown || (() => true));
     const select = $('#summaryRunSelect');
     const previous = preserve ? select.value : '';
     select.innerHTML = state.list.length
