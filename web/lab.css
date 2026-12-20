@@ -53,9 +53,13 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
 /* The parts and the run they follow share one row. With the graph the row is all that stands
    above it: the cycle stepper shows with the history only, and the graph has its own
    version stepper. */
-/* The parts keep their natural width. The run picker takes the rest of the row, so a long run
-   name never squeezes the parts. */
-#policyEvolution {display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:center}
+/* One column below 1081 px. From there the parts keep their natural width and the run picker
+   takes the rest of the row, so a long run name never squeezes the parts. (An auto column on
+   phones would shrink the full-width tab row to its smallest size.) */
+#policyEvolution {display:grid;grid-template-columns:minmax(0,1fr);column-gap:14px;align-items:center}
+@media(min-width:1081px) {
+  #policyEvolution {grid-template-columns:auto minmax(0,1fr)}
+}
 #policyEvolution > * {grid-column:1/-1;min-width:0}
 #policyEvolution > .policy-mode-head {grid-column:1;display:block;margin:0 0 16px}
 #policyEvolution .policy-mode {display:inline-grid;grid-auto-flow:column;grid-auto-columns:auto;width:auto;max-width:100%}
@@ -110,7 +114,7 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
 #policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-note {flex:none}
 #policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-link {flex:none}
 @media(min-width:1081px) {
-  #policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run {width:min(580px,100%)}
+  #policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run {width:100%}
 }
 /* No run to choose: the graph shows the stored versions, and one quiet line says so. */
 #policyEvolution[data-lab-mode="graph"][data-lab-run="empty"] .lab-run {margin:0 0 16px;padding:0;background:none;border:0;border-radius:0;box-shadow:none}
