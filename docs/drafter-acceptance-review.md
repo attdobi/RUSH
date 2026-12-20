@@ -58,7 +58,7 @@ How the graph arm's errors split, measured on 200 development images (Generative
 
 - **Separation** (yes rate on AI minus yes rate on real): median 0.16. Only 6 of 18 reached 0.2, and 12 of 18 gained less than 0.02 Gini.
 - **Router agreement**: median 0.75, and as low as 0.53 on the outline question that was kept. Only 3 of the 18 would pass the growth thread's quality screen (10 or more yes answers and 0.7 agreement).
-- **What was kept**: one subject proxy ("a nonhuman animal is the main subject"). The other kept question, the outline cue, answered yes for 74 of 100 AI images and 60 of 100 real photos on the benchmark.
+- **What was kept**: the outline cue (cycle 4), which answered yes for 74 of 100 AI images and 60 of 100 real photos on the benchmark, and a subject proxy, "Is a person wearing eyeglasses or sunglasses...?" (cycle 5, on 6 yes samples: 1 AI, 5 real). A screen at 10 yes answers and 0.7 agreement would have refused both: the outline on agreement, the eyeglasses question on its yes count.
 - **Repeats**: hair or fur was proposed 2 times, eyes on a line 2 times and grain 3 times.
 
 So most tree questions are weak cues that the cheap judges answer inconsistently. The few that pass the training screen do not hold on new images.
