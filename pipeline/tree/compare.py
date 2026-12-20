@@ -118,20 +118,38 @@ def _cycles_to_best(curve: Sequence[Mapping[str, Any]]) -> int | None:
     return best_k
 
 
+def _ratio(part: Any, whole: Any) -> float | None:
+    try:
+        return round(float(part) / float(whole), 6) if part is not None and whole else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _validation_block(state: Mapping[str, Any]) -> dict[str, Any] | None:
     block = state.get("benchmark")
     if not isinstance(block, dict) or not block.get("start"):
         return None
     out: dict[str, Any] = {"n": block.get("n"), "split": block.get("split")}
+    n_items = block.get("n")
     for tag in ("start", "final"):
         leg = block.get(tag) or {}
         system = _system(leg.get("metrics"))
+        n_scored, accuracy = system.get("n"), system.get("accuracy")
         out[tag] = {
             "version": leg.get("version"),
             "system_macro_f1": system.get("macro_f1"),
-            "system_accuracy": system.get("accuracy"),
-            "n_scored": system.get("n"),
+            "system_accuracy": accuracy,
+            "n_scored": n_scored,
+            # The system score skips items with no majority (a two-judge
+            # tie), so read it next to how many items it covers, and next to
+            # accuracy over every item with no decision counted as wrong.
+            "system_coverage": _ratio(n_scored, n_items),
+            "system_accuracy_all_items": (
+                None if accuracy is None or not n_scored or not n_items
+                else round(accuracy * n_scored / n_items, 6)
+            ),
             "per_judge_macro_f1": _per_judge(leg.get("metrics")),
+            "per_judge_accuracy": _per_judge(leg.get("metrics"), "accuracy"),
         }
     start, final = out["start"]["system_macro_f1"], out["final"]["system_macro_f1"]
     out["delta_macro_f1"] = (
@@ -607,6 +625,12 @@ def render_markdown(comparison: Mapping[str, Any]) -> str:
                      f"| {_fmt(g_leg.get('system_macro_f1'))} |")
         lines.append(f"| System accuracy, {title} policy | {_fmt(t_leg.get('system_accuracy'))} "
                      f"| {_fmt(g_leg.get('system_accuracy'))} |")
+    t_fin, g_fin = t_val.get("final") or {}, g_val.get("final") or {}
+    lines.append(f"| System coverage, final policy (items with a majority) | "
+                 f"{_fmt(t_fin.get('system_coverage'))} | {_fmt(g_fin.get('system_coverage'))} |")
+    lines.append(f"| System accuracy over all items, final policy (no majority counts "
+                 f"as wrong) | {_fmt(t_fin.get('system_accuracy_all_items'))} "
+                 f"| {_fmt(g_fin.get('system_accuracy_all_items'))} |")
     lines.append(f"| Change in macro-F1 | {_fmt(t_val.get('delta_macro_f1'))} "
                  f"| {_fmt(g_val.get('delta_macro_f1'))} |")
     document = t_val.get("document")
@@ -617,9 +641,19 @@ def render_markdown(comparison: Mapping[str, Any]) -> str:
                      f"{_fmt(document.get('system_accuracy'))} | |")
     t_judges = (t_val.get("final") or {}).get("per_judge_macro_f1") or {}
     g_judges = (g_val.get("final") or {}).get("per_judge_macro_f1") or {}
+    t_acc = (t_val.get("final") or {}).get("per_judge_accuracy") or {}
+    g_acc = (g_val.get("final") or {}).get("per_judge_accuracy") or {}
     for judge in sorted(set(t_judges) | set(g_judges)):
         lines.append(f"| Final macro-F1, {judge} | {_fmt(t_judges.get(judge))} "
                      f"| {_fmt(g_judges.get(judge))} |")
+        lines.append(f"| Final accuracy, {judge} | {_fmt(t_acc.get(judge))} "
+                     f"| {_fmt(g_acc.get(judge))} |")
+    lines += [
+        "",
+        "Macro-F1 averages only the classes a policy ever predicts, so a policy that "
+        "gives every item one label scores 0.667 on a balanced binary set. Read it next "
+        "to accuracy.",
+    ]
 
     lines += [
         "",

@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 919 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 920 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -178,7 +178,7 @@ A live graph run also mirrors its state to Postgres when `RUSH_DB_URL` or the de
 .venv/bin/python scripts/compare_policy_arms.py --tree <texp-id> --graph <exp-id> --out report.md
 ```
 
-Check the fairness block first: same split plan fingerprint, same gate items, same panel, same drafter, both live. Then read macro F1 and accuracy on locked validation side by side, total spend, serving cost per 1,000 decisions, cycles and accepted changes, and the tree's flip rate.
+Check the fairness block first: same split plan fingerprint, same gate items, same panel, same drafter, both live. With two judges the system score skips every item they disagree on, so read it with the coverage row and the accuracy over all items (no majority counts as wrong); in the small test run the graph's system covered 57 of 80 validation images. A one-leaf tree scores macro F1 0.667 on a balanced set, so read accuracy for it. Then read macro F1 and accuracy on locked validation side by side, total spend, serving cost per 1,000 decisions, cycles and accepted changes, and the tree's flip rate.
 
 ## 7. Decisions API on the grown tree, traces and the cascade (**paid**, pennies)
 

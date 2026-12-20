@@ -231,3 +231,19 @@ def test_state_paths_resolve_by_id_or_path(tmp_path: Path) -> None:
     assert cmp.load_state(run)["experiment_id"] == "texp-1"
     graph = cmp.resolve_state_path("exp-9", repo_root=tmp_path, kind=cmp.GRAPH)
     assert graph == tmp_path / "data" / "experiments" / "exp-9" / "experiment.json"
+
+
+def test_report_shows_coverage_and_accuracy_over_all_items(tmp_path: Path) -> None:
+    graph_state = _graph_state()
+    # Two judges tied on 6 of the 20 validation items: the system scored 14.
+    graph_state["benchmark"]["final"]["metrics"]["system"].update(n=14, accuracy=0.9)
+    tree = cmp.summarize_tree(_tree_state())
+    graph = cmp.summarize_graph(graph_state, runs_root=_runs_root(tmp_path, ALL_RUNS))
+    final = graph["validation"]["final"]
+    assert final["system_coverage"] == pytest.approx(0.7)
+    assert final["system_accuracy_all_items"] == pytest.approx(0.63)
+    assert final["per_judge_accuracy"]["m1"] == pytest.approx(0.84)
+    report = cmp.render_markdown(cmp.compare(tree, graph))
+    assert "| System coverage, final policy (items with a majority) | 1.0000 | 0.7000 |" in report
+    assert "no majority counts as wrong) | 0.9000 | 0.6300 |" in report
+    assert "| Final accuracy, m1 |" in report and "scores 0.667" in report
