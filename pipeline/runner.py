@@ -893,6 +893,7 @@ def run_labeling(
                     reason=response.error,
                     attempts=max(1, response.attempts),
                 )
+            _book_billed_failure(response, batch_index)
             return False
 
         try:
@@ -946,6 +947,43 @@ def run_labeling(
         except persistence.PersistenceError:
             return False
 
+    def _book_billed_failure(response: LabelResponse, batch_index: int) -> float:
+        """Put a call that reached the provider but produced no vote (for
+        example a reply cut off by the output cap) into the cost ledger.
+        Returns its cost (0.0 when the provider reported no usage)."""
+        if response.cost_usd is None:
+            response.cost_usd = compute_call_cost(
+                response.model_id,
+                response.input_tokens,
+                response.output_tokens,
+                image_count=1,
+                cached_input_tokens=response.cached_input_tokens,
+                cache_creation_input_tokens=response.cache_creation_input_tokens,
+                request_input_tokens=response.request_input_tokens,
+            )
+        if response.input_tokens is None and response.output_tokens is None:
+            return 0.0
+        cost_row = build_cost_row(
+            run_id=rid,
+            batch_index=batch_index,
+            image_id=response.image_id,
+            model_id=response.model_id,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            latency_ms=response.latency_ms,
+            recorded_at=_utcnow_iso(),
+            cached_input_tokens=response.cached_input_tokens,
+            cache_creation_input_tokens=response.cache_creation_input_tokens,
+            request_input_tokens=response.request_input_tokens,
+            cost_usd=response.cost_usd if response.request_input_tokens is not None else None,
+        )
+        cost_row["error"] = response.error or "discarded"
+        with write_lock:
+            persistence.append_cost_row(paths, cost_row)
+            cost_rows.append(cost_row)
+        # Same source as a vote's share of its batch total.
+        return float(response.cost_usd or 0.0)
+
     def _record_batch_cost(
         batch_index: int,
         model_id: str,
@@ -967,9 +1005,14 @@ def run_labeling(
         client: LabelClient,
         requests: list[LabelRequest],
         responses: list[LabelResponse],
-    ) -> list[LabelResponse]:
-        """Give JSON-format flakes one extra single-image attempt."""
+    ) -> tuple[list[LabelResponse], list[LabelResponse]]:
+        """Give JSON-format flakes one extra single-image attempt.
+
+        Returns the responses to persist and the replaced originals. Those
+        calls were billed too, so the caller books them in the cost ledger.
+        """
         retried = list(responses)
+        replaced: list[LabelResponse] = []
         for idx, response in enumerate(responses):
             if response.error != "parse_failed":
                 continue
@@ -981,7 +1024,8 @@ def run_labeling(
                 continue
             retry.attempts = original_attempts + max(1, retry.attempts)
             retried[idx] = retry
-        return retried
+            replaced.append(response)
+        return retried, replaced
 
     def _process_batch(
         batch_index: int,
@@ -1096,9 +1140,13 @@ def run_labeling(
             _record_batch_cost(batch_index, spec.model_id, len(batch), None)
             return spec.model_id, completed, errored + len(live_pairs)
 
-        responses = _retry_parse_failed_responses(client, requests, responses)
+        responses, replaced = _retry_parse_failed_responses(client, requests, responses)
 
         batch_cost: float | None = None
+        for failed in replaced:
+            billed = _book_billed_failure(failed, batch_index)
+            if billed:
+                batch_cost = (batch_cost or 0.0) + billed
         for pos, response in zip(live_positions, responses):
             if _persist_response(response, batch_index=batch_index):
                 completed += 1
@@ -1131,6 +1179,8 @@ def run_labeling(
                         )
             else:
                 errored += 1
+                if response.cost_usd:
+                    batch_cost = (batch_cost or 0.0) + float(response.cost_usd)
         _record_batch_cost(batch_index, spec.model_id, len(batch), batch_cost)
         return spec.model_id, completed, errored
 

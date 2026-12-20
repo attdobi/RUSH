@@ -54,6 +54,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_SYSTEM_PROMPT = LABELING_SYSTEM_PROMPT
 DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
 USER_INSTRUCTIONS = DEFAULT_USER_PROMPT
+# Upper bound on a batched call's output cap (the per-image cap times the
+# number of images in the batch, see batch_label).
+BATCH_OUTPUT_CEILING = 32_000
 
 
 @dataclass(frozen=True)
@@ -360,6 +363,11 @@ class OpenAIClient(LabelClient):
                     "OpenAI returned non-JSON content; abstaining to keep the "
                     "vote out of consensus until the prompt is fixed."
                 ),
+                usage={
+                    "input_tokens": input_tokens, "output_tokens": output_tokens,
+                    "cached_input_tokens": cached_tokens,
+                    "cache_creation_input_tokens": written_tokens, "cost_usd": cost_usd,
+                },
             )
 
         fields = coerce_label_fields(parsed, ontology)
@@ -463,6 +471,15 @@ class OpenAIClient(LabelClient):
         api_params = self._build_api_params(
             messages=messages, prompt_cache_key=self._prompt_cache_key(requests[0])
         )
+        # The registry cap is sized for ONE image (reasoning plus one JSON
+        # object). A batch shares the reasoning budget and returns one item
+        # per image, so the same cap cut replies off: on 2026-12-20 six of
+        # 24 Luna batches of 10 spent all 2,000 tokens on reasoning and
+        # returned nothing. Scale the ceiling with the batch; only tokens
+        # actually generated are billed.
+        cap = api_params.get("max_completion_tokens")
+        if isinstance(cap, int) and cap > 0:
+            api_params["max_completion_tokens"] = min(cap * len(requests), BATCH_OUTPUT_CEILING)
 
         attempts_holder = {"n": 0}
 
@@ -548,8 +565,20 @@ class OpenAIClient(LabelClient):
                         "OpenAI returned non-JSON batch content; abstaining "
                         "to keep the vote out of consensus until the prompt is fixed."
                     ),
+                    # The call was billed (often a reply cut off by the output
+                    # cap): each image carries its share, like a parsed batch.
+                    usage={
+                        "input_tokens": allocate(input_tokens, idx),
+                        "output_tokens": allocate(output_tokens, idx),
+                        "cached_input_tokens": allocate(cached_tokens, idx),
+                        "cache_creation_input_tokens": allocate(written_tokens, idx),
+                        "request_input_tokens": input_tokens,
+                        "cost_usd": per_image_cost,
+                    },
                 )
-                for request, prepared in zip(requests, prepared_images, strict=True)
+                for idx, (request, prepared) in enumerate(
+                    zip(requests, prepared_images, strict=True)
+                )
             ]
 
         by_id = {

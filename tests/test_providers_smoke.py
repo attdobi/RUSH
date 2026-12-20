@@ -1462,6 +1462,35 @@ def test_luna_keeps_context_tier_and_cache_writes_in_batch(label_request):
     assert sum(item.cost_usd for item in result) == pytest.approx(expected)
 
 
+def test_a_cut_off_reply_keeps_its_billed_usage(label_request):
+    """A reply that spent the whole output cap on reasoning has no JSON, but
+    it was billed: the abstains carry the usage so the runner can book it."""
+    from dataclasses import replace
+
+    model_id = "openai/gpt-6-luna-low"
+    cut = _fake_openai_response("")
+    cut.usage.prompt_tokens, cut.usage.completion_tokens = 8000, 2000
+    cut.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=0, cache_write_tokens=8000)
+    batch = [replace(label_request, model_id=model_id, image_id=str(i)) for i in range(4)]
+    fake = _RecordingOpenAIClient(cut)
+    result = build_client(model_id, client=fake).batch_label(batch)
+    # The per-image cap (2,000 for Luna) is scaled with the batch.
+    assert fake.calls[0]["max_completion_tokens"] == 8000
+    assert {item.error for item in result} == {"parse_failed"}
+    assert sum(item.input_tokens for item in result) == 8000
+    assert sum(item.output_tokens for item in result) == 2000
+    assert all(item.request_input_tokens == 8000 for item in result)
+    expected = (8000 * 0.10 * 1.25 + 2000 * 0.50) / 1e6
+    assert sum(item.cost_usd for item in result) == pytest.approx(expected)
+
+    single = _fake_openai_response("")
+    single.usage.prompt_tokens, single.usage.completion_tokens = 2000, 2000
+    one = build_client(model_id, client=_RecordingOpenAIClient(single)).label(
+        replace(label_request, model_id=model_id))
+    assert one.error == "parse_failed" and one.output_tokens == 2000
+    assert one.cost_usd == pytest.approx((2000 * 0.10 + 2000 * 0.50) / 1e6)
+
+
 @pytest.mark.parametrize("name,effort", [
     ("gpt-6.1-terra", "low"),
     ("gpt-6.2-sol", "medium"),

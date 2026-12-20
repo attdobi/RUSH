@@ -295,6 +295,11 @@ class AnthropicClient(LabelClient):
                     "Anthropic returned non-JSON content; abstaining to keep "
                     "the vote out of consensus until the prompt is fixed."
                 ),
+                usage={
+                    "input_tokens": input_tokens, "output_tokens": output_tokens,
+                    "cached_input_tokens": cache_read_tokens,
+                    "cache_creation_input_tokens": cache_write_tokens, "cost_usd": cost_usd,
+                },
             )
 
         fields = coerce_label_fields(parsed, ontology)

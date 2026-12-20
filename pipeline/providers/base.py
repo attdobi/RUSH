@@ -383,6 +383,7 @@ def abstain_response(
     prepared: Any | None = None,
     raw_payload: dict[str, Any] | None = None,
     justification: str = "Provider call failed; no label produced.",
+    usage: dict[str, Any] | None = None,
 ) -> LabelResponse:
     """Construct a safe abstain :class:`LabelResponse` for failure paths.
 
@@ -390,6 +391,12 @@ def abstain_response(
     audit fields (``sha256``, ``width``, ``height``, ``mime_type``,
     ``byte_size``). When ``None``, audit fields are left at their zero
     defaults.
+
+    ``usage`` carries what a call that DID reach the provider was billed
+    (``input_tokens``, ``output_tokens``, ``cached_input_tokens``,
+    ``cache_creation_input_tokens``, ``request_input_tokens``,
+    ``cost_usd``), so a reply that could not be parsed still lands in the
+    cost ledger.
     """
     payload = strip_image_bytes(raw_payload or {})
     sha = getattr(prepared, "sha256", "") or ""
@@ -416,7 +423,18 @@ def abstain_response(
         prepared_image_height=height,
         prepared_image_mime_type=mime,
         prepared_image_byte_size=byte_size,
+        **_usage_fields(usage),
     )
+
+
+_USAGE_FIELDS = (
+    "input_tokens", "output_tokens", "cached_input_tokens",
+    "cache_creation_input_tokens", "request_input_tokens", "cost_usd",
+)
+
+
+def _usage_fields(usage: dict[str, Any] | None) -> dict[str, Any]:
+    return {k: usage[k] for k in _USAGE_FIELDS if usage and usage.get(k) is not None}
 
 
 # ---------------------------------------------------------------------------

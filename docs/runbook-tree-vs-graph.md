@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 914 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 917 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -165,6 +165,10 @@ Then the pilot on the 100, 100 and 200 plan:
 ```
 
 The tree run checks `--max-cost-usd` before each batch of router calls and before each drafter call, stops there and keeps what it has, so it can pass the cap by one batch. The graph driver has no cap flag. Its judge spend is bounded by its fixed call count, and its drafter can be re-asked on a reply that does not parse, so watch the drafter call count in a live run.
+
+**Measured, graph arm of the small test run (20 December 2026, 40/40/80, v0.1, two cycles):** $0.74 in 4 min 53 s with no request error. Luna low: 84 calls, 862,638 input tokens (all written to the cache, none read), 65,325 output tokens of which 24,615 reasoning, $0.14. Gemini 3.1 Flash-Lite: 240 calls, 2,099,657 input tokens (1,362,243 cached), 68,263 output, $0.32. Astra medium drafter: 2 calls, 22,499 input (21,305 cache writes), 1,611 output with 0 reasoning tokens reported, $0.28. Neither drafted edit passed the gate, so the policy stayed at v0.1. On the 80 validation images Gemini was right 86% of the time and Luna 68% (Luna answered `not_gen_ai` 77% of the time on a balanced set); the two agreed on 57 images, 88% of them right.
+
+Found in that run and fixed afterwards: Luna batches of 10 hit the 2,000 token output cap on 6 of 24 calls (all reasoning, no JSON), so 60 images were re-asked one at a time, and the six cut-off calls were billed but missing from RUSH's ledger. A batched OpenAI call now gets the per-image cap times the batch size (at most 32,000), and a billed call with no usable reply is booked in `costs.jsonl` with an `error` field. Not fixed: on Chat Completions GPT-6 models write the whole prompt to the cache by default (1.25 times input) and a batch's images make every prompt different, so nothing is read back; an explicit cache breakpoint is documented only for the Responses API.
 
 A live graph run also mirrors its state to Postgres when `RUSH_DB_URL` or the default database answers. Point `RUSH_DB_URL` at a scratch database for a test run that should stay out of a shared one. The files under `data/experiments/` are complete either way.
 
