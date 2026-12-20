@@ -9,7 +9,9 @@ plants a synthetic signal:
 * every question is assigned a fixed, seeded subset of the classes (about
   half of them) that "should" answer yes;
 * a router answers correctly with probability ``accuracy`` and flips the
-  answer otherwise, independently per (router, image, question).
+  answer otherwise, independently per (router, image, question);
+* each answer comes with a synthetic P(yes): a flipped answer's confidence
+  is drawn from [0.5, 0.75), a correct one's from [0.5, 1.0).
 
 The gold labels are used ONLY to synthesize these answers. Anything a
 simulated run reports (F1, accepted splits) describes the simulator, not a
@@ -51,17 +53,23 @@ def simulated_strategy(
     *,
     accuracy: float = 0.9,
     seed: int | str = 0,
-) -> Callable[[str, ImageRef, Question], str]:
+) -> Callable[[str, ImageRef, Question], float]:
     """A ``FakeRouter`` strategy with a planted, noisy signal (see module doc)."""
     if not 0.5 <= accuracy <= 1.0:
         raise ValueError("accuracy must be in [0.5, 1.0]")
 
-    def _answer(model_id: str, image: ImageRef, question: Question) -> str:
+    def _answer(model_id: str, image: ImageRef, question: Question) -> float:
         label = truth.get(image.image_id)
-        correct = label in yes_classes(question.question_id, classes, seed=seed)
-        if _unit(seed, "noise", model_id, image.key, question.question_id) >= accuracy:
-            correct = not correct
-        return YES if correct else NO
+        says_yes = label in yes_classes(question.question_id, classes, seed=seed)
+        flipped = _unit(seed, "noise", model_id, image.key, question.question_id) >= accuracy
+        if flipped:
+            says_yes = not says_yes
+        # A synthetic P(yes): flipped answers tend to be less sure than
+        # correct ones, so confidence carries some (simulated) signal.
+        spread = _unit(seed, "confidence", model_id, image.key, question.question_id)
+        confidence = 0.5 + (0.25 if flipped else 0.5) * spread
+        confidence = min(confidence, 0.999)
+        return confidence if says_yes else 1.0 - confidence
 
     return _answer
 

@@ -325,7 +325,7 @@ def test_constructor_and_config_reject_bad_setups(tmp_path: Path) -> None:
     leaky.pop("fingerprint")
     with pytest.raises(ValueError, match="leaks"):
         _crank(tmp_path, plan=leaky, truth=truth, images=images)
-    for bad in ({"models": []}, {"models": ["m1", "m1"]}, {"k_max": 0}, {"candidates": 99},
+    for bad in ({"models": []}, {"models": ["m1", "m1"]}, {"k_max": -1}, {"candidates": 99},
                 {"criterion": "variance"}, {"gate_mode": "agent"}, {"ask_scope": "all"},
                 {"chance_alpha": 1.0}, {"epsilon": -0.1}, {"flip_n": 0}, {"max_cost_usd": -1}):
         with pytest.raises(ValueError):
@@ -349,3 +349,49 @@ def test_document_readout_is_booked_as_judge_calls_not_router_calls(tmp_path: Pa
     assert saved["ledger_total"]["document_calls"] == 60
     assert saved["ledger_total"]["document"]["errors"] == 2
     assert saved["cost_usd_total"] == saved["summary"]["cost_usd_total"] == 0.75
+
+
+def test_every_run_writes_decision_traces_and_their_aggregate(tmp_path: Path) -> None:
+    plan, truth, images = _world()
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, validation_final=True)
+    state = crank.run()
+    run = tmp_path / "run"
+    final = crank.tree.version
+    files = sorted(p.name for p in (run / "traces").iterdir())
+    assert files == sorted({"gate-t0.jsonl", f"gate-{final}.jsonl",
+                            "validation-t0.jsonl", f"validation-{final}.jsonl"})
+    rows = [json.loads(line) for line in
+            (run / "traces" / f"validation-{final}.jsonl").read_text().splitlines()]
+    assert len(rows) == len(plan["validation_ids"]) * len(MODELS)
+    first = rows[0]
+    assert first["role"] == "validation" and first["tree_version"] == final
+    assert first["path"][0]["question"] == GOOD and first["truth"] in ("gen_ai", "not_gen_ai")
+    index = {(e["role"], e["version"]) for e in state["traces"]}
+    assert ("validation", final) in index and ("gate", "t0") in index
+    digest = state["benchmark"]["final"]["confidence"]
+    assert set(digest) == set(MODELS) and digest["m1"]["hard_accuracy"] == 1.0
+
+
+def test_k_max_zero_scores_a_finished_tree_with_another_router(tmp_path: Path) -> None:
+    plan, truth, images = _world()
+    grown = _crank(tmp_path / "grow", plan=plan, truth=truth, images=images)
+    grown.run()
+    tree = grown.tree
+    assert tree.n_leaves == 2
+
+    def _sure(model_id: str, image: ImageRef, question: Question) -> float:
+        return 0.9 if truth[image.image_id] == "gen_ai" else 0.2
+
+    crank = _crank(tmp_path / "score", plan=plan, truth=truth, images=images,
+                   init_tree=tree, k_max=0, models=["decisions/gpt-6-luna"],
+                   ask_scope="tree", validation_final=True,
+                   routers=[FakeRouter("decisions/gpt-6-luna", strategy=_sure)],
+                   drafter=_scripted_drafter())
+    state = crank.run()
+    assert state["status"] == "completed" and state["n_accepted"] == 0
+    assert len(state["cycles"]) == 1 and crank.tree.fingerprint() == tree.fingerprint()
+    digest = state["benchmark"]["final"]["confidence"]["decisions/gpt-6-luna"]
+    assert digest["hard_accuracy"] == 1.0 and digest["soft_complete_share"] == 1.0
+    assert digest["mean_confidence"] == pytest.approx(0.85)
+    with pytest.raises(ValueError, match="k_max must be >= 0"):
+        tc.TreeConfig(area="Generative_AI", models=["m1"], seed=1, k_max=-1).validate()

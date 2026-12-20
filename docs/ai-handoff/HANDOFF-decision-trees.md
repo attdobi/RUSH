@@ -21,6 +21,17 @@ Written 2026-12-19 by a Claude cloud thread ("Add decision tree growth") for the
 - Added later on 19 December: `local/inkling-2-mini` as a selectable local judge (Attila: "add these as additional options for the user to select"). The local speed test is in [the runbook](../runbook-tree-vs-graph.md), section 1. Fixes from it: local calls get a 600 second limit and no retry after a timeout (`pipeline/providers/registry.py`, `openai_client.py`), and two local models run side by side at `--concurrency 1` (`pipeline/runner.py`). `python -m pytest -q tests` gives 902 passed, 3 skipped.
 - Not fixed, found in that test: run folders do not store reasoning tokens or the server's error text; no temperature is sent to local models although the manifest records 0.1, and Qwen3.8 labeled one image both ways in two runs; Inkling's reasoning cannot be switched off.
 
+## Update, 20 December 2026 (same thread and branch)
+
+- The small test run (40 fit, 40 gate, 80 validation, Luna low and Gemini 3.1 Flash-Lite, Astra medium drafter, at most $6) started on 20 December. Results go into the runbook when it returns.
+- Request (Attila, 20 December): once the tree is grown, test the decision quality of the OpenAI Decisions API on it, and compare cost and quality with the knowledge graph and with feeding the full policy into the prompt. Record each branch's result and confidence per image and in aggregate, so every item's decision path can be traced in every run. The idea: once the tree has converged, a cheap model answers the yes/no questions and only inconclusive items escalate to a more expensive model with the full policy prompt.
+- New: `pipeline/tree/trace.py` and `traces/<role>-<version>.jsonl` in every tree run (see section 7 of [the runbook](../runbook-tree-vs-graph.md)); `experiment.json` gains `traces` and a `confidence` digest in each validation block.
+- New: `--k-max 0` scores a finished tree with another router and no growth (`--init-tree <run>/tree.final.json`).
+- New: `scripts/tree_cascade_report.py`, the cost and quality curve of tree first, full prompt when unsure, from answers already paid for. Threshold picked on gate, read on validation.
+- Changed: the Decisions router records `cache_write_tokens` (reported since general availability) and prices them at 1.25 times input (assumed). The simulated dry run routers now also report a synthetic P(yes), so a dry run exercises the traces and the cascade.
+- `python -m pytest -q tests` gives 914 passed, 3 skipped. New tests: `tests/test_tree_trace.py`, plus trace and `--k-max 0` cases in `tests/test_tree_crank.py` and cache write pricing in `tests/test_tree_answers.py`.
+- Left for this request: the paid Decisions readout on the grown tree (needs Attila's go-ahead, estimate under $0.10), then the cascade report against the graph arm. Ideas not built yet: a middle tier that re-asks only the unsure question with a stronger router, per-question thresholds, escalation counts per leaf as the growth and convergence signal, and 512 versus 1024 px images for Decisions.
+
 Left, in order:
 
 1. Attila's go-ahead, then the smoke test in the runbook (two images per judge and one Astra text call).
@@ -54,6 +65,8 @@ Two execution modes for the finished tree:
 | --- | --- |
 | `pipeline/tree/model.py` | The tree: deciding, splitting, fingerprint, JSON, Markdown render. No model calls. |
 | `pipeline/tree/answers.py` | Routers (`RegistryRouter`, `DecisionsRouter`, `FakeRouter`), the router prompt, and `AnswerStore`, the append-only answer log that is also the cache. Cache key: image sha256, question hash, model id. |
+| `pipeline/tree/trace.py` | Per-item decision traces (path, answers, P(yes), branch confidence, soft label, cost), their aggregate, and the escalation cascade curve. Reads logged answers only. |
+| `scripts/tree_cascade_report.py` | Tree first, full prompt when unsure: cost and quality per threshold against a graph run, a document readout or any run folder with `label_votes.jsonl`. |
 | `pipeline/tree/growth.py` | Impurity, split scoring, the guards, leaf selection. Pure functions. |
 | `pipeline/tree/drafter.py` | The question drafter's prompt and parser. Rejects questions that ask for the label itself or name a training item. |
 | `pipeline/tree/compiler.py` | Rewrite an existing policy bundle (for example v0.1) as a seed tree. |

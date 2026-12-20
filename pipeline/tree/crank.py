@@ -39,7 +39,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from pipeline import experiment as exp
 from pipeline.scoring.tasks import ScoringTask
-from pipeline.tree import growth
+from pipeline.tree import growth, trace
 from pipeline.tree.answers import (
     AnswerStore,
     ImageRef,
@@ -108,8 +108,10 @@ class TreeConfig:
             raise ValueError("at least one router model is required")
         if len(set(self.models)) != len(self.models):
             raise ValueError("router models must be distinct")
-        if self.k_max < 1 or self.batch_n < 1:
-            raise ValueError("k_max and batch_n must be >= 1")
+        # k_max = 0 scores a finished tree (--init-tree) with no growth, for
+        # example with another router.
+        if self.k_max < 0 or self.batch_n < 1:
+            raise ValueError("k_max must be >= 0 and batch_n >= 1")
         if not 1 <= self.candidates <= MAX_CANDIDATES_HARD_CAP:
             raise ValueError(f"candidates must be 1..{MAX_CANDIDATES_HARD_CAP}")
         if self.refine_rounds < 0 or self.splits_per_cycle < 1:
@@ -173,6 +175,24 @@ def _ledger_delta(after: Mapping[str, Mapping[str, float]],
     # Holistic judge calls of a document-mode readout (not router calls).
     out["document_calls"] = int(out.get("document", {}).get("calls", 0))
     out["cost_usd"] = round(sum(v["cost_usd"] for v in out.values() if isinstance(v, dict)), 6)
+    return out
+
+
+def _confidence_digest(summary: Mapping[str, Any]) -> dict[str, Any]:
+    """The headline numbers of a trace aggregate (the full one is in
+    ``state["traces"]``)."""
+    out: dict[str, Any] = {}
+    for model_id, row in (summary.get("models") or {}).items():
+        out[model_id] = {
+            "hard_accuracy": row["hard"]["accuracy"],
+            "hard_macro_f1": row["hard"]["macro_f1"],
+            "soft_accuracy": row["soft"]["accuracy"],
+            "soft_macro_f1": row["soft"]["macro_f1"],
+            "soft_complete_share": row["soft_complete_share"],
+            "mean_confidence": row["mean_confidence"],
+            "unsure_share": row["unsure_share"],
+            "cost_per_1k_decisions_usd": row["cost_per_1k_decisions_usd"],
+        }
     return out
 
 
@@ -447,6 +467,31 @@ class TreeCrank:
             "mean_path_length": round(n_steps / len(decisions), 4),
             "defaulted_share": round(n_defaulted / n_steps, 4) if n_steps else 0.0,
         }
+
+    def _record_traces(
+        self, tree: DecisionTree, image_ids: Sequence[str], store: AnswerStore, *, role: str,
+    ) -> dict[str, Any]:
+        """Write the per-item decision paths of ``tree`` on ``image_ids`` from
+        answers already logged (no call is made) and return their aggregate.
+
+        One JSON line per (item, router) in ``traces/<role>-<version>.jsonl``:
+        every step with its question, answer, P(yes) and branch confidence,
+        plus the leaf, label, truth, soft label and cost.
+        """
+        rows = trace.build_traces(
+            tree, store, self.images, image_ids, self.config.models,
+            {i: self.truth[i] for i in image_ids},
+            ask_scope=self.config.ask_scope, role=role,
+        )
+        name = f"{role}-{tree.version}.jsonl"
+        trace.write_traces(self.out_dir / "traces" / name, rows)
+        summary = trace.aggregate(rows, self.task.classes)
+        entry = {"role": role, "version": tree.version, "file": f"traces/{name}",
+                 "n": len(rows), "aggregate": summary}
+        index = self.state.setdefault("traces", [])
+        index[:] = [e for e in index if not (e["role"] == role and e["version"] == tree.version)]
+        index.append(entry)
+        return summary
 
     # ------------------------------------------------------------------
     # The drafter
@@ -753,6 +798,8 @@ class TreeCrank:
                 "ledger": _ledger_delta(self.ledger, before),
                 "decision_cost": self._decision_cost(tree, ids, self.validation_store),
                 **self._path_stats(decisions),
+                "confidence": _confidence_digest(self._record_traces(
+                    tree, ids, self.validation_store, role="validation")),
             }
             self._write()
         # Quality per accepted version, from the answers already paid for:
@@ -891,6 +938,7 @@ class TreeCrank:
             self._ensure_routed(self.tree, self.gate_ids, phase="gate", k=0)
             _, gate_decisions = self._decide(self.tree, self.gate_ids)
             gate_metrics = self._metrics(gate_decisions, self.gate_ids)
+            self._record_traces(self.tree, self.gate_ids, self.store, role="gate")
             self.state["cycles"].append({
                 "k": 0, "kind": "baseline", "status": "baseline",
                 "tree_before": self.tree.version, "tree_after": self.tree.version,
@@ -985,6 +1033,10 @@ class TreeCrank:
 
             # ---- growth is over: the tree is frozen from here on
             self.state["growth_finished_at"] = _utcnow_iso()
+            if self.tree.fingerprint() != self.base_tree.fingerprint():
+                # The final tree's gate answers were paid for by the gate
+                # eval that accepted it; missing ones show as not_asked.
+                self._record_traces(self.tree, self.gate_ids, self.store, role="gate")
             if cfg.validation_final:
                 self._validation_readout()
             if cfg.flip_repeats:

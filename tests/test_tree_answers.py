@@ -330,6 +330,27 @@ def test_decisions_router_edges(image: ans.ImageRef) -> None:
             image, [ans.Question(f"q{i}", "?") for i in range(401)])
 
 
+def test_decisions_router_prices_cache_writes(image: ans.ImageRef) -> None:
+    # Since general availability the shared input is cached by default and
+    # cache writes are billed; they are reported inside input_tokens.
+    response = {
+        "answers": [{"type": "predicate", "name": Q1.question_id, "probability": 0.2}],
+        "usage": {"input_tokens": 1500, "input_tokens_details": {
+            "cached_tokens": 0, "cache_write_tokens": 1100}},
+    }
+    call = ans.DecisionsRouter(client=_Decisions(response)).ask(image, [Q1])
+    assert call.cache_creation_input_tokens == 1100
+    assert call.probabilities == {Q1.question_id: 0.2} and call.answers[Q1.question_id] == NO
+    assert call.cost_usd == pytest.approx((400 + 1100 * 1.25) * 0.10 / 1_000_000)
+
+
+def test_fake_router_takes_a_probability_from_its_strategy(image: ans.ImageRef) -> None:
+    router = ans.FakeRouter("m1", strategy=lambda model, img, q: 0.8 if q is Q1 else 0.1)
+    call = router.ask(image, [Q1, Q2])
+    assert call.answers == {Q1.question_id: YES, Q2.question_id: NO}
+    assert call.probabilities == {Q1.question_id: 0.8, Q2.question_id: 0.1}
+
+
 def test_build_router_dispatches_by_id() -> None:
     assert isinstance(ans.build_router("decisions/gpt-6-luna", client=object()), ans.DecisionsRouter)
     assert isinstance(

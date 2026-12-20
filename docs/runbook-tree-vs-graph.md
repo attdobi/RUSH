@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 902 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 914 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -175,6 +175,38 @@ A live graph run also mirrors its state to Postgres when `RUSH_DB_URL` or the de
 ```
 
 Check the fairness block first: same split plan fingerprint, same gate items, same panel, same drafter, both live. Then read macro F1 and accuracy on locked validation side by side, total spend, serving cost per 1,000 decisions, cycles and accepted changes, and the tree's flip rate.
+
+## 7. Decisions API on the grown tree, traces and the cascade (**paid**, pennies)
+
+Every tree run now writes one trace per (item, router) to `traces/<role>-<version>.jsonl` in its folder: the gate items under the starting and final trees, and the validation items under both. A trace holds each step on the path (question, answer, P(yes), the confidence of the branch taken, whether the default branch was used), the leaf, the label, the truth and the cost. With ask scope `tree` every question has a probability, so the trace also carries a soft decision: each branch's probability multiplied down the tree gives a probability per label. `experiment.json` lists the files under `traces` with an aggregate per router (accuracy and macro F1, hard and soft, accuracy per confidence band, the least sure questions and leaves, cost per 1,000 decisions), and the validation block carries a short digest under `confidence`. The LLM routers report their own probability; the Decisions API returns a model probability for each predicate.
+
+Score the grown tree with the Decisions API, with no more growth (`--k-max 0`). Ask scope `tree` sends every question in one call per image, and output is free, so a call costs about the image plus the question text at $0.10 per million input tokens:
+
+```sh
+TREE=data/tree-experiments/<texp-id of the grown tree>
+.venv/bin/python scripts/run_tree_experiment.py --area Generative_AI --models decisions/gpt-6-luna \
+    --ask-scope tree --k-max 0 --init-tree $TREE/tree.final.json --split-plan $SMALL \
+    --validation-final --flip-repeats 2 --estimate
+.venv/bin/python scripts/run_tree_experiment.py --area Generative_AI --models decisions/gpt-6-luna \
+    --ask-scope tree --k-max 0 --init-tree $TREE/tree.final.json --split-plan $SMALL \
+    --validation-final --flip-repeats 2 --live --allow-spend --max-cost-usd 0.25
+```
+
+The Decisions router has not been called live before this step, so read the first lines of its `calls.jsonl` for `error` fields and token counts before trusting the numbers. Since general availability the API caches the shared input by default and charges for cache writes; RUSH prices them at 1.25 times input, an assumption the docs do not confirm.
+
+Then the cascade: the tree decides first and an item whose confidence is under a threshold goes to a judge with the full policy prompt. Both sources' answers on these items are already paid for, so the curve for every threshold is free. The threshold is picked on the gate items and read off the validation curve:
+
+```sh
+# Escalate to the graph arm's judges reading the full knowledge-graph prompt
+.venv/bin/python scripts/tree_cascade_report.py --tree-run <decisions texp-id> --escalate graph:<exp-id>
+# Or to the judges reading the tree itself as a prompt (a tree run with --document-final;
+# validation only, so the threshold is then tuned on validation and the report says so)
+.venv/bin/python scripts/tree_cascade_report.py --tree-run <decisions texp-id> --escalate document:<texp-id>
+```
+
+Options: `--escalate-model <judge id>` takes one judge's label instead of the panel majority (a two judge tie is no decision, and the tree's label stands), and `--confidence soft|path|min_step` picks the number compared with the threshold. The report is written to `cascade.json` and `cascade.md` in the tree run's folder.
+
+Comparison for the write-up, on the same validation items: Decisions on the tree, Luna and Gemini on the tree (`compare_policy_arms.py`), the tree as a full prompt (`--document-final`), the knowledge graph as a full prompt (graph arm), and the cascade at the picked threshold.
 
 ## MNIST, second
 

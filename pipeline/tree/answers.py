@@ -40,13 +40,19 @@ from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
 
 DECISIONS_PREFIX = "decisions/"
-# https://developers.openai.com/api/docs/guides/decisions (checked 2026-12-17):
-# gpt-6-luna only; uncached input $0.10 per 1M tokens; output is not charged.
+# https://developers.openai.com/api/docs/guides/decisions (checked 2026-12-17,
+# again at general availability 2026-12-20): gpt-6-luna only; uncached input
+# $0.10 per 1M tokens; output is not charged. Since GA the shared input is
+# cached by default and cache writes are charged; usage reports them under
+# input_tokens_details.cache_write_tokens (included in input_tokens). The page
+# gives no cache rates, so both multipliers are assumptions taken from RUSH's
+# chat pricing for OpenAI (pipeline/providers/pricing.py).
 DECISIONS_MODELS: dict[str, dict[str, Any]] = {
     "decisions/gpt-6-luna": {
         "provider_model_name": "gpt-6-luna",
         "input_per_mtok": 0.10,
         "cached_input_multiplier": 0.10,  # assumption: same discount as chat
+        "cache_write_multiplier": 1.25,   # assumption: same as chat cache writes
         "max_questions": 400,
     },
 }
@@ -402,7 +408,7 @@ class FakeRouter:
         self,
         model_id: str,
         *,
-        strategy: Callable[[str, ImageRef, Question], str] | None = None,
+        strategy: Callable[[str, ImageRef, Question], str | bool | float] | None = None,
     ) -> None:
         self.model_id = model_id
         self.strategy = strategy
@@ -413,9 +419,16 @@ class FakeRouter:
         self.n_calls += 1
         self.n_questions += len(questions)
         answers: dict[str, str] = {}
+        probabilities: dict[str, float | None] = {}
         for q in questions:
+            probabilities[q.question_id] = None
             if self.strategy is not None:
-                answers[q.question_id] = normalize_answer(self.strategy(self.model_id, image, q))
+                raw = self.strategy(self.model_id, image, q)
+                if isinstance(raw, float):
+                    # A strategy may return P(yes) instead of an answer.
+                    probabilities[q.question_id] = max(0.0, min(1.0, raw))
+                    raw = YES if raw >= DECISIONS_YES_THRESHOLD else NO
+                answers[q.question_id] = normalize_answer(raw)
             else:
                 digest = hashlib.sha256(
                     f"{self.model_id}|{image.key}|{q.question_id}".encode("utf-8")
@@ -427,7 +440,7 @@ class FakeRouter:
             image_key=image.key,
             question_ids=[q.question_id for q in questions],
             answers=answers,
-            probabilities={qid: None for qid in answers},
+            probabilities=probabilities,
             input_tokens=0,
             output_tokens=0,
             cost_usd=0.0,
@@ -630,11 +643,20 @@ class DecisionsRouter:
             return obj.get(name)
         return getattr(obj, name, None)
 
-    def cost_for(self, input_tokens: int | None, cached_tokens: int | None) -> float | None:
+    def cost_for(self, input_tokens: int | None, cached_tokens: int | None,
+                 cache_write_tokens: int | None = None) -> float | None:
+        """Input-only billing. Cached reads and cache writes are both part of
+        ``input_tokens`` and are re-priced with the spec's multipliers."""
         if input_tokens is None:
             return None
-        cached = min(max(0, int(cached_tokens or 0)), int(input_tokens))
-        weighted = (int(input_tokens) - cached) + cached * self.spec["cached_input_multiplier"]
+        total = int(input_tokens)
+        cached = min(max(0, int(cached_tokens or 0)), total)
+        written = min(max(0, int(cache_write_tokens or 0)), total - cached)
+        weighted = (
+            (total - cached - written)
+            + cached * self.spec["cached_input_multiplier"]
+            + written * self.spec.get("cache_write_multiplier", 1.0)
+        )
         return self.spec["input_per_mtok"] * weighted / 1_000_000
 
     def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
@@ -677,11 +699,13 @@ class DecisionsRouter:
         input_tokens = self._field(usage, "input_tokens") if usage is not None else None
         details = self._field(usage, "input_tokens_details") if usage is not None else None
         cached = self._field(details, "cached_tokens") if details is not None else None
+        written = self._field(details, "cache_write_tokens") if details is not None else None
         try:
             input_tokens = None if input_tokens is None else int(input_tokens)
             cached = None if cached is None else int(cached)
+            written = None if written is None else int(written)
         except (TypeError, ValueError):
-            input_tokens, cached = None, None
+            input_tokens, cached, written = None, None, None
         return RouterCall(
             model_id=self.model_id,
             image_id=image.image_id,
@@ -692,7 +716,8 @@ class DecisionsRouter:
             input_tokens=input_tokens,
             output_tokens=0,
             cached_input_tokens=cached,
-            cost_usd=self.cost_for(input_tokens, cached),
+            cache_creation_input_tokens=written,
+            cost_usd=self.cost_for(input_tokens, cached, written),
             latency_ms=elapsed,
             error=None if any(a != UNKNOWN for a in answers.values()) else "no_usable_answers",
         )
