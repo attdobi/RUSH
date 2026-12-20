@@ -1331,7 +1331,7 @@ def main(argv: list[str] | None = None) -> int:
                         abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
                         recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                         min_items=args.gate_min_items, basis=gate_basis,
-                        flip_alpha=args.gate_flip_alpha,
+                        flip_alpha=args.gate_flip_alpha, area=area,
                     ),
                     "validation_images": len(test_ids),
                 }
@@ -1876,7 +1876,7 @@ def main(argv: list[str] | None = None) -> int:
                         abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
                         recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                         min_items=args.gate_min_items, basis=gate_basis,
-                        flip_alpha=args.gate_flip_alpha,
+                        flip_alpha=args.gate_flip_alpha, area=area,
                     ),
                 )
                 n_gate_calls = len(usage_gate)

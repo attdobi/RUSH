@@ -1348,8 +1348,11 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
                    basis: str = DEFAULT_GATE_BASIS,
                    recall_tol: float = DEFAULT_GATE_RECALL_TOL,
                    fpr_tol: float = DEFAULT_GATE_FPR_TOL,
-                   flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA) -> str:
-    """One paragraph for the gate agent: which hard rule ``metric_pass`` applied."""
+                   flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA,
+                   area: str | None = None) -> str:
+    """One paragraph for the gate agent: which hard rule ``metric_pass`` applied.
+    On MNIST the trust-and-safety sentence about false positives is left out
+    (rates are macro averages over ten digits there)."""
     if objective == "macro_f1":
         return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
                 f"value before by more than epsilon {epsilon:g}.")
@@ -1368,8 +1371,10 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
            f"right than right to wrong, with a one-sided sign test p <= {flip_alpha:g}"
            if flip_alpha < 1 else "")
         + ". metric_pass already applies this rule; the F1 "
-        "values are context only. Read comparison_coverage for the numbers. Weigh a rising "
-        "FPR heavily: in trust and safety work it is the costly error."
+        "values are context only. Read comparison_coverage for the numbers."
+        + (" Rates are macro averages over the ten digits." if area == "MNIST_Digits"
+           else " Weigh a rising FPR heavily: in trust and safety work it is the "
+                "costly error.")
     )
 
 
@@ -1857,6 +1862,46 @@ DRAFTER_FEEDBACK_GUIDANCE = (
 )
 
 
+# The same feedback for MNIST (preflight on the RUSH machine, 2026-12-20):
+# the GenAI text's image-file warning, its "generated images called
+# authentic" example and its three-sample floor do not fit ten digit classes
+# of identical 28 x 28 images with one to four misaligned samples a batch.
+MNIST_DRAFTER_FEEDBACK_GUIDANCE = (
+    "HOW YOUR EDIT IS JUDGED: gate_context states the rule. The same judges "
+    "read your edited policy on a fixed validation set you never see, "
+    "larger than this batch, with every digit in it. Recall and false "
+    "positive rate are averaged over the ten digits, so in practice the "
+    "edit is kept when more validation digits go from wrong to right than "
+    "from right to wrong, beyond chance, without hurting any digit badly. "
+    "So write a rule that generalises, not one that only fixes these "
+    "samples: base it on a stroke or shape cue (loops, closed or open tops, "
+    "crossings, stroke endings, slant) that separates the two digits being "
+    "confused, and that holds for how most people write them. Where the "
+    "batch has two or more samples of the same confusion, use what they "
+    "share; a rule fitted to one unusual handwriting rarely holds. Every "
+    "image has the same size and format, so rules about the image file "
+    "cannot help. "
+    "ERROR MIX: error_mix counts this batch's misaligned samples by true "
+    "digit. When the errors are one confusion (for example 4 read as 9), "
+    "the easy fix (treat cue X as a sign of 4) also catches 9s that show "
+    "cue X, and those digits flip from right to wrong. The aligned samples "
+    "are chosen to show you such digits: make your rule exclude them. "
+    "EDIT HISTORY: edit_history lists this run's earlier edits, the nodes "
+    "they touched and what the gate measured. Do not repeat a rejected "
+    "direction in other words. If an edit moved no validation image, the "
+    "judges ignored its wording: make the cue concrete and visible, or edit "
+    "the node the judges actually cite. If it broke correct digits, narrow "
+    "it; if it was chance, it rested on too few cases. An edit marked failed "
+    "training screen did not even fix its own samples."
+)
+
+
+def drafter_feedback_guidance(area: str) -> str:
+    """The feedback guidance appended to the drafter's system prompt."""
+    return (MNIST_DRAFTER_FEEDBACK_GUIDANCE if area == "MNIST_Digits"
+            else DRAFTER_FEEDBACK_GUIDANCE)
+
+
 def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) -> list[dict[str, Any]]:
     """This run's earlier edits and what the gate measured, newest last.
 
@@ -2172,7 +2217,7 @@ def build_drafter_messages(
     if error_mix:
         volatile_payload["error_mix"] = error_mix
     if gate_context or edit_history or error_mix:
-        system_text = f"{system_text}\n\n{DRAFTER_FEEDBACK_GUIDANCE}"
+        system_text = f"{system_text}\n\n{drafter_feedback_guidance(area)}"
     system = {
         "role": "system",
         "content": system_text,
