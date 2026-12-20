@@ -779,7 +779,7 @@ def run_labeling(
     selected_holdout_splits = sorted({r.split for r in selected if r.split in HOLDOUT_SPLITS})
     if selected_holdout_splits and not allow_holdout:
         raise PermissionError(
-            "refusing to run against holdout split(s) "
+            "refusing to run against locked benchmark (test) split(s) "
             f"{', '.join(selected_holdout_splits)!r} without allow_holdout=True"
         )
 

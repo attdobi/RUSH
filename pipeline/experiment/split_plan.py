@@ -1,12 +1,12 @@
-"""Frozen fit / gate / validation split plans shared by every policy arm.
+"""Frozen training (fit) / validation (gate) / benchmark (test) split plans shared by every policy arm.
 
 Comparing a knowledge-graph policy with a decision-tree policy is only fair
 when both arms see the same items in the same roles. A split plan freezes
 three disjoint id lists for one (area, seed):
 
 * ``fit``        — items the optimizer may learn from (the drafter sees them).
-* ``gate``       — items that accept or reject an edit (the UI's "test").
-* ``validation`` — locked items, scored once under the start and the final
+* ``gate``       — validation (the gate): items that accept or reject an edit (older code says "test").
+* ``validation`` — the benchmark (test): locked items, scored once under the start and the final
   policy and never shown to a drafter, a gate or a growth step.
 
 ``fit`` and ``gate`` come from ``dev_golden``. ``validation`` comes from a
@@ -33,6 +33,8 @@ SCHEMA = "rush-split-plan/1"
 POOL_SPLIT = "dev_golden"
 LOCKED_SPLITS = ("validation", "holdout")
 ROLES = ("fit", "gate", "validation")
+# Reader-facing names of the roles; the plan's keys (fit_ids, gate_ids, validation_ids) stay.
+ROLE_LABELS = {"fit": "training", "gate": "validation", "validation": "benchmark (test)"}
 
 
 def _ids_hash(ids: Iterable[str]) -> str:
@@ -116,7 +118,7 @@ def build_split_plan(
         fit_ids = sorted(rest_ids)
     else:
         if fit_n < 1:
-            raise ValueError(f"fit_n must be >= 1, got {fit_n}")
+            raise ValueError(f"fit_n (the training pool size) must be >= 1, got {fit_n}")
         fit_ids = stratified_sample(rest_records, fit_n, tag=f"{seed}:fit")
 
     available = {r.split for r in records}
@@ -125,12 +127,12 @@ def build_split_plan(
     )
     if chosen_split is None:
         raise ValueError(
-            "the manifest has no locked split to validate on "
+            "the manifest has no locked split to draw the benchmark (test) from "
             f"(looked for {', '.join(LOCKED_SPLITS)})"
         )
     if chosen_split not in LOCKED_SPLITS:
         raise ValueError(
-            f"validation must come from a locked split ({', '.join(LOCKED_SPLITS)}); "
+            f"the benchmark (test) must come from a locked split ({', '.join(LOCKED_SPLITS)}); "
             f"got {chosen_split!r}"
         )
     excluded = {str(i) for i in exclude_validation_ids}
@@ -143,7 +145,7 @@ def build_split_plan(
         validation_ids = sorted(r.sample_id for r in locked)
     else:
         if validation_n < 1:
-            raise ValueError(f"validation_n must be >= 1, got {validation_n}")
+            raise ValueError(f"validation_n (the benchmark (test) size) must be >= 1, got {validation_n}")
         validation_ids = stratified_sample(locked, validation_n, tag=f"{seed}:validation")
 
     plan: dict[str, Any] = {
@@ -243,20 +245,20 @@ def validate_split_plan(plan: Mapping[str, Any], records: Sequence[Any] | None =
     lists = {role: list(plan.get(f"{role}_ids") or []) for role in ROLES}
     for role, ids in lists.items():
         if not ids:
-            raise ValueError(f"split plan has no {role} ids")
+            raise ValueError(f"split plan has no {role}_ids ({ROLE_LABELS[role]})")
         if len(set(ids)) != len(ids):
-            raise ValueError(f"split plan repeats ids inside {role}")
+            raise ValueError(f"split plan repeats ids inside {role}_ids ({ROLE_LABELS[role]})")
     for i, a in enumerate(ROLES):
         for b in ROLES[i + 1 :]:
             overlap = set(lists[a]) & set(lists[b])
             if overlap:
                 raise ValueError(
-                    f"split plan leaks: {len(overlap)} id(s) in both {a} and {b} "
+                    f"split plan leaks: {len(overlap)} id(s) in both {a}_ids ({ROLE_LABELS[a]}) and {b}_ids ({ROLE_LABELS[b]}) "
                     f"(first: {sorted(overlap)[0]})"
                 )
     if plan.get("validation_split") not in LOCKED_SPLITS:
         raise ValueError(
-            f"validation_split must be one of {LOCKED_SPLITS}, got "
+            f"validation_split (the locked split the benchmark (test) is drawn from) must be one of {LOCKED_SPLITS}, got "
             f"{plan.get('validation_split')!r}"
         )
     if plan.get("fingerprint") and plan["fingerprint"] != plan_fingerprint(plan):
@@ -272,10 +274,10 @@ def validate_split_plan(plan: Mapping[str, Any], records: Sequence[Any] | None =
     for role, ids in lists.items():
         for image_id in ids:
             if image_id not in split_of:
-                raise ValueError(f"split plan {role} id not in the manifest: {image_id}")
+                raise ValueError(f"split plan {role}_ids ({ROLE_LABELS[role]}) id not in the manifest: {image_id}")
             if split_of[image_id] != expected[role]:
                 raise ValueError(
-                    f"split plan {role} id {image_id} is in split "
+                    f"split plan {role}_ids ({ROLE_LABELS[role]}) id {image_id} is in split "
                     f"{split_of[image_id]!r}, expected {expected[role]!r}"
                 )
     sha_of = {r.sample_id: getattr(r, "sha256", "") for r in records}
@@ -289,7 +291,7 @@ def validate_split_plan(plan: Mapping[str, Any], records: Sequence[Any] | None =
             if other != role:
                 raise ValueError(
                     f"split plan leaks: the same file (sha256 {sha[:12]}) is in both "
-                    f"{other} and {role} ({image_id})"
+                    f"{other}_ids ({ROLE_LABELS[other]}) and {role}_ids ({ROLE_LABELS[role]}) ({image_id})"
                 )
 
 

@@ -2,8 +2,8 @@
 
 A split plan's roles are disjoint by sample id and by sha256, but two files
 can differ in bytes and still be the same picture (a re-encode, a resize, a
-crop of a few pixels). If such a pair straddles validation and fit, the
-validation score is no longer a clean read. This module finds those pairs
+crop of a few pixels). If such a pair straddles the benchmark (test) and training (fit), the
+benchmark (test) score is no longer a clean read. This module finds those pairs
 with a difference hash (dHash): the image is reduced to a 9x8 grayscale grid
 and each bit records whether a pixel is brighter than its right neighbour.
 Two images whose 64-bit hashes differ in at most ``max_distance`` bits are
@@ -13,7 +13,7 @@ Distance 0 means "visually identical at 9x8". Small handwritten digits of
 the same class often collide at low distances without being the same sample,
 so the default policy is to REPORT and let the operator decide whether to
 drop; ``scripts/build_split_plan.py --near-duplicates drop`` removes the
-flagged items from the validation candidates before the draw.
+flagged items from the benchmark (test) candidates before the draw.
 """
 from __future__ import annotations
 

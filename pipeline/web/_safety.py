@@ -367,7 +367,7 @@ def validate_start_payload(payload: dict[str, Any]) -> dict[str, Any]:
         _require_bool_true(
             payload,
             "allow_holdout",
-            "allow_holdout: true is required before labeling holdout/testing records",
+            "allow_holdout: true is required before labeling locked holdout records (the benchmark (test) pool)",
         )
 
     concurrency = payload.get("concurrency", 1)
@@ -533,7 +533,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate ``POST /api/experiments/start`` JSON (the crank launcher).
 
     An experiment is a seeded PPO iteration run: judge panel (2-5 models),
-    k_max cycles of batch_n train images each, a fixed seeded test partition
+    k_max cycles of batch_n train images each, a fixed seeded validation (gate) partition
     of test_n images gating acceptance, and edits clipped to 1..5 changes.
     """
     raw_area = payload.get("area")
@@ -593,7 +593,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if pool_n is not None and test_n >= pool_n:
         raise APIError(
             400, "validation_error",
-            f"test_n must be at most {pool_n - 1} for {area}: its dev_golden "
+            f"test_n (the validation (gate) size) must be at most {pool_n - 1} for {area}: its dev_golden "
             f"pool has only {pool_n} images and the remainder becomes the "
             "train pool",
             details={"field": "test_n", "dev_golden_pool": pool_n},
@@ -737,7 +737,7 @@ def _test_mode(raw: Any) -> str:
     if raw == "resample":
         return "resample"
     raise APIError(400, "validation_error",
-                   "test_mode must be 'fixed' or 'resample'",
+                   "test_mode (how the validation (gate) set is drawn) must be 'fixed' or 'resample'",
                    details={"field": "test_mode"})
 
 

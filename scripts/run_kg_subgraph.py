@@ -69,6 +69,8 @@ from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
 ARMS = ("full", "subgraph", "compressed", "subgraph_compressed")
 DEFAULT_JUDGES = "openai/gpt-6-luna-low,google/gemini-3.1-flash-lite"
 PROMPT_VERSION = "v0.1"
+# Reader-facing names of the split-plan roles (the --role values stay as they are).
+ROLE_NAMES = {"validation": "benchmark (test)", "gate": "validation (gate)", "fit": "training"}
 # Prompt text that is not policy (instructions, schema) and the image, in
 # tokens, for the estimate only; measured runs report real usage.
 EST_NON_POLICY_TOKENS = 1_600
@@ -352,7 +354,7 @@ def render_markdown(summary: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
     chars = r["mean_policy_chars"]
     lines = [
         f"# Knowledge graph with a router: {meta['area']} {meta['policy_version']}, "
-        f"{summary['n_images']} {meta['role']} images",
+        f"{summary['n_images']} {ROLE_NAMES.get(meta['role'], meta['role'])} images",
         "",
         f"Router `{r['model']}`, one call per image with {meta['n_questions']} applicability "
         f"questions, node kept at P(yes) >= {meta['threshold']}. Mean {num(r['mean_nodes'], '{:.1f}')} "
@@ -425,7 +427,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--routing", type=Path, default=None,
                     help="Default data/policy-routing/<area>.<version>.json")
     ap.add_argument("--split-plan", type=Path, required=True)
-    ap.add_argument("--role", choices=["validation", "gate", "fit"], default="validation")
+    ap.add_argument("--role", choices=["validation", "gate", "fit"], default="validation",
+                    help="Which split-plan ids to route and label: validation = the locked benchmark "
+                         "(test) items (validation_ids, the default), gate = the validation (gate) "
+                         "items (gate_ids), fit = the training items (fit_ids).")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--judges", default=DEFAULT_JUDGES)
     ap.add_argument("--router", default="decisions/gpt-6-luna")
@@ -512,7 +517,7 @@ def main(argv: list[str] | None = None,
         "threshold": args.threshold, "n_questions": len(policy.routing.applies_when),
         "max_cost_usd": args.max_cost_usd,
     }
-    print(f"{tag} {run_id}: routing {len(ids)} {args.role} images", file=sys.stderr)
+    print(f"{tag} {run_id}: routing {len(ids)} {ROLE_NAMES.get(args.role, args.role)} images", file=sys.stderr)
     routes = route_images(policy, router, [images[i] for i in ids], threshold=args.threshold,
                           spend=spend, concurrency=args.concurrency)
     _write_jsonl(out / "routing.jsonl", routes)

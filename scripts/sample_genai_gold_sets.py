@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sample deterministic GenAI classification golden/holdout label manifests.
+"""Sample deterministic GenAI classification development (dev_golden) / locked benchmark (holdout) label manifests.
 
 This script reads local image payloads from the ignored RUSH image store and writes
 ignored manifest files. It does not write image bytes/base64 into manifests.
@@ -332,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     # arguments on every machine that has the source tree and the manifests
     # come out byte-identical — that IS the cross-machine alignment mechanism.
     parser.add_argument("--n-dev", type=int, default=2000, help="development golden-set size")
-    parser.add_argument("--n-holdout", type=int, default=1000, help="locked holdout size")
+    parser.add_argument("--n-holdout", type=int, default=1000, help="locked benchmark pool (holdout) size")
     parser.add_argument("--n-validation", type=int, default=200,
                         help="fixed cross-run benchmark split size (0 = none). Drawn "
                              "AFTER dev+holdout from the same seeded shuffle, so adding "

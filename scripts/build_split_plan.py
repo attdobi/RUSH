@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Freeze the fit / gate / validation items for a tree-vs-graph comparison.
+"""Freeze the training / validation (gate) / benchmark (test) items for a tree-vs-graph comparison.
 
 Both policy arms must see the same items in the same roles, so the split is
 drawn ONCE and written to a small JSON file that both drivers read:
@@ -8,15 +8,15 @@ drawn ONCE and written to a small JSON file that both drivers read:
     scripts/run_experiment.py      --split-plan <file> ...
 
 Roles
-    fit         items the optimizer may learn from (the drafter sees them)
-    gate        items that accept or reject an edit (the UI calls it "test")
-    validation  locked items, scored once after every policy is frozen
+    fit         the training set: items the optimizer may learn from (the drafter sees them)
+    gate        the validation set (the gate): items that accept or reject an edit
+    validation  the benchmark (test) set: locked items, scored once after every policy is frozen
 
-fit and gate come from ``dev_golden``; validation comes from the manifest's
+Training (fit) and validation (gate) items come from ``dev_golden``; the benchmark (test) items come from the manifest's
 ``validation`` split when it has one (MNIST) and from ``holdout`` otherwise
 (the portable GenAI manifest). Nothing here calls a model.
 
-Example (100 fit, 100 gate, 200 validation):
+Example (100 training, 100 validation (gate), 200 benchmark (test)):
 
     python scripts/build_split_plan.py --area Generative_AI --seed 42 \
         --fit-n 100 --gate-n 100 --validation-n 200
@@ -30,6 +30,8 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Reader-facing names of the plan's roles (the plan keys stay fit_ids, gate_ids, validation_ids).
+ROLE_NAMES = {"fit": "training", "gate": "validation (gate)", "validation": "benchmark (test)"}
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -62,24 +64,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--area", required=True, help="Generative_AI or MNIST_Digits.")
     ap.add_argument("--seed", type=int, required=True)
     ap.add_argument("--fit-n", type=int, default=100,
-                    help="Fit pool size (0 = every non-gate dev_golden item).")
+                    help="Training pool size (0 = every non-gate dev_golden item).")
     ap.add_argument("--gate-n", type=int, default=100)
     ap.add_argument("--validation-n", type=int, default=200,
-                    help="Validation size (0 = the whole locked split).")
+                    help="Benchmark (test) size (0 = the whole locked split).")
     ap.add_argument("--validation-split", choices=list(LOCKED_SPLITS), default=None,
-                    help="Locked split to validate on (default: validation if the "
+                    help="Locked split the benchmark (test) is drawn from (default: validation if the "
                          "manifest has one, else holdout).")
     ap.add_argument("--near-duplicates", choices=["report", "drop", "off"], default="report",
                     help="Compare every locked item with the whole dev_golden pool by "
                          "difference hash. report = record the count on the plan; "
-                         "drop = also keep flagged items out of validation.")
+                         "drop = also keep flagged items out of the benchmark (test).")
     ap.add_argument("--near-dup-distance", type=int, default=0,
                     help="Hash bits that may differ (0 = identical at 9x8 grayscale).")
     ap.add_argument("--exclude-validation-of", type=Path, action="append", default=[],
                     metavar="PLAN",
-                    help="Never draw validation items that this frozen plan already uses for "
-                         "validation (repeatable). Builds a fresh final test set next to a "
-                         "working validation set: same seed, fit and gate, new locked items.")
+                    help="Never draw benchmark (test) items that this frozen plan already uses as its "
+                         "benchmark (repeatable). Builds a fresh benchmark (test) set next to an "
+                         "already-read benchmark: same seed, training and validation (gate) items, new locked items.")
     ap.add_argument("--extend-gate-of", type=Path, default=None, metavar="PLAN",
                     help="Grow this frozen plan's validation (gate) set to --gate-n: keep its "
                          "training, gate and benchmark ids and add gate items from the "
@@ -103,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         (s for s in LOCKED_SPLITS if s in available), None
     )
     if locked_split is None:
-        print("[split-plan] the manifest has no locked split to validate on", file=sys.stderr)
+        print("[split-plan] the manifest has no locked split to draw the benchmark (test) from", file=sys.stderr)
         return 2
 
     leak_checks: dict[str, object] = {"sha256_disjoint": True}
@@ -188,10 +190,10 @@ def main(argv: list[str] | None = None) -> int:
         ids = plan[f"{role}_ids"]
         source = plan["validation_split"] if role == "validation" else plan["pool_split"]
         counts = dict(sorted(Counter(label_of[i] for i in ids).items()))
-        print(f"[split-plan]   {role:<10} {len(ids):>4} from {source}: {counts}")
+        print(f"[split-plan]   {ROLE_NAMES[role]:<17} {len(ids):>4} from {source}: {counts}")
     near = leak_checks.get("near_duplicates")
     if isinstance(near, dict):
-        print(f"[split-plan]   near-duplicates of the pool among {locked_split}: "
+        print(f"[split-plan]   near-duplicates of the development pool among the benchmark (test) candidates (locked split {locked_split}): "
               f"{near['n_flagged_locked']} item(s) at distance <= {near['max_distance']} "
               f"({near['action']})")
     return 0

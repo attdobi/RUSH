@@ -4,7 +4,7 @@ One run mirrors ``scripts/run_experiment.py`` (the knowledge-graph crank) so
 the two arms can be compared cycle for cycle:
 
     k = 0   score the starting tree on the GATE items
-    k >= 1  add a seeded batch of FIT items, route them through the tree
+    k >= 1  add a seeded batch of TRAINING (fit) items, route them through the tree
             -> pick the leaf with the most fit errors
             -> ONE drafter call proposes candidate yes/no questions
             -> routers answer each candidate on the fit samples at that leaf
@@ -12,12 +12,12 @@ the two arms can be compared cycle for cycle:
                label-change and chance guards) becomes the candidate tree
             -> gate: accept iff system macro-F1 on the GATE items improves by
                more than epsilon (the knowledge-graph loop's own rule + code)
-    end     score the start and final trees on the locked VALIDATION items
+    end     score the start and final trees on the locked BENCHMARK (test) items
 
 Roles come from a frozen split plan (:mod:`pipeline.experiment.split_plan`).
-The drafter only ever sees fit items. Validation answers live in their own
-store and the crank refuses to ask about a validation item until growth has
-finished, so nothing learned on validation can reach a split or a gate.
+The drafter only ever sees training (fit) items. Benchmark (test) answers live in their own
+store and the crank refuses to ask about a benchmark (test) item until growth has
+finished, so nothing learned on the benchmark (test) can reach a split or a gate.
 
 Everything a model produces is injected (``routers``, ``drafter_chat``), so
 the whole loop runs offline with fakes; no call is made from this module
@@ -82,7 +82,7 @@ ROUTER_FAILURE_MIN_CALLS = 8
 
 
 class ValidationLocked(RuntimeError):
-    """Something tried to ask about a validation item before growth ended."""
+    """Something tried to ask about a benchmark (test) item before growth ended."""
 
 
 @dataclass
@@ -373,12 +373,12 @@ class TreeCrank:
         if phase in {"validation", "repeat"}:
             if not self._validation_open:
                 raise ValidationLocked(
-                    "validation items stay locked until growth has finished"
+                    "benchmark (test) items stay locked until growth has finished"
                 )
             return
         if touches_validation:
             raise ValidationLocked(
-                f"phase {phase!r} tried to route a validation item; validation is "
+                f"phase {phase!r} tried to route a benchmark (test) item; the benchmark is "
                 "only scored after the tree is frozen"
             )
 
@@ -713,7 +713,7 @@ class TreeCrank:
             carried_note = f" plus {n_carried} carried" if n_carried else ""
             self._phase(
                 f"cycle {k}/{cfg.k_max}: testing {len(candidates)} new candidate question(s)"
-                f"{carried_note} on {len(members)} fit samples at leaf {leaf_id}"
+                f"{carried_note} on {len(members)} training (fit) samples at leaf {leaf_id}"
             )
             for cand in candidates:
                 self._ask_question(Question(cand.question_id, cand.question), pairs,
@@ -955,8 +955,8 @@ class TreeCrank:
             if tag == "final" and tree.fingerprint() == self.base_tree.fingerprint():
                 block["final"] = block["start"]
                 continue
-            self._phase(f"validation readout: {tree.version} on locked "
-                        f"{self.plan['validation_split']} ({len(ids)})")
+            self._phase(f"benchmark (test) readout: {tree.version} on {len(ids)} items "
+                        f"(locked split {self.plan['validation_split']})")
             before = json.loads(json.dumps(self.ledger))
             self._ensure_routed(tree, ids, phase="validation", k=None,
                                 store=self.validation_store)
@@ -995,8 +995,8 @@ class TreeCrank:
     def _flip_readout(self) -> None:
         """Re-ask the frozen tree from scratch and count changed outcomes.
 
-        The first pass is the validation store (or the gate store when no
-        validation readout ran); each repeat uses a fresh, empty store so
+        The first pass is the benchmark (test) store (or the validation (gate) store when no
+        benchmark (test) readout ran); each repeat uses a fresh, empty store so
         nothing is served from cache.
         """
         cfg = self.config
@@ -1016,7 +1016,7 @@ class TreeCrank:
         )
         runs: list[dict[str, Any]] = []
         for r in range(1, cfg.flip_repeats + 1):
-            self._phase(f"flip-rate repeat {r}/{cfg.flip_repeats} on {role} ({len(ids)})")
+            self._phase(f"flip-rate repeat {r}/{cfg.flip_repeats} on {len(ids)} {'benchmark (test)' if role == 'validation' else 'validation (gate)'} items")
             store = AnswerStore(self.out_dir / f"answers.repeat{r}.jsonl")
             self._ensure_routed(self.tree, ids, phase=phase, k=None, store=store)
             _, again = self._decide(self.tree, ids, store)
@@ -1139,7 +1139,7 @@ class TreeCrank:
                     "metrics": {}, "splits": [], "started_at": _utcnow_iso(),
                 }
                 self.state["cycles"].append(cycle)
-                self._phase(f"cycle {k}/{cfg.k_max}: routing {len(batch)} new fit items "
+                self._phase(f"cycle {k}/{cfg.k_max}: routing {len(batch)} new training (fit) items "
                             f"({len(fit_seen)} seen) under {self.tree.version}")
                 self._ensure_routed(self.tree, fit_seen, phase="fit", k=k)
                 samples, decisions = self._decide(self.tree, fit_seen)
@@ -1246,7 +1246,7 @@ class TreeCrank:
         return self.state
 
     def record_document_readout(self, block: Mapping[str, Any]) -> None:
-        """Attach a document-mode validation readout to a finished run.
+        """Attach a document-mode benchmark (test) readout to a finished run.
 
         In document mode the final tree is rendered to Markdown and the
         ordinary judge panel reads it as its policy and walks the tree

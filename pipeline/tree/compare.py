@@ -4,8 +4,8 @@ Both drivers write an ``experiment.json``. This module reduces each to the
 same small summary and lines the two up:
 
 * decision quality — system (majority-vote) macro-F1 and accuracy on the
-  locked validation items, under the starting and the final policy;
-* cost — total spend, the part spent learning, the validation readout, and
+  locked benchmark (test) items, under the starting and the final policy;
+* cost — total spend, the part spent learning, the benchmark (test) readout, and
   the serving cost per 1,000 decisions under the final policy;
 * time — cycles run, accepted changes, cycles to the best gate score, model
   calls and wall time;
@@ -13,7 +13,7 @@ same small summary and lines the two up:
   again with nothing cached.
 
 It also checks that the comparison is fair: same area, same seed, the same
-frozen split plan (so the same gate and validation items) and the same
+frozen split plan (so the same validation (gate) and benchmark (test) items) and the same
 models. A failed check is reported next to the numbers, never hidden.
 
 Nothing here calls a model; it only reads files a run already wrote.
@@ -29,6 +29,8 @@ from typing import Any, Mapping, Sequence
 SYSTEM = "system"
 TREE = "tree"
 GRAPH = "graph"
+# Reader-facing names of the split-plan roles (the identifiers stay as they are).
+_ROLE_LABEL = {"validation": "benchmark (test)", "gate": "validation (gate)", "fit": "training"}
 
 
 # ---------------------------------------------------------------------------
@@ -236,8 +238,8 @@ def summarize_tree(state: Mapping[str, Any]) -> dict[str, Any]:
         "readout_usd": round(readout, 6),
         "serving_per_1k_decisions_usd": decision_cost.get("cost_per_1k_decisions_usd"),
         "serving_basis": (
-            "logged cost of the answers on each item's path, final tree, validation items"
-            if decision_cost else "unavailable (no validation readout)"
+            "logged cost of the answers on each item's path, final tree, benchmark (test) items"
+            if decision_cost else "unavailable (no benchmark (test) readout)"
         ),
         "answers_per_decision": decision_cost.get("answers_per_decision"),
     }
@@ -360,8 +362,8 @@ def summarize_graph(state: Mapping[str, Any], *, runs_root: Path | str | None = 
         "readout_usd": None if readout_cost is None else round(readout_cost, 6),
         "serving_per_1k_decisions_usd": serving,
         "serving_basis": (
-            "validation leg under the final version, from its run manifest"
-            if serving is not None else "unavailable (no run manifest for the validation leg)"
+            "benchmark (test) leg under the final version, from its run manifest"
+            if serving is not None else "unavailable (no run manifest for the benchmark (test) leg)"
         ),
         "answers_per_decision": 1.0,
     }
@@ -496,13 +498,13 @@ def compare(tree: Mapping[str, Any], graph: Mapping[str, Any]) -> dict[str, Any]
     if not checks["same_split_plan"]:
         warnings.append(
             "The arms did not record the same split plan fingerprint, so they may not "
-            "have seen the same fit, gate and validation items."
+            "have seen the same training (fit), validation (gate) and benchmark (test) items."
         )
     if not checks["same_gate_items"]:
         warnings.append("The arms were gated on different items.")
     if not checks["same_seed"]:
         warnings.append(
-            "The arms used different seeds, so their fit batches were not drawn in "
+            "The arms used different seeds, so their training (fit) batches were not drawn in "
             "the same order."
         )
     if not checks["same_area"]:
@@ -512,9 +514,9 @@ def compare(tree: Mapping[str, Any], graph: Mapping[str, Any]) -> dict[str, Any]
     if not checks["same_drafter"]:
         warnings.append("The arms used different drafter models.")
     if checks["both_have_validation"] and not checks["same_validation_size"]:
-        warnings.append("The arms scored validation sets of different sizes.")
+        warnings.append("The arms scored benchmark (test) sets of different sizes.")
     if not checks["both_have_validation"]:
-        warnings.append("At least one arm has no validation readout (run it with "
+        warnings.append("At least one arm has no benchmark (test) readout (run it with "
                         "--validation-final).")
     if not checks["both_completed"]:
         warnings.append("At least one arm did not complete.")
@@ -603,14 +605,14 @@ def render_markdown(comparison: Mapping[str, Any]) -> str:
         "same_drafter": "Same drafter model",
         "both_completed": "Both runs completed",
         "both_live": "Both runs are live (not dry runs)",
-        "both_have_validation": "Both have a validation readout",
-        "same_validation_size": "Same validation size",
+        "both_have_validation": "Both have a benchmark (test) readout",
+        "same_validation_size": "Same benchmark (test) size",
     }
     for key, label in labels.items():
         lines.append(f"- {label}: {_fmt(comparison['checks'].get(key))}")
     lines += [
         "",
-        f"## Decision quality on locked validation "
+        f"## Decision quality on the locked benchmark (test) items "
         f"(tree n={_fmt(t_val.get('n'))}, graph n={_fmt(g_val.get('n'))})",
         "",
         "| | tree | graph |",
@@ -662,9 +664,9 @@ def render_markdown(comparison: Mapping[str, Any]) -> str:
         "| | tree | graph |",
         "| --- | --- | --- |",
         f"| Total spend | {_money(tree['cost']['total_usd'])} | {_money(graph['cost']['total_usd'])} |",
-        f"| Learning spend (before the validation readout) | "
+        f"| Learning spend (before the benchmark (test) readout) | "
         f"{_money(tree['cost']['learning_usd'])} | {_money(graph['cost']['learning_usd'])} |",
-        f"| Validation readout spend | {_money(tree['cost']['readout_usd'])} "
+        f"| Benchmark (test) readout spend | {_money(tree['cost']['readout_usd'])} "
         f"| {_money(graph['cost']['readout_usd'])} |",
         f"| Serving cost per 1,000 decisions, final policy | "
         f"{_money(tree['cost']['serving_per_1k_decisions_usd'])} "
@@ -686,7 +688,7 @@ def render_markdown(comparison: Mapping[str, Any]) -> str:
         f"| {graph['iterations']['accepted']} |",
         f"| Cycles to the best gate score | {_fmt(tree['iterations']['cycles_to_best_gate'])} "
         f"| {_fmt(graph['iterations']['cycles_to_best_gate'])} |",
-        f"| Fit items seen | {tree['iterations']['fit_items_seen']} "
+        f"| Training (fit) items seen | {tree['iterations']['fit_items_seen']} "
         f"| {graph['iterations']['fit_items_seen']} |",
         f"| Router or judge calls | {tree['calls']['judge_or_router']} "
         f"| {graph['calls']['judge_or_router']} |",
@@ -713,7 +715,7 @@ def render_markdown(comparison: Mapping[str, Any]) -> str:
     if trajectory:
         lines += [
             "",
-            "## Tree quality per accepted version (validation, no extra calls)",
+            "## Tree quality per accepted version (benchmark (test) images, no extra calls)",
             "",
             "| version | accepted at cycle | leaves | system macro-F1 | system accuracy |",
             "| --- | --- | --- | --- | --- |",
@@ -732,7 +734,7 @@ def render_markdown(comparison: Mapping[str, Any]) -> str:
             continue
         lines.append(
             f"- {name}: system decision flip rate {_fmt(flip.get('system_decision_flip_rate'))} "
-            f"over {flip.get('repeats')} repeat(s) on {flip.get('n')} items ({flip.get('role')})."
+            f"over {flip.get('repeats')} repeat(s) on {flip.get('n')} items ({_ROLE_LABEL.get(flip.get('role'), flip.get('role'))})."
         )
     lines += [
         "",

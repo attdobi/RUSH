@@ -4,20 +4,20 @@
 The policy is a binary decision tree. Router models answer one yes/no
 question per node and code turns the answers into the label, so the decision
 is deterministic given the answers. Growth follows the knowledge-graph loop's
-rules (``scripts/run_experiment.py``): seeded fit batches, one drafter call
+rules (``scripts/run_experiment.py``): seeded training batches, one drafter call
 and at most one accepted change per cycle, and the same gate (system macro-F1
 on the gate items must improve by more than epsilon).
 
     k = 0   score the starting tree on the gate items
-    k >= 1  route a new fit batch -> pick the leaf with the most fit errors
+    k >= 1  route a new training batch -> pick the leaf with the most training errors
             -> drafter proposes candidate questions -> routers answer them on
-            the fit items at that leaf -> best split by impurity decrease ->
+            the training items at that leaf -> best split by impurity decrease ->
             gate -> accept or skip
     end     (--validation-final) score start and final trees on the locked
-            validation items; (--flip-repeats N) re-ask the frozen tree N
+            benchmark (test) items; (--flip-repeats N) re-ask the frozen tree N
             times with no cache and report how often outcomes change;
             (--document-final) also hand the final tree to the ordinary judge
-            panel as a Markdown policy document and score that on validation
+            panel as a Markdown policy document and score that on the benchmark (test)
 
 SAFE BY DEFAULT. Without ``--live --allow-spend`` nothing leaves the machine:
 routers and the drafter are offline fakes. ``--estimate`` prints worst-case
@@ -118,11 +118,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Router panel, comma-separated: registry ids and/or "
                          "decisions/gpt-6-luna (OpenAI Decisions API).")
     ap.add_argument("--split-plan", type=Path, required=True,
-                    help="Frozen fit/gate/validation plan from scripts/build_split_plan.py.")
+                    help="Frozen training / validation (gate) / benchmark (test) plan from scripts/build_split_plan.py.")
     ap.add_argument("--seed", type=int, default=None,
                     help="Run seed (default: the split plan's seed).")
     ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
-    ap.add_argument("--batch-n", type=int, default=20, help="New fit items per cycle.")
+    ap.add_argument("--batch-n", type=int, default=20, help="New training items per cycle.")
     ap.add_argument("--init-tree", type=Path, default=None,
                     help="Starting tree JSON (for example a seed tree compiled from the "
                          "v0.1 bundle). Default: a one-leaf stump grown from labels alone.")
@@ -136,7 +136,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "matching the knowledge-graph loop).")
     ap.add_argument("--carry-over", type=int, default=1,
                     help="Best rejected questions per leaf that are asked again, on more "
-                         "fit items, the next time that leaf is tried (default 1; 0 = off). "
+                         "training items, the next time that leaf is tried (default 1; 0 = off). "
                          "They join that attempt's chance-test family and the gate still "
                          "decides.")
     ap.add_argument("--splits-per-cycle", type=int, default=1)
@@ -200,7 +200,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Keep questions that ask for the label itself (off by default: "
                          "such a tree is a zero-shot classifier, not a policy).")
     ap.add_argument("--validation-final", action="store_true",
-                    help="Score start and final trees on the locked validation items.")
+                    help="Score start and final trees on the locked benchmark (test) items.")
     ap.add_argument("--flip-repeats", type=int, default=0,
                     help="Uncached re-asks of the frozen tree for the flip rate.")
     ap.add_argument("--document-final", action="store_true",
@@ -418,7 +418,7 @@ def document_readout(
     *, crank: TreeCrank, plan: dict[str, Any], manifest: Path, task: Any, live: bool,
     concurrency: int, max_cost_usd: float | None,
 ) -> dict[str, Any]:
-    """Score the final tree in document mode on the locked validation items.
+    """Score the final tree in document mode on the locked benchmark (test) items.
 
     The rendered tree (``<run>/policy``) is handed to
     ``scripts/run_bulk_labeling.py --policy-dir`` exactly the way the
@@ -641,8 +641,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"{tag} {experiment_id} (seed {seed}): routers {', '.join(models)} | "
         f"{init_tree.version} ({init_tree.n_leaves} leaf/leaves) -> k_max {args.k_max} | "
-        f"fit {len(plan['fit_ids'])} / gate {len(plan['gate_ids'])} / "
-        f"validation {len(plan['validation_ids'])} | {mode}",
+        f"training {len(plan['fit_ids'])} / validation (gate) {len(plan['gate_ids'])} / "
+        f"benchmark (test) {len(plan['validation_ids'])} | {mode}",
         flush=True,
     )
     crank = TreeCrank(
@@ -654,7 +654,7 @@ def main(argv: list[str] | None = None) -> int:
     state = crank.run()
     if args.document_final and state["status"] == "completed":
         print(f"{tag} document readout: {crank.tree.version} read as a policy document on "
-              f"locked {plan['validation_split']} ({len(plan['validation_ids'])})", flush=True)
+              f"the {len(plan['validation_ids'])} benchmark (test) items (locked split {plan['validation_split']})", flush=True)
         crank.record_document_readout(document_readout(
             crank=crank, plan=plan, manifest=manifest, task=task, live=live,
             concurrency=args.concurrency, max_cost_usd=args.max_cost_usd,
@@ -672,7 +672,7 @@ def main(argv: list[str] | None = None) -> int:
         start = (benchmark["start"]["metrics"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
         final = (benchmark["final"]["metrics"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
         print(f"{tag} benchmark system macro-F1 {start} -> {final} "
-              f"({benchmark['n']} locked {benchmark['split']} items)")
+              f"({benchmark['n']} benchmark (test) items, locked split {benchmark['split']})")
     document = benchmark.get("document") or {}
     if document.get("metrics"):
         doc_f1 = (document["metrics"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")

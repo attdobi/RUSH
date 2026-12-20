@@ -6,8 +6,8 @@ a label: routers answer each candidate on the fit items at the leaf and
 :mod:`pipeline.tree.growth` scores them, so what enters the policy is decided
 by measured impurity, not by the drafter's say-so.
 
-The drafter sees fit items only (labels, the path to the leaf, and optionally
-the example images). Gate and validation items never reach it.
+The drafter sees training (fit) items only (labels, the path to the leaf, and optionally
+the example images). Validation (gate) and benchmark (test) items never reach it.
 """
 from __future__ import annotations
 
