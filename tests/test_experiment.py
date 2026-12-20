@@ -2120,3 +2120,77 @@ def test_graph_loop_reask_turns_a_noisy_flip_back() -> None:
     assert new["recall_after"] == new["recall_before"] == pytest.approx(1 / 3, abs=1e-6)
     assert record["cost_usd"] == pytest.approx(0.04) and len(record["runs"]) == 4
     assert not exp.recall_fpr_rule(new)["pass"]
+
+
+def _screen_cmp(rb, ra, fb, fa, good, bad):
+    return {"recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
+            "recall_unit": 0.1, "fpr_unit": 0.1, "n_common": 20, "rates_basis": "x",
+            "flips": {"good": good, "bad": bad, "sign_p": exp.sign_test_p(good, bad),
+                      "good_ids": [f"g{i}" for i in range(good)],
+                      "bad_ids": [f"b{i}" for i in range(bad)]}}
+
+
+def test_screen_draft_rule_needs_more_fixed_than_broken_within_tolerance():
+    # One image fixed, nothing broken: passes (no sign test on 20 images).
+    ok = exp.screen_draft_rule(_screen_cmp(0.5, 0.6, 0.1, 0.1, 1, 0))
+    assert ok["pass"] and ok["flips_good"] == 1 and ok["good_ids"] == ["g0"]
+    # Nothing moved.
+    none = exp.screen_draft_rule(_screen_cmp(0.5, 0.5, 0.1, 0.1, 0, 0))
+    assert not none["pass"]
+    assert none["reason"] == "the edit changed no answer on its own training images"
+    # As many broken as fixed, rates within one image of slack.
+    tie = exp.screen_draft_rule(_screen_cmp(0.5, 0.7, 0.1, 0.2, 2, 2))
+    assert not tie["pass"] and tie["reason"].startswith("2 training image(s) went wrong")
+    # More fixed than broken, but FPR rose two images' worth.
+    fpr = exp.screen_draft_rule(_screen_cmp(0.5, 0.8, 0.1, 0.3, 3, 2))
+    assert not fpr["pass"] and fpr["reason"].startswith("FPR rose")
+    assert fpr["fpr_ok"] is False and fpr["recall_ok"] is True
+
+
+def test_drafter_screen_message_is_a_json_packet_with_the_moved_images():
+    screen = exp.screen_draft_rule(_screen_cmp(0.5, 0.7, 0.1, 0.2, 2, 2))
+    msg = json.loads(exp.drafter_screen_message(screen, k=3, attempt=1, attempts=2))
+    assert msg["cycle_k"] == 3 and msg["redraft_attempt"] == 2
+    assert msg["screen_result"]["bad_ids"] == ["b0", "b1"]
+    assert "replaces your previous edit" in msg["instruction"]
+
+
+def test_drafter_edit_history_lists_failed_screens_with_training_numbers():
+    screen = {"pass": False, "reason": "the edit changed no answer on its own training "
+              "images", "recall_before": 0.4, "recall_after": 0.4, "fpr_before": 0.0,
+              "fpr_after": 0.0, "flips_good": 0, "flips_bad": 0}
+    cycles = [
+        {"k": 1, "status": "skipped", "error": "drafter_error: x"},
+        {"k": 2, "status": "skipped",
+         "learned": [{"kind": "node", "change": "modified", "node_id": "GA.y"}],
+         "draft_screen": {"passed": False, "screens": [screen, screen]}},
+    ]
+    rows = exp.drafter_edit_history(cycles)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "failed training screen"
+    assert rows[0]["measured_on"] == "training batch" and rows[0]["nodes"] == ["modified GA.y"]
+
+
+def test_drafter_funnel_sorts_cycles_by_where_they_stopped():
+    def gate(good, bad, **rule):
+        return {"flips": {"good": good, "bad": bad}, "rule": rule}
+    cycles = [
+        {"k": 0, "status": "baseline"},
+        {"k": 1, "status": "skipped", "error": "drafter proposed no effective changes"},
+        {"k": 2, "status": "skipped", "draft_screen": {"passed": False, "screens": [{}]}},
+        {"k": 3, "status": "skipped", "gate": gate(0, 0, improved=False)},
+        {"k": 4, "status": "skipped", "gate": gate(5, 1, recall_ok=True, fpr_ok=False)},
+        {"k": 5, "status": "skipped",
+         "gate": gate(3, 0, recall_ok=True, fpr_ok=True, flip_ok=False, improved=True)},
+        {"k": 6, "status": "skipped",
+         "gate": gate(4, 0, recall_ok=True, fpr_ok=True, flip_ok=True,
+                      anchor={"ok": False})},
+        {"k": 7, "status": "accepted", "gate": gate(6, 0)},
+        {"k": 8, "status": "open"},
+    ]
+    funnel = exp.drafter_funnel(cycles)
+    assert [r["stage"] for r in funnel["cycles"]] == [
+        "no_edit", "failed_screen", "moved_nothing", "rate_limit", "chance",
+        "rate_limit", "kept"]
+    assert funnel["n_cycles"] == 7 and funnel["counts"]["rate_limit"] == 2
+    assert exp.build_run_summary({"cycles": cycles})["drafter_funnel"] == funnel
