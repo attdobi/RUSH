@@ -1864,3 +1864,13 @@ def test_gate_comparison_all_items_counts_undecided_as_not_flagged() -> None:
     assert exp.recall_fpr_rule(every)["pass"]
     with pytest.raises(ValueError):
         exp.gate_comparison(before, after, truth, task=GENAI_BINARY, basis="some")
+
+
+def test_one_image_of_slack_survives_rounded_rates() -> None:
+    # 36 negatives: one false alarm is 1/36 = 0.027778 rounded, the unit is not.
+    cmp = {**_cmp(0.50, 0.60, 0.0, round(1 / 36, 6)), "recall_unit": 1 / 24,
+           "fpr_unit": 1 / 36}
+    assert _rule(cmp, min_items=1)["pass"]
+    cmp = {**_cmp(round(19 / 24, 6), round(18 / 24, 6), 0.10, 0.05),
+           "recall_unit": 1 / 24, "fpr_unit": 1 / 36}
+    assert _rule(cmp, min_items=1)["pass"]

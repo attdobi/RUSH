@@ -989,6 +989,9 @@ def rate_units(truths: list[str], task: ScoringTask) -> dict[str, float | None]:
     return {"recall": recall_unit, "fpr": fpr_unit}
 
 
+_RATE_EPS = 2e-6  # rates are stored rounded to 6 decimals
+
+
 def _slack(value: float, rel_tol: float, abs_tol: float,
            unit: float | None = None, min_items: int = 0) -> float:
     return max(rel_tol * value, abs_tol, (unit or 0.0) * min_items)
@@ -1036,8 +1039,11 @@ def recall_fpr_rule(
         return out
     recall_slack = _slack(rb, rel_tol, recall_abs, comparison.get("recall_unit"), min_items)
     fpr_slack = _slack(fb, rel_tol, fpr_abs, comparison.get("fpr_unit"), min_items)
-    recall_ok = ra >= rb - recall_slack - 1e-12
-    fpr_ok = fa <= fb + fpr_slack + 1e-12
+    # The rates arrive rounded to 6 decimals and the one-image unit does not,
+    # so compare with that rounding's margin: 0 -> 1/36 is one image, not
+    # "0.0278 more than its tolerance 0.0278".
+    recall_ok = ra >= rb - recall_slack - _RATE_EPS
+    fpr_ok = fa <= fb + fpr_slack + _RATE_EPS
     improved = ra > rb + 1e-12 or fa < fb - 1e-12
     out.update({"recall_slack": round(recall_slack, 6), "fpr_slack": round(fpr_slack, 6),
                 "recall_ok": recall_ok, "fpr_ok": fpr_ok, "improved": improved})
@@ -1050,9 +1056,9 @@ def recall_fpr_rule(
         else:
             anchor_ok = (
                 ara >= arb - _slack(arb, rel_tol, recall_abs, anchor.get("recall_unit"),
-                                    min_items) - 1e-12
+                                    min_items) - _RATE_EPS
                 and afa <= afb + _slack(afb, rel_tol, fpr_abs, anchor.get("fpr_unit"),
-                                        min_items) + 1e-12
+                                        min_items) + _RATE_EPS
             )
         out["anchor"] = {"recall_start": arb, "recall_candidate": ara, "fpr_start": afb,
                          "fpr_candidate": afa, "n_common": anchor.get("n_common"),
