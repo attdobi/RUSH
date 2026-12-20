@@ -72,7 +72,7 @@ So most tree questions are weak cues that the cheap judges answer inconsistently
 | D | Pair each misaligned anchor with aligned anchors of the other class that cite the same node, so the drafter sees the real photos its rule would also catch. PR 10's `impurity_focus` does part of this. | none | graph |
 | E | Pool misalignments across cycles and require a new rule to rest on at least 3 anchors. Try `--batch-n 50`. | small | both |
 | F | Record the drafter's reasoning tokens. Try Astra at high reasoning, or Sol, on one run. | about $1 per run | both |
-| G | Tree: give the drafter the FPR limit, per-branch counts of real photos, and the measured separation and judge agreement of questions it already tried. Show it contrastive pairs (a missed AI image beside a real photo from the same leaf). Require 10 or more yes answers and agreement from both judges. Screen 8 to 10 candidates in one router call and gate only the best. | small | tree |
+| G | Tree: give the drafter the FPR limit, per-branch counts of real photos, and the measured separation and judge agreement of questions it already tried. Show it contrastive pairs (a missed AI image beside a real photo from the same leaf). Require 10 or more yes answers and agreement from both judges. Screen 8 to 10 candidates and gate only the best; batch the candidates into one router call per image, as the boosted arm on PR 10 does, or the screen costs one call per candidate per image. | small | tree |
 
 **How to tell the causes apart.** Every cycle already records the gate's rates, flips and reason. Add a per-run funnel to the report:
 
