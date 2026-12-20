@@ -345,8 +345,18 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
             return None
         return round(sum(per_model[mid][key] * calls_per_model for mid in config.models), 4)
 
+    # The drafter sees example images of the leaf it splits by default since
+    # 2026-12-20 (drafter_context text_and_images): up to examples_per_class
+    # images for each of up to max_example_classes classes per call.
+    if config.drafter_context == "text_and_images":
+        drafter_images = (min(config.max_example_classes, len(init_tree.classes))
+                          * config.examples_per_class)
+    else:
+        drafter_images = 0
+    drafter_input_tokens = EST_DRAFTER_INPUT_TOKENS + drafter_images * image_tokens
     drafter_unit = compute_call_cost(
-        config.drafter_model, EST_DRAFTER_INPUT_TOKENS, EST_DRAFTER_OUTPUT_TOKENS, image_count=0
+        config.drafter_model, drafter_input_tokens, EST_DRAFTER_OUTPUT_TOKENS,
+        image_count=drafter_images,
     )
     drafter_cost = None if drafter_unit is None else round(drafter_unit * drafter_calls, 4)
     assumed, bound = _total("assumed"), _total("bound")
@@ -391,7 +401,8 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
             "router_output_tokens": "pricing.estimate_output_tokens_for(model)",
             "upper_bound": "every router call priced as one full knowledge-graph judge "
                            "call (pricing.estimate_per_thousand_labels)",
-            "drafter_tokens_per_call": [EST_DRAFTER_INPUT_TOKENS, EST_DRAFTER_OUTPUT_TOKENS],
+            "drafter_tokens_per_call": [drafter_input_tokens, EST_DRAFTER_OUTPUT_TOKENS],
+            "drafter_images_per_call": drafter_images,
             "drafter_calls": f"{drafter_exchanges} exchange(s) x {DRAFTER_PARSE_ATTEMPTS} "
                              "parse attempts",
             "caching": "no prompt-cache discount assumed",

@@ -217,6 +217,24 @@ def test_estimate_prints_bounds_and_touches_nothing(
     assert json.loads(capsys.readouterr().out)["worst_case_router_calls"]["validation"] == 60
 
 
+def test_estimate_prices_the_drafter_images(
+    tmp_path: Path, manifest: Path, plan: Path, capsys
+) -> None:
+    # Since 2026-12-20 the drafter sees example images by default: up to
+    # examples_per_class (4) per class, two classes on Generative_AI.
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--estimate")) == 0
+    with_images = json.loads(capsys.readouterr().out)
+    assert with_images["assumptions"]["drafter_images_per_call"] == 2 * 4
+    assert with_images["assumptions"]["drafter_tokens_per_call"][0] == (
+        rte.EST_DRAFTER_INPUT_TOKENS + 8 * rte.EST_IMAGE_TOKENS["default"]
+    )
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--drafter-context", "text_only",
+                               "--estimate")) == 0
+    text_only = json.loads(capsys.readouterr().out)
+    assert text_only["assumptions"]["drafter_images_per_call"] == 0
+    assert text_only["drafter_cost_usd_assumed"] < with_images["drafter_cost_usd_assumed"]
+
+
 # ---------------------------------------------------------------------------
 # compile_policy_tree
 
