@@ -16,7 +16,11 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
-from pipeline.tree.drafter_quality import DRAFTER_FEEDBACK_GUIDANCE, format_cue_reason
+from pipeline.tree.drafter_quality import (
+    DRAFTER_FEEDBACK_GUIDANCE,
+    QUESTION_BANK_GUIDANCE,
+    format_cue_reason,
+)
 from pipeline.tree.model import DecisionTree, normalize_question, question_id
 
 MAX_QUESTION_CHARS = 300
@@ -115,8 +119,13 @@ def label_leak_reason(question: str, *, area: str, classes: Sequence[str]) -> st
     return None
 
 
-def drafter_system_prompt(*, area: str, max_candidates: int) -> str:
+def drafter_system_prompt(*, area: str, max_candidates: int, feedback: bool = False) -> str:
     guidance = MNIST_QUESTION_GUIDANCE if area == "MNIST_Digits" else GENAI_QUESTION_GUIDANCE
+    if feedback:
+        # With the drafter fixes on, questions about the image file are
+        # refused at parse time, so the hint list must not suggest one.
+        guidance = guidance.replace("lens blur, compression blocks, watermarks",
+                                    "lens blur, watermarks")
     return QUESTION_DRAFTER_SYSTEM_PROMPT.format(
         max_candidates=max_candidates, area_guidance=guidance
     )
@@ -144,6 +153,7 @@ def build_question_messages(
     gate_context: Mapping[str, Any] | None = None,
     tried_questions: Sequence[Mapping[str, Any]] | None = None,
     contrast_pairs: Sequence[Mapping[str, Any]] | None = None,
+    question_bank: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The drafter packet for one leaf.
 
@@ -167,6 +177,11 @@ def build_question_messages(
     ``pair`` number). When any of the three is given the payload carries it
     and the system prompt gains ``DRAFTER_FEEDBACK_GUIDANCE``; with none the
     messages are exactly what they were before these existed.
+
+    ``question_bank`` (rows of ``pipeline.experiment.cue_bank`` scores at
+    this leaf) adds ``question_bank_at_this_leaf`` and
+    ``QUESTION_BANK_GUIDANCE``: the drafter is asked for what the bank
+    misses.
     """
     leaf = tree.node(leaf_id)
     payload: dict[str, Any] = {
@@ -199,16 +214,21 @@ def build_question_messages(
         payload["questions_already_tried_at_this_leaf"] = list(dict.fromkeys(tried_here))
     if previous_attempts:
         payload["previous_attempts"] = list(previous_attempts)
-    feedback = bool(gate_context or tried_questions or contrast_pairs)
+    feedback = bool(gate_context or tried_questions or contrast_pairs or question_bank)
+    if question_bank:
+        payload["question_bank_at_this_leaf"] = [dict(row) for row in question_bank]
     if gate_context:
         payload["gate_context"] = dict(gate_context)
     if tried_questions:
         payload["tried_questions"] = [dict(row) for row in tried_questions]
     if contrast_pairs:
         payload["contrast_pairs"] = [dict(pair) for pair in contrast_pairs]
-    system_text = drafter_system_prompt(area=tree.area, max_candidates=max_candidates)
+    system_text = drafter_system_prompt(area=tree.area, max_candidates=max_candidates,
+                                        feedback=feedback)
     if feedback:
         system_text += "\n\n" + DRAFTER_FEEDBACK_GUIDANCE
+    if question_bank:
+        system_text += "\n\n" + QUESTION_BANK_GUIDANCE
     system = {"role": "system", "content": system_text}
     if not images:
         return [system, {"role": "user", "content": json.dumps(payload, indent=2)}]

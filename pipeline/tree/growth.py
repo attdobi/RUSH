@@ -356,6 +356,21 @@ def _split_gain(
     return impurity(counts, criterion) - after
 
 
+def permutations_for(n_permutations: int, *, alpha: float, n_candidates: int) -> int:
+    """Permutations the chance test needs for ``n_candidates`` in one family.
+
+    The add-one p-value can be no smaller than ``1 / (N + 1)``. At the old
+    200 permutations and ``alpha`` 0.05 that floor sits above the Bonferroni
+    level ``alpha / n`` from 11 candidates on, so no question could pass,
+    and from 6 on a single matching shuffle fails it. Raise ``N`` until the
+    floor is at most half the level; up to 5 candidates nothing changes.
+    """
+    if alpha <= 0:
+        return n_permutations
+    level = alpha / max(1, n_candidates)
+    return max(int(n_permutations), math.ceil(2.0 / level) - 1)
+
+
 def permutation_p_value(
     members: Sequence[Sample],
     branch_of: Mapping[tuple[str, str], str],
@@ -523,10 +538,13 @@ def evaluate_split(
             observed = _split_gain(test_set, branch_of,
                                    {s.image_id: s.truth for s in test_set}, criterion)
             result.extra["test_gain"] = round(observed, 6)
+        n_perm = permutations_for(n_permutations, alpha=alpha, n_candidates=n_candidates)
+        if n_perm != n_permutations:
+            result.extra["n_permutations"] = n_perm
         result.p_value = round(
             permutation_p_value(
                 test_set, branch_of, criterion=criterion, observed_gain=observed,
-                n_permutations=n_permutations,
+                n_permutations=n_perm,
                 rng=random.Random(f"{seed}:perm:{leaf_id}:{qid}"),
             ),
             6,

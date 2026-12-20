@@ -155,14 +155,29 @@ _FORMAT_CUE = re.compile(
 )
 
 
+# A file cue named after one of these is excluded, not asked about: "...
+# beyond what optical effects, editing or compression explain?" (the v0.1
+# seed tree words two of its questions that way).
+_EXCLUSION = re.compile(
+    r"\b(beyond what|not (explained|caused) by|inconsistent with|other than|rather than"
+    r"|unrelated to|not due to|apart from|excluding|ignoring|regardless of"
+    r"|not (just|merely|simply)|instead of)\b",
+    re.IGNORECASE,
+)
+
+
 def format_cue_reason(question: str) -> str | None:
     """Why ``question`` is about the image file (size, shape, format,
-    compression, metadata) rather than what it shows, or None."""
-    m = _FORMAT_CUE.search(question or "")
-    if m is None:
-        return None
-    return (f"asks about the image file ('{m.group(0)}'), a data set shortcut, "
-            "not evidence of how the image was made")
+    compression, metadata) rather than what it shows, or None. A file term
+    that follows an exclusion ("beyond what compression explains",
+    "inconsistent with blur or compression") does not count."""
+    text = question or ""
+    for m in _FORMAT_CUE.finditer(text):
+        if _EXCLUSION.search(text[: m.start()]):
+            continue
+        return (f"asks about the image file ('{m.group(0)}'), a data set shortcut, "
+                "not evidence of how the image was made")
+    return None
 
 
 def gate_context(*, rule_text: str, recall: float | None, fpr: float | None,
@@ -209,12 +224,25 @@ DRAFTER_FEEDBACK_GUIDANCE = (
     "current rules treat the same way. Ask what differs within the pairs."
 )
 
+QUESTION_BANK_GUIDANCE = (
+    "QUESTION BANK. question_bank_at_this_leaf lists questions the judges "
+    "have already answered on this leaf's training images, with the same "
+    "measures as tried_questions plus stratified_separation (the separation "
+    "among images of the same shape and source; a question whose separation "
+    "vanishes there follows the data set, not the image) and refused (why it "
+    "cannot be used). Those questions are tested here anyway. Your job is to "
+    "add what they miss: the examples are mostly images that no usable bank "
+    "question reads correctly. Propose cues that would catch those, not "
+    "paraphrases of the bank."
+)
+
 
 __all__ = [
     "DEFAULT_SCREEN_MIN_AGREEMENT",
     "DEFAULT_SCREEN_MIN_YES",
     "DEFAULT_TRIED_LIMIT",
     "DRAFTER_FEEDBACK_GUIDANCE",
+    "QUESTION_BANK_GUIDANCE",
     "HIT_MIN_AGREEMENT",
     "HIT_MIN_SEPARATION",
     "candidate_quality",

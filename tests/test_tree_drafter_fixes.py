@@ -78,7 +78,11 @@ def test_messages_without_the_new_arguments_are_what_they_were() -> None:
 
 def test_any_feedback_argument_adds_its_key_and_the_guidance() -> None:
     args = _message_args()
-    plain = drafter_system_prompt(area="Generative_AI", max_candidates=3)
+    plain = drafter_system_prompt(area="Generative_AI", max_candidates=3, feedback=True)
+    # With feedback on, the hint list no longer suggests an image-file cue
+    # the parser would refuse.
+    assert "compression blocks" in drafter_system_prompt(area="Generative_AI", max_candidates=3)
+    assert "compression blocks" not in plain
     for key, value in (
         ("gate_context", {"rule": "a rule", "current_fpr": 0.1}),
         ("tried_questions", [{"question": "Q?", "separation": 0.05}]),

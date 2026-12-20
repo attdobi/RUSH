@@ -104,6 +104,7 @@ from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
 # Assumptions behind --estimate (stated in its output; none is a measurement).
 EST_IMAGE_TOKENS = {"MNIST_Digits": 300, "default": 1500}
 EST_QUESTION_TOKENS = 60
+EST_ANSWER_TOKENS = 20      # output per extra question in a batched call
 EST_DRAFTER_INPUT_TOKENS = 6000
 EST_DRAFTER_OUTPUT_TOKENS = 2500
 DRAFTER_PARSE_ATTEMPTS = 3
@@ -172,6 +173,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--screen-min-agreement", type=float, default=None,
                     help="A candidate needs the judges to agree on at least this share "
                          "of images (default 0 = off in tree mode, 0.7 in boost mode).")
+    ap.add_argument("--shortcut-check", choices=["off", "on"], default="off",
+                    help="Tree mode: refuse a candidate whose separation at the leaf vanishes "
+                         "among images of the same shape and source (default off; "
+                         "pipeline/experiment/cue_bank.py).")
+    ap.add_argument("--question-bank", type=Path, default=None,
+                    help="Tree mode: questions tested at every leaf next to the drafter's "
+                         "(JSON list, cue_bank.json of an earlier run, a saved tree, or one "
+                         "question per line; at most 40). Implies --candidate-batching "
+                         "per_image.")
     ap.add_argument("--mode", choices=["tree", "boost"], default="tree",
                     help="tree (one decision tree, default) or boost (gradient-boosted "
                          "question trees, binary tasks; docs/DESIGN-impurity-guided-growth.md).")
@@ -278,6 +288,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return ap.parse_args(argv)
 
 
+def _image_meta(manifest: Path, planned: list[str], images: dict[str, Any],
+                by_id: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Shape and source of each planned image for the shortcut check: sizes
+    from the manifest when it has them (portable manifests do), else from the
+    image file's header; source from the manifest's dataset field."""
+    from pipeline.experiment import cue_bank
+
+    try:
+        meta = cue_bank.load_manifest_meta(manifest, planned)
+    except (OSError, ValueError):
+        meta = {}
+    for image_id in planned:
+        row = meta.setdefault(image_id, {})
+        if "source" not in row and getattr(by_id.get(image_id), "dataset", None):
+            row["source"] = by_id[image_id].dataset
+        path = getattr(images.get(image_id), "path", None)
+        if "shape" not in row and path is not None and Path(path).is_file():
+            shape = cue_bank.shape_from_file(path)
+            if shape:
+                row["shape"] = shape
+    return meta
+
+
 def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
                  live: bool) -> TreeConfig:
     boost_mode = getattr(args, "mode", "tree") == "boost"
@@ -291,11 +324,16 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
     drafter_fix = dict(
         drafter_feedback=_mode_default(getattr(args, "drafter_feedback", None), "off", "on"),
         examples_mode=_mode_default(getattr(args, "examples_mode", None), "random", "contrast"),
-        candidate_batching=getattr(args, "candidate_batching", None) or "per_question",
+        candidate_batching=(getattr(args, "candidate_batching", None)
+                            or ("per_image" if getattr(args, "question_bank_texts", None)
+                                else "per_question")),
         screen_min_yes=_mode_default(getattr(args, "screen_min_yes", None), 0, 10),
         screen_min_agreement=_mode_default(getattr(args, "screen_min_agreement", None),
                                            0.0, 0.7),
     )
+    if not boost_mode:
+        drafter_fix["shortcut_check"] = getattr(args, "shortcut_check", None) or "off"
+        drafter_fix["question_bank"] = tuple(getattr(args, "question_bank_texts", None) or ())
     candidates = _mode_default(args.candidates, 3, 8)
     extra: dict[str, Any] = {}
     cls: type[TreeConfig] = TreeConfig
@@ -336,7 +374,8 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
 # --estimate: worst-case call counts and a cost bound (no call is made)
 
 
-def _router_call_cost(model_id: str, *, input_tokens: int) -> dict[str, float | None]:
+def _router_call_cost(model_id: str, *, input_tokens: int,
+                      extra_output_tokens: int = 0) -> dict[str, float | None]:
     """Assumed cost of one router call, and the bound of one full judge call."""
     from pipeline.providers.pricing import (
         compute_call_cost,
@@ -354,7 +393,8 @@ def _router_call_cost(model_id: str, *, input_tokens: int) -> dict[str, float | 
                 "bound": rate * estimate_input_tokens_for(model_id)}
     per_thousand = estimate_per_thousand_labels(model_id)
     assumed = compute_call_cost(
-        model_id, input_tokens, estimate_output_tokens_for(model_id), image_count=1
+        model_id, input_tokens, estimate_output_tokens_for(model_id) + extra_output_tokens,
+        image_count=1,
     )
     return {"assumed": assumed, "bound": None if per_thousand is None else per_thousand / 1000}
 
@@ -399,7 +439,9 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
         if per_image:
             # One call per (image, router) per drafter round holds every new
             # candidate; the carried questions ride in the first round's call.
-            per_attempt = 1 + config.refine_rounds
+            # A question bank is asked in a call of its own before drafting
+            # (cached after the first time; counted every time here).
+            per_attempt = 1 + config.refine_rounds + (1 if config.question_bank else 0)
         else:
             per_attempt = config.candidates * (1 + config.refine_rounds) + (
                 config.carry_over if k > 1 else 0)
@@ -430,11 +472,13 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
 
     # per_image: a candidate call carries up to candidates + carry_over
     # questions, so its assumed input is larger than a one-question call's.
-    candidate_questions = config.candidates + config.carry_over if per_image else 1
-    extra_tokens = EST_QUESTION_TOKENS * max(
-        0, candidate_questions - max(1, questions_per_call))
+    candidate_questions = (max(config.candidates + config.carry_over,
+                               len(config.question_bank)) if per_image else 1)
+    extra_questions = max(0, candidate_questions - max(1, questions_per_call))
+    extra_tokens = EST_QUESTION_TOKENS * extra_questions
     per_model_candidate = (
-        {mid: _router_call_cost(mid, input_tokens=input_tokens + extra_tokens)
+        {mid: _router_call_cost(mid, input_tokens=input_tokens + extra_tokens,
+                                extra_output_tokens=EST_ANSWER_TOKENS * extra_questions)
          for mid in config.models}
         if extra_tokens else per_model
     )
@@ -735,6 +779,34 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     seed = args.seed if args.seed is not None else int(plan["seed"])
 
+    if args.question_bank is not None or args.shortcut_check != "off":
+        if boost_mode:
+            print(f"{tag} --question-bank and --shortcut-check are tree-mode options",
+                  file=sys.stderr)
+            return 2
+    if args.question_bank is not None:
+        from pipeline.experiment import cue_bank
+        from pipeline.tree.drafter import label_leak_reason
+        from pipeline.tree.drafter_quality import format_cue_reason
+
+        try:
+            bank = cue_bank.load_question_bank(args.question_bank)
+        except (OSError, ValueError) as exc:
+            print(f"{tag} bad --question-bank: {exc}", file=sys.stderr)
+            return 2
+        kept = []
+        for text in bank:
+            why = (format_cue_reason(text) if args.shortcut_check != "on" else None) or (
+                None if args.allow_label_questions
+                else label_leak_reason(text, area=area, classes=task.classes))
+            if why:
+                print(f"{tag} question bank: dropped {text!r} ({why})", file=sys.stderr)
+            else:
+                kept.append(text)
+        if not kept:
+            print(f"{tag} --question-bank holds no usable question", file=sys.stderr)
+            return 2
+        args.question_bank_texts = kept
     try:
         config = build_config(args, seed=seed, models=models, live=live)
         config.validate()
@@ -862,6 +934,7 @@ def main(argv: list[str] | None = None) -> int:
         drafter_chat=drafter_chat, out_dir=out_dir, experiment_id=experiment_id,
         init_tree=init_tree, image_loader=_image_loader, drafter_usage=usage,
         drafter_provider=drafter_provider, notes=notes,
+        image_meta=_image_meta(manifest, planned, images, by_id),
     )
     state = crank.run()
     if args.document_final and state["status"] == "completed":

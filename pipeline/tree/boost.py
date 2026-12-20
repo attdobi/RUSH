@@ -612,9 +612,14 @@ def evaluate_question(
     elif alpha > 0:
         level = alpha / max(1, n_candidates)
         ev.alpha = round(level, 6)
+        from pipeline.tree.growth import permutations_for
+
+        n_perm = permutations_for(n_permutations, alpha=alpha, n_candidates=n_candidates)
+        if n_perm != n_permutations:
+            ev.extra["n_permutations"] = n_perm
         ev.p_value = round(permutation_p_value(
             pairs, branch, grads, reg_lambda=reg_lambda, observed_gain=gain + gamma,
-            n_permutations=n_permutations,
+            n_permutations=n_perm,
             rng=random.Random(f"{seed}:bperm:{node_id}:{qid}"),
         ), 6)
         if ev.p_value > level:

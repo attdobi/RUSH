@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from pipeline import experiment as exp
+from pipeline.experiment import cue_bank
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, growth, trace
 from pipeline.tree.answers import (
@@ -54,7 +55,7 @@ from pipeline.tree.drafter import (
     build_question_messages,
     parse_candidates,
 )
-from pipeline.tree.model import Decision, DecisionTree, depth_of
+from pipeline.tree.model import Decision, DecisionTree, depth_of, normalize_question
 
 SCHEMA = "rush-tree-experiment/1"
 GATE_MODES = ("metric", "off")
@@ -63,6 +64,8 @@ PHASES = ("fit", "candidates", "gate", "validation", "repeat", "document")
 DRAFTER_FEEDBACK_MODES = ("off", "on")
 EXAMPLES_MODES = ("random", "contrast")
 CANDIDATE_BATCHING = ("per_question", "per_image")
+SHORTCUT_CHECK_MODES = ("off", "on")
+MAX_QUESTION_BANK = 40
 GATE_METRIC = "gate_system_macro_f1"
 
 
@@ -153,6 +156,17 @@ class TreeConfig:
     candidate_batching: str = "per_question"
     screen_min_yes: int = 0
     screen_min_agreement: float = 0.0
+    # Smarter question creation (Attila 2026-12-20 16:31 UTC: "we need to get
+    # smarter about rule creation"), pipeline/experiment/cue_bank.py:
+    #   shortcut_check "on": a candidate whose separation at the leaf vanishes
+    #     among images of the same shape and source cannot be chosen (on the
+    #     Generative_AI sets 249 of 250 AI images are square, 171 of 250 real).
+    #   question_bank: questions tested at every leaf next to the drafter's
+    #     (answers are cached, so each is asked once per image and judge); the
+    #     drafter sees their scores at the leaf and examples they miss.
+    #     Needs candidate_batching "per_image".
+    shortcut_check: str = "off"
+    question_bank: tuple[str, ...] = ()
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -208,6 +222,13 @@ class TreeConfig:
             raise ValueError(f"candidate_batching must be one of {CANDIDATE_BATCHING}")
         if self.screen_min_yes < 0 or not 0 <= self.screen_min_agreement <= 1:
             raise ValueError("screen_min_yes must be >= 0 and screen_min_agreement in [0, 1]")
+        if self.shortcut_check not in SHORTCUT_CHECK_MODES:
+            raise ValueError(f"shortcut_check must be one of {SHORTCUT_CHECK_MODES}")
+        if len(self.question_bank) > MAX_QUESTION_BANK:
+            raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
+        if self.question_bank and self.candidate_batching != "per_image":
+            raise ValueError("question_bank needs candidate_batching per_image "
+                             "(one call per image and judge for every question)")
         if self.ask_scope not in ASK_SCOPES:
             raise ValueError(f"ask_scope must be one of {ASK_SCOPES}")
         if self.drafter_context not in {"text_only", "text_and_images"}:
@@ -309,6 +330,7 @@ class TreeCrank:
         drafter_provider: str = "openai",
         log: Callable[[str], None] | None = None,
         notes: Mapping[str, Any] | None = None,
+        image_meta: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         config.validate()
         from pipeline.experiment.split_plan import plan_summary, validate_split_plan
@@ -326,6 +348,9 @@ class TreeCrank:
         self.drafter_provider = drafter_provider
         self.image_loader = image_loader
         self.images = dict(images)
+        # Shape and source per image, for the shortcut check (cue_bank).
+        self.image_meta = {str(k): dict(v) for k, v in (image_meta or {}).items()}
+        self._bank_seen: dict[tuple[str, str], frozenset] = {}
         self.out_dir = Path(out_dir)
         self.experiment_id = experiment_id or mint_tree_experiment_id()
         self._log = log or (lambda text: print(f"[tree] {text}", flush=True))
@@ -640,6 +665,7 @@ class TreeCrank:
 
     def _contrast_examples(
         self, members: Sequence[growth.Sample], *, k: int, leaf_id: str, leaf_label: str,
+        prefer_wrong: set[str] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Contrastive pairs at the leaf (fit only): ``(examples, pairs)``.
 
@@ -659,7 +685,16 @@ class TreeCrank:
         if n_pairs < 1:
             return [], []
         rng = random.Random(f"{self.config.seed}:contrast:{k}:{leaf_id}")
-        picked_wrong = sorted(rng.sample(wrong, n_pairs))
+        if prefer_wrong:
+            # Wrongly labelled images that no usable bank question reads
+            # correctly come first; the rest fill the remaining pairs.
+            first = [i for i in wrong if i in prefer_wrong]
+            rest = [i for i in wrong if i not in prefer_wrong]
+            take = rng.sample(first, min(n_pairs, len(first)))
+            take += rng.sample(rest, n_pairs - len(take))
+            picked_wrong = sorted(take)
+        else:
+            picked_wrong = sorted(rng.sample(wrong, n_pairs))
         picked_right = rng.sample(right, n_pairs)
         examples: list[dict[str, Any]] = []
         pairs: list[dict[str, Any]] = []
@@ -668,6 +703,107 @@ class TreeCrank:
             examples.append({"image_id": b, "truth": truth_of[b], "pair": n})
             pairs.append({"pair": n, "a": a, "b": b})
         return examples, pairs
+
+    def _write_cue_bank(self) -> None:
+        """Every question this run asked on training images, scored on all of
+        its training answers and ranked (``cue_bank.json``): the next run's
+        ``--question-bank``, and the knowledge-graph side's cue list. No call
+        is made."""
+        pos = self.task.positive_class
+        if pos is None:
+            return
+        from pipeline.tree.model import question_id as _qid
+
+        texts: dict[str, str] = {}
+        for q in (*self.config.question_bank, *(r["question"] for r in self._tried_rows),
+                  *self.tree.questions().values()):
+            if q:
+                text = normalize_question(q)
+                texts.setdefault(_qid(text), text)
+        fit = set(self.fit_pool)
+        answers = cue_bank.answers_by_cue(
+            (row.to_dict() for row in self.store.rows() if row.image_id in fit),
+            phases=("fit", "candidates"))
+        rows = cue_bank.rank_cues(
+            {qid: text for qid, text in texts.items() if qid in answers}, answers,
+            self.truth, positive_class=pos, meta=self.image_meta or None,
+            min_yes=self.config.screen_min_yes or drafter_quality.DEFAULT_SCREEN_MIN_YES,
+            min_agreement=(self.config.screen_min_agreement
+                           or drafter_quality.DEFAULT_SCREEN_MIN_AGREEMENT))
+        if not rows:
+            return
+        cue_bank.write_bank(self.out_dir / "cue_bank.json", rows,
+                            source={"experiment_id": self.experiment_id,
+                                    "images": "training (fit) images seen during growth"})
+        self.state["cue_bank"] = {"file": "cue_bank.json", **cue_bank.summary(rows)}
+
+    def _leaf_answers(self, question_id: str, members: Sequence[growth.Sample],
+                      ) -> dict[str, dict[str, str]]:
+        """``{image_id: {model_id: yes|no}}`` for one question at a leaf, from
+        the answers already logged."""
+        out: dict[str, dict[str, str]] = {}
+        for sample in members:
+            row = self.store.get(self.images[sample.image_id].key, question_id,
+                                 sample.model_id)
+            if row is not None and row.answer in ("yes", "no"):
+                out.setdefault(sample.image_id, {})[sample.model_id] = row.answer
+        return out
+
+    def _bank_at_leaf(
+        self, tree: DecisionTree, leaf_id: str, members: Sequence[growth.Sample], *,
+        k: int, skip: set[str],
+    ) -> tuple[list[tuple[str, str]], list[dict[str, Any]], set[str]]:
+        """Ask and score the question bank at one leaf.
+
+        Returns the bank questions to test here (not on the leaf's path, not
+        carried), one row per question for the drafter (gain at the leaf,
+        separation, stratified separation, agreement, yes count, why it is
+        refused), and the wrongly labelled images at the leaf that no usable
+        bank question reads correctly.
+        """
+        from pipeline.tree.model import question_id as _qid
+
+        cfg = self.config
+        on_path = {normalize_question(node.question or "") for node, _ in tree.path_to(leaf_id)}
+        texts = [normalize_question(q) for q in cfg.question_bank]
+        texts = [q for q in dict.fromkeys(texts) if q not in on_path and q not in skip]
+        if not texts:
+            return [], [], set()
+        pairs = [s.pair for s in members]
+        self._phase(f"cycle {k}/{cfg.k_max}: question bank, {len(texts)} question(s) on "
+                    f"{len(members)} fit samples at leaf {leaf_id}")
+        self._ask_questions([Question(_qid(q), q) for q in texts], pairs,
+                            phase="candidates", k=k)
+        image_ids = sorted({s.image_id for s in members})
+        ids = {_qid(q): q for q in texts}
+        answers = {qid: self._leaf_answers(qid, members) for qid in ids}
+        pos = self.task.positive_class
+        ranked = cue_bank.rank_cues(
+            ids, answers, self.truth, positive_class=pos or "",
+            meta=self.image_meta if cfg.shortcut_check == "on" else None,
+            image_ids=image_ids, min_yes=cfg.screen_min_yes,
+            min_agreement=cfg.screen_min_agreement)
+        rows: list[dict[str, Any]] = []
+        good: dict[str, float] = {}
+        for r in ranked:
+            gain = self._score(r["question"], "", leaf_id, members, n_candidates=1,
+                               alpha=0.0, k=k).gain
+            rows.append({key: r.get(key) for key in (
+                "question", "separation", "stratified_separation", "router_agreement",
+                "n_yes", "refused")} | {"gain_at_leaf": gain})
+            sep = r.get("separation")
+            if (not r.get("refused") and sep is not None
+                    and abs(float(sep)) >= drafter_quality.HIT_MIN_SEPARATION):
+                good[r["question_id"]] = 1.0 if float(sep) > 0 else -1.0
+        uncovered: set[str] = set()
+        if pos is not None:
+            missed = cue_bank.uncovered_images(
+                answers, {i: self.truth[i] for i in image_ids}, good,
+                positive_class=pos)
+            leaf_label = str(tree.node(leaf_id).label)
+            uncovered = {i for i in (*missed["missed_positive"], *missed["missed_negative"])
+                         if self.truth[i] != leaf_label}
+        return [(q, "question bank") for q in texts], rows, uncovered
 
     def _gate_context(self, tree: DecisionTree) -> dict[str, Any]:
         """What the drafter is told about the gate: the rule in words and the
@@ -795,11 +931,23 @@ class TreeCrank:
             "candidates": [],
             "status": "open",
         }
+        # The question bank first: its answers are mostly cached, and the
+        # drafter is then asked for what the bank misses.
+        bank_tests: list[tuple[str, str]] = []
+        bank_rows: list[dict[str, Any]] = []
+        prefer_wrong: set[str] = set()
+        if cfg.question_bank:
+            bank_tests, bank_rows, prefer_wrong = self._bank_at_leaf(
+                tree, leaf_id, members, k=k,
+                skip={c[0] for c in carried})
+            record["question_bank"] = bank_rows
+            record["bank_uncovered_wrong"] = len(prefer_wrong)
         contrast_pairs: list[dict[str, Any]] = []
         examples: list[dict[str, Any]] = []
         if cfg.examples_mode == "contrast":
             examples, contrast_pairs = self._contrast_examples(
-                members, k=k, leaf_id=leaf_id, leaf_label=str(leaf.label))
+                members, k=k, leaf_id=leaf_id, leaf_label=str(leaf.label),
+                prefer_wrong=prefer_wrong or None)
             record["contrast_pairs"] = contrast_pairs
         if not contrast_pairs:
             # Random mode, or a leaf with nothing to pair.
@@ -817,6 +965,13 @@ class TreeCrank:
 
         record["carried_questions"] = [c[0] for c in carried]
         seen_before = {c[0]: c[2] for c in carried}
+        for question, rationale in bank_tests:
+            # A bank question tested here before is retested on new samples
+            # only, like a carried one.
+            earlier = self._bank_seen.get((leaf_id, question))
+            if earlier is not None:
+                seen_before[question] = earlier
+            tested.append((question, rationale))
         # per_image batching: the carried questions wait for the round's new
         # ones, so one call per (image, router) holds them all.
         pending: list[Question] = []
@@ -837,6 +992,7 @@ class TreeCrank:
                 tried_questions=(drafter_quality.tried_table(self._tried_rows) or None
                                  if feedback else None),
                 contrast_pairs=contrast_pairs or None,
+                question_bank=bank_rows or None,
             )
 
             def _parse(raw: str) -> Any:
@@ -845,7 +1001,10 @@ class TreeCrank:
                     allow_label_questions=cfg.allow_label_questions,
                     already_tried=[*tried, *(q for q, _ in tested)],
                     forbidden_terms=record["example_ids"],
-                    reject_format_cues=feedback,
+                    # With the shortcut check on, it decides about size and
+                    # shape questions from the answers, not from the wording.
+                    reject_format_cues=((feedback or bool(cfg.question_bank))
+                                        and cfg.shortcut_check != "on"),
                 )
 
             parsed, meta = self._draft(messages, _parse, k=k, tag=f"drafter-s{j}-r{round_no}")
@@ -922,10 +1081,30 @@ class TreeCrank:
                     if ev.valid:
                         ev.valid = False
                         ev.reject_reason = failed
+        if cfg.shortcut_check == "on" and self.task.positive_class is not None:
+            for ev, quality in zip(evals, qualities):
+                score = cue_bank.score_cue(
+                    self._leaf_answers(ev.question_id, members), self.truth,
+                    positive_class=self.task.positive_class, meta=self.image_meta,
+                    image_ids={s.image_id for s in members})
+                quality["stratified_separation"] = score["stratified_separation"]
+                quality["stratified_coverage"] = score["stratified_coverage"]
+                failed = cue_bank.shortcut_reason(score)
+                if failed:
+                    # The more basic reason goes first, whatever else failed.
+                    ev.extra["shortcut"] = failed
+                    ev.reject_reason = (failed if ev.valid or not ev.reject_reason
+                                        else f"{failed}; {ev.reject_reason}")
+                    ev.valid = False
+        for question, _ in bank_tests:
+            self._bank_seen[(leaf_id, question)] = frozenset(pairs)
         record["candidates"] = [ev.to_dict() for ev in evals]
         carried_texts = set(record["carried_questions"])
+        bank_texts = {q for q, _ in bank_tests}
         for row, quality in zip(record["candidates"], qualities):
             row["carried"] = row["question"] in carried_texts
+            if bank_texts:
+                row["from_bank"] = row["question"] in bank_texts
             row["quality"] = quality
         best = growth.choose_best(evals)
         self._qualities.extend(qualities)
@@ -1415,6 +1594,7 @@ class TreeCrank:
 
             # ---- growth is over: the tree is frozen from here on
             self.state["growth_finished_at"] = _utcnow_iso()
+            self._write_cue_bank()
             if self.tree.fingerprint() != self.base_tree.fingerprint():
                 # The final tree's gate answers were paid for by the gate
                 # eval that accepted it; missing ones show as not_asked.
