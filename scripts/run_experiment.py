@@ -447,12 +447,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "is DEWEIGHTED: its votes leave the system majority vote "
                          "and the drafter's anchor/blame signal (per-judge rows "
                          "still reported). off: votes count everywhere regardless.")
-    ap.add_argument("--max-anchors", type=int, default=15,
-                    help="Max MISALIGNED anchors per edit (the panel's errors / SVM side).")
-    ap.add_argument("--max-aligned-anchors", type=int, default=5,
+    # Attila (2026-12-20): the drafter sees the images by default, up to 10
+    # misaligned and 5 to 10 correct examples; the mix is a hyperparameter.
+    ap.add_argument("--max-anchors", type=int, default=exp.DEFAULT_MAX_MISALIGNED_ANCHORS,
+                    help="Max MISALIGNED anchors per edit (the panel's errors; default 10).")
+    ap.add_argument("--max-aligned-anchors", type=int,
+                    default=exp.DEFAULT_MAX_ALIGNED_ANCHORS,
                     help="Max ALIGNED anchors per edit — a sample of correctly-classified "
-                         "images so the drafter also learns from correct calls (0 disables). "
-                         "The mis/aligned split is a hyperparameter.")
+                         "images so the drafter also learns from correct calls (default 5; "
+                         "0 disables). The misaligned to aligned mix is a hyperparameter.")
     ap.add_argument("--max-changes", type=int, default=3,
                     help=f"Clip: max node-file changes per policy update "
                          f"(1-{exp.MAX_CHANGES_HARD_CAP}).")
@@ -528,14 +531,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "baseline/benchmark legs; candidates always run live.")
     ap.add_argument("--drafter-model", default=exp.DEFAULT_DRAFTER_MODEL)
     ap.add_argument("--drafter-context", choices=["text_and_images", "text_only"],
-                    default="text_only",
-                    help="What the drafter (optimizer) receives per anchor: "
-                         "text_only (default) = the judges' full text output "
-                         "(label/confidence/difficulty/boundary/justification) "
-                         "— cheap, and the justifications usually carry the "
-                         "signal | text_and_images = additionally attach the "
-                         "anchor image bytes so the drafter sees the pixels "
-                         "(visual boundary cases, extra input tokens).")
+                    default=None,
+                    help="What the drafter (optimizer) receives per anchor. "
+                         "text_and_images (default since 2026-12-20) = the judges' text "
+                         "output plus the anchor images, so the drafter sees the pixels "
+                         "the judges got wrong and right | text_only = the judges' "
+                         "label/confidence/justification text only (cheaper). Gemini "
+                         "drafters default to text_only (images not wired there).")
     ap.add_argument("--strategy", choices=list(exp.STRATEGIES), default=exp.DEFAULT_STRATEGY,
                     help="Anchor selection: random_misalignment (S1, unbiased) or "
                          "top_gradient (most-important-first: panel avg |g| desc).")
@@ -664,6 +666,8 @@ def main(argv: list[str] | None = None) -> int:
     _BATCH_SIZE_FOR_ARG = ",".join(f"{m}={n}" for m, n in sorted(batch_size_for.items()))
     global _LABEL_CACHE_ARG
     _LABEL_CACHE_ARG = bool(args.label_cache)
+    if args.drafter_context is None:
+        args.drafter_context = exp.default_drafter_context(args.drafter_model)
     if (args.drafter_model.startswith("google/")
             and args.drafter_context == "text_and_images"):
         # Mirror of the web validator: the gemini text transport would

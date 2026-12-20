@@ -295,14 +295,14 @@ def test_validate_experiment_payload_defaults() -> None:
     assert request["k_max"] == 5
     assert request["batch_n"] == 20
     assert request["test_n"] == 100
-    # Run-form defaults (Attila 2026-07-09): 15 misaligned + 5 aligned
-    # anchors, max 3 changes per edit.
+    # Run-form defaults (Attila 2026-12-20): 10 misaligned + 5 aligned
+    # anchors shown with their images, max 3 changes per edit.
     assert request["max_changes"] == 3
-    assert request["max_anchors"] == 15
+    assert request["max_anchors"] == 10
     assert request["max_aligned_anchors"] == 5
     assert request["gate_model"] == "openai/gpt-5.5"
     assert request["gate_mode"] == "agent"
-    assert request["drafter_context"] == "text_only"
+    assert request["drafter_context"] == "text_and_images"
     assert request["seed"] is None
     assert request["epsilon"] == 0.0
     assert "launch_pin" not in request
@@ -540,7 +540,7 @@ def test_validate_experiment_payload_strategy_and_drafter() -> None:
 
     request = validate_experiment_payload(_experiment_payload())
     assert request["strategy"] == "random_misalignment"
-    assert request["max_anchors"] == 15
+    assert request["max_anchors"] == 10
 
     request = validate_experiment_payload(
         _experiment_payload(strategy="top_gradient",
@@ -692,12 +692,16 @@ def test_validate_experiment_payload_test_n_bounded_by_dev_golden_pool() -> None
 def test_validate_experiment_payload_drafter_context() -> None:
     from pipeline.web._safety import APIError, validate_experiment_payload
 
-    # Omitted / null / empty -> text_only (Attila 2026-07-09: the judges'
-    # justifications usually carry the signal; images are the opt-in).
+    # Omitted / null / empty -> text_and_images (Attila 2026-12-20: "By
+    # default the drafter agent should also see the images"); a Gemini
+    # drafter, whose transport carries no images, defaults to text_only.
     assert validate_experiment_payload(
-        _experiment_payload())["drafter_context"] == "text_only"
+        _experiment_payload())["drafter_context"] == "text_and_images"
     assert validate_experiment_payload(
-        _experiment_payload(drafter_context=None))["drafter_context"] == "text_only"
+        _experiment_payload(drafter_context=None))["drafter_context"] == "text_and_images"
+    assert validate_experiment_payload(
+        _experiment_payload(drafter_model="google/gemini-3.1-flash-lite")
+    )["drafter_context"] == "text_only"
     # The image-attaching mode passes through; anything else is rejected.
     assert validate_experiment_payload(
         _experiment_payload(drafter_context="text_and_images")

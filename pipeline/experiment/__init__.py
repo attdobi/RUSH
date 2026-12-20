@@ -65,6 +65,22 @@ DEFAULT_GATE_MODEL = "openai/gpt-5.5"
 DEFAULT_DRAFTER_MODEL = "openai/gpt-5.5"
 DEFAULT_MAX_CHANGES = 5
 MAX_CHANGES_HARD_CAP = 5  # Attila: "limit to 1, max 5 changes at a time"
+# What the drafter sees (Attila, 2026-12-20): "By default the drafter agent
+# should also see the images (anchor points / misalignments and a few correct
+# examples) ... up to 10 misalignment and 5-10 correct for the learning". The
+# mix is a hyperparameter to test. Gemini drafters stay text only (the image
+# attachments are not wired for that transport).
+DEFAULT_MAX_MISALIGNED_ANCHORS = 10
+DEFAULT_MAX_ALIGNED_ANCHORS = 5
+DEFAULT_DRAFTER_CONTEXT = "text_and_images"
+
+
+def default_drafter_context(drafter_model: str | None) -> str:
+    """``text_and_images`` unless the drafter is a Gemini model."""
+    return "text_only" if str(drafter_model or "").startswith("google/") \
+        else DEFAULT_DRAFTER_CONTEXT
+
+
 DEFAULT_STRATEGY = "random_misalignment"  # S1; S2-S4 are the next experiments
 # Anchor-selection strategies the driver accepts. top_gradient ranks by avg
 # |g| (confidence x error) descending; top_importance ranks by the full

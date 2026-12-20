@@ -38,6 +38,10 @@ RUSH splits labeled images into two pools, development and benchmark (test) (nam
 
 “Validation” always means the development pool’s gate set, never the benchmark. The validation set is read by every decision, so a policy slowly fits it; only the benchmark (test) set gives an unbiased number. A benchmark set that has been read many times becomes a second validation set, so keep a fresh one for the final claim. In the data files `dev_golden` is the development pool. A graph run without a split plan can read two benchmarks: the cross-run benchmark (the data’s `validation` split, the same images every run, `--validation-final`) and the locked benchmark (the `holdout` pool, `--holdout-final`). With a split plan, `--validation-final` reads the plan’s locked benchmark ids, drawn from `holdout`; the tree arm has one benchmark. The GenAI sampler’s separate `benchmark` split is a benchmark set too.
 
+### What the drafter sees
+
+Since 2026-12-20 the drafter sees the images by default (`--drafter-context text_and_images`): up to 10 images the panel got wrong (`--max-anchors 10`) and 5 it got right (`--max-aligned-anchors 5`), each with the judges’ labels and reasons. The mix is a hyperparameter to test (for example 10 and 0, 10 and 5, 10 and 10, 5 and 5). `--drafter-context text_only` sends only the judges’ text; a Gemini drafter defaults to it because its transport does not carry the images. The tree arm’s drafter also sees example images from the leaf by default.
+
 ### Images per call
 
 `--batch-size` sets how many images share one judge call (graph loop default 10), `--batch-size-for model=N` overrides it per judge, and `--batch-order mixed` (default) keeps a call from holding one class from one source. Measured on 200 development images in mixed batches (2026-12-20), right of 200: Gemini 3.1 Flash-Lite 168 at one image per call, 154 at 10, 140 at 25, 125 at 50; GPT-6 Luna low 118 at one, 153 at 10, 155 at 25, 144 at 50. Batching cuts cost per 1,000 images about 2.5 to 6 times, but it hurts Gemini and helps Luna, so use `--batch-size 10 --batch-size-for google/gemini-3.1-flash-lite=1`.

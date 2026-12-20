@@ -123,7 +123,7 @@ class TreeConfig:
     ask_scope: str = "path"
     examples_per_class: int = 4
     max_example_classes: int = 4
-    drafter_context: str = "text_only"
+    drafter_context: str = exp.DEFAULT_DRAFTER_CONTEXT  # images too, since 2026-12-20
     allow_label_questions: bool = False
     validation_final: bool = False
     flip_repeats: int = 0

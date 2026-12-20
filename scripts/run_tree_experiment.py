@@ -192,7 +192,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "tree = every question in the tree in one call per item.")
     ap.add_argument("--drafter-model", default=exp.DEFAULT_DRAFTER_MODEL)
     ap.add_argument("--drafter-context", choices=["text_only", "text_and_images"],
-                    default="text_only")
+                    default=None,
+                    help="text_and_images (default since 2026-12-20; text_only for a "
+                         "Gemini drafter): the drafter sees example images from the leaf "
+                         "as well as the question text.")
     ap.add_argument("--allow-label-questions", action="store_true",
                     help="Keep questions that ask for the label itself (off by default: "
                          "such a tree is a zero-shot classifier, not a policy).")
@@ -239,7 +242,8 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
         gate_flip_alpha=args.gate_flip_alpha, gate_reask=args.gate_reask,
         gate_mode=args.gate_mode, ask_scope=args.ask_scope,
-        drafter_context=args.drafter_context,
+        drafter_context=(args.drafter_context
+                         or exp.default_drafter_context(args.drafter_model)),
         allow_label_questions=args.allow_label_questions,
         validation_final=args.validation_final, flip_repeats=args.flip_repeats,
         flip_n=args.flip_n, concurrency=args.concurrency, max_cost_usd=args.max_cost_usd, dry_run=not live,
@@ -501,6 +505,8 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         print(f"{tag} unknown router id(s): {', '.join(unknown)}", file=sys.stderr)
         return 2
+    if args.drafter_context is None:
+        args.drafter_context = exp.default_drafter_context(args.drafter_model)
     if (args.drafter_model.startswith("google/")
             and args.drafter_context == "text_and_images"):
         print(f"{tag} gemini drafters support --drafter-context text_only", file=sys.stderr)

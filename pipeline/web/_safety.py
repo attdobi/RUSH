@@ -681,7 +681,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     drafter_model = _agent_model(
         "drafter_model", "openai/gpt-5.5", policy_allowed_only=True
     )
-    drafter_context = _drafter_context(payload.get("drafter_context"))
+    drafter_context = _drafter_context(payload.get("drafter_context"), drafter_model)
     if drafter_model.startswith("google/") and drafter_context == "text_and_images":
         # The drafter's image attachments are shaped for OpenAI/Anthropic
         # transports; the gemini text transport would silently DROP the
@@ -701,10 +701,10 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "k_max": _int_field("k_max", 5, 1, 50),
         "batch_n": _int_field("batch_n", 20, 2, 200),
         "test_n": test_n,
-        # Defaults mirror the run form (Attila 2026-07-09): 15 misaligned +
-        # 5 aligned anchors, max 3 changes per edit.
+        # Defaults (Attila 2026-12-20): 10 misaligned + 5 aligned anchors,
+        # shown to the drafter with their images; max 3 changes per edit.
         "max_changes": _int_field("max_changes", 3, 1, 5),
-        "max_anchors": _int_field("max_anchors", 15, 1, 20),
+        "max_anchors": _int_field("max_anchors", 10, 1, 20),
         "max_aligned_anchors": _int_field("max_aligned_anchors", 5, 0, 20),
         "concurrency": _int_field("concurrency", 4, 1, 4),
         "epsilon": float(epsilon),
@@ -813,15 +813,17 @@ def _compressed_models(raw: Any, models: list[str]) -> list[str]:
     return sorted(set(raw))
 
 
-def _drafter_context(raw: Any) -> str:
+def _drafter_context(raw: Any, drafter_model: str | None = None) -> str:
     """What the drafter (optimizer) sees per anchor: with or without images.
 
-    Default text_only (Attila 2026-07-09): the judges' justifications usually
-    carry the signal; attaching anchor image bytes is the opt-in for visual
-    boundary cases.
+    Default text_and_images since 2026-12-20 (Attila: "By default the drafter
+    agent should also see the images"), text_only for a Gemini drafter, whose
+    transport does not carry the images (2026-07-09 the default was
+    text_only).
     """
     if raw in (None, ""):
-        return "text_only"
+        return "text_only" if str(drafter_model or "").startswith("google/") \
+            else "text_and_images"
     if raw not in {"text_and_images", "text_only"}:
         raise APIError(400, "validation_error",
                        "drafter_context must be text_and_images|text_only",
