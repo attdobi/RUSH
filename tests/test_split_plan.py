@@ -199,3 +199,42 @@ def test_genai_final_test_set_is_fresh_and_separate() -> None:
     assert [e["fingerprint"] for e in excluded] == [val["fingerprint"]]
     assert test["leak_checks"]["near_duplicates"]["n_flagged_locked"] == 0
     sp.validate_split_plan(test)
+
+
+def test_extend_gate_keeps_training_gate_and_benchmark() -> None:
+    """2026-12-20 (Attila: "increase the gate set"): a bigger validation (gate)
+    set keeps the base plan's training, gate and benchmark items."""
+    records = _records(dev=60)
+    base = _plan(records, gate_n=20, fit_n=16)
+    plan = sp.extend_gate(base, records, gate_n=40, seed=42, base_label="base.json")
+    assert set(base["gate_ids"]) < set(plan["gate_ids"]) and len(plan["gate_ids"]) == 40
+    assert plan["fit_ids"] == base["fit_ids"]
+    assert plan["validation_ids"] == base["validation_ids"]
+    added = set(plan["gate_ids"]) - set(base["gate_ids"])
+    labels = {r.sample_id: r.sme_label for r in records}
+    assert sorted(labels[i] for i in added).count("gen_ai") == 10      # stratified
+    assert plan["extends_gate_of"] == {"plan": "base.json", "fingerprint": base["fingerprint"],
+                                       "n_gate_before": 20, "n_gate_added": 20}
+    assert plan["fingerprint"] != base["fingerprint"]
+    sp.validate_split_plan(plan, records)
+    assert sp.extend_gate(base, records, gate_n=40, seed=42, base_label="base.json") == plan
+    with pytest.raises(ValueError):
+        sp.extend_gate(base, records, gate_n=20, seed=42)
+    with pytest.raises(ValueError):
+        sp.extend_gate(base, records, gate_n=200, seed=42)
+
+
+def test_genai_200_image_gate_plans_extend_the_100_image_ones() -> None:
+    root = Path(__file__).resolve().parents[1] / "data" / "split-plans"
+    for bench in ("val200", "test200"):
+        small = json.loads((root / f"Generative_AI.seed42.fit100.gate100.{bench}.json").read_text())
+        big = json.loads((root / f"Generative_AI.seed42.fit100.gate200.{bench}.json").read_text())
+        assert big["fit_ids"] == small["fit_ids"]
+        assert big["validation_ids"] == small["validation_ids"]
+        assert set(small["gate_ids"]) < set(big["gate_ids"]) and len(big["gate_ids"]) == 200
+        assert big["extends_gate_of"]["fingerprint"] == small["fingerprint"]
+        sp.validate_split_plan(big)
+    val = json.loads((root / "Generative_AI.seed42.fit100.gate200.val200.json").read_text())
+    test = json.loads((root / "Generative_AI.seed42.fit100.gate200.test200.json").read_text())
+    assert val["gate_ids"] == test["gate_ids"]
+    assert not set(val["validation_ids"]) & set(test["validation_ids"])

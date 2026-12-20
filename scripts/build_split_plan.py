@@ -80,6 +80,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Never draw validation items that this frozen plan already uses for "
                          "validation (repeatable). Builds a fresh final test set next to a "
                          "working validation set: same seed, fit and gate, new locked items.")
+    ap.add_argument("--extend-gate-of", type=Path, default=None, metavar="PLAN",
+                    help="Grow this frozen plan's validation (gate) set to --gate-n: keep its "
+                         "training, gate and benchmark ids and add gate items from the "
+                         "development images it does not use. --fit-n, --validation-n and "
+                         "--exclude-validation-of are ignored.")
     ap.add_argument("--manifest", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--force", action="store_true",
@@ -140,13 +145,25 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         manifest_label = str(manifest)
     try:
-        plan = build_split_plan(
-            records, area=args.area, seed=args.seed, gate_n=args.gate_n,
-            fit_n=args.fit_n or None, validation_n=args.validation_n or None,
-            validation_split=locked_split, manifest=manifest_label,
-            exclude_validation_ids=exclude, leak_checks=leak_checks,
-        )
-    except ValueError as exc:
+        if args.extend_gate_of is not None:
+            from pipeline.experiment.split_plan import extend_gate
+
+            base = json.loads(args.extend_gate_of.read_text(encoding="utf-8"))
+            if base.get("area") != args.area:
+                raise ValueError(f"--extend-gate-of is a {base.get('area')} plan, "
+                                 f"not {args.area}")
+            plan = extend_gate(
+                base, records, gate_n=args.gate_n, seed=args.seed, manifest=manifest_label,
+                leak_checks=leak_checks, base_label=args.extend_gate_of.name,
+            )
+        else:
+            plan = build_split_plan(
+                records, area=args.area, seed=args.seed, gate_n=args.gate_n,
+                fit_n=args.fit_n or None, validation_n=args.validation_n or None,
+                validation_split=locked_split, manifest=manifest_label,
+                exclude_validation_ids=exclude, leak_checks=leak_checks,
+            )
+    except (OSError, ValueError) as exc:
         print(f"[split-plan] {exc}", file=sys.stderr)
         return 2
 

@@ -126,6 +126,19 @@ Both files are in `data/split-plans/`. Rerunning the command on an unchanged man
 
 Use `val200` as the working benchmark. Pick every threshold and setting on gate items. Score `test200` once, at the end, with each frozen policy (tree: `--k-max 0 --init-tree <run>/tree.final.json --split-plan ...test200.json --validation-final`). The GenAI holdout has 454 images, so these two sets use 400 of them; a larger benchmark needs more labeled images. `tests/test_split_plan.py` checks the two plans share no locked item and touch no development item.
 
+**200-image validation (gate) set (20 December 2026, Attila: "Let's increase the gate set").** On 100 gate images one image moves recall or FPR by 2 points, so an edit's gain can be two or three images flipping by chance. Two plans grow the gate to 200 (100 per class) and keep everything else: the same 100 training images, the same 100 gate images plus 100 more from the development images neither plan used (seeded, stratified), and the same benchmark (test) images. Runs on them read the same training batches as tonight's runs, and every old gate image is still in the gate, so the two gate sizes compare pair by pair.
+
+```sh
+.venv/bin/python scripts/build_split_plan.py --area Generative_AI --seed 42 --gate-n 200 \
+    --extend-gate-of data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json \
+    --out data/split-plans/Generative_AI.seed42.fit100.gate200.val200.json    # fingerprint f7eebc34890a
+.venv/bin/python scripts/build_split_plan.py --area Generative_AI --seed 42 --gate-n 200 \
+    --extend-gate-of data/split-plans/Generative_AI.seed42.fit100.gate100.test200.json \
+    --out data/split-plans/Generative_AI.seed42.fit100.gate200.test200.json   # fingerprint 34fc2b813b86
+```
+
+The development pool has 446 images, so 300 are now in use and 146 remain. A gate of 500 or more needs new labeled images (see the 500 or 1,000 options in the handoff). Reading the gate costs about twice as much per edit; with images batched 10 per call and the re-ask of flipped images, a five-cycle graph run on the 200 gate is estimated at about $3.3 (Gemini about $1.6, Luna about $0.5, Astra drafter about $0.7, re-asks about $0.5), against $2.53 measured on the 100 gate with Gemini one image per call.
+
 ## 4. Estimate and rehearse (free)
 
 ```sh

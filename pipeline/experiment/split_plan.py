@@ -171,6 +171,65 @@ def build_split_plan(
     return plan
 
 
+def extend_gate(
+    base: Mapping[str, Any],
+    records: Sequence[Any],
+    *,
+    gate_n: int,
+    seed: int,
+    manifest: str | None = None,
+    leak_checks: Mapping[str, Any] | None = None,
+    base_label: str | None = None,
+) -> dict[str, Any]:
+    """A bigger validation (gate) set on top of a frozen plan (2026-12-20).
+
+    Keeps ``base``'s training (fit) ids, gate ids and benchmark
+    (``validation_ids``) unchanged and adds ``gate_n - len(gate)`` gate items,
+    label-stratified and seeded, from the ``dev_golden`` items the base plan
+    does not use. Runs on the new plan then read the same training batches
+    and the same benchmark as runs on the base plan, with every old gate
+    item still in the gate, so the two gates compare pair by pair.
+    """
+    validate_split_plan(base, records)
+    old_gate = [str(i) for i in base["gate_ids"]]
+    extra_n = gate_n - len(old_gate)
+    if extra_n < 1:
+        raise ValueError(f"gate_n {gate_n} must exceed the base plan's gate ({len(old_gate)})")
+    used = set(old_gate) | {str(i) for i in base["fit_ids"]}
+    spare = [r for r in records if r.split == POOL_SPLIT and r.sample_id not in used]
+    if extra_n > len(spare):
+        raise ValueError(f"only {len(spare)} unused {POOL_SPLIT} items; cannot add {extra_n}")
+    extra = stratified_sample(spare, extra_n, tag=f"{seed}:gate-extend")
+    gate_ids = sorted(old_gate + extra)
+    plan: dict[str, Any] = {
+        "schema": SCHEMA,
+        "area": base["area"],
+        "seed": int(seed),
+        "manifest": manifest if manifest is not None else base.get("manifest"),
+        "pool_split": POOL_SPLIT,
+        "validation_split": base["validation_split"],
+        "fit_ids": list(base["fit_ids"]),
+        "gate_ids": gate_ids,
+        "validation_ids": list(base["validation_ids"]),
+        "counts": {
+            "fit": len(base["fit_ids"]),
+            "gate": len(gate_ids),
+            "validation": len(base["validation_ids"]),
+        },
+        "extends_gate_of": {"plan": base_label, "fingerprint": base.get("fingerprint"),
+                            "n_gate_before": len(old_gate), "n_gate_added": len(extra)},
+    }
+    if base.get("excluded_validation_ids"):
+        plan["excluded_validation_ids"] = list(base["excluded_validation_ids"])
+    checks = dict(base.get("leak_checks") or {})
+    checks.update(dict(leak_checks or {}))
+    if checks:
+        plan["leak_checks"] = checks
+    plan["fingerprint"] = plan_fingerprint(plan)
+    validate_split_plan(plan, records)
+    return plan
+
+
 def validate_split_plan(plan: Mapping[str, Any], records: Sequence[Any] | None = None) -> None:
     """Raise ``ValueError`` unless ``plan`` is well-formed and leak-free.
 
