@@ -80,7 +80,7 @@
     // Records table
     sort: { key: 'key', dir: 1 },
     // Folds of the record that the reader opened. They stay open from one guideline to the next.
-    folds: new Set(),
+    folds: new Set(['trail']), // open folds of the details panel; the run trail starts open
     // The guidelines looked at before the one in the record, newest last.
     trail: [],
     trailAt: '',
@@ -1459,6 +1459,18 @@
     return rows;
   }
 
+  // The cycles of the selected run that changed this guideline, each a link to its audit trail.
+  function trailFold(id, open) {
+    const list = window.rushAudit?.touches(id) || [];
+    if (!list.length) return '';
+    const run = list[0].run;
+    const words = { added: 'added it', modified: 'edited it', removed: 'removed it' };
+    const items = list.map(item => `<li class="${item.kept ? 'is-kept' : 'is-dropped'}"><button type="button" class="pgx-trail" data-trail-k="${esc(item.k)}">Cycle ${esc(item.k)}</button><span>${esc(words[item.change] || item.change)}, ${item.kept ? `kept as ${esc(item.version)}` : 'not kept'}</span></li>`).join('');
+    const body = `<ol class="pgx-history pgx-trail-list">${items}</ol>
+      <p class="pgx-quiet">Select a cycle to read its trail: the images, the votes, the edit and the gate's decision.</p>`;
+    return fold('trail', run != null ? `In run #${run}` : 'In this run', plural(list.length, 'change'), body, open.has('trail'));
+  }
+
   function historyBody(id) {
     const record = historyFor(id);
     if (!record) return `<p class="pgx-quiet">${esc(historyNote() || 'No history for this guideline.')}</p>`;
@@ -1560,6 +1572,7 @@
         </select>
       </div>
       ${fold('links', 'Connection records', String(connections.length), connectionList, open.has('links'))}
+      ${trailFold(node.id, open)}
       ${fold('history', 'History', record ? (record.edits ? plural(record.edits, 'edit') : 'no edits') : '', historyBody(node.id), open.has('history'))}
       ${fold('file', 'Coverage and sources', '', fileBody, open.has('file'))}`;
   }
@@ -1568,6 +1581,12 @@
     const target = event.target instanceof Element ? event.target : null;
     const slot = target?.closest('#policyNodeRecord');
     if (!slot) return;
+    const trail = target.closest('[data-trail-k]');
+    if (trail) {
+      event.stopPropagation();
+      window.rushAudit?.open(Number(trail.dataset.trailK));
+      return;
+    }
     const version = target.closest('[data-version]');
     if (version) {
       event.stopPropagation();

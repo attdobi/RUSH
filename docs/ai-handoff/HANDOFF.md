@@ -4,7 +4,9 @@
 
 > Newest notes first. Everything below the next horizontal rule is the July handoff and is historical.
 
-**Also in flight (19 December 2026):** the web UI's eighth round, a new look with light as the default, a four-item menu and one graph view in the Prompt lab. Branch `claude/project-thread-q6v8xe`, restarted from `main` at `2f9c677`, in its own pull request, front end only, not released. Read "Eighth round" in [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) before touching `web/`.
+**Also in flight (20 December 2026):** the web UI's ninth round, growth and audit trails in the Prompt lab (the History part is now Audit, the graph rings what each cycle changed, the tree has a split trail), on the same branch and pull request as the eighth. Read "Ninth round" in [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md).
+
+**Earlier (19 December 2026):** the web UI's eighth round, a new look with light as the default, a four-item menu and one graph view in the Prompt lab. Branch `claude/project-thread-q6v8xe`, restarted from `main` at `2f9c677`, in its own pull request, front end only, not released. Read "Eighth round" in [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) before touching `web/`.
 
 **Branch:** `claude/project-thread-g78v7o`, pull request 2. Merged into `main` on 19 December 2026 as `695b00b`, at Attila's word. Not deployed: the site still serves the earlier build with Helium as the default Gemini judge.
 **Base:** `main` at `9adf51a`, merged in on 19 December. That is the Mac mini's dark build (`claude/mini-live-build` at `07486c1`) plus the site redesign, the Prompt lab and the public-repository scrub. Read [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) for the front end and [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md) for how the tree relates to the Mac mini.

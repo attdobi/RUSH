@@ -45,6 +45,10 @@
   let measureContext = null;
   const pendingPulseNodeIds = new Set();
   const versionMemo = new Map();
+  // What the selected run changed to make each version (audit.js sets it): version -> { from, k,
+  // run, added, edited, removed }. Where it is known, the graph marks the guidelines a cycle
+  // added or edited, and "new" means new since the version that cycle started from.
+  let growth = new Map();
   // Playback steps the version picker forward on a timer. internal marks the picker changes it makes itself.
   const play = { on: false, timer: 0, internal: false };
   const PLAY_STEP_MS = 1900;
@@ -800,13 +804,24 @@
     const nodeIds = new Set(nodes.map(node => node.id));
     const linkKeys = new Set(links.map(link => link.key));
     if (payload.version) versionMemo.set(memoKey(payload.version), { nodes: nodeIds, links: linkKeys });
+    let grown = payload.version ? growth.get(payload.version) || null : null;
+    if (grown && grown.area && grown.area !== policyGraphArea()) grown = null;
+    nodes.forEach(node => {
+      node.grown = grown ? (grown.added.has(node.id) ? 'added' : grown.edited.has(node.id) ? 'edited' : '') : '';
+    });
+    if (grown) {
+      nodes.forEach(node => { node.isNew = node.grown === 'added'; });
+      const added = new Set(nodes.filter(node => node.isNew).map(node => node.id));
+      links.forEach(link => { link.isNew = added.has(link.sourceId) || added.has(link.targetId); });
+      return { nodes, links, neighbors, compact, baseline: added.size ? grown.from : '', growth: grown };
+    }
     const baseline = payload.version ? baselineFor(payload.version) : null;
     let marked = 0;
     if (baseline) {
       nodes.forEach(node => { node.isNew = !baseline.nodes.has(node.id); marked += node.isNew ? 1 : 0; });
       links.forEach(link => { link.isNew = !baseline.links.has(link.key); marked += link.isNew ? 1 : 0; });
     }
-    return { nodes, links, neighbors, compact, baseline: baseline && marked ? baseline.version : '' };
+    return { nodes, links, neighbors, compact, baseline: baseline && marked ? baseline.version : '', growth: null };
   }
 
   // ---- layout ---------------------------------------------------------------
@@ -1275,6 +1290,10 @@
     fresh.legend.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
       if (!button || view !== fresh) return;
+      if (button.dataset.legendTrace != null) {
+        window.rushAudit?.open(Number(button.dataset.legendTrace));
+        return;
+      }
       const toggle = (set, value) => (set.has(value) ? set.delete(value) : set.add(value));
       if (button.dataset.legendNode) toggle(fresh.hiddenKinds, button.dataset.legendNode);
       else if (button.dataset.legendLink) toggle(fresh.hiddenLinks, button.dataset.legendLink);
@@ -1385,7 +1404,7 @@
       ? `<button type="button" class="policy-legend-item is-new is-solo" data-legend-new aria-pressed="${v.newOnly}" title="Dim everything that was already in ${esc(model.baseline)}"><i aria-hidden="true"></i>new since ${esc(model.baseline)}</button>`
       : '';
     const filtered = v.hiddenKinds.size || v.hiddenLinks.size || v.newOnly;
-    const legend = `<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
+    const legend = `${growthLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
       ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}
       ${filtered ? '<button type="button" class="policy-legend-reset" data-legend-reset>Show everything</button>' : ''}`;
     if (v.legendHtml !== legend) {
@@ -1394,8 +1413,30 @@
     }
   }
 
+  // The cycle that made the shown version: what it added, edited and removed, and a way to its trail.
+  function growthLegend(model) {
+    const g = model.growth;
+    if (!g) return '';
+    const shown = new Set(model.nodes.map(node => node.id));
+    const added = [...g.added].filter(id => shown.has(id)).length;
+    const edited = [...g.edited].filter(id => shown.has(id)).length;
+    const removed = g.removed.length;
+    const parts = [
+      added ? `<span class="policy-legend-item is-grown is-grown-added"><i aria-hidden="true"></i>${added} added</span>` : '',
+      edited ? `<span class="policy-legend-item is-grown is-grown-edited"><i aria-hidden="true"></i>${edited} edited</span>` : '',
+      removed ? `<span class="policy-legend-item is-grown is-grown-removed" title="${esc(g.removed.join(', '))}"><i aria-hidden="true"></i>${removed} removed</span>` : ''
+    ].join('');
+    return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Cycle ${esc(g.k)}${g.run ? ` of run #${esc(g.run)}` : ''}</span>${parts || '<span class="policy-legend-item">no guideline changed</span>'}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the audit trail of the cycle that made ${esc(g.version)}: the images, votes, edit and gate decision">Trace this change \u2192</button></div>`;
+  }
+
+  function setGrowth(map) {
+    growth = map instanceof Map ? map : new Map();
+    if (view && currentPayload && view.model) draw();
+  }
+
   function nodeAria(node, model) {
-    const fresh = node.isNew && model.baseline ? `, new since ${model.baseline}` : '';
+    const fresh = node.grown === 'edited' ? `, edited in cycle ${model.growth?.k}`
+      : node.isNew && model.baseline ? `, new since ${model.baseline}` : '';
     return `${node.title} (${node.id}), ${kindLabel(node.kind)}${fresh}`;
   }
 
@@ -1462,6 +1503,7 @@
     if (moving) nodeEnter.attr('opacity', 0);
     nodeEnter.append('circle').attr('class', 'policy-node-hit');
     const bodyEnter = nodeEnter.append('g').attr('class', 'policy-node-body');
+    bodyEnter.append('circle').attr('class', 'policy-node-grow');
     bodyEnter.append('circle').attr('class', 'policy-node-halo');
     bodyEnter.append('circle').attr('class', 'policy-node-focus');
     bodyEnter.append('path').attr('class', 'policy-node-shape');
@@ -1509,7 +1551,7 @@
     }
 
     const allNodes = nodeEnter.merge(node)
-      .attr('class', d => `policy-node kind-${d.kind}${d.isNew ? ' is-new' : ''}${d.inside ? ' has-key' : ''}${d.plate ? ' has-plate' : ''}`)
+      .attr('class', d => `policy-node kind-${d.kind}${d.isNew ? ' is-new' : ''}${d.grown ? ` is-grown-${d.grown}` : ''}${d.inside ? ' has-key' : ''}${d.plate ? ' has-plate' : ''}`)
       .attr('aria-label', d => nodeAria(d, model))
       .style('--pg-delay', d => `${Math.round(Math.min(1, Math.hypot(d.x - layout.cx, d.y - layout.cy) / layout.far) * 520)}ms`);
     allNodes.each(function(d) {
@@ -1517,6 +1559,7 @@
       const reach = d.r * (d.kind === 'boundary' ? 1.3 : 1);
       group.select('.policy-node-hit').attr('r', Math.max(22, reach + 6));
       group.select('.policy-node-halo').attr('r', reach + 9);
+      group.select('.policy-node-grow').attr('r', d.grown ? reach + 6 : 0);
       group.select('.policy-node-focus').attr('r', reach + 5);
       group.select('.policy-node-shape').attr('d', shapePath(d.kind, d.r));
       group.select('.policy-node-core').attr('r', d.kind === 'root' && !d.inside ? 5 : 0);
@@ -1965,6 +2008,7 @@
     offline: demoUsesLocalPolicyGraph,
     select: applySelection,
     pickVersion,
+    setGrowth,
     setHover,
     setKeyFocus,
     repaint: paintState,

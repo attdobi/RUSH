@@ -135,6 +135,39 @@ async function checkDataset(page, demo, label, other, source) {
     assert.equal(await at('.experiment-kg-chip--active').getAttribute('data-kg-k'), cycle);
     assert.equal(await at('#policyGraphVersion').inputValue(), linked);
     console.log(demo, '"View ' + linked + '" selected cycle', cycle);
+
+    // The graph rings what that cycle changed, and "Trace this change" opens its audit trail.
+    const trace = at('.policy-legend-trace');
+    assert.equal(await trace.getAttribute('data-legend-trace'), cycle, 'The legend names the cycle that made ' + linked);
+    assert.ok(await at('#policyGraphSvg g.policy-node[class*="is-grown-"]').count() >= 1, 'The graph rings the guidelines the cycle changed');
+    await trace.click();
+    await at('#lab-history:not([hidden]) #labAudit .audit-case').waitFor();
+    assert.equal(await at('#labAudit .audit-col[aria-pressed="true"]').getAttribute('data-audit-k'), cycle);
+    assert.equal(await at('#labAudit .audit-col').count(), await at('#experimentKgCycles .experiment-kg-chip').count());
+    for (const step of ['batch', 'evidence', 'edit', 'gate', 'effect', 'record']) {
+      assert.ok(await at('#labAudit .audit-step--' + step).isVisible(), 'The case file has the ' + step + ' step');
+    }
+    await at('#labAudit [data-audit-anchors] .experiment-anchor-card, #labAudit [data-audit-anchors] .hint').first().waitFor();
+    await at('#labAudit [data-audit-diff] > summary').click();
+    await at('#labAudit .audit-diff-body .experiment-diff-block, #labAudit .audit-diff-body .hint:not(:first-child), #labAudit .audit-diff-body code').first().waitFor();
+    // Arrow keys move along the cycles, and the graph follows the picked cycle.
+    await at('#labAudit .audit-col[aria-pressed="true"]').focus();
+    await page.keyboard.press('Home');
+    await page.waitForFunction(() => document.querySelector('#labAudit .audit-col')?.getAttribute('aria-pressed') === 'true');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.auditK), '0');
+    // A guideline the cycle edited lists the run's changes to it in its details, each a way back here.
+    const edited = await page.evaluate(k => {
+      const c = window.rushRunAudit.run().cycles.find(item => String(item.k) === k);
+      return String((c.edit_summary || []).find(e => e.change !== 'removed')?.path || '').replace(/\.md$/, '');
+    }, cycle);
+    await at('#labAudit .audit-col[data-audit-k="' + cycle + '"]').click();
+    await at('#labAudit [data-audit-node="' + edited + '"]').click();
+    await at('body.view-lab .policy-graph-block').waitFor();
+    await at('#policyNodeRecord [data-fold="trail"][open] [data-trail-k="' + cycle + '"]').waitFor();
+    await at('#policyNodeRecord [data-trail-k="' + cycle + '"]').click();
+    await page.waitForFunction(k => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === k, cycle);
+    await shot('audit');
+    console.log(demo, 'audit trail: trace from the graph, six steps, diff, keys, guideline trail back to the cycle');
   }
   assert.equal(await at('#experimentAllowSpend').isChecked(), false);
   console.log(demo, 'tree, refit, replay, related guideline, record trail, path and themes passed');

@@ -710,6 +710,7 @@
     kgShowVersion(versionInForceAfter(cycles, k), false);
     renderKgCycles();
     renderPolicyChanges();
+    window.dispatchEvent(new CustomEvent('rush-audit-refresh'));
     return true;
   }
 
@@ -853,6 +854,7 @@
     syncPolicyGraphVersion();
     if (sigChanged('confusion', [id, st, cycles])) renderConfusion();      // async; caches per child run
     if (sigChanged('policyChanges', [id, st, cycles, state.kgCycleK])) renderPolicyChanges(); // async; token-guarded
+    if (sigChanged('audit', [id, st, cycles, state.kgCycleK])) window.dispatchEvent(new CustomEvent('rush-audit-refresh'));
     renderLiveCard();       // async; own host, cheap
   }
 
@@ -2351,7 +2353,7 @@
     if (shownVersion === baseVersion) {
       host.innerHTML = `${statsBlock}<div class="ui-empty hx-empty hx-empty--inline">
         <strong>No accepted changes at this cycle</strong>
-        <p>Showing ${esc(baseVersion)}, the k=0 baseline. Step the cycle timeline above to an accepted version to see per-node diffs.</p></div>`;
+        <p>Showing ${esc(baseVersion)}, the k=0 baseline. Pick a cycle above that kept an edit to see what changed in each guideline.</p></div>`;
       return;
     }
     host.innerHTML = `${statsBlock}<p class="hint hx-loading"><i class="ui-skeleton"></i>Computing node diffs ${esc(baseVersion)} → ${esc(shownVersion)}…</p>`;
@@ -2658,6 +2660,41 @@
     renderPanelSummary();
     loadList();
   }
+
+  // The Prompt lab's audit trail (audit.js) reads the selected run and draws with these.
+  // It only reads: every request it makes is a GET.
+  window.rushRunAudit = {
+    run: () => state.current,
+    selectedK: () => state.kgCycleK,
+    select: (k) => selectPolicyCycle(k),
+    showVersion: (version) => kgShowVersion(version, true),
+    area: activeArea,
+    versionInForceAfter: (k) => versionInForceAfter(
+      (state.current?.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open'), k),
+    fetchAnchors,
+    fetchProposalDiffs,
+    fetchVersionBundle,
+    lineDiff,
+    renderCompactDiff,
+    renderDiffBlocks,
+    renderAnchorCards,
+    diffBlock,
+    diffStat,
+    changeChip,
+    statusChip,
+    deltaChip,
+    flowHtml,
+    modelHtml,
+    fmtPct,
+    fmtUsd,
+    icon,
+    esc,
+    runScorers,
+    seriesLook,
+    seriesKey,
+    seriesName,
+    DECIDED_BY
+  };
 
   initViewSwitcher();
   if (typeof window.rushApiOnReady === 'function') {

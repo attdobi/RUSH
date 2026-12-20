@@ -321,6 +321,14 @@ html[data-theme] main #experiment #pgxPathTo {flex:1 1 150px;width:auto;min-widt
   font:600 12px/1 var(--mono);color:var(--nav-ink);
 }
 #policyGraphPanel .pgx-version[aria-current=true] {background:var(--active);border-color:var(--selected)}
+/* The run trail: each cycle that changed this guideline opens its audit trail. */
+#policyGraphPanel .pgx-trail {
+  min-height:26px;min-width:0;padding:0 9px;border:1px solid var(--selected);border-radius:var(--r-xs);background:var(--panel);box-shadow:none;
+  font:600 12px/1 var(--font-sans);color:var(--nav-ink);white-space:nowrap;cursor:pointer;
+}
+#policyGraphPanel .pgx-trail:hover {background:var(--active)}
+#policyGraphPanel .pgx-trail:focus-visible {outline:none;box-shadow:var(--ring)}
+#policyGraphPanel .pgx-trail-list li.is-kept span {color:var(--text)}
 
 /* 10. Phone and touch */
 @media (max-width:600px) {
@@ -341,6 +349,6 @@ html[data-theme] main #experiment #pgxPathTo {flex:1 1 150px;width:auto;min-widt
   #policyGraphSvgWrap .pgx-table thead button {min-height:44px}
   #policyGraphSvgWrap .pgx-table .pgx-row-open {display:inline-flex;align-items:center;min-height:32px}
   #policyGraphPanel .pgx-fold > summary {min-height:44px}
-  #policyGraphPanel .pgx-version {min-height:44px;padding-inline:12px}
+  #policyGraphPanel :is(.pgx-version,.pgx-trail) {min-height:44px;padding-inline:12px}
   #policyGraphPanel .pgx-spark {height:72px}
 }

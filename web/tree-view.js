@@ -352,6 +352,7 @@
           <aside class="tv-panel" id="tvPanel" aria-live="polite"></aside>
         </div>
       </div>
+      <section class="tv-trail" id="tvTrail" aria-labelledby="tvTrailTitle"></section>
       <div class="tv-readouts">
         <section class="tv-card" id="tvConvergence" aria-label="Convergence"></section>
         <section class="tv-card" id="tvValue" aria-label="Tree versus knowledge graph"></section>
@@ -556,6 +557,7 @@
     renderTree(animate);
     renderPanel();
     markChartVersion();
+    window.dispatchEvent(new CustomEvent('rush-tree-rendered'));
   }
 
   function togglePlay() {
@@ -1454,6 +1456,8 @@
     renderValue();
     els.walk.disabled = current()?.tree.root.kind !== 'question';
     els.walk.setAttribute('aria-pressed', 'false');
+    // The split trail (tree-audit.js) redraws from the same run.
+    window.dispatchEvent(new CustomEvent('rush-tree-rendered'));
   }
 
   // The Prompt lab (lab.js) owns the switch between the lab's parts. It calls this when the
@@ -1473,5 +1477,5 @@
     }
   }
 
-  window.rushTreeView = { setActive, state };
+  window.rushTreeView = { setActive, state, showVersion: (index) => { stopPlay(); showVersion(index); } };
 })();

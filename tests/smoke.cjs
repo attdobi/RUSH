@@ -250,7 +250,7 @@ async function testScreen(browser, width, height) {
     assert.ok(await at('#policyGraphSvg').isVisible(), 'The old Explore address opens the graph');
     assert.equal(await at('.pgx-modes [data-graph-mode="map"]').getAttribute('aria-pressed'), 'true');
     // With the graph, the cycle timeline is hidden and only the run's final policy links show.
-    assert.equal(await at('#experimentKgCycles .hx-stepper').isVisible(), false, 'The cycle timeline shows with History, not with the graph');
+    assert.equal(await at('#experimentKgCycles .hx-stepper').isVisible(), false, 'The cycle timeline is hidden with the graph');
     const finalLinks = await at('#experimentKgCycles .experiment-kg-artifact a').count();
     if (finalLinks) assert.ok(await at('#experimentKgCycles .experiment-kg-artifact a').first().isVisible(), 'The final policy links show with the graph');
     await at('.pgx-modes [data-graph-mode="records"]').click();
@@ -315,9 +315,36 @@ async function testScreen(browser, width, height) {
     await at('#lab-history').waitFor();
     await at('#lab-sandbox').waitFor({state:'hidden'});
     assert.equal(await at('.policy-graph-block').isVisible(), false);
-    // History compares against the cycle picked on its timeline, so the timeline shows here.
-    if (await at('#experimentKgCycles .experiment-kg-chip').count()) {
-      assert.ok(await at('#experimentKgCycles .hx-stepper').isVisible(), 'History shows the cycle timeline');
+    assert.equal(await at('#policyMode [data-policy-mode="history"]').textContent(), 'Audit');
+    // Audit: one lane column per closed cycle replaces the cycle timeline. A column picks the cycle
+    // for the whole lab, and the case file below shows its trail. Nothing here is sent anywhere.
+    const chips = await at('#experimentKgCycles .experiment-kg-chip').count();
+    if (chips) {
+      assert.equal(await at('#experimentKgCycles .hx-stepper').isVisible(), false, 'The audit lanes replace the cycle timeline');
+      const cols = at('#labAudit .audit-col');
+      assert.equal(await cols.count(), chips, 'One lane column per closed cycle');
+      await cols.first().click();
+      await at('#labAudit .audit-col[aria-pressed="true"]').first().waitFor();
+      assert.equal(await cols.first().getAttribute('aria-pressed'), 'true');
+      await cols.last().click();
+      await page.waitForFunction(() => document.querySelector('#labAudit .audit-col:last-child')?.getAttribute('aria-pressed') === 'true');
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction(n => document.querySelectorAll('#labAudit .audit-col')[n - 2]?.getAttribute('aria-pressed') === 'true', chips);
+      assert.ok(await at('#labAudit .audit-case .audit-step').count() >= 1, 'The case file shows the trail of the picked cycle');
+      assert.ok(await at('#labAudit .audit-chart .audit-pt').count() >= 1, 'The growth chart has a point per cycle');
+      await fit('audit trail');
+      await shot('audit');
+      // From the graph, "Trace this change" opens the trail of the cycle that made the shown version.
+      await at('#policyMode [data-policy-mode="graph"]').click();
+      await at('#policyGraphSvg').waitFor();
+      if (await at('.policy-legend-trace').count()) {
+        const k = await at('.policy-legend-trace').getAttribute('data-legend-trace');
+        await at('.policy-legend-trace').click();
+        await at('#lab-history').waitFor();
+        await page.waitForFunction(want => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === want, k);
+      } else {
+        await at('#policyMode [data-policy-mode="history"]').click();
+      }
     }
     await fit('version history');
     await at('#policyMode [data-policy-mode="prompt"]').click();

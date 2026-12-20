@@ -4,7 +4,8 @@
 //   graph    the knowledge graph (policy-graph.js) with the selected run's cycle stepper
 //   tree     the decision tree view (tree-view.js): trees that a run recorded
 //   sandbox  the learning sandbox (prompt-lab.js): a tree fitted in the page from synthetic examples
-//   history  what each accepted edit changed in the selected run (experiment.js)
+//   history  the audit trail (audit.js): how each cycle of the selected run changed the policy and
+//            why, then what each accepted edit changed (experiment.js). Labelled "Audit".
 //   prompt   the compiled policy text of one version, and where the policy came from
 //
 // The lab has no section of its own. It is the policy block of the Run section, shown when the
@@ -33,7 +34,7 @@
   const MODES = ['graph', 'tree', 'sandbox', 'history', 'prompt'];
   const MODE_HASH = { graph: '#lab', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-history', prompt: '#lab-prompt' };
   // #prompt-lab is the address the sandbox had in the prototype it came from.
-  const HASH_MODE = { '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-history': 'history', '#lab-prompt': 'prompt' };
+  const HASH_MODE = { '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
   // The knowledge graph has two views of its own (graph-explorer.js): the graph and the records.
   // The address of the retired Explore view opens the graph.
   const GRAPH_VIEW = { '#lab-graph': 'map', '#lab-explore': 'map', '#lab-records': 'records' };

@@ -150,6 +150,24 @@ html[data-theme] main #experiment #policyGraphSearch {width:100%;min-width:0;pad
 #policyGraphSvg .policy-node .policy-node-focus {fill:none;stroke:var(--nav-ink);stroke-width:2.5;opacity:0;pointer-events:none}
 #policyGraphSvg .policy-node:focus-visible .policy-node-focus {opacity:1}
 #policyGraphSvg .policy-node .policy-node-new {fill:var(--good-ink);stroke:var(--pg-canvas);stroke-width:2;pointer-events:none}
+/* Growth: a ring around each guideline the shown version's cycle added (solid) or edited (dashed). */
+#policyGraphSvg .policy-node .policy-node-grow {fill:none;stroke:none;stroke-width:2.5;pointer-events:none}
+#policyGraphSvg .policy-node.is-grown-added .policy-node-grow {stroke:var(--nav-ink);fill:color-mix(in srgb,var(--nav-ink) 12%,transparent)}
+#policyGraphSvg .policy-node.is-grown-edited .policy-node-grow {stroke:var(--warm-ink);stroke-dasharray:4 3}
+#policyGraphSvgWrap .policy-legend-growth {padding:4px 6px 4px 10px;border-radius:var(--r-md);background:color-mix(in srgb,var(--active) 60%,transparent)}
+#policyGraphSvgWrap .policy-legend-item.is-grown i {display:block;flex:none;width:12px;height:12px;margin:0 3px;border-radius:50%;border:2.5px solid var(--nav-ink);background:color-mix(in srgb,var(--nav-ink) 12%,transparent)}
+#policyGraphSvgWrap .policy-legend-item.is-grown-edited i {border-color:var(--warm-ink);border-style:dashed}
+#policyGraphSvgWrap .policy-legend-item.is-grown-removed i {border-color:var(--risk-ink);border-style:dotted}
+html[data-theme] #policyGraphSvgWrap button.policy-legend-trace {
+  min-height:30px;padding:0 10px;border:1px solid var(--selected);border-radius:var(--r-sm);background:var(--panel);
+  color:var(--nav-ink);font-size:13px;font-weight:600;box-shadow:none;cursor:pointer;white-space:nowrap;
+}
+html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:hover {background:var(--active)}
+html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
+@media (prefers-reduced-motion:no-preference) {
+  #policyGraphSvg .policy-node:is(.is-grown-added,.is-grown-edited) .policy-node-grow {animation:pg-grow 1.6s var(--ease,ease) 2}
+}
+@keyframes pg-grow {0%,100% {stroke-opacity:1} 50% {stroke-opacity:.35}}
 #policyGraphSvg .policy-node text {pointer-events:none;opacity:1;transition:none;stroke-linejoin:round}
 #policyGraphSvg .policy-node .policy-map-id {display:block;font:700 14px/1 var(--font-sans);fill:var(--text);stroke:none;font-variant-numeric:tabular-nums}
 #policyGraphSvg.is-compact .policy-node .policy-map-id {font-size:13px}

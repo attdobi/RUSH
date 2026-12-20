@@ -44,8 +44,8 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r94` (eighth round). Bump it with any asset change.
-- `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `lab.js`, `decision-tree.js`, `prompt-lab.js`.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r95` (ninth round). Bump it with any asset change.
+- `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `tree-audit.js`, `lab.js`, `audit.js`, `decision-tree.js`, `prompt-lab.js`. `audit.css` comes right after `lab.css`.
 
 ## Copy and behaviour changes that need Attila's yes
 
@@ -497,6 +497,48 @@ The mini's second preview (`a55192a`) confirmed the four fixes and listed five c
 
 1. Whether the look is right on every page. He has seen the home page and the Prompt lab in pictures.
 2. Whether the Explore code should be deleted for good.
+
+## Ninth round: growth and audit trails in the Prompt lab
+
+2026-12-20, same branch `claude/project-thread-q6v8xe`, on top of `f767923` (PR 9 continues). Front end only: no server file, no route, no data file changed. Every request it adds is a GET to a route the site already serves. Not released. A release needs Attila's own word and a test with real data on the mini first.
+
+### Why
+
+Attila (2026-12-20): "So how are the metrics going? Any new runs, policy graph or policy tree growth? - this is the heart, really double down on the visuals and interactive of that prompt lab tab! Traces and auditability is critical".
+
+### What changed
+
+- **The History part is now "Audit"** (`data-policy-mode="history"`, label "Audit", `aria-label` "Audit trail"). `#lab-history` still opens it and `#lab-audit` is a new alias (`HASH_MODE` in `web/lab.js`). New files `web/audit.js` and `web/audit.css`, rendered into `#labAudit` above the net change list, which is unchanged apart from its title ("Net change since the first cycle").
+  - **Growth lanes.** One column per closed cycle of the selected run, the baseline first. Rows: panel macro F1 on the test set (a line chart drawn over the columns, kept cycles filled, a dropped candidate as a hollow red point with a dashed leader), the policy version in force (a line with one stop per cycle), the number of guidelines with `+added ~edited -removed` marks (outlined when the edit was not kept), the prompt size in tokens of the full render with its change, the wrong answers in the training batch, the gate's decision and who made it, and the cycle's cost. Each column is a button: it calls `selectPolicyCycle`, so the graph, the net change list and the case file all move to that cycle. Arrow keys, Home and End move along the columns. The lanes replace the "Policy by cycle" stepper in this part; the final policy line (View, Download, Digest) stays.
+  - **Case file** of the picked cycle, six numbered steps on a rail: training batch, evidence (the misaligned anchors with every judge's vote, through `renderAnchorCards`, and the agreed examples kept in view, folded), edit (drafter, files with "Open in graph" per guideline, the diff on demand: the proposal's diff if the server holds it, otherwise the diff between the two policy versions for a kept edit), gate (metric in words, before and after, the needed margin, coverage, the rationale as a quote, risk flags), effect on each judge (macro F1, false positive and false negative rates of the policy before, which is the previous cycle's `metrics.test`, against `metrics.test_candidate`, plus the classes whose panel F1 moved by half a point or more), and review and record (the SME verdict read only, the cost, and the record's ids: run, cycle seed, training run, candidate run, proposal, policy before and after).
+  - **Downloads.** "Run record" saves the run as the site serves it, "Cycle record" saves one cycle with the run's settings, both as JSON built in the page. Nothing is sent.
+- **Graph growth** (`web/policy-graph.js`, `web/policy.css`). `audit.js` tells the graph what each kept cycle of the selected run changed (`rushPolicyGraph.setGrowth`). On a version that cycle made, the graph rings the guidelines it added (solid indigo) or edited (dashed amber), "new since" counts from the version the cycle started from (the run's lineage, not the previous version in the list), and the legend opens with "Cycle k of run #n: 1 added, 1 edited, Trace this change". That button opens the Audit part at the cycle.
+- **Guideline trail** (`web/graph-explorer.js`, `web/explorer.css`). A guideline's details gain an "In run #n" fold, open by default, that lists every cycle of the selected run that changed it (kept or not). Each cycle is a button that opens its case file.
+- **Tree split trail** (`web/tree-audit.js`, rules at the end of `web/tree.css`). Under the tree, one row per split a cycle tried: the leaf, the chosen question, how many candidates passed the guards, the impurity drop and p-value, the gate's decision with its before and after, and the cost. A row opens to every candidate question (branches, yes and no counts, drop, p-value, router agreement, and the run's own reason when a guard rejected it), the gate's numbers including how many decisions changed, the calls, tokens, errors and cost per role, and "Show tN in the tree". `tree-view.js` now sends `rush-tree-rendered` after it draws and exposes `showVersion`. A simulated or dry run keeps its chip in the trail's title.
+- `web/experiment.js` exposes `window.rushRunAudit` (the selected run, the picked cycle, `select`, `showVersion` and the drawing helpers it already had) and sends `rush-audit-refresh` when the run or the picked cycle changes.
+
+Pictures for Attila: `/mnt/project-files/rush-ui-preview/audit/` (project storage). The tree picture is a simulated run and says so.
+
+### Tests changed
+
+- `tests/prompt-lab.cjs` (MNIST): "View vX" on the Run page, then the legend's "Trace this change" names that cycle and opens the Audit part with it picked, one column per cycle, all six steps, the evidence and the diff load, Home moves to the baseline, "Open in graph" opens the edited guideline, and its "In run" fold leads back to the same cycle.
+- `tests/smoke.cjs`: the part is labelled Audit; where the run has cycles, the lanes replace the stepper, clicks and arrow keys pick cycles, the chart has points, and the legend's trace link opens the right cycle. In a clone the smoke test opens the lab on GenAI, which has no run, so these lines run on the mini.
+
+### Checks for the ninth round
+
+Cloud clone, Chromium through Playwright, MNIST runs #3, #6 and #7 and the two simulated tree runs, no run started and nothing posted.
+
+- `pytest tests -q`: 754 passed, 3 skipped.
+- `tests/smoke.cjs` at 390 and 1440 (`RUSH_SMOKE_NO_RUN_DATA=1`), `tests/prompt-lab.cjs`, `node --test tests/*.test.cjs`: passed.
+- `tests/layout.cjs` with MNIST: passes every lab part and stops at the Summary detail row, as before.
+- Sweep of the lab parts and the Run page at 320, 402, 768, 1081, 1280 and 1440 in light and 402 and 1440 in dark: no page wider than its screen, no script error. Two faults found and fixed on the way: the audit grid sized itself to its content (fixed with `minmax(0,1fr)`), and screen-reader text inside the table scrollers widened the page (the scrollers are now positioned).
+
+### Known, not fixed
+
+- The graph's Play button steps through every version of the area, not only the selected run's lineage (MNIST has two runs' versions, v0.x and v7.x).
+- The details panel's "Last edited" and its History fold compare each version with the previous one in the list, so across two runs' versions they can name another run's version. The new "In run" fold is per run and correct.
+- "Read the diff" of a dropped edit needs the proposal on the server. A clone has none, so it says so.
+- Real GenAI runs, Firefox, Safari and a real phone were not seen.
 
 ## Checks
 

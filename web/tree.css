@@ -427,3 +427,84 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #policy-tree .tv-ol-branch {min-height:44px}
   #policyEvolution .policy-mode button, #policy-tree .tv-seg button {min-height:40px}
 }
+
+/* Split trail (tree-audit.js): one row per split a cycle tried, opening to every candidate. */
+#policy-tree .tv-trail {padding:0 24px 22px;min-width:0}
+#policy-tree .tv-trail[hidden] {display:none}
+#policy-tree .tt-head {display:grid;gap:4px;margin:0 0 12px}
+#policy-tree .tt-head h4 {display:flex;align-items:center;gap:10px;margin:0;font-size:18px;font-weight:630;letter-spacing:-.016em;color:var(--text)}
+#policy-tree .tt-head p {margin:0;max-width:78ch;font-size:14.5px;line-height:1.55;color:var(--muted)}
+#policy-tree .tt-rows {display:grid;gap:0;margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);overflow:hidden}
+#policy-tree .tt-row + .tt-row {border-top:1px solid var(--line)}
+#policy-tree .tt-row.is-shown {box-shadow:inset 3px 0 0 var(--nav-ink)}
+html[data-theme] main #experiment #policy-tree .tt-sum {
+  display:grid;grid-template-columns:86px 120px minmax(0,1fr) 120px 170px 70px 18px;align-items:center;gap:6px 16px;
+  width:100%;min-height:60px;margin:0;padding:10px 16px;border:0;border-radius:0;background:none;box-shadow:none;
+  color:var(--text);font:inherit;text-align:left;white-space:normal;cursor:pointer;transform:none;
+}
+html[data-theme] main #experiment #policy-tree .tt-sum:hover {background:var(--hover)}
+html[data-theme] main #experiment #policy-tree .tt-sum:focus-visible {outline:2px solid var(--nav-ink);outline-offset:-2px;box-shadow:none}
+#policy-tree .tt-sum > span {display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13.5px;line-height:1.35}
+#policy-tree .tt-sum small {font-size:12px;color:var(--muted)}
+#policy-tree .tt-sum i {font-style:normal;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tt-k b {font-weight:640}
+#policy-tree .tt-leaf {flex-direction:row;flex-wrap:wrap;align-items:baseline;column-gap:6px}
+#policy-tree .tt-leaf code {font-size:13px}
+#policy-tree .tt-q q {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;quotes:'\201C' '\201D';color:var(--text)}
+#policy-tree .tt-q em {font-style:normal;color:var(--muted)}
+#policy-tree .tt-stats {flex-direction:row;gap:10px;font-variant-numeric:tabular-nums}
+#policy-tree .tt-stats > span {display:inline-flex;align-items:baseline;gap:4px}
+#policy-tree .tt-gate small {display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-variant-numeric:tabular-nums}
+#policy-tree .tt-cost {font-variant-numeric:tabular-nums;text-align:right}
+#policy-tree .audit-decision {font-weight:640}
+#policy-tree .audit-decision.is-kept {color:var(--good-ink)}
+#policy-tree .audit-decision.is-dropped {color:var(--risk-ink)}
+#policy-tree .audit-decision.is-none {color:var(--muted)}
+#policy-tree .tt-chev {width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+#policy-tree .tt-sum[aria-expanded="true"] .tt-chev {transform:rotate(180deg)}
+#policy-tree .tt-detail {padding:4px 16px 18px 118px;background:color-mix(in srgb,var(--well) 60%,transparent);border-top:1px dashed var(--line)}
+#policy-tree .tt-detail[hidden] {display:none}
+#policy-tree .tt-detail h5 {margin:16px 0 8px;font-size:12px;font-weight:620;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tt-line {margin:12px 0 0;max-width:86ch;font-size:14px;line-height:1.55;color:var(--muted)}
+#policy-tree .tt-line b {color:var(--text)}
+#policy-tree .tt-table-wrap {position:relative;overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
+#policy-tree .tt-table-wrap:focus-visible {outline:none;box-shadow:var(--ring)}
+#policy-tree .tt-table {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#policy-tree .tt-table :is(th,td) {padding:8px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+#policy-tree .tt-table thead th {font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);background:var(--panel-2);white-space:nowrap}
+#policy-tree .tt-table tbody tr:last-child > * {border-bottom:0}
+#policy-tree .tt-table tbody th {min-width:260px;font-weight:500;color:var(--text)}
+#policy-tree .tt-table td {white-space:nowrap}
+#policy-tree .tt-table td:last-child {white-space:normal;min-width:180px;color:var(--muted)}
+#policy-tree .tt-table tr.is-chosen > * {background:color-mix(in srgb,var(--active) 70%,transparent)}
+#policy-tree .tt-table tr.is-invalid th .tt-cq {color:var(--muted)}
+#policy-tree .tt-why {display:block;margin-top:3px;font-size:12px;color:var(--muted)}
+#policy-tree .tt-branch {display:block;font-size:12.5px}
+#policy-tree .tt-branch.is-yes {color:var(--good-ink)}
+#policy-tree .tt-branch.is-no {color:var(--risk-ink)}
+#policy-tree .tt-pick {color:var(--nav-ink)}
+#policy-tree .tt-ledger td:last-child {min-width:0;white-space:nowrap;color:var(--text)}
+#policy-tree .audit-kvs {display:flex;flex-wrap:wrap;gap:8px 10px}
+#policy-tree .audit-kv {display:inline-flex;flex-direction:column;gap:2px;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
+#policy-tree .audit-kv > i {font-style:normal;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .audit-kv > b {display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+#policy-tree .audit-kv small {font-size:12px;font-weight:500;color:var(--muted)}
+#policy-tree .tt-actions {margin:16px 0 0}
+@media (max-width:1100px) {
+  html[data-theme] main #experiment #policy-tree .tt-sum {grid-template-columns:76px minmax(0,1fr) 150px 18px;grid-template-areas:"k q gate chev" "leaf stats cost chev"}
+  #policy-tree .tt-k {grid-area:k}
+  #policy-tree .tt-q {grid-area:q}
+  #policy-tree .tt-gate {grid-area:gate}
+  #policy-tree .tt-leaf {grid-area:leaf}
+  #policy-tree .tt-stats {grid-area:stats}
+  #policy-tree .tt-cost {grid-area:cost;text-align:left}
+  #policy-tree .tt-chev {grid-area:chev}
+  #policy-tree .tt-detail {padding-left:16px}
+}
+@media (max-width:640px) {
+  #policy-tree .tv-trail {padding:0 14px 18px}
+  html[data-theme] main #experiment #policy-tree .tt-sum {grid-template-columns:minmax(0,1fr) 18px;grid-template-areas:"k chev" "q chev" "leaf chev" "stats chev" "gate chev" "cost chev";padding:12px 14px}
+  #policy-tree .tt-detail {padding:2px 12px 14px}
+  #policy-tree .tt-table tbody th {min-width:200px}
+}
+@media (prefers-reduced-motion:reduce) {#policy-tree .tt-chev {transition:none}}
