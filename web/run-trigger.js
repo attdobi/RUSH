@@ -93,7 +93,17 @@
   // Buckets on the real input-dominated scale: HIGH>=$20, MEDIUM>=$5, else LOW.
   const COST_TIER_THRESHOLDS = { high: 20.0, medium: 5.0 };
   const REASONING_SUFFIXES = ['xhigh', 'high', 'medium', 'low'];
-  const LOCAL_REASONING_SESSION_KEY = 'rush_local_reasoning_overrides_v1';
+  // v2 holds a reasoning level per local model; v1 held on/off booleans.
+  const LOCAL_REASONING_SESSION_KEY = 'rush_local_reasoning_overrides_v2';
+  // Reasoning levels offered per local model and the level it starts at.
+  // Only models that differ from LOCAL_REASONING_FALLBACK are listed. Mirrors
+  // local_reasoning_choices / local_reasoning_default in
+  // pipeline/providers/registry.py; tests/test_local_reasoning_levels.py
+  // keeps the two in step. Thinking is off by default (Attila, 2026-12-20);
+  // Inkling cannot switch it fully off, so it starts at its low end.
+  const LOCAL_REASONING_LEVELS = /* local-reasoning-levels:start */ {"local/inkling-2-mini": {"default": "low", "choices": ["none", "minimal", "low", "medium", "high"]}, "local/qwen3.6-27b-low": {"default": "low", "choices": ["none", "low", "medium", "high"]}} /* local-reasoning-levels:end */;
+  const LOCAL_REASONING_FALLBACK = { default: 'none', choices: ['none', 'low', 'medium', 'high'] };
+  const LOCAL_REASONING_LABELS = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
   const localReasoningOverrides = readLocalReasoningOverrides();
   // Per-judge policy render (the policy-rendering × judge-scale knob): judges
   // toggled "compressed" label under the deterministic structural digest of
@@ -533,12 +543,16 @@
     return activeDemo().policyGraph?.area || 'Generative_AI';
   }
 
-  function defaultLocalReasoningForArea(area = activePolicyArea()) {
-    // Same default on every demo (Attila 2026-07-09: GenAI defaulted On while
-    // MNIST defaulted Off — unify): local reasoning is opt-in per model via
-    // the toggle; session overrides still win.
-    void area;
-    return false;
+  function localReasoningLevels(modelId) {
+    // Same default on every demo (Attila 2026-07-09: unify GenAI and MNIST).
+    return LOCAL_REASONING_LEVELS[modelId] || LOCAL_REASONING_FALLBACK;
+  }
+
+  function localReasoningLabel(modelId, level) {
+    // LM Studio calls Inkling's lowest level None, and it still reasons a
+    // little there; for Qwen and the rest none means thinking off.
+    if (level === 'none' && localReasoningLevels(modelId).choices.includes('minimal')) return 'None';
+    return LOCAL_REASONING_LABELS[level] || level;
   }
 
   function readLocalReasoningOverrides() {
@@ -564,14 +578,15 @@
     return Object.prototype.hasOwnProperty.call(localReasoningOverrides, modelId);
   }
 
-  function localReasoningEnabled(modelId) {
-    if (hasLocalReasoningOverride(modelId)) return localReasoningOverrides[modelId] === true;
-    return defaultLocalReasoningForArea();
+  function localReasoningLevel(modelId) {
+    const { default: fallback, choices } = localReasoningLevels(modelId);
+    const picked = hasLocalReasoningOverride(modelId) ? localReasoningOverrides[modelId] : null;
+    return choices.includes(picked) ? picked : fallback;
   }
 
   function localReasoningForSelectedModels(models = selectedModels()) {
     return models.filter(isLocalModel).reduce((payload, modelId) => {
-      payload[modelId] = localReasoningEnabled(modelId);
+      payload[modelId] = localReasoningLevel(modelId);
       return payload;
     }, {});
   }
@@ -620,26 +635,23 @@
   }
 
   function renderLocalReasoningToggle(model) {
-    const enabled = localReasoningEnabled(model);
-    const stateText = enabled ? 'On' : 'Off';
+    const level = localReasoningLevel(model);
+    const { default: fallback, choices } = localReasoningLevels(model);
+    const options = choices.map(choice => {
+      const label = localReasoningLabel(model, choice) + (choice === fallback ? ' (default)' : '');
+      return `<option value="${attr(choice)}"${choice === level ? ' selected' : ''}>${esc(label)}</option>`;
+    }).join('');
     return `
       <div class="local-reasoning-control" data-local-reasoning-for="${attr(model)}">
-        <span class="local-reasoning-label">Reasoning</span>
-        <label class="local-reasoning-switch" aria-label="Reasoning for ${attr(model)}">
-          <input class="local-reasoning-input" type="checkbox" data-local-reasoning-model="${attr(model)}"${enabled ? ' checked' : ''} />
-          <span class="local-reasoning-slider" aria-hidden="true"></span>
-          <span class="local-reasoning-state">${esc(stateText)}</span>
-        </label>
+        <span class="local-reasoning-label" title="How much this local model thinks before it answers. Off (or the lowest level) is fastest and is the default for labeling.">Reasoning</span>
+        <select class="local-reasoning-select" data-local-reasoning-model="${attr(model)}" aria-label="Reasoning for ${attr(model)}">${options}</select>
       </div>`;
   }
 
   function syncLocalReasoningControls() {
-    document.querySelectorAll('.local-reasoning-input').forEach(input => {
-      const model = input.dataset.localReasoningModel || '';
-      const enabled = localReasoningEnabled(model);
-      input.checked = enabled;
-      const stateEl = input.closest('.local-reasoning-switch')?.querySelector('.local-reasoning-state');
-      if (stateEl) stateEl.textContent = enabled ? 'On' : 'Off';
+    document.querySelectorAll('.local-reasoning-select').forEach(select => {
+      const model = select.dataset.localReasoningModel || '';
+      select.value = localReasoningLevel(model);
     });
   }
 
@@ -1284,10 +1296,13 @@
         if (stateEl) stateEl.textContent = input.checked ? 'On' : 'Off';
         return;
       }
-      if (!input.classList.contains('local-reasoning-input')) return;
-      const model = input.dataset.localReasoningModel || '';
+    });
+    $('#runTriggerModels')?.addEventListener('change', event => {
+      const select = event.target;
+      if (!(select instanceof HTMLSelectElement) || !select.classList.contains('local-reasoning-select')) return;
+      const model = select.dataset.localReasoningModel || '';
       if (!isLocalModel(model)) return;
-      localReasoningOverrides[model] = input.checked === true;
+      localReasoningOverrides[model] = select.value;
       writeLocalReasoningOverrides();
       syncLocalReasoningControls();
     });

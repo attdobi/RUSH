@@ -450,15 +450,16 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
     ),
     # Thinking Machines Lab, open weights, 2026-11-20: 26.4B MoE (3.4B active,
     # looped middle layers), image input. Q4_K_M is about 17.5 GB plus a
-    # 0.64 GB projector, so it fits one 24 GB card. Its LM Studio page lists a
-    # reasoning effort (default high); reasoning may not switch fully off, so
-    # the first runs must check reasoning tokens. Not yet measured in RUSH.
+    # 0.64 GB projector, so it fits one 24 GB card. LM Studio offers its
+    # reasoning effort as None, Minimal, Low, Medium, High and Extra High
+    # (default High); reasoning does not switch fully off, so the default here
+    # is its low end (Attila, 2026-12-20: "Stick with low or minimal").
     "local/inkling-2-mini": ModelSpec(
         model_id="local/inkling-2-mini",
         provider="local",
         provider_model_name="thinkingmachines/inkling-2-mini",
         phase=2,
-        params={"reasoning_effort": "none", "max_completion_tokens": 4000},
+        params={"reasoning_effort": "low", "max_completion_tokens": 6000},
     ),
     "local/qwen3.6-27b": ModelSpec(
         model_id="local/qwen3.6-27b",
@@ -567,6 +568,28 @@ def local_reasoning_params(
     if spec.provider_model_name.startswith("qwen/"):
         return "low", 6000
     return "medium", 6000
+
+
+# Reasoning levels the Run page offers per local model, keyed by LM Studio
+# model name. Qwen switches thinking off, or on at low, medium or high; that is
+# also the offer for any local model not listed. Inkling 2 Mini offers None
+# through High (Extra High left out: slow, and no use for one label).
+# The default is the registry entry's own ``reasoning_effort``.
+LOCAL_REASONING_CHOICES_DEFAULT = ("none", "low", "medium", "high")
+LOCAL_REASONING_CHOICES: dict[str, tuple[str, ...]] = {
+    "thinkingmachines/inkling-2-mini": ("none", "minimal", "low", "medium", "high"),
+}
+
+
+def local_reasoning_choices(model_id: str) -> tuple[str, ...]:
+    """Reasoning levels offered for a local model id (Run page and API)."""
+    spec = MODEL_REGISTRY[model_id]
+    return LOCAL_REASONING_CHOICES.get(spec.provider_model_name, LOCAL_REASONING_CHOICES_DEFAULT)
+
+
+def local_reasoning_default(model_id: str) -> str:
+    """The level a local model runs at when nobody picks one."""
+    return str(MODEL_REGISTRY[model_id].params.get("reasoning_effort") or "none")
 
 
 def _apply_local_reasoning_toggle(

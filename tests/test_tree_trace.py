@@ -221,6 +221,24 @@ def test_cascade_report_picks_on_gate_and_reads_validation(tmp_path: Path) -> No
     assert report["picked_on"].startswith("validation items (optimistic")
 
 
+def test_second_source_alone_pays_for_ties_and_counts_them_wrong() -> None:
+    sys.path.insert(0, str(ROOT))
+    from scripts.tree_cascade_report import second_source_alone
+
+    traces = [{"image_id": i, "truth": "gen_ai"} for i in ("a", "b", "c", "d")]
+    escalation = {
+        "a": {"label": "gen_ai", "cost_usd": 0.01},
+        "b": {"label": "gen_ai", "cost_usd": 0.01},
+        "c": {"label": None, "cost_usd": 0.01},       # a panel tie, still paid for
+    }
+    out = second_source_alone(traces, escalation, ["gen_ai", "not_gen_ai"])
+    assert out["accuracy"] == 1.0 and out["n"] == 2
+    assert out["no_decision"] == 2
+    assert out["accuracy_all_items"] == 0.5
+    assert out["cost_usd"] == pytest.approx(0.03)
+    assert out["cost_per_1k_decisions_usd"] == pytest.approx(7.5)
+
+
 def test_graph_run_ids_follow_the_final_policy() -> None:
     sys.path.insert(0, str(ROOT))
     from scripts.tree_cascade_report import graph_run_ids

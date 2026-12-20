@@ -107,18 +107,29 @@ def second_source_alone(
     traces: Sequence[Mapping[str, Any]], escalation: Mapping[str, Mapping[str, Any]],
     classes: Sequence[str],
 ) -> dict[str, Any]:
-    """Quality and cost of the second source on the same items, with no tree."""
+    """Quality and cost of the second source on the same items, with no tree.
+
+    Accuracy and macro F1 cover the items it decided; ``accuracy_all_items``
+    counts an undecided item (a panel tie) as wrong. Cost covers every item it
+    was asked about, decided or not, since a tie is paid for too.
+    """
     pairs, cost, missing = [], 0.0, 0
     for t in traces:
         row = escalation.get(t["image_id"])
-        if row is None or row.get("label") is None:
+        if row is None:
+            missing += 1
+            continue
+        cost += float(row.get("cost_usd") or 0.0)
+        if row.get("label") is None:
             missing += 1
             continue
         pairs.append((str(row["label"]), str(t["truth"])))
-        cost += float(row.get("cost_usd") or 0.0)
     metrics = trace.label_metrics(pairs, classes)
     n = len(traces)
-    return {**metrics, "no_decision": missing, "cost_usd": round(cost, 6),
+    correct = sum(1 for label, truth in pairs if label == truth)
+    return {**metrics, "no_decision": missing,
+            "accuracy_all_items": round(correct / n, 4) if n else None,
+            "cost_usd": round(cost, 6),
             "cost_per_1k_decisions_usd": round(cost / n * 1000, 4) if n else None}
 
 
@@ -157,6 +168,12 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"{_num(val['second_alone']['accuracy'])} | "
         f"{_money(val['second_alone']['cost_per_1k_decisions_usd'])} |",
     ]
+    undecided = val["second_alone"].get("no_decision") or 0
+    if undecided:
+        lines += ["", f"The second source left {undecided} item(s) undecided (a tie). Its macro F1 "
+                  "and accuracy above cover only the items it decided; over all items its "
+                  f"accuracy is {_num(val['second_alone'].get('accuracy_all_items'))}, and its "
+                  "cost counts every item. In the cascade an undecided item keeps the tree's label."]
     at = val.get("at_picked")
     if at:
         lines.append(

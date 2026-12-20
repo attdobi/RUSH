@@ -1428,12 +1428,13 @@ def test_adaptive_benchmark_requests(model, effort, label_request):
     assert "temperature" not in request
 
 
-@pytest.mark.parametrize("name,lm_studio_id", [
-    ("qwen3.8-27b", "qwen/qwen3.8-27b"),
-    ("qwen4-35b-a3b", "qwen/qwen4-35b-a3b"),
-    ("inkling-2-mini", "thinkingmachines/inkling-2-mini"),
+@pytest.mark.parametrize("name,lm_studio_id,effort", [
+    ("qwen3.8-27b", "qwen/qwen3.8-27b", "none"),
+    ("qwen4-35b-a3b", "qwen/qwen4-35b-a3b", "none"),
+    # Inkling cannot switch reasoning fully off; it starts at its low end.
+    ("inkling-2-mini", "thinkingmachines/inkling-2-mini", "low"),
 ])
-def test_local_benchmarks_use_lm_studio(name, lm_studio_id, label_request):
+def test_local_benchmarks_use_lm_studio(name, lm_studio_id, effort, label_request):
     from dataclasses import replace
 
     model_id = f"local/{name}"
@@ -1443,7 +1444,7 @@ def test_local_benchmarks_use_lm_studio(name, lm_studio_id, label_request):
     request = fake.calls[0]
     assert request["model"] == lm_studio_id
     assert request["response_format"] == {"type": "text"}
-    assert request["reasoning_effort"] == "none"
+    assert request["reasoning_effort"] == effort
 
 
 @pytest.mark.parametrize("name", ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"])

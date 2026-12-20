@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 922 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 931 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -74,7 +74,7 @@ Both models answered `not_gen_ai` for nearly every Generative_AI image. Inkling 
 
 Local calls have a 600 second limit (`RUSH_LOCAL_TIMEOUT_S`) where hosted calls have 120, and a local call that times out is not retried. Two local models run side by side in `scripts/run_bulk_labeling.py` even at its default `--concurrency 1`, which limits each card to one call.
 
-Reasoning for local judges is off by default: the registry sends `reasoning_effort` `none`, and the Run page has a Reasoning toggle per local model (on sends `low` to Qwen and `medium` to other local models). `scripts/run_bulk_labeling.py --local-reasoning` takes the same `on` and `off`, or an explicit effort per model: `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, the values LM Studio's chat offers for Inkling 2 Mini. Example: `--local-reasoning local/qwen3.8-27b=off,local/inkling-2-mini=minimal`. The experiment drivers have no switch yet and use the registry default.
+Reasoning for local judges (Attila, 20 December): thinking off by default, with a level picker. The Run page shows a Reasoning menu on each local model. Qwen and the other local models offer Off (the default), Low, Medium and High. Inkling 2 Mini cannot switch reasoning fully off, so it offers None, Minimal, Low, Medium and High and starts at Low. The levels and defaults live in `pipeline/providers/registry.py` (`local_reasoning_choices`, `local_reasoning_default`, the default being each entry's own `reasoning_effort`) and are mirrored in `web/run-trigger.js` between the `local-reasoning-levels` markers; `tests/test_local_reasoning_levels.py` keeps the two in step. The API (`local_reasoning` in the start payload) takes a level the model offers, or the older on/off boolean. `scripts/run_bulk_labeling.py --local-reasoning` takes `on`, `off` or any effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`), for example `--local-reasoning local/qwen3.8-27b=off,local/inkling-2-mini=minimal`. The experiment drivers have no switch yet and use the registry default.
 
 On 20 December 2026 the workstation was set to load models in priority order, one per card. LM Studio's own chat then showed Inkling 2 Mini at 78.9 tokens per second on low reasoning and 70.9 on minimal, and Qwen3.8 27B at 70 with thinking off, 55 on low and 26 on its default extra high. The RUSH measurement under that setup follows below.
 

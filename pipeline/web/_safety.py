@@ -8,7 +8,7 @@ import re
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from pipeline.providers.registry import MODEL_REGISTRY
+from pipeline.providers.registry import MODEL_REGISTRY, local_reasoning_choices
 from pipeline.web.demo_area import normalize_policy_area
 
 _ALLOWED_SPLITS = {"dev_golden", "holdout", "all"}
@@ -200,7 +200,9 @@ def _require_bool_true(payload: dict[str, Any], name: str, message: str) -> None
         raise APIError(400, "validation_error", message, details={"field": name})
 
 
-def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool]:
+def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool | str]:
+    """Local model id -> reasoning level (a string the model offers) or the
+    older on/off boolean."""
     raw = payload.get("local_reasoning")
     if raw is None:
         return {}
@@ -208,11 +210,11 @@ def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool]:
         raise APIError(
             400,
             "validation_error",
-            "local_reasoning must be an object mapping local model ids to booleans",
+            "local_reasoning must be an object mapping local model ids to a reasoning level",
             details={"field": "local_reasoning"},
         )
 
-    out: dict[str, bool] = {}
+    out: dict[str, bool | str] = {}
     for model_id, enabled in raw.items():
         if not isinstance(model_id, str) or not model_id.startswith("local/"):
             raise APIError(
@@ -229,11 +231,20 @@ def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool]:
                 f"unknown local model_id: {model_id}",
                 details={"field": "local_reasoning", "model_id": model_id},
             )
-        if not isinstance(enabled, bool):
+        if isinstance(enabled, str):
+            choices = local_reasoning_choices(model_id)
+            if enabled not in choices:
+                raise APIError(
+                    400,
+                    "validation_error",
+                    f"local_reasoning for {model_id} must be one of {', '.join(choices)}",
+                    details={"field": "local_reasoning", "model_id": model_id},
+                )
+        elif not isinstance(enabled, bool):
             raise APIError(
                 400,
                 "validation_error",
-                "local_reasoning values must be booleans",
+                "local_reasoning values must be a reasoning level or a boolean",
                 details={"field": "local_reasoning", "model_id": model_id},
             )
         out[model_id] = enabled
