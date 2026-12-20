@@ -304,7 +304,8 @@
       no_misalignments: 'experiment-chip experiment-chip--neutral',
       failed: 'experiment-chip experiment-chip--failed',
       stopped: 'experiment-chip experiment-chip--neutral',
-      open: 'experiment-chip experiment-chip--neutral'
+      open: 'experiment-chip experiment-chip--neutral',
+      stacked: 'experiment-chip experiment-chip--neutral'
     }[status] || 'experiment-chip experiment-chip--neutral';
     const label = {
       accepted: 'kept',
@@ -312,7 +313,9 @@
       no_misalignments: 'nothing to fix',
       failed: 'failed',
       stopped: 'stopped',
-      open: 'running'
+      open: 'running',
+      // PR 7 2c9949c (--stack-size): the draft passed its screen and waits for the gate with others.
+      stacked: 'stacked'
     }[status] || status;
     return `<span class="${cls}">${esc(label)}</span>`;
   }
@@ -905,7 +908,7 @@
       + (detail ? ` <span class="hx-status-detail">${esc(detail)}</span>` : '');
   }
 
-  const PIP_KIND = { accepted: 'accepted', skipped: 'skipped', no_misalignments: 'flat', failed: 'failed', stopped: 'stopped', open: 'open' };
+  const PIP_KIND = { accepted: 'accepted', skipped: 'skipped', no_misalignments: 'flat', failed: 'failed', stopped: 'stopped', open: 'open', stacked: 'flat' };
 
   function renderDetail() {
     const summary = $('#experimentSummary');
@@ -2072,7 +2075,9 @@
       const anyOpen = (hasEvidence && isOpen(c.k, 'evidence')) || (files.length && isOpen(c.k, 'files')) || (hasReason && isOpen(c.k, 'reason'));
       const decided = gate.decided_by
         ? `<small class="hx-rec-by" title="${esc(gate.decided_by)}">${esc(DECIDED_BY[gate.decided_by] || String(gate.decided_by).replace(/_/g, ' '))}</small>`
-        : '';
+        : c.status === 'stacked'
+          ? `<small class="hx-rec-by">${c.stack_outcome ? `${esc(c.stack_outcome)}${typeof c.stack_gated_at === 'number' ? ` with the stack in cycle ${esc(c.stack_gated_at)}` : ''}` : 'waiting for the gate with the next drafts'}</small>`
+          : '';
       const clipNote = c.edit_clipped
         ? ` <span class="experiment-chip experiment-chip--neutral" title="Drafter proposed ${c.n_changes_proposed}; clipped to ${c.n_changes_applied} for reviewability">clipped ${c.n_changes_proposed}→${c.n_changes_applied}</span>`
         : '';
@@ -2888,6 +2893,54 @@
 
   // The Prompt lab's audit trail (audit.js) reads the selected run and draws with these.
   // It only reads: every request it makes is a GET.
+  // Where the graph version on screen came from (Attila, 2026-12-20: the Prompt lab "is the core of
+  // the demo"; examples and learned policies must not be confused). A version a kept edit made is
+  // "Learned in Run #N, cycle K"; one no run on this site made is the starting policy or a hand edit.
+  // The versions API has no origin, so the run records say it: the picked run first, then the details
+  // of the area's other runs that kept an edit (fetched once each).
+  const originCache = {};
+  async function versionOrigin(version) {
+    const runs = state.list.filter((e) => e.accepted > 0 || e.current_version === version);
+    const madeBy = (exp) => (exp?.cycles || []).find((c) => c.status === 'accepted' && c.new_version === version);
+    const cur = state.current && state.current.area === activeArea() ? state.current : null;
+    if (madeBy(cur)) return { exp: cur, cycle: madeBy(cur) };
+    for (const e of runs) {
+      if (!(e.experiment_id in originCache)) {
+        try { originCache[e.experiment_id] = await window.rushApiGetJson(`/api/experiments/${encodeURIComponent(e.experiment_id)}`); }
+        catch { originCache[e.experiment_id] = null; }
+      }
+      const c = madeBy(originCache[e.experiment_id]);
+      if (c) return { exp: originCache[e.experiment_id], cycle: c };
+    }
+    return null;
+  }
+  let originToken = 0;
+  async function renderGraphOrigin() {
+    const host = $('#policyGraphOrigin');
+    const version = $('#policyGraphVersion')?.value;
+    if (!host) return;
+    if (!version || !state.list.length) { host.hidden = true; return; }
+    const token = ++originToken;
+    const found = await versionOrigin(version);
+    if (token !== originToken) return;
+    const startOf = state.list.filter((e) => e.base_version === version).length;
+    let html;
+    if (found) {
+      const d = runDate(found.exp);
+      const day = d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+      const kept = found.cycle.status === 'accepted';
+      html = `<span class="ui-chip ui-chip--good">Learned</span><span>${esc(version)} is the edit Run #${esc(found.exp.run_number)}${day ? ` (${esc(day)})` : ''} kept in cycle ${esc(found.cycle.k)}${kept && found.exp.gate_mode === 'off' ? ', with the gate off' : ''}.${isOldRun(found.exp) ? ' An older run, with other judges than today’s.' : ''}</span>`;
+    } else if (startOf) {
+      html = `<span class="ui-chip ui-chip--warm">Starting policy</span><span>${esc(version)} was written by hand. ${startOf === 1 ? 'One run' : `${startOf} runs`} on this site started from it; no run made it.</span>`;
+    } else {
+      html = `<span class="ui-chip">No run record</span><span>No run on this site made ${esc(version)}: a hand edit, or a run whose record is not here.</span>`;
+    }
+    host.innerHTML = html;
+    host.hidden = false;
+  }
+  window.addEventListener('rush-policy-graph-changed', () => { renderGraphOrigin(); });
+  window.addEventListener('rush-run-changed', () => { renderGraphOrigin(); });
+
   window.rushRunAudit = {
     run: () => state.current,
     selectedK: () => state.kgCycleK,

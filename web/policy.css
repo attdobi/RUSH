@@ -31,6 +31,10 @@
   margin:0;padding:22px 24px 20px;border-bottom:1px solid var(--line);
 }
 .policy-graph-spotlight .policy-graph-heading {flex:1 1 360px;min-width:0}
+/* Where the shown version came from: learned by a run, the hand-written start, or no record. */
+.policy-graph-origin {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0 0;max-width:62ch;font-size:13.5px;line-height:1.45;color:var(--muted)}
+.policy-graph-origin[hidden] {display:none}
+.policy-graph-origin .ui-chip {flex:none}
 .policy-graph-spotlight #policyGraphTitle {
   margin:0 0 6px;font-size:19px;font-weight:630;line-height:1.25;letter-spacing:-.018em;color:var(--text);text-wrap:balance;
 }
