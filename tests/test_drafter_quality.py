@@ -1,0 +1,68 @@
+"""Drafter quality: separation, screen, hit rate and the tried table (no model call)."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from pipeline.tree import drafter_quality as dq  # noqa: E402
+
+POS = "gen_ai"
+
+
+def test_candidate_quality_reads_separation_from_branch_counts() -> None:
+    # The kept "thin bright outline" question of the real 20 December run.
+    q = dq.candidate_quality({"gen_ai": 33, "not_gen_ai": 23}, {"gen_ai": 19, "not_gen_ai": 60},
+                             positive_class=POS, router_agreement=0.5263)
+    assert q["separation"] == round(33 / 52 - 23 / 83, 4)
+    assert q["n_yes"] == 56
+    assert dq.screen(q) is not None and "agree" in dq.screen(q)
+    assert not dq.is_hit(q)
+    # No positive class (MNIST): no separation, so never a hit.
+    m = dq.candidate_quality({"3": 5}, {"8": 5}, positive_class=None, router_agreement=1.0)
+    assert m["separation"] is None and not dq.is_hit(m)
+    # One side empty: separation unknown.
+    assert dq.candidate_quality({"gen_ai": 4}, {"gen_ai": 2}, positive_class=POS,
+                                router_agreement=None)["separation"] is None
+
+
+def test_screen_needs_yes_answers_and_agreement() -> None:
+    few = {"n_yes": 9, "router_agreement": 0.95}
+    assert "fewer than 10" in dq.screen(few)
+    assert dq.screen(few, min_yes=5) is None
+    shaky = {"n_yes": 30, "router_agreement": 0.6}
+    assert "under 0.7" in dq.screen(shaky)
+    assert dq.screen({"n_yes": 30, "router_agreement": None}) is None
+
+
+def test_hit_rate_and_tried_table() -> None:
+    rows = [
+        {"separation": 0.3, "router_agreement": 0.9},
+        {"separation": -0.25, "router_agreement": 0.85},   # separates the other way: a hit
+        {"separation": 0.1, "router_agreement": 0.95},
+        {"separation": 0.4, "router_agreement": 0.5},
+        {"separation": None, "router_agreement": None},
+    ]
+    hr = dq.hit_rate(rows)
+    assert hr["n_candidates"] == 5 and hr["n_hits"] == 2 and hr["hit_rate"] == 0.4
+    assert hr["median_abs_separation"] == 0.275 and hr["min_router_agreement"] == 0.5
+    assert dq.hit_rate([])["hit_rate"] is None
+
+    table = dq.tried_table([
+        {"question": "Is text garbled?", "cycle_k": 1, "separation": 0.1, "outcome": "rejected"},
+        {"question": "Are hands odd?", "cycle_k": 1, "separation": 0.2, "outcome": "rejected"},
+        {"question": "Is text garbled?", "cycle_k": 2, "separation": 0.3, "outcome": "kept"},
+    ], limit=5)
+    assert [r["question"] for r in table] == ["Are hands odd?", "Is text garbled?"]
+    assert table[-1]["outcome"] == "kept" and table[-1]["cycle_k"] == 2
+    assert len(dq.tried_table([{"question": f"q{i}?"} for i in range(30)], limit=4)) == 4
+
+
+def test_gate_context_and_guidance_name_the_rule() -> None:
+    ctx = dq.gate_context(rule_text="Hard rule ...", recall=0.6, fpr=0.1, recall_tol=0.03,
+                          fpr_tol=0.03, n_gate=200)
+    assert ctx["current_fpr"] == 0.1 and ctx["validation_images"] == 200
+    text = dq.DRAFTER_FEEDBACK_GUIDANCE
+    assert "false positive" in text and "tried_questions" in text and "contrast_pairs" in text
