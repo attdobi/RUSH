@@ -158,9 +158,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="recall_fpr (default): recall and false positive rate are the two "
                          "gates, each with a tolerance, and one must improve. macro_f1: the "
                          "old single-number rule.")
+    ap.add_argument("--gate-recall-tol", type=float, default=exp.DEFAULT_GATE_RECALL_TOL,
+                    help="recall_fpr: how far recall may fall in one step (and against the "
+                         "run's start) while FPR improves (default 0.03).")
+    ap.add_argument("--gate-fpr-tol", type=float, default=exp.DEFAULT_GATE_FPR_TOL,
+                    help="recall_fpr: how far FPR may rise in one step (and against the "
+                         "run's start) while recall improves (default 0.03).")
     ap.add_argument("--gate-rel-tol", type=float, default=exp.DEFAULT_GATE_REL_TOL,
-                    help="recall_fpr: allowed regression per step as a share of the value "
-                         "before (default 0.05).")
+                    help="recall_fpr: optional extra allowance as a share of the value "
+                         "before (default 0, off).")
     ap.add_argument("--gate-abs-tol", type=float, default=exp.DEFAULT_GATE_ABS_TOL,
                     help="recall_fpr: absolute floor of that allowance (default 0).")
     ap.add_argument("--gate-min-items", type=int, default=exp.DEFAULT_GATE_MIN_ITEMS,
@@ -219,6 +225,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         chance_alpha=args.chance_alpha, permutations=args.permutations,
         epsilon=args.epsilon, gate_objective=args.gate_objective,
         gate_rel_tol=args.gate_rel_tol, gate_abs_tol=args.gate_abs_tol,
+        gate_recall_tol=args.gate_recall_tol, gate_fpr_tol=args.gate_fpr_tol,
         gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
         gate_mode=args.gate_mode, ask_scope=args.ask_scope,
         drafter_context=args.drafter_context,

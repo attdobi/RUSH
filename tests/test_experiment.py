@@ -1714,42 +1714,69 @@ def _cmp(rb, ra, fb, fa, n=100):
             "rates_basis": "positive class gen_ai", "n_common": n}
 
 
+def _rule(comparison, **kwargs):
+    """The rule with the 5% relative tolerance alone (the first setting,
+    04:40 UTC), so these tests keep checking the relative path."""
+    params = {"rel_tol": 0.05, "recall_tol": 0.0, "fpr_tol": 0.0}
+    params.update(kwargs)
+    return exp.recall_fpr_rule(comparison, **params)
+
+
+def test_default_tolerance_is_a_fixed_amount_per_rate() -> None:
+    # Attila 05:56 UTC: "0.03 regression in FPR is ok as long as a gain in recall".
+    assert exp.DEFAULT_GATE_FPR_TOL == exp.DEFAULT_GATE_RECALL_TOL == 0.03
+    assert exp.DEFAULT_GATE_REL_TOL == 0.0
+    assert exp.recall_fpr_rule(_cmp(0.70, 0.75, 0.10, 0.13))["pass"]
+    rule = exp.recall_fpr_rule(_cmp(0.70, 0.75, 0.10, 0.14))
+    assert not rule["pass"] and rule["fpr_slack"] == pytest.approx(0.03)
+    assert exp.recall_fpr_rule(_cmp(0.70, 0.67, 0.10, 0.08))["pass"]
+    assert not exp.recall_fpr_rule(_cmp(0.70, 0.66, 0.10, 0.08))["pass"]
+    # The same fixed amount from a start at FPR 0.
+    assert exp.recall_fpr_rule(_cmp(0.40, 0.56, 0.0, 0.02))["pass"]
+    # Separate per rate: a strict FPR with a looser recall.
+    rule = exp.recall_fpr_rule(_cmp(0.70, 0.62, 0.10, 0.08), recall_tol=0.10, fpr_tol=0.0)
+    assert rule["pass"] and rule["recall_tol"] == 0.10 and rule["fpr_tol"] == 0.0
+    assert not exp.recall_fpr_rule(_cmp(0.70, 0.75, 0.10, 0.11), fpr_tol=0.0)["pass"]
+    with pytest.raises(ValueError):
+        exp.recall_fpr_rule(_cmp(0.7, 0.8, 0.1, 0.1), fpr_tol=-0.01)
+
+
 def test_recall_fpr_rule_accepts_a_tolerated_trade() -> None:
     # Recall up 0.10, FPR up 0.004: within 5% of 0.10.
-    rule = exp.recall_fpr_rule(_cmp(0.70, 0.80, 0.100, 0.104))
+    rule = _rule(_cmp(0.70, 0.80, 0.100, 0.104))
     assert rule["pass"] and rule["improved"] and rule["fpr_slack"] == pytest.approx(0.005)
     # The same trade with FPR up 0.02 is past the tolerance.
-    rule = exp.recall_fpr_rule(_cmp(0.70, 0.80, 0.10, 0.12))
+    rule = _rule(_cmp(0.70, 0.80, 0.10, 0.12))
     assert not rule["pass"] and rule["reason"].startswith("FPR rose")
     # F1 might rise here; the 2D gate still refuses a recall drop past 5%.
-    rule = exp.recall_fpr_rule(_cmp(0.80, 0.70, 0.20, 0.05))
+    rule = _rule(_cmp(0.80, 0.70, 0.20, 0.05))
     assert not rule["pass"] and rule["reason"].startswith("recall fell")
 
 
 def test_recall_fpr_rule_needs_an_improvement_and_measurable_rates() -> None:
-    assert not exp.recall_fpr_rule(_cmp(0.8, 0.8, 0.1, 0.1))["pass"]
-    assert exp.recall_fpr_rule(_cmp(0.8, 0.8, 0.1, 0.1))["reason"] == \
+    assert not _rule(_cmp(0.8, 0.8, 0.1, 0.1))["pass"]
+    assert _rule(_cmp(0.8, 0.8, 0.1, 0.1))["reason"] == \
         "neither recall nor FPR improved"
-    assert not exp.recall_fpr_rule(_cmp(0.8, None, 0.1, 0.1))["pass"]
+    assert not _rule(_cmp(0.8, None, 0.1, 0.1))["pass"]
     # Zero FPR before: a relative tolerance allows no new false positive...
-    assert not exp.recall_fpr_rule(_cmp(0.6, 0.9, 0.0, 0.02))["pass"]
+    assert not _rule(_cmp(0.6, 0.9, 0.0, 0.02))["pass"]
     # ...unless an absolute floor says one image of fifty is fine.
-    assert exp.recall_fpr_rule(_cmp(0.6, 0.9, 0.0, 0.02), abs_tol=0.02)["pass"]
+    assert _rule(_cmp(0.6, 0.9, 0.0, 0.02), abs_tol=0.02)["pass"]
     with pytest.raises(ValueError):
-        exp.recall_fpr_rule(_cmp(0.6, 0.9, 0.0, 0.0), rel_tol=-0.1)
+        _rule(_cmp(0.6, 0.9, 0.0, 0.0), rel_tol=-0.1)
 
 
 def test_recall_fpr_rule_stops_drift_against_the_start() -> None:
     step = _cmp(0.80, 0.85, 0.100, 0.104)              # fine on its own
     drifted = _cmp(0.80, 0.85, 0.080, 0.104)           # start FPR 0.08: +0.024 overall
-    rule = exp.recall_fpr_rule(step, anchor=drifted)
+    rule = _rule(step, anchor=drifted)
     assert not rule["pass"] and rule["anchor"]["ok"] is False
     assert rule["reason"].startswith("drifted")
-    assert exp.recall_fpr_rule(step, anchor=step)["pass"]
+    assert _rule(step, anchor=step)["pass"]
     # A step that fails twice names both checks (the replay of the first
     # grown tree had FPR 0 -> 0.31 both on the step and against the start).
     jump = _cmp(0.24, 0.71, 0.0, 0.31)
-    rule = exp.recall_fpr_rule(jump, anchor=jump)
+    rule = _rule(jump, anchor=jump)
     assert rule["reason"].startswith("FPR rose") and "drifted" in rule["reason"]
 
 
@@ -1769,7 +1796,7 @@ def test_gate_comparison_reports_recall_and_fpr_of_the_positive_class() -> None:
     assert (cmp["recall_before"], cmp["recall_after"]) == (0.5, 1.0)
     assert (cmp["fpr_before"], cmp["fpr_after"]) == (0.5, 0.0)
     assert (cmp["recall_unit"], cmp["fpr_unit"]) == (0.5, 0.5)
-    assert exp.recall_fpr_rule(cmp)["pass"]
+    assert _rule(cmp)["pass"]
 
 
 def test_learned_from_edit_names_nodes_and_titles() -> None:
@@ -1794,20 +1821,20 @@ def test_rate_units_are_one_image_of_each_rate() -> None:
 def test_min_items_gives_one_image_of_room() -> None:
     # FPR 0 before: 5% relative and abs 0 allow nothing, one image's worth allows 1/32.
     one_more = {**_cmp(0.60, 0.70, 0.0, 1 / 32), "recall_unit": 1 / 20, "fpr_unit": 1 / 32}
-    assert not exp.recall_fpr_rule(one_more, min_items=0)["pass"]
-    rule = exp.recall_fpr_rule(one_more, min_items=1)
+    assert not _rule(one_more, min_items=0)["pass"]
+    rule = _rule(one_more, min_items=1)
     assert rule["pass"] and rule["fpr_slack"] == pytest.approx(1 / 32, abs=1e-6)
     two_more = {**one_more, "fpr_after": 2 / 32}
-    assert not exp.recall_fpr_rule(two_more, min_items=1)["pass"]
+    assert not _rule(two_more, min_items=1)["pass"]
     # The anchor gets the same one image, measured on its own items: two
     # one-image steps in a row are stopped by the check against the start.
     start = {**_cmp(0.60, 0.80, 0.0, 2 / 32), "recall_unit": 1 / 20, "fpr_unit": 1 / 32}
-    rule = exp.recall_fpr_rule(one_more, min_items=1, anchor=start)
+    rule = _rule(one_more, min_items=1, anchor=start)
     assert not rule["pass"] and "drifted" in rule["reason"]
     # Without units (an old record) min_items changes nothing.
-    assert not exp.recall_fpr_rule(_cmp(0.6, 0.7, 0.0, 0.03), min_items=1)["pass"]
+    assert not _rule(_cmp(0.6, 0.7, 0.0, 0.03), min_items=1)["pass"]
     with pytest.raises(ValueError):
-        exp.recall_fpr_rule(one_more, min_items=-1)
+        _rule(one_more, min_items=-1)
 
 
 def test_gate_comparison_all_items_counts_undecided_as_not_flagged() -> None:

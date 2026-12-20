@@ -32,20 +32,22 @@ Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and
 
 The rule counts every gate item, with gen_ai as the positive class for a binary task and macro averages for a multiclass task. An item the panel leaves undecided (the judges tie) counts as not flagged: a miss if it is positive, no false alarm if it is negative. The judges the gate counts are fixed at the run’s baseline, so a judge flagged as one-sided on a later training batch still counts at the gate.
 
-- Recall may fall by at most `slack = max(rel_tol × recall before, abs_tol, min_items images’ worth)`.
-- FPR may rise by at most the same kind of slack, `max(rel_tol × FPR before, abs_tol, min_items images’ worth)`.
+- FPR may rise by at most a fixed amount (`--gate-fpr-tol`, 0.03) as long as recall improves, and recall may fall by at most a fixed amount (`--gate-recall-tol`, 0.03) as long as FPR improves.
 - At least one of the two must strictly improve.
 - The same tolerance holds against the run’s starting policy, so small allowed regressions cannot add up over many cycles.
+- The slack is never less than one image’s worth of the rate (`--gate-min-items 1`), and `--gate-rel-tol` can add a share of the value before (off by default).
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--gate-objective` | `recall_fpr` | `macro_f1` brings back the old rule (F1 must rise by more than `--epsilon`). |
-| `--gate-rel-tol` | `0.05` | Relative tolerance, 5% of the value before. A first guess, to be tested. |
-| `--gate-abs-tol` | `0.0` | Absolute floor on the tolerance. |
+| `--gate-fpr-tol` | `0.03` | How far FPR may rise per step, and over the run, while recall improves. |
+| `--gate-recall-tol` | `0.03` | How far recall may fall per step, and over the run, while FPR improves. |
+| `--gate-rel-tol` | `0.0` | Optional extra allowance as a share of the value before. The first setting was 0.05. |
+| `--gate-abs-tol` | `0.0` | Optional floor for both rates at once. |
 | `--gate-basis` | `all` | `common` counts only the items both versions decided, as the F1 rule does. That basis cannot see an edit that makes the judges agree on more positives. |
 | `--gate-min-items` | `1` | The tolerance is at least this many images’ worth of each rate on the compared items: 1 / positives for recall, 1 / negatives for FPR. `0` turns it off. |
 
-On a small gate set a relative tolerance alone is very strict. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. `--gate-min-items 1` therefore gives one image of room per step, and the check against the start holds the whole run to that same one image. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks and the anchor check), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
+Why fixed amounts: the first setting, 5% relative, was very strict on a small gate set. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. A fixed 0.03 means the same thing on every set: on 50 negatives it allows one extra false alarm, on 100 it allows three. On the first two runs (50 positives and 50 negatives on the gate) it made exactly the decisions the one-image rule made. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks and the anchor check), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
 
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 

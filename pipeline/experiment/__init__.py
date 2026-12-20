@@ -78,11 +78,17 @@ GATE_METRIC = "test_system_macro_f1"
 # safety work is the failure that matters. "macro_f1" keeps the old rule.
 GATE_OBJECTIVES = ("recall_fpr", "macro_f1")
 DEFAULT_GATE_OBJECTIVE = "recall_fpr"
-# Allowed regression per step, the larger of a share of the value before and
-# an absolute floor. 5% relative is Attila's starting point ("We'll have to
-# test it"); on 50 negative gate items one false positive is 0.02 FPR, so 5%
-# of a small FPR tolerates no extra false positive until the sets grow.
-DEFAULT_GATE_REL_TOL = 0.05
+# Allowed regression per step. Attila (2026-12-20 05:56 UTC): "a fixed FPR
+# and recall amount is ideal. Like 0.03 regression in FPR is ok as long as a
+# gain in recall is observed". So each rate has a fixed tolerance (0.03), and
+# the 5% relative start (04:40 UTC, "We'll have to test it") is off by
+# default: on 50 negative gate items one false positive is 0.02 FPR, so 5% of
+# a small FPR tolerated no extra false positive at all. The slack is the
+# largest of the rate's fixed tolerance, rel_tol x the value before, abs_tol
+# (a floor for both rates) and min_items images' worth.
+DEFAULT_GATE_RECALL_TOL = 0.03
+DEFAULT_GATE_FPR_TOL = 0.03
+DEFAULT_GATE_REL_TOL = 0.0
 DEFAULT_GATE_ABS_TOL = 0.0
 # At least this many images' worth of slack on the compared items (2026-12-20):
 # with 30 to 50 negatives on a 100-image gate set, 5% relative is smaller than
@@ -994,13 +1000,16 @@ def recall_fpr_rule(
     rel_tol: float = DEFAULT_GATE_REL_TOL,
     abs_tol: float = DEFAULT_GATE_ABS_TOL,
     min_items: int = DEFAULT_GATE_MIN_ITEMS,
+    recall_tol: float = DEFAULT_GATE_RECALL_TOL,
+    fpr_tol: float = DEFAULT_GATE_FPR_TOL,
     anchor: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The 2D gate. Pass when, on the same gate items:
 
     * recall falls by no more than its slack and FPR rises by no more than
-      its slack (slack = max(rel_tol x value before, abs_tol, min_items x
-      one image's worth of that rate on the compared items)),
+      its slack (slack = max(that rate's fixed tolerance, rel_tol x value
+      before, abs_tol, min_items x one image's worth of that rate on the
+      compared items)),
     * at least one of the two strictly improves, and
     * against the run's starting policy (``anchor``, a ``gate_comparison``
       of the start against the candidate), neither has drifted past the same
@@ -1009,13 +1018,14 @@ def recall_fpr_rule(
     ``comparison`` is :func:`gate_comparison`'s result for current vs
     candidate. Returns the decision with every number it used.
     """
-    if rel_tol < 0 or abs_tol < 0 or min_items < 0:
+    if min(rel_tol, abs_tol, min_items, recall_tol, fpr_tol) < 0:
         raise ValueError("gate tolerances must be >= 0")
+    recall_abs, fpr_abs = max(abs_tol, recall_tol), max(abs_tol, fpr_tol)
     rb, ra = comparison.get("recall_before"), comparison.get("recall_after")
     fb, fa = comparison.get("fpr_before"), comparison.get("fpr_after")
     out: dict[str, Any] = {
         "objective": "recall_fpr", "rel_tol": rel_tol, "abs_tol": abs_tol,
-        "min_items": min_items,
+        "recall_tol": recall_tol, "fpr_tol": fpr_tol, "min_items": min_items,
         "recall_unit": comparison.get("recall_unit"), "fpr_unit": comparison.get("fpr_unit"),
         "basis": comparison.get("rates_basis"), "n_common": comparison.get("n_common"),
         "recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
@@ -1024,8 +1034,8 @@ def recall_fpr_rule(
         out.update({"pass": False, "reason": "recall or FPR could not be measured on the "
                     "common gate items"})
         return out
-    recall_slack = _slack(rb, rel_tol, abs_tol, comparison.get("recall_unit"), min_items)
-    fpr_slack = _slack(fb, rel_tol, abs_tol, comparison.get("fpr_unit"), min_items)
+    recall_slack = _slack(rb, rel_tol, recall_abs, comparison.get("recall_unit"), min_items)
+    fpr_slack = _slack(fb, rel_tol, fpr_abs, comparison.get("fpr_unit"), min_items)
     recall_ok = ra >= rb - recall_slack - 1e-12
     fpr_ok = fa <= fb + fpr_slack + 1e-12
     improved = ra > rb + 1e-12 or fa < fb - 1e-12
@@ -1039,9 +1049,9 @@ def recall_fpr_rule(
             anchor_ok = False
         else:
             anchor_ok = (
-                ara >= arb - _slack(arb, rel_tol, abs_tol, anchor.get("recall_unit"),
+                ara >= arb - _slack(arb, rel_tol, recall_abs, anchor.get("recall_unit"),
                                     min_items) - 1e-12
-                and afa <= afb + _slack(afb, rel_tol, abs_tol, anchor.get("fpr_unit"),
+                and afa <= afb + _slack(afb, rel_tol, fpr_abs, anchor.get("fpr_unit"),
                                         min_items) + 1e-12
             )
         out["anchor"] = {"recall_start": arb, "recall_candidate": ara, "fpr_start": afb,
@@ -1087,7 +1097,9 @@ def learned_from_edit(clip: dict[str, Any], *, accepted: bool) -> list[dict[str,
 
 def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: float,
                    min_items: int = DEFAULT_GATE_MIN_ITEMS,
-                   basis: str = DEFAULT_GATE_BASIS) -> str:
+                   basis: str = DEFAULT_GATE_BASIS,
+                   recall_tol: float = DEFAULT_GATE_RECALL_TOL,
+                   fpr_tol: float = DEFAULT_GATE_FPR_TOL) -> str:
     """One paragraph for the gate agent: which hard rule ``metric_pass`` applied."""
     if objective == "macro_f1":
         return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
@@ -1097,8 +1109,8 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
         "positive rate are the two gates. "
         + ("On every gate item (an item the panel left undecided counts as not flagged), "
            if basis == "all" else "On the gate items both versions decided, ")
-        + "recall may fall and "
-        f"FPR may rise by at most max({rel_tol:g} x the value before, {abs_tol:g}, "
+        + f"recall may fall by at most {max(recall_tol, abs_tol):g} and FPR may rise by at "
+        f"most {max(fpr_tol, abs_tol):g} (or, if larger, {rel_tol:g} x the value before or "
         f"{min_items} image(s) worth of that rate on the compared items); at least "
         "one of the two must strictly improve; and neither may drift past that tolerance "
         "against the run's starting policy. metric_pass already applies this rule; the F1 "

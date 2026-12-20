@@ -416,9 +416,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="recall_fpr (default): recall and false positive rate are the two "
                          "gates, each with a tolerance, and one must improve. macro_f1: the "
                          "old single-number rule.")
+    ap.add_argument("--gate-recall-tol", type=float, default=exp.DEFAULT_GATE_RECALL_TOL,
+                    help="recall_fpr: how far recall may fall in one step (and against the "
+                         "run's start) while FPR improves (default 0.03).")
+    ap.add_argument("--gate-fpr-tol", type=float, default=exp.DEFAULT_GATE_FPR_TOL,
+                    help="recall_fpr: how far FPR may rise in one step (and against the "
+                         "run's start) while recall improves (default 0.03).")
     ap.add_argument("--gate-rel-tol", type=float, default=exp.DEFAULT_GATE_REL_TOL,
-                    help="recall_fpr: allowed regression per step as a share of the value "
-                         "before (default 0.05).")
+                    help="recall_fpr: optional extra allowance as a share of the value "
+                         "before (default 0, off).")
     ap.add_argument("--gate-abs-tol", type=float, default=exp.DEFAULT_GATE_ABS_TOL,
                     help="recall_fpr: absolute floor of that allowance (default 0; 0.02 is "
                          "one image among 50 negatives).")
@@ -535,10 +541,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     import math
 
-    if not (math.isfinite(args.gate_rel_tol) and math.isfinite(args.gate_abs_tol)
-            and args.gate_rel_tol >= 0 and args.gate_abs_tol >= 0
+    tols = (args.gate_rel_tol, args.gate_abs_tol, args.gate_recall_tol, args.gate_fpr_tol)
+    if not (all(math.isfinite(t) and t >= 0 for t in tols)
             and args.gate_min_items >= 0):
-        print("[experiment] --gate-rel-tol, --gate-abs-tol and --gate-min-items must be "
+        print("[experiment] the --gate-*-tol options and --gate-min-items must be "
               "finite and >= 0",
               file=sys.stderr)
         return 2
@@ -709,6 +715,8 @@ def main(argv: list[str] | None = None) -> int:
         "gate_objective": args.gate_objective,
         "gate_rel_tol": args.gate_rel_tol,
         "gate_abs_tol": args.gate_abs_tol,
+        "gate_recall_tol": args.gate_recall_tol,
+        "gate_fpr_tol": args.gate_fpr_tol,
         "gate_min_items": args.gate_min_items,
         "gate_basis": args.gate_basis,
         "strategy": args.strategy,
@@ -1391,6 +1399,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.gate_objective == "recall_fpr":
                 gate_rule = exp.recall_fpr_rule(
                     comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
+                    recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                     min_items=args.gate_min_items, anchor=anchor_comparison,
                 )
                 metric_pass = gate_rule["pass"]
@@ -1438,6 +1447,7 @@ def main(argv: list[str] | None = None) -> int:
                     rule_text=exp.gate_rule_text(
                         args.gate_objective, rel_tol=args.gate_rel_tol,
                         abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
+                        recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                         min_items=args.gate_min_items, basis=gate_basis,
                     ),
                 )
@@ -1494,6 +1504,8 @@ def main(argv: list[str] | None = None) -> int:
                 "rule": gate_rule,
                 "rel_tol": args.gate_rel_tol,
                 "abs_tol": args.gate_abs_tol,
+                "recall_tol": args.gate_recall_tol,
+                "fpr_tol": args.gate_fpr_tol,
                 "min_items": args.gate_min_items,
                 "basis": gate_basis,
                 "system_exclude": sorted(gate_exclude),

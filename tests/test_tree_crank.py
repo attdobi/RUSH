@@ -507,7 +507,8 @@ def test_the_gate_records_recall_fpr_and_what_was_learned(tmp_path: Path, object
     split = state["cycles"][1]["splits"][0]
     gate = split["gate"]
     assert split["status"] == "accepted" and gate["objective"] == objective
-    assert gate["scorer"] == "system" and gate["rel_tol"] == 0.05 and gate["abs_tol"] == 0.0
+    assert gate["scorer"] == "system" and gate["rel_tol"] == 0.0 and gate["abs_tol"] == 0.0
+    assert gate["recall_tol"] == gate["fpr_tol"] == 0.03
     assert gate["recall_after"] == 1.0 and gate["fpr_after"] == 0.0
     if objective == "recall_fpr":
         assert gate["metric"] == "gate_system_recall_fpr"
