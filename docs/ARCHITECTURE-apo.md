@@ -117,6 +117,31 @@ F1 is still recorded for the existing one-dimensional plots, but it no longer de
 
 Why so strict: in trust and safety work a rising FPR is the costly error, and on 100 to 200 gate images a gain of two or three images is often reading noise. The cost is that small, real gains are refused; stacking and bigger gate sets are the answer, not a softer rule.
 
+## Iterations, cycles and the rule behind each step
+
+The project owner's working model (20 December 2026): the policy grows **one or two rules per iteration**, a full **cycle** is 10 to 20 iterations, and there can be **several cycles** in a row. Every step on the recall and FPR path should be explained by the key rule that drove it.
+
+Names, because the code uses "cycle" differently:
+
+| In conversation and in this doc | In the code and run records |
+| --- | --- |
+| Iteration: one step that proposes one or two rules and gates them | A cycle, `k` in `experiment.json`, one turn of the crank |
+| Cycle: 10 to 20 iterations | A run, `--k-max` iterations (2 to 6 so far) |
+| Several cycles | Several runs chained, each starting from the last accepted policy |
+
+How to run it today:
+
+- **One or two rules per iteration.** Graph arm: `--max-changes 2` (each node file is one rule; the default is 3, the hard cap 5) and `--stack-size 1` or `2`. Tree arm: `--splits-per-cycle 1` (the default). A small step keeps the cause of a gain readable; it is also all the gate can confirm on 100 to 200 validation images.
+- **10 to 20 iterations:** `--k-max 10` to `20`. The anchor check holds the whole run to the 0.03 tolerances against its start, so small allowed regressions cannot add up within a cycle.
+- **Several cycles:** start the next run from the last accepted version, `--policy-version v<run>.<k>` in the graph arm (the default is the fixed baseline `v0.1`) or `--init-tree <run>/tree.final.json` in the tree arm. Not built: carrying the first cycle's starting point forward as the anchor, so the tolerances also hold across a chain of cycles; and a validation set that is refreshed between cycles, since every cycle reads the same one and slowly fits it.
+
+The rule behind each step:
+
+- Every iteration records `learned` (the node or question it tried and whether it was kept), the gate's rates before and after, and `gate.flips` (which validation images went wrong to right and right to wrong). With one or two rules per step, the step's gain belongs to those rules, and the flipped images show what the rule fixed.
+- The site's 2D view (PR 9) shows a side panel per step: what led to it, what changed and why it was kept. The owner wants that panel to name the primary driver of each recall or FPR gain in one line.
+- Not built: attribution inside a stack of several rules. A cheap way is to re-read only the flipped validation images with each rule left out in turn.
+- A reference view the owner pointed to: changes plotted against a baseline at the origin, more recall up and more false positives right, so the better quadrant is upper left. Today's plot shows missed (1 - recall) against FPR, lower left better; both read the same data.
+
 ## Node purity: where to grow
 
 `pipeline/experiment/purity.py` gives every node of either arm the same record: class mix (Gini, entropy), TP/FP/TN/FN, recall, FPR, F1, accuracy, error mass, split potential (the largest impurity decrease any split could reach), gradient sums when soft scores exist, and an advisory hint (`split`, `narrow`, `broaden`, `fix`, `keep`). `--fp-cost` weighs false alarms above misses. Graph runs record `node_purity` per cycle; tree runs record `nodes`. `scripts/node_purity_report.py` prints the tables for free from finished runs.
