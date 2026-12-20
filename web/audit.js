@@ -138,6 +138,16 @@
     };
     const said = known[text.toLowerCase()];
     if (said) return said;
+    // The paired flip check (PR 7's 050ab2e): on a pass it adds the counts, on a fail it says "could be chance".
+    const flip = text.match(/^(could be chance: )?(\d+) image\(s\) went wrong to right and (\d+) right to wrong \(sign test p (\d*\.?\d+)(?: > (\d*\.?\d+))?\)$/i);
+    if (flip) {
+      const [, chance, good, bad, p, alpha] = flip;
+      const imgs = (v) => (v === '0' ? 'none' : v === '1' ? 'one image' : `${v} images`);
+      const counts = `${imgs(good)} went from wrong to right and ${bad === '0' ? 'none' : bad} from right to wrong`;
+      return chance
+        ? `Could be chance: ${counts} (sign test p ${+Number(p).toFixed(4)}, more than the ${+Number(alpha || 0).toFixed(4)} allowed).`
+        : `The images it changed lean right: ${counts} (sign test p ${+Number(p).toFixed(4)}).`;
+    }
     return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
   }
   // Each rate's slack is the largest of: its fixed amount (gate.recall_tol / gate.fpr_tol, since PR 7's
@@ -164,13 +174,52 @@
   }
   const tolLabel = (g) => { const t = tolWords(g); return t.both ? `${t.both} either way` : `recall ${t.recall}; false positives ${t.fpr}`; };
 
+  // The paired flip check (PR 7's 050ab2e, gate.flips, gate.flip_alpha, gate.rule.flip_*): the validation
+  // images whose right or wrong answer the edit changed, and a one-sided sign test that more went right
+  // than a coin flip would give. Older records have none of it.
+  function flipFacts(g) {
+    const f = g?.flips;
+    if (!f || typeof f !== 'object' || typeof f.good !== 'number' || typeof f.bad !== 'number') return null;
+    const r = g.rule || {};
+    const alpha = typeof g.flip_alpha === 'number' ? g.flip_alpha : typeof r.flip_alpha === 'number' ? r.flip_alpha : null;
+    const checked = typeof r.flip_checked === 'boolean' ? r.flip_checked : alpha !== null && alpha < 1;
+    const p = typeof f.sign_p === 'number' ? f.sign_p : typeof r.flip_p === 'number' ? r.flip_p : null;
+    const ok = typeof r.flip_ok === 'boolean' ? r.flip_ok : null;
+    // On two classes the kinds have names: a positive fixed is a miss caught, a negative fixed a false alarm removed.
+    const by = f.by_truth && typeof f.by_truth === 'object' ? f.by_truth : {};
+    const named = String(g.comparison?.rates_basis || '').match(/positive class (.+)$/i);
+    const pos = named ? named[1].trim() : null;
+    let split = null;
+    if (pos) {
+      const row = (key) => ({ good: Number(by[key]?.good) || 0, bad: Number(by[key]?.bad) || 0 });
+      const neg = Object.keys(by).filter((key) => key !== pos).reduce((sum, key) => ({ good: sum.good + row(key).good, bad: sum.bad + row(key).bad }), { good: 0, bad: 0 });
+      split = { pos: row(pos), neg };
+    }
+    return { good: f.good, bad: f.bad, p, alpha, checked, ok, split };
+  }
+  const pText = (v) => (v < 0.0001 ? 'below 0.0001' : String(+v.toFixed(4)));
+  function flipsKv(g, esc = String) {
+    const f = flipFacts(g);
+    if (!f) return '';
+    const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+    const sub = (parts) => { const said = parts.filter(Boolean).join(' · '); return said ? ` <span class="audit-kv-sub">${esc(said)}</span>` : ''; };
+    const goodSub = f.split ? sub([f.split.pos.good ? n(f.split.pos.good, 'miss caught', 'misses caught') : '', f.split.neg.good ? n(f.split.neg.good, 'false alarm removed', 'false alarms removed') : '']) : '';
+    const badSub = f.split ? sub([f.split.pos.bad ? n(f.split.pos.bad, 'new miss', 'new misses') : '', f.split.neg.bad ? n(f.split.neg.bad, 'new false alarm', 'new false alarms') : '']) : '';
+    const need = f.checked && f.alpha !== null ? `, needs ${pText(f.alpha)} or less` : '';
+    const verdict = !f.checked ? '<span class="audit-ok">not checked</span>'
+      : f.ok === true ? '<span class="audit-ok is-ok" title="More went right than chance would give">passes</span>'
+        : f.ok === false ? '<span class="audit-ok is-bad" title="As many could have gone right by chance">could be chance</span>' : '';
+    const title = `The validation images whose answer this edit changed. A one-sided sign test asks whether more went from wrong to right than a coin flip would give${f.checked && f.alpha !== null ? `; the gate needs p of ${pText(f.alpha)} or less (four fixed and none broken give 0.0625, three and none 0.125)` : '; this run did not require it'}.`;
+    return `<span class="audit-kv" title="${esc(title)}"><i>Images it changed</i><b>${f.good} wrong → right${goodSub}</b><b>${f.bad} right → wrong${badSub}</b><small>${f.p !== null ? `sign test p ${esc(pText(f.p))}${esc(need)} ` : ''}${verdict}</small></span>`;
+  }
+
   // How the run's gate decided, from its mode. Unknown modes are named as recorded.
   function gateRule(exp) {
     const agent = String(exp.gate_model || 'the gate agent').split('/').pop();
     const rg = runRateGate(exp);
     if (rg && exp.gate_mode !== 'off' && exp.gate_mode !== 'agent_only') {
       return {
-        sentence: `An edit was kept when ${(() => { const t = tolWords(rg); const w = (x) => x.replace(/, whichever is more$/, ' (whichever is more)'); return t.both ? `recall fell and false positives rose by no more than ${w(t.both)}` : `recall fell by no more than ${w(t.recall)} and false positives rose by no more than ${w(t.fpr)}`; })()}, one of the two got better, and the same held against the policy the run started from${exp.gate_mode === 'agent' ? `, and ${agent} agreed` : ''}.`,
+        sentence: `An edit was kept when ${(() => { const t = tolWords(rg); const w = (x) => x.replace(/, whichever is more$/, ' (whichever is more)'); return t.both ? `recall fell and false positives rose by no more than ${w(t.both)}` : `recall fell by no more than ${w(t.recall)} and false positives rose by no more than ${w(t.fpr)}`; })()}, one of the two got better, and the same held against the policy the run started from${(() => { const f = closed(exp).map((c) => flipFacts(c.gate)).find(Boolean); return f && f.checked && f.alpha !== null ? `; the images it changed also had to lean right, more from wrong to right than chance would give (sign test p ${pText(f.alpha)} or less)` : ''; })()}${exp.gate_mode === 'agent' ? `, and ${agent} agreed` : ''}.`,
         metricDecides: true
       };
     }
@@ -982,6 +1031,7 @@
     return `<div class="audit-kvs">
         <span class="audit-kv"><i>Recall${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.recall_before, 1), fmtPct(g.recall_after, 1))} ${deltaChip(g.recall_before, g.recall_after)}</b><small title="${esc(slackTitle(g.recall_before, rule.recall_unit, 'recall'))}">may fall ${pts(rule.recall_slack)} ${mark(rule.recall_ok)}</small></span>
         <span class="audit-kv"><i>False positives${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.fpr_before, rateDigits(g.fpr_before, g.fpr_after)), fmtPct(g.fpr_after, rateDigits(g.fpr_before, g.fpr_after)))} ${deltaChip(g.fpr_before, g.fpr_after, { lowerBetter: true, digits: rateDigits(g.fpr_before, g.fpr_after) })}</b><small title="${esc(slackTitle(g.fpr_before, rule.fpr_unit, 'fpr'))}">may rise ${pts(rule.fpr_slack)} ${mark(rule.fpr_ok)}</small></span>
+        ${flipsKv(g, esc)}
         ${anchor ? `<span class="audit-kv" title="The same tolerance against the policy the run started from, so small allowed losses cannot add up"><i>Against the start</i><b>${flowHtml(fmtPct(anchor.recall_start, 1), fmtPct(anchor.recall_candidate, 1))} <span class="audit-kv-sub">recall</span></b><b>${flowHtml(fmtPct(anchor.fpr_start, rateDigits(anchor.fpr_start, anchor.fpr_candidate)), fmtPct(anchor.fpr_candidate, rateDigits(anchor.fpr_start, anchor.fpr_candidate)))} <span class="audit-kv-sub">false positives</span></b><small>${mark(anchor.ok)}</small></span>` : ''}
         ${comparedKv(a, g)}
         ${Array.isArray(g.system_exclude) && g.system_exclude.length ? `<span class="audit-kv" title="Judges the gate leaves out of the panel's vote, fixed when the run started"><i>Left out of the vote</i><b>${g.system_exclude.map((m) => esc(a.seriesName(m))).join(', ')}</b></span>` : ''}
@@ -1057,7 +1107,7 @@
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
         : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.`, editHtml(a, c, after))}
       ${step(4, 'gate', 'Gate', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
-      ${step(5, 'effect', 'Effect on each judge', kept ? 'Test scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
+      ${step(5, 'effect', 'Effect on each judge', kept ? 'Validation scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
       ${step(6, 'record', 'Review and record', `This cycle cost ${typeof c.cost_usd === 'number' ? fmtUsd(c.cost_usd) : 'an unrecorded amount'}.${gateCost}`, `${review}${idsHtml(a, exp, c)}`)}
     </ol>`;
   }
@@ -1320,6 +1370,6 @@
     state.resize = new ResizeObserver(() => { if (host.offsetWidth) { drawChart(); drawTrade(); } });
     state.resize.observe(host);
   }
-  window.rushAudit = { render: () => render({ force: true }), open, touches, ruleWords };
+  window.rushAudit = { render: () => render({ force: true }), open, touches, ruleWords, flipsKv };
   render();
 })();

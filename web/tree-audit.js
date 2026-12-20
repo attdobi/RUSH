@@ -175,6 +175,7 @@
         ${gate.comparison?.n_common ? ((gate.basis || gate.comparison.basis) === 'all'
           ? `<span class="audit-kv" title="Every validation item counts. One the routers left undecided counts as not flagged."><i>Counted</i><b>all ${count(gate.comparison.n_common)} items</b></span>`
           : `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)}${gate.comparison.n_expected ? ` of ${count(gate.comparison.n_expected)}` : ''} items</b></span>`) : ''}
+        ${window.rushAudit?.flipsKv ? window.rushAudit.flipsKv(gate, esc).replace(/validation images/g, 'validation items') : ''}
         <span class="audit-kv"><i>F1, for information</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)}</b></span>
         <span class="audit-kv"><i>Decided</i><b>${esc(label(gate.decision))}</b></span>
       </div>${rule.reason ? `<p class="tt-line"><b>The rule:</b> ${esc((window.rushAudit?.ruleWords || String)(rule.reason))}</p>` : ''}` : gate ? `<div class="audit-kvs">

@@ -50,6 +50,8 @@ _CONFIG_FIELDS = (
     # Since PR 7: carried questions, refine rounds and the recall and FPR gate.
     "carry_over", "refine_rounds", "gate_objective", "gate_rel_tol", "gate_abs_tol",
     "gate_min_items", "gate_basis", "gate_recall_tol", "gate_fpr_tol",
+    # Since PR 7's 050ab2e: the paired flip check (sign test) on the validation items.
+    "gate_flip_alpha",
 )
 _SPLIT_PLAN_FIELDS = (
     "area", "fingerprint", "seed", "fit_n", "gate_n", "validation_n", "pool_split",
