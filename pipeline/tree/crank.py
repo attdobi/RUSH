@@ -130,6 +130,13 @@ class TreeConfig:
     gate_min_items: int = exp.DEFAULT_GATE_MIN_ITEMS
     gate_basis: str = exp.DEFAULT_GATE_BASIS
     gate_flip_alpha: float = exp.DEFAULT_GATE_FLIP_ALPHA
+    # A one-leaf stump has no rule: its right answers come from the label it
+    # was given (on MNIST every validation "0" is right by default, so the
+    # first split that moves the zeros counts ten bad flips and the sign test
+    # refuses it whatever the gain; found on the RUSH machine, 20 December).
+    # So the flip check starts with the first real rule; recall/FPR and the
+    # anchor still apply. True restores the old behaviour.
+    flip_check_at_stump: bool = False
     gate_reask: int = exp.DEFAULT_GATE_REASK
     gate_mode: str = "metric"
     ask_scope: str = "path"
@@ -307,6 +314,14 @@ def _tree_info(tree: DecisionTree) -> dict[str, Any]:
         "n_questions": tree.n_questions,
         "max_depth": tree.max_depth,
     }
+
+
+def flip_alpha_for(tree: DecisionTree, cfg: "TreeConfig") -> float:
+    """The flip check's level against ``tree``: off (1.0) for a one-leaf
+    stump unless ``cfg.flip_check_at_stump``."""
+    if tree.n_leaves <= 1 and not cfg.flip_check_at_stump:
+        return 1.0
+    return cfg.gate_flip_alpha
 
 
 class TreeCrank:
@@ -1214,7 +1229,7 @@ class TreeCrank:
                                             recall_tol=cfg.gate_recall_tol,
                                             fpr_tol=cfg.gate_fpr_tol,
                                             min_items=cfg.gate_min_items, anchor=anchor,
-                                            flip_alpha=cfg.gate_flip_alpha)
+                                            flip_alpha=flip_alpha_for(tree, cfg))
             metric_pass = gate_rule["pass"]
         else:
             metric_pass = exp.metric_passes(
@@ -1234,6 +1249,9 @@ class TreeCrank:
             "fpr_tol": cfg.gate_fpr_tol,
             "min_items": cfg.gate_min_items,
             "flip_alpha": cfg.gate_flip_alpha,
+            "flip_check": ("off: the incumbent is a one-leaf stump"
+                           if flip_alpha_for(tree, cfg) >= 1 > cfg.gate_flip_alpha
+                           else "on"),
             "flips": comparison.get("flips"),
             "reask": cfg.gate_reask,
             "basis": basis,

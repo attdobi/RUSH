@@ -320,3 +320,23 @@ def test_analyse_only_is_free_reuses_the_model_merge_and_reports_coverage(tmp_pa
     (out / "forest.json").write_text(json.dumps(grown))
     assert rtf.main(_forest_args(tmp_path, "--analyse-only", "--no-llm-merge")) == 0
     assert json.loads((out / "forest.json").read_text())["merges"]["llm"]["reused"] is True
+
+
+def test_the_flip_check_starts_after_the_stump(tmp_path: Path) -> None:
+    from pipeline.tree.crank import TreeConfig, flip_alpha_for
+    from pipeline.tree.model import DecisionTree
+
+    stump = DecisionTree.stump(area="MNIST_Digits", classes=[str(d) for d in range(10)],
+                               label="0", version="t0")
+    cfg = TreeConfig(area="MNIST_Digits", models=["a"], seed=1)
+    assert flip_alpha_for(stump, cfg) == 1.0
+    assert flip_alpha_for(stump, TreeConfig(area="MNIST_Digits", models=["a"], seed=1,
+                                            flip_check_at_stump=True)) == cfg.gate_flip_alpha
+    # In a grown forest: the first gate is against the stump (check off),
+    # gates after an accepted split have the check on.
+    rtf = _script()
+    assert rtf.main(_forest_args(tmp_path)) == 0
+    state = json.loads((tmp_path / "fexp-test" / "trees" / "fexp-test-t1"
+                        / "experiment.json").read_text())
+    gates = [s["gate"] for c in state["cycles"] for s in c.get("splits", []) if s.get("gate")]
+    assert gates and gates[0]["flip_check"].startswith("off")

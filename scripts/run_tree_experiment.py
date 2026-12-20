@@ -239,6 +239,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "good flips (wrong to right) outnumber bad flips (right to wrong) "
                          "with a one-sided sign test p at or below this (default 0.10; "
                          "4 good and 0 bad pass, 3 and 0 do not). 1 turns it off.")
+    ap.add_argument("--flip-check-at-stump", action="store_true",
+                    help="Apply the flip check to the first split from a one-leaf stump "
+                         "too. Off by default: a stump's right answers come from its fixed "
+                         "label (on MNIST every validation 0), not from any rule.")
     ap.add_argument("--gate-reask", type=int, default=exp.DEFAULT_GATE_REASK,
                     help="recall_fpr: re-ask the gate images a split flipped this many more "
                          "times (fresh answers for every question on their paths) and count "
@@ -361,6 +365,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         gate_recall_tol=args.gate_recall_tol, gate_fpr_tol=args.gate_fpr_tol,
         gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
         gate_flip_alpha=args.gate_flip_alpha, gate_reask=args.gate_reask,
+        flip_check_at_stump=args.flip_check_at_stump,
         gate_mode=args.gate_mode, ask_scope=args.ask_scope,
         drafter_context=(args.drafter_context
                          or exp.default_drafter_context(args.drafter_model)),
