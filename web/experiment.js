@@ -106,6 +106,14 @@
   function initViewSwitcher() {
     const switcher = $('#viewSwitcher');
     if (!switcher) return;
+    // A change of address moves keyboard focus to the page. The button that was pressed gets it
+    // back, so Tab carries on from there (from Results to the row of its three pages).
+    let refocus = null;
+    function keepFocus() {
+      const button = refocus;
+      refocus = null;
+      if (button && button.isConnected && document.activeElement !== button) button.focus({ preventScroll: true });
+    }
     function route() {
       const anchor = location.hash.slice(1);
       const view = !anchor || anchor.startsWith('about-') ? 'about' :
@@ -113,16 +121,21 @@
       applyView(view);
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
       else if (view === 'loop') document.getElementById(anchor)?.scrollIntoView();
+      keepFocus();
     }
-    const go = (view) => {
+    const go = (view, button) => {
+      refocus = button && document.activeElement === button ? button : null;
       if (location.hash === '#' + view) route();
-      else location.hash = view;
+      else {
+        location.hash = view;
+        if (refocus) refocus.focus({ preventScroll: true });
+      }
     };
     switcher.querySelectorAll('.view-switcher-option').forEach((button) => {
-      button.addEventListener('click', () => go(button.dataset.view));
+      button.addEventListener('click', () => go(button.dataset.view, button));
     });
     document.querySelectorAll('#resultsNav [data-view-link]').forEach((button) => {
-      button.addEventListener('click', () => go(button.dataset.viewLink));
+      button.addEventListener('click', () => go(button.dataset.viewLink, button));
     });
     route();
     window.addEventListener('hashchange', route);

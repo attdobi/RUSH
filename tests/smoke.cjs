@@ -249,7 +249,10 @@ async function testScreen(browser, width, height) {
     await page.waitForTimeout(250);
     assert.ok(await at('#policyGraphSvg').isVisible(), 'The old Explore address opens the graph');
     assert.equal(await at('.pgx-modes [data-graph-mode="map"]').getAttribute('aria-pressed'), 'true');
-    assert.equal(await at('#experimentKgCycles').isVisible(), false, 'The cycle strip is not shown in the lab');
+    // With the graph, the cycle timeline is hidden and only the run's final policy links show.
+    assert.equal(await at('#experimentKgCycles .hx-stepper').isVisible(), false, 'The cycle timeline shows with History, not with the graph');
+    const finalLinks = await at('#experimentKgCycles .experiment-kg-artifact a').count();
+    if (finalLinks) assert.ok(await at('#experimentKgCycles .experiment-kg-artifact a').first().isVisible(), 'The final policy links show with the graph');
     await at('.pgx-modes [data-graph-mode="records"]').click();
     assert.equal(await at('.pgx-table tbody tr').count(), guidelines, 'Records has one row for each guideline');
     await at('.pgx-table [data-sort="links"]').click();
@@ -312,6 +315,10 @@ async function testScreen(browser, width, height) {
     await at('#lab-history').waitFor();
     await at('#lab-sandbox').waitFor({state:'hidden'});
     assert.equal(await at('.policy-graph-block').isVisible(), false);
+    // History compares against the cycle picked on its timeline, so the timeline shows here.
+    if (await at('#experimentKgCycles .experiment-kg-chip').count()) {
+      assert.ok(await at('#experimentKgCycles .hx-stepper').isVisible(), 'History shows the cycle timeline');
+    }
     await fit('version history');
     await at('#policyMode [data-policy-mode="prompt"]').click();
     await at('#labPromptText, #labPromptEmpty').first().waitFor();

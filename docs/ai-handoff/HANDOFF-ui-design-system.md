@@ -449,7 +449,7 @@ He was first shown three colour and font variants of the same layout and rejecte
   - The hero is the title and one line.
   - The five parts have short names: Graph, Tree, Sandbox, History, Prompt. The full names are in each button's `aria-label` and `title`. On phones the five sit in one row.
   - With the graph, the run picker sits on the same row as the parts and is only the picker and the "Run results" link. The status and the two facts show with the History part. A dry run keeps its chip in both. With no run there is one quiet line in place of the picker.
-  - The "Policy by cycle" strip (`#experimentKgCycles`) is no longer shown. It stepped the graph through a run's cycles, which the version stepper in the graph card also does. The element and its code are still there, and "View vX" in a ledger still selects its cycle.
+  - The "Policy by cycle" strip (`#experimentKgCycles`) shows with the History part only, which compares against the cycle picked on it. With the graph only its last line shows, under the run picker: the run's final policy with its View, Download and Digest links. The graph card's own version stepper does the stepping there.
   - The graph card's header is one line: the title, the Graph and Records switch, "Version n of m", Play, two chevrons and the version picker. `web/graph-explorer.js` puts the switch (`.pgx-bar`) into the header, so its rules in `web/explorer.css` now start with `#policyEvolution`. The Previous and Next buttons are chevrons at every width, with their names in the tooltip and the accessible name. The note under the stepper is split in two spans. Only "Version n of m" is shown, and the rest is left to screen readers.
   - The sentence under the title is hidden from 901 px up, because the empty details panel says the same. Phones keep it, shortened, for the hint about node labels.
 - **One graph view.** Map and Explore are merged. `MODES` in `web/graph-explorer.js` is `['map', 'records']`, the first button reads "Graph", the Explore button and "Explore from here" are gone, and the address `#lab-explore` opens the graph (`GRAPH_VIEW` in `web/lab.js`).
@@ -482,11 +482,19 @@ Cloud clone, Chromium through Playwright, MNIST and GenAI datasets, no run start
 - Firefox, Safari and a real phone.
 - The contrast of the indigo accent on the warm white was judged by eye, not measured against a target.
 
+### Fixes after the mini's first test with real data
+
+Attila approved the release on 2026-12-19 at 23:24 UTC. The mini's preview of `37de42c` with real data found four faults, all fixed in the next commit:
+
+1. The History part said "Step the cycle timeline above" while the timeline was hidden, and nothing else picked the cycle it compares. The timeline shows with History again.
+2. The run's "Final policy vX: View, Download, Digest" links lived in that timeline and had gone from the page. They show with History, and with the graph as one quiet line under the run picker.
+3. The Results row had a faint focus ring (a shadow at 1.6:1 in light). It now has a 2 px outline in the accent colour. Pressing Enter on a menu item moved keyboard focus to the page, so Tab skipped the Results row. `initViewSwitcher` in `web/experiment.js` now gives focus back to the button that was pressed.
+4. At 760 px and below the menu sits on its own row, so the part of the top bar that stays on screen is about 60 px, but `--topbar-h` still said 44 or 48. Sticky bars on the Run page sat under it and anchors landed with no room. `--topbar-h` is now 60 px up to 760 and 64 px up to 620.
+
 ### For Attila to decide
 
 1. Whether the look is right on every page. He has seen the home page and the Prompt lab in pictures.
-2. Whether hiding the "Policy by cycle" strip is fine.
-3. Whether the Explore code should be deleted for good.
+2. Whether the Explore code should be deleted for good.
 
 ## Checks
 

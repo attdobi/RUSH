@@ -142,7 +142,7 @@ body:is(.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {
 }
 .results-nav button:hover {color:var(--text)}
 .results-nav button[aria-pressed=true] {background:var(--panel);color:var(--text);font-weight:620;box-shadow:var(--shadow-1)}
-.results-nav button:focus-visible {outline:none;box-shadow:var(--ring)}
+.results-nav button:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
 @media(max-width:560px) {
   body:is(.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {display:flex;margin-top:16px}
   .results-nav button {flex:1 1 0;padding:0 8px}
@@ -364,7 +364,9 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   .site-footer {grid-template-columns:minmax(0,1fr);margin-top:64px}
 }
 @media(max-width:760px) {
-  html[data-theme] {--control-h:44px;--glass:color-mix(in srgb,var(--bg) 93%,transparent)}
+  /* The menu sits on its own row here, with taller pills, so the part of the bar that stays
+     on screen is about 60 px (measured at 320 to 760 wide). */
+  html[data-theme] {--topbar-h:60px;--control-h:44px;--glass:color-mix(in srgb,var(--bg) 93%,transparent)}
   main :is(#experiment,#summary,#adjudicate,#benchmarks) button.ui-btn--sm,.ui-btn--sm {min-height:44px;min-width:44px}
   .hero .hero-grid,.hero .hero-grid--compact {padding-top:26px}
   .section .section-head.compact {margin:6px 0 18px}
@@ -374,7 +376,7 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   .site-footer nav {gap:2px 28px}
 }
 @media(max-width:620px) {
-  html[data-theme] {--topbar-h:44px}
+  html[data-theme] {--topbar-h:64px}
   .hero .topbar {top:-52px}
 }
 @media(pointer:coarse) {
