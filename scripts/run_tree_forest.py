@@ -71,7 +71,8 @@ from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
 TAG = "[forest]"
 RESERVED = ("--seed", "--experiment-id", "--out-root", "--max-cost-usd", "--mode",
             "--validation-final", "--document-final", "--flip-repeats", "--estimate")
-READOUT_CHUNK = 10          # questions per readout call
+READOUT_CHUNK = 8           # questions per readout call: the candidate screen's
+                            # size (8 or 9), whose replies fit Luna's 2,000 tokens
 MIN_TREE_BUDGET = 0.5       # do not start a tree with less than this left
 # A tree stopped by its cap is still a tree: its last accepted version is saved.
 USABLE = ("completed", "stopped_budget")
@@ -112,6 +113,15 @@ def parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, list[str]]:
     ap.add_argument("--no-llm-merge", action="store_true")
     ap.add_argument("--readout-only", action="store_true",
                     help="Grow nothing; read out and merge the trees already there.")
+    ap.add_argument("--readout-chunk", type=int, default=READOUT_CHUNK,
+                    help="Questions per readout call (default 8).")
+    ap.add_argument("--readout-seed", choices=["training", "all", "none"], default="training",
+                    help="Which of the trees' own answers the readout reuses. Default "
+                         "training: validation and benchmark answers all come from the "
+                         "readout's own calls, one call shape for every tree and merge "
+                         "(a judge can answer differently asked one question at a time "
+                         "than several in one call). all: reuse every answer (cheapest). "
+                         "none: ask everything again.")
     ap.add_argument("--analyse-only", action="store_true",
                     help="Free: no call at all. Re-score a finished forest from its stored "
                          "answers and reuse its stored model merge.")
@@ -170,6 +180,8 @@ def _forest_facts(targs: argparse.Namespace, args: argparse.Namespace) -> dict[s
         "max_leaves": targs.max_leaves,
         "per_tree_max_cost_usd": args.per_tree_max_cost_usd,
         "reserve_usd": args.reserve_usd,
+        "readout_seed": args.readout_seed,
+        "readout_chunk": args.readout_chunk,
     }
 
 
@@ -198,7 +210,7 @@ def estimate(args: argparse.Namespace, rest: list[str]) -> int:
     models = setup["models"]
     n_images = len(setup["images"])
     # The readout: every tree's questions on every planned image,
-    # READOUT_CHUNK questions a call. A tree holds at most one question per
+    # --readout-chunk questions a call. A tree holds at most one question per
     # accepted split (plus a seed tree's), and at most max_leaves - 1.
     seed_questions = 0
     if targs.init_tree is not None:
@@ -206,12 +218,12 @@ def estimate(args: argparse.Namespace, rest: list[str]) -> int:
     per_tree_q = min(max(1, targs.max_leaves - 1),
                      seed_questions + targs.k_max * targs.splits_per_cycle)
     n_questions = args.trees * per_tree_q
-    calls_per_pair = -(-n_questions // READOUT_CHUNK)
+    calls_per_pair = -(-n_questions // args.readout_chunk)
     readout_calls = n_images * len(models) * calls_per_pair
     base_tokens = int((one.get("assumptions") or {}).get("router_input_tokens_per_call") or 2000)
     per_call = {m: rte._router_call_cost(
-        m, input_tokens=base_tokens + rte.EST_QUESTION_TOKENS * (READOUT_CHUNK - 1),
-        extra_output_tokens=rte.EST_ANSWER_TOKENS * (READOUT_CHUNK - 1))["assumed"] or 0.0
+        m, input_tokens=base_tokens + rte.EST_QUESTION_TOKENS * (args.readout_chunk - 1),
+        extra_output_tokens=rte.EST_ANSWER_TOKENS * (args.readout_chunk - 1))["assumed"] or 0.0
         for m in models}
     readout_cost = sum(per_call[m] * n_images * calls_per_pair for m in models)
     merge_cost = 0.0 if args.no_llm_merge else 1.0
@@ -351,12 +363,19 @@ def _ledger_add(forest_dir: Path, key: str, usd: float) -> dict[str, float]:
 
 def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: list[Path],
             forest_dir: Path, *, live: bool, targs: argparse.Namespace,
-            budget: float | None, ask: bool = True) -> tuple[AnswerStore, dict[str, Any]]:
-    """Every tree's questions on every planned image, reusing the trees' answers.
+            budget: float | None, ask: bool = True, chunk: int = READOUT_CHUNK,
+            seed_from: str = "training") -> tuple[AnswerStore, dict[str, Any]]:
+    """Every tree's questions on every planned image, reusing the trees'
+    answers for the images ``seed_from`` names (training, all or none).
     With ``ask`` False nothing is asked (a free re-analysis)."""
     store = AnswerStore(forest_dir / "answers.jsonl")
     seeded = 0
+    plan = setup["plan"]
+    seed_ids = ({*plan["fit_ids"]} if seed_from == "training"
+                else set(setup["images"]) if seed_from == "all" else set())
     for run_dir in tree_dirs:
+        if not seed_ids:
+            break
         path = run_dir / "answers.jsonl"
         if not path.is_file():
             continue
@@ -367,7 +386,8 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
                 row = Answer(**json.loads(line))
             except json.JSONDecodeError:
                 continue          # a torn line from a killed tree; asked again
-            if row.error or store.has(row.image_key, row.question_id, row.model_id):
+            if (row.error or row.image_id not in seed_ids
+                    or store.has(row.image_key, row.question_id, row.model_id)):
                 continue
             store.put(row)
             seeded += 1
@@ -389,7 +409,6 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
     # gate), then the benchmark (reporting only), so a readout cut short by
     # the cap loses benchmark answers first. A stored answer whose call
     # failed is asked again.
-    plan = setup["plan"]
     order = [*plan["fit_ids"], *plan["gate_ids"], *plan["validation_ids"]]
     order += sorted(set(setup["images"]) - set(order))
     for image_id in order:
@@ -398,8 +417,8 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
             need = [Question(q, t) for q, t in questions.items()
                     if not store.has(image.key, q, m)
                     or store.get(image.key, q, m).error]
-            for start in range(0, len(need), READOUT_CHUNK):
-                jobs.append((routers[m], image, need[start:start + READOUT_CHUNK]))
+            for start in range(0, len(need), chunk):
+                jobs.append((routers[m], image, need[start:start + chunk]))
     spent = 0.0
     n_calls = n_errors = 0
     stopped = None
@@ -419,7 +438,9 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
         if live:
             # Booked block by block, so an abnormal stop leaves the books right.
             _ledger_add(forest_dir, "readout_usd", block)
-    return store, {"seeded_answers": seeded, "calls": n_calls, "errors": n_errors,
+    return store, {"seeded_answers": seeded, "seeded_from": seed_from,
+                   "questions_per_call": chunk,
+                   "calls": n_calls, "errors": n_errors,
                    "cost_usd": round(spent, 6), "questions": len(questions),
                    "stopped": stopped}
 
@@ -662,7 +683,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{TAG} readout: {len(forest.union_questions(trees))} questions from "
           f"{len(trees)} trees on {len(setup['images'])} images", flush=True)
     store, read = readout(setup, trees, [trees_dir / r["experiment_id"] for r in done],
-                          forest_dir, live=live, targs=targs, budget=readout_budget)
+                          forest_dir, live=live, targs=targs, budget=readout_budget,
+                          chunk=args.readout_chunk, seed_from=args.readout_seed)
     spent += read["cost_usd"]          # booked in the ledger block by block
     merge_budget = None if args.max_cost_usd is None else float(args.max_cost_usd) - spent
     result = analyse(setup, trees, store, forest_dir, targs=targs, args=args, live=live,
@@ -714,8 +736,11 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
     setup = _setup(targs)
     trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
              for r in done}
+    # Seed as the run did (older records reused every answer).
+    seed_from = (prev.get("readout") or {}).get("seeded_from") or "all"
     store, read = readout(setup, trees, [trees_dir / r["experiment_id"] for r in done],
-                          forest_dir, live=False, targs=targs, budget=None, ask=False)
+                          forest_dir, live=False, targs=targs, budget=None, ask=False,
+                          seed_from=seed_from)
     reuse = (prev.get("merges") or {}).get("llm")
     # Never a new (or fake) merge call here; a stored one is always kept.
     args.no_llm_merge = not reuse
