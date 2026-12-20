@@ -563,7 +563,7 @@
     return (recent.length ? `<optgroup label="Last ${OLD_RUN_DAYS} days">${recent.map(option).join('')}</optgroup>` : '')
       + `<optgroup label="Older runs">${older.map(option).join('')}</optgroup>`;
   }
-  const cycleName = (k) => (Number(k) === 0 ? 'Start' : `Cycle ${k}`);
+  const cycleName = (k) => (Number(k) === 0 ? 'Start' : `Iteration ${k}`);
 
   // What the run's gate weighed. Runs before PR 7's f6c3076 record no objective: the F1 rule.
   const runObjective = (exp) => exp?.gate_objective
@@ -604,11 +604,11 @@
   function leftOutWords(exp, judgeIds = exp?.judge_models || []) {
     const info = panelLeftOut(exp);
     return info.judges.map((j) => {
-      const share = typeof j.share === 'number' ? `${Math.round(j.share * 100)}% of its answers on ${j.k === 0 ? 'the first' : `cycle ${j.k}’s`} training batch were “${String(j.label || '').replace(/_/g, ' ')}”` : 'it answered nearly every training image the same way';
+      const share = typeof j.share === 'number' ? `${Math.round(j.share * 100)}% of its answers on ${j.k === 0 ? 'the first' : `iteration ${j.k}’s`} training batch were “${String(j.label || '').replace(/_/g, ' ')}”` : 'it answered nearly every training image the same way';
       if (j.voteFrom !== null) {
         const rest = judgeIds.filter((m) => m !== j.model && !info.at(j.voteFrom).includes(m));
         const alone = rest.length === 1 ? ` From then on the panel is ${modelName(rest[0])} alone.` : '';
-        return `${j.voteFrom === 0 ? 'From the start' : `From cycle ${j.voteFrom}`}, ${modelName(j.model)} was left out of the panel’s vote: ${share}, a sign it was not following the policy.${alone}`;
+        return `${j.voteFrom === 0 ? 'From the start' : `From iteration ${j.voteFrom}`}, ${modelName(j.model)} was left out of the panel’s vote: ${share}, a sign it was not following the policy.${alone}`;
       }
       return `${modelName(j.model)} was flagged${j.k !== null ? ` in ${cycleName(j.k).toLowerCase()}` : ''}: ${share}. Its votes stopped shaping the examples sent to the drafter; the panel’s vote still counted it.`;
     });
@@ -890,9 +890,9 @@
       const stageWord = stage ? (STAGES.find(([key]) => key === stage) || [])[1] || stage : '';
       const tag = c.k === 0 ? 'starting policy'
         : accepted ? `kept · ${plural(learnedOf(c).length || 1, 'change')}` : stageWord || c.status;
-      const name = c.k === 0 ? 'Start' : `Cycle ${c.k}`;
+      const name = c.k === 0 ? 'Start' : `Iteration ${c.k}`;
       const title = c.k === 0 ? `The policy the run started from, ${exp.base_version}`
-        : accepted ? `Cycle ${c.k} kept its edit: the policy became ${c.new_version}` : `Cycle ${c.k} did not keep its edit (${stageWord || c.status}); ${inForce} stayed in force`;
+        : accepted ? `Iteration ${c.k} kept its edit: the policy became ${c.new_version}` : `Iteration ${c.k} did not keep its edit (${stageWord || c.status}); ${inForce} stayed in force`;
       return `<button type="button" class="experiment-kg-chip kgg-card${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}${c.k === 0 ? ' experiment-kg-chip--base' : ''}${c.k > 0 && !accepted ? ' is-dropped' : ''}" data-kg-k="${c.k}" title="${esc(title)}" aria-pressed="${active}">`
         + `<svg class="kgg-glyph" viewBox="0 0 132 58" aria-hidden="true" data-kgg-version="${esc(inForce)}" data-kgg-before="${esc(before || '')}" data-kgg-k="${c.k}"></svg>`
         + `<span class="kgg-name"><b>${esc(name)}</b>${c.k === 0 || accepted ? `<em>${esc(inForce)}</em>` : ''}</span>`
@@ -920,9 +920,9 @@
     host.innerHTML = `
       <div class="hx-stepper">
         <span class="experiment-kg-strip-label">How the graph grew</span>
-        <button type="button" class="experiment-kg-step" data-kg-step="-1" aria-label="Previous cycle"${at <= 0 ? ' disabled' : ''}>${icon('chevron')}</button>
+        <button type="button" class="experiment-kg-step" data-kg-step="-1" aria-label="Previous iteration"${at <= 0 ? ' disabled' : ''}>${icon('chevron')}</button>
         <div class="experiment-kg-chip-row" role="group" aria-label="Cycles">${chips}</div>
-        <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next cycle"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
+        <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next iteration"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
       </div>
       <div class="hx-stepper-meta">
         <span class="experiment-kg-note">After ${esc(cycleName(state.kgCycleK).toLowerCase())}: <strong>${esc(version)}</strong> in force</span>${artifactLinks}
@@ -1082,11 +1082,11 @@
     // What happened, in one or two sentences.
     const ran = {
       completed: 'finished',
-      running: `is running, ${plural(tried.length, 'cycle')} of ${exp.k_max ?? '?'} done`,
-      stopped: `stopped after ${plural(tried.length, 'cycle')}`,
-      failed: `failed after ${plural(tried.length, 'cycle')}`,
+      running: `is running, ${plural(tried.length, 'iteration')} of ${exp.k_max ?? '?'} done`,
+      stopped: `stopped after ${plural(tried.length, 'iteration')}`,
+      failed: `failed after ${plural(tried.length, 'iteration')}`,
       unfinished: `stopped without finishing${lastUpdate(exp) ? ` on ${longDate(lastUpdate(exp))}` : ''}, ${cycles.some((c) => c.k >= 1 && c.status === 'open')
-        ? `during cycle ${cycles.filter((c) => c.k >= 1 && c.status === 'open').pop().k}` : `after ${plural(tried.length, 'cycle')}`} of ${exp.k_max ?? '?'}`
+        ? `during iteration ${cycles.filter((c) => c.k >= 1 && c.status === 'open').pop().k}` : `after ${plural(tried.length, 'iteration')}`} of ${exp.k_max ?? '?'}`
     }[exp.status] || String(exp.status || '');
     // Stacked drafts (PR 7 --stack-size): the gate judged stacks, not single edits.
     const stackGates = tried.filter((c) => Array.isArray(c.stack_gate?.cycles) && c.stack_gate.cycles.length);
@@ -1148,13 +1148,13 @@
       ${leftOut.length ? `<p class="hx-panel-note"><b>The panel changed.</b> ${leftOut.map(esc).join(' ')}</p>` : ''}
       <div class="experiment-summary-grid hx-tiles">
         <div><span>Judges</span><strong class="hx-judges">${(exp.judge_models || []).map((m) => modelHtml(m)).join('<br>') || '—'}</strong></div>
-        <div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all cycles"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
+        <div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'Off <small>keeps every edit</small>'
           : exp.gate_mode === 'metric_only' || !exp.gate_model
             ? `Metric rule <small>${byRates ? 'recall and false positives' : 'macro F1'}</small>`
             : `${modelHtml(exp.gate_model)} <small>${esc(gateMode)}${exp.gate_persona ? ` · ${esc(exp.gate_persona)}` : ''} · ${byRates ? 'recall and false positives' : 'macro F1'}</small>`}</strong></div>
-        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)} per cycle</b><b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
+        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)} per iteration</b><b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
       </div>`;
 
     // Heavy panels re-render ONLY when their inputs changed — the 2.5s poll
@@ -1282,7 +1282,7 @@
     if (parts.train) bits.push(`${line('lc-key--train')}Training sample`);
     if (parts.accepted) bits.push(`${mark(`<path class="lc-xmark lc-xmark--accepted" d="${markerPath('up', 7, 6.4, 4.4)}"/>`)}Kept edit`);
     if (parts.ghost) bits.push(`${mark('<circle class="lc-ghost" cx="7" cy="6" r="4"/>')}Edit not kept (panel score)`);
-    if (parts.hollow) bits.push(`${mark(`<path class="lc-mark lc-mark--hollow" d="${markerPath('circle', 7, 6, 3.6)}"/>`)}Cycle that kept no edit`);
+    if (parts.hollow) bits.push(`${mark(`<path class="lc-mark lc-mark--hollow" d="${markerPath('circle', 7, 6, 3.6)}"/>`)}Iteration that kept no edit`);
     el.innerHTML = bits.map((bit) => `<span class="lc-keyitem">${bit}</span>`).join('');
   }
 
@@ -1775,7 +1775,7 @@
     const summaryText = sysPoints.length
       ? ` System majority ${fmt(sysPoints[0].v)} at k=${sysPoints[0].k}, ${fmt(sysPoints[sysPoints.length - 1].v)} at k=${sysPoints[sysPoints.length - 1].k}.`
       : '';
-    const chartName = `${metricLabel} on the validation set per ${xMode === 'steps' ? 'accepted policy step' : 'cycle'}, `
+    const chartName = `${metricLabel} on the validation set per ${xMode === 'steps' ? 'accepted policy step' : 'iteration'}, `
       + `${series.length} series.${summaryText}`;
 
     // -- paint -------------------------------------------------------------------
@@ -1883,8 +1883,8 @@
     const tableSeries = legendSeries;
     const dataHost = $('#experimentChartData .lc-data-scroll');
     if (dataHost) dataHost.innerHTML = `<table class="lc-data-table">
-      <caption class="hx-sr">${esc(metricLabel)} on the validation set, by cycle</caption>
-      <thead><tr><th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col">Policy after</th>
+      <caption class="hx-sr">${esc(metricLabel)} on the validation set, by iteration</caption>
+      <thead><tr><th scope="col">Iteration</th><th scope="col">Gate</th><th scope="col">Policy after</th>
         ${tableSeries.map((s) => `<th scope="col">${seriesKey(s.look)}${esc(s.name)}</th>`).join('')}
         ${anyGhost ? '<th scope="col">Candidate, system</th>' : ''}
         ${showTrain ? tableSeries.map((s) => `<th scope="col">${esc(s.name)}, training</th>`).join('') : ''}
@@ -1918,7 +1918,7 @@
     document.querySelectorAll('#experiment [data-lc-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lcView === (wantTrade ? 'trade' : 'line'))));
     let shown = false;
     if (wantTrade && tradeHost && window.rushAudit?.mountTrade) {
-      if (!state.trade) state.trade = window.rushAudit.mountTrade(tradeHost, { onPick: pickCycleRow, opens: 'the cycle row' });
+      if (!state.trade) state.trade = window.rushAudit.mountTrade(tradeHost, { onPick: pickCycleRow, opens: 'the iteration row' });
       tradeHost.hidden = false; // the plot measures its width while drawing
       shown = state.trade.render();
     }
@@ -1930,7 +1930,7 @@
     if (note) {
       const fallback = wantTrade && !shown;
       note.hidden = !fallback;
-      note.textContent = fallback ? 'This run stored no recall and false positive scores, so the chart shows one metric over the cycles.' : '';
+      note.textContent = fallback ? 'This run stored no recall and false positive scores, so the chart shows one metric over the iterations.' : '';
     }
     if (shown) renderTradeTable();
     return shown;
@@ -1948,8 +1948,8 @@
     const who = rows.who === 'system' ? 'the panel' : modelName(rows.who);
     const cell = (v, d = 1) => (typeof v === 'number' ? fmtPct(v, d) : '—');
     dataHost.innerHTML = `<table class="lc-data-table">
-      <caption class="hx-sr">Missed (1 − recall) and false positive rate of ${esc(who)} on the validation set, by cycle</caption>
-      <thead><tr><th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Missed</th><th scope="col">False positives</th><th scope="col">Recall</th></tr></thead>
+      <caption class="hx-sr">Missed (1 − recall) and false positive rate of ${esc(who)} on the validation set, by iteration</caption>
+      <thead><tr><th scope="col">Iteration</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Missed</th><th scope="col">False positives</th><th scope="col">Recall</th></tr></thead>
       <tbody>${all.map(({ p, kept }) => `<tr>
         <th scope="row">${esc(cycleName(p.c.k))}</th><td>${p.c.k === 0 ? '<span class="hint">start</span>' : statusChip(p.c.status)}</td>
         <td>${kept ? esc(p.version || '') : '<span class="hint">not kept</span>'}</td>
@@ -1985,8 +1985,8 @@
     moved_nothing: 'The edit changed no answer on the validation images.',
     failed_screen: 'No draft passed the check on the training images, so nothing went to the gate.',
     no_edit: 'The drafter proposed no change.',
-    drafter_error: 'The drafter’s answer could not be read, so the cycle was skipped.',
-    stopped: 'The run was stopped after this cycle drafted its edit, before the gate judged it.',
+    drafter_error: 'The drafter’s answer could not be read, so the iteration was skipped.',
+    stopped: 'The run was stopped after this iteration drafted its edit, before the gate judged it.',
     other: 'Rejected by another rule, such as an F1 gate or the gate agent.'
   };
   // PR 7's funnel_stage(), for any record (older runs carry no summary).
@@ -2053,8 +2053,8 @@
       const ks = stackOf(c);
       const verdict = stage === 'kept' ? 'kept' : lower(word[stage] || stage);
       return ks.length > 1
-        ? `Cycles ${listK(ks)} went to the gate together in cycle ${c.k}: ${verdict}.`
-        : `Cycle ${ks[0]}’s draft went to the gate alone in cycle ${c.k}: ${verdict}.`;
+        ? `Iterations ${listK(ks)} went to the gate together in iteration ${c.k}: ${verdict}.`
+        : `Iteration ${ks[0]}’s draft went to the gate alone in iteration ${c.k}: ${verdict}.`;
     });
     const waiting = staged.filter((r) => r.stage === 'stacked' && !r.c.stack_outcome && !inStack.has(r.c.k)).length;
     if (waiting) stackLines.push(`${plural(waiting, 'draft')} ${waiting === 1 ? 'waits' : 'wait'} in a stack for the gate.`);
@@ -2074,14 +2074,14 @@
       const moved = flips && (typeof flips.good === 'number' || typeof flips.bad === 'number')
         ? `<small>${esc(flips.good ?? 0)} turned right, ${esc(flips.bad ?? 0)} turned wrong</small>` : '';
       const ks = stackOf(c);
-      const stackNote = ks && ks.length > 1 ? `<small>Cycles ${esc(listK(ks))} together</small>`
+      const stackNote = ks && ks.length > 1 ? `<small>Iterations ${esc(listK(ks))} together</small>`
         : stage === 'stacked' && c.stack_outcome
-          ? `<small>${typeof c.stack_gated_at === 'number' ? `Judged in cycle ${esc(c.stack_gated_at)}: ` : ''}${esc(c.stack_outcome)}</small>`
+          ? `<small>${typeof c.stack_gated_at === 'number' ? `Judged in iteration ${esc(c.stack_gated_at)}: ` : ''}${esc(c.stack_outcome)}</small>`
           : '';
       const hint = stage === 'stacked' && typeof c.stack_gated_at === 'number'
-        ? `The draft passed its training check and waited for the next drafts; the gate judged the stack in cycle ${c.stack_gated_at}.`
+        ? `The draft passed its training check and waited for the next drafts; the gate judged the stack in iteration ${c.stack_gated_at}.`
         : STAGE_HINT[stage] || '';
-      return `<button type="button" class="hx-why-tile is-${tone}" data-why-k="${c.k}" title="${esc(hint)} Jumps to the cycle's row.">
+      return `<button type="button" class="hx-why-tile is-${tone}" data-why-k="${c.k}" title="${esc(hint)} Jumps to the iteration's row.">
           <span class="hx-why-k">${esc(cycleName(c.k))}</span><b>${esc(word[stage] || stage)}</b>${stackNote}${moved}</button>`;
     }).join('');
 
@@ -2115,7 +2115,7 @@
         const pass = typeof r.p === 'number' ? r.p <= r.alpha : null;
         const ks = stackOf(r.c);
         const others = ks && ks.length > 1 ? ks.filter((k) => k !== r.c.k) : [];
-        const label = `${cycleName(r.c.k)}${others.length ? ` (the stack of cycles ${listK(ks)})` : ''}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} turned right and ${r.bad} turned wrong`
+        const label = `${cycleName(r.c.k)}${others.length ? ` (the stack of iterations ${listK(ks)})` : ''}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} turned right and ${r.bad} turned wrong`
           + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, sign test p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
         return `<button type="button" class="hx-flip-row" data-why-k="${r.c.k}" aria-label="${esc(label)}" title="${esc(label)}">
             <span class="hx-flip-k">${esc(cycleName(r.c.k))}${others.length ? `<small>with ${esc(others.join(', '))}</small>` : ''}</span>
@@ -2201,7 +2201,7 @@
       const b = end[scorer];
       const flagged = outFrom.get(scorer);
       const health = flagged && typeof flagged.share === 'number' ? flagged : null;
-      const why = health ? `${Math.round(health.share * 100)}% of its answers on ${health.k === 0 ? 'the first' : `cycle ${health.k}’s`} training batch were '${String(health.label || '').replace(/_/g, ' ')}': it is not following the policy text, so no policy edit can move it.` : 'It answered nearly every training image the same way.';
+      const why = health ? `${Math.round(health.share * 100)}% of its answers on ${health.k === 0 ? 'the first' : `iteration ${health.k}’s`} training batch were '${String(health.label || '').replace(/_/g, ' ')}': it is not following the policy text, so no policy edit can move it.` : 'It answered nearly every training image the same way.';
       const flag = flagged
         ? (flagged.voteFrom !== null
           ? `<span class="experiment-chip experiment-chip--failed" title="${esc(`${why} It was left out of the panel’s vote from ${cycleName(flagged.voteFrom).toLowerCase()}.`)}">left out of the vote</span>`
@@ -2250,7 +2250,7 @@
 
   function renderAnchorCards(anchors) {
     if (!anchors || !anchors.length) {
-      return '<p class="hint">No anchor records stored for this cycle.</p>';
+      return '<p class="hint">No anchor records stored for this iteration.</p>';
     }
     const cards = anchors.map((a) => {
       evidenceIndex[String(a.image_id)] = a;
@@ -2420,13 +2420,13 @@
       if (!VERDICTS.some(([key]) => key === verdict)) {
         return `<span class="experiment-chip experiment-chip--neutral" title="${esc([c.review.comment, c.review.reviewer].filter(Boolean).join(' · '))}">SME: ${esc(verdict)}</span>`;
       }
-      return `<span class="hx-review hx-review--recorded" role="group" aria-label="SME review of the gate decision for cycle ${esc(c.k)}, recorded as ${esc(verdict)}">
+      return `<span class="hx-review hx-review--recorded" role="group" aria-label="SME review of the gate decision for iteration ${esc(c.k)}, recorded as ${esc(verdict)}">
           ${VERDICTS.map(([key, label, glyph]) => `<button type="button" disabled data-verdict="${key}" aria-pressed="${key === verdict}">${icon(glyph)}${label}</button>`).join('')}
         </span>${note ? `<small class="hx-review-note">${note}</small>` : ''}`;
     }
     if (!c.gate) return '<span class="hint">—</span>';
-    return `<span class="experiment-review-buttons hx-review" data-k="${c.k}" role="group" aria-label="Was the gate decision for cycle ${esc(c.k)} correct?">
-        ${VERDICTS.map(([key, label, glyph, tip, name]) => `<button type="button" data-verdict="${key}" aria-label="${name}, cycle ${esc(c.k)}" title="${tip}">${icon(glyph)}${label}</button>`).join('')}
+    return `<span class="experiment-review-buttons hx-review" data-k="${c.k}" role="group" aria-label="Was the gate decision for iteration ${esc(c.k)} correct?">
+        ${VERDICTS.map(([key, label, glyph, tip, name]) => `<button type="button" data-verdict="${key}" aria-label="${name}, iteration ${esc(c.k)}" title="${tip}">${icon(glyph)}${label}</button>`).join('')}
       </span>`;
   }
 
@@ -2436,8 +2436,8 @@
     const cycles = (exp?.cycles || []).filter((c) => c.k >= 1);
     if (!cycles.length) {
       host.innerHTML = exp?.status === 'running'
-        ? '<p class="hint">Cycle 1 in progress…</p>'
-        : '<p class="hint">No cycles yet.</p>';
+        ? '<p class="hint">Iteration 1 in progress…</p>'
+        : '<p class="hint">No iterations yet.</p>';
       return;
     }
     const isOpen = (k, pane) => (pane === 'evidence' ? state.expandedCycles.has(k) : state.ledgerPanes.has(`${k}:${pane}`));
@@ -2457,11 +2457,11 @@
       ].join('');
       const anyOpen = (hasEvidence && isOpen(c.k, 'evidence')) || (files.length && isOpen(c.k, 'files')) || (hasReason && isOpen(c.k, 'reason'));
       const stackKs = Array.isArray(c.stack_gate?.cycles) ? c.stack_gate.cycles : [];
-      const stackBy = stackKs.length > 1 ? ` · drafts of cycles ${stackKs.join(', ')} together` : '';
+      const stackBy = stackKs.length > 1 ? ` · drafts of iterations ${stackKs.join(', ')} together` : '';
       const decided = gate.decided_by
         ? `<small class="hx-rec-by" title="${esc(gate.decided_by)}">${esc(DECIDED_BY[gate.decided_by] || String(gate.decided_by).replace(/_/g, ' '))}${esc(stackBy)}</small>`
         : c.status === 'stacked'
-          ? `<small class="hx-rec-by">${c.stack_outcome ? `${esc(c.stack_outcome)}${typeof c.stack_gated_at === 'number' ? ` with the stack in cycle ${esc(c.stack_gated_at)}` : ''}` : 'waiting for the gate with the next drafts'}</small>`
+          ? `<small class="hx-rec-by">${c.stack_outcome ? `${esc(c.stack_outcome)}${typeof c.stack_gated_at === 'number' ? ` with the stack in iteration ${esc(c.stack_gated_at)}` : ''}` : 'waiting for the gate with the next drafts'}</small>`
           : '';
       const clipNote = c.edit_clipped
         ? ` <span class="experiment-chip experiment-chip--neutral" title="Drafter proposed ${c.n_changes_proposed}; clipped to ${c.n_changes_applied} for reviewability">clipped ${c.n_changes_proposed}→${c.n_changes_applied}</span>`
@@ -2494,11 +2494,11 @@
       return `<tr class="hx-rec hx-rec--${esc(PIP_KIND[c.status] || 'open')}${anyOpen ? ' is-open' : ''}">
         <td class="hx-rec-k"><b>${esc(cycleName(c.k))}</b></td>
         <td class="hx-rec-gate">${statusChip(c.status)}${decided}</td>
-        <td class="hx-rec-mis" title="Training images the panel got wrong this cycle, and how many of them went to the drafter as examples">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.anchor_ids.length} sent to the drafter</small>` : ''}</td>
+        <td class="hx-rec-mis" title="Training images the panel got wrong this iteration, and how many of them went to the drafter as examples">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.anchor_ids.length} sent to the drafter</small>` : ''}</td>
         <td class="hx-rec-edit">${files.length ? `${files.length} file${files.length === 1 ? '' : 's'}` : '<span class="hint">—</span>'}${clipNote}</td>
         <td class="hx-rec-f1">${f1}</td>
-        <td class="hx-rec-cost" title="training batch + candidate eval on the validation set + optimizer (drafter) + gate agent for this cycle">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
-          ? `<div class="hint" title="The drafter call(s) that proposed this cycle's edit${c.drafter.cached_input_tokens ? ` — ${Number(c.drafter.cached_input_tokens).toLocaleString()} prompt tokens served from cache` : ''}">opt ${fmtUsd(c.drafter.cost_usd)}</div>`
+        <td class="hx-rec-cost" title="training batch + candidate eval on the validation set + optimizer (drafter) + gate agent for this iteration">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
+          ? `<div class="hint" title="The drafter call(s) that proposed this iteration's edit${c.drafter.cached_input_tokens ? ` — ${Number(c.drafter.cached_input_tokens).toLocaleString()} prompt tokens served from cache` : ''}">opt ${fmtUsd(c.drafter.cost_usd)}</div>`
           : ''}</td>
         <td class="hx-rec-policy${c.status === 'accepted' && c.new_version ? '' : ' hx-rec-policy--none'}">${kgLink}</td>
         <td class="hx-rec-sme">${reviewHtml(c)}</td>
@@ -2523,10 +2523,10 @@
     host.innerHTML = `
       <table class="experiment-ledger-table hx-ledger">
         <thead><tr>
-          <th scope="col">Cycle</th><th scope="col">Decision</th><th scope="col" title="Training images the panel got wrong this cycle, and how many went to the drafter">Wrong in training</th>
+          <th scope="col">Iteration</th><th scope="col">Decision</th><th scope="col" title="Training images the panel got wrong this iteration, and how many went to the drafter">Wrong in training</th>
           <th scope="col" title="At most ${esc(exp.max_changes)} changes per edit">Edit</th>
           <th scope="col" title="What the gate measured on the validation images: the policy in force, then the edit">${runObjective(exp) === 'recall_fpr' ? 'On validation' : 'Validation F1'}</th>
-          <th scope="col" title="What this cycle spent: training batch + candidate eval on the validation set + optimizer (drafter) + gate agent">Cost</th>
+          <th scope="col" title="What this iteration spent: training batch + candidate eval on the validation set + optimizer (drafter) + gate agent">Cost</th>
           <th scope="col">Policy</th>
           <th scope="col" title="Was the gate's decision right? Your answers are kept as training data for the critic agent.">Your review</th>
           <th scope="col">Details</th>
@@ -2949,7 +2949,7 @@
       .sort((a, b) => b[1].count - a[1].count)
       .map(([truth, s]) => {
         const top = topConfusion(s.confusion);
-        return `<span class="experiment-node-stat" title="anchors with SME truth ${esc(truth)} across this run's cycles">
+        return `<span class="experiment-node-stat" title="anchors with SME truth ${esc(truth)} across this run's iterations">
           <i>truth</i><strong>${esc(truth)}</strong><span>${s.count} anchor${s.count === 1 ? '' : 's'}</span>${top ? `<span>misread as <strong>${esc(top[0])}</strong> ×${top[1]}</span>` : ''}</span>`;
       }).join('');
     const healthByNode = nodeBlameStats(cycles);
@@ -2960,8 +2960,8 @@
 
     if (shownVersion === baseVersion) {
       host.innerHTML = `${statsBlock}<div class="ui-empty hx-empty hx-empty--inline">
-        <strong>No accepted changes at this cycle</strong>
-        <p>Showing ${esc(baseVersion)}, the k=0 baseline. Pick a cycle above that kept an edit to see what changed in each guideline.</p></div>`;
+        <strong>No accepted changes at this iteration</strong>
+        <p>Showing ${esc(baseVersion)}, the k=0 baseline. Pick an iteration above that kept an edit to see what changed in each guideline.</p></div>`;
       return;
     }
     host.innerHTML = `${statsBlock}<p class="hint hx-loading"><i class="ui-skeleton"></i>Computing node diffs ${esc(baseVersion)} → ${esc(shownVersion)}…</p>`;
@@ -3011,7 +3011,7 @@
             ${diffBlock(`${flowHtml(esc(baseVersion), esc(shownVersion))}<code>${esc(id)}.md</code>${diffStat(added, removed)}`,
               renderCompactDiff(lines), `Diff of ${id}.md from ${baseVersion} to ${shownVersion}`)}
             <div class="hx-node-evidence">
-              <h4>Image evidence <span class="hint">anchors behind the accepting cycle(s)</span></h4>
+              <h4>Image evidence <span class="hint">anchors behind the accepting iteration(s)</span></h4>
               ${renderAnchorCards(evidence)}
             </div>
           </div>
@@ -3332,7 +3332,7 @@
       const d = runDate(found.exp);
       const day = d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
       const kept = found.cycle.status === 'accepted';
-      html = `<span class="ui-chip ui-chip--good">Learned</span><span>${esc(version)} is the edit Run #${esc(found.exp.run_number)}${day ? ` (${esc(day)})` : ''} kept in cycle ${esc(found.cycle.k)}${kept && found.exp.gate_mode === 'off' ? ', with the gate off' : ''}.${isOldRun(found.exp) ? ' An older run, with other judges than today’s.' : ''}</span>`;
+      html = `<span class="ui-chip ui-chip--good">Learned</span><span>${esc(version)} is the edit Run #${esc(found.exp.run_number)}${day ? ` (${esc(day)})` : ''} kept in iteration ${esc(found.cycle.k)}${kept && found.exp.gate_mode === 'off' ? ', with the gate off' : ''}.${isOldRun(found.exp) ? ' An older run, with other judges than today’s.' : ''}</span>`;
     } else if (startOf) {
       html = `<span class="ui-chip ui-chip--warm">Starting policy</span><span>${esc(version)} was written by hand. ${startOf === 1 ? 'One run' : `${startOf} runs`} on this site started from it; no run made it.</span>`;
     } else {

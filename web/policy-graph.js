@@ -1438,7 +1438,7 @@
       edited ? `<span class="policy-legend-item is-grown is-grown-edited"><i aria-hidden="true"></i>${edited} edited</span>` : '',
       removed ? `<span class="policy-legend-item is-grown is-grown-removed" title="${esc(g.removed.join(', '))}"><i aria-hidden="true"></i>${removed} removed</span>` : ''
     ].join('');
-    return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Cycle ${esc(g.k)}${g.run ? ` of run #${esc(g.run)}` : ''}</span>${parts || '<span class="policy-legend-item">no guideline changed</span>'}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the audit trail of the cycle that made ${esc(g.version)}: the images, votes, edit and gate decision">Trace this change \u2192</button></div>`;
+    return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Iteration ${esc(g.k)}${g.run ? ` of run #${esc(g.run)}` : ''}</span>${parts || '<span class="policy-legend-item">no guideline changed</span>'}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the audit trail of the iteration that made ${esc(g.version)}: the images, votes, edit and gate decision">Trace this change \u2192</button></div>`;
   }
 
   function setGrowth(map, path = null) {
@@ -1461,7 +1461,7 @@
   }
 
   function nodeAria(node, model) {
-    const fresh = node.grown === 'edited' ? `, edited in cycle ${model.growth?.k}`
+    const fresh = node.grown === 'edited' ? `, edited in iteration ${model.growth?.k}`
       : node.isNew && model.baseline ? `, new since ${model.baseline}` : '';
     return `${node.title} (${node.id}), ${kindLabel(node.kind)}${fresh}`;
   }

@@ -167,7 +167,7 @@
     mirrorRuns();
     const moved = run.baseVersion !== run.currentVersion;
     const edits = `${count(run.accepted)} accepted edit${run.accepted === 1 ? '' : 's'}`;
-    const cycles = `${count(run.cycles)} cycle${run.cycles === 1 ? '' : 's'}`;
+    const cycles = `${count(run.cycles)} iteration${run.cycles === 1 ? '' : 's'}`;
     const policy = moved
       ? `<strong>${esc(run.baseVersion)}</strong><span aria-hidden="true"> → </span><span class="ui-sr"> to </span><strong>${esc(run.currentVersion)}</strong>`
       : `<strong>${esc(run.baseVersion)}</strong> unchanged`;

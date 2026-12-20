@@ -97,7 +97,7 @@
     const shown = made && made === shownName;
     return `<li class="tt-row ${cls}${shown ? ' is-shown' : ''}">
         <button type="button" class="tt-sum" data-tt-row="${esc(id)}" aria-expanded="${open.has(id)}" aria-controls="tt-${esc(id.replace(':', '-'))}">
-          <span class="tt-k"><b>Cycle ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
+          <span class="tt-k"><b>Iteration ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
           <span class="tt-leaf"><i>Leaf</i><code>${esc(split?.leaf_id || '—')}</code><small>${split ? `${count(split.n_samples)} answers` : 'none picked'}</small></span>
           <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? label(split.reason) : !split && c.note ? sentence(c.note) : 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'candidate')} passed the guards` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
           <span class="tt-stats">${chosen ? `<span><i>drop</i>${drop(chosen.gain)}</span><span><i>p</i>${isNum(chosen.p_value) ? (chosen.p_value < 0.001 ? '<0.001' : chosen.p_value.toFixed(3)) : '—'}</span>` : ''}</span>
@@ -147,7 +147,7 @@
         return `<tr><th scope="row">${name}</th><td>${count(row.calls)}</td><td>${count(row.input_tokens)} / ${count(row.output_tokens)}</td><td>${count(row.errors)}</td><td>${usd(row.cost_usd)}</td></tr>`;
       }).join('');
     if (!roles) return '';
-    return `<div class="tt-table-wrap" tabindex="0" role="region" aria-label="Calls and cost of this cycle by role">
+    return `<div class="tt-table-wrap" tabindex="0" role="region" aria-label="Calls and cost of this iteration by role">
         <table class="tt-table tt-ledger">
           <thead><tr><th scope="col">Role</th><th scope="col">Calls</th><th scope="col">Tokens in / out</th><th scope="col">Errors</th><th scope="col">Cost</th></tr></thead>
           <tbody>${roles}</tbody>
@@ -159,9 +159,9 @@
     // A cycle can still have spent money (drafting questions that all failed the guards).
     if (!split) {
       return `<div class="tt-detail-grid">
-          <p class="tt-line">This cycle tried no split${c.note ? `: ${esc(c.note)}` : ''}.${ledgerHtml(c) ? ' It still routed its images through the tree, so it has calls and a cost.' : ''}</p>
+          <p class="tt-line">This iteration tried no split${c.note ? `: ${esc(c.note)}` : ''}.${ledgerHtml(c) ? ' It still routed its images through the tree, so it has calls and a cost.' : ''}</p>
           <h5>Calls and cost</h5>
-          ${ledgerHtml(c) || '<p class="hint">No call ledger for this cycle.</p>'}
+          ${ledgerHtml(c) || '<p class="hint">No call ledger for this iteration.</p>'}
         </div>`;
     }
     const gate = split.gate;
@@ -193,7 +193,7 @@
         <h5>Gate</h5>
         ${gateBlock}
         <h5>Calls and cost</h5>
-        ${ledgerHtml(c) || '<p class="hint">No call ledger for this cycle.</p>'}
+        ${ledgerHtml(c) || '<p class="hint">No call ledger for this iteration.</p>'}
         ${made ? `<p class="tt-actions"><button type="button" class="ui-btn" data-tt-show="${esc(made)}">Show ${esc(made)} in the tree</button></p>` : ''}
       </div>`;
   }
@@ -221,7 +221,7 @@
     const cycleCost = (experiment.cycles || []).filter((c) => c && c.k).reduce((sum, c) => sum + (isNum(c.cost_usd) ? c.cost_usd : 0), 0);
     const total = experiment.cost_usd_total;
     const spend = isNum(total) && total - cycleCost > 0.00005
-      ? ` The cycles cost ${usd(cycleCost)} of the run's ${usd(total)}; the rest went to scoring the tree before and after growth.` : '';
+      ? ` The iterations cost ${usd(cycleCost)} of the run's ${usd(total)}; the rest went to scoring the tree before and after growth.` : '';
     const flag = experiment.simulated ? ' <span class="ui-chip ui-chip--risk">Simulated</span>' : experiment.dry_run ? ' <span class="ui-chip ui-chip--risk">Dry run</span>' : '';
     const sig = JSON.stringify([experiment.experiment_id, experiment.updated_at, list.length, shownName, [...open]]);
     if (host.dataset.sig === sig) return;
@@ -229,8 +229,8 @@
     host.innerHTML = `<div class="tt-head">
         <h4 id="tvTrailTitle">Split trail${flag}</h4>
         <p>${tried
-          ? `${plural(tried, 'split')} tried in ${plural(cycles, 'cycle')}, ${kept} kept.${spend} Each row is one try: the leaf, the question chosen from the drafter's candidates, and the gate's decision${tried < list.length ? ', or a cycle that tried none' : ''}. Open a row for every candidate and the reason it lost.`
-          : `No split tried in ${plural(cycles, 'cycle')}.${spend} Open a cycle for what it recorded.`}</p>
+          ? `${plural(tried, 'split')} tried in ${plural(cycles, 'iteration')}, ${kept} kept.${spend} Each row is one try: the leaf, the question chosen from the drafter's candidates, and the gate's decision${tried < list.length ? ', or an iteration that tried none' : ''}. Open a row for every candidate and the reason it lost.`
+          : `No split tried in ${plural(cycles, 'iteration')}.${spend} Open an iteration for what it recorded.`}</p>
       </div>
       <ol class="tt-rows">${list.map((row) => summaryHtml(row, shownName)).join('')}</ol>`;
   }

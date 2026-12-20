@@ -133,7 +133,7 @@
     const cycles = (state.exp.cycles || []).filter((c) => typeof c.k === 'number');
     const cycleSelect = $('#summaryCycleSelect');
     cycleSelect.innerHTML = cycles.map((c) => {
-      const label = c.k === 0 ? 'Start' : `Cycle ${c.k} · ${cycleWord(c)}`;
+      const label = c.k === 0 ? 'Start' : `Iteration ${c.k} · ${cycleWord(c)}`;
       return `<option value="${c.k}">${esc(label)}</option>`;
     }).join('') || '<option value="">—</option>';
     // Default to the last cycle with anything to show.
@@ -163,7 +163,7 @@
     }
     select.innerHTML = options.length
       ? options.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('')
-      : '<option value="">Nothing stored for this cycle</option>';
+      : '<option value="">Nothing stored for this iteration</option>';
   }
 
   // ---- records --------------------------------------------------------------
@@ -261,19 +261,19 @@
     let head;
     if (cycle.k === 0) head = `<b>The start of run #${esc(exp.run_number)}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
     else if (stackKs(cycle).length > 1 && (cycle.status === 'accepted' || cycle.status === 'skipped')) {
-      head = `<b>Cycle ${esc(cycle.k)} took the drafts of cycles ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy stayed ${before}.`}`;
+      head = `<b>Iteration ${esc(cycle.k)} took the drafts of iterations ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy stayed ${before}.`}`;
     } else if (cycle.status === 'stacked') {
-      head = `<b>Cycle ${esc(cycle.k)}’s draft passed its training check and joined a stack.</b> ${cycle.stack_outcome ? `The gate judged the stack${typeof cycle.stack_gated_at === 'number' ? ` in cycle ${esc(cycle.stack_gated_at)}` : ''}: ${esc(cycle.stack_outcome)}.` : 'It waits for the gate with the next drafts.'} The policy stayed ${before} in this cycle.`;
-    } else if (cycle.status === 'accepted') head = `<b>Cycle ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
+      head = `<b>Iteration ${esc(cycle.k)}’s draft passed its training check and joined a stack.</b> ${cycle.stack_outcome ? `The gate judged the stack${typeof cycle.stack_gated_at === 'number' ? ` in iteration ${esc(cycle.stack_gated_at)}` : ''}: ${esc(cycle.stack_outcome)}.` : 'It waits for the gate with the next drafts.'} The policy stayed ${before} in this iteration.`;
+    } else if (cycle.status === 'accepted') head = `<b>Iteration ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
     else if (cycle.status === 'skipped' && !Object.keys(cycle.gate || {}).length) {
       // No gate ran: say why, as the record has it, rather than "did not keep its edit".
       const why = /^drafter_error:/.test(String(cycle.error || '')) ? 'the drafter’s answer could not be read'
         : cycle.draft_screen?.screens && !cycle.draft_screen?.passed ? 'no draft passed the check on the training images'
           : 'the drafter proposed no change';
-      head = `<b>Cycle ${esc(cycle.k)} sent nothing to the gate:</b> ${why}. The policy stayed ${before}.`;
-    } else if (cycle.status === 'skipped') head = `<b>Cycle ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
-    else if (cycle.status === 'open' && exp.status === 'unfinished') head = `<b>Cycle ${esc(cycle.k)} did not finish.</b> The run stopped before this cycle ended; these are the answers stored by then.`;
-    else head = `<b>Cycle ${esc(cycle.k)}: ${esc(cycleWord(cycle))}.</b>`;
+      head = `<b>Iteration ${esc(cycle.k)} sent nothing to the gate:</b> ${why}. The policy stayed ${before}.`;
+    } else if (cycle.status === 'skipped') head = `<b>Iteration ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
+    else if (cycle.status === 'open' && exp.status === 'unfinished') head = `<b>Iteration ${esc(cycle.k)} did not finish.</b> The run stopped before this iteration ended; these are the answers stored by then.`;
+    else head = `<b>Iteration ${esc(cycle.k)}: ${esc(cycleWord(cycle))}.</b>`;
     let scores = '';
     if (gate.objective === 'recall_fpr' && num(gate.recall_before)) {
       scores = ` On the validation images recall went from ${fmtPct(gate.recall_before)} to ${fmtPct(gate.recall_after)}${pts(gate.recall_before, gate.recall_after)} and false positives from ${fmtPct(gate.fpr_before)} to ${fmtPct(gate.fpr_after)}${pts(gate.fpr_before, gate.fpr_after)}.`;
@@ -464,15 +464,15 @@
       const toRun = '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>';
       if (!state.list.length) {
         host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
-          'Start a run on the Run page. Each judge’s votes will be listed here for every cycle.', toRun);
+          'Start a run on the Run page. Each judge’s votes will be listed here for every iteration.', toRun);
       } else if (!state.exp) {
         host.innerHTML = emptyState(ICON.pick, 'Select a run', 'Select a run to see its evaluations.');
       } else if (state.recordsRunId) {
         host.innerHTML = emptyState(ICON.file, 'No scoring file for this evaluation',
-          'The run record lists this evaluation, but no scoring artifact for that child run is available yet. Try another cycle or evaluation.');
+          'The run record lists this evaluation, but no scoring artifact for that child run is available yet. Try another iteration or evaluation.');
       } else {
-        host.innerHTML = emptyState(ICON.pick, 'Pick a cycle and evaluation',
-          'Pick a cycle and evaluation above. A cycle with no child runs has nothing to list.');
+        host.innerHTML = emptyState(ICON.pick, 'Pick an iteration and evaluation',
+          'Pick an iteration and evaluation above. An iteration with no child runs has nothing to list.');
       }
       return;
     }

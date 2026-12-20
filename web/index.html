@@ -133,14 +133,14 @@
             <span class="run-step-num" aria-hidden="true">2</span>
             <div class="run-step-title">
               <h2>Loop settings</h2>
-              <p class="config-note">Set the number of cycles, the sample sizes and the seed.</p>
+              <p class="config-note">Set the number of iterations, the sample sizes and the seed.</p>
             </div>
           </div>
           <div class="run-controls experiment-config-row" role="group" aria-label="Loop parameters">
             <span class="experiment-group-label">Loop</span>
             <div class="run-fields">
-              <div class="run-field"><label for="experimentKMax">Cycles</label><input id="experimentKMax" type="number" value="5" min="1" max="50" aria-describedby="hintKMax"><small id="hintKMax">Each cycle proposes at most one policy edit.</small></div>
-              <div class="run-field"><label for="experimentBatchN">Training batch</label><input id="experimentBatchN" type="number" value="20" min="2" max="200" aria-describedby="hintBatchN"><small id="hintBatchN">New training examples labeled every cycle.</small></div>
+              <div class="run-field"><label for="experimentKMax">Iterations</label><input id="experimentKMax" type="number" value="5" min="1" max="50" aria-describedby="hintKMax"><small id="hintKMax">Each iteration proposes at most one policy edit.</small></div>
+              <div class="run-field"><label for="experimentBatchN">Training batch</label><input id="experimentBatchN" type="number" value="20" min="2" max="200" aria-describedby="hintBatchN"><small id="hintBatchN">New training examples labeled every iteration.</small></div>
               <div class="run-field"><label for="experimentTestN">Validation set size</label><input id="experimentTestN" type="number" value="100" min="10" max="1000" aria-describedby="hintTestN"><small id="hintTestN">The fixed examples the gate scores each edit on.</small></div>
               <div class="run-field"><label for="experimentSeed">Seed</label><input id="experimentSeed" type="number" value="13" placeholder="random" aria-describedby="hintSeed"><small id="hintSeed">Fixes the validation set and every batch draw.</small></div>
             </div>
@@ -185,7 +185,7 @@
                         <option value="anthropic/claude-opus-4-7">Claude Opus 4.7</option>
                       </select>
                     </label>
-                    <label title="What the drafter reads per example. Images and text (default): the example images themselves plus every judge's full answer (label, confidence, difficulty, boundary flag, justification) and the expert label, so the drafter can look at the pixels — stronger evidence on visual cases, at extra input cost per cycle. Text only: the answers and the expert label without the images; cheaper. Gemini drafters take text only."><span class="field-label">Input</span>
+                    <label title="What the drafter reads per example. Images and text (default): the example images themselves plus every judge's full answer (label, confidence, difficulty, boundary flag, justification) and the expert label, so the drafter can look at the pixels — stronger evidence on visual cases, at extra input cost per iteration. Text only: the answers and the expert label without the images; cheaper. Gemini drafters take text only."><span class="field-label">Input</span>
                       <select id="experimentDrafterContext">
                         <option value="text_and_images" selected>images and text (default)</option>
                         <option value="text_only">text only</option>
@@ -204,7 +204,7 @@
                         <option value="top_importance">top importance — 4-tier (misalignment × consensus × boundary)</option>
                       </select>
                     </label>
-                    <label title="Misaligned anchors: training images the panel got wrong, sent to the drafter each cycle (up to this many)"><span class="field-label">Wrong examples</span><input id="experimentMaxAnchors" type="number" value="10" min="1" max="20"></label>
+                    <label title="Misaligned anchors: training images the panel got wrong, sent to the drafter each iteration (up to this many)"><span class="field-label">Wrong examples</span><input id="experimentMaxAnchors" type="number" value="10" min="1" max="20"></label>
                     <label title="Aligned anchors: training images the panel got right, sent alongside so the drafter learns from correct calls too (0 = none)"><span class="field-label">Right examples</span><input id="experimentMaxAlignedAnchors" type="number" value="5" min="0" max="20"></label>
                   </div>
                   <small class="run-row-hint">The drafter sees the images the panel got wrong and some it got right. The mix is a setting to test.</small>
@@ -298,7 +298,7 @@
                     <label class="checkbox-label" title="Serve (image, prompt, model) verdicts already sampled 3× in earlier live runs (1× at temp=0) from the local Postgres label cache instead of re-calling the judge. Only byte-identical prompts hit — in practice the v0 baseline/benchmark legs; candidate policies always run live. Served votes carry the majority label + intra-rater flip rate and are marked in the run record. Fail-open: no Postgres, no cache, the run proceeds fully live."><input id="experimentLabelCache" type="checkbox" checked /> Label cache</label>
                     <label class="checkbox-label" title="Score the cross-run benchmark (test), the same held-out images every run (the data files call it the validation split), under the start + final policy — the numbers for comparing runs. Adds two full panel passes of cost."><input id="experimentValidationFinal" type="checkbox" checked /> Benchmark readout</label>
                     <label class="checkbox-label" title="A judge flagged non-compliant (near constant output, which can also reflect class imbalance) is DEWEIGHTED: its votes leave the system majority vote and the optimizer's anchor/blame signal. Its own row stays on the chart for transparency. Goal is policy development, so deweight rather than chase (compression is the classification-goal alternative)."><input id="experimentComplianceDeweight" type="checkbox" checked /> Deweight non-compliant</label>
-                    <label class="checkbox-label" title="Randomize = re-draw the gate's validation set every cycle instead of keeping one fixed validation set for the whole run. OFF (default): one seeded validation set all run — the stable gate yardstick. ON: each cycle draws a fresh validation set from images never used for training and re-evaluates the incumbent on it before the candidate (paired eval on the same fresh images) — removes overfitting to one validation set at ~+1 validation pass per cycle. The benchmark, held out, stays the honest comparison either way."><input id="experimentTestResample" type="checkbox" /> Randomize validation / cycle</label>
+                    <label class="checkbox-label" title="Randomize = re-draw the gate's validation set every iteration instead of keeping one fixed validation set for the whole run. OFF (default): one seeded validation set all run — the stable gate yardstick. ON: each iteration draws a fresh validation set from images never used for training and re-evaluates the incumbent on it before the candidate (paired eval on the same fresh images) — removes overfitting to one validation set at ~+1 validation pass per iteration. The benchmark, held out, stays the honest comparison either way."><input id="experimentTestResample" type="checkbox" /> Randomize validation / iteration</label>
                     <span id="experimentBenchmarkNote" class="hint experiment-benchmark-note"></span>
                   </div>
                 </div>
@@ -325,7 +325,7 @@
                   <li>The default gate keeps the edit when, on the validation set, the panel’s recall rises or its false positive rate falls, with the other within a small tolerance.</li>
                   <li>The critic can veto a passing edit. Critic only and gate off are separate experiments.</li>
                 </ol>
-                <p>Each cycle can incur charges for training examples, evaluation, drafting and a critic. A benchmark adds two panel passes. A metric win creates an experimental version. Production use requires independent evaluation and approval.</p>
+                <p>Each iteration can incur charges for training examples, evaluation, drafting and a critic. A benchmark adds two panel passes. A metric win creates an experimental version. Production use requires independent evaluation and approval.</p>
               </div>
             </details>
           </div>
@@ -384,7 +384,7 @@
             <label data-lc-line hidden>X axis
               <select id="experimentXAxis">
                 <option value="steps" selected>Kept edits</option>
-                <option value="cycles">Every cycle</option>
+                <option value="cycles">Every iteration</option>
               </select>
             </label>
             <label class="checkbox-label chart-train-toggle" data-lc-line hidden><input id="experimentShowTrain" type="checkbox" /> Training batches</label>
@@ -411,7 +411,7 @@
       </section>
 
       <section class="hx-block" data-run-block aria-labelledby="hxGateTitle">
-        <h3 class="experiment-block-title" id="hxGateTitle">Each cycle: the edit and the gate’s decision</h3>
+        <h3 class="experiment-block-title" id="hxGateTitle">Each iteration: the edit and the gate’s decision</h3>
         <div id="experimentLedger"></div>
         <div id="experimentHoldout"></div>
       </section>
@@ -429,7 +429,7 @@
             <button type="button" data-policy-mode="graph" aria-pressed="true" aria-label="Knowledge graph" title="Knowledge graph">Graph</button>
             <button type="button" data-policy-mode="tree" aria-pressed="false" aria-label="Decision tree" title="Decision tree">Tree</button>
             <button type="button" data-policy-mode="sandbox" aria-pressed="false" aria-label="Learning sandbox" title="Learning sandbox">Sandbox</button>
-            <button type="button" data-policy-mode="history" aria-pressed="false" aria-label="Audit trail" title="Audit trail: how each cycle changed the policy, and why">Audit</button>
+            <button type="button" data-policy-mode="history" aria-pressed="false" aria-label="Audit trail" title="Audit trail: how each iteration changed the policy, and why">Audit</button>
             <button type="button" data-policy-mode="prompt" aria-pressed="false" aria-label="Judge prompt" title="Judge prompt">Prompt</button>
           </div>
         </div>
@@ -440,7 +440,7 @@
           <p class="lab-run-note" id="labRunNote" role="status"></p>
           <a class="lab-run-link" href="#run-history">Run results <span aria-hidden="true">→</span></a>
         </div>
-        <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's cycles"></div>
+        <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's iterations"></div>
 <div class="policy-graph-block policy-graph-spotlight">
         <div class="policy-graph-copy">
           <div class="policy-graph-heading">
@@ -474,7 +474,7 @@
         </section>
         <section id="lab-history" class="lab-pane" aria-labelledby="labAuditTitle labHistoryTitle" hidden>
           <div id="labAudit" class="audit"></div>
-          <h3 class="experiment-block-title" id="labHistoryTitle">Net change since the first cycle</h3>
+          <h3 class="experiment-block-title" id="labHistoryTitle">Net change since the first iteration</h3>
           <div class="ui-empty hx-empty hx-empty--inline lab-history-empty" id="labHistoryEmpty">
             <strong>No run to compare yet</strong>
             <p>Version history lists what each accepted edit changed in a run, with the images behind it. It fills in once a run is selected above.</p>
@@ -498,13 +498,13 @@
       <div class="section-head compact">
         <p class="eyebrow">Results, image by image</p>
         <h2>What each judge answered</h2>
-        <p>Pick a run, a cycle and a set of images. Images the judges got wrong come first; open one to read each judge’s reasoning.</p>
+        <p>Pick a run, an iteration and a set of images. Images the judges got wrong come first; open one to read each judge’s reasoning.</p>
       </div>
       <div class="run-controls results-toolbar" aria-label="Summary picker">
         <label class="results-field results-field--run">Run
           <select id="summaryRunSelect"></select>
         </label>
-        <label class="results-field">Cycle
+        <label class="results-field">Iteration
           <select id="summaryCycleSelect"></select>
         </label>
         <label class="results-field">Images

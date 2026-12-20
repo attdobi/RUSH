@@ -96,10 +96,10 @@
   function failure(c) {
     const text = String(c?.error || '');
     if (!text) return null;
-    if (/^drafter_error:/.test(text)) return { short: 'drafter failed', long: `The drafter's answer could not be used (${text.replace(/^drafter_error:\s*/, '')}), so the cycle was skipped.` };
-    if (/no effective changes/.test(text)) return { short: 'no change applied', long: 'The drafter proposed no change that could be applied, so the cycle was skipped.' };
-    if (/train run scoring failed/.test(text)) return { short: 'scoring failed', long: 'Scoring the training batch failed, so the cycle was skipped before any edit.' };
-    return { short: c.status === 'stopped' ? 'stopped' : 'failed', long: `The cycle ended early: ${text}` };
+    if (/^drafter_error:/.test(text)) return { short: 'drafter failed', long: `The drafter's answer could not be used (${text.replace(/^drafter_error:\s*/, '')}), so the iteration was skipped.` };
+    if (/no effective changes/.test(text)) return { short: 'no change applied', long: 'The drafter proposed no change that could be applied, so the iteration was skipped.' };
+    if (/train run scoring failed/.test(text)) return { short: 'scoring failed', long: 'Scoring the training batch failed, so the iteration was skipped before any edit.' };
+    return { short: c.status === 'stopped' ? 'stopped' : 'failed', long: `The iteration ended early: ${text}` };
   }
 
   // The recall and FPR gate (since 2026-12-20) records gate.objective "recall_fpr", both rates before
@@ -307,7 +307,7 @@
     const lo = Math.min(...before);
     const hi = Math.max(...before);
     if (hi - lo < 1e-9) return '';
-    return `<span class="audit-fact audit-fact--wrap" title="Each cycle's gate measured the starting policy again beside its edit: on another set of images, or after asking the judges again about the images that edit changed. Its recall moved this much with no change to the policy."><i>Same policy, each gate's reading</i><b>${a.fmtPct(lo)} to ${a.fmtPct(hi)}</b><small>recall in ${before.length} cycles</small></span>`;
+    return `<span class="audit-fact audit-fact--wrap" title="Each iteration's gate measured the starting policy again beside its edit: on another set of images, or after asking the judges again about the images that edit changed. Its recall moved this much with no change to the policy."><i>Same policy, each gate's reading</i><b>${a.fmtPct(lo)} to ${a.fmtPct(hi)}</b><small>recall in ${before.length} iterations</small></span>`;
   }
 
   function headHtml(a, exp, cycles) {
@@ -342,7 +342,7 @@
     const panel = a.panelLeftOut ? a.panelLeftOut(exp) : null;
     if (same) {
       rStart = same.start; rEnd = same.end;
-      byGate = `, the start and the policy in force scored side by side by cycle ${same.k}'s gate`;
+      byGate = `, the start and the policy in force scored side by side by iteration ${same.k}'s gate`;
     } else if (measured) {
       rStart = measured.start; rEnd = grew ? measured.end : { recall: null, fpr: null };
       byGate = grew ? ', as the gate measured them' : ', as the first gate measured the starting policy';
@@ -351,9 +351,9 @@
     }
     const open = exp.status === 'running' ? (exp.cycles || []).filter((c) => c.k > 0 && c.status === 'open').length : 0;
     const title = grew
-      ? `The policy <em>grew</em> from ${esc(startVersion)} to ${esc(endVersion)} in ${plural(edits.length, 'cycle')}`
-      : `The policy <em>held</em> at ${esc(startVersion)} for ${plural(edits.length, 'cycle')}`;
-    const gate = `${esc(gateRule(exp).sentence)}${open ? ` ${plural(open, 'cycle')} still running.` : ''}`;
+      ? `The policy <em>grew</em> from ${esc(startVersion)} to ${esc(endVersion)} in ${plural(edits.length, 'iteration')}`
+      : `The policy <em>held</em> at ${esc(startVersion)} for ${plural(edits.length, 'iteration')}`;
+    const gate = `${esc(gateRule(exp).sentence)}${open ? ` ${plural(open, 'iteration')} still running.` : ''}`;
     const flow = (name, b, v, lowerBetter, title) => (b === null ? ''
       : v === null ? `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}${grew ? '' : ' at the start'}</i><b>${fmtPct(b, rateDigits(b))}</b></span>`
         : `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}</i><b>${flowHtml(fmtPct(b, rateDigits(b, v)), fmtPct(v, rateDigits(b, v)))}</b>${deltaChip(b, v, { lowerBetter, digits: rateDigits(b, v) })}</span>`);
@@ -371,7 +371,7 @@
         <div class="audit-head-copy">
           <p class="ui-kicker">Audit trail · Run #${esc(exp.run_number ?? '')}${exp.dry_run ? ' · dry run' : ''}</p>
           <h3 class="audit-title" id="labAuditTitle">${title}</h3>
-          <p class="audit-sub">${gate} Pick a cycle to trace its change back to the images, the votes and the gate's decision.</p>
+          <p class="audit-sub">${gate} Pick an iteration to trace its change back to the images, the votes and the gate's decision.</p>
           ${a.leftOutWords && a.leftOutWords(exp).length ? `<p class="audit-note audit-panel-note">${a.leftOutWords(exp).map(esc).join(' ')}</p>` : ''}
         </div>
         <div class="audit-head-side">
@@ -389,7 +389,7 @@
     ['size', 'Prompt', 'full render, tokens'],
     ['evidence', 'Evidence', 'images a judge got wrong'],
     ['gate', 'Gate', 'decision'],
-    ['cost', 'Cost', 'this cycle']
+    ['cost', 'Cost', 'this iteration']
   ];
 
   function columnHtml(a, exp, cycles, c, index, selectedK) {
@@ -407,7 +407,7 @@
     const stop = base ? 'is-base' : kept ? 'is-kept' : 'is-dropped';
     const label = base
       ? `Baseline, policy ${version}`
-      : `Cycle ${c.k}, ${decision ? decision.toLowerCase() : c.status}, policy ${version} in force afterwards`;
+      : `Iteration ${c.k}, ${decision ? decision.toLowerCase() : c.status}, policy ${version} in force afterwards`;
     const cells = {
       policy: `<span class="audit-stop ${stop}" aria-hidden="true"></span><b>${esc(version)}</b>${!base && !kept ? '<small>unchanged</small>' : ''}`,
       nodes: `<b data-audit-size="nodes" data-version="${esc(version)}">…</b>${base ? '' : changeMarks(c, { tried: !kept })}`,
@@ -418,7 +418,7 @@
     };
     return `<button type="button" class="audit-col ${stop}" data-audit-k="${esc(c.k)}" aria-pressed="${c.k === selectedK}"
         aria-label="${esc(label)}${f1 !== null ? `, panel macro F1 ${fmtPct(f1)}` : ''}">
-        <span class="audit-col-head">${base ? 'Baseline' : `Cycle ${esc(c.k)}`}</span>
+        <span class="audit-col-head">${base ? 'Baseline' : `Iteration ${esc(c.k)}`}</span>
         <span class="audit-col-chart"></span>
         ${LANES.map(([key]) => `<span class="audit-cell audit-cell--${key}">${cells[key]}</span>`).join('')}
       </button>`;
@@ -429,10 +429,10 @@
     const total = exp.cost_usd_total;
     const spent = cycles.reduce((sum, c) => sum + (c.k > 0 && typeof c.cost_usd === 'number' ? c.cost_usd : 0), 0);
     // While a run is running, or after it stopped, the total also holds the unfinished cycle.
-    if (exp.status !== 'completed') return '<small title="Not recorded on its own: the run total also holds the unfinished cycle">—</small>';
+    if (exp.status !== 'completed') return '<small title="Not recorded on its own: the run total also holds the unfinished iteration">—</small>';
     const rest = typeof total === 'number' ? total - spent : null;
     return rest !== null && rest > 0.00005
-      ? `<b title="The run's total less its cycles: the baseline run on the validation set and the benchmark (test)">${a.fmtUsd(rest)}</b><small>baseline and benchmark</small>`
+      ? `<b title="The run's total less its iterations: the baseline run on the validation set and the benchmark (test)">${a.fmtUsd(rest)}</b><small>baseline and benchmark</small>`
       : '<small>—</small>';
   }
 
@@ -667,9 +667,9 @@
         </div>
         <div class="audit-trade-body">
           <div class="audit-trade-plot">
-            <svg class="audit-trade-svg" role="group" aria-label="Missed against false positive rate for each cycle"></svg>
+            <svg class="audit-trade-svg" role="group" aria-label="Missed against false positive rate for each iteration"></svg>
           </div>
-          <aside class="audit-story" aria-live="polite" aria-label="What led to the picked cycle"></aside>
+          <aside class="audit-story" aria-live="polite" aria-label="What led to the picked iteration"></aside>
         </div>
         <p class="audit-trade-key"></p>
         <p class="audit-trade-note">${esc(note)} <span class="audit-trade-missing"></span></p>
@@ -863,7 +863,7 @@
     if (slack && pickedFrom) {
       const x1 = x(Math.min(xa.max, pickedFrom.fpr + slack.fpr));
       const y1 = y(Math.min(ya.max, missOf(pickedFrom) + slack.recall));
-      band = `<rect class="audit-band${slack.recorded ? ' is-recorded' : ''}" x="${f(x(0))}" y="${f(y1)}" width="${f(Math.max(2, x1 - x(0)))}" height="${f(Math.max(2, y(0) - y1))}"><title>${slack.recorded ? "The gate's room" : 'What-if tolerance'} for cycle ${picked.k}: missed may rise ${pct(slack.recall)} or false positives ${pct(slack.fpr)} from the step it started from, if the other rate improves</title></rect>`;
+      band = `<rect class="audit-band${slack.recorded ? ' is-recorded' : ''}" x="${f(x(0))}" y="${f(y1)}" width="${f(Math.max(2, x1 - x(0)))}" height="${f(Math.max(2, y(0) - y1))}"><title>${slack.recorded ? "The gate's room" : 'What-if tolerance'} for iteration ${picked.k}: missed may rise ${pct(slack.recall)} or false positives ${pct(slack.fpr)} from the step it started from, if the other rate improves</title></rect>`;
     }
     // Points with the same scores would hide each other: spread each such group sideways so every
     // point can be seen and picked. The arrows keep the true positions.
@@ -905,7 +905,7 @@
     const rebased = [...steps, ...tries].filter((p) => p.from?.rebased && p.prev && p.recall !== null);
     const rebases = rebased.map((p) => {
       const s0 = at(p.prev);
-      return `<path class="audit-rebase" d="M${f(s0.px)},${f(s0.py)}L${f(x(p.from.fpr))},${f(y(missOf(p.from)))}"/><circle class="audit-rebase-pt" cx="${f(x(p.from.fpr))}" cy="${f(y(missOf(p.from)))}" r="3.5"><title>The gate measured the policy in force here before cycle ${p.c.k}</title></circle>`;
+      return `<path class="audit-rebase" d="M${f(s0.px)},${f(s0.py)}L${f(x(p.from.fpr))},${f(y(missOf(p.from)))}"/><circle class="audit-rebase-pt" cx="${f(x(p.from.fpr))}" cy="${f(y(missOf(p.from)))}" r="3.5"><title>The gate measured the policy in force here before iteration ${p.c.k}</title></circle>`;
     }).join('');
     const legs = tries.filter((t) => t.recall !== null && t.from).map((t) => arrow(t.from, t, 'audit-try-leg', `${idp}-ah-try`)).join('');
     const path = steps.slice(1).map((s1) => arrow(s1.from, s1, 'audit-step-leg', `${idp}-ah-kept`)).join('');
@@ -920,7 +920,7 @@
     }).join('');
     const hits = plotted.map(({ p, kind, px, py, hitR, shared }) => {
       const k = p.c.k;
-      const label = k === 0 ? `Start, ${p.version}` : `Cycle ${k}, ${kind === 'step' ? `kept as ${p.version}` : 'not kept'}`;
+      const label = k === 0 ? `Start, ${p.version}` : `Iteration ${k}, ${kind === 'step' ? `kept as ${p.version}` : 'not kept'}`;
       return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}: missed ${pct(missOf(p))}, false positive rate ${pct(p.fpr)}${shared ? ', the same as a neighbouring point' : ''}. Shows what led to it.`)}"/>`;
     }).join('');
     // Text only where it helps: the start's name and each kept version, placed off the points and arrows.
@@ -974,15 +974,15 @@
       key.innerHTML = [
         '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-step-leg" d="M1,5H22"/><path class="audit-ah is-kept" d="M21,1L29,5L21,9z"/></svg>kept edit</span>',
         tries.some((t) => t.recall !== null) ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-try-leg" d="M1,5H22"/><path class="audit-ah is-try" d="M21,1.5L28,5L21,8.5z"/></svg>dropped candidate</span>' : '',
-        band ? `<span><i class="audit-key-band${slack.recorded ? ' is-recorded' : ''}"></i>${slack.recorded ? `where the gate could keep cycle ${a.esc(picked.k)}’s candidate` : 'where a what-if gate would keep it'}</span>` : '',
+        band ? `<span><i class="audit-key-band${slack.recorded ? ' is-recorded' : ''}"></i>${slack.recorded ? `where the gate could keep iteration ${a.esc(picked.k)}’s candidate` : 'where a what-if gate would keep it'}</span>` : '',
         rebased.length ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-rebase" d="M1,5H29"/></svg>measured again by the gate</span>' : '',
         base ? '<span><i class="audit-key-base"></i>the start: below and left of both lines is better on both</span>' : '',
-        '<span>Numbers are cycles</span>'
+        '<span>Numbers are iterations</span>'
       ].filter(Boolean).join('');
     }
     const missing = tries.filter((t) => t.recall === null).length;
     const note = ctx.root.querySelector('.audit-trade-missing');
-    if (note) note.textContent = missing ? `${plural(missing, 'cycle')} without a scored candidate ${missing === 1 ? 'is' : 'are'} not plotted; the panel beside the plot still tells ${missing === 1 ? 'its' : 'their'} story.` : '';
+    if (note) note.textContent = missing ? `${plural(missing, 'iteration')} without a scored candidate ${missing === 1 ? 'is' : 'are'} not plotted; the panel beside the plot still tells ${missing === 1 ? 'its' : 'their'} story.` : '';
     renderStory(ctx);
   }
 
@@ -1020,7 +1020,7 @@
         : (kept ? 'The only change in this step, so it drove the change in the rates.' : '');
       parts.push(`<div class="audit-story-key${kept ? ' is-kept' : ''}"${kept && p?.version && key.change !== 'removed' ? ` data-key-id="${esc(String(key.id).split('/').pop())}" data-key-after="${esc(p.version)}" data-key-before="${esc(before)}" data-key-change="${esc(key.change || '')}"` : ''}>
           <h5>${head}</h5>
-          <p class="audit-story-key-title"><i>${esc(CHANGE_MARK[key.change] || '·')}</i><b>${esc(key.title)}</b>${kindWord ? `<small>${kindWord}${stackKs ? ` · cycle ${esc(key.k)}` : ''}</small>` : ''}</p>
+          <p class="audit-story-key-title"><i>${esc(CHANGE_MARK[key.change] || '·')}</i><b>${esc(key.title)}</b>${kindWord ? `<small>${kindWord}${stackKs ? ` · iteration ${esc(key.k)}` : ''}</small>` : ''}</p>
           ${kept && key.change !== 'removed' ? '<div class="audit-story-quote"><small>Reading the rule…</small></div>' : ''}
           ${together ? `<p class="audit-story-small">${esc(together)}</p>` : ''}
         </div>`);
@@ -1049,25 +1049,25 @@
       // Every change, when there is more than the key rule; a stacked gate judged the drafts of
       // several cycles together.
       if (rules.length > 1) {
-        parts.push(`<div class="audit-story-sec"><h5>All ${rules.length} changes${stackKs ? ` · drafts of cycles ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${rules.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>cycle ${esc(r.k)}</small>` : ''}</span></li>`).join('')}${rules.length > 6 ? `<li><i>·</i><span>${rules.length - 6} more</span></li>` : ''}</ul></div>`);
+        parts.push(`<div class="audit-story-sec"><h5>All ${rules.length} changes${stackKs ? ` · drafts of iterations ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${rules.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>iteration ${esc(r.k)}</small>` : ''}</span></li>`).join('')}${rules.length > 6 ? `<li><i>·</i><span>${rules.length - 6} more</span></li>` : ''}</ul></div>`);
       }
       // Why the gate decided.
       const why = c.status === 'stacked'
-        ? `Its draft waited for the next drafts${typeof c.stack_gated_at === 'number' ? `; the gate judged the stack in cycle ${c.stack_gated_at}${c.stack_outcome ? `: ${c.stack_outcome}` : ''}` : ''}.`
+        ? `Its draft waited for the next drafts${typeof c.stack_gated_at === 'number' ? `; the gate judged the stack in iteration ${c.stack_gated_at}${c.stack_outcome ? `: ${c.stack_outcome}` : ''}` : ''}.`
         : ruleWords(rateGate(c.gate)?.rule?.reason) || c.gate?.rationale || failure(c)?.long || '';
       const facts = flipFacts(c.gate);
       const flips = facts ? `${plural(facts.good, 'validation image')} went wrong → right and ${facts.bad} right → wrong${facts.p !== null ? ` (sign test p ${pText(facts.p)})` : ''}.` : '';
       if (why || flips) parts.push(`<div class="audit-story-sec"><h5>Why the gate ${kept ? 'kept it' : c.status === 'stacked' ? 'waited' : 'decided so'}</h5>${why ? `<p>${esc(why.length > 320 ? `${why.slice(0, 319)}…` : why)}</p>` : ''}${flips ? `<p class="audit-story-small">${esc(flips)}</p>` : ''}</div>`);
     }
     if (!p || p.recall === null) {
-      if (c.k > 0 && c.status !== 'stacked') parts.unshift('<p class="audit-story-small">No point on the plot: this cycle has no scored candidate.</p>');
+      if (c.k > 0 && c.status !== 'stacked') parts.unshift('<p class="audit-story-small">No point on the plot: this iteration has no scored candidate.</p>');
     }
     const nav = `<div class="audit-story-nav">
-        <button type="button" class="ui-btn" data-story-step="${prevC ? prevC.k : ''}"${prevC ? '' : ' disabled'} aria-label="Previous cycle">‹ ${prevC ? (prevC.k === 0 ? 'Start' : `Cycle ${esc(prevC.k)}`) : 'Start'}</button>
-        <button type="button" class="ui-btn" data-story-step="${nextC ? nextC.k : ''}"${nextC ? '' : ' disabled'} aria-label="Next cycle">${nextC ? `Cycle ${esc(nextC.k)}` : 'Last'} ›</button>
+        <button type="button" class="ui-btn" data-story-step="${prevC ? prevC.k : ''}"${prevC ? '' : ' disabled'} aria-label="Previous iteration">‹ ${prevC ? (prevC.k === 0 ? 'Start' : `Iteration ${esc(prevC.k)}`) : 'Start'}</button>
+        <button type="button" class="ui-btn" data-story-step="${nextC ? nextC.k : ''}"${nextC ? '' : ' disabled'} aria-label="Next iteration">${nextC ? `Iteration ${esc(nextC.k)}` : 'Last'} ›</button>
         ${c.k > 0 ? `<button type="button" class="ui-btn" data-story-open="${c.k}">Open ${esc(ctx.opens)}</button>` : ''}
       </div>`;
-    return `<header class="audit-story-head"><b>${c.k === 0 ? 'Start' : `Cycle ${esc(c.k)}`}</b>${chip}</header>${parts.join('')}${nav}`;
+    return `<header class="audit-story-head"><b>${c.k === 0 ? 'Start' : `Iteration ${esc(c.k)}`}</b>${chip}</header>${parts.join('')}${nav}`;
   }
   function renderStory(ctx = MAIN) {
     const box = ctx.root.querySelector('.audit-story');
@@ -1164,10 +1164,10 @@
       const failed = failure(c);
       // The edit step already says why a failed cycle has no candidate.
       return c.status === 'stopped' ? '<p class="hint">The run stopped before the candidate was scored.</p>'
-        : failed ? '' : '<p class="hint">No candidate scores were stored for this cycle.</p>';
+        : failed ? '' : '<p class="hint">No candidate scores were stored for this iteration.</p>';
     }
     const scorers = a.runScorers([c]).filter((s) => before[s] || after[s]);
-    if (!scorers.length) return '<p class="hint">No validation scores were stored for this cycle.</p>';
+    if (!scorers.length) return '<p class="hint">No validation scores were stored for this iteration.</p>';
     // A judge left the panel's vote between the two scores: its before and after are different panels.
     const panel = a.panelLeftOut ? a.panelLeftOut(exp) : null;
     const left = panel && prev && !panel.same(prev.k, c.k)
@@ -1180,7 +1180,7 @@
       const beforeKept = { ...before };
       delete beforeKept.system;
       return `${scoreTable(a, exp, beforeKept, after, scorers, 'Validation scores before and after this edit')}`
-        + `<p class="audit-note">From this cycle the panel's vote leaves out ${esc(who.join(' and '))}, so the Panel row shows only the score after: the one before came from a vote that still counted ${left.length === 1 ? 'it' : 'them'}.${sideBySide}</p>`;
+        + `<p class="audit-note">From this iteration the panel's vote leaves out ${esc(who.join(' and '))}, so the Panel row shows only the score after: the one before came from a vote that still counted ${left.length === 1 ? 'it' : 'them'}.${sideBySide}</p>`;
     }
     // The gate compares only the images both versions decided; this table uses every image each
     // version decided. Say so when the counts differ, or the two steps seem to disagree.
@@ -1210,7 +1210,7 @@
   function editHtml(a, c, version) {
     const { esc } = a;
     const files = c.edit_summary || [];
-    if (!files.length) return '<p class="hint">The drafter proposed no change in this cycle.</p>';
+    if (!files.length) return '<p class="hint">The drafter proposed no change in this iteration.</p>';
     const kept = c.status === 'accepted';
     const chips = files.map((e) => {
       const id = String(e.path || '').replace(/\.md$/, '');
@@ -1231,7 +1231,7 @@
     const failed = failure(c);
     if (!g) {
       if (c.status === 'stopped') return '<p class="hint">The run stopped before the gate decided.</p>';
-      return `<p class="hint">${failed ? 'Nothing reached the gate: the cycle ended at the step before.' : 'No gate record for this cycle.'}</p>`;
+      return `<p class="hint">${failed ? 'Nothing reached the gate: the iteration ended at the step before.' : 'No gate record for this iteration.'}</p>`;
     }
     // The metric is a requirement only where the run's mode makes it one (not with agent_only or off).
     const metricDecides = gateRule(exp).metricDecides && g.decided_by !== 'gate_off';
@@ -1300,7 +1300,7 @@
     const { esc } = a;
     const rows = [
       ['Run', exp.experiment_id],
-      ['Cycle seed', c.cycle_seed],
+      ['Iteration seed', c.cycle_seed],
       ['Training run', c.train_run_id],
       ['Candidate run', c.candidate_run_id],
       ['Proposal', c.proposal_id],
@@ -1322,13 +1322,13 @@
     const versionFlow = base ? `<b>${esc(after)}</b>` : kept ? flowHtml(esc(before), esc(after)) : `<b>${esc(after)}</b> <small>unchanged</small>`;
     const head = `<div class="audit-case-head">
         <div>
-          <p class="ui-kicker">${base ? 'Baseline' : `Cycle ${esc(c.k)}`} ${base ? '' : outcomeChip(c)}</p>
-          <h3 class="audit-case-title">${base ? 'The policy as written before the run' : kept ? 'An edit the run kept' : c.status === 'stopped' ? 'A cycle the run stopped in' : failure(c) && !c.gate ? 'A cycle that ended before the gate' : 'An edit the run tried and dropped'} <span class="audit-case-version">${versionFlow}</span></h3>
+          <p class="ui-kicker">${base ? 'Baseline' : `Iteration ${esc(c.k)}`} ${base ? '' : outcomeChip(c)}</p>
+          <h3 class="audit-case-title">${base ? 'The policy as written before the run' : kept ? 'An edit the run kept' : c.status === 'stopped' ? 'An iteration the run stopped in' : failure(c) && !c.gate ? 'An iteration that ended before the gate' : 'An edit the run tried and dropped'} <span class="audit-case-version">${versionFlow}</span></h3>
           ${times ? `<p class="audit-case-time">${esc(times)}</p>` : ''}
         </div>
         <div class="audit-case-actions">
           <button type="button" class="ui-btn" data-audit-graph="${esc(after)}">${a.icon('out')}Open ${esc(after)} in graph</button>
-          ${base ? '' : `<button type="button" class="ui-btn" data-audit-download="cycle" data-k="${esc(c.k)}" title="Save this cycle's record as a JSON file">${a.icon('down')}Cycle record</button>`}
+          ${base ? '' : `<button type="button" class="ui-btn" data-audit-download="cycle" data-k="${esc(c.k)}" title="Save this iteration's record as a JSON file">${a.icon('down')}Iteration record</button>`}
         </div>
       </div>`;
     if (base) {
@@ -1352,7 +1352,7 @@
       : '<p>No SME review of this decision yet. Reviews are recorded on the <a href="#run-history">Run page</a>.</p>';
     return `${head}<ol class="audit-steps">
       ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label.`}`, '')}
-      ${step(2, 'evidence', 'Evidence', `The wrong answers the edit had to fix${stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} a cycle)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
+      ${step(2, 'evidence', 'Evidence', `The wrong answers the edit had to fix${stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
         `<div class="audit-anchors" data-audit-anchors><p class="hint">Loading the evidence…</p></div>
          ${aligned.length ? `<details class="audit-aligned"><summary>${a.icon('chevron')}${plural(aligned.length, 'agreed example')} kept in view, so the edit would not break them</summary><div class="audit-aligned-body">${a.renderAnchorCards(aligned)}</div></details>` : ''}`)}
       ${c.status === 'stopped' && !(c.edit_summary || []).length
@@ -1362,7 +1362,7 @@
         : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.`, editHtml(a, c, after))}
       ${step(4, 'gate', 'Gate', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
       ${step(5, 'effect', 'Effect on each judge', kept ? 'Validation scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
-      ${step(6, 'record', 'Review and record', `This cycle cost ${typeof c.cost_usd === 'number' ? fmtUsd(c.cost_usd) : 'an unrecorded amount'}.${gateCost}`, `${review}${idsHtml(a, exp, c)}`)}
+      ${step(6, 'record', 'Review and record', `This iteration cost ${typeof c.cost_usd === 'number' ? fmtUsd(c.cost_usd) : 'an unrecorded amount'}.${gateCost}`, `${review}${idsHtml(a, exp, c)}`)}
     </ol>`;
   }
 
@@ -1445,7 +1445,7 @@
     const refocus = focused?.dataset.auditK !== undefined ? 'col' : '';
     const openDiff = sameRun && host.querySelector('[data-audit-diff]')?.open;
     const c = cycles.find((x) => x.k === selectedK) || cycles[cycles.length - 1];
-    host.innerHTML = `${headHtml(a, exp, cycles)}${tradeHtml(a, exp, cycles)}${lanesHtml(a, exp, cycles, c.k)}<section class="audit-case" aria-label="Trail of the selected cycle">${caseHtml(a, exp, cycles, c)}</section>`;
+    host.innerHTML = `${headHtml(a, exp, cycles)}${tradeHtml(a, exp, cycles)}${lanesHtml(a, exp, cycles, c.k)}<section class="audit-case" aria-label="Trail of the selected iteration">${caseHtml(a, exp, cycles, c)}</section>`;
     const track = host.querySelector('.audit-track');
     const current = host.querySelector('.audit-col[aria-pressed="true"]');
     if (track && current && track.parentElement.scrollWidth > track.parentElement.clientWidth) {
@@ -1635,7 +1635,7 @@
   // (Attila, 2026-12-20: "multi objective gradient descent (here it's 2D … fpr and recall… or only
   // f1 if the user chooses. But by default 2d)"). Clicking a point picks that cycle everywhere
   // (Prompt lab graph, Audit); the story's "Open" button calls onPick, so the Run page can open its row.
-  function mountTrade(root, { onPick, opens = 'its cycle' } = {}) {
+  function mountTrade(root, { onPick, opens = 'its iteration' } = {}) {
     const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, previewK: null }, idp: root.id || 'trade', opens };
     const pick = (k) => { ctx.st.previewK = null; api()?.select(k); };
     const pointOf = (event) => (event.target instanceof Element ? event.target.closest('[data-trade-k]') : null);

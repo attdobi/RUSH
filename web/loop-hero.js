@@ -79,7 +79,7 @@
             </button>`).join('')}
         </div>
       </div>
-      <figcaption class="lh-caption">Illustration of one cycle after another. Some edits pass the gate, some are skipped, and sometimes the label is what changes.</figcaption>`;
+      <figcaption class="lh-caption">Illustration of one iteration after another. Some edits pass the gate, some are skipped, and sometimes the label is what changes.</figcaption>`;
 
     const svg = host.querySelector('.lh-svg');
     const defs = svgEl('defs', {}, svg);

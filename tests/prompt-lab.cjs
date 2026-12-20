@@ -159,7 +159,7 @@ async function checkDataset(page, demo, label, other, source) {
     // The story beside the plot tells the picked cycle; hovering another point shows that one.
     assert.match(await at('#labAudit .audit-story').innerText(), /Start[\s\S]*Missed[\s\S]*False positives/);
     await at('#labAudit .audit-col[data-audit-k="' + cycle + '"]').click();
-    await page.waitForFunction((k) => document.querySelector('#labAudit .audit-story-head b')?.textContent === 'Cycle ' + k, cycle);
+    await page.waitForFunction((k) => document.querySelector('#labAudit .audit-story-head b')?.textContent === 'Iteration ' + k, cycle);
     await at('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').hover();
     await page.waitForFunction(() => document.querySelector('#labAudit .audit-story-head b')?.textContent === 'Start');
     console.log(demo, 'missed against false positives:', hits, 'points, a point picks its cycle and the story follows');

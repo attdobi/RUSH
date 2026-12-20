@@ -731,7 +731,7 @@
     const size = `${plural(tree.leaves, 'leaf', 'leaves')}, ${plural(tree.questions, 'question')}, depth ${tree.depth}`;
     if (state.example) return size;
     const place = `Version ${state.index + 1} of ${state.versions.length}`;
-    const when = state.index === 0 ? 'the starting tree' : (version.cycle != null ? `accepted in cycle ${version.cycle}` : 'accepted');
+    const when = state.index === 0 ? 'the starting tree' : (version.cycle != null ? `accepted in iteration ${version.cycle}` : 'accepted');
     return `${place}, ${when}. ${size}.`;
   }
 
@@ -757,7 +757,7 @@
       return;
     }
     const chips = state.versions.map((item, position) =>
-      `<button type="button" class="tv-chip" data-tv-version="${position}" aria-pressed="${position === state.index}" title="${esc(item.name)}${item.cycle != null ? `, cycle ${item.cycle}` : ''}">${esc(item.name)}</button>`).join('');
+      `<button type="button" class="tv-chip" data-tv-version="${position}" aria-pressed="${position === state.index}" title="${esc(item.name)}${item.cycle != null ? `, iteration ${item.cycle}` : ''}">${esc(item.name)}</button>`).join('');
     els.versions.innerHTML = `
       <button type="button" class="tv-play" id="tvPlay" aria-pressed="${state.playing}">${state.playing ? ICONS.pause : ICONS.play}<span>${state.playing ? 'Pause' : 'Play growth'}</span></button>
       <div class="tv-stepper" role="group" aria-label="Tree version">
@@ -1075,7 +1075,7 @@
     if (purity != null) rows.push(['Own label', `${pct(purity, 0)} of them`]);
     const p = node.provenance;
     if (question && p) {
-      if (p.cycle != null) rows.push(['Accepted in', `cycle ${p.cycle}`]);
+      if (p.cycle != null) rows.push(['Accepted in', `iteration ${p.cycle}`]);
       if (isNum(p.gain)) rows.push(['Impurity drop', p.gain.toFixed(3)]);
       if (isNum(p.router_agreement)) rows.push(['Routers agree', pct(p.router_agreement, 0)]);
     }
@@ -1224,7 +1224,7 @@
     if (purity != null) cells.push(['Answers with this label', pct(purity, 0)]);
     const p = node.provenance;
     if (p) {
-      if (p.cycle != null) cells.push(['Accepted in', `cycle ${esc(p.cycle)}`]);
+      if (p.cycle != null) cells.push(['Accepted in', `iteration ${esc(p.cycle)}`]);
       if (isNum(p.gain)) cells.push([`Impurity drop${p.criterion ? ` (${esc(p.criterion)})` : ''}`, p.gain.toFixed(3)]);
       if (isNum(p.p_value)) cells.push(['Permutation p-value', p.p_value < 0.001 ? 'below 0.001' : p.p_value.toFixed(3)]);
       if (isNum(p.router_agreement)) cells.push(['Routers giving the same answer', pct(p.router_agreement, 0)]);
@@ -1405,12 +1405,12 @@
 
   function convergenceSentence(experiment) {
     const { quiet, total } = trailingQuietCycles(experiment);
-    if (!total) return 'No learning cycle has finished yet.';
+    if (!total) return 'No learning iteration has finished yet.';
     if (experiment.status !== 'completed') return 'The run did not complete, so this record stops early.';
-    if (quiet === total) return `No split passed the gate in any of the ${plural(total, 'cycle')}.`;
-    if (quiet >= 2) return `No split passed the gate in the last ${quiet} cycles, so the tree had stopped growing before the run ended.`;
-    if (quiet === 1) return 'The final cycle accepted no split. One quiet cycle is not enough to call the tree settled.';
-    return 'A split was still accepted in the final cycle, so the tree was still growing when the run ended. More cycles are needed to see where it levels off.';
+    if (quiet === total) return `No split passed the gate in any of the ${plural(total, 'iteration')}.`;
+    if (quiet >= 2) return `No split passed the gate in the last ${quiet} iterations, so the tree had stopped growing before the run ended.`;
+    if (quiet === 1) return 'The final iteration accepted no split. One quiet iteration is not enough to call the tree settled.';
+    return 'A split was still accepted in the final iteration, so the tree was still growing when the run ended. More iterations are needed to see where it levels off.';
   }
 
   function chartSvg(width) {
@@ -1604,14 +1604,14 @@
         ${tile('Accepted splits', accepted, attempts ? `of ${attempts} tried` : '')}
         ${tile('Final tree', plural(final.leaves, 'leaf', 'leaves'), `depth ${final.depth}`)}
         ${tile('Gate macro F1', isNum(summary.gate_macro_f1_final) ? pct(summary.gate_macro_f1_final) : 'Not recorded', isNum(summary.gate_macro_f1_start) ? `from ${pct(summary.gate_macro_f1_start)}` : '')}
-        ${tile('Last accepted split', lastCycle ? `Cycle ${lastCycle}` : 'None', cyclesDone ? `of ${plural(cyclesDone, 'cycle')}` : '')}
+        ${tile('Last accepted split', lastCycle ? `Iteration ${lastCycle}` : 'None', cyclesDone ? `of ${plural(cyclesDone, 'iteration')}` : '')}
       </div>
       ${chart ? `<div class="tvc">
           <p class="tvc-title">System macro F1 after each accepted split</p>
           ${legend}
           <div class="tvc-plot" tabindex="0" role="group" aria-label="Score by tree version. Arrow keys move between versions, Enter shows that version of the tree.">${chart.svg}<div class="tvc-tip" hidden></div></div>
         </div>
-        <details class="tv-table"><summary>Data table</summary><div class="tv-table-scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Cycle</th><th scope="col">Leaves</th><th scope="col">Validation macro F1</th><th scope="col">Benchmark (test) macro F1</th></tr></thead><tbody>${rows}</tbody></table></div></details>`
+        <details class="tv-table"><summary>Data table</summary><div class="tv-table-scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Iteration</th><th scope="col">Leaves</th><th scope="col">Validation macro F1</th><th scope="col">Benchmark (test) macro F1</th></tr></thead><tbody>${rows}</tbody></table></div></details>`
         : '<div class="tv-card-empty"><p>The chart appears once a split has been accepted.</p></div>'}`;
     bindChart();
     markChartVersion();
@@ -1642,7 +1642,7 @@
       cross.style.display = '';
       tip.replaceChildren();
       const head = document.createElement('b');
-      head.textContent = `${version.name}${position === 0 ? ', start' : (version.cycle != null ? `, cycle ${version.cycle}` : '')}`;
+      head.textContent = `${version.name}${position === 0 ? ', start' : (version.cycle != null ? `, iteration ${version.cycle}` : '')}`;
       tip.append(head);
       geometry.series.forEach(s => {
         const row = document.createElement('span');
@@ -1762,7 +1762,7 @@
       row('Cost per 1,000 decisions', 'Final policy on the benchmark (test) items', price(cost.cost_per_1k_decisions_usd), none, '<span class="tv-none">n/a</span>'),
       row('Model answers per decision', 'Per router or judge', isNum(cost.answers_per_decision) ? cost.answers_per_decision.toFixed(2) : none, graph ? '1.00' : none, graph && isNum(cost.answers_per_decision) ? deltaChip(cost.answers_per_decision, 1, 'lower', gap => `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)}`) : '<span class="tv-none">n/a</span>'),
       row('Cost of the whole run', 'Learning and readouts', price(experiment.cost_usd_total), graph ? (isNum(graph.cost_usd_total) ? money(graph.cost_usd_total) : none) : none, experiment.dry_run ? '<span class="tv-none">n/a</span>' : deltaChip(experiment.cost_usd_total, graph?.cost_usd_total, 'lower', moneyFormat)),
-      row('Cycles to the best gate score', '', experiment.summary?.iterations_to_best_gate ?? none, graph ? (graph.cycles_to_best_gate ?? 'none beat the start') : none, '<span class="tv-none">n/a</span>'),
+      row('Iterations to the best gate score', '', experiment.summary?.iterations_to_best_gate ?? none, graph ? (graph.cycles_to_best_gate ?? 'none beat the start') : none, '<span class="tv-none">n/a</span>'),
       row('Decisions that flip on a rerun', flips.length ? `${plural(flips.length, 'rerun')} of ${experiment.flip_rate.n} items` : '', flip == null ? none : pct(flip), '<span class="tv-none">Not measured</span>', '<span class="tv-none">n/a</span>')
     ].join('');
 
