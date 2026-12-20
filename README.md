@@ -28,15 +28,15 @@ The overview is the default landing page. It opens in dark mode, and the header 
 
 ### Names for the image sets
 
-RUSH uses the standard names (since 2026-12-20; older docs, data keys and flags still use the old ones):
+RUSH splits labeled images into two pools, development and benchmark (test) (names since 2026-12-20; older docs, data keys and flags still use the old ones):
 
-| Name | What it does | Older names you will still see |
-| --- | --- | --- |
-| Training set | The images the drafter learns from, a batch per cycle. | “fit”, “train pool”, `fit_ids`, `--batch-n` |
-| Validation set | Scores every proposed edit and decides keep or reject. It comes from the development pool and never reaches the drafter. | “gate”, “test”, “selection partition”, `gate_ids`, `--test-n` |
-| Held-out test set (benchmark) | Locked away from everything above and read once, at the end, to report a result. It never decides anything. | “validation”, “holdout”, “locked validation”, `validation_ids`, `--validation-final`, `--holdout-final` |
+| Pool | Set | What it does | Older names you will still see |
+| --- | --- | --- | --- |
+| Development | Training set | The images the drafter learns from, a batch per cycle. | “fit”, “train pool”, `fit_ids`, `--batch-n` |
+| Development | Validation set (the gate) | Scores every proposed edit and decides keep or reject. The same images every cycle; they never reach the drafter. | “gate”, “test”, “selection partition”, `gate_ids`, `--test-n` |
+| Benchmark (test) | Benchmark (test) set | Locked away from development and never seen until the end of the whole job, after all iterations. Read once per frozen policy to report a result; it never decides anything. | “held-out test”, “holdout”, “locked validation”, “validation” (no longer used for this set), `validation_ids`, `--validation-final`, `--holdout-final` |
 
-The validation set is read by every decision, so a policy slowly fits it; only the held-out test set gives an unbiased number. Use a held-out test set once per frozen policy; a set that has been read many times becomes a second validation set. In the data files `dev_golden` is the development pool (training and validation sets) and `holdout` is the locked pool behind the held-out test sets.
+“Validation” always means the development pool’s gate set, never the benchmark. The validation set is read by every decision, so a policy slowly fits it; only the benchmark (test) set gives an unbiased number. A benchmark set that has been read many times becomes a second validation set, so keep a fresh one for the final claim. In the data files `dev_golden` is the development pool. A graph run without a split plan can read two benchmarks: the cross-run benchmark (the data’s `validation` split, the same images every run, `--validation-final`) and the locked benchmark (the `holdout` pool, `--holdout-final`). With a split plan, `--validation-final` reads the plan’s locked benchmark ids, drawn from `holdout`; the tree arm has one benchmark. The GenAI sampler’s separate `benchmark` split is a benchmark set too.
 
 ### The gate: recall and FPR, not F1
 
@@ -48,6 +48,7 @@ The rule counts every validation (gate) item, with gen_ai as the positive class 
 - At least one of the two must strictly improve.
 - The same tolerance holds against the run’s starting policy, so small allowed regressions cannot add up over many cycles.
 - The slack is never less than one image’s worth of the rate (`--gate-min-items 1`), and `--gate-rel-tol` can add a share of the value before (off by default).
+- The images the edit changed must lean right (paired flip check, `--gate-flip-alpha 0.10`). Rates on 100 gate images move in steps of 2 to 3 points, so a “gain” can be two or three images flipping by chance. The check counts only the gate images whose answer changed from wrong to right (good flips) or right to wrong (bad flips), and passes when a one-sided sign test gives p ≤ 0.10. Four good flips and no bad one pass (p 0.0625); three and none do not (p 0.125); five good and one bad do not (p 0.109). `1` turns it off.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -58,8 +59,9 @@ The rule counts every validation (gate) item, with gen_ai as the positive class 
 | `--gate-abs-tol` | `0.0` | Optional floor for both rates at once. |
 | `--gate-basis` | `all` | `common` counts only the items both versions decided, as the F1 rule does. That basis cannot see an edit that makes the judges agree on more positives. |
 | `--gate-min-items` | `1` | The tolerance is at least this many images’ worth of each rate on the compared items: 1 / positives for recall, 1 / negatives for FPR. `0` turns it off. |
+| `--gate-flip-alpha` | `0.10` | The paired flip check: good flips must outnumber bad flips with a one-sided sign test p at or below this. `1` turns it off. |
 
-Why fixed amounts: the first setting, 5% relative, was very strict on a small gate set. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. A fixed 0.03 means the same thing on every set: on 50 negatives it allows one extra false alarm, on 100 it allows three. On the first two runs (50 positives and 50 negatives on the gate) it made exactly the decisions the one-image rule made. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks and the anchor check), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
+Why fixed amounts: the first setting, 5% relative, was very strict on a small gate set. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. A fixed 0.03 means the same thing on every set: on 50 negatives it allows one extra false alarm, on 100 it allows three. On the first two runs (50 positives and 50 negatives on the gate) it made exactly the decisions the one-image rule made. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks, the anchor check, and `flips_good`, `flips_bad`, `flip_p`, `flip_ok`), `gate.flips` (the image ids each way and the counts by true class), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
 
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 
@@ -132,7 +134,7 @@ Expand the full 70k MNIST set locally from the committed archive, then resample 
   --n-train 2000 --n-val 500 --seed 20260703 --source-root ~/Downloads/mnist_png --force
 ```
 
-Use the same underlying source tree and seed to reproduce the full GenAI manifest. The default sizes are 2,000 development items (training and validation), 1,000 holdout items (held-out test) and 200 benchmark items with seed 20260510.
+Use the same underlying source tree and seed to reproduce the full GenAI manifest. The default sizes are 2,000 development items (training and validation), 1,000 holdout items (benchmark) and 200 more benchmark items with seed 20260510.
 ```bash
 rsync -avh /path/to/genai/source-datasets/ \
   data/images/genai-classification/source-datasets/
@@ -194,7 +196,7 @@ Initial labels: `gen_ai` means likely fully/materially AI-generated or synthetic
 
 Expandable positives cover impossible hands/fingers/limbs, garbled text/logos/symbols, plastic skin, inconsistent perspective/reflections/shadows/geometry, and synthetic disclosure metadata/watermark/context. Boundary nodes cover photo editing, CGI/game/3D assets, and low-quality uncertain cases.
 
-Subject matter experts can correct any reference through independent review. Consensus helps prioritize cases. Keep legacy labels, model votes, arbiter decisions, SME canonical labels, tiers, and exports separate. Use reviewable Markdown/JSON graph diffs. Metrics must be split-aware, denominator-explicit, confidence-interval-aware, and based on gold/platinum labels. Held-out test, boundary and sentinel examples must not leak into prompts, policy tuning, or adaptive discovery. Adaptive batches improve coverage; sentinel/random batches measure prevalence. Seed metrics report `not_enough_data` until real media, truth, and paired predictions exist.
+Subject matter experts can correct any reference through independent review. Consensus helps prioritize cases. Keep legacy labels, model votes, arbiter decisions, SME canonical labels, tiers, and exports separate. Use reviewable Markdown/JSON graph diffs. Metrics must be split-aware, denominator-explicit, confidence-interval-aware, and based on gold/platinum labels. Benchmark, boundary and sentinel examples must not leak into prompts, policy tuning, or adaptive discovery. Adaptive batches improve coverage; sentinel/random batches measure prevalence. Seed metrics report `not_enough_data` until real media, truth, and paired predictions exist.
 
 ## Validate
 

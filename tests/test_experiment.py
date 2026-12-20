@@ -1716,8 +1716,9 @@ def _cmp(rb, ra, fb, fa, n=100):
 
 def _rule(comparison, **kwargs):
     """The rule with the 5% relative tolerance alone (the first setting,
-    04:40 UTC), so these tests keep checking the relative path."""
-    params = {"rel_tol": 0.05, "recall_tol": 0.0, "fpr_tol": 0.0}
+    04:40 UTC), so these tests keep checking the relative path. The flip
+    check is off here; its own tests are below."""
+    params = {"rel_tol": 0.05, "recall_tol": 0.0, "fpr_tol": 0.0, "flip_alpha": 1.0}
     params.update(kwargs)
     return exp.recall_fpr_rule(comparison, **params)
 
@@ -1861,7 +1862,11 @@ def test_gate_comparison_all_items_counts_undecided_as_not_flagged() -> None:
     assert (every["recall_before"], every["recall_after"]) == (0.5, 1.0)
     assert (every["fpr_before"], every["fpr_after"]) == (0.0, 0.0)  # undecided c: no alarm
     assert every["recall_unit"] == 0.5 and every["fpr_unit"] == 0.5
-    assert exp.recall_fpr_rule(every)["pass"]
+    assert every["flips"]["good"] == 1 and every["flips"]["bad"] == 0
+    assert exp.recall_fpr_rule(every, flip_alpha=1.0)["pass"]
+    # One good flip is a coin toss (p 0.5): the default flip check refuses it.
+    rule = exp.recall_fpr_rule(every)
+    assert not rule["pass"] and rule["reason"].startswith("could be chance")
     with pytest.raises(ValueError):
         exp.gate_comparison(before, after, truth, task=GENAI_BINARY, basis="some")
 
@@ -1874,3 +1879,92 @@ def test_one_image_of_slack_survives_rounded_rates() -> None:
     cmp = {**_cmp(round(19 / 24, 6), round(18 / 24, 6), 0.10, 0.05),
            "recall_unit": 1 / 24, "fpr_unit": 1 / 36}
     assert _rule(cmp, min_items=1)["pass"]
+
+
+# ---------------------------------------------------------------------------
+# Paired flip check (2026-12-20): count the gate images an edit changed
+
+
+def test_sign_test_p_values() -> None:
+    assert exp.sign_test_p(0, 0) == 1.0
+    assert exp.sign_test_p(3, 0) == pytest.approx(0.125)
+    assert exp.sign_test_p(4, 0) == pytest.approx(0.0625)
+    assert exp.sign_test_p(5, 1) == pytest.approx(7 / 64)
+    assert exp.sign_test_p(6, 1) == pytest.approx(8 / 128)
+    assert exp.sign_test_p(0, 3) == 1.0
+    assert exp.DEFAULT_GATE_FLIP_ALPHA == 0.10
+
+
+def _flip_votes(labels):
+    return [{"image_id": i, "model_id": "j1", "label": lab} for i, lab in labels.items()]
+
+
+def test_gate_comparison_counts_flips_by_true_class() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truth = {f"p{i}": "gen_ai" for i in range(6)}
+    truth.update({f"n{i}": "not_gen_ai" for i in range(6)})
+    before = {i: "not_gen_ai" for i in truth}          # every positive missed
+    after = dict(before)
+    for i in ("p0", "p1", "p2", "p3", "p4"):
+        after[i] = "gen_ai"                              # five misses fixed
+    after["n0"] = "gen_ai"                               # one new false alarm
+    cmp = exp.gate_comparison(_flip_votes(before), _flip_votes(after), truth,
+                              task=GENAI_BINARY, basis="all")
+    flips = cmp["flips"]
+    assert (flips["good"], flips["bad"]) == (5, 1)
+    assert flips["by_truth"] == {"gen_ai": {"good": 5, "bad": 0},
+                                 "not_gen_ai": {"good": 0, "bad": 1}}
+    assert flips["good_ids"] == ["p0", "p1", "p2", "p3", "p4"] and flips["bad_ids"] == ["n0"]
+    assert flips["sign_p"] == pytest.approx(7 / 64, abs=1e-6)
+    # Recall +5/6 with FPR +1/6: the rates alone would pass with a big
+    # enough FPR tolerance; the flips (5 vs 1, p 0.109) are not past 0.10.
+    rule = exp.recall_fpr_rule(cmp, fpr_tol=0.2)
+    assert rule["recall_ok"] and rule["fpr_ok"] and rule["improved"]
+    assert rule["flip_checked"] and not rule["flip_ok"] and not rule["pass"]
+    assert (rule["flips_good"], rule["flips_bad"]) == (5, 1)
+    assert "5 image(s) went wrong to right and 1 right to wrong" in rule["reason"]
+    assert exp.recall_fpr_rule(cmp, fpr_tol=0.2, flip_alpha=0.15)["pass"]
+    assert exp.recall_fpr_rule(cmp, fpr_tol=0.2, flip_alpha=1.0)["flip_checked"] is False
+
+
+def test_flip_check_passes_four_clean_fixes_and_names_them() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truth = {f"p{i}": "gen_ai" for i in range(10)}
+    truth.update({f"n{i}": "not_gen_ai" for i in range(10)})
+    before = {i: ("gen_ai" if i in ("p8", "p9") else "not_gen_ai") for i in truth}
+    after = dict(before)
+    for i in ("p0", "p1", "p2", "p3"):
+        after[i] = "gen_ai"
+    cmp = exp.gate_comparison(_flip_votes(before), _flip_votes(after), truth,
+                              task=GENAI_BINARY, basis="all")
+    rule = exp.recall_fpr_rule(cmp)
+    assert rule["pass"] and rule["flip_p"] == pytest.approx(0.0625)
+    assert "4 image(s) went wrong to right and 0 right to wrong" in rule["reason"]
+    # Three are not enough at the default.
+    after["p3"] = "not_gen_ai"
+    cmp = exp.gate_comparison(_flip_votes(before), _flip_votes(after), truth,
+                              task=GENAI_BINARY, basis="all")
+    assert not exp.recall_fpr_rule(cmp)["pass"]
+    with pytest.raises(ValueError):
+        exp.recall_fpr_rule(cmp, flip_alpha=0.0)
+
+
+def test_flip_check_multiclass_counts_exact_matches() -> None:
+    from pipeline.scoring.tasks import MNIST_MULTICLASS as MNIST_TASK
+
+    truth = {"a": "1", "b": "2", "c": "3"}
+    before = {"a": "7", "b": "2", "c": "3"}
+    after = {"a": "1", "b": "2", "c": "8"}
+    cmp = exp.gate_comparison(_flip_votes(before), _flip_votes(after), truth,
+                              task=MNIST_TASK, basis="all")
+    assert (cmp["flips"]["good"], cmp["flips"]["bad"]) == (1, 1)
+    assert cmp["flips"]["sign_p"] == pytest.approx(0.75)
+
+
+def test_gate_rule_text_names_the_flip_check() -> None:
+    text = exp.gate_rule_text("recall_fpr", rel_tol=0, abs_tol=0, epsilon=0)
+    assert "sign test p <= 0.1" in text
+    off = exp.gate_rule_text("recall_fpr", rel_tol=0, abs_tol=0, epsilon=0, flip_alpha=1.0)
+    assert "sign test" not in off

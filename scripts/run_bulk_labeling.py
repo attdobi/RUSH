@@ -114,6 +114,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="In-flight provider calls per provider (default 1; max recommended: 4).")
     parser.add_argument("--batch-size", type=int, default=20,
                         help="Images per logical provider batch (default 20).")
+    parser.add_argument("--batch-order", choices=["mixed", "id"], default="mixed",
+                        help="Which images share a multi-image call: mixed (default; a "
+                             "fixed hash of the id, so batches are not grouped by source "
+                             "or class) or id (sorted ids, the order before 2026-12-20).")
     parser.add_argument("--reasoning-effort", choices=["high", "xhigh"], default="xhigh",
                         help="OpenAI gpt-5.5 reasoning effort for this run (default: xhigh).")
     parser.add_argument(
@@ -399,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
         client_factory=factory,
         concurrency=args.concurrency,
         batch_size=args.batch_size,
+        batch_order=args.batch_order,
         allow_holdout=args.allow_holdout,
         dry_run=not args.live,
         reasoning_effort=args.reasoning_effort,

@@ -431,6 +431,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--gate-min-items", type=int, default=exp.DEFAULT_GATE_MIN_ITEMS,
                     help="recall_fpr: the allowance is at least this many images' worth of "
                          "each rate on the compared items (default 1; 0 turns it off).")
+    ap.add_argument("--gate-flip-alpha", type=float, default=exp.DEFAULT_GATE_FLIP_ALPHA,
+                    help="recall_fpr: the gate images an edit changed must lean right: "
+                         "good flips (wrong to right) outnumber bad flips (right to wrong) "
+                         "with a one-sided sign test p at or below this (default 0.10; "
+                         "4 good and 0 bad pass, 3 and 0 do not). 1 turns it off.")
     ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
                     default=exp.DEFAULT_GATE_BASIS,
                     help="recall_fpr: all (default) counts every gate item, undecided as "
@@ -547,6 +552,9 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] the --gate-*-tol options and --gate-min-items must be "
               "finite and >= 0",
               file=sys.stderr)
+        return 2
+    if not (math.isfinite(args.gate_flip_alpha) and 0 < args.gate_flip_alpha <= 1):
+        print("[experiment] --gate-flip-alpha must be in (0, 1]", file=sys.stderr)
         return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
@@ -670,7 +678,7 @@ def main(argv: list[str] | None = None) -> int:
         missing = [r.sample_id for r in validation_records
                    if not (ROOT / r.repo_rel_path).exists()]
         if missing:
-            print(f"[experiment] --validation-final: {len(missing)} validation images "
+            print(f"[experiment] --validation-final: {len(missing)} benchmark images "
                   f"missing on disk (first: {missing[0]}); re-run "
                   "scripts/build_mnist_validation_split.py or unpack_mnist.py",
                   file=sys.stderr)
@@ -718,6 +726,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_recall_tol": args.gate_recall_tol,
         "gate_fpr_tol": args.gate_fpr_tol,
         "gate_min_items": args.gate_min_items,
+        "gate_flip_alpha": args.gate_flip_alpha,
         "gate_basis": args.gate_basis,
         "strategy": args.strategy,
         "judge_models": models,
@@ -1401,6 +1410,7 @@ def main(argv: list[str] | None = None) -> int:
                     comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
                     recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                     min_items=args.gate_min_items, anchor=anchor_comparison,
+                    flip_alpha=args.gate_flip_alpha,
                 )
                 metric_pass = gate_rule["pass"]
             else:
@@ -1449,6 +1459,7 @@ def main(argv: list[str] | None = None) -> int:
                         abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
                         recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                         min_items=args.gate_min_items, basis=gate_basis,
+                        flip_alpha=args.gate_flip_alpha,
                     ),
                 )
                 n_gate_calls = len(usage_gate)
@@ -1507,6 +1518,8 @@ def main(argv: list[str] | None = None) -> int:
                 "recall_tol": args.gate_recall_tol,
                 "fpr_tol": args.gate_fpr_tol,
                 "min_items": args.gate_min_items,
+                "flip_alpha": args.gate_flip_alpha,
+                "flips": comparison.get("flips"),
                 "basis": gate_basis,
                 "system_exclude": sorted(gate_exclude),
                 "recall_before": comparison.get("recall_before"),
@@ -1623,7 +1636,7 @@ def main(argv: list[str] | None = None) -> int:
             if state["current_version"] != base_version:
                 plan.append(("final", state["current_version"]))
             for tag, version in plan:
-                _phase(f"benchmark readout: {version} on fixed validation "
+                _phase(f"benchmark readout: {version} on the fixed benchmark set "
                        f"({len(validation_ids)})")
                 run = _run_child(
                     models=models, area=area, sample_ids=validation_ids, manifest=manifest,

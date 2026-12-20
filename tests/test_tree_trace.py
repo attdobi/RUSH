@@ -218,7 +218,7 @@ def test_cascade_report_picks_on_gate_and_reads_validation(tmp_path: Path) -> No
         tree_run=run, model=None,
         escalation={"kind": "runs", "source": "x", "validation": val, "gate": None},
         escalate_model="system", key="soft")
-    assert report["picked_on"].startswith("validation items (optimistic")
+    assert report["picked_on"].startswith("benchmark items (optimistic")
 
 
 def test_second_source_alone_pays_for_ties_and_counts_them_wrong() -> None:
@@ -256,7 +256,7 @@ def test_cascade_markdown_keeps_its_table_whole() -> None:
         },
     }
     lines = render_markdown(report).splitlines()
-    start = lines.index("| Validation | Escalated | Macro F1 | Accuracy | Cost per 1,000 |")
+    start = lines.index("| Benchmark | Escalated | Macro F1 | Accuracy | Cost per 1,000 |")
     table = []
     for line in lines[start:]:
         if not line.startswith("|"):

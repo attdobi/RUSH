@@ -192,7 +192,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"Confidence: `{report['confidence_key']}`. Threshold picked on "
         f"{report['picked_on']}: **{report['picked'] and report['picked']['rule']}**.",
         "",
-        "| Validation | Escalated | Macro F1 | Accuracy | Cost per 1,000 |",
+        "| Benchmark | Escalated | Macro F1 | Accuracy | Cost per 1,000 |",
         "| --- | --- | --- | --- | --- |",
         f"| Tree alone | 0% | {_num(val['tree_alone']['macro_f1'])} | "
         f"{_num(val['tree_alone']['accuracy'])} | "
@@ -223,19 +223,19 @@ def render_markdown(report: Mapping[str, Any]) -> str:
             f"Label `{cut['positive']}` when the tree's soft P({cut['positive']}) is above "
             f"the cut. Picked on {cut['picked_on']}: **{cut['picked']['cut']:g}** "
             f"(gate accuracy {_num(cut['picked']['accuracy'])}). Rank AUC: gate "
-            f"{_num(cut['auc']['gate'])}, held-out test {_num(cut['auc']['validation'])}. "
+            f"{_num(cut['auc']['gate'])}, benchmark {_num(cut['auc']['validation'])}. "
             "Same answers and cost as the tree alone.", "",
-            "| Held-out test | Macro F1 | Accuracy |", "| --- | --- | --- |",
+            "| Benchmark | Macro F1 | Accuracy |", "| --- | --- | --- |",
             f"| Cut {cut['picked']['cut']:g} (picked on gate) | {_num(at['macro_f1'])} | "
             f"{_num(at['accuracy'])} |",
         ]
         if half:
             lines.append(f"| Cut 0.5 | {_num(half['macro_f1'])} | {_num(half['accuracy'])} |")
-        lines += ["", "| Cut | Gate accuracy | Held-out test accuracy |",
+        lines += ["", "| Cut | Validation (gate) accuracy | Benchmark accuracy |",
                   "| --- | --- | --- |"]
         for g, v in zip(cut["gate_curve"], cut["validation_curve"]):
             lines.append(f"| {g['cut']:g} | {_num(g['accuracy'])} | {_num(v['accuracy'])} |")
-    lines += ["", "## Held-out test curve", "",
+    lines += ["", "## Benchmark curve", "",
               "| Rule | Escalated | Macro F1 | Accuracy | Cost per 1,000 |",
               "| --- | --- | --- | --- | --- |"]
     for row in val["curve"]:
@@ -289,7 +289,7 @@ def build_report(
     else:
         gate_curve = []
         picked = trace.pick_threshold(val_curve)
-        picked_on = ("validation items (optimistic: the second source has no gate "
+        picked_on = ("benchmark items (optimistic: the second source has no gate "
                      "answers, so the threshold was tuned on the items it is scored on)")
     at_picked = None
     if picked is not None:

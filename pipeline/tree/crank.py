@@ -117,6 +117,7 @@ class TreeConfig:
     gate_fpr_tol: float = exp.DEFAULT_GATE_FPR_TOL
     gate_min_items: int = exp.DEFAULT_GATE_MIN_ITEMS
     gate_basis: str = exp.DEFAULT_GATE_BASIS
+    gate_flip_alpha: float = exp.DEFAULT_GATE_FLIP_ALPHA
     gate_mode: str = "metric"
     ask_scope: str = "path"
     examples_per_class: int = 4
@@ -152,6 +153,8 @@ class TreeConfig:
             raise ValueError("gate tolerances must be >= 0")
         if self.gate_basis not in exp.GATE_BASES:
             raise ValueError(f"gate_basis must be one of {exp.GATE_BASES}")
+        if not 0 < self.gate_flip_alpha <= 1:
+            raise ValueError("gate_flip_alpha must be in (0, 1]")
         if self.criterion not in growth.CRITERIA:
             raise ValueError(f"criterion must be one of {growth.CRITERIA}")
         if self.min_leaf < 1 or self.max_depth < 1 or self.max_leaves < 2:
@@ -795,7 +798,8 @@ class TreeCrank:
                                             abs_tol=cfg.gate_abs_tol,
                                             recall_tol=cfg.gate_recall_tol,
                                             fpr_tol=cfg.gate_fpr_tol,
-                                            min_items=cfg.gate_min_items, anchor=anchor)
+                                            min_items=cfg.gate_min_items, anchor=anchor,
+                                            flip_alpha=cfg.gate_flip_alpha)
             metric_pass = gate_rule["pass"]
         else:
             metric_pass = exp.metric_passes(
@@ -814,6 +818,8 @@ class TreeCrank:
             "recall_tol": cfg.gate_recall_tol,
             "fpr_tol": cfg.gate_fpr_tol,
             "min_items": cfg.gate_min_items,
+            "flip_alpha": cfg.gate_flip_alpha,
+            "flips": comparison.get("flips"),
             "basis": basis,
             "recall_before": comparison.get("recall_before"),
             "recall_after": comparison.get("recall_after"),

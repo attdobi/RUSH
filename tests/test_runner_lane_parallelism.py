@@ -10,6 +10,8 @@ relying on wall-clock timing.
 """
 from __future__ import annotations
 
+import pytest
+
 import threading
 import time
 
@@ -322,3 +324,26 @@ def test_two_hosted_models_same_provider_overlap(tmp_path) -> None:
         "is serializing models again (model-major starvation regression)"
     )
     assert summary.completed_calls == len(samples) * len(models)
+
+
+def test_batches_mix_images_instead_of_cutting_sorted_ids() -> None:
+    """2026-12-20: ids sort by source and class, so batches cut from id order
+    were mostly one class. The default order is a fixed hash of the id."""
+    from pipeline.runner import BATCH_ORDERS, _build_work_batches
+
+    assert BATCH_ORDERS == ("mixed", "id")
+    samples = _samples(40)
+    spec = [ModelSpec("openai/gpt-5.5")]
+    mixed = _build_work_batches(samples, spec, batch_size=10)
+    again = _build_work_batches(list(reversed(samples)), spec, batch_size=10)
+    ids = [[s.sample_id for s, _ in batch] for batch in mixed]
+    assert ids == [[s.sample_id for s, _ in batch] for batch in again]  # input order irrelevant
+    assert sorted(i for batch in ids for i in batch) == [s.sample_id for s in samples]
+    assert ids[0] != [f"dev_golden_{i:04d}" for i in range(10)]
+    old = _build_work_batches(samples, spec, batch_size=10, batch_order="id")
+    assert [s.sample_id for s, _ in old[0]] == [f"dev_golden_{i:04d}" for i in range(10)]
+    # One image per call keeps the historical sample-major order.
+    single = _build_work_batches(samples[:3], spec, batch_size=1)
+    assert [b[0][0].sample_id for b in single] == [s.sample_id for s in samples[:3]]
+    with pytest.raises(ValueError):
+        _build_work_batches(samples, spec, batch_size=10, batch_order="random")

@@ -104,6 +104,15 @@ DEFAULT_GATE_MIN_ITEMS = 1
 GATE_BASES = ("all", "common")
 DEFAULT_GATE_BASIS = "all"
 UNDECIDED = "__undecided__"
+# Paired flip check (2026-12-20, after Attila asked whether the gate is
+# "highly unstable per batch"): rates on 100 gate images move in steps of 2 to
+# 3 points, so a "gain" can be two or three images that flipped by chance. The
+# check counts only the gate images an edit changed: good flips (wrong to
+# right) against bad flips (right to wrong), and passes when a one-sided sign
+# test says the good ones outnumber the bad by more than chance, p <= alpha.
+# 1.0 turns it off. At 0.10, four good flips and no bad one pass (p 0.0625),
+# three and none do not (p 0.125).
+DEFAULT_GATE_FLIP_ALPHA = 0.10
 
 _EXPERIMENT_ID_RE = re.compile(r"^exp-[0-9]{8}T[0-9]{6}-[a-f0-9]{6}$")
 
@@ -918,14 +927,15 @@ def gate_comparison(
         result.update({"value_before": None, "value_after": None})
         return result
     truths = [truth_labels[i] for i in common]
+    preds_before = [before.get(i, UNDECIDED) for i in common]
+    preds_after = [after.get(i, UNDECIDED) for i in common]
     metrics_before = compute_multiclass_metrics(
-        [before.get(i, UNDECIDED) for i in common], truths, classes=task.classes,
-        abstain=task.abstain,
+        preds_before, truths, classes=task.classes, abstain=task.abstain,
     )
     metrics_after = compute_multiclass_metrics(
-        [after.get(i, UNDECIDED) for i in common], truths, classes=task.classes,
-        abstain=task.abstain,
+        preds_after, truths, classes=task.classes, abstain=task.abstain,
     )
+    result["flips"] = paired_flips(common, preds_before, preds_after, truths, task)
     result.update(
         {
             "value_before": metrics_before.get("macro_f1"),
@@ -989,6 +999,53 @@ def rate_units(truths: list[str], task: ScoringTask) -> dict[str, float | None]:
     return {"recall": recall_unit, "fpr": fpr_unit}
 
 
+def _item_correct(pred: str, truth: str, task: ScoringTask) -> bool:
+    """Binary task: right when flagged exactly when the truth is the positive
+    class (an undecided or abstained item counts as not flagged). Multiclass:
+    right when the decision is the true class."""
+    positive = task.positive_class
+    if positive is not None:
+        return (pred == positive) == (truth == positive)
+    return pred == truth
+
+
+def sign_test_p(good: int, bad: int) -> float:
+    """One-sided sign test: the chance of at least ``good`` good flips out of
+    ``good + bad`` if each flip were a fair coin. 1.0 when nothing flipped."""
+    n = good + bad
+    if n <= 0:
+        return 1.0
+    return sum(math.comb(n, k) for k in range(good, n + 1)) / 2 ** n
+
+
+def paired_flips(ids: list[str], preds_before: list[str], preds_after: list[str],
+                 truths: list[str], task: ScoringTask) -> dict[str, Any]:
+    """The gate images whose right/wrong status the edit changed.
+
+    ``good``: wrong before, right after; ``bad``: right before, wrong after.
+    ``by_truth`` splits both by true class, so on a binary task the positive
+    class's good flips are misses fixed and the negative class's bad flips are
+    new false alarms. ``sign_p`` is :func:`sign_test_p`."""
+    good_ids: list[str] = []
+    bad_ids: list[str] = []
+    by_truth: dict[str, dict[str, int]] = {}
+    for image_id, pb, pa, truth in zip(ids, preds_before, preds_after, truths):
+        right_before = _item_correct(pb, truth, task)
+        right_after = _item_correct(pa, truth, task)
+        if right_before == right_after:
+            continue
+        row = by_truth.setdefault(truth, {"good": 0, "bad": 0})
+        if right_after:
+            good_ids.append(image_id)
+            row["good"] += 1
+        else:
+            bad_ids.append(image_id)
+            row["bad"] += 1
+    return {"good": len(good_ids), "bad": len(bad_ids),
+            "sign_p": round(sign_test_p(len(good_ids), len(bad_ids)), 6),
+            "good_ids": good_ids, "bad_ids": bad_ids, "by_truth": by_truth}
+
+
 _RATE_EPS = 2e-6  # rates are stored rounded to 6 decimals
 
 
@@ -1006,6 +1063,7 @@ def recall_fpr_rule(
     recall_tol: float = DEFAULT_GATE_RECALL_TOL,
     fpr_tol: float = DEFAULT_GATE_FPR_TOL,
     anchor: dict[str, Any] | None = None,
+    flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA,
 ) -> dict[str, Any]:
     """The 2D gate. Pass when, on the same gate items:
 
@@ -1016,13 +1074,19 @@ def recall_fpr_rule(
     * at least one of the two strictly improves, and
     * against the run's starting policy (``anchor``, a ``gate_comparison``
       of the start against the candidate), neither has drifted past the same
-      slack: small regressions may not add up over the cycles.
+      slack: small regressions may not add up over the cycles, and
+    * the images the edit changed are more than a coin flip: good flips
+      (wrong to right) outnumber bad flips (right to wrong) with a one-sided
+      sign test p <= ``flip_alpha`` (1.0 turns this off; a comparison with
+      no ``flips`` record, such as an older one, is not checked).
 
     ``comparison`` is :func:`gate_comparison`'s result for current vs
     candidate. Returns the decision with every number it used.
     """
     if min(rel_tol, abs_tol, min_items, recall_tol, fpr_tol) < 0:
         raise ValueError("gate tolerances must be >= 0")
+    if not 0 < flip_alpha <= 1:
+        raise ValueError("flip_alpha must be in (0, 1]")
     recall_abs, fpr_abs = max(abs_tol, recall_tol), max(abs_tol, fpr_tol)
     rb, ra = comparison.get("recall_before"), comparison.get("recall_after")
     fb, fa = comparison.get("fpr_before"), comparison.get("fpr_after")
@@ -1032,7 +1096,13 @@ def recall_fpr_rule(
         "recall_unit": comparison.get("recall_unit"), "fpr_unit": comparison.get("fpr_unit"),
         "basis": comparison.get("rates_basis"), "n_common": comparison.get("n_common"),
         "recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
+        "flip_alpha": flip_alpha,
     }
+    flips = comparison.get("flips")
+    flip_checked = flip_alpha < 1 and isinstance(flips, dict)
+    if isinstance(flips, dict):
+        out.update({"flips_good": flips.get("good"), "flips_bad": flips.get("bad"),
+                    "flip_p": flips.get("sign_p")})
     if None in (rb, ra, fb, fa):
         out.update({"pass": False, "reason": "recall or FPR could not be measured on the "
                     "common gate items"})
@@ -1063,9 +1133,17 @@ def recall_fpr_rule(
         out["anchor"] = {"recall_start": arb, "recall_candidate": ara, "fpr_start": afb,
                          "fpr_candidate": afa, "n_common": anchor.get("n_common"),
                          "ok": anchor_ok}
-    passed = recall_ok and fpr_ok and improved and anchor_ok
+    flip_ok = True
+    if flip_checked:
+        flip_ok = float(flips.get("sign_p", 1.0)) <= flip_alpha + 1e-9
+    out.update({"flip_checked": flip_checked, "flip_ok": flip_ok})
+    passed = recall_ok and fpr_ok and improved and anchor_ok and flip_ok
     if passed:
         reason = "neither rate regressed past its tolerance and at least one improved"
+        if flip_checked:
+            reason += (f"; {flips.get('good')} image(s) went wrong to right and "
+                       f"{flips.get('bad')} right to wrong (sign test p "
+                       f"{float(flips.get('sign_p', 1.0)):.3f})")
     else:
         # Every failed check, in a fixed order, so the record never hides one.
         reasons = []
@@ -1076,6 +1154,10 @@ def recall_fpr_rule(
                            f"{recall_slack:.4f}")
         if not fpr_ok:
             reasons.append(f"FPR rose {fa - fb:.4f}, more than its tolerance {fpr_slack:.4f}")
+        if not flip_ok:
+            reasons.append(f"could be chance: {flips.get('good')} image(s) went wrong to "
+                           f"right and {flips.get('bad')} right to wrong (sign test p "
+                           f"{float(flips.get('sign_p', 1.0)):.3f} > {flip_alpha:g})")
         if not anchor_ok:
             reasons.append("drifted past the tolerance against the run's starting policy")
         reason = "; ".join(reasons)
@@ -1105,7 +1187,8 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
                    min_items: int = DEFAULT_GATE_MIN_ITEMS,
                    basis: str = DEFAULT_GATE_BASIS,
                    recall_tol: float = DEFAULT_GATE_RECALL_TOL,
-                   fpr_tol: float = DEFAULT_GATE_FPR_TOL) -> str:
+                   fpr_tol: float = DEFAULT_GATE_FPR_TOL,
+                   flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA) -> str:
     """One paragraph for the gate agent: which hard rule ``metric_pass`` applied."""
     if objective == "macro_f1":
         return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
@@ -1118,8 +1201,12 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
         + f"recall may fall by at most {max(recall_tol, abs_tol):g} and FPR may rise by at "
         f"most {max(fpr_tol, abs_tol):g} (or, if larger, {rel_tol:g} x the value before or "
         f"{min_items} image(s) worth of that rate on the compared items); at least "
-        "one of the two must strictly improve; and neither may drift past that tolerance "
-        "against the run's starting policy. metric_pass already applies this rule; the F1 "
+        "one of the two must strictly improve; neither may drift past that tolerance "
+        "against the run's starting policy"
+        + (f"; and the gate images the edit changed must lean right: more went wrong to "
+           f"right than right to wrong, with a one-sided sign test p <= {flip_alpha:g}"
+           if flip_alpha < 1 else "")
+        + ". metric_pass already applies this rule; the F1 "
         "values are context only. Read comparison_coverage for the numbers. Weigh a rising "
         "FPR heavily: in trust and safety work it is the costly error."
     )
@@ -1140,8 +1227,9 @@ def metric_passes(
 
 GATE_SYSTEM_PROMPT = (
     "You are RUSH's PPO acceptance gate for policy-prompt updates. A candidate "
-    "policy edit was evaluated on the held-out test partition. The hard rule: "
-    "ACCEPT only if the system-of-judges macro-F1 on test improved "
+    "policy edit was evaluated on the validation (gate) partition, which the "
+    "drafter never saw. The hard rule: "
+    "ACCEPT only if the system-of-judges macro-F1 on it improved "
     "(value_after > value_before + epsilon). You may SKIP a metric-passing "
     "candidate when the edit itself is unsound — e.g. it leaks ground-truth "
     "answers, overfits to named examples instead of stating a general "
@@ -1174,7 +1262,7 @@ GATE_SYSTEM_PROMPT = (
 GATE_AGENT_ONLY_SYSTEM_PROMPT = (
     "You are RUSH's acceptance CRITIC for policy-prompt updates — in this run "
     "your verdict alone decides; there is no hard metric rule. A candidate "
-    "policy edit was evaluated on the held-out test partition and the metric "
+    "policy edit was evaluated on the validation (gate) partition and the metric "
     "comparison (value_before/value_after, per-judge tables, comparison "
     "coverage) is supplied as ADVISORY evidence: weigh it, but you may accept "
     "an edit whose metric did not improve if the edit is sound and clearly "

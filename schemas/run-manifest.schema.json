@@ -103,6 +103,11 @@
       "minimum": 1,
       "description": "Requested maximum images per logical provider batch."
     },
+    "batch_order": {
+      "type": "string",
+      "enum": ["mixed", "id"],
+      "description": "Which images share a multi-image call: mixed (a fixed hash of the id, no grouping by source or class) or id (sorted ids, the order before 2026-12-20)."
+    },
     "effective_batches": {
       "type": "integer",
       "minimum": 0,

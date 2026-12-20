@@ -471,6 +471,18 @@ def _model_runtime_config(
     return out
 
 
+# How images are grouped into multi-image calls (2026-12-20). Manifest ids
+# sort by source and class, so batches cut from id order were mostly one class
+# from one source (15 of 20 batches of ten on a 200-image benchmark run), and a
+# judge reading ten AI images side by side is not reading production traffic.
+# "mixed" (default) orders the images by a fixed hash of their id before
+# cutting batches: the same images always land in the same batches, with no
+# grouping by source or class. "id" keeps the old order.
+BATCH_ORDERS = ("mixed", "id")
+DEFAULT_BATCH_ORDER = "mixed"
+_BATCH_ORDER_SALT = "rush-batch-order-v1:"
+
+
 def _initial_manifest(
     *,
     run_id: str,
@@ -487,6 +499,7 @@ def _initial_manifest(
     expected_calls: int,
     dry_run: bool,
     batch_size: int = 20,
+    batch_order: str = DEFAULT_BATCH_ORDER,
     effective_batches: int = 0,
     reasoning_effort: str | None = None,
     area: str = "Generative_AI",
@@ -529,6 +542,7 @@ def _initial_manifest(
         "sampling_version": sampling_version,
         "concurrency": concurrency,
         "batch_size": batch_size,
+        "batch_order": batch_order,
         "effective_batches": effective_batches,
         "image_prep": {
             "longest_edge_px": IMAGE_PREP_LONGEST_EDGE_PX,
@@ -577,25 +591,37 @@ def _chunked(
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
+
+
+def _mixed_order(selected: list[SampleRecord]) -> list[SampleRecord]:
+    return sorted(selected, key=lambda r: hashlib.sha256(
+        (_BATCH_ORDER_SALT + r.sample_id).encode("utf-8")).hexdigest())
+
+
 def _build_work_batches(
     selected: list[SampleRecord],
     model_specs: list[ModelSpec],
     *,
     batch_size: int,
+    batch_order: str = DEFAULT_BATCH_ORDER,
 ) -> list[list[tuple[SampleRecord, ModelSpec]]]:
     """Build deterministic logical provider batches.
 
     ``batch_size=1`` intentionally preserves the historical sample-major
     dispatch order byte-for-byte. Larger batches group by model because one
     provider batch call can only target one concrete model. Local models keep
-    singleton dispatch even when API models are batched.
+    singleton dispatch even when API models are batched. ``batch_order``
+    (:data:`BATCH_ORDERS`) says which images share a call.
     """
+    if batch_order not in BATCH_ORDERS:
+        raise ValueError(f"batch_order must be one of {BATCH_ORDERS}")
     if batch_size == 1:
         return [[(s, m)] for s in selected for m in model_specs]
 
+    ordered = _mixed_order(selected) if batch_order == "mixed" else selected
     batches: list[list[tuple[SampleRecord, ModelSpec]]] = []
     for spec in model_specs:
-        model_pairs = [(sample, spec) for sample in selected]
+        model_pairs = [(sample, spec) for sample in ordered]
         spec_batch_size = 1 if spec.model_id.startswith("local/") else batch_size
         batches.extend(_chunked(model_pairs, spec_batch_size))
     return batches
@@ -676,6 +702,7 @@ def run_labeling(
     policy_version: str | None = None,
     compressed_models: frozenset[str] | set[str] | None = None,
     label_cache: bool = False,
+    batch_order: str = DEFAULT_BATCH_ORDER,
 ) -> RunSummary:
     """Execute one labeling run.
 
@@ -793,7 +820,8 @@ def run_labeling(
 
     sample_ids_sorted = [r.sample_id for r in selected]
     expected = len(sample_ids_sorted) * len(model_specs)
-    batches = _build_work_batches(selected, model_specs, batch_size=batch_size)
+    batches = _build_work_batches(selected, model_specs, batch_size=batch_size,
+                                  batch_order=batch_order)
     effective_batches = len(batches)
     started_at = _utcnow_iso()
 
@@ -813,6 +841,7 @@ def run_labeling(
         limit=limit,
         concurrency=concurrency,
         batch_size=batch_size,
+        batch_order=batch_order,
         effective_batches=effective_batches,
         expected_calls=expected,
         dry_run=dry_run,

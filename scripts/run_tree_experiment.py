@@ -172,6 +172,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--gate-min-items", type=int, default=exp.DEFAULT_GATE_MIN_ITEMS,
                     help="recall_fpr: the allowance is at least this many images' worth of "
                          "each rate on the compared items (default 1; 0 turns it off).")
+    ap.add_argument("--gate-flip-alpha", type=float, default=exp.DEFAULT_GATE_FLIP_ALPHA,
+                    help="recall_fpr: the gate images an edit changed must lean right: "
+                         "good flips (wrong to right) outnumber bad flips (right to wrong) "
+                         "with a one-sided sign test p at or below this (default 0.10; "
+                         "4 good and 0 bad pass, 3 and 0 do not). 1 turns it off.")
     ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
                     default=exp.DEFAULT_GATE_BASIS,
                     help="recall_fpr: all (default) counts every gate item, undecided as "
@@ -227,6 +232,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         gate_rel_tol=args.gate_rel_tol, gate_abs_tol=args.gate_abs_tol,
         gate_recall_tol=args.gate_recall_tol, gate_fpr_tol=args.gate_fpr_tol,
         gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
+        gate_flip_alpha=args.gate_flip_alpha,
         gate_mode=args.gate_mode, ask_scope=args.ask_scope,
         drafter_context=args.drafter_context,
         allow_label_questions=args.allow_label_questions,
@@ -643,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
     if benchmark.get("final"):
         start = (benchmark["start"]["metrics"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
         final = (benchmark["final"]["metrics"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
-        print(f"{tag} validation system macro-F1 {start} -> {final} "
+        print(f"{tag} benchmark system macro-F1 {start} -> {final} "
               f"({benchmark['n']} locked {benchmark['split']} items)")
     document = benchmark.get("document") or {}
     if document.get("metrics"):
