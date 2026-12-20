@@ -171,7 +171,7 @@
         ${gate.comparison?.n_common ? `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)}${gate.comparison.n_expected ? ` of ${count(gate.comparison.n_expected)}` : ''} items</b></span>` : ''}
         <span class="audit-kv"><i>F1, for information</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)}</b></span>
         <span class="audit-kv"><i>Decided</i><b>${esc(label(gate.decision))}</b></span>
-      </div>${rule.reason ? `<p class="tt-line"><b>The rule:</b> ${esc(rule.reason)}</p>` : ''}` : gate ? `<div class="audit-kvs">
+      </div>${rule.reason ? `<p class="tt-line"><b>The rule:</b> ${esc((window.rushAudit?.ruleWords || String)(rule.reason))}</p>` : ''}` : gate ? `<div class="audit-kvs">
         <span class="audit-kv"><i>Gate metric</i><b>${esc(label(gate.metric || 'gate macro F1'))}</b></span>
         <span class="audit-kv"><i>Before and after</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)} ${delta(gate.value_before, gate.value_after)}</b></span>
         ${gate.comparison?.n_expected ? `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)} of ${count(gate.comparison.n_expected)} items</b></span>` : ''}
