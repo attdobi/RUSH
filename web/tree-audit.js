@@ -36,7 +36,7 @@
     ['drafter', 'Drafter'],
     ['candidates', 'Routing the candidates'],
     ['gate', 'Validation items'],
-    ['validation', 'Benchmark'],
+    ['validation', 'Benchmark (test)'],
     ['repeat', 'Repeat answers'],
     ['document', 'Whole-document judge']
   ];

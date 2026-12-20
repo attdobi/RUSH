@@ -295,7 +295,7 @@ function renderThumb(row) {
 function displaySplitLabel(row) {
   const raw = String(row?.split || row?.sample_set || '').trim();
   const normalized = raw.toLowerCase();
-  if (normalized === 'val' || normalized === 'validation' || normalized === 'holdout') return 'benchmark';
+  if (normalized === 'val' || normalized === 'validation' || normalized === 'holdout') return 'benchmark (test)';
   if (normalized === 'dev_golden') return 'development';
   return raw || 'unknown';
 }
@@ -352,7 +352,7 @@ function renderSummaryStrip() {
   const dev = summary.n_dev_golden ?? summary.bySplit?.dev_golden ?? 0;
   const holdout = summary.n_holdout ?? summary.bySplit?.holdout ?? 0;
   const leakage = demoState.result?.leakageChecks?.ok ? '✓' : 'review';
-  strip.textContent = `${total} records · ${dev} development / ${holdout} benchmark · class ${classRatio(summary)} · seed ${summary.seed || readSamplerOptions().seed} · leakage ${leakage}`;
+  strip.textContent = `${total} records · ${dev} development / ${holdout} benchmark (test) · class ${classRatio(summary)} · seed ${summary.seed || readSamplerOptions().seed} · leakage ${leakage}`;
   strip.hidden = false;
 }
 
@@ -1014,7 +1014,7 @@ function splitKind(value) {
 function splitLabel(value) {
   const kind = splitKind(value);
   if (kind === 'train') return 'development';
-  if (kind === 'test') return 'benchmark';
+  if (kind === 'test') return 'benchmark (test)';
   return value ? String(value) : 'not exported';
 }
 
@@ -1049,9 +1049,9 @@ function scoreSplitValue() {
 }
 
 function scoreSplitPhrase(split) {
-  if (split === 'all') return 'development + benchmark';
+  if (split === 'all') return 'development + benchmark (test)';
   if (splitKind(split) === 'train') return 'development only';
-  if (splitKind(split) === 'test') return 'benchmark only';
+  if (splitKind(split) === 'test') return 'benchmark (test) only';
   return split || 'all';
 }
 
@@ -1350,7 +1350,7 @@ function renderResidualMisalignments() {
       ${residualRowTable(trainRows, 'None — clean split.')}
     </article>
     <article class="residual-lane test-lane">
-      <header><span>Benchmark residuals</span><strong>${testRows.length}</strong></header>
+      <header><span>Benchmark (test) residuals</span><strong>${testRows.length}</strong></header>
       ${residualRowTable(testRows, 'None — clean split.')}
     </article>
     ${unknownRows.length ? `<article class="residual-lane residual-unknown"><header><span>Unassigned residual rows</span><strong>${unknownRows.length}</strong></header>${residualRowTable(unknownRows, '')}</article>` : ''}

@@ -34,8 +34,8 @@
         <text x="128" y="176" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">DATA — seeded splits</text>
         <text x="44" y="200" fill="var(--muted)" font-size="11">training batch N · new each cycle</text>
         <text x="44" y="220" fill="var(--muted)" font-size="11">validation V · fixed (the gate’s)</text>
-        <text x="44" y="240" fill="var(--muted)" font-size="11">locked benchmark · end of job</text>
-        <text x="44" y="260" fill="var(--muted)" font-size="11">cross-run benchmark · fixed</text>
+        <text x="44" y="240" fill="var(--muted)" font-size="11">benchmark (test) · locked, at end</text>
+        <text x="44" y="260" fill="var(--muted)" font-size="11">benchmark (test) · cross-run</text>
         <text x="44" y="285" fill="var(--muted)" font-size="10" font-style="italic">same seed ⇒ same data path</text>
 
         <!-- Judge panel -->
@@ -156,8 +156,8 @@
         <text x="195" y="176" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">DATA — seeded splits</text>
         <text x="42" y="198" fill="var(--muted)" font-size="10.5">development: training batch N · new each cycle</text>
         <text x="42" y="215" fill="var(--muted)" font-size="10.5">development: validation V · fixed, the gate’s</text>
-        <text x="42" y="232" fill="var(--muted)" font-size="10.5">benchmark: locked · read at the end of the job</text>
-        <text x="42" y="249" fill="var(--muted)" font-size="10.5">benchmark: cross-run · same images every run</text>
+        <text x="42" y="232" fill="var(--muted)" font-size="10.5">benchmark (test): locked · read at the end of the job</text>
+        <text x="42" y="249" fill="var(--muted)" font-size="10.5">benchmark (test): cross-run · same images every run</text>
         <text x="195" y="270" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">same seed ⇒ same data path</text>
 
         <!-- Judge panel -->
@@ -248,7 +248,7 @@
     <section class="about-section">
       <h3>Who does what</h3>
       <p>The judges label the inputs independently. The drafter reads selected examples and proposes a patch to the policy graph. The default gate compares the panel’s recall and false positive rate on the validation set before and after the patch, each within a small tolerance (see the next section). The optional critic can veto a passing edit. Critic only and ungated modes are separate experiments.</p>
-      <p>Reviewers can revisit labels and inspect decisions. A production release would also require an independent audit and explicit Policy approval of the exact version. A validation set the gate has read again and again cannot supply that audit; a benchmark can.</p>
+      <p>Reviewers can revisit labels and inspect decisions. A production release would also require an independent audit and explicit Policy approval of the exact version. A validation set the gate has read again and again cannot supply that audit; a benchmark (test) can.</p>
     </section>
     </div>
     </details>
@@ -257,14 +257,14 @@
     <section class="about-section about-section--span">
       <h3>Each cycle is a step of descent</h3>
       <p>RUSH tunes the judges’ instructions the way gradient descent tunes weights. The wrong answers on a training batch are the gradient. The drafter turns them into one small edit, a step. The gate decides whether to take the step, by scoring the edited instructions on a fixed validation set.</p>
-      <h3>Development and benchmark</h3>
-      <p>The images are split in two, and the two never overlap. Development is what a run learns from and decides on. The benchmark is held out until the whole job ends.</p>
+      <h3>Development and benchmark (test)</h3>
+      <p>The images are split in two, and the two never overlap. Development is what a run learns from and decides on. The benchmark (test) is held out until the whole job ends, and “validation” only ever means the gate’s set.</p>
       <ul>
         <li><strong>Training set</strong> (development): a new batch each cycle. The judges’ wrong answers on it are what the drafter learns from.</li>
         <li><strong>Validation set</strong> (development): fixed when the run starts. The gate scores every proposed edit on it and keeps or rejects the edit. Because it decides, it is read again and again, so its scores flatter the final policy.</li>
-        <li><strong>Benchmark</strong>: held-out images scored only at the end of the job; they never decide anything. The cross-run benchmark keeps the same images for every run, so runs can be compared. The locked benchmark is drawn from the locked pool.</li>
+        <li><strong>Benchmark (test)</strong>: held-out images scored only at the end of the job; they never decide anything. The cross-run benchmark keeps the same images for every run, so runs can be compared. The locked benchmark is drawn from the locked pool.</li>
       </ul>
-      <p>Older runs, the data files and the command-line flags keep earlier names: the validation set appears as test or selection, and the benchmark as holdout or validation.</p>
+      <p>Older runs, the data files and the command-line flags keep earlier names: the validation set appears as test or selection, and the benchmark (test) as holdout or validation.</p>
       <h3>Why not F1</h3>
       <p>F1 folds two kinds of error into one number, so it can rise while one of them gets worse. A made-up example with 20 generated and 20 real images:</p>
       <table class="about-compare">
@@ -405,7 +405,7 @@
     <div class="doc-body">
     <section class="about-section about-section--span" id="about-knobs">
       <h3>Run settings</h3>
-      <p>The gate uses the validation set. Keep a benchmark apart for an independent evaluation. Actual sizes depend on the available manifest.</p>
+      <p>The gate uses the validation set. Keep a benchmark (test) apart for an independent evaluation. Actual sizes depend on the available manifest.</p>
       <table class="about-knob-table">
         <thead><tr><th>Knob</th><th>Default</th><th>What it does</th></tr></thead>
         <tbody>
@@ -431,7 +431,7 @@
           <tr><td>Deweight noncompliant</td><td>On</td><td>Excludes judges with near constant votes from the panel decision. Inspect class balance before interpreting this signal.</td></tr>
           <tr><td>Randomize validation per cycle</td><td>Off</td><td>Draw another validation batch and rescore the incumbent on it. The added calls cost extra.</td></tr>
           <tr><td>Corrupt labels</td><td>0% random</td><td>Changes a seeded fraction of the eligible pool in memory for the experiment. The maximum is 60%. Historical labels remain intact.</td></tr>
-          <tr><td>Benchmark readout</td><td>When available</td><td>Score the starting and final versions on the cross-run benchmark, the same held-out images for every run. Reading it again and again turns it into a validation set, so a fresh audit needs new benchmark images.</td></tr>
+          <tr><td>Benchmark readout</td><td>When available</td><td>Score the starting and final versions on the cross-run benchmark (test), the same held-out images for every run. Reading it again and again turns it into a validation set, so a fresh audit needs new benchmark images.</td></tr>
           <tr><td>Parallelism</td><td>4 · API/CLI only</td><td>Concurrent labeling calls per judge; hosted judges of one provider run side by side in a shared, per-model-sized pool. The web launcher pins 4 (the validator's cap); the CLI takes <code>--concurrency</code>.</td></tr>
         </tbody>
       </table>

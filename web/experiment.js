@@ -838,7 +838,7 @@
         <div><span>Policy</span><strong>${flowHtml(esc(exp.base_version), esc(exp.current_version))}${policyMoved ? '' : ' <small>unchanged</small>'}</strong></div>
         <div><span>Accepted edits</span><strong>${accepted.length} <small>in ${Math.max(0, cycles.length - 1)} completed cycles</small>${pips ? `<b class="hx-pips" aria-hidden="true">${pips}</b>` : ''}</strong></div>
         <div><span>Validation F1</span><strong>${flowHtml(fmtPct(f1Start), fmtPct(f1Now))} ${deltaChip(f1Start, f1Now)}</strong></div>
-        <div><span>Splits</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)}/cycle</b><b><i>benchmark</i> locked</b></strong></div>
+        <div><span>Splits</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)}/cycle</b><b><i>benchmark (test)</i> locked</b></strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'Off <small>accepts every edit</small>'
           : `${modelHtml(exp.gate_model || 'metric rule')} <small>${esc(gateMode)}${(exp.gate_persona && exp.gate_mode !== 'metric_only') ? ` · ${esc(exp.gate_persona)}` : ''}</small>`}</strong></div>
@@ -2039,9 +2039,9 @@
         </dl>
       </div>`;
     };
-    blocks.push(readout(state.current?.holdout, 'Locked benchmark', 'untouched by the loop'));
+    blocks.push(readout(state.current?.holdout, 'Locked benchmark (test)', 'untouched by the loop'));
     blocks.push(readout(state.current?.benchmark,
-      'Cross-run benchmark', 'the same images every run, comparable across runs'));
+      'Cross-run benchmark (test)', 'the same images every run, comparable across runs'));
     host.innerHTML = blocks.filter(Boolean).join('');
   }
 

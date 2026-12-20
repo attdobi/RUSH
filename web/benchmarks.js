@@ -173,8 +173,8 @@
             ${fact('Cycles', esc(e.k_max ?? '—'))}${fact('Training batch', esc(e.batch_n ?? '—'))}${fact('Validation set', esc(e.test_n ?? '—'))}
           </dl>
         </details></td>
-        <td data-field="Benchmark F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
-        <td data-field="Locked benchmark F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>
+        <td data-field="Benchmark (test) F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
+        <td data-field="Locked benchmark (test) F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>
         <td data-field="Cost" data-col="cost">${fmtUsd(e.cost_usd_total)}</td>
       </tr>`;
     }).join('');
@@ -186,8 +186,8 @@
           <th scope="col">Policy</th>
           <th scope="col" title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
           <th scope="col" title="Expand the drafter to see run settings">Setup</th>
-          <th scope="col" title="System macro-F1 on the cross-run benchmark (data name: validation split) under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1</th>
-          <th scope="col" title="Same readout on the locked benchmark (data name: holdout), when the run paid for it (--holdout-final)">Locked benchmark F1</th>
+          <th scope="col" title="System macro-F1 on the cross-run benchmark (data name: validation split) under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark (test) F1</th>
+          <th scope="col" title="Same readout on the locked benchmark (data name: holdout), when the run paid for it (--holdout-final)">Locked benchmark (test) F1</th>
           <th scope="col" data-col="cost">Cost</th>
         </tr></thead>
         <tbody>${rows}</tbody>

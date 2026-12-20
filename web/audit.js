@@ -35,7 +35,7 @@
     if (!m) return text.replace(/_/g, ' ') || 'gate metric';
     const who = m[2] === 'system' ? 'panel' : m[2];
     // Data keys keep their old names: "test" is the validation set (the gate's), "validation" the benchmark.
-    const set = { test: 'validation set', train: 'training set', validation: 'benchmark' }[m[1]];
+    const set = { test: 'validation set', train: 'training set', validation: 'benchmark (test)' }[m[1]];
     return `${METRIC_WORDS[m[3]] || m[3].replace(/_/g, ' ')} of the ${who} on the ${set}`;
   }
 
@@ -327,7 +327,7 @@
     if (exp.status !== 'completed') return '<small title="Not recorded on its own: the run total also holds the unfinished cycle">—</small>';
     const rest = typeof total === 'number' ? total - spent : null;
     return rest !== null && rest > 0.00005
-      ? `<b title="The run's total less its cycles: the baseline run on the validation set and the benchmark">${a.fmtUsd(rest)}</b><small>baseline and benchmark</small>`
+      ? `<b title="The run's total less its cycles: the baseline run on the validation set and the benchmark (test)">${a.fmtUsd(rest)}</b><small>baseline and benchmark</small>`
       : '<small>—</small>';
   }
 
