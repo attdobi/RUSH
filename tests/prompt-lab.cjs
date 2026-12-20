@@ -147,6 +147,20 @@ async function checkDataset(page, demo, label, other, source) {
     for (const step of ['batch', 'evidence', 'edit', 'gate', 'effect', 'record']) {
       assert.ok(await at('#labAudit .audit-step--' + step).isVisible(), 'The case file has the ' + step + ' step');
     }
+    // The recall against false positives plot has one point per kept step and per scored candidate,
+    // and a point opens its cycle.
+    await at('#labAudit .audit-trade-svg .audit-hit').first().waitFor();
+    const hits = await at('#labAudit .audit-trade-svg .audit-hit').count();
+    assert.ok(hits >= 2, 'The plot has a point for the start and each kept step');
+    // Centre it first: the sticky top bar covers a point scrolled to the very top.
+    await page.evaluate(() => document.querySelector('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').scrollIntoView({ block: 'center' }));
+    await at('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').click();
+    await page.waitForFunction(() => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === '0');
+    await at('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').hover();
+    await at('#labAudit .audit-trade-tip:not([hidden])').waitFor();
+    assert.match(await at('#labAudit .audit-trade-tip').innerText(), /Recall/);
+    await at('#labAudit .audit-col[data-audit-k="' + cycle + '"]').click();
+    console.log(demo, 'recall against false positives:', hits, 'points, a point opens its cycle');
     await at('#labAudit [data-audit-anchors] .experiment-anchor-card, #labAudit [data-audit-anchors] .hint').first().waitFor();
     await at('#labAudit [data-audit-diff] > summary').click();
     await at('#labAudit .audit-diff-body .experiment-diff-block, #labAudit .audit-diff-body .hint:not(:first-child), #labAudit .audit-diff-body code').first().waitFor();
@@ -166,7 +180,7 @@ async function checkDataset(page, demo, label, other, source) {
     // Play and the guideline's history follow the run's own versions, not every version of the area.
     const path = await page.evaluate(() => window.rushPolicyGraph.lineageFor()?.versions || null);
     if (path) {
-      assert.match(await at('#policyGraphPlay').getAttribute('title'), /^Play how run #\d+ grew the policy: /);
+      assert.match(await at('#policyGraphPlay').getAttribute('title'), path.length > 1 ? /^Play how run #\d+ grew the policy: / : /^Run #\d+ kept no edit/);
       if (!(await at('#policyNodeRecord details[data-fold="history"][open]').count())) await at('#policyNodeRecord details[data-fold="history"] > summary').click();
       await at('#policyNodeRecord .pgx-along').waitFor();
       const listed = (await at('#policyNodeRecord .pgx-history .pgx-version').allInnerTexts()).map(v => v.trim());

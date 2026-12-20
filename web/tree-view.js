@@ -476,7 +476,11 @@
     if (run.simulated) bits.push('simulated');
     else if (run.dry_run) bits.push('dry run');
     else if (run.status && run.status !== 'completed') bits.push(String(run.status).replace(/_/g, ' '));
-    return `<option value="${esc(run.experiment_id)}">${esc(run.experiment_id.replace(/^texp-/, ''))} · ${esc(bits.join(' · '))}</option>`;
+    // "texp-20261220T040007-19172d" reads as "Tree run, Dec 20 04:00 UTC"; the id stays in the tooltip.
+    const m = /^texp-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(run.experiment_id || '');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const name = m ? `Tree run, ${months[Number(m[2]) - 1] || m[2]} ${Number(m[3])} ${m[4]}:${m[5]} UTC` : run.experiment_id.replace(/^texp-/, '');
+    return `<option value="${esc(run.experiment_id)}" title="${esc(run.experiment_id)}">${esc(name)} · ${esc(bits.join(' · '))}</option>`;
   }
 
   function renderHead() {

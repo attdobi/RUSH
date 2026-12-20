@@ -44,7 +44,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r97` (ninth round, third commit). Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r98` (ninth round, fourth commit). Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `tree-audit.js`, `lab.js`, `audit.js`, `decision-tree.js`, `prompt-lab.js`. `audit.css` comes right after `lab.css`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -552,10 +552,28 @@ Same branch, after `861da81`. Asset string `rush-ui-r97`. The mini previewed `86
 - The split trail's head counted a cycle that tried no split as a try (the tree rerun read "2 splits tried" where the record has none). It now counts only tries ("No split tried in 2 cycles"), and a cycle with no split shows its call ledger, since it can still have spent money.
 - `tests/graph-follows-run.cjs` has the same Playwright loader fallback as the other browser tests.
 
+### Fourth commit: the recall and FPR gate on the site, a 2D plot, and the rest of the preview's findings
+
+Same branch, after `68785ab`. Asset string `rush-ui-r98`.
+
+Attila (20 December 2026, 04:40 UTC) moved the gate from macro F1 to recall and false positive rate, each with a small tolerance (about 5% relative, to be tested): F1 can rise while FPR slips, which he called catastrophic for trust and safety. Keep the 1D plots and add a 2D plot of recall against FPR with the rules learned at each step. The gate itself is PR 7 (branch `claude/project-thread-8i5h30`, `f6c3076`), which also owns the README and runbook text on the rule. This commit is the site's side.
+
+- **2D plot** (`web/audit.js`: `tradeHtml`, `tradeData`, `slackFor`, `drawTrade`, `tradeTip`; `.audit-trade*` in `web/audit.css`). "Recall against false positives" sits under the Audit head. False positive rate on x, recall on y, better is up and to the left. One point per policy in force (the start, then each kept cycle), joined by arrows; each dropped candidate is a hollow point on a dashed leg from the policy it tried to replace. Buttons pick the panel or one judge. The band is the box the gate allowed for the picked step: the recorded slack when the run was gated on recall and FPR, otherwise a what-if box (none, 2%, 5% or 10% relative, panel only) that says it is a what-if. Hover, focus or tap shows a card with recall and FPR before and after, the image count, up to five guidelines learned in that step (`c.learned`, else the edit summary) and why it was kept or dropped. Click, Enter or Space opens the cycle's case file. Points with identical scores are drawn 15 px apart so each can be reached. Axes fit the data.
+- **Rates, not F1, in the head.** On a two-class set the rates are those of the positive class (the class that is not named like `real`, `not_…`, `benign`); macro FPR equals macro FNR there and hid which error moved. MNIST uses macro averages. The head shows recall and false positive flows; the lanes keep F1.
+- **The new gate record.** When `gate.objective` is `recall_fpr`, the case file's gate step shows recall and FPR before and after, each with its slack and whether it stayed inside, the check against the run's start, the images compared (`n_common`), macro F1 for information and `gate.rule.reason` as recorded. The tree's split trail does the same. Runs without an objective read as before (macro F1).
+- **The mini's findings on `861da81` with real data:** the gate's image count against the panel's is explained (the gate compares only images both versions decided); "wrong answers" counts images with at least one wrong answer; under `agent_only` the head and case file say the agent decided alone and the metric was recorded, not required; a failed cycle (drafter error, no effective change, scoring failure) says why once and no longer shows the previous cycle's scores; the baseline's cost is the total minus the cycles; a skipped cycle's chip reads Skipped; tree trail rows fit a 402 px phone; a tree cycle with no split shows its note and call ledger; reject reasons and tiny gains read in words and enough digits; "incl. 1 unclear"; tree run picker labels with date, seed and split count; vote chips and the truth label wrap; 44 px targets on touch screens; the hollow stop marker is visible.
+- **A run that kept no edit** plays and lists only its one version.
+- **Fast run switch** (`loadDetail` in `web/experiment.js`): only the newest request paints, and the poll timer of the previous run is cleared. Picking run A then run B quickly could end on A when A answered last. `tests/run-switch-race.cjs` fails without the fix.
+- **About** (`web/reference.js`): a new fold, "The gate: recall and false positives, not F1" (`#about-gate`), between Architecture and Scoring: each cycle as a step of descent, a made-up 20 and 20 example where F1 rises while FPR quadruples, the rule with its slack, the defaults, the small-set caveat, and that earlier runs were gated on F1. The diagram labels and "Who does what" name recall and FPR; Run settings has Gate objective and Tolerance rows (CLI only), and ε applies only under `macro_f1`. The example table has its own class, `.about-compare` in `web/review.css`, so it stays a table on phones. **This text describes PR 7's gate: release it together with PR 7 or after it.**
+- Checks in a cloud clone with the MNIST runs and a hand-built GenAI run that was not committed: `tests/prompt-lab.cjs`, `tests/smoke.cjs` at 390 and 1440, `tests/graph-follows-run.cjs`, `tests/run-switch-race.cjs`, `tests/test_public_hygiene.py` and `node --check` on every `web/*.js` passed; `tests/layout.cjs` (MNIST) passed 320 to 1366 and stopped at the Summary detail row as before.
+
 ### Known, not fixed
 
 - "Read the diff" of a dropped edit needs the proposal on the server. A clone has none, so it says so.
 - Real GenAI runs, Firefox, Safari and a real phone were not seen.
+- The 2D plot has only been seen on MNIST runs and a hand-built GenAI run; no recorded run carries the new gate record yet (`gate.objective`, `gate.rule`, `learned`), so the recorded band and learned rules were seen only in that hand-built run.
+- The what-if band is drawn from the panel's own scores; it is not what the gate did unless the run recorded a recall and FPR rule.
+- Gate objective and tolerances are CLI only; the run form uses the defaults. Until PR 7 is on the server, runs started from the site still gate on macro F1, which is why the About text must wait for PR 7.
 
 ## Checks
 

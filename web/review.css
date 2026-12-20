@@ -57,6 +57,9 @@
 .about-doc .about-tier-table .ui-chip {font-weight:650}
 .about-doc .about-knob-table td:nth-child(2) {min-width:11ch;max-width:30ch;white-space:normal;color:var(--text);font-variant-numeric:tabular-nums}
 .about-doc .about-knob-table td:last-child {min-width:32ch}
+/* A small before and after table (About, the gate): stays a table on phones. */
+.about-doc .about-compare {max-width:560px}
+.about-doc .about-compare :is(th,td):not(:first-child) {width:8ch;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--text)}
 
 /* Architecture diagram. The boxes and labels take their fills from the tokens. */
 .about-doc .about-arch {margin:0 0 36px}

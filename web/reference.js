@@ -79,12 +79,12 @@
         <text x="920" y="408" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">CANDIDATE EVAL</text>
         <text x="920" y="432" text-anchor="middle" fill="var(--muted)" font-size="11">the same judge panel re-labels</text>
         <text x="920" y="450" text-anchor="middle" fill="var(--muted)" font-size="11">the fixed test T under G ⊕ e</text>
-        <text x="920" y="472" text-anchor="middle" fill="var(--muted)" font-size="11">→ F1 before vs after</text>
+        <text x="920" y="472" text-anchor="middle" fill="var(--muted)" font-size="11">→ recall and FPR before vs after</text>
 
         <!-- Gate -->
         <rect x="430" y="380" width="300" height="110" rx="14" class="arch-node" stroke="var(--gold)" stroke-width="1.6"/>
         <text x="580" y="406" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">GATE</text>
-        <text x="580" y="428" text-anchor="middle" fill="var(--muted)" font-size="11">metric rule (default): accept ⇔ F1 improves + ε</text>
+        <text x="580" y="428" text-anchor="middle" fill="var(--muted)" font-size="11">metric rule (default): recall ↑, FPR ↓, within a tolerance</text>
         <text x="580" y="446" text-anchor="middle" fill="var(--muted)" font-size="11">optional gate agent — the acceptance critic</text>
         <text x="580" y="462" text-anchor="middle" fill="var(--muted)" font-size="11">(persona: lenient · moderate · strict)</text>
         <text x="580" y="481" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">verdicts only · never edits</text>
@@ -198,12 +198,12 @@
         <rect x="24" y="940" width="342" height="110" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="195" y="968" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">CANDIDATE EVAL</text>
         <text x="195" y="992" text-anchor="middle" fill="var(--muted)" font-size="10.5">the same judge panel re-labels the fixed test T</text>
-        <text x="195" y="1010" text-anchor="middle" fill="var(--muted)" font-size="10.5">under G ⊕ e → F1 before vs after</text>
+        <text x="195" y="1010" text-anchor="middle" fill="var(--muted)" font-size="10.5">under G ⊕ e → recall and FPR before vs after</text>
 
         <!-- Gate -->
         <rect x="24" y="1100" width="342" height="122" rx="14" class="arch-node" stroke="var(--gold)" stroke-width="1.6"/>
         <text x="195" y="1126" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">GATE</text>
-        <text x="195" y="1148" text-anchor="middle" fill="var(--muted)" font-size="10.5">metric rule (default): accept ⇔ F1 improves + ε</text>
+        <text x="195" y="1148" text-anchor="middle" fill="var(--muted)" font-size="10.5">metric rule (default): recall ↑, FPR ↓, within a tolerance</text>
         <text x="195" y="1166" text-anchor="middle" fill="var(--muted)" font-size="10.5">optional gate agent — the acceptance critic</text>
         <text x="195" y="1182" text-anchor="middle" fill="var(--muted)" font-size="10.5">(persona: lenient · moderate · strict)</text>
         <text x="195" y="1204" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">verdicts only · never edits</text>
@@ -247,8 +247,37 @@
 
     <section class="about-section">
       <h3>Who does what</h3>
-      <p>The judges label the inputs independently. The drafter reads selected examples and proposes a patch to the policy graph. The default metric gate compares the panel’s macro F1 on the selection set before and after the patch. The optional critic can veto a passing edit. Critic only and ungated modes are separate experiments.</p>
+      <p>The judges label the inputs independently. The drafter reads selected examples and proposes a patch to the policy graph. The default gate compares the panel’s recall and false positive rate on the selection set before and after the patch, each within a small tolerance (see the next section). The optional critic can veto a passing edit. Critic only and ungated modes are separate experiments.</p>
       <p>Reviewers can revisit labels and inspect decisions. A production release would also require an independent audit and explicit Policy approval of the exact version. A repeated selection set cannot supply that audit.</p>
+    </section>
+    </div>
+    </details>
+    <details class="doc-fold" id="about-gate"><summary><span>The gate: recall and false positives, not F1</span><small>Why one score is not enough, and how far a step may slip</small></summary>
+    <div class="doc-body">
+    <section class="about-section about-section--span">
+      <h3>Each cycle is a step of descent</h3>
+      <p>RUSH tunes the judges’ instructions the way gradient descent tunes weights. The wrong answers on a training batch are the gradient. The drafter turns them into one small edit, a step. The gate decides whether to take the step, by scoring the edited instructions on a fixed selection set.</p>
+      <h3>Why not F1</h3>
+      <p>F1 folds two kinds of error into one number, so it can rise while one of them gets worse. A made-up example with 20 generated and 20 real images:</p>
+      <table class="about-compare">
+        <thead><tr><th>Measure</th><th>Before</th><th>After</th></tr></thead>
+        <tbody>
+          <tr><td>Recall: generated images caught</td><td>70%</td><td>90%</td></tr>
+          <tr><td>False positive rate: real images flagged</td><td>5%</td><td>20%</td></tr>
+          <tr><td>Macro F1</td><td>82.2%</td><td>85.0%</td></tr>
+        </tbody>
+      </table>
+      <p>F1 went up, and four times as many real images were flagged. In trust and safety work a false positive is a real person’s content taken down, so that step must not pass. The gate therefore watches the two rates separately: raise recall and lower false positives, while keeping time and cost down.</p>
+      <h3>The rule</h3>
+      <p>The gate compares the two versions on the images both of them decided. On a two-class set the rates are those of the generated (positive) class; with more classes they are macro averages.</p>
+      <ul>
+        <li>Recall may fall by at most its slack: the larger of the relative tolerance times the recall before, and the absolute tolerance.</li>
+        <li>The false positive rate may rise by at most its own slack, worked out the same way.</li>
+        <li>At least one of the two must strictly improve.</li>
+        <li>The same check holds against the policy the run started from, so small allowed losses cannot add up over many cycles.</li>
+      </ul>
+      <p>The defaults are a 5% relative tolerance and no absolute floor, a first guess to be tested. Some slack matters: with two objectives, a step that costs a little on one can open the way to a better policy a few cycles later. On a small selection set a relative tolerance is strict. With 50 real images, one extra false positive moves the rate by 2 points, while 5% of a 10% rate is half a point; an absolute tolerance of 0.02 allows one image of give in 50.</p>
+      <p>F1 is still recorded, and the Prompt lab keeps its F1 lanes. Runs from before 20 December 2026 were gated on macro F1. The Prompt lab’s Audit part draws each run as a path of recall against false positives, with the band each step was allowed and the guidelines each step learned.</p>
     </section>
     </div>
     </details>
@@ -383,9 +412,11 @@
           <tr><td>Misaligned</td><td>15</td><td>The <strong>negatives</strong>: how many misaligned examples go to the drafter each cycle.</td></tr>
           <tr><td>Aligned</td><td>5</td><td>The <strong>positives</strong>: correctly-labeled images sent alongside, so the drafter sees what already works and does not over-correct (0 = off).</td></tr>
           <tr><td>Max changes</td><td>3</td><td>The edit clip: at most 3 node files touched per proposal (hard cap 5) — the trust region that keeps every step human-reviewable.</td></tr>
-          <tr><td>Gate mode</td><td>metric rule</td><td>Four modes: <strong>metric rule</strong> (the default — accept only on strict panel macro-F1 improvement); + agent veto (rule stays the hard wall, agent can only reject); critic agent only (the agent's verdict decides, metric recorded as advisory, never enforced; agent failure falls back to the rule); OFF (accept every edit — the unfiltered-drift demo).</td></tr>
+          <tr><td>Gate objective</td><td>recall and FPR · CLI only</td><td><code>recall_fpr</code> (the default): recall may not fall and the false positive rate may not rise by more than the tolerance, one of them must improve, and the same holds against the starting policy. <code>macro_f1</code> brings back the older rule. Set it with <code>--gate-objective</code>.</td></tr>
+          <tr><td>Tolerance</td><td>5% relative, 0 absolute · CLI only</td><td>How far a rate may move the wrong way in one step: the larger of the relative tolerance times its value before, and the absolute tolerance. Set them with <code>--gate-rel-tol</code> and <code>--gate-abs-tol</code>. A first guess, to be tested; 0.02 absolute gives one image of give on a set with 50 negatives.</td></tr>
+          <tr><td>Gate mode</td><td>metric rule</td><td>Four modes: <strong>metric rule</strong> (the default — accept only when the gate objective passes); + agent veto (rule stays the hard wall, agent can only reject); critic agent only (the agent's verdict decides, metric recorded as advisory, never enforced; agent failure falls back to the rule); OFF (accept every edit — the unfiltered-drift demo).</td></tr>
           <tr><td>Gate persona</td><td>lenient</td><td>The critic's stance, appended to its system prompt. <code>lenient</code>: a flat metric on a small test partition is sampling noise — skip only clear defects or large multi-judge regressions. <code>moderate</code>: weigh measured movement and structural value together. <code>strict</code>: any regression or unmeasured claimed value skips.</td></tr>
-          <tr><td><var>ε</var> (epsilon)</td><td>0 · API/CLI only</td><td>Extra margin the candidate must clear in the gate rule (accept iff F1<sub>after</sub> &gt; F1<sub>before</sub> + ε). Not on the run form yet — set it per run via the API payload or <code>--epsilon</code> on the CLI. ε&gt;0 is the first winner's-curse mitigation on the research list.</td></tr>
+          <tr><td><var>ε</var> (epsilon)</td><td>0 · API/CLI only</td><td>Only with the <code>macro_f1</code> objective: extra margin the candidate must clear (accept iff F1<sub>after</sub> &gt; F1<sub>before</sub> + ε). Not on the run form yet — set it per run via the API payload or <code>--epsilon</code> on the CLI. ε&gt;0 is the first winner's-curse mitigation on the research list.</td></tr>
           <tr><td>Label cache</td><td>On</td><td>Reuses eligible matching votes. A cache miss or unavailable cache can trigger a paid call in live mode.</td></tr>
           <tr><td>Deweight noncompliant</td><td>On</td><td>Excludes judges with near constant votes from the panel decision. Inspect class balance before interpreting this signal.</td></tr>
           <tr><td>Randomize test per cycle</td><td>Off</td><td>Draw another selection batch and rescore the incumbent on it. The added calls cost extra.</td></tr>

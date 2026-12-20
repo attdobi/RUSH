@@ -553,16 +553,26 @@
     $('#experimentSummary')?.setAttribute('aria-busy', String(busy));
   }
 
+  // Only the newest request may paint: on a fast switch from run A to run B, A's late answer
+  // (or a poll timer still set for A) must not replace B.
+  let detailSeq = 0;
   async function loadDetail(experimentId) {
     if (!experimentId) return;
+    const seq = ++detailSeq;
+    if (state.pollTimer) window.clearTimeout(state.pollTimer);
+    state.pollTimer = null;
+    let detail;
     try {
-      state.current = await window.rushApiGetJson(`/api/experiments/${encodeURIComponent(experimentId)}`);
+      detail = await window.rushApiGetJson(`/api/experiments/${encodeURIComponent(experimentId)}`);
     } catch (err) {
+      if (seq !== detailSeq) return;
       setRunBusy(false);
       $('#experimentStatusLine').textContent = `Failed to load ${experimentId} — retrying.`;
       schedulePoll();
       return;
     }
+    if (seq !== detailSeq) return;
+    state.current = detail;
     setRunBusy(false);
     renderDetail();
     schedulePoll();

@@ -331,10 +331,12 @@
     button.setAttribute('aria-pressed', String(play.on));
     button.innerHTML = play.on ? `${ICONS.pause}<span>Pause</span>` : `${ICONS.play}<span>Play</span>`;
     button.title = play.on ? 'Pause'
-      : run ? `Play how run #${run.run} grew the policy: ${list.join(', ')}`
+      : run && many ? `Play how run #${run.run} grew the policy: ${list.join(', ')}`
+      : run ? `Run #${run.run} kept no edit, so its policy stayed at ${list[0]}. Pick another version to step through them all.`
       : (many ? 'Step through every policy version from the first' : 'Playback needs at least two policy versions');
     button.setAttribute('aria-label', play.on ? 'Pause the playback of policy versions'
-      : run ? `Play how run #${run.run} grew the policy, ${list.length} versions` : 'Play the policy versions in order');
+      : run && many ? `Play how run #${run.run} grew the policy, ${list.length} versions`
+      : run ? `Play: run #${run.run} kept no edit` : 'Play the policy versions in order');
   }
 
   function pickVersion(version) {
@@ -1446,11 +1448,11 @@
     if (view && currentPayload && view.model) draw();
   }
 
-  // The run's own versions when the version on show is one of them and the run kept at least one edit.
+  // The run's own versions when the version on show is one of them. A run that kept no edit has one.
   function lineageFor(version = currentVersion) {
     if (!lineage || lineage.area !== policyGraphArea()) return null;
     const list = lineage.versions.filter(v => availableVersions.includes(v));
-    return list.length > 1 && list.includes(version) ? { ...lineage, versions: list } : null;
+    return list.length && list.includes(version) ? { ...lineage, versions: list } : null;
   }
 
   function playList() {

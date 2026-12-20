@@ -1544,8 +1544,13 @@
     const connections = connectionRows(node.id);
     const facts = [
       ['Links', plural(g.degree.get(node.id) || 0, 'guideline')],
-      ['In the policy since', record ? esc(record.first || '—') : waiting],
-      ['Last edited', record ? (record.edits ? esc(record.lastEdit) : 'Never') : waiting],
+      // Along a run, the facts are the run's: it may have started from a version that had a history.
+      history.run != null
+        ? [`In run #${history.run}`, record ? (record.first === history.versions[0] ? `from its start, ${esc(record.first)}` : `added in ${esc(record.first || '—')}`) : waiting]
+        : ['In the policy since', record ? esc(record.first || '—') : waiting],
+      history.run != null
+        ? ['Edited in the run', record ? (record.edits ? esc(record.lastEdit) : 'No') : waiting]
+        : ['Last edited', record ? (record.edits ? esc(record.lastEdit) : 'Never') : waiting],
       ['Length', chars != null ? `${count(chars)} characters` : '…'],
       front?.status ? ['Status', esc(front.status)] : null,
       front?.coverage_weight != null ? ['Coverage weight', esc(front.coverage_weight)] : null

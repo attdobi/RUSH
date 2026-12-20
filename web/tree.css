@@ -434,7 +434,10 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tt-head {display:grid;gap:4px;margin:0 0 12px}
 #policy-tree .tt-head h4 {display:flex;align-items:center;gap:10px;margin:0;font-size:18px;font-weight:630;letter-spacing:-.016em;color:var(--text)}
 #policy-tree .tt-head p {margin:0;max-width:78ch;font-size:14.5px;line-height:1.55;color:var(--muted)}
-#policy-tree .tt-rows {display:grid;gap:0;margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);overflow:hidden}
+#policy-tree .tt-rows {display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);overflow:hidden}
+/* Without min-width:0 an open row grows to its widest table and the list's overflow:hidden cuts it off. */
+#policy-tree :is(.tt-row,.tt-detail,.tt-detail-grid) {min-width:0}
+#policy-tree .tt-line {overflow-wrap:anywhere}
 #policy-tree .tt-row + .tt-row {border-top:1px solid var(--line)}
 #policy-tree .tt-row.is-shown {box-shadow:inset 3px 0 0 var(--nav-ink)}
 html[data-theme] main #experiment #policy-tree .tt-sum {

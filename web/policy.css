@@ -164,6 +164,7 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace {
 }
 html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:hover {background:var(--active)}
 html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
+@media (pointer:coarse) {html[data-theme] #policyGraphSvgWrap button.policy-legend-trace {min-height:44px}}
 @media (prefers-reduced-motion:no-preference) {
   #policyGraphSvg .policy-node:is(.is-grown-added,.is-grown-edited) .policy-node-grow {animation:pg-grow 1.6s var(--ease,ease) 2}
 }

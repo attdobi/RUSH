@@ -24,13 +24,14 @@ assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
         const request = route.request();
         const url = new URL(request.url());
         if (request.method() !== 'GET' || url.origin !== origin) return route.abort();
-        // Leave out the newest run (in a clone it ends on the newest version), so the run the
-        // page picks by default ends on an older one.
+        // Leave out the newest MNIST run (in a clone it ends on the newest version), so the run
+        // the page picks by default ends on an older one.
         if (/^\/api\/experiments$/.test(url.pathname)) {
           const response = await route.fetch();
           const body = await response.json();
           const runs = Array.isArray(body) ? body : body.experiments || body.items || [];
-          dropped = runs[0] ? String(runs[0].experiment_id || runs[0].id || '') : '';
+          const newest = runs.find(run => !run.area || run.area === 'MNIST_Digits');
+          dropped = newest ? String(newest.experiment_id || newest.id || '') : '';
           const rest = list => list.filter(run => String(run.experiment_id || run.id || '') !== dropped);
           if (Array.isArray(body)) return route.fulfill({ response, json: rest(body) });
           for (const key of Object.keys(body)) if (Array.isArray(body[key])) body[key] = rest(body[key]);
