@@ -85,7 +85,7 @@
     const mode = e.corrupt_mode === 'anchors' ? 'k=0 misaligned' : 'random';
     const pct = Math.round(e.corrupt_labels * 1000) / 10; // fraction -> percent
     return `<span class="experiment-chip experiment-chip--corrupted"
-      title="Protocol A label corruption: ${pct}% of this run's golden labels (${esc(mode)} pool) flipped in memory — ρ=${esc(e.corrupt_labels)}. The label store, adjudication queue, holdout, and fixed benchmark were untouched. This row measures corruption response — do NOT read it as a clean baseline.">corrupted ${pct}% ${esc(mode)}</span>`;
+      title="Protocol A label corruption: ${pct}% of this run's golden labels (${esc(mode)} pool) flipped in memory — ρ=${esc(e.corrupt_labels)}. The label store, adjudication queue, locked benchmark and cross-run benchmark were untouched. This row measures corruption response — do NOT read it as a clean baseline.">corrupted ${pct}% ${esc(mode)}</span>`;
   }
 
   const fact = (term, value) => `<div><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
@@ -170,11 +170,11 @@
           <dl class="result-facts">
             ${fact('Drafter', esc(optimizer))}
             ${fact('Anchors', anchors)}
-            ${fact('Cycles', esc(e.k_max ?? '—'))}${fact('Train batch', esc(e.batch_n ?? '—'))}${fact('Selection set', esc(e.test_n ?? '—'))}
+            ${fact('Cycles', esc(e.k_max ?? '—'))}${fact('Training batch', esc(e.batch_n ?? '—'))}${fact('Validation set', esc(e.test_n ?? '—'))}
           </dl>
         </details></td>
         <td data-field="Benchmark F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
-        <td data-field="Holdout F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>
+        <td data-field="Locked benchmark F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>
         <td data-field="Cost" data-col="cost">${fmtUsd(e.cost_usd_total)}</td>
       </tr>`;
     }).join('');
@@ -186,8 +186,8 @@
           <th scope="col">Policy</th>
           <th scope="col" title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
           <th scope="col" title="Expand the drafter to see run settings">Setup</th>
-          <th scope="col" title="System macro-F1 on the FIXED validation split under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1</th>
-          <th scope="col" title="Same readout on the locked holdout, when the run paid for it (--holdout-final)">Holdout F1</th>
+          <th scope="col" title="System macro-F1 on the cross-run benchmark (data name: validation split) under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1</th>
+          <th scope="col" title="Same readout on the locked benchmark (data name: holdout), when the run paid for it (--holdout-final)">Locked benchmark F1</th>
           <th scope="col" data-col="cost">Cost</th>
         </tr></thead>
         <tbody>${rows}</tbody>

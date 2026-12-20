@@ -492,8 +492,8 @@
       ? (state.runs.length ? 'Choose a recorded run to see its tree.' : 'No tree run is recorded for this dataset yet.')
       : [
         (experiment?.judge_models || []).length ? plural(experiment.judge_models.length, 'router') : '',
-        experiment?.splits?.gate_n ? `${experiment.splits.gate_n} gate items` : '',
-        experiment?.benchmark?.n ? `${experiment.benchmark.n} locked validation items` : ''
+        experiment?.splits?.gate_n ? `${experiment.splits.gate_n} validation items` : '',
+        experiment?.benchmark?.n ? `${experiment.benchmark.n} benchmark items` : ''
       ].filter(Boolean).join(' · ');
 
     const version = current();
@@ -839,7 +839,7 @@
     const where = node.depth ? `${plural(node.depth, 'answer')} in` : 'the start';
     const rows = [];
     if (question) rows.push(['Leads to', `${plural(node.below.leaves, 'leaf', 'leaves')}: ${labelList(node.below.labels)}`]);
-    if (node.flow && tree.root.flow) rows.push(['Fit answers', `${node.flow.n} of ${tree.root.flow.n} (${pct(node.flow.n / tree.root.flow.n, 0)})`]);
+    if (node.flow && tree.root.flow) rows.push(['Training answers', `${node.flow.n} of ${tree.root.flow.n} (${pct(node.flow.n / tree.root.flow.n, 0)})`]);
     const purity = question ? null : leafPurity(node);
     if (purity != null) rows.push(['Own label', `${pct(purity, 0)} of them`]);
     const p = node.provenance;
@@ -923,7 +923,7 @@
       <span class="tv-key-item"><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="tv-node-shape tv-key-leaf" x="3" y="2" width="24" height="14" rx="7"/></svg>leaf with its label</span>
       <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-yes" d="M1,4H29"/></svg>yes</span>
       <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-no" d="M1,4H29"/></svg>no</span>
-      ${version.tree.hasFlow ? `<span class="tv-key-item"><svg class="tv-key-line tv-key-flow" viewBox="0 0 30 8" aria-hidden="true"><path d="M3,4H27"/></svg>wider branch, more fit answers</span>
+      ${version.tree.hasFlow ? `<span class="tv-key-item"><svg class="tv-key-line tv-key-flow" viewBox="0 0 30 8" aria-hidden="true"><path d="M3,4H27"/></svg>wider branch, more training answers</span>
       <span class="tv-key-item"><i class="tv-key-meter" aria-hidden="true"><i></i></i>share of a leaf's answers with its label</span>` : ''}
       ${fresh}
       ${state.folded.size && [...state.folded].some(id => version.tree.nodes.get(id)?.kind === 'question') ? '<button type="button" class="tv-unfold" data-tv-action="unfold">Open all branches</button>' : ''}`;
@@ -972,8 +972,8 @@
     const rest = rows.slice(6).reduce((sum, [, count]) => sum + count, 0);
     const bar = ([label, count]) => `<li><span class="tv-mix-label">${esc(fullLabel(label))}</span><span class="tv-mix-track"><i style="width:${Math.max(2, (count / rows[0][1]) * 100).toFixed(1)}%"></i></span><span class="tv-mix-n">${count}</span></li>`;
     return `<div class="tv-block">
-        <h5>Fit answers that reached this node</h5>
-        <ul class="tv-mix" aria-label="Reference labels of the fit answers at this node">${shown.map(bar).join('')}${rest ? `<li><span class="tv-mix-label">Other labels</span><span class="tv-mix-track"></span><span class="tv-mix-n">${rest}</span></li>` : ''}</ul>
+        <h5>Training answers that reached this node</h5>
+        <ul class="tv-mix" aria-label="Reference labels of the training answers at this node">${shown.map(bar).join('')}${rest ? `<li><span class="tv-mix-label">Other labels</span><span class="tv-mix-track"></span><span class="tv-mix-n">${rest}</span></li>` : ''}</ul>
         <p class="tv-fine">${total} in total, counted once per router.</p>
       </div>`;
   }
@@ -988,7 +988,7 @@
       cells.push(['Longest path below', plural(node.below.height, 'question')]);
       cells.push(['Can end in', esc(labelList(node.below.labels, 4))]);
     }
-    if (node.flow && tree.root.flow) cells.push(['Fit answers here', `${node.flow.n} of ${tree.root.flow.n} (${pct(node.flow.n / tree.root.flow.n, 0)})`]);
+    if (node.flow && tree.root.flow) cells.push(['Training answers here', `${node.flow.n} of ${tree.root.flow.n} (${pct(node.flow.n / tree.root.flow.n, 0)})`]);
     const purity = node.kind === 'leaf' ? leafPurity(node) : null;
     if (purity != null) cells.push(['Answers with this label', pct(purity, 0)]);
     const p = node.provenance;
@@ -1173,8 +1173,8 @@
   function chartSvg(width) {
     const versions = state.versions;
     const series = [
-      { key: 'gate', name: 'Gate items', values: versions.map(v => v.gate) },
-      { key: 'validation', name: 'Locked validation', values: versions.map(v => v.validation) }
+      { key: 'gate', name: 'Validation items', values: versions.map(v => v.gate) },
+      { key: 'validation', name: 'Benchmark', values: versions.map(v => v.validation) }
     ].filter(s => s.values.some(isNum));
     if (!series.length || versions.length < 2) return null;
     const all = series.flatMap(s => s.values.filter(isNum));
@@ -1238,7 +1238,7 @@
     if (!els) return;
     const head = (chip = '') => `<header class="tv-card-head"><div><span class="ui-kicker">Convergence</span><h4>Does the tree settle?</h4></div>${chip}</header>`;
     if (state.example) {
-      els.convergence.innerHTML = `${head()}<div class="tv-card-empty"><p>After a tree run, this card plots the system macro F1 after each accepted split, on the gate items and on the locked validation items, and says whether splits were still being accepted when the run ended.</p></div>`;
+      els.convergence.innerHTML = `${head()}<div class="tv-card-empty"><p>After a tree run, this card plots the system macro F1 after each accepted split, on the validation items (the gate's) and on the benchmark items, and says whether splits were still being accepted when the run ended.</p></div>`;
       return;
     }
     const experiment = state.detail.experiment;
@@ -1268,7 +1268,7 @@
           ${legend}
           <div class="tvc-plot" tabindex="0" role="group" aria-label="Score by tree version. Arrow keys move between versions, Enter shows that version of the tree.">${chart.svg}<div class="tvc-tip" hidden></div></div>
         </div>
-        <details class="tv-table"><summary>Data table</summary><div class="tv-table-scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Cycle</th><th scope="col">Leaves</th><th scope="col">Gate macro F1</th><th scope="col">Validation macro F1</th></tr></thead><tbody>${rows}</tbody></table></div></details>`
+        <details class="tv-table"><summary>Data table</summary><div class="tv-table-scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Cycle</th><th scope="col">Leaves</th><th scope="col">Validation macro F1</th><th scope="col">Benchmark macro F1</th></tr></thead><tbody>${rows}</tbody></table></div></details>`
         : '<div class="tv-card-empty"><p>The chart appears once a split has been accepted.</p></div>'}`;
     bindChart();
     markChartVersion();
@@ -1378,7 +1378,7 @@
     if (!els) return;
     const head = (chip = '') => `<header class="tv-card-head"><div><span class="ui-kicker">Value</span><h4>Tree versus knowledge graph</h4></div>${chip}</header>`;
     if (state.example) {
-      els.value.innerHTML = `${head()}<div class="tv-card-empty"><p>When a tree run and a knowledge graph run share one split plan, this card sets them side by side on the locked validation items: recall, false positive rate, macro F1, cost and model calls per decision.</p></div>`;
+      els.value.innerHTML = `${head()}<div class="tv-card-empty"><p>When a tree run and a knowledge graph run share one split plan, this card sets them side by side on the benchmark items: recall, false positive rate, macro F1, cost and model calls per decision.</p></div>`;
       return;
     }
     const experiment = state.detail.experiment;
@@ -1399,7 +1399,7 @@
     const moneyFormat = gap => `${gap > 0 ? '+' : '−'}${money(Math.abs(gap))}`;
 
     if (!tree) {
-      els.value.innerHTML = `${head(flagged)}<div class="tv-card-empty"><p>This run has no validation readout. Run the tree arm with the validation step to fill this card.</p></div>`;
+      els.value.innerHTML = `${head(flagged)}<div class="tv-card-empty"><p>This run has no benchmark readout. Run the tree arm with the benchmark step to fill this card.</p></div>`;
       return;
     }
     // Rows are a grid with table roles, so a narrow card can stack the three values under the measure
@@ -1412,10 +1412,10 @@
     // A dry run calls no model, so a zero there is not a price.
     const price = value => (experiment.dry_run ? '<span class="tv-none">No charge in a dry run</span>' : (isNum(value) ? money(value) : none));
     const rows = [
-      row('Recall', `Locked validation${scope}`, pct(tree.recall), graphLeg ? pct(graphLeg.recall) : none, deltaChip(tree.recall, graphLeg?.recall, 'higher', ptsFormat)),
-      row('False positive rate', `Locked validation${scope}`, pct(tree.fpr), graphLeg ? pct(graphLeg.fpr) : none, deltaChip(tree.fpr, graphLeg?.fpr, 'lower', ptsFormat)),
-      row('Macro F1', `Locked validation, from ${start ? pct(start.macroF1) : 'the start'}`, pct(tree.macroF1), graphLeg ? pct(graphLeg.macroF1) : none, deltaChip(tree.macroF1, graphLeg?.macroF1, 'higher', ptsFormat)),
-      row('Cost per 1,000 decisions', 'Final policy on the validation items', price(cost.cost_per_1k_decisions_usd), none, '<span class="tv-none">n/a</span>'),
+      row('Recall', `Benchmark${scope}`, pct(tree.recall), graphLeg ? pct(graphLeg.recall) : none, deltaChip(tree.recall, graphLeg?.recall, 'higher', ptsFormat)),
+      row('False positive rate', `Benchmark${scope}`, pct(tree.fpr), graphLeg ? pct(graphLeg.fpr) : none, deltaChip(tree.fpr, graphLeg?.fpr, 'lower', ptsFormat)),
+      row('Macro F1', `Benchmark, from ${start ? pct(start.macroF1) : 'the start'}`, pct(tree.macroF1), graphLeg ? pct(graphLeg.macroF1) : none, deltaChip(tree.macroF1, graphLeg?.macroF1, 'higher', ptsFormat)),
+      row('Cost per 1,000 decisions', 'Final policy on the benchmark items', price(cost.cost_per_1k_decisions_usd), none, '<span class="tv-none">n/a</span>'),
       row('Model answers per decision', 'Per router or judge', isNum(cost.answers_per_decision) ? cost.answers_per_decision.toFixed(2) : none, graph ? '1.00' : none, graph && isNum(cost.answers_per_decision) ? deltaChip(cost.answers_per_decision, 1, 'lower', gap => `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(2)}`) : '<span class="tv-none">n/a</span>'),
       row('Cost of the whole run', 'Learning and readouts', price(experiment.cost_usd_total), graph ? (isNum(graph.cost_usd_total) ? money(graph.cost_usd_total) : none) : none, experiment.dry_run ? '<span class="tv-none">n/a</span>' : deltaChip(experiment.cost_usd_total, graph?.cost_usd_total, 'lower', moneyFormat)),
       row('Cycles to the best gate score', '', experiment.summary?.iterations_to_best_gate ?? none, graph ? (graph.cycles_to_best_gate ?? 'none beat the start') : none, '<span class="tv-none">n/a</span>'),
@@ -1428,10 +1428,10 @@
       const issues = [];
       if (!checks.both_live) issues.push('At least one arm is a dry run or simulated, so the difference is not a measurement.');
       if (!checks.same_models) issues.push('The two arms used different model panels.');
-      if (!checks.same_seed) issues.push('The two arms used different seeds, so their fit batches differ.');
+      if (!checks.same_seed) issues.push('The two arms used different seeds, so their training batches differ.');
       if (!checks.same_drafter) issues.push('The two arms used different drafter models.');
       if (!checks.both_completed) issues.push('At least one arm did not complete.');
-      if (!graphLeg) issues.push('The knowledge graph run has no validation readout.');
+      if (!graphLeg) issues.push('The knowledge graph run has no benchmark readout.');
       const picker = matched.length > 1
         ? `<label class="tv-pair-pick"><span>Knowledge graph run</span><select id="tvGraphRun">${matched.map((run, position) => `<option value="${position}" ${position === state.graphPick ? 'selected' : ''}>Run ${esc(run.run_number ?? '')} · seed ${esc(run.seed ?? '')}</option>`).join('')}</select></label>`
         : `<p class="tv-fine">Compared with knowledge graph run ${esc(graph.run_number ?? graph.experiment_id)}, ${esc(graph.base_version || '')} to ${esc(graph.current_version || '')}. Both arms used the same split plan.</p>`;
@@ -1442,7 +1442,7 @@
     }
     els.value.innerHTML = `${head(flagged)}
       <p class="tv-card-lede">The tree earns its place if it holds recall and the false positive rate while a decision costs less, or improves them at the same cost.</p>
-      <div class="tv-pairs${graph ? ' is-paired' : ''}" role="table" aria-label="Tree and knowledge graph on the locked validation items">
+      <div class="tv-pairs${graph ? ' is-paired' : ''}" role="table" aria-label="Tree and knowledge graph on the benchmark items">
         <div class="tv-pairs-head" role="row"><span role="columnheader">Measure</span><span role="columnheader">${treeName}</span>${graph ? `<span role="columnheader">Knowledge graph ${esc(graph.current_version || '')}</span><span role="columnheader">Tree minus graph</span>` : ''}</div>
         ${rows}
       </div>

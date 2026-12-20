@@ -837,8 +837,8 @@
         <div><span>Run</span><strong>#${esc(exp.run_number)} <small>seed ${esc(exp.seed)}</small>${exp.dry_run ? ' <em class="ui-chip">dry-run</em>' : ''}</strong></div>
         <div><span>Policy</span><strong>${flowHtml(esc(exp.base_version), esc(exp.current_version))}${policyMoved ? '' : ' <small>unchanged</small>'}</strong></div>
         <div><span>Accepted edits</span><strong>${accepted.length} <small>in ${Math.max(0, cycles.length - 1)} completed cycles</small>${pips ? `<b class="hx-pips" aria-hidden="true">${pips}</b>` : ''}</strong></div>
-        <div><span>Selection F1</span><strong>${flowHtml(fmtPct(f1Start), fmtPct(f1Now))} ${deltaChip(f1Start, f1Now)}</strong></div>
-        <div><span>Splits</span><strong class="hx-kv"><b><i>selection</i> ${esc(exp.test_n)}</b><b><i>batch</i> ${esc(exp.batch_n)}/cycle</b><b><i>holdout</i> locked</b></strong></div>
+        <div><span>Validation F1</span><strong>${flowHtml(fmtPct(f1Start), fmtPct(f1Now))} ${deltaChip(f1Start, f1Now)}</strong></div>
+        <div><span>Splits</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)}/cycle</b><b><i>benchmark</i> locked</b></strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'Off <small>accepts every edit</small>'
           : `${modelHtml(exp.gate_model || 'metric rule')} <small>${esc(gateMode)}${(exp.gate_persona && exp.gate_mode !== 'metric_only') ? ` · ${esc(exp.gate_persona)}` : ''}</small>`}</strong></div>
@@ -968,7 +968,7 @@
     if (!parts) { el.innerHTML = ''; return; }
     const line = (cls) => `<svg class="lc-key lc-sys ${cls}" viewBox="0 0 26 12" width="26" height="12" aria-hidden="true" focusable="false"><line class="lc-key-line" x1="1" y1="6" x2="25" y2="6"/></svg>`;
     const mark = (inner) => `<svg class="lc-key lc-sys" viewBox="0 0 14 12" width="14" height="12" aria-hidden="true" focusable="false">${inner}</svg>`;
-    const bits = [`${line('')}Selection set`];
+    const bits = [`${line('')}Validation set`];
     if (parts.train) bits.push(`${line('lc-key--train')}Training sample`);
     if (parts.accepted) bits.push(`${mark(`<path class="lc-xmark lc-xmark--accepted" d="${markerPath('up', 7, 6.4, 4.4)}"/>`)}Accepted step`);
     if (parts.ghost) bits.push(`${mark('<circle class="lc-ghost" cx="7" cy="6" r="4"/>')}Skipped candidate, system score`);
@@ -1435,7 +1435,7 @@
       const version = versionAt(slot.cycle);
       const anyTrain = slot.rows.some((row) => defined(row.train));
       const head = `<div class="lc-tip-head"><b>k=${esc(slot.k)}</b>${version ? `<span>${esc(version)}</span>` : ''}${statusChip(slot.cycle.status)}</div>`;
-      const cols = anyTrain ? '<div class="lc-tip-cols"><span></span><span></span><span>Selection</span><span>Train</span></div>' : '';
+      const cols = anyTrain ? '<div class="lc-tip-cols"><span></span><span></span><span>Validation</span><span>Training</span></div>' : '';
       const rows = [...slot.rows].sort((a, b) => b.s.system - a.s.system).map((row) => (
         `<div class="lc-tip-row${row.s.system ? ' lc-tip-row--sys' : ''}">${seriesKey(row.s.look)}<span class="lc-tip-name">${esc(row.s.name)}</span>`
         + `<b>${defined(row.test) ? fmt(row.test) : '—'}</b>${anyTrain ? `<b class="lc-tip-train">${defined(row.train) ? fmt(row.train) : '—'}</b>` : ''}</div>`
@@ -1460,7 +1460,7 @@
     const summaryText = sysPoints.length
       ? ` System majority ${fmt(sysPoints[0].v)} at k=${sysPoints[0].k}, ${fmt(sysPoints[sysPoints.length - 1].v)} at k=${sysPoints[sysPoints.length - 1].k}.`
       : '';
-    const chartName = `${metricLabel} on the selection set per ${xMode === 'steps' ? 'accepted policy step' : 'cycle'}, `
+    const chartName = `${metricLabel} on the validation set per ${xMode === 'steps' ? 'accepted policy step' : 'cycle'}, `
       + `${series.length} series.${summaryText}`;
 
     // -- paint -------------------------------------------------------------------
@@ -1540,7 +1540,7 @@
         chipValues((scorer) => {
           const row = slot.rows.find((r) => r.s.scorer === scorer);
           if (!row) return '—';
-          return `${defined(row.test) ? fmt(row.test) : '—'}${defined(row.train) ? `<i>train ${fmt(row.train)}</i>` : ''}`;
+          return `${defined(row.test) ? fmt(row.test) : '—'}${defined(row.train) ? `<i>training ${fmt(row.train)}</i>` : ''}`;
         });
         if (announce) live.textContent = slotText(slot);
         return;
@@ -1564,11 +1564,11 @@
     const tableSeries = legendSeries;
     const dataHost = $('#experimentChartData .lc-data-scroll');
     if (dataHost) dataHost.innerHTML = `<table class="lc-data-table">
-      <caption class="hx-sr">${esc(metricLabel)} on the selection set, by cycle</caption>
+      <caption class="hx-sr">${esc(metricLabel)} on the validation set, by cycle</caption>
       <thead><tr><th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col">Policy after</th>
         ${tableSeries.map((s) => `<th scope="col">${seriesKey(s.look)}${esc(s.name)}</th>`).join('')}
         ${anyGhost ? '<th scope="col">Candidate, system</th>' : ''}
-        ${showTrain ? tableSeries.map((s) => `<th scope="col">${esc(s.name)}, train</th>`).join('') : ''}
+        ${showTrain ? tableSeries.map((s) => `<th scope="col">${esc(s.name)}, training</th>`).join('') : ''}
       </tr></thead>
       <tbody>${cycles.map((c) => `<tr>
         <th scope="row">k=${esc(c.k)}</th><td>${statusChip(c.status)}</td>
@@ -1626,7 +1626,7 @@
       const nonCompliant = health && (health.compliant === false || health.degenerate === true);
       const complianceChip = nonCompliant
         ? ` <span class="experiment-chip experiment-chip--failed"
-            title="Non-compliant judge: ${Math.round((health.top_share || 0) * 100)}% of its train votes are '${esc(health.top_label || '')}' — it is not conditioning on the policy text, so no policy edit can improve it.${deweighted ? ' Deweighted: its votes are excluded from the system majority vote and the optimizer signal (this row stays for transparency).' : ''} Fix lives outside the policy: prompt compression, a lighter response contract, or drop it from the panel.">⚠ non-compliant${deweighted ? ' · deweighted' : ''}</span>`
+            title="Non-compliant judge: ${Math.round((health.top_share || 0) * 100)}% of its training votes are '${esc(health.top_label || '')}' — it is not conditioning on the policy text, so no policy edit can improve it.${deweighted ? ' Deweighted: its votes are excluded from the system majority vote and the optimizer signal (this row stays for transparency).' : ''} Fix lives outside the policy: prompt compression, a lighter response contract, or drop it from the panel.">⚠ non-compliant${deweighted ? ' · deweighted' : ''}</span>`
         : '';
       return `<tr class="${isSystem ? 'experiment-judge-system' : ''}">
         <td><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${complianceChip}</td>
@@ -1647,7 +1647,7 @@
         </tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
-      <p class="legend-note">Chips compare the final policy with k=0 on this run's fixed test partition, in percentage points.
+      <p class="legend-note">Chips compare the final policy with k=0 on this run's validation set, in percentage points.
       Green is better: FPR and FNR improve downward. Recorded to the run's summary block at completion.</p>`;
     mobileLabels(host);
   }
@@ -1889,7 +1889,7 @@
         ? `<button type="button" class="experiment-kg-link" data-version="${esc(c.new_version)}" data-cycle="${c.k}" title="Open ${esc(c.new_version)} in the Prompt lab">View ${esc(c.new_version)} ${icon('right')}</button>`
         : '<span class="hint">—</span>';
       const coverage = gate.comparison
-        ? `<p class="hint">Gate compared ${esc(gate.comparison.n_common)} common test images
+        ? `<p class="hint">Gate compared ${esc(gate.comparison.n_common)} common validation images
            (baseline decided ${esc(gate.comparison.n_before)}, candidate ${esc(gate.comparison.n_after)},
            partition ${esc(gate.comparison.n_expected)}).</p>`
         : '';
@@ -1903,7 +1903,7 @@
         <td class="hx-rec-mis" title="misaligned in batch / anchors sampled">${c.n_misaligned ?? '—'} / ${(c.anchor_ids || []).length}</td>
         <td class="hx-rec-edit">${files.length ? `${files.length} file${files.length === 1 ? '' : 's'}` : '<span class="hint">—</span>'}${clipNote}</td>
         <td class="hx-rec-f1">${f1}</td>
-        <td class="hx-rec-cost" title="train batch + candidate eval + optimizer (drafter) + gate agent for this cycle">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
+        <td class="hx-rec-cost" title="training batch + candidate eval on the validation set + optimizer (drafter) + gate agent for this cycle">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
           ? `<div class="hint" title="The drafter call(s) that proposed this cycle's edit${c.drafter.cached_input_tokens ? ` — ${Number(c.drafter.cached_input_tokens).toLocaleString()} prompt tokens served from cache` : ''}">opt ${fmtUsd(c.drafter.cost_usd)}</div>`
           : ''}</td>
         <td class="hx-rec-policy${c.status === 'accepted' && c.new_version ? '' : ' hx-rec-policy--none'}">${kgLink}</td>
@@ -1931,8 +1931,8 @@
         <thead><tr>
           <th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col" title="Misaligned in batch / anchors sampled (random misalignment anchors)">Misaligned / anchors</th>
           <th scope="col">Edit (≤${esc(exp.max_changes)} changes)</th>
-          <th scope="col">Selection F1</th>
-          <th scope="col" title="What this cycle spent: train batch + candidate eval + optimizer (drafter) + gate agent">Cost (k)</th>
+          <th scope="col">Validation F1</th>
+          <th scope="col" title="What this cycle spent: training batch + candidate eval on the validation set + optimizer (drafter) + gate agent">Cost (k)</th>
           <th scope="col">Policy</th>
           <th scope="col" title="Was the gate's decision correct? Your verdicts are recorded as training data for the critic agent.">SME review</th>
           <th scope="col">Details</th>
@@ -2039,9 +2039,9 @@
         </dl>
       </div>`;
     };
-    blocks.push(readout(state.current?.holdout, 'Locked holdout', 'untouched by the loop'));
+    blocks.push(readout(state.current?.holdout, 'Locked benchmark', 'untouched by the loop'));
     blocks.push(readout(state.current?.benchmark,
-      'Fixed validation benchmark', 'the same images every run, comparable across runs'));
+      'Cross-run benchmark', 'the same images every run, comparable across runs'));
     host.innerHTML = blocks.filter(Boolean).join('');
   }
 
@@ -2088,7 +2088,7 @@
     const labeler = withCM.find(isEnsembleLabeler) || withCM[0];
     if (!labeler) {
       host.innerHTML = '<p class="hint">No multiclass confusion artifact for this run yet'
-        + ' (the grid appears once the final test eval is scored).</p>';
+        + ' (the grid appears once the final validation pass is scored).</p>';
       return;
     }
     const m = labeler.metrics;
@@ -2310,7 +2310,7 @@
     if (!health) return '';
     const pct = `${Math.round(health.share * 100)}%`;
     return `<span class="experiment-chip ${HINT_CHIP[health.hint] || 'experiment-chip--neutral'}"
-      title="Node health across this run's train batches: cited by WRONG votes ${health.wrong}× vs right ${health.right}× (${pct} wrong · ${health.models} judge${health.models === 1 ? '' : 's'} misled). ${esc(HINT_TIP[health.hint] || '')}">${esc(health.hint)} · ${health.wrong}✗/${health.right}✓</span>`;
+      title="Node health across this run's training batches: cited by WRONG votes ${health.wrong}× vs right ${health.right}× (${pct} wrong · ${health.models} judge${health.models === 1 ? '' : 's'} misled). ${esc(HINT_TIP[health.hint] || '')}">${esc(health.hint)} · ${health.wrong}✗/${health.right}✓</span>`;
   }
 
   // Node health lives in two quiet places instead of a strip over the diff
@@ -2324,7 +2324,7 @@
       out[id] = {
         ...h,
         label: `${h.wrong}✗/${h.right}✓ citations (${Math.round(h.share * 100)}% wrong) · ${h.hint}`,
-        tip: `Across this run's train batches: cited by WRONG votes ${h.wrong}× vs right ${h.right}× — ${h.models} judge${h.models === 1 ? '' : 's'} misled. ${HINT_TIP[h.hint] || ''}`,
+        tip: `Across this run's training batches: cited by WRONG votes ${h.wrong}× vs right ${h.right}× — ${h.models} judge${h.models === 1 ? '' : 's'} misled. ${HINT_TIP[h.hint] || ''}`,
       };
     });
     window.rushNodeHealth = out;
@@ -2461,7 +2461,7 @@
       if (batchN) batchN.value = '10';
       if (benchmark) { benchmark.checked = false; benchmark.disabled = true; }
       const note = $('#experimentBenchmarkNote');
-      if (note) note.textContent = 'needs a validation split — mint one with sample_genai_gold_sets.py --n-validation on the data host';
+      if (note) note.textContent = 'needs a benchmark split (data name: validation) — mint one with sample_genai_gold_sets.py --n-validation on the data host';
     }
     let stats = null;
     try {
@@ -2488,7 +2488,7 @@
       }
       const label = benchmark.closest('label');
       if (label && !hasValidation) {
-        label.title = `The ${stats?.area || 'active'} manifest has no fixed validation split yet — mint one in the Splits row to enable the cross-run benchmark readout.`;
+        label.title = `The ${stats?.area || 'active'} manifest has no benchmark split (data name: validation) yet — mint one in the Splits row to enable the benchmark readout.`;
       }
     }
     renderSplitsRow(stats, genai);
@@ -2506,8 +2506,8 @@
     const usingPortable = String(stats.manifest || '').endsWith('portable.jsonl');
     if (statusEl && !state.mintPollTimer) {
       statusEl.textContent = usingPortable
-        ? `portable fixture in use (dev ${s.dev_golden ?? 0} · holdout ${s.holdout ?? 0}) — mint to switch to the full source tree`
-        : `current: dev ${s.dev_golden ?? 0} · holdout ${s.holdout ?? 0} · bench ${s.validation ?? 0}${stats.sampling_seed != null ? ` · seed ${stats.sampling_seed}` : ''}`;
+        ? `portable fixture in use (development ${s.dev_golden ?? 0} · locked benchmark ${s.holdout ?? 0}) — mint to switch to the full source tree`
+        : `current: development ${s.dev_golden ?? 0} · locked benchmark ${s.holdout ?? 0} · cross-run benchmark ${s.validation ?? 0}${stats.sampling_seed != null ? ` · seed ${stats.sampling_seed}` : ''}`;
     }
     const seedInput = $('#genaiSplitSeed');
     if (seedInput && stats.sampling_seed != null && !state.splitSeedTouched) {
@@ -2549,7 +2549,7 @@
       n_validation: Number($('#genaiSplitValidation')?.value ?? 200),
     };
     const warning = 'Re-mint the GenAI split manifests?\n\n'
-      + `seed ${payload.seed} · dev ${payload.n_dev} · holdout ${payload.n_holdout} · benchmark ${payload.n_validation}\n\n`
+      + `seed ${payload.seed} · development ${payload.n_dev} · locked benchmark ${payload.n_holdout} · cross-run benchmark ${payload.n_validation}\n\n`
       + 'Changing the seed or sizes re-deals which images belong to which split: '
       + 'prior runs’ benchmark numbers stop being same-images-comparable with new runs, '
       + 'and other machines must mint with the SAME seed + sizes to stay aligned.';

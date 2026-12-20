@@ -65,12 +65,12 @@ window.RUSH_DEMOS = {
     // stable; ids that receive them are defined in web/index.html.
     sectionCopy: {
       sampleH2: 'Sample the MNIST golden set.',
-      sampleSub: 'Start with a balanced 10-class slice: 200 train + 50 holdout images per digit, sourced from the local MNIST manifests.',
+      sampleSub: 'Start with a balanced 10-class slice: 200 development + 50 benchmark images per digit, sourced from the local MNIST manifests.',
       growSub: 'A per-digit policy graph SMEs own. Each accepted update creates the next policy version.',
       growLoopStep2Body: 'Jump to §3 and label a k-per-split batch with the selected policy version.',
       labelH2: 'Run the next digit-labeling round.',
-      labelSub: 'k digits per split (stratified across 0-9) from training and holdout, scored against SME digit truth.',
-      scoreSub: 'Headline test accuracy, per-model digit votes, and the confusion pairs that climb the cascade.',
+      labelSub: 'k digits per split (stratified across 0-9) from development and benchmark, scored against SME digit truth.',
+      scoreSub: 'Headline accuracy, per-model digit votes, and the confusion pairs that climb the cascade.',
       consensusH3: 'What did the panel decide about each digit?',
       consensusSub: 'Every model votes 0–9 per image. Unanimous, majority, tie, and majority-vs-SME misses are flagged fast.',
       misalignmentH3: 'Model vs SME digit disagreement, ranked for review.',

@@ -32,10 +32,10 @@
         <!-- Data splits -->
         <rect x="28" y="150" width="200" height="150" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="128" y="176" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">DATA — seeded splits</text>
-        <text x="44" y="200" fill="var(--muted)" font-size="11">train batch N · fresh per cycle</text>
-        <text x="44" y="220" fill="var(--muted)" font-size="11">test T · fixed at k=0 (gate)</text>
-        <text x="44" y="240" fill="var(--muted)" font-size="11">holdout · end-of-run only</text>
-        <text x="44" y="260" fill="var(--muted)" font-size="11">benchmark · fixed cross-run</text>
+        <text x="44" y="200" fill="var(--muted)" font-size="11">training batch N · new each cycle</text>
+        <text x="44" y="220" fill="var(--muted)" font-size="11">validation V · fixed (the gate’s)</text>
+        <text x="44" y="240" fill="var(--muted)" font-size="11">locked benchmark · end of job</text>
+        <text x="44" y="260" fill="var(--muted)" font-size="11">cross-run benchmark · fixed</text>
         <text x="44" y="285" fill="var(--muted)" font-size="10" font-style="italic">same seed ⇒ same data path</text>
 
         <!-- Judge panel -->
@@ -78,7 +78,7 @@
         <rect x="800" y="380" width="240" height="110" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="920" y="408" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">CANDIDATE EVAL</text>
         <text x="920" y="432" text-anchor="middle" fill="var(--muted)" font-size="11">the same judge panel re-labels</text>
-        <text x="920" y="450" text-anchor="middle" fill="var(--muted)" font-size="11">the fixed test T under G ⊕ e</text>
+        <text x="920" y="450" text-anchor="middle" fill="var(--muted)" font-size="11">the validation set V under G ⊕ e</text>
         <text x="920" y="472" text-anchor="middle" fill="var(--muted)" font-size="11">→ recall and FPR before vs after</text>
 
         <!-- Gate -->
@@ -154,11 +154,11 @@
         <!-- Data splits -->
         <rect x="24" y="150" width="342" height="130" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="195" y="176" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">DATA — seeded splits</text>
-        <text x="42" y="200" fill="var(--muted)" font-size="10.5">train batch N · fresh per cycle</text>
-        <text x="42" y="218" fill="var(--muted)" font-size="10.5">test T · fixed at k=0 (gate)</text>
-        <text x="204" y="200" fill="var(--muted)" font-size="10.5">holdout · end-of-run only</text>
-        <text x="204" y="218" fill="var(--muted)" font-size="10.5">benchmark · fixed cross-run</text>
-        <text x="195" y="248" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">same seed ⇒ same data path</text>
+        <text x="42" y="198" fill="var(--muted)" font-size="10.5">development: training batch N · new each cycle</text>
+        <text x="42" y="215" fill="var(--muted)" font-size="10.5">development: validation V · fixed, the gate’s</text>
+        <text x="42" y="232" fill="var(--muted)" font-size="10.5">benchmark: locked · read at the end of the job</text>
+        <text x="42" y="249" fill="var(--muted)" font-size="10.5">benchmark: cross-run · same images every run</text>
+        <text x="195" y="270" text-anchor="middle" fill="var(--muted)" font-size="10" font-style="italic">same seed ⇒ same data path</text>
 
         <!-- Judge panel -->
         <rect x="24" y="330" width="342" height="160" rx="14" class="arch-node" stroke="var(--blue)" stroke-width="1.6"/>
@@ -197,7 +197,7 @@
         <!-- Candidate eval -->
         <rect x="24" y="940" width="342" height="110" rx="14" class="arch-node" stroke="var(--line)" stroke-width="1.4"/>
         <text x="195" y="968" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="800">CANDIDATE EVAL</text>
-        <text x="195" y="992" text-anchor="middle" fill="var(--muted)" font-size="10.5">the same judge panel re-labels the fixed test T</text>
+        <text x="195" y="992" text-anchor="middle" fill="var(--muted)" font-size="10.5">the same judge panel re-labels the validation set V</text>
         <text x="195" y="1010" text-anchor="middle" fill="var(--muted)" font-size="10.5">under G ⊕ e → recall and FPR before vs after</text>
 
         <!-- Gate -->
@@ -247,8 +247,8 @@
 
     <section class="about-section">
       <h3>Who does what</h3>
-      <p>The judges label the inputs independently. The drafter reads selected examples and proposes a patch to the policy graph. The default gate compares the panel’s recall and false positive rate on the selection set before and after the patch, each within a small tolerance (see the next section). The optional critic can veto a passing edit. Critic only and ungated modes are separate experiments.</p>
-      <p>Reviewers can revisit labels and inspect decisions. A production release would also require an independent audit and explicit Policy approval of the exact version. A repeated selection set cannot supply that audit.</p>
+      <p>The judges label the inputs independently. The drafter reads selected examples and proposes a patch to the policy graph. The default gate compares the panel’s recall and false positive rate on the validation set before and after the patch, each within a small tolerance (see the next section). The optional critic can veto a passing edit. Critic only and ungated modes are separate experiments.</p>
+      <p>Reviewers can revisit labels and inspect decisions. A production release would also require an independent audit and explicit Policy approval of the exact version. A validation set the gate has read again and again cannot supply that audit; a benchmark can.</p>
     </section>
     </div>
     </details>
@@ -256,7 +256,15 @@
     <div class="doc-body">
     <section class="about-section about-section--span">
       <h3>Each cycle is a step of descent</h3>
-      <p>RUSH tunes the judges’ instructions the way gradient descent tunes weights. The wrong answers on a training batch are the gradient. The drafter turns them into one small edit, a step. The gate decides whether to take the step, by scoring the edited instructions on a fixed selection set.</p>
+      <p>RUSH tunes the judges’ instructions the way gradient descent tunes weights. The wrong answers on a training batch are the gradient. The drafter turns them into one small edit, a step. The gate decides whether to take the step, by scoring the edited instructions on a fixed validation set.</p>
+      <h3>Development and benchmark</h3>
+      <p>The images are split in two, and the two never overlap. Development is what a run learns from and decides on. The benchmark is held out until the whole job ends.</p>
+      <ul>
+        <li><strong>Training set</strong> (development): a new batch each cycle. The judges’ wrong answers on it are what the drafter learns from.</li>
+        <li><strong>Validation set</strong> (development): fixed when the run starts. The gate scores every proposed edit on it and keeps or rejects the edit. Because it decides, it is read again and again, so its scores flatter the final policy.</li>
+        <li><strong>Benchmark</strong>: held-out images scored only at the end of the job; they never decide anything. The cross-run benchmark keeps the same images for every run, so runs can be compared. The locked benchmark is drawn from the locked pool.</li>
+      </ul>
+      <p>Older runs, the data files and the command-line flags keep earlier names: the validation set appears as test or selection, and the benchmark as holdout or validation.</p>
       <h3>Why not F1</h3>
       <p>F1 folds two kinds of error into one number, so it can rise while one of them gets worse. A made-up example with 20 generated and 20 real images:</p>
       <table class="about-compare">
@@ -269,7 +277,7 @@
       </table>
       <p>F1 went up, and four times as many real images were flagged. In trust and safety work a false positive is a real person’s content taken down, so that step must not pass. The gate therefore watches the two rates separately: raise recall and lower false positives, while keeping time and cost down.</p>
       <h3>The rule</h3>
-      <p>The gate scores both versions on every image of the selection set. An image the panel leaves undecided, because the judges tie, counts as not flagged: a miss if it is generated, no false alarm if it is real, so an edit cannot look better by leaving hard images undecided. The judges the gate counts are fixed when the run starts. On a two-class set the rates are those of the generated (positive) class; with more classes they are macro averages.</p>
+      <p>The gate scores both versions on every image of the validation set. An image the panel leaves undecided, because the judges tie, counts as not flagged: a miss if it is generated, no false alarm if it is real, so an edit cannot look better by leaving hard images undecided. The judges the gate counts are fixed when the run starts. On a two-class set the rates are those of the generated (positive) class; with more classes they are macro averages.</p>
       <ul>
         <li>False positives may rise by up to 3 points (0.03) as long as recall improves.</li>
         <li>Recall may fall by up to 3 points as long as false positives improve.</li>
@@ -277,7 +285,7 @@
         <li>The same amounts hold against the policy the run started from, so small allowed losses cannot add up over many cycles.</li>
         <li>The room is never less than one image’s worth of the rate on the counted images.</li>
       </ul>
-      <p>Why a fixed amount: the first setting, 5% of the value before, was too strict on a small selection set. With 50 real images one extra false positive moves the rate by 2 points, while 5% of a 10% rate is half a point, and a policy that starts with no false positives would get no room at all. A fixed 3 points means the same on every set: on 50 real images it allows one extra false alarm, on 100 it allows three. Some slack matters: with two objectives, a step that costs a little on one can open the way to a better policy a few cycles later. The amounts are a first choice, to be tested.</p>
+      <p>Why a fixed amount: the first setting, 5% of the value before, was too strict on a small validation set. With 50 real images one extra false positive moves the rate by 2 points, while 5% of a 10% rate is half a point, and a policy that starts with no false positives would get no room at all. A fixed 3 points means the same on every set: on 50 real images it allows one extra false alarm, on 100 it allows three. Some slack matters: with two objectives, a step that costs a little on one can open the way to a better policy a few cycles later. The amounts are a first choice, to be tested.</p>
       <p>F1 is still recorded, and the Prompt lab keeps its F1 lanes. Runs from before 20 December 2026 were gated on macro F1. The Prompt lab’s Audit part draws each run as a path of recall against false positives, with the band each step was allowed and the guidelines each step learned.</p>
     </section>
     </div>
@@ -397,15 +405,15 @@
     <div class="doc-body">
     <section class="about-section about-section--span" id="about-knobs">
       <h3>Run settings</h3>
-      <p>The gate uses the selection set. Reserve separate examples for an independent evaluation. Actual sizes depend on the available manifest.</p>
+      <p>The gate uses the validation set. Keep a benchmark apart for an independent evaluation. Actual sizes depend on the available manifest.</p>
       <table class="about-knob-table">
         <thead><tr><th>Knob</th><th>Default</th><th>What it does</th></tr></thead>
         <tbody>
           <tr><td>Judges</td><td>GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.1 Flash-Lite</td><td>Each judge receives the same examples. The default uses the lowest-cost judge from each of three providers. Change the panel to compare two to five models.</td></tr>
           <tr><td>Cycles <var>k</var></td><td>5</td><td>Optimization steps per run — each cycle proposes at most one policy edit. Accepted edits mint version <code>v&lt;run&gt;.&lt;k&gt;</code>.</td></tr>
-          <tr><td>Train batch <var>N</var></td><td>20</td><td>Fresh seeded mini-batch labeled every cycle. Its misalignments are the raw gradient signal.</td></tr>
-          <tr><td>Selection set size <var>T</var></td><td>100</td><td>The run's fixed test partition, drawn once at k=0 and reused all run — the gate's yardstick.</td></tr>
-          <tr><td>Seed</td><td>13</td><td>Fixes the partition and every batch draw. Same seed ⇒ same data path (reproducibility, and the handle for the chaos/Lyapunov ablation).</td></tr>
+          <tr><td>Training batch <var>N</var></td><td>20</td><td>Fresh seeded mini-batch from the training set, labeled every cycle. Its misalignments are the raw gradient signal.</td></tr>
+          <tr><td>Validation set size <var>V</var></td><td>100</td><td>The run's fixed validation set, drawn once at k=0 and reused all run — the gate's yardstick. Older runs call it the test set (<code>--test-n</code>).</td></tr>
+          <tr><td>Seed</td><td>13</td><td>Fixes the validation set and every batch draw. Same seed ⇒ same data path (reproducibility, and the handle for the chaos/Lyapunov ablation).</td></tr>
           <tr><td>Drafter</td><td>GPT-6.2 Sol · medium</td><td>Proposes an edit using selected examples and the current policy. Run history records its cost separately from the judges.</td></tr>
           <tr><td>Input</td><td>text only</td><td>What the drafter gets per anchor. <code>text only</code> (default): every judge's full text output — label, confidence, difficulty, boundary flag, justification — plus the SME truth. The justifications describe what the judges saw, so this is usually enough, and it keeps optimizer cost flat as anchor counts grow. <code>images + text</code>: additionally attaches the anchor image bytes so the drafter can inspect the pixels itself — stronger evidence on visual boundary cases (a 9 with a broken loop, a plastic-skin artifact) at extra input-token cost per cycle.</td></tr>
           <tr><td>Prompt compression</td><td>Qwen 7B only by default</td><td>Compare full policy text with a structural digest. Keep the same render for model comparisons. Test compression separately.</td></tr>
@@ -415,15 +423,15 @@
           <tr><td>Max changes</td><td>3</td><td>The edit clip: at most 3 node files touched per proposal (hard cap 5) — the trust region that keeps every step human-reviewable.</td></tr>
           <tr><td>Gate objective</td><td>recall and FPR · CLI only</td><td><code>recall_fpr</code> (the default): recall may not fall and the false positive rate may not rise by more than the tolerance, one of them must improve, and the same holds against the starting policy. <code>macro_f1</code> brings back the older rule. Set it with <code>--gate-objective</code>.</td></tr>
           <tr><td>Tolerance</td><td>3 points each, at least 1 image · CLI only</td><td>How far a rate may move the wrong way while the other improves, per step and over the run: <code>--gate-fpr-tol</code> and <code>--gate-recall-tol</code>, 0.03 each. The room is at least <code>--gate-min-items</code> images’ worth (1; 0 turns it off). <code>--gate-rel-tol</code> adds a share of the value before and <code>--gate-abs-tol</code> a floor for both rates; both are off by default. A first choice, to be tested.</td></tr>
-          <tr><td>Gate basis</td><td>all images · CLI only</td><td><code>all</code> (the default): every selection image counts, an undecided one as not flagged. <code>common</code>: only the images both versions decided, as the older F1 rule did; it cannot see an edit that gets the judges to agree on more generated images. Set it with <code>--gate-basis</code>.</td></tr>
+          <tr><td>Gate basis</td><td>all images · CLI only</td><td><code>all</code> (the default): every validation image counts, an undecided one as not flagged. <code>common</code>: only the images both versions decided, as the older F1 rule did; it cannot see an edit that gets the judges to agree on more generated images. Set it with <code>--gate-basis</code>.</td></tr>
           <tr><td>Gate mode</td><td>metric rule</td><td>Four modes: <strong>metric rule</strong> (the default — accept only when the gate objective passes); + agent veto (rule stays the hard wall, agent can only reject); critic agent only (the agent's verdict decides, metric recorded as advisory, never enforced; agent failure falls back to the rule); OFF (accept every edit — the unfiltered-drift demo).</td></tr>
-          <tr><td>Gate persona</td><td>lenient</td><td>The critic's stance, appended to its system prompt. <code>lenient</code>: a flat metric on a small test partition is sampling noise — skip only clear defects or large multi-judge regressions. <code>moderate</code>: weigh measured movement and structural value together. <code>strict</code>: any regression or unmeasured claimed value skips.</td></tr>
+          <tr><td>Gate persona</td><td>lenient</td><td>The critic's stance, appended to its system prompt. <code>lenient</code>: a flat metric on a small validation set is sampling noise — skip only clear defects or large multi-judge regressions. <code>moderate</code>: weigh measured movement and structural value together. <code>strict</code>: any regression or unmeasured claimed value skips.</td></tr>
           <tr><td><var>ε</var> (epsilon)</td><td>0 · API/CLI only</td><td>Only with the <code>macro_f1</code> objective: extra margin the candidate must clear (accept iff F1<sub>after</sub> &gt; F1<sub>before</sub> + ε). Not on the run form yet — set it per run via the API payload or <code>--epsilon</code> on the CLI. ε&gt;0 is the first winner's-curse mitigation on the research list.</td></tr>
           <tr><td>Label cache</td><td>On</td><td>Reuses eligible matching votes. A cache miss or unavailable cache can trigger a paid call in live mode.</td></tr>
           <tr><td>Deweight noncompliant</td><td>On</td><td>Excludes judges with near constant votes from the panel decision. Inspect class balance before interpreting this signal.</td></tr>
-          <tr><td>Randomize test per cycle</td><td>Off</td><td>Draw another selection batch and rescore the incumbent on it. The added calls cost extra.</td></tr>
+          <tr><td>Randomize validation per cycle</td><td>Off</td><td>Draw another validation batch and rescore the incumbent on it. The added calls cost extra.</td></tr>
           <tr><td>Corrupt labels</td><td>0% random</td><td>Changes a seeded fraction of the eligible pool in memory for the experiment. The maximum is 60%. Historical labels remain intact.</td></tr>
-          <tr><td>Benchmark readout</td><td>When available</td><td>Score the starting and final versions on a fixed benchmark. Repeated benchmark inspection makes a fresh audit necessary.</td></tr>
+          <tr><td>Benchmark readout</td><td>When available</td><td>Score the starting and final versions on the cross-run benchmark, the same held-out images for every run. Reading it again and again turns it into a validation set, so a fresh audit needs new benchmark images.</td></tr>
           <tr><td>Parallelism</td><td>4 · API/CLI only</td><td>Concurrent labeling calls per judge; hosted judges of one provider run side by side in a shared, per-model-sized pool. The web launcher pins 4 (the validator's cap); the CLI takes <code>--concurrency</code>.</td></tr>
         </tbody>
       </table>

@@ -34,7 +34,9 @@
     const m = /^(test|train|validation)_(system|[a-z0-9.-]+)_(.+)$/.exec(text);
     if (!m) return text.replace(/_/g, ' ') || 'gate metric';
     const who = m[2] === 'system' ? 'panel' : m[2];
-    return `${METRIC_WORDS[m[3]] || m[3].replace(/_/g, ' ')} of the ${who} on the ${m[1]} set`;
+    // Data keys keep their old names: "test" is the validation set (the gate's), "validation" the benchmark.
+    const set = { test: 'validation set', train: 'training set', validation: 'benchmark' }[m[1]];
+    return `${METRIC_WORDS[m[3]] || m[3].replace(/_/g, ' ')} of the ${who} on the ${set}`;
   }
 
   // Runs from July 2026 record the baseline (k 0) as "open": it is the baseline all the same.
@@ -111,9 +113,9 @@
     const cmp = g?.comparison || {};
     if (!(cmp.n_expected || cmp.n_common)) return '';
     if (gateBasis(g) === 'all') {
-      return `<span class="audit-kv" title="Every test image counts. One the panel left undecided, because the judges tied, counts as not flagged: a miss if it is positive, no false alarm if not."><i>Counted</i><b>all ${a.esc(cmp.n_common ?? cmp.n_expected)} images</b><small>undecided count as not flagged</small></span>`;
+      return `<span class="audit-kv" title="Every validation image counts. One the panel left undecided, because the judges tied, counts as not flagged: a miss if it is positive, no false alarm if not."><i>Counted</i><b>all ${a.esc(cmp.n_common ?? cmp.n_expected)} images</b><small>undecided count as not flagged</small></span>`;
     }
-    return `<span class="audit-kv" title="Test images both the policy in force and the candidate decided"><i>Compared on</i><b>${a.esc(cmp.n_common ?? '—')}${cmp.n_expected ? ` of ${a.esc(cmp.n_expected)}` : ''} images</b><small>both versions decided</small></span>`;
+    return `<span class="audit-kv" title="Validation images both the policy in force and the candidate decided"><i>Compared on</i><b>${a.esc(cmp.n_common ?? '—')}${cmp.n_expected ? ` of ${a.esc(cmp.n_expected)}` : ''} images</b><small>both versions decided</small></span>`;
   }
   const runRateGate = (exp) => closed(exp).map((c) => rateGate(c.gate)).find(Boolean) || null;
   // The gate's reason as the run recorded it, in words and points (the record uses fractions).
@@ -257,8 +259,8 @@
       `<span class="audit-fact"><i>Kept</i><b>${kept}</b><small>of ${edits.length}</small></span>`,
       dropped ? `<span class="audit-fact"><i>Not kept</i><b>${dropped}</b></span>` : '',
       early ? `<span class="audit-fact" title="Cycles that stopped or failed before the gate decided"><i>Ended early</i><b>${early}</b></span>` : '',
-      flow('Recall', rStart.recall, rEnd.recall, false, `${names.recall} of the panel (majority vote) on the test set${byGate}: higher is better`),
-      flow('False positives', rStart.fpr, rEnd.fpr, true, `${names.fpr} of the panel (majority vote) on the test set${byGate}: lower is better`),
+      flow('Recall', rStart.recall, rEnd.recall, false, `${names.recall} of the panel (majority vote) on the validation set${byGate}: higher is better`),
+      flow('False positives', rStart.fpr, rEnd.fpr, true, `${names.fpr} of the panel (majority vote) on the validation set${byGate}: lower is better`),
       typeof exp.cost_usd_total === 'number' ? `<span class="audit-fact"><i>Cost</i><b>${fmtUsd(exp.cost_usd_total)}</b></span>` : ''
     ].join('');
     return `<div class="audit-head">
@@ -325,7 +327,7 @@
     if (exp.status !== 'completed') return '<small title="Not recorded on its own: the run total also holds the unfinished cycle">—</small>';
     const rest = typeof total === 'number' ? total - spent : null;
     return rest !== null && rest > 0.00005
-      ? `<b title="The run's total less its cycles: the baseline test run and the benchmark">${a.fmtUsd(rest)}</b><small>baseline and benchmark</small>`
+      ? `<b title="The run's total less its cycles: the baseline run on the validation set and the benchmark">${a.fmtUsd(rest)}</b><small>baseline and benchmark</small>`
       : '<small>—</small>';
   }
 
@@ -334,7 +336,7 @@
     return `<div class="audit-lanes" style="--audit-cols:${cycles.length}">
         <div class="audit-labels" aria-hidden="true">
           <span class="audit-col-head"></span>
-          <span class="audit-col-chart"><b>Panel F1</b><small>test set</small><i class="audit-axis-hi"></i><i class="audit-axis-lo"></i></span>
+          <span class="audit-col-chart"><b>Panel F1</b><small>validation set</small><i class="audit-axis-hi"></i><i class="audit-axis-lo"></i></span>
           ${labels}
         </div>
         <div class="audit-track" role="group" aria-label="Cycles of run ${a.esc(exp.run_number ?? '')}. Pick one to read its trail.">
@@ -469,13 +471,13 @@
       ? `<span class="audit-trade-tol" title="The tolerance this run's gate used">Gate tolerance: ${esc(tolLabel(rg))}</span>`
       : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === state.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} points` : 'none'}</option>`).join('')}</select></label>`;
     const note = rg
-      ? `The band is the gate's slack around the policy the picked cycle started from: a candidate inside it that is better in one of the two rates can be kept. The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every test image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A dotted line marks where the gate measured the policy in force differently from the point before, for example after a judge was left out of the vote. A judge's view uses that judge's own test scores.`
+      ? `The band is the gate's slack around the policy the picked cycle started from: a candidate inside it that is better in one of the two rates can be kept. The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A dotted line marks where the gate measured the policy in force differently from the point before, for example after a judge was left out of the vote. A judge's view uses that judge's own validation scores.`
       : `This run's gate ${exp.gate_mode === 'agent_only' ? 'was its agent alone' : exp.gate_mode === 'off' ? 'was off' : 'decided on macro F1'}. The band shows where a recall and false positive gate with the tolerance above (and at least one image's worth) would have let a candidate through, around the step before the picked cycle. It is a view, not the run's decision.`;
     return `<section class="audit-trade" aria-labelledby="auditTradeTitle">
         <div class="audit-trade-head">
           <div>
             <h4 id="auditTradeTitle">Recall against false positives</h4>
-            <p>${esc(names.recall)} up, ${esc(names.fpr.charAt(0).toLowerCase() + names.fpr.slice(1))} along, on the test set. Up and left is better. Filled points are the policy in force after each kept edit; hollow points are candidates the run dropped. Hover a point for the rules it learned; click it to open its trail.</p>
+            <p>${esc(names.recall)} up, ${esc(names.fpr.charAt(0).toLowerCase() + names.fpr.slice(1))} along, on the validation set. Up and left is better. Filled points are the policy in force after each kept edit; hollow points are candidates the run dropped. Hover a point for the rules it learned; click it to open its trail.</p>
           </div>
           <div class="audit-trade-controls">
             <div class="audit-segs" role="group" aria-label="Whose rates to plot">${who}</div>
@@ -787,7 +789,7 @@
     tip.innerHTML = `<b>${head}</b>
       <span>Recall ${from ? `${flowHtml(fmtPct(from.recall), fmtPct(p.recall))} ${deltaChip(from.recall, p.recall)}` : fmtPct(p.recall)}</span>
       <span>False positives ${from ? `${flowHtml(fmtPct(from.fpr, fd), fmtPct(p.fpr, fd))} ${deltaChip(from.fpr, p.fpr, { lowerBetter: true, digits: fd })}` : fmtPct(p.fpr, fd)}</span>
-      ${typeof p.n === 'number' ? `<small>${p.gate ? `as the gate measured them, on ${p.basis === 'all' ? `all ${p.n} test images` : `the ${p.n} test images both versions decided`}` : `on the ${p.n} test images ${state.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}</small>` : ''}
+      ${typeof p.n === 'number' ? `<small>${p.gate ? `as the gate measured them, on ${p.basis === 'all' ? `all ${p.n} validation images` : `the ${p.n} validation images both versions decided`}` : `on the ${p.n} validation images ${state.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}</small>` : ''}
       ${from?.rebased ? `<small class="audit-trade-rebase">The gate measured the policy in force at ${fmtPct(from.recall)} recall and ${fmtPct(from.fpr, fd)} false positives before this step, not at the point before: it counted other judges or other images.</small>` : ''}
       ${rules.length ? `<ul>${rules.slice(0, 5).map((r) => `<li><i>${esc(CHANGE_MARK[r.change] || '·')}</i>${esc(r.title)}</li>`).join('')}${rules.length > 5 ? `<li><i>·</i>${rules.length - 5} more</li>` : ''}</ul>` : ''}
       ${why ? `<q>${esc(why.length > 180 ? `${why.slice(0, 179)}…` : why)}</q>` : ''}`;
@@ -860,7 +862,7 @@
     const sub = cls ? `<small>${esc(names.short)}</small>` : '<small>macro</small>';
     return `<div class="audit-table-wrap" tabindex="0" role="region" aria-label="${esc(label)}">
         <table class="audit-table">
-          <thead><tr><th scope="col">Judge</th><th scope="col" title="${esc(names.recall)}: higher is better">Recall ${sub}</th><th scope="col" title="${esc(names.fpr)}: lower is better">False positives ${sub}</th><th scope="col">Macro F1</th><th scope="col" title="Test images the judge or the panel gave an answer for">Images</th></tr></thead>
+          <thead><tr><th scope="col">Judge</th><th scope="col" title="${esc(names.recall)}: higher is better">Recall ${sub}</th><th scope="col" title="${esc(names.fpr)}: lower is better">False positives ${sub}</th><th scope="col">Macro F1</th><th scope="col" title="Validation images the judge or the panel gave an answer for">Images</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>`;
@@ -877,7 +879,7 @@
         : failed ? '' : '<p class="hint">No candidate scores were stored for this cycle.</p>';
     }
     const scorers = a.runScorers([c]).filter((s) => before[s] || after[s]);
-    if (!scorers.length) return '<p class="hint">No test scores were stored for this cycle.</p>';
+    if (!scorers.length) return '<p class="hint">No validation scores were stored for this cycle.</p>';
     // The gate compares only the images both versions decided; this table uses every image each
     // version decided. Say so when the counts differ, or the two steps seem to disagree.
     const cmp = c.gate?.comparison || {};
@@ -885,7 +887,7 @@
     const na = after.system?.n;
     const nc = cmp.n_common;
     const gateSide = gateBasis(c.gate) === 'all'
-      ? `The gate counted all ${nc} test images, an undecided one as not flagged`
+      ? `The gate counted all ${nc} validation images, an undecided one as not flagged`
       : `The gate compared only the ${nc} images both versions decided`;
     const note = typeof nc === 'number' && (nc !== nb || nc !== na)
       ? `<p class="audit-note">The panel's scores here rest on ${typeof nb === 'number' ? nb : '?'} images before and ${typeof na === 'number' ? na : '?'} after: every image where most judges gave an answer. ${gateSide}, so its numbers can differ from these.</p>` : '';
@@ -900,7 +902,7 @@
     const classes = moved.length
       ? `<p class="audit-classes"><span class="ui-kicker">Classes that moved</span>${moved.map(([cls, b, v]) => `<span class="audit-class ${v > b ? 'is-up' : 'is-down'}" title="Panel F1 for ${esc(cls)}: ${fmtPct(b)} before, ${fmtPct(v)} after"><b>${esc(cls)}</b>${deltaChip(b, v)}</span>`).join('')}</p>`
       : '<p class="audit-classes hint">No class moved by half a point or more.</p>';
-    return `${scoreTable(a, exp, before, after, scorers, 'Test scores before and after this edit')}${note}${classes}`;
+    return `${scoreTable(a, exp, before, after, scorers, 'Validation scores before and after this edit')}${note}${classes}`;
   }
 
   function editHtml(a, c, version) {
@@ -935,7 +937,7 @@
     const cmp = g.comparison || {};
     const n = cmp.n_common ?? cmp.n_after;
     const coverage = cmp.n_expected
-      ? `<span class="audit-kv" title="Test images both the policy in force and the candidate decided"><i>Compared on</i><b>${esc(n ?? '—')} of ${esc(cmp.n_expected)} images</b></span>` : '';
+      ? `<span class="audit-kv" title="Validation images both the policy in force and the candidate decided"><i>Compared on</i><b>${esc(n ?? '—')} of ${esc(cmp.n_expected)} images</b></span>` : '';
     const flags = (g.risk_flags || []).map((flag) => `<span class="ui-chip ui-chip--risk">${esc(String(flag).replace(/[_-]/g, ' '))}</span>`).join('');
     // The agent writes a rationale even when the metric rule decided before it.
     const agentWrote = !!g.raw_response || ['gate_agent', 'gate_agent_veto'].includes(g.decided_by);
@@ -1027,7 +1029,7 @@
       </div>`;
     if (base) {
       return `${head}<ol class="audit-steps">
-        ${step(1, 'effect', 'Baseline scores', `Before any edit, ${judges || 'the judges'} labelled the test set with ${esc(after)}.`, effectBaseline(a, exp, c))}
+        ${step(1, 'effect', 'Baseline scores', `Before any edit, ${judges || 'the judges'} labelled the validation set with ${esc(after)}.`, effectBaseline(a, exp, c))}
       </ol>`;
     }
     const failed = failure(c);
@@ -1064,7 +1066,7 @@
     const test = c.metrics?.test || {};
     const scorers = a.runScorers([c]);
     if (!scorers.length) return '<p class="hint">No baseline scores were stored.</p>';
-    return scoreTable(a, exp, test, null, scorers, 'Baseline test scores');
+    return scoreTable(a, exp, test, null, scorers, 'Baseline validation scores');
   }
 
   // Kept, Not kept, Skipped, Failed or Stopped, in the words the lanes use.

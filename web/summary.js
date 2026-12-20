@@ -139,10 +139,10 @@
     const options = [];
     if (cycle) {
       if (cycle.train_run_id) {
-        options.push([cycle.train_run_id, `train mini-batch (${(cycle.train_ids || []).length || 'N'} imgs)`]);
+        options.push([cycle.train_run_id, `training batch (${(cycle.train_ids || []).length || 'N'} imgs)`]);
       }
-      if (cycle.candidate_run_id) options.push([cycle.candidate_run_id, 'candidate eval on test']);
-      if (cycle.test_run_id) options.push([cycle.test_run_id, 'baseline eval on test']);
+      if (cycle.candidate_run_id) options.push([cycle.candidate_run_id, 'candidate eval on validation']);
+      if (cycle.test_run_id) options.push([cycle.test_run_id, 'baseline eval on validation']);
     }
     select.innerHTML = options.length
       ? options.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('')
