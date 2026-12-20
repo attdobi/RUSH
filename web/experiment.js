@@ -938,7 +938,7 @@
       $('#experimentJudgeTable').innerHTML = '';
       $('#experimentLedger').innerHTML = '';
       $('#experimentHoldout').innerHTML = '';
-      ['#experimentKgCycles', '#experimentPolicyChanges', '#experimentConfusion', '#experimentChartLegend'].forEach((sel) => {
+      ['#experimentKgCycles', '#experimentPolicyChanges', '#experimentConfusion', '#experimentChartLegend', '#experimentWhy'].forEach((sel) => {
         const el = $(sel);
         if (el) el.innerHTML = '';
       });
@@ -1051,6 +1051,7 @@
     if (sigChanged('chart', [id, st, cycles])) renderChart();
     if (sigChanged('judges', [id, st, cycles])) renderJudgeTable();
     if (sigChanged('ledger', [id, st, cycles])) renderLedger();
+    if (sigChanged('why', [id, st, cycles])) renderWhy();
     if (sigChanged('holdout', [id, st, exp.holdout, exp.benchmark])) renderHoldout();
     if (sigChanged('kg', [id, st, cycles])) renderKgCycles();
     syncPolicyGraphVersion();
@@ -1838,6 +1839,133 @@
         <td>${cell(p.recall)}</td><td>${cell(p.fpr, fd)}</td>
       </tr>`).join('')}</tbody></table>
       <p class="hint">${rows.who === 'system' ? 'The panel’s numbers are the gate’s own, before and after each step.' : 'A judge’s numbers are its own scores on the validation images it decided.'}</p>`;
+  }
+
+  // ---- why edits were kept or dropped --------------------------------------------
+  // Two charts from the learnings write-up (2026-12-20), drawn from the run record so they follow
+  // every run: where each cycle's edit stopped (the drafter funnel, the same stages as PR 7's
+  // summary.drafter_funnel), and the gate's flip check per cycle (images the edit turned right
+  // against images it turned wrong, first reading and after asking again).
+  const STAGES = [
+    ['kept', 'Kept', 'good'],
+    ['stacked', 'Waiting in a stack', 'cool'],
+    ['chance', 'Gain within chance', 'flat'],
+    ['rate_limit', 'Broke a rate limit', 'risk'],
+    ['moved_nothing', 'Changed no validation image', 'flat'],
+    ['failed_screen', 'Failed the training check', 'warm'],
+    ['no_edit', 'No edit drafted', 'flat'],
+    ['other', 'Rejected another way', 'risk']
+  ];
+  const STAGE_HINT = {
+    kept: 'The gate kept this edit.',
+    stacked: 'The draft passed its training check and waited for the gate with the next drafts.',
+    chance: 'Images moved, but no more turned right than turned wrong beyond chance.',
+    rate_limit: 'Recall or the false positive rate moved past its tolerance, or both ended worse than at the start.',
+    moved_nothing: 'The edit changed no answer on the validation images.',
+    failed_screen: 'No draft passed the check on the training images, so nothing went to the gate.',
+    no_edit: 'The drafter proposed no change.',
+    other: 'Rejected by another rule, such as an F1 gate or the gate agent.'
+  };
+  // PR 7's funnel_stage(), for any record (older runs carry no summary).
+  function funnelStage(c) {
+    if (!c || typeof c.k !== 'number' || c.k <= 0 || c.status === 'open') return null;
+    if (c.status === 'accepted') return 'kept';
+    if (c.status === 'stacked') return 'stacked';
+    const gate = c.gate || {};
+    if (!Object.keys(gate).length) {
+      const screen = c.draft_screen || {};
+      return screen.screens && !screen.passed ? 'failed_screen' : 'no_edit';
+    }
+    const flips = gateFlips(c) || {};
+    if (Object.keys(flips).length && (Number(flips.good) || 0) + (Number(flips.bad) || 0) === 0) return 'moved_nothing';
+    const rule = gate.rule || {};
+    if (Object.keys(rule).length) {
+      if (rule.recall_ok === false || rule.fpr_ok === false || rule.anchor?.ok === false) return 'rate_limit';
+      if (rule.flip_ok === false || rule.improved === false) return 'chance';
+    }
+    return 'other';
+  }
+  // The gate's flips; a record that kept only the re-ask block has them as its after_reask.
+  const gateFlips = (c) => c?.gate?.flips || c?.gate_reask?.after_reask || null;
+  const flipAlpha = (c) => {
+    const g = c?.gate || {};
+    const v = g.flip_alpha ?? g.rule?.flip_alpha;
+    return typeof v === 'number' ? v : 0.10;
+  };
+  const fmtP = (p) => (typeof p !== 'number' ? '—' : p < 0.001 ? '< 0.001' : p.toFixed(p < 0.01 ? 3 : 2));
+
+  function renderWhy() {
+    const host = $('#experimentWhy');
+    const block = $('#experimentWhyBlock');
+    if (!host) return;
+    const exp = state.current;
+    const cycles = (exp?.cycles || []).filter((c) => typeof c.k === 'number' && c.k >= 1)
+      .slice().sort((x, y) => x.k - y.k);
+    const staged = cycles.map((c) => ({ c, stage: funnelStage(c) })).filter((r) => r.stage);
+    if (!staged.length) { host.innerHTML = ''; if (block) block.hidden = true; return; }
+    if (block) block.hidden = false;
+    const count = Object.fromEntries(STAGES.map(([key]) => [key, staged.filter((r) => r.stage === key).length]));
+    const word = Object.fromEntries(STAGES.map(([key, label]) => [key, label]));
+    const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+    const reasons = STAGES.filter(([key]) => key !== 'kept' && count[key])
+      .map(([key, label]) => `${count[key]} ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
+    const lead = `<p class="hx-why-lead"><b>${count.kept} of ${plural(staged.length, 'edit')} kept.</b>${reasons.length ? ` The rest: ${esc(reasons.join(', '))}.` : ''}</p>`;
+    const tiles = staged.map(({ c, stage }) => {
+      const tone = (STAGES.find(([key]) => key === stage) || [])[2] || 'flat';
+      const flips = gateFlips(c);
+      const moved = flips && (typeof flips.good === 'number' || typeof flips.bad === 'number')
+        ? `<small>${esc(flips.good ?? 0)} turned right, ${esc(flips.bad ?? 0)} turned wrong</small>` : '';
+      return `<button type="button" class="hx-why-tile is-${tone}" data-why-k="${c.k}" title="${esc(STAGE_HINT[stage] || '')} Opens the cycle's row.">
+          <span class="hx-why-k">${esc(cycleName(c.k))}</span><b>${esc(word[stage] || stage)}</b>${moved}</button>`;
+    }).join('');
+
+    // The flip check: one row per cycle that reached the gate with flips recorded.
+    const rows = staged.map(({ c, stage }) => {
+      const flips = gateFlips(c);
+      if (!flips || (typeof flips.good !== 'number' && typeof flips.bad !== 'number')) return null;
+      const first = c.gate_reask?.first_reading;
+      return { c, stage, good: Number(flips.good) || 0, bad: Number(flips.bad) || 0, p: flips.sign_p ?? flips.p_value ?? null,
+        first: first ? { good: Number(first.good) || 0, bad: Number(first.bad) || 0, p: first.sign_p ?? null } : null,
+        asked: Array.isArray(c.gate_reask?.ids) ? c.gate_reask.ids.length : null, repeats: c.gate_reask?.repeats ?? null,
+        alpha: flipAlpha(c), ok: c.gate?.rule?.flip_ok };
+    }).filter(Boolean);
+    let flipsHtml = '';
+    if (rows.length) {
+      const max = Math.max(1, ...rows.flatMap((r) => [r.good, r.bad, r.first?.good || 0, r.first?.bad || 0]));
+      // Bars use at most 84% of each side, leaving room for the count at the end.
+      const pct = (n) => `${Math.round((n / max) * 840) / 10}%`;
+      // The first reading's count at the end of its dashed outline, where it has room.
+      const firstLabel = (first, now, side) => (typeof first === 'number' && (first - now) / max > 0.18
+        ? `<em class="is-first" style="${side}:${pct(first)}">${esc(first)}</em>` : '');
+      const firstTotal = rows.reduce((sum, r) => sum + (r.first ? r.first.good + r.first.bad : 0), 0);
+      const afterTotal = rows.reduce((sum, r) => sum + (r.first ? r.good + r.bad : 0), 0);
+      const reasked = rows.some((r) => r.first);
+      const passed = rows.filter((r) => typeof r.p === 'number' && r.p <= r.alpha).length;
+      const insight = reasked && firstTotal
+        ? ` Asking the judges again about the images an edit changed removed ${firstTotal - afterTotal} of ${firstTotal} first-reading changes: that part was reading noise, not the edit.`
+        : '';
+      const rowHtml = rows.map((r) => {
+        const pass = typeof r.p === 'number' ? r.p <= r.alpha : null;
+        const label = `${cycleName(r.c.k)}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} turned right and ${r.bad} turned wrong`
+          + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, sign test p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
+        return `<button type="button" class="hx-flip-row" data-why-k="${r.c.k}" aria-label="${esc(label)}" title="${esc(label)}">
+            <span class="hx-flip-k">${esc(cycleName(r.c.k))}</span>
+            <span class="hx-flip-bars" aria-hidden="true">
+              <span class="hx-flip-side is-bad">${r.first ? `<i class="is-first" style="width:${pct(r.first.bad)}"></i>` : ''}<i class="is-now" style="width:${pct(r.bad)}"></i><em style="right:${pct(r.bad)}">${esc(r.bad)}</em>${firstLabel(r.first?.bad, r.bad, 'right')}</span>
+              <span class="hx-flip-side is-good">${r.first ? `<i class="is-first" style="width:${pct(r.first.good)}"></i>` : ''}<i class="is-now" style="width:${pct(r.good)}"></i><em style="left:${pct(r.good)}">${esc(r.good)}</em>${firstLabel(r.first?.good, r.good, 'left')}</span>
+            </span>
+            <span class="hx-flip-p ${pass ? 'is-pass' : pass === false ? 'is-fail' : ''}">p ${esc(fmtP(r.p))}<small>${pass === null ? '' : pass ? 'passes' : 'chance'}</small></span>
+          </button>`;
+      }).join('');
+      flipsHtml = `<div class="hx-flips">
+          <h4>The flip check</h4>
+          <p class="hx-why-sub">For each edit the gate saw: validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}). ${passed} of ${plural(rows.length, 'edit')} passed.${esc(insight)}</p>
+          <div class="hx-flip-axis" aria-hidden="true"><span>turned wrong</span><span>turned right</span></div>
+          <div class="hx-flip-rows">${rowHtml}</div>
+          ${reasked ? '<p class="hx-why-key"><i class="is-first"></i>first reading <i class="is-now"></i>after asking again</p>' : ''}
+        </div>`;
+    }
+    host.innerHTML = `${lead}<div class="hx-why-tiles" role="list">${tiles}</div>${flipsHtml}`;
   }
 
   // A point picked on the 2D plot opens that cycle's row in the cycle table.
@@ -2914,6 +3042,13 @@
     const metricSelect = $('#experimentMetric');
     metricSelect.innerHTML = METRICS.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join('');
     metricSelect.addEventListener('change', renderChart);
+    $('#experimentWhy')?.addEventListener('click', (event) => {
+      const hit = event.target instanceof Element ? event.target.closest('[data-why-k]') : null;
+      if (!hit) return;
+      const k = Number(hit.dataset.whyK);
+      selectPolicyCycle(k);
+      pickCycleRow(k);
+    });
     document.querySelectorAll('#experiment [data-lc-view]').forEach((button) => button.addEventListener('click', () => {
       state.lcView = button.dataset.lcView;
       renderChart();

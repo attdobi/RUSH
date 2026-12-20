@@ -677,3 +677,64 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   #experiment .hx-jt thead th {letter-spacing:0}
 }
 .is-narrow .lc-readout .lc-readout-held {flex-basis:100%;font-size:12px}
+
+/* ---- why edits were kept or dropped (2026-12-20, from the learnings write-up) ---- */
+#experiment .hx-block[hidden] {display:none}
+#experiment .hx-why {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+#experiment .hx-why-lead {margin:0;max-width:80ch;font-size:15px;line-height:1.55;color:var(--text)}
+#experiment .hx-why-lead b {font-weight:650}
+#experiment .hx-why-tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;min-width:0}
+html[data-theme] main #experiment .hx-why-tile {
+  display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:3px;align-content:start;min-width:0;min-height:0;padding:10px 12px;text-align:left;white-space:normal;cursor:pointer;
+  border:1px solid var(--line);border-left:4px solid var(--line);border-radius:var(--r-md);background:var(--panel);box-shadow:none;color:var(--text);font:inherit;
+}
+html[data-theme] main #experiment .hx-why-tile:hover {background:var(--panel-2)}
+html[data-theme] main #experiment .hx-why-tile:focus-visible {outline:none;box-shadow:var(--ring)}
+#experiment .hx-why-tile .hx-why-k {font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+#experiment .hx-why-tile b {font-size:14px;font-weight:620;line-height:1.3}
+#experiment .hx-why-tile small {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+html[data-theme] main #experiment .hx-why-tile.is-good {border-left-color:var(--good-ink)}
+html[data-theme] main #experiment .hx-why-tile.is-risk {border-left-color:var(--risk-ink)}
+html[data-theme] main #experiment .hx-why-tile.is-warm {border-left-color:var(--warm-ink)}
+html[data-theme] main #experiment .hx-why-tile.is-cool {border-left-color:var(--cool-ink)}
+html[data-theme] main #experiment .hx-why-tile.is-flat {border-left-color:color-mix(in srgb,var(--muted) 55%,transparent)}
+#experiment .hx-flips {display:grid;gap:8px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-lg,14px);background:var(--panel)}
+#experiment .hx-flips h4 {margin:0;font-family:var(--font-display);font-size:17px;font-weight:620;letter-spacing:-.012em}
+#experiment .hx-why-sub {margin:0 0 4px;max-width:86ch;font-size:13.5px;line-height:1.5;color:var(--muted)}
+#experiment .hx-flip-axis {display:grid;grid-template-columns:72px minmax(0,1fr) minmax(0,1fr) 84px;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+#experiment .hx-flip-axis span:first-child {grid-column:2;text-align:right;padding-right:8px}
+#experiment .hx-flip-axis span:last-child {grid-column:3;padding-left:8px}
+#experiment .hx-flip-rows {display:grid;gap:4px;min-width:0}
+html[data-theme] main #experiment .hx-flip-row {
+  display:grid;grid-template-columns:72px minmax(0,2fr) 84px;justify-content:stretch;align-items:center;gap:0;min-width:0;min-height:34px;padding:2px 0;white-space:normal;
+  border:0;border-radius:var(--r-sm,8px);background:none;box-shadow:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;
+}
+html[data-theme] main #experiment .hx-flip-row:hover {background:var(--panel-2)}
+html[data-theme] main #experiment .hx-flip-row:focus-visible {outline:none;box-shadow:var(--ring)}
+#experiment .hx-flip-k {padding-left:6px;font-size:13px;font-weight:600;white-space:nowrap}
+#experiment .hx-flip-bars {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-width:0;height:22px;border-left:0}
+#experiment .hx-flip-side {position:relative;display:flex;align-items:center;min-width:0;height:100%}
+#experiment .hx-flip-side.is-bad {flex-direction:row-reverse;border-right:1.5px solid var(--text)}
+#experiment .hx-flip-side i {position:absolute;top:3px;bottom:3px;display:block;border-radius:4px}
+#experiment .hx-flip-side.is-bad i {right:0;border-top-right-radius:0;border-bottom-right-radius:0}
+#experiment .hx-flip-side.is-good i {left:0;border-top-left-radius:0;border-bottom-left-radius:0}
+#experiment .hx-flip-side i.is-now {z-index:1}
+#experiment .hx-flip-side.is-bad i.is-now {background:var(--risk-ink)}
+#experiment .hx-flip-side.is-good i.is-now {background:var(--good-ink)}
+#experiment .hx-flip-side i.is-first {top:1px;bottom:1px;background:none;border:1.5px dashed color-mix(in srgb,var(--muted) 80%,transparent)}
+#experiment .hx-flip-side em {position:absolute;z-index:2;top:50%;white-space:nowrap;transform:translateY(-50%);padding:0 5px;font-style:normal;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+#experiment .hx-flip-side em.is-first {font-weight:500;color:var(--muted)}
+#experiment .hx-flip-p {display:grid;justify-items:end;padding-right:8px;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15}
+#experiment .hx-flip-p small {font-size:11px;font-weight:500;color:var(--muted)}
+#experiment .hx-flip-p.is-pass small {color:var(--good-ink)}
+#experiment .hx-flip-p.is-fail small {color:var(--muted)}
+#experiment .hx-why-key {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:4px 0 0;font-size:12.5px;color:var(--muted)}
+#experiment .hx-why-key i {display:inline-block;width:22px;height:10px;margin-right:-8px;border-radius:3px;vertical-align:-1px}
+#experiment .hx-why-key i.is-now {background:linear-gradient(90deg,var(--risk-ink) 50%,var(--good-ink) 50%)}
+#experiment .hx-why-key i.is-first {border:1.5px dashed var(--muted)}
+@media (max-width:560px) {
+  #experiment .hx-flips {padding:12px}
+  html[data-theme] main #experiment .hx-flip-row, #experiment .hx-flip-axis {grid-template-columns:58px minmax(0,1fr) 64px}
+  #experiment .hx-flip-axis {grid-template-columns:58px minmax(0,1fr) minmax(0,1fr) 64px}
+  #experiment .hx-why-tiles {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
