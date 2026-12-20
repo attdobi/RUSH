@@ -421,3 +421,21 @@ def test_a_shared_gate_asks_every_tree_question_with_its_own_companions(tmp_path
                         checked["reask_below_root"] += 1
                 before.update(qids)
     assert checked["fit"] and checked["reask_below_root"], checked
+
+
+def test_readout_splits_questions_into_equal_calls(tmp_path: Path) -> None:
+    rtf = _script()
+    sizes = lambda n: [len(c) for c in rtf.balanced_chunks(list(range(n)), 8)]  # noqa: E731
+    assert sizes(0) == [] and sizes(1) == [1] and sizes(8) == [8]
+    assert sizes(9) == [5, 4] and sizes(17) == [6, 6, 5] and sizes(25) == [7, 6, 6, 6]
+    args = _forest_args(tmp_path, "--readout-seed", "none", "--readout-chunk", "2")
+    args[args.index("--k-max") + 1] = "4"
+    assert rtf.main(args) == 0
+    out = tmp_path / "fexp-test"
+    record = json.loads((out / "forest.json").read_text())
+    n = record["readout"]["questions"]
+    assert record["readout"]["chunks"] == "balanced" and n > 2
+    expected = set(sizes_n := [len(c) for c in rtf.balanced_chunks(list(range(n)), 2)])
+    rows = [json.loads(ln) for ln in (out / "answers.jsonl").read_text().splitlines()]
+    assert rows and all(r["phase"] == "forest_readout" for r in rows)
+    assert {r["n_questions_in_call"] for r in rows} == expected, (n, sizes_n)

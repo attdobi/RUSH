@@ -114,14 +114,17 @@ def parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, list[str]]:
     ap.add_argument("--readout-only", action="store_true",
                     help="Grow nothing; read out and merge the trees already there.")
     ap.add_argument("--readout-chunk", type=int, default=READOUT_CHUNK,
-                    help="Questions per readout call (default 8).")
+                    help="Most questions per readout call (default 8); the questions an "
+                         "image still needs are split into equal parts (17: 6, 6, 5).")
     ap.add_argument("--readout-seed", choices=["training", "all", "none"], default="training",
                     help="Which of the trees' own answers the readout reuses. Default "
                          "training: validation and benchmark answers all come from the "
                          "readout's own calls, one call shape for every tree and merge "
                          "(a judge can answer differently asked one question at a time "
                          "than several in one call). all: reuse every answer (cheapest). "
-                         "none: ask everything again.")
+                         "none: ask everything again, so every readout answer comes from "
+                         "the same balanced calls (training images reused from the trees "
+                         "need only their leftovers, which can be a call of 1 or 2).")
     ap.add_argument("--analyse-only", action="store_true",
                     help="Free: no call at all. Re-score a finished forest from its stored "
                          "answers and reuse its stored model merge.")
@@ -361,6 +364,21 @@ def _ledger_add(forest_dir: Path, key: str, usd: float) -> dict[str, float]:
     return data
 
 
+def balanced_chunks(items: list[Any], size: int) -> list[list[Any]]:
+    """``items`` in the fewest calls of at most ``size``, as equal as possible
+    (17 at 8 a call: 6, 6, 5; 9: 5, 4), so no question is left alone or in a
+    small remainder call."""
+    n = len(items)
+    parts = -(-n // max(1, size)) if n else 0
+    out: list[list[Any]] = []
+    start = 0
+    for i in range(parts):
+        width = n // parts + (1 if i < n % parts else 0)
+        out.append(items[start:start + width])
+        start += width
+    return out
+
+
 def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: list[Path],
             forest_dir: Path, *, live: bool, targs: argparse.Namespace,
             budget: float | None, ask: bool = True, chunk: int = READOUT_CHUNK,
@@ -417,8 +435,8 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
             need = [Question(q, t) for q, t in questions.items()
                     if not store.has(image.key, q, m)
                     or store.get(image.key, q, m).error]
-            for start in range(0, len(need), chunk):
-                jobs.append((routers[m], image, need[start:start + chunk]))
+            for part in balanced_chunks(need, chunk):
+                jobs.append((routers[m], image, part))
     spent = 0.0
     n_calls = n_errors = 0
     stopped = None
@@ -439,7 +457,7 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
             # Booked block by block, so an abnormal stop leaves the books right.
             _ledger_add(forest_dir, "readout_usd", block)
     return store, {"seeded_answers": seeded, "seeded_from": seed_from,
-                   "questions_per_call": chunk,
+                   "questions_per_call": chunk, "chunks": "balanced",
                    "calls": n_calls, "errors": n_errors,
                    "cost_usd": round(spent, 6), "questions": len(questions),
                    "stopped": stopped}
