@@ -283,7 +283,8 @@ CREATE TABLE IF NOT EXISTS rush.experiment_cycle (
 -- (baseline = the k=0 eval row; stopped = operator interrupted mid-cycle).
 ALTER TABLE rush.experiment_cycle DROP CONSTRAINT IF EXISTS experiment_cycle_status_check;
 ALTER TABLE rush.experiment_cycle ADD CONSTRAINT experiment_cycle_status_check
-  CHECK (status IN ('open','baseline','accepted','skipped','no_misalignments','failed','stopped'));
+  CHECK (status IN ('open','baseline','accepted','skipped','no_misalignments','failed','stopped',
+                    'stacked'));
 
 -- Attila's tracking spec verbatim: "track accuracy, f1, precision, recall,
 -- fpr, fnr at each cycle for each model and the system of judges" — on both

@@ -2194,3 +2194,81 @@ def test_drafter_funnel_sorts_cycles_by_where_they_stopped():
         "rate_limit", "kept"]
     assert funnel["n_cycles"] == 7 and funnel["counts"]["rate_limit"] == 2
     assert exp.build_run_summary({"cycles": cycles})["drafter_funnel"] == funnel
+
+
+def test_policy_dir_changes_lists_added_changed_and_removed_files(tmp_path):
+    base, cand = tmp_path / "base", tmp_path / "cand"
+    base.mkdir()
+    (base / "a.md").write_text("same", encoding="utf-8")
+    (base / "b.md").write_text("old", encoding="utf-8")
+    (base / "gone.md").write_text("x", encoding="utf-8")
+    (base / "edges.json").write_text("[]", encoding="utf-8")
+    cand = exp.materialize_candidate(
+        base_dir=base, out_dir=cand,
+        files={"b.md": "new", "c.md": "added"}, removed=["gone.md"])
+    files, removed = exp.policy_dir_changes(base, cand)
+    assert files == {"b.md": "new", "c.md": "added"}
+    assert removed == ["gone.md"]
+    assert exp.policy_dir_changes(base, base) == ({}, [])
+
+
+def test_stack_context_tells_the_drafter_which_edits_are_waiting():
+    assert exp.stack_context([], stack_size=3) is None
+    ctx = exp.stack_context(
+        [{"k": 1, "changes": [{"change": "modified", "path": "n1.md"}]},
+         {"k": 2, "changes": [{"change": "added", "path": "n9.md"}]}], stack_size=3)
+    assert ctx["stack_size"] == 3
+    assert ctx["edits_waiting"] == [{"cycle_k": 1, "changes": ["modified n1.md"]},
+                                    {"cycle_k": 2, "changes": ["added n9.md"]}]
+    assert "2 earlier edit(s)" in ctx["note"] and "do not undo" in ctx["note"]
+
+
+def test_resolve_stack_marks_every_member_and_its_learned_rows():
+    cycles = [
+        {"k": 1, "status": "stacked", "learned": [{"kind": "node", "accepted": False}]},
+        {"k": 2, "status": "skipped"},
+        {"k": 3, "status": "accepted", "learned": [{"kind": "node", "accepted": True}]},
+    ]
+    exp.resolve_stack(cycles, [1, 3], outcome="kept", gated_at=3)
+    assert cycles[0]["stack_outcome"] == "kept" and cycles[0]["stack_gated_at"] == 3
+    assert cycles[0]["learned"][0]["accepted"] is True
+    assert "stack_outcome" not in cycles[1]
+    exp.resolve_stack(cycles, [1, 3], outcome="rejected", gated_at=3)
+    assert cycles[0]["learned"][0]["accepted"] is False
+    assert cycles[2]["learned"][0]["accepted"] is False
+
+
+def test_funnel_and_edit_history_show_stacked_cycles_and_the_stack_gate():
+    screen = {"pass": True, "reason": "2 training image(s) went wrong to right and 0 "
+              "right to wrong", "recall_before": 0.4, "recall_after": 0.5,
+              "fpr_before": 0.0, "fpr_after": 0.0, "flips_good": 2, "flips_bad": 0}
+    cycles = [
+        {"k": 0, "status": "baseline"},
+        {"k": 1, "status": "stacked", "stack_outcome": "rejected", "stack_gated_at": 2,
+         "draft_screen": {"passed": True, "n_drafts": 1, "screens": [screen]},
+         "learned": [{"kind": "node", "change": "modified", "node_id": "n1",
+                      "title": "Hands", "accepted": False}]},
+        {"k": 2, "status": "skipped", "stack_gate": {"cycles": [1, 2], "n_changes": 2},
+         "gate": {"flips": {"good": 3, "bad": 2}, "rule": {
+             "recall_ok": True, "fpr_ok": True, "flip_ok": False, "improved": True,
+             "reason": "flip test"}, "recall_before": 0.4, "recall_after": 0.42,
+             "fpr_before": 0.0, "fpr_after": 0.0},
+         "learned": [{"kind": "node", "change": "added", "node_id": "n9",
+                      "accepted": False}]},
+        {"k": 3, "status": "stacked",
+         "draft_screen": {"passed": True, "n_drafts": 2, "screens": [screen]},
+         "learned": []},
+    ]
+    funnel = exp.drafter_funnel(cycles)
+    assert [r["stage"] for r in funnel["cycles"]] == ["stacked", "chance", "stacked"]
+    assert funnel["counts"]["stacked"] == 2
+    assert funnel["cycles"][0]["stack_outcome"] == "rejected"
+    assert funnel["cycles"][1]["stack_cycles"] == [1, 2]
+    rows = exp.drafter_edit_history(cycles)
+    assert [r["outcome"] for r in rows] == [
+        "stacked; the stack was rejected at cycle 2", "rejected",
+        "stacked, waiting for the gate"]
+    assert rows[0]["measured_on"] == "training batch" and rows[0]["flips_good"] == 2
+    assert rows[0]["nodes"] == ["modified n1 (Hands)"]
+    assert rows[1]["gated_together_with_cycles"] == [1]
+    assert "gated_together_with_cycles" not in rows[2]
