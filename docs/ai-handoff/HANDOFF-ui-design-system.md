@@ -44,7 +44,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
-- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r96` (ninth round, second commit). Bump it with any asset change.
+- The `?v=` string on every asset in `web/index.html` is now `rush-ui-r97` (ninth round, third commit). Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `tree-audit.js`, `lab.js`, `audit.js`, `decision-tree.js`, `prompt-lab.js`. `audit.css` comes right after `lab.css`.
 
 ## Copy and behaviour changes that need Attila's yes
@@ -543,6 +543,14 @@ Same branch, after `57d9f42`. Asset string `rush-ui-r96`.
 - Fixed: the graph could open on the area's newest version under a ledger that named an older one (seen live on MNIST: "Final policy v0.1" above a graph of v9.2). Two causes, both timing: the graph's start-up set the field to the newest version over the run's version picked while the list loaded, and the catalog event loaded the newest version over it. The start-up now keeps a version already in the field, and the catalog event moves to a new newest version only from the newest one or from nothing. New test: `tests/graph-follows-run.cjs` (holds the version list back by 1.5 s and drops the newest run; fails on `57d9f42`, passes now).
 - `tests/prompt-lab.cjs` also checks that Play's tooltip names the run and that the History fold lists only the run's versions.
 - Checks: `tests/prompt-lab.cjs`, `tests/smoke.cjs` at 390 and 1440, `tests/graph-follows-run.cjs` and `node --test tests/*.test.cjs` passed.
+
+### Third commit: fixes from the mini's preview with real data
+
+Same branch, after `861da81`. Asset string `rush-ui-r97`. The mini previewed `861da81` privately with tonight's paid test runs (no keys in the preview, GET only).
+
+- At 320 px a long risk flag chip ("some individual judge regressions") was wider than its line, and on the live MNIST data it made the page 342 px wide (`tests/layout.cjs`). Chips in the Audit part and the tree's split trail may now wrap (`web/audit.css`).
+- The split trail's head counted a cycle that tried no split as a try (the tree rerun read "2 splits tried" where the record has none). It now counts only tries ("No split tried in 2 cycles"), and a cycle with no split shows its call ledger, since it can still have spent money.
+- `tests/graph-follows-run.cjs` has the same Playwright loader fallback as the other browser tests.
 
 ### Known, not fixed
 

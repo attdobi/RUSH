@@ -117,7 +117,8 @@
   }
 
   function detailHtml(c, split) {
-    if (!split) return '<p class="hint">This cycle tried no split.</p>';
+    // A cycle can still have spent money (drafting questions that all failed the guards).
+    if (!split) return `<p class="hint">This cycle tried no split${c.reason ? `: ${esc(c.reason)}` : ''}.</p>${ledgerHtml(c)}`;
     const gate = split.gate;
     const counts = split.class_counts ? Object.entries(split.class_counts).map(([name, n]) => `${esc(label(name))} ${count(n)}`).join(' · ') : '';
     const drafter = (split.drafter || []).map((d) => `${esc(String(d.model || '').split('/').pop())} (${plural(d.n_calls || 0, 'call')}${d.error ? ', with an error' : ''})`).join(', ');
@@ -157,13 +158,18 @@
     const shownName = st.versions?.[st.index]?.name || '';
     const list = rows(experiment);
     const kept = list.filter((r) => r.split?.status === 'accepted').length;
+    // A cycle with no split still gets a row, but it is not a try.
+    const tried = list.filter((r) => r.split).length;
+    const cycles = new Set(list.map((r) => r.c.k)).size;
     const flag = experiment.simulated ? ' <span class="ui-chip ui-chip--risk">Simulated</span>' : experiment.dry_run ? ' <span class="ui-chip ui-chip--risk">Dry run</span>' : '';
     const sig = JSON.stringify([experiment.experiment_id, experiment.updated_at, list.length, shownName, [...open]]);
     if (host.dataset.sig === sig) return;
     host.dataset.sig = sig;
     host.innerHTML = `<div class="tt-head">
         <h4 id="tvTrailTitle">Split trail${flag}</h4>
-        <p>${plural(list.length, 'split')} tried, ${kept} kept. Each row is one try: the leaf, the question chosen from the drafter's candidates, and the gate's decision. Open a row for every candidate and the reason it lost.</p>
+        <p>${tried
+          ? `${plural(tried, 'split')} tried in ${plural(cycles, 'cycle')}, ${kept} kept. Each row is one try: the leaf, the question chosen from the drafter's candidates, and the gate's decision${tried < list.length ? ', or a cycle that tried none' : ''}. Open a row for every candidate and the reason it lost.`
+          : `No split tried in ${plural(cycles, 'cycle')}. Open a cycle for what it recorded.`}</p>
       </div>
       <ol class="tt-rows">${list.map((row) => summaryHtml(row, shownName)).join('')}</ol>`;
   }
