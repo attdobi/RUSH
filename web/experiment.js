@@ -1340,6 +1340,8 @@
       renderChartLegend(null);
       const emptyData = $('#experimentChartData .lc-data-scroll');
       if (emptyData) emptyData.innerHTML = '';
+      const tradeHost = $('#experimentTrade');
+      if (tradeHost) { tradeHost.hidden = true; tradeHost.innerHTML = ''; }
       return;
     }
     if (state.chartRunId !== exp.experiment_id) {
@@ -1347,6 +1349,9 @@
       state.chartHidden.clear();
       state.chartSlot = null;
     }
+    // Recall against false positives is the default view of a run's progress; one metric (macro F1
+    // first) when the reader picks it.
+    if (renderTradeView()) return;
 
     // -- x layout ------------------------------------------------------------
     // steps mode (default): a tick exists ONLY for k=0 and accepted cycles.
@@ -1780,6 +1785,68 @@
       ghost: ghostPoints.length > 0,
       hollow: anyHollow
     });
+  }
+
+  // The 2D view (Attila, 2026-12-20: "multi objective gradient descent (here it's 2D … fpr and
+  // recall… or only f1 if the user chooses. But by default 2d)"). The plot is the Prompt lab Audit's
+  // own (audit.js mountTrade), so both places show the same points, the gate's own numbers for the
+  // panel. Returns true when it drew; a run with no recall and false positive scores falls back to
+  // the one-metric chart with a note.
+  function renderTradeView() {
+    const tradeHost = $('#experimentTrade');
+    const chartHost = $('#experimentChart');
+    const note = $('#experimentChartViewNote');
+    const wantTrade = state.lcView !== 'line';
+    document.querySelectorAll('#experiment [data-lc-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lcView === (wantTrade ? 'trade' : 'line'))));
+    let shown = false;
+    if (wantTrade && tradeHost && window.rushAudit?.mountTrade) {
+      if (!state.trade) state.trade = window.rushAudit.mountTrade(tradeHost, { onPick: pickCycleRow, opens: 'its row in the cycle table' });
+      tradeHost.hidden = false; // the plot measures its width while drawing
+      shown = state.trade.render();
+    }
+    if (tradeHost) tradeHost.hidden = !shown;
+    if (chartHost) chartHost.hidden = shown;
+    const legend = $('#experimentChartLegend');
+    if (legend) legend.hidden = shown;
+    document.querySelectorAll('#experiment [data-lc-line]').forEach((el) => { el.hidden = shown; });
+    if (note) {
+      const fallback = wantTrade && !shown;
+      note.hidden = !fallback;
+      note.textContent = fallback ? 'This run stored no recall and false positive scores, so the chart shows one metric over the cycles.' : '';
+    }
+    if (shown) renderTradeTable();
+    return shown;
+  }
+
+  // The plotted points as a table, under the chart.
+  function renderTradeTable() {
+    const dataHost = $('#experimentChartData .lc-data-scroll');
+    const rows = state.trade?.rows();
+    if (!dataHost || !rows) return;
+    const all = [...rows.steps.map((p) => ({ p, kept: true })), ...rows.tries.map((p) => ({ p, kept: false }))]
+      .sort((x, y) => x.p.c.k - y.p.c.k || (x.kept ? -1 : 1));
+    const fprs = all.map(({ p }) => p.fpr).filter((v) => typeof v === 'number');
+    const fd = fprs.some((v) => v !== 0) && fprs.every((v) => Math.abs(v) < 0.01) ? 2 : 1;
+    const who = rows.who === 'system' ? 'the panel' : modelName(rows.who);
+    const cell = (v, d = 1) => (typeof v === 'number' ? fmtPct(v, d) : '—');
+    dataHost.innerHTML = `<table class="lc-data-table">
+      <caption class="hx-sr">Recall and false positive rate of ${esc(who)} on the validation set, by cycle</caption>
+      <thead><tr><th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Recall</th><th scope="col">False positives</th></tr></thead>
+      <tbody>${all.map(({ p, kept }) => `<tr>
+        <th scope="row">${esc(cycleName(p.c.k))}</th><td>${p.c.k === 0 ? '<span class="hint">start</span>' : statusChip(p.c.status)}</td>
+        <td>${kept ? esc(p.version || '') : '<span class="hint">not kept</span>'}</td>
+        <td>${cell(p.recall)}</td><td>${cell(p.fpr, fd)}</td>
+      </tr>`).join('')}</tbody></table>
+      <p class="hint">${rows.who === 'system' ? 'The panel’s numbers are the gate’s own, before and after each step.' : 'A judge’s numbers are its own scores on the validation images it decided.'}</p>`;
+  }
+
+  // A point picked on the 2D plot opens that cycle's row in the cycle table.
+  function pickCycleRow(k) {
+    const row = document.querySelector(`#experimentLedger tr[data-detail-k="${Number(k)}"]`)?.previousElementSibling;
+    if (!row) return;
+    row.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    row.classList.add('is-picked');
+    window.setTimeout(() => row.classList.remove('is-picked'), 2200);
   }
 
   // One short table: recall, false positives and macro F1 per judge, for the policy in force at
@@ -2847,6 +2914,17 @@
     const metricSelect = $('#experimentMetric');
     metricSelect.innerHTML = METRICS.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join('');
     metricSelect.addEventListener('change', renderChart);
+    document.querySelectorAll('#experiment [data-lc-view]').forEach((button) => button.addEventListener('click', () => {
+      state.lcView = button.dataset.lcView;
+      renderChart();
+    }));
+    // The Audit's picks (a cycle chosen in the Prompt lab) redraw the ring on this plot too.
+    const tradeVisible = () => state.trade && !$('#experimentTrade')?.hidden;
+    window.addEventListener('rush-audit-refresh', () => { if (tradeVisible()) state.trade.draw(); });
+    window.addEventListener('rush-audit-ready', () => { if (state.current) renderChart(); });
+    if ('ResizeObserver' in window && $('#experimentTrade')) {
+      new ResizeObserver(() => { if (tradeVisible()) state.trade.draw(); }).observe($('#experimentTrade'));
+    }
     $('#experimentXAxis')?.addEventListener('change', renderChart);
     $('#experimentShowTrain')?.addEventListener('change', renderChart);
     $('#experimentSelect').addEventListener('change', (event) => {

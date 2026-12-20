@@ -374,17 +374,23 @@
         <h3 class="experiment-block-title" id="hxCurveTitle">Learning curve</h3>
         <div class="lc-card ui-card">
           <div class="run-controls experiment-chart-controls" aria-label="Trajectory controls">
-            <label>Metric
+            <div class="lc-views" role="group" aria-label="Chart">
+              <button type="button" class="lc-view" data-lc-view="trade" aria-pressed="true">Recall vs false positives</button>
+              <button type="button" class="lc-view" data-lc-view="line" aria-pressed="false">One metric</button>
+            </div>
+            <label data-lc-line hidden>Metric
               <select id="experimentMetric"></select>
             </label>
-            <label>X axis
+            <label data-lc-line hidden>X axis
               <select id="experimentXAxis">
                 <option value="steps" selected>Kept edits</option>
                 <option value="cycles">Every cycle</option>
               </select>
             </label>
-            <label class="checkbox-label chart-train-toggle"><input id="experimentShowTrain" type="checkbox" /> Training batches</label>
+            <label class="checkbox-label chart-train-toggle" data-lc-line hidden><input id="experimentShowTrain" type="checkbox" /> Training batches</label>
           </div>
+          <p class="lc-view-note" id="experimentChartViewNote" hidden></p>
+          <div id="experimentTrade" class="lc-trade" hidden></div>
           <div id="experimentChart" class="experiment-chart"></div>
           <p class="legend-note" id="experimentChartLegend"></p>
           <details class="lc-data" id="experimentChartData">

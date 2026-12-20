@@ -20,6 +20,9 @@
   const api = () => window.rushRunAudit || null;
   const MINUS = '\u2212';
   const state = { sig: '', growthSig: '', token: 0, sizes: new Map(), resize: null, titles: new Map(), tradeWho: 'system', tradeTol: 0.03 };
+  // The recall-against-false-positives plot can be drawn in more than one place: the Audit here
+  // and the Run page's learning curve (mountTrade below). Each place has its own root and state.
+  const MAIN = { root: host, st: state, idp: 'audit', opens: 'its trail' };
 
   const DECISION = {
     accept: ['Kept', 'is-kept'],
@@ -547,27 +550,28 @@
   }
   const CHANGE_MARK = { added: '+', modified: '~', removed: MINUS };
 
-  function tradeHtml(a, exp, cycles) {
+  function tradeHtml(a, exp, cycles, ctx = MAIN) {
     const { esc } = a;
+    const st = ctx.st;
     const cls = positiveClass(exp);
     const names = rateNames(cls);
     const rg = runRateGate(exp);
     const scorers = a.runScorers(cycles).filter((sc) => cycles.some((c) => rates(c.metrics?.test?.[sc], cls).recall !== null));
     if (!scorers.length) return '';
-    if (!scorers.includes(state.tradeWho)) state.tradeWho = scorers.includes('system') ? 'system' : scorers[0];
+    if (!scorers.includes(st.tradeWho)) st.tradeWho = scorers.includes('system') ? 'system' : scorers[0];
     const ordered = [...scorers.filter((sc) => sc === 'system'), ...scorers.filter((sc) => sc !== 'system')];
-    const who = ordered.map((sc) => `<button type="button" class="audit-seg" data-trade-who="${esc(sc)}" aria-pressed="${sc === state.tradeWho}">${esc(sc === 'system' ? 'Panel' : a.seriesName(sc))}</button>`).join('');
+    const who = ordered.map((sc) => `<button type="button" class="audit-seg" data-trade-who="${esc(sc)}" aria-pressed="${sc === st.tradeWho}">${esc(sc === 'system' ? 'Panel' : a.seriesName(sc))}</button>`).join('');
     const tol = rg
       ? `<span class="audit-trade-tol" title="The tolerance this run's gate used">Gate tolerance: ${esc(tolLabel(rg))}</span>`
-      : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === state.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} points` : 'none'}</option>`).join('')}</select></label>`;
+      : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === st.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} points` : 'none'}</option>`).join('')}</select></label>`;
     const note = rg
       ? `The band is the gate's slack around the policy the picked cycle started from: a candidate inside it that is better in one of the two rates can be kept. The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A dotted line marks where the gate measured the policy in force differently from the point before, for example after a judge was left out of the vote. A judge's view uses that judge's own validation scores.`
       : `This run's gate ${exp.gate_mode === 'agent_only' ? 'was its agent alone' : exp.gate_mode === 'off' ? 'was off' : 'decided on macro F1'}. The band shows where a recall and false positive gate with the tolerance above (and at least one image's worth) would have let a candidate through, around the step before the picked cycle. It is a view, not the run's decision.`;
-    return `<section class="audit-trade" aria-labelledby="auditTradeTitle">
+    return `<section class="audit-trade" aria-labelledby="${ctx.idp}TradeTitle">
         <div class="audit-trade-head">
           <div>
-            <h4 id="auditTradeTitle">Recall against false positives</h4>
-            <p>${esc(names.recall)} up, ${esc(names.fpr.charAt(0).toLowerCase() + names.fpr.slice(1))} along, on the validation set. Up and left is better. Filled points are the policy in force after each kept edit; hollow points are candidates the run dropped. Hover a point for the rules it learned; click it to open its trail.</p>
+            <h4 id="${ctx.idp}TradeTitle">Recall against false positives</h4>
+            <p>${esc(names.recall)} up, ${esc(names.fpr.charAt(0).toLowerCase() + names.fpr.slice(1))} along, on the validation set. Up and left is better. Filled points are the policy in force after each kept edit; hollow points are candidates the run dropped. Hover a point for the rules it learned; click it to open ${esc(ctx.opens)}.</p>
           </div>
           <div class="audit-trade-controls">
             <div class="audit-segs" role="group" aria-label="Whose rates to plot">${who}</div>
@@ -674,13 +678,13 @@
   }
 
   // The band's half-widths for the picked cycle: the gate's recorded slack, else the what-if tolerance.
-  function slackFor(c, from) {
+  function slackFor(c, from, ctx = MAIN) {
     const rule = rateGate(c?.gate)?.rule;
     if (rule && typeof rule.recall_slack === 'number' && typeof rule.fpr_slack === 'number') {
       return { recall: rule.recall_slack, fpr: rule.fpr_slack, recorded: true };
     }
-    if (state.tradeWho !== 'system' || !from) return null;
-    const t = state.tradeTol;
+    if (ctx.st.tradeWho !== 'system' || !from) return null;
+    const t = ctx.st.tradeTol;
     if (!t) return null;
     const unit = imageUnits(from.c?.metrics?.test?.system, positiveClass(api()?.run()));
     return { recall: Math.max(t, unit.recall), fpr: Math.max(t, unit.fpr), recorded: false };
@@ -704,13 +708,13 @@
     };
   }
 
-  function drawTrade() {
+  function drawTrade(ctx = MAIN) {
     const a = api();
     const exp = a?.run();
-    const svg = host.querySelector('.audit-trade-svg');
+    const svg = ctx.root.querySelector('.audit-trade-svg');
     if (!a || !exp || !svg) return;
     const cycles = closed(exp);
-    const { steps, tries } = tradeData(a, exp, cycles);
+    const { steps, tries } = tradeData(a, exp, cycles, ctx.st.tradeWho);
     const width = svg.clientWidth || svg.parentElement.clientWidth;
     if (!width || !steps.length) { svg.innerHTML = ''; return; }
     const narrow = width < 560;
@@ -723,7 +727,7 @@
     const pickedPoint = picked ? [...steps, ...tries].find((p) => p.c.k === picked.k && p.from) : null;
     const pickedFrom = picked && picked.k > 0
       ? pickedPoint?.from || [...steps].reverse().find((st) => st.c.k < picked.k) || steps[0] : null;
-    const slack = picked && pickedFrom ? slackFor(picked, pickedFrom) : null;
+    const slack = picked && pickedFrom ? slackFor(picked, pickedFrom, ctx) : null;
     const known = [...steps, ...tries.filter((t) => t.recall !== null)];
     const fprs = known.map((p) => p.fpr);
     const recalls = known.map((p) => p.recall);
@@ -867,28 +871,28 @@
     // D. A re-draw (after Enter or Space, a resize, a new render) keeps the keyboard on its point.
     const active = document.activeElement;
     const keep = active instanceof Element && svg.contains(active) && active.dataset.tradeK !== undefined
-      ? { k: active.dataset.tradeK, kind: active.dataset.tradeKind } : state.focusPoint;
+      ? { k: active.dataset.tradeK, kind: active.dataset.tradeKind } : ctx.st.focusPoint;
     svg.innerHTML = `${grid}${band}${legs}${rebases}<path class="audit-trade-path" d="${path}"/>${arrows}${pointMarks.join('')}${labels}${better}${hits.join('')}`;
     if (keep) {
       const el = svg.querySelector(`[data-trade-k="${keep.k}"][data-trade-kind="${keep.kind}"]`);
-      if (el) { el.focus({ preventScroll: true }); state.focusPoint = null; }
+      if (el) { el.focus({ preventScroll: true }); ctx.st.focusPoint = null; }
     }
     const missing = tries.filter((t) => t.recall === null).length;
-    const note = host.querySelector('.audit-trade-missing');
+    const note = ctx.root.querySelector('.audit-trade-missing');
     if (note) note.textContent = missing ? `${plural(missing, 'cycle')} without a scored candidate ${missing === 1 ? 'is' : 'are'} not plotted.` : '';
   }
 
-  function tradeTip(a, el) {
-    const tip = host.querySelector('.audit-trade-tip');
+  function tradeTip(a, el, ctx = MAIN) {
+    const tip = ctx.root.querySelector('.audit-trade-tip');
     const exp = a.run();
     if (!tip || !exp) return;
-    if (!el) { tip.hidden = true; state.tipKey = null; return; }
+    if (!el) { tip.hidden = true; ctx.st.tipKey = null; return; }
     const k = Number(el.dataset.tradeK);
-    state.tipKey = `${el.dataset.tradeK}:${el.dataset.tradeKind}`;
+    ctx.st.tipKey = `${el.dataset.tradeK}:${el.dataset.tradeKind}`;
     const cycles = closed(exp);
-    const { steps, tries } = tradeData(a, exp, cycles);
+    const { steps, tries } = tradeData(a, exp, cycles, ctx.st.tradeWho);
     const p = (el.dataset.tradeKind === 'step' ? steps : tries).find((item) => item.c.k === k);
-    if (!p) { tip.hidden = true; state.tipKey = null; return; }
+    if (!p) { tip.hidden = true; ctx.st.tipKey = null; return; }
     const { esc, flowHtml, fmtPct, deltaChip } = a;
     const c = p.c;
     const from = p.from;
@@ -900,7 +904,7 @@
     tip.innerHTML = `<b>${head}</b>
       <span>Recall ${from ? `${flowHtml(fmtPct(from.recall), fmtPct(p.recall))} ${deltaChip(from.recall, p.recall)}` : fmtPct(p.recall)}</span>
       <span>False positives ${from ? `${flowHtml(fmtPct(from.fpr, fd), fmtPct(p.fpr, fd))} ${deltaChip(from.fpr, p.fpr, { lowerBetter: true, digits: fd })}` : fmtPct(p.fpr, fd)}</span>
-      ${typeof p.n === 'number' ? `<small>${p.gate ? `as the gate measured them, on ${p.basis === 'all' ? `all ${p.n} validation images` : `the ${p.n} validation images both versions decided`}` : `on the ${p.n} validation images ${state.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}</small>` : ''}
+      ${typeof p.n === 'number' ? `<small>${p.gate ? `as the gate measured them, on ${p.basis === 'all' ? `all ${p.n} validation images` : `the ${p.n} validation images both versions decided`}` : `on the ${p.n} validation images ${ctx.st.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}</small>` : ''}
       ${from?.rebased ? `<small class="audit-trade-rebase">The gate measured the policy in force at ${fmtPct(from.recall)} recall and ${fmtPct(from.fpr, fd)} false positives before this step, not at the point before: ${rebaseWhy(a, exp, p)}.</small>` : ''}
       ${rules.length ? `<ul>${rules.slice(0, 5).map((r) => `<li><i>${esc(CHANGE_MARK[r.change] || '·')}</i>${esc(r.title)}</li>`).join('')}${rules.length > 5 ? `<li><i>·</i>${rules.length - 5} more</li>` : ''}</ul>` : ''}
       ${why ? `<q>${esc(why.length > 180 ? `${why.slice(0, 179)}…` : why)}</q>` : ''}`;
@@ -1447,6 +1451,77 @@
     state.resize = new ResizeObserver(() => { if (host.offsetWidth) { drawChart(); drawTrade(); } });
     state.resize.observe(host);
   }
-  window.rushAudit = { render: () => render({ force: true }), open, touches, ruleWords, flipsKv };
+  // The plot in another part of the page: the Run page's learning curve shows it by default
+  // (Attila, 2026-12-20: "multi objective gradient descent (here it's 2D … fpr and recall… or only
+  // f1 if the user chooses. But by default 2d)"). Clicking a point picks that cycle everywhere
+  // (Prompt lab graph, Audit) and calls onPick, so the Run page can open its row.
+  function mountTrade(root, { onPick, opens = 'its cycle' } = {}) {
+    const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, tipKey: null, touchTap: null }, idp: root.id || 'trade', opens };
+    const pick = (k) => { api()?.select(k); onPick?.(k); };
+    const pointOf = (event) => (event.target instanceof Element ? event.target.closest('[data-trade-k]') : null);
+    root.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const a = api();
+      if (!target || !a) return;
+      const point = target.closest('[data-trade-k]');
+      if (point && ctx.st.touchTap && !ctx.st.touchTap.shown) { ctx.st.touchTap = null; tradeTip(a, point, ctx); return; }
+      ctx.st.touchTap = null;
+      if (point) { pick(Number(point.dataset.tradeK)); return; }
+      if (target.closest('.audit-trade-svg')) tradeTip(a, null, ctx);
+      const seg = target.closest('[data-trade-who]');
+      if (seg) { ctx.st.tradeWho = seg.dataset.tradeWho; root.querySelectorAll('[data-trade-who]').forEach((b) => b.setAttribute('aria-pressed', String(b === seg))); drawTrade(ctx); }
+    });
+    root.addEventListener('change', (event) => {
+      const select = event.target instanceof Element ? event.target.closest('[data-trade-tol]') : null;
+      if (!select) return;
+      ctx.st.tradeTol = Number(select.value) || 0;
+      drawTrade(ctx);
+    });
+    root.addEventListener('pointerover', (event) => {
+      const point = pointOf(event);
+      if (!point) return;
+      if (event.pointerType === 'touch') ctx.st.touchTap = { shown: ctx.st.tipKey === `${point.dataset.tradeK}:${point.dataset.tradeKind}` };
+      tradeTip(api(), point, ctx);
+    });
+    root.addEventListener('pointerout', (event) => {
+      if (event.pointerType === 'touch') return;
+      const point = pointOf(event);
+      if (point && !point.contains(event.relatedTarget)) tradeTip(api(), null, ctx);
+    });
+    root.addEventListener('focusin', (event) => { tradeTip(api(), pointOf(event), ctx); });
+    root.addEventListener('keydown', (event) => {
+      const point = pointOf(event);
+      if (!point || (event.key !== 'Enter' && event.key !== ' ')) return;
+      event.preventDefault();
+      ctx.st.focusPoint = { k: point.dataset.tradeK, kind: point.dataset.tradeKind };
+      pick(Number(point.dataset.tradeK));
+    });
+    return {
+      // Returns false when the run has no recall and false positive scores to plot.
+      render() {
+        const a = api();
+        const exp = a?.run();
+        if (!a || !exp) { root.innerHTML = ''; return false; }
+        const cycles = closed(exp);
+        const html = tradeHtml(a, exp, cycles, ctx);
+        root.innerHTML = html;
+        if (!html) return false;
+        drawTrade(ctx);
+        return root.querySelector('.audit-trade-svg')?.innerHTML !== '';
+      },
+      draw: () => drawTrade(ctx),
+      // The plotted points, for the data table under the chart.
+      rows() {
+        const a = api();
+        const exp = a?.run();
+        if (!a || !exp) return null;
+        const { steps, tries, cls } = tradeData(a, exp, closed(exp), ctx.st.tradeWho);
+        return { steps, tries, cls, who: ctx.st.tradeWho };
+      }
+    };
+  }
+
+  window.rushAudit = { render: () => render({ force: true }), open, touches, ruleWords, flipsKv, mountTrade };
+  window.dispatchEvent(new CustomEvent('rush-audit-ready'));
   render();
 })();
