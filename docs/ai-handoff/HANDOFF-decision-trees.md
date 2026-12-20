@@ -73,6 +73,7 @@ Left, in order:
 
 ## Update, 20 December 2026: impurity-guided growth and boosted question trees (thread "Design impurity-based tree and graph growth")
 
+- **Next session, start at [HANDOFF-impurity-growth.md](HANDOFF-impurity-growth.md)** (evening, 20 December): what PR 10 holds now, Attila's decisions, the tree and boosted drafter fixes (feedback, contrast pairs, screen, per-image batching, image-format guard) with their flags and defaults, the free evidence, and the next paid runs with estimates. The bullets below are the afternoon record.
 - Branch: `claude/project-thread-e3gvoa`, stacked on PR 7 (`claude/project-thread-8i5h30` at `c6ff90e`); its pull request targets that branch, not `main`. Design and math: [DESIGN-impurity-guided-growth.md](../DESIGN-impurity-guided-growth.md).
 - Request (Attila, 13:29 UTC): "At difficult boundaries - decisions - new splits should be created. Like a gini index or entropy in random forest. Like each node in the KG has purity (f1, recall, fpr, accuracy stats .. etc). Use a tree growth optimizer and document it." Isolation forest for hard items later; "for now, think xgb gb decision trees", and the knowledge graph should grow the same way.
 - **No paid call was made.** Real numbers in the design note come from run folders already paid for, read without new calls.

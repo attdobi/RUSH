@@ -224,4 +224,6 @@ So the drafter's questions separate the classes weakly, some are about subject m
 
 Replayed for free on the real runs: the screen (10 yes samples, agreement 0.7) would have refused 9 of the 18 candidates of `texp-20261220T043111-6391ea`, both kept splits among them (outline: agreement 0.53; eyeglasses: 6 yes samples); the format guard refuses the width-and-height question of the gate200 run. Tree defaults stay off so tree runs remain comparable with the December ones (the experiment thread's call); turn them on together for the next tree run.
 
+`python scripts/drafter_quality_report.py data/tree-experiments/<run> [...]` gives these numbers for any finished tree or boosted run (hit rate, each candidate's separation and agreement, which ones the screen and the format guard would refuse, which were kept), with no model call. Next steps and commands for the next session: [HANDOFF-impurity-growth.md](ai-handoff/HANDOFF-impurity-growth.md).
+
 The review of the drafter on the real runs, with the graph arm and the plan, is [drafter-acceptance-review.md](drafter-acceptance-review.md) (experiment thread, PR 7). Read it with this section.

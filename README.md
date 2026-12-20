@@ -240,6 +240,7 @@ Foundation validation checks graph IDs, single `GA.root`, parent chains, edges, 
 - [Tree versus knowledge graph runbook](docs/runbook-tree-vs-graph.md)
 - [Impurity-guided growth and boosted question trees](docs/DESIGN-impurity-guided-growth.md)
 - [Why drafted rules fail the gate (review and plan)](docs/drafter-acceptance-review.md)
+- [Handoff: impurity-guided growth, boosted trees and the tree drafter fixes](docs/ai-handoff/HANDOFF-impurity-growth.md)
 - [Original demo walkthrough](docs/DEMO-FLOW.md)
 - [Technical report](docs/TECHNICAL-REPORT.md)
 - [Specialist ownership and verification](AGENTS.md)
