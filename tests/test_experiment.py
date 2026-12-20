@@ -1746,6 +1746,11 @@ def test_recall_fpr_rule_stops_drift_against_the_start() -> None:
     assert not rule["pass"] and rule["anchor"]["ok"] is False
     assert rule["reason"].startswith("drifted")
     assert exp.recall_fpr_rule(step, anchor=step)["pass"]
+    # A step that fails twice names both checks (the replay of the first
+    # grown tree had FPR 0 -> 0.31 both on the step and against the start).
+    jump = _cmp(0.24, 0.71, 0.0, 0.31)
+    rule = exp.recall_fpr_rule(jump, anchor=jump)
+    assert rule["reason"].startswith("FPR rose") and "drifted" in rule["reason"]
 
 
 def test_gate_comparison_reports_recall_and_fpr_of_the_positive_class() -> None:

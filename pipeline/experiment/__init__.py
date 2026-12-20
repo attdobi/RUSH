@@ -982,14 +982,19 @@ def recall_fpr_rule(
     passed = recall_ok and fpr_ok and improved and anchor_ok
     if passed:
         reason = "neither rate regressed past its tolerance and at least one improved"
-    elif not improved:
-        reason = "neither recall nor FPR improved"
-    elif not recall_ok:
-        reason = f"recall fell {rb - ra:.4f}, more than its tolerance {recall_slack:.4f}"
-    elif not fpr_ok:
-        reason = f"FPR rose {fa - fb:.4f}, more than its tolerance {fpr_slack:.4f}"
     else:
-        reason = "drifted past the tolerance against the run's starting policy"
+        # Every failed check, in a fixed order, so the record never hides one.
+        reasons = []
+        if not improved:
+            reasons.append("neither recall nor FPR improved")
+        if not recall_ok:
+            reasons.append(f"recall fell {rb - ra:.4f}, more than its tolerance "
+                           f"{recall_slack:.4f}")
+        if not fpr_ok:
+            reasons.append(f"FPR rose {fa - fb:.4f}, more than its tolerance {fpr_slack:.4f}")
+        if not anchor_ok:
+            reasons.append("drifted past the tolerance against the run's starting policy")
+        reason = "; ".join(reasons)
     out.update({"pass": passed, "reason": reason})
     return out
 
