@@ -88,6 +88,22 @@ Few drafted edits passed the gate on 20 December, so the graph loop's drafter ch
 
 Each run summary has `drafter_funnel`, which counts where each cycle stopped: no edit, failed the screen, stacked, moved no gate image, broke a rate limit, chance, or kept.
 
+### Iterations, cycles and the size of each step (Attila, 20 December 2026)
+
+Attila (22:47 UTC): "only grow the policy as one or two rules at a time, per iteration of the 10 or 20 in the full cycle", and "we can have multiple cycles". The names used from here on:
+
+| Name | What it is | How to set it |
+| --- | --- | --- |
+| Iteration | One draft, screen and gate step. The run records call it a cycle `k`. | One per `k`. |
+| Cycle (full cycle) | One run of 10 or 20 iterations. | `--k-max 10` or `--k-max 20`. |
+| Multiple cycles | Runs chained one after another, each starting from the previous run's final version. | Graph arm: `--policy-version v<run>.<k>` of the previous run's last accepted version. Tree arm: `--init-tree` with the previous run's final tree. |
+
+How big a step should be. Each iteration should add one or two rules, so that every accepted step has one primary driver that explains its change in recall and FPR. In the graph arm, use `--max-changes 1` or `2` (the default 3 allows three node files per edit), and keep `--stack-size` at 1 or 2: the first stacked run of 20 December gated four file changes from three iterations at once, and when the gate rejected it nothing said which edit cost the images. The tree arm already adds one split per iteration.
+
+What each accepted step must show. Next to the 2D recall and FPR path (the gradient descent view), the site should show for every step the key rule learned (`cycle.learned` in the graph arm, the accepted question in the tree arm) and what it did: recall and FPR before and after on the validation set (`cycle.gate`), and the images it fixed and broke (`gate.flips`). Attila pointed to a recall versus FPR chart with the single-human baseline at the origin and the low-FPR, high-recall corner marked as the goal as a model for the view.
+
+Known gaps for 10 or 20 iterations: the training pool has 100 images, so at `--batch-n 20` every image has been used by iteration 5 and later batches repeat them (`sample_train_batch` tops up from used images; the tree arm stops proposing at a leaf once its images are used). The start check (`anchor`) compares with the start of the current run only, so chained cycles can drift by one tolerance per cycle unless the next run's anchor is set to the first run's start (not built).
+
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 
 ## What production would require
