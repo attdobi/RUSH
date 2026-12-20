@@ -518,3 +518,85 @@ html[data-theme] main #experiment #policy-tree .tt-sum:focus-visible {outline:2p
 @media (prefers-reduced-motion:reduce) {#policy-tree .tt-chev {transition:none}}
 /* A question carried over from an earlier try at the leaf. */
 #policy-tree .tt-carried {display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;font:500 11px/1.6 var(--font-sans);color:var(--muted);white-space:nowrap;vertical-align:baseline}
+
+/* ---- many trees, merged (PR 10's forest.json, 2026-12-20) ----
+   Rules shared by two or more trees take a series hue in a fixed order (most-shared first); a rule
+   only one tree asks stays neutral. Identity never rests on colour alone: the matrix names each
+   rule, and the node panel says "Rule R3, 3 of 5 trees". */
+#policy-tree .tone-0 {--tone:var(--gold)}
+#policy-tree .tone-1 {--tone:var(--green)}
+#policy-tree .tone-2 {--tone:var(--purple)}
+#policy-tree .tone-3 {--tone:var(--red)}
+#policy-tree .tone-4 {--tone:var(--blue)}
+#policy-tree .tone-more {--tone:var(--text)}
+#policy-tree .tone-solo {--tone:color-mix(in srgb,var(--muted) 70%,var(--panel))}
+#tvSvg .tv-node.has-rule:not(.tone-solo) .tv-node-shape {stroke:var(--tone);fill:color-mix(in srgb,var(--tone) 16%,var(--panel))}
+#tvSvg .tv-node.has-rule:not(.tone-solo).is-selected .tv-node-shape {fill:color-mix(in srgb,var(--tone) 34%,var(--panel))}
+#policy-tree.is-forest .tv-readouts {grid-template-columns:minmax(0,1fr)}
+
+#policy-tree .tvf-strip {display:flex;gap:8px;min-width:0;max-width:100%;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:thin}
+html[data-theme] main #policy-tree .tvf-card {
+  flex:none;display:grid;justify-items:start;gap:2px;width:136px;min-height:0;padding:8px 10px 9px;text-align:left;white-space:normal;cursor:pointer;
+  border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);box-shadow:none;color:var(--text);font:inherit;
+}
+html[data-theme] main #policy-tree .tvf-card.is-merge {border-style:dashed}
+html[data-theme] main #policy-tree .tvf-card:hover {background:var(--hover)}
+html[data-theme] main #policy-tree .tvf-card[aria-pressed=true] {border:1.5px solid var(--selected);background:var(--active)}
+html[data-theme] main #policy-tree .tvf-card:focus-visible {outline:none;box-shadow:var(--ring)}
+#policy-tree .tvf-card b {font-size:13px;font-weight:640}
+#policy-tree .tvf-card small {font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+#policy-tree .tvf-card i {font-style:normal;font-size:11px;font-weight:600;color:var(--nav-ink)}
+#policy-tree .tvf-mini {display:block;margin:0 0 4px;overflow:visible}
+#policy-tree .tvf-links path {fill:none;stroke:color-mix(in srgb,var(--muted) 55%,transparent);stroke-width:1.2}
+#policy-tree .tvf-q {fill:var(--tone);stroke:var(--panel);stroke-width:1.5}
+#policy-tree .tvf-leaf {fill:var(--panel);stroke:var(--muted);stroke-width:1.2}
+
+#policy-tree .tvf-measures {display:grid;gap:8px;min-width:0;max-width:720px;margin:4px 0 0}
+#policy-tree .tvf-measure {display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:12px;min-width:0}
+#policy-tree .tvf-measure-name {font-size:13px;font-weight:600}
+#policy-tree .tvf-measure-bars {display:grid;gap:3px;min-width:0}
+#policy-tree .tvf-bar {display:flex;align-items:center;gap:6px;height:14px;min-width:0}
+#policy-tree .tvf-bar i {flex:none;height:100%;border-radius:0 4px 4px 0}
+#policy-tree .tvf-bar.is-single i {background:color-mix(in srgb,var(--muted) 60%,transparent)}
+#policy-tree .tvf-bar.is-halves i {background:var(--nav-ink)}
+#policy-tree .tvf-bar em {flex:none;font-style:normal;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+#policy-tree .tvf-measure-bars {border-left:1.5px solid var(--text)}
+#policy-tree .tvf-legend {display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+#policy-tree .tvf-legend i {display:inline-block;width:18px;height:10px;margin-right:6px;border-radius:3px;vertical-align:-1px}
+#policy-tree .tvf-legend i.is-single {background:color-mix(in srgb,var(--muted) 60%,transparent)}
+#policy-tree .tvf-legend i.is-halves {background:var(--nav-ink)}
+
+#policy-tree .tvf-matrix-wrap {display:grid;gap:8px;min-width:0;margin-top:16px}
+#policy-tree .tvf-matrix-wrap h5 {margin:0;font-size:13px;font-weight:640}
+#policy-tree .tvf-matrix-scroll {min-width:0;overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md)}
+#policy-tree .tvf-matrix-scroll:focus-visible {outline:none;box-shadow:var(--ring)}
+#policy-tree .tvf-matrix {width:100%;border-collapse:collapse;font-size:13px}
+#policy-tree .tvf-matrix th, #policy-tree .tvf-matrix td {padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+#policy-tree .tvf-matrix tbody tr:last-child > * {border-bottom:0}
+#policy-tree .tvf-matrix thead th {font:600 11.5px var(--mono);color:var(--muted);background:var(--panel-2)}
+#policy-tree .tvf-matrix th[scope=row] {display:flex;align-items:center;gap:8px;max-width:420px;text-align:left;font-weight:500}
+#policy-tree .tvf-matrix thead th:first-child {text-align:left}
+#policy-tree .tvf-matrix .is-merge {background:color-mix(in srgb,var(--panel-2) 70%,transparent)}
+#policy-tree .tvf-rule-text {min-width:0;overflow:hidden;text-overflow:ellipsis}
+#policy-tree .tvf-count {font-variant-numeric:tabular-nums;color:var(--muted)}
+#policy-tree .tvf-swatch {flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--tone)}
+#policy-tree .tvf-dot {display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--tone);vertical-align:middle}
+#policy-tree .tvf-dot.is-inverted {background:var(--panel);box-shadow:inset 0 0 0 2.5px var(--tone)}
+#policy-tree .tvf-dot.is-root {outline:2px solid var(--text);outline-offset:2px}
+#policy-tree .tvf-solo summary {cursor:pointer;font-size:13px;color:var(--muted);margin:4px 0}
+#policy-tree .tvf-solo[open] summary {margin-bottom:8px}
+#policy-tree .tvf-rule-note h5 {display:flex;align-items:center;gap:8px}
+
+#policy-tree .tvf-table-scroll {min-width:0;overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md)}
+#policy-tree .tvf-table-scroll:focus-visible {outline:none;box-shadow:var(--ring)}
+#policy-tree .tvf-table {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#policy-tree .tvf-table th, #policy-tree .tvf-table td {padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+#policy-tree .tvf-table thead th {font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--panel-2)}
+#policy-tree .tvf-table tbody tr:last-child > * {border-bottom:0}
+#policy-tree .tvf-table tr.is-shown > * {background:var(--active)}
+#policy-tree .tvf-table .tv-quiet {padding:0;min-height:0;border:0;background:none;box-shadow:none;font-weight:620;color:var(--nav-ink);cursor:pointer}
+@media (max-width:560px) {
+  #policy-tree .tvf-measure {grid-template-columns:minmax(0,1fr);gap:4px}
+  html[data-theme] main #policy-tree .tvf-card {width:118px}
+  #policy-tree .tvf-matrix th[scope=row] {max-width:180px}
+}

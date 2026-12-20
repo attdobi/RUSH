@@ -300,6 +300,16 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             )
             return
         # ----- decision-tree runs (read-only) -------------------------------
+        if method == "GET" and path == "/api/tree-forests":
+            query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)
+            status, body = handlers_tree.handle_list_tree_forests(handler.repo_root, query)
+            send_json(handler, status, body)
+            return
+        forest_parts = path.split("/")
+        if method == "GET" and len(forest_parts) == 4 and forest_parts[:3] == ["", "api", "tree-forests"]:
+            status, body = handlers_tree.handle_get_tree_forest(handler.repo_root, forest_parts[3])
+            send_json(handler, status, body)
+            return
         if method == "GET" and path == "/api/tree-experiments":
             query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)
             status, body = handlers_tree.handle_list_tree_experiments(handler.repo_root, query)
