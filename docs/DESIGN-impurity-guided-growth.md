@@ -97,7 +97,7 @@ Two gates are built (`--boost-gate`):
 * **soft** (default in boost mode): recall and FPR stay the guardrails, each within its tolerance (0.03) of the current model and of the run's start, and no more images may go right to wrong than wrong to right; the **improvement** must show in the validation log loss, with a one-sided sign test over the images whose loss moved (p at most `gate_flip_alpha`, 0.10). This is how XGBoost's early stopping reads a validation set.
 * **hard**: the tree and graph rule, unchanged.
 
-This changes what "a gain" means for the new arm only, so it is Attila's call; the soft gate is the recommendation.
+This changes what "a gain" means for the new arm only, so it was Attila's call. **Decided 2026-12-20 14:05 UTC: soft gate** (his pick on the decision card). It stays the default in boost mode; `--boost-gate hard` remains for comparison.
 
 ## 7. What the December runs already say (no new spend)
 
