@@ -34,7 +34,7 @@ Per step, both rates cannot get worse together, because one must improve. Over s
 | Same five edits replayed under today's gate (free, cached answers) | 5 | 1 clean pass | Each edit moved about 10 of 100 gate images, in both directions. The flip check passes edits 1, 4 and 5 and calls 2 and 3 chance. Only edit 1 is a clean replay, because the later edits started from the version that kept edit 3. |
 | Tree arm, same plan, `texp-20261220T043111-6391ea` | 2 splits | 2 under the old F1 gate | Both rejected when replayed under today's gate. On the benchmark, false alarms went from 3% to 36%. |
 | Tree regrow, depth 6, `texp-20261220T041240-865e4a` | 1 leaf, 3 candidates plus refinements | 0 | Best question (eye reflections) p 0.030 against the 0.017 needed. |
-| Tree arm, gate200.val200 plan, `texp-20261220T063458-d47958` ($2.80, today's gate, drafter with images) | 5 cycles, 15 questions on one leaf | 0 | Cycles 1 to 4: no question passed the split checks on training images (6 gave both children the same label, 5 gained under 0.01, 4 failed the chance check). Cycle 5: "Are the image's width and height equal?" passed them (62 of 68 training AI images square, 55 of 99 real) and the gate rejected it: recall 0.07 to 0.87, FPR 0.00 to 0.41. Aspect ratio is a dataset shortcut, not a content cue. |
+| Tree arm, gate200.val200 plan, `texp-20261220T063458-d47958` ($2.80, today's gate, drafter with images) | 5 cycles, 15 questions on one leaf | 0 | Cycles 1 to 4: no question passed the split checks on training images (5 gave both children the same label, 6 gained under 0.01, 4 failed the chance check). Cycle 5: "Are the image's width and height equal?" passed them (62 of 68 training AI images square, 55 of 99 real) and the gate rejected it: recall 0.07 to 0.87, FPR 0.00 to 0.41. Aspect ratio is a dataset shortcut, not a content cue. |
 
 How the graph arm's errors split, measured on 200 development images (Generative_AI, mixed batches): Luna at 10 per call finds 53 of 100 AI images and flags no real photo. Gemini at one per call finds 78 and flags 10. In a 20-image batch (10 AI, 10 real) that is about 5 misses from Luna, 2 from Gemini and 1 false alarm. So roughly 85% of the misaligned anchors the drafter sees are AI images the panel called real.
 
@@ -103,6 +103,16 @@ Not built: G (the tree drafter; the growth thread owns it on PR 10), pooling (E)
 Runs:
 
 - The tree arm on gate200.val200 already ran on 20 December (row above), so it was not rerun.
-- The graph arm with A to F started on the Mac mini on 20 December (PR 7 at `ce956c2`, cap $7). Its results go in the handoff.
+- The graph arm with A to F (`exp-20261220T162612-9bb68d`, `8bf2505`, $5.01) kept 0 of 5. The funnel says chance 5.
+  - The screen stopped 3 of 8 drafts, and every gated edit held or raised recall with FPR flat.
+  - After the re-asks, though, the net gain was 0 to 5 of 200 images.
+  - The drafter wrote 70 reasoning tokens in 8 calls, which confirms cause 7.
+  - So the bottleneck moved from bad drafts to small ones.
+  - Next, in order:
+    1. gate several screened drafts together;
+    2. a reasoning drafter (`--drafter-effort high`, or Sol);
+    3. a third judge to cut reading noise (Haiku 5.5 low did best per dollar);
+    4. measured cues before rules (the cue bank on PR 10).
+  - Numbers are in the runbook, section 5.
 
 Older acceptance numbers in `data/experiments/` (July 2026, MNIST) came from an earlier loop and a different gate, so they are not compared here.

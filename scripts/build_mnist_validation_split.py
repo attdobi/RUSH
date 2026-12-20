@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Materialize the FIXED cross-run MNIST validation (benchmark) split.
+"""Materialize the FIXED cross-run MNIST benchmark (test) split (``split='validation'``).
 
-Attila 2026-07-06: per-run test partitions are seeded from dev_golden, so
+Attila 2026-07-06: per-run validation (gate) partitions are seeded from dev_golden, so
 run-to-run scores are not directly comparable — and the loop adapts to its
-gate set. This script fixes ONE canonical validation set for every run:
+gate set. This script fixes ONE canonical benchmark (test) set for every run:
 
   * drawn from the canonical MNIST test images (NPZ indices 60000-69999,
     ``source_split='val'``) — never from dev_golden, so it can never overlap
     a run's train batches or gate partition;
   * disjoint from every source_index already in the manifest (the 500-image
-    locked holdout also lives in that range);
+    locked benchmark (the holdout pool) also lives in that range);
   * stratified 10 x n/10, seeded once, appended to combined_labels.jsonl as
     ``split='validation'`` — LOCKED like the holdout (bulk passes require
     --allow-holdout; ``--split all`` never includes it).
@@ -17,7 +17,7 @@ gate set. This script fixes ONE canonical validation set for every run:
 Score it per run with ``run_experiment.py --validation-final``; cross-run
 deltas on this split are the paper's benchmark numbers.
 
-Idempotent: refuses to run if validation records already exist (the whole
+Idempotent: refuses to run if benchmark records (split='validation') already exist (the whole
 point is that the split never changes).
 """
 from __future__ import annotations
@@ -46,7 +46,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--n", type=int, default=1000,
-                    help="validation set size (stratified n/10 per digit).")
+                    help="benchmark (test) set size (stratified n/10 per digit).")
     ap.add_argument("--seed", type=int, default=20260706,
                     help="fixed seed — the split must be minted exactly once.")
     ap.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE)
@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
                       if line.strip()]
     existing = [json.loads(line) for line in manifest_lines]
     if any(rec.get("split") == "validation" for rec in existing):
-        print("[validation] manifest already has a validation split — it is fixed by design; "
+        print("[validation] manifest already has the benchmark (test) split (split='validation') — it is fixed by design; "
               "refusing to mint another.", file=sys.stderr)
         return 1
     used_indices = {int(rec["source_index"]) for rec in existing if "source_index" in rec}

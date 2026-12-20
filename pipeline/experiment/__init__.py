@@ -5,9 +5,9 @@ base policy version (the generator at k=0), turn the crank ``k_max`` times.
 Each cycle labels a fresh seeded mini-batch of N train images with the fixed
 judge panel, proposes ONE clipped policy edit (1..max_changes node files) from
 S1 randomly-sampled misalignment anchors, evaluates the candidate on the
-experiment's fixed seeded TEST partition, and gates acceptance PPO-style:
+experiment's fixed seeded validation (gate) partition, and gates acceptance PPO-style:
 
-    accept  iff  test system macro-F1 (majority vote) improves, i.e.
+    accept  iff  validation (gate) system macro-F1 (majority vote) improves, i.e.
             f1_after > f1_before + epsilon        (the trust region hard wall)
 
 The gate agent (gpt-5.5 by default) reviews every candidate and may VETO a
@@ -16,10 +16,10 @@ force-accept a metric-failed one. Human SME review of gate decisions is
 deferred to the end of the iteration cycle and recorded (``gate_review``) for
 future RLHF of the critic agent.
 
-Split discipline (the DS-honest reading of "gate on the test set"): the test
+Split discipline (validation is the gate; the code still says "test"): the gate
 partition is carved once per experiment out of ``dev_golden`` with the master
 seed and reused by every gate — formally a validation set, since the loop
-adapts to it. The 500-image ``holdout`` split stays LOCKED: it is only scored
+adapts to it. The 500-image ``holdout`` split (a benchmark (test) pool) stays LOCKED: it is only scored
 under the start and final versions (``--holdout-final``) for the untouched
 before/after readout.
 
@@ -34,7 +34,7 @@ State lives in two places, deliberately:
     stops the crank.
 
 Metrics tracked per cycle, per judge AND the system of judges (majority
-vote), on both train and test: accuracy, F1, precision, recall, FPR, FNR
+vote), on both train and validation (gate): accuracy, F1, precision, recall, FPR, FNR
 (macro + micro + per-class) — via
 :func:`pipeline.scoring.decision_quality_multiclass.compute_multiclass_metrics`.
 """
@@ -188,7 +188,7 @@ def partition_test_train(
     test_n: int,
     pool_split: str = "dev_golden",
 ) -> tuple[list[str], list[str]]:
-    """Carve the experiment's fixed test partition out of the golden pool.
+    """Carve the experiment's fixed validation (gate) partition out of the golden pool.
 
     Stratified by the human/gold label so the gate metric (macro-F1) is
     stable: each class contributes ``test_n / n_classes`` (lexically-first
@@ -201,7 +201,7 @@ def partition_test_train(
     )
     if test_n < 1 or test_n >= len(pool):
         raise ValueError(
-            f"test_n must be in [1, {len(pool) - 1}] for a {len(pool)}-image pool; got {test_n}"
+            f"test_n (the validation (gate) size) must be in [1, {len(pool) - 1}] for a {len(pool)}-image pool; got {test_n}"
         )
     by_label: dict[str, list[str]] = defaultdict(list)
     for rec in pool:
@@ -1434,7 +1434,7 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
 def metric_passes(
     value_before: float | None, value_after: float | None, *, epsilon: float = 0.0
 ) -> bool:
-    """The trust-region rule: candidate must strictly improve test system F1."""
+    """The trust-region rule: candidate must strictly improve validation (gate) system F1."""
     if value_before is None or value_after is None:
         return False
     return value_after > value_before + epsilon
@@ -1481,7 +1481,7 @@ GATE_AGENT_ONLY_SYSTEM_PROMPT = (
     "comparison (value_before/value_after, per-judge tables, comparison "
     "coverage) is supplied as ADVISORY evidence: weigh it, but you may accept "
     "an edit whose metric did not improve if the edit is sound and clearly "
-    "valuable (e.g. a well-formed boundary node the small test partition "
+    "valuable (e.g. a well-formed boundary node the small validation (gate) partition "
     "cannot yet measure), and you should SKIP any edit that is unsound — it "
     "leaks ground-truth answers, overfits to named examples instead of "
     "stating a general guideline, targets one judge model's quirks, tells "
@@ -1515,7 +1515,7 @@ DEFAULT_GATE_PERSONA = "lenient"
 GATE_PERSONAS: dict[str, str] = {
     "lenient": (
         "STANCE — LENIENT: favor progress. A flat or mildly negative metric "
-        "on a small test partition is sampling noise, not a defect — do not "
+        "on a small validation (gate) partition is sampling noise, not a defect — do not "
         "treat it alone as a reason to skip. Skip ONLY on a clear defect "
         "(ground-truth leakage, per-image answers, abstain guidance, "
         "root-dumping, incoherent structure, meaning-preserving rewording, "
@@ -1726,7 +1726,7 @@ def resolve_gate_decision(
             "decision": "skip",
             "decided_by": decided_by,
             "rationale": (agent or {}).get(
-                "rationale", rule_reason or "test system macro-F1 did not improve"
+                "rationale", rule_reason or "validation (gate) system macro-F1 did not improve"
             ),
             "risk_flags": (agent or {}).get("risk_flags", []),
         }
@@ -1736,7 +1736,7 @@ def resolve_gate_decision(
             "decided_by": "metric_rule",
             "rationale": (
                 f"{rule_reason} (metric_only gate)" if rule_reason
-                else "test system macro-F1 improved (metric_only gate)"
+                else "validation (gate) system macro-F1 improved (metric_only gate)"
             ),
             "risk_flags": [],
         }
@@ -2715,7 +2715,7 @@ def build_readjudication(
     Latest evidence per image: train batches under the policy in force at
     their cycle k (sample_train_batch may RE-USE a train image once the pool
     runs short — later cycles overwrite, and an all_agree re-judgment CLEARS
-    a stale flag); the test partition under the final policy (last accepted
+    a stale flag); the validation (gate) partition under the final policy (last accepted
     candidate eval, else the k=0 baseline); holdout and benchmark under
     their final leg, falling back to the paid start leg when a stop/failure
     interrupted the run before the final pass.

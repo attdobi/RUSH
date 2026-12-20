@@ -462,8 +462,8 @@ def cascade_curve(
 
 
 def pick_threshold(curve: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    """Best macro F1 (then accuracy), cheapest on a tie. Pick it on gate items
-    and read the same threshold off the validation curve."""
+    """Best macro F1 (then accuracy), cheapest on a tie. Pick it on validation (gate) items
+    and read the same threshold off the benchmark (test) curve."""
     rows = [r for r in curve if r.get("macro_f1") is not None]
     if not rows:
         return None

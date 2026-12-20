@@ -7,19 +7,19 @@ cycles of
 
     label N seeded train images  ->  S1 random misalignment anchors
     ->  ONE clipped policy edit (1..max_changes node files)
-    ->  evaluate candidate on the FIXED seeded test partition
-    ->  PPO gate: auto-accept iff test system macro-F1 improves
+    ->  evaluate candidate on the FIXED seeded validation (gate) partition
+    ->  PPO gate: auto-accept iff validation (gate) system macro-F1 improves
         (gate agent gpt-5.5 reviews and may veto; it can never force)
     ->  accept: the candidate becomes the next policy-graph version
         skip:   the proposal is archived, the version stays
 
 while recording accuracy / F1 / precision / recall / FPR / FNR — per judge
-AND for the system of judges, on train and test — at every cycle, plus every
+AND for the system of judges, on training and validation (gate) — at every cycle, plus every
 gate decision (for later SME review = RLHF data for the critic agent).
 
-Split discipline: the test partition is carved once per experiment from
-dev_golden with the master seed (formally a validation set — the gate adapts
-to it); the 500-image holdout stays locked and is only scored under the start
+Split discipline: the validation (gate) partition is carved once per experiment from
+dev_golden with the master seed (the gate adapts
+to it); the 500-image benchmark (the holdout pool) stays locked and is only scored under the start
 and final versions with --holdout-final.
 
 Everything a fresh clone needs lives in data/experiments/<id>/; the Postgres
@@ -237,7 +237,7 @@ def _run_child(
     label: str,
     on_progress: Callable[[int, int, float], None] | None = None,
 ) -> dict:
-    """One scoped labeling run (a mini-batch or a test/holdout eval).
+    """One scoped labeling run (a training mini-batch or a gate/benchmark eval).
 
     The child's run id is pre-minted here so its ``label_votes.jsonl`` can be
     watched WHILE it labels; ``on_progress(done, expected, cost_usd)`` fires
@@ -431,14 +431,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
     ap.add_argument("--batch-n", type=int, default=20, help="Train images per cycle.")
     ap.add_argument("--test-n", type=int, default=100,
-                    help="Fixed seeded test partition size (the gate set).")
+                    help="Fixed seeded validation (gate) set size.")
     ap.add_argument("--test-mode", choices=["fixed", "resample"], default="fixed",
-                    help="fixed (default): one seeded test partition for the whole "
+                    help="fixed (default): one seeded validation (gate) partition for the whole "
                          "run — the stable gate yardstick. resample: re-draw the "
                          "gate partition every cycle from the not-yet-trained-on "
                          "pool and RE-EVALUATE the incumbent on it before the "
                          "candidate (paired eval on the same fresh images) — "
-                         "removes fixed-partition overfitting at ~+1 test eval "
+                         "removes fixed-partition overfitting at ~+1 gate eval "
                          "per cycle; the cross-run benchmark stays the honest "
                          "comparison.")
     ap.add_argument("--compliance-deweight", choices=["on", "off"], default="on",
@@ -490,7 +490,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help=f"Clip: max node-file changes per policy update "
                          f"(1-{exp.MAX_CHANGES_HARD_CAP}).")
     ap.add_argument("--epsilon", type=float, default=0.0,
-                    help="--gate-objective macro_f1 only: accept iff test system macro-F1 "
+                    help="--gate-objective macro_f1 only: accept iff validation (gate) system macro-F1 "
                          "> before + epsilon.")
     ap.add_argument("--gate-objective", choices=list(exp.GATE_OBJECTIVES),
                     default=exp.DEFAULT_GATE_OBJECTIVE,
@@ -535,7 +535,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--gate-persona", choices=sorted(exp.GATE_PERSONAS),
                     default=exp.DEFAULT_GATE_PERSONA,
                     help="Gate-agent stance appended to its system prompt: lenient "
-                         "(default — a flat metric on a small test set is noise, skip "
+                         "(default — a flat metric on a small validation set is noise, skip "
                          "only clear defects), moderate, or strict (any regression or "
                          "unmeasured value skips).")
     ap.add_argument("--gate-mode", choices=["agent", "agent_only", "metric_only", "off"],
@@ -584,8 +584,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--corrupt-labels", type=float, default=0.0,
                     help="Protocol A (sim/label-noise): flip this fraction of "
                          f"golden labels [0..{exp.CORRUPT_LABELS_MAX}] IN MEMORY "
-                         "for the run's train + test partitions — the label "
-                         "store, adjudication log, holdout, and fixed benchmark "
+                         "for the run's training + validation (gate) partitions — the label "
+                         "store, adjudication log, locked benchmark (holdout) and cross-run benchmark "
                          "never see a flipped label. Seed-derived, recorded "
                          "(corrupt_seed, n_flipped, flipped_ids) for the "
                          "corrupted-vs-clean twin analysis.")
@@ -608,16 +608,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--allow-spend", action="store_true")
     ap.add_argument("--holdout-final", action="store_true",
-                    help="Score the LOCKED holdout under start + final versions at the end.")
+                    help="Score the LOCKED benchmark (the holdout pool) under start + final versions at the end.")
     ap.add_argument("--validation-final", action="store_true",
-                    help="Score the FIXED cross-run validation split (split='validation', "
+                    help="Score the FIXED cross-run benchmark (test) set (split='validation', "
                          "same images every run) under start + final versions — the "
                          "benchmark numbers for comparing run numbers/strategies.")
     ap.add_argument("--manifest", type=Path, default=None)
     ap.add_argument("--split-plan", type=Path, default=None,
-                    help="Frozen fit/gate/validation plan (scripts/build_split_plan.py). "
-                         "The plan's gate ids become the test partition, its fit ids the "
-                         "train pool and its validation ids the --validation-final "
+                    help="Frozen training / validation (gate) / benchmark (test) plan (scripts/build_split_plan.py). "
+                         "The plan's gate_ids become the validation (gate) set, its fit_ids the "
+                         "training pool and its validation_ids (the benchmark items) the --validation-final "
                          "readout, so this run and a tree run "
                          "(scripts/run_tree_experiment.py) see the same items in the "
                          "same roles. Overrides --test-n; the seed defaults to the "
@@ -737,7 +737,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if args.holdout_final:
             print("[experiment] --split-plan: use --validation-final (the plan's locked "
-                  "validation ids); --holdout-final would also score the reserve",
+                  "benchmark ids); --holdout-final would also score the reserve",
                   file=sys.stderr)
             return 2
         try:
@@ -790,7 +790,7 @@ def main(argv: list[str] | None = None) -> int:
     validation_ids = sorted(r.sample_id for r in validation_records)
     if args.validation_final:
         if not validation_ids:
-            print("[experiment] --validation-final: manifest has no validation split; "
+            print("[experiment] --validation-final: manifest has no benchmark (test) split (split='validation'); "
                   "mint it once with scripts/build_mnist_validation_split.py", file=sys.stderr)
             return 2
         # Fail fast BEFORE any spend if the benchmark images aren't on disk
@@ -909,7 +909,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"[experiment] {experiment_id} (run #{state['run_number']}, seed {seed}): "
         f"panel {', '.join(models)} | {base_version} -> k_max {args.k_max} | "
-        f"test {len(test_ids)} / train pool {len(train_pool)} | "
+        f"validation (gate) {len(test_ids)} / training pool {len(train_pool)} | "
         f"{'LIVE' if live else 'dry-run'}",
         flush=True,
     )
@@ -985,7 +985,7 @@ def main(argv: list[str] | None = None) -> int:
     def _corrupted(truth: dict[str, str]) -> dict[str, str]:
         """The run's operative truth view: golden labels + planted flips.
 
-        Train/test legs only — the holdout and benchmark readouts keep
+        Training/gate legs only — the locked (holdout) and cross-run benchmark readouts keep
         scoring against the clean manifest truth directly.
         """
         if not corrupt_overrides:
@@ -996,7 +996,7 @@ def main(argv: list[str] | None = None) -> int:
         run_dir: Path, restrict_ids: list[str],
         system_exclude: frozenset[str] = frozenset(),
     ) -> dict[str, dict[str, Any]]:
-        """load_run_panel_metrics for train/test legs, under the run's ruler."""
+        """load_run_panel_metrics for training/gate legs, under the run's ruler."""
         truth = _corrupted(
             exp.load_truth_labels(manifest, task=task, restrict_ids=restrict_ids)
         )
@@ -1012,13 +1012,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         # ---- k=0 baseline: score the starting generator on the test partition
-        _phase(f"cycle 0/{args.k_max}: baseline eval of {base_version} on test ({len(test_ids)})")
+        _phase(f"cycle 0/{args.k_max}: baseline eval of {base_version} on the validation (gate) set ({len(test_ids)})")
         baseline = _run_child(
             models=models, area=area, sample_ids=test_ids, manifest=manifest,
             concurrency=args.concurrency, batch_size=args.batch_size, live=live,
-            policy_version=base_version, label="baseline test eval",
+            policy_version=base_version, label="baseline validation (gate) eval",
             on_progress=_progress_phase(
-                f"cycle 0/{args.k_max}: baseline eval of {base_version} on test"
+                f"cycle 0/{args.k_max}: baseline eval of {base_version} on the validation (gate) set"
             ),
         )
         last_run_id = baseline["run_id"]
@@ -1595,7 +1595,7 @@ def main(argv: list[str] | None = None) -> int:
                         cycle["test_ids"] = gate_test_ids
                         _phase(
                             f"cycle {k}/{args.k_max}: re-evaluating incumbent "
-                            f"{state['current_version']} on fresh test "
+                            f"{state['current_version']} on fresh validation (gate) images "
                             f"({len(gate_test_ids)})"
                         )
                         incumbent_run = _run_child(
@@ -1603,10 +1603,10 @@ def main(argv: list[str] | None = None) -> int:
                             manifest=manifest, concurrency=args.concurrency,
                             batch_size=args.batch_size, live=live,
                             policy_version=state["current_version"],
-                            label=f"k{k} incumbent test eval",
+                            label=f"k{k} incumbent validation (gate) eval",
                             on_progress=_progress_phase(
                                 f"cycle {k}/{args.k_max}: re-evaluating incumbent "
-                                "on fresh test"
+                                "on fresh validation (gate) images"
                             ),
                         )
                         last_run_id = cycle["test_run_id"] = incumbent_run["run_id"]
@@ -1621,7 +1621,7 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         _phase(
                             f"cycle {k}/{args.k_max}: resample pool too small "
-                            f"({len(eligible_test)} <= test_n) — falling back to "
+                            f"({len(eligible_test)} <= test_n, the validation (gate) size) — falling back to "
                             "the fixed partition"
                         )
                 candidate_gen = f"{area}.{experiment_id}.k{k}"
@@ -1632,15 +1632,15 @@ def main(argv: list[str] | None = None) -> int:
                     files=clip["files"],
                     removed=clip["removed"],
                 )
-                _phase(f"cycle {k}/{args.k_max}: evaluating candidate on test ({len(gate_test_ids)})")
+                _phase(f"cycle {k}/{args.k_max}: evaluating candidate on the validation (gate) set ({len(gate_test_ids)})")
                 cand_run = _run_child(
                     models=models, area=area, sample_ids=gate_test_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"],
                     policy_dir=candidate_dir, policy_label=candidate_gen,
-                    label=f"k{k} candidate test eval",
+                    label=f"k{k} candidate validation (gate) eval",
                     on_progress=_progress_phase(
-                        f"cycle {k}/{args.k_max}: evaluating candidate on test"
+                        f"cycle {k}/{args.k_max}: evaluating candidate on the validation (gate) set"
                     ),
                 )
                 last_run_id = cycle["candidate_run_id"] = cand_run["run_id"]
@@ -1834,7 +1834,7 @@ def main(argv: list[str] | None = None) -> int:
                     "decision": "skip",
                     "decided_by": "metric_rule",
                     "rationale": f"gate mode {args.gate_mode}, but the candidate "
-                                 "produced no decided system verdicts on test — an "
+                                 "produced no decided system verdicts on validation (gate) — an "
                                  "unmeasurable edit is never applied",
                     "risk_flags": [],
                 }
@@ -1942,13 +1942,13 @@ def main(argv: list[str] | None = None) -> int:
             if state["current_version"] != base_version:
                 plan.append(("final", state["current_version"]))
             for tag, version in plan:
-                _phase(f"holdout readout: {version} on locked holdout ({len(holdout_ids)})")
+                _phase(f"locked benchmark readout: {version} on the holdout pool ({len(holdout_ids)})")
                 run = _run_child(
                     models=models, area=area, sample_ids=holdout_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=version, allow_holdout=True,
-                    label=f"holdout eval {version}",
-                    on_progress=_progress_phase(f"holdout readout: {version}"),
+                    label=f"locked benchmark (holdout) eval {version}",
+                    on_progress=_progress_phase(f"locked benchmark readout: {version}"),
                 )
                 last_run_id = run["run_id"]
                 _add_cost(_run_cost(run["run_id"]))
@@ -2063,7 +2063,7 @@ def main(argv: list[str] | None = None) -> int:
     for cycle in state["cycles"]:
         if cycle.get("k") == 0:
             f1 = (cycle["metrics"]["test"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
-            print(f"  k=0 baseline: test system F1 {f1}")
+            print(f"  k=0 baseline: validation (gate) system F1 {f1}")
             continue
         gate = cycle.get("gate") or {}
         rates = ""

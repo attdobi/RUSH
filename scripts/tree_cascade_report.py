@@ -10,9 +10,9 @@ accuracy, share escalated and cost per 1,000 decisions. Nothing is called:
 both sources' answers and costs were already paid for, so the whole curve
 is free.
 
-The threshold is picked on the gate items and read off the validation curve
-at that same threshold, so validation never tunes it. When the second source
-has no gate answers the pick falls back to validation and says so.
+The threshold is picked on the validation (gate) items and read off the benchmark (test) curve
+at that same threshold, so the benchmark never tunes it. When the second source
+has no gate answers the pick falls back to the benchmark and says so.
 
 Typical use, after the small run (see docs/runbook-tree-vs-graph.md):
 
@@ -47,7 +47,7 @@ from pipeline.tree.model import DecisionTree  # noqa: E402
 
 
 def graph_run_ids(state: Mapping[str, Any]) -> dict[str, str | None]:
-    """The graph arm's child runs that labeled the gate and validation items
+    """The graph arm's child runs that labeled the validation (gate) and benchmark (test) items
     under its FINAL policy version."""
     gate: str | None = None
     for cycle in state.get("cycles") or []:
@@ -60,7 +60,7 @@ def graph_run_ids(state: Mapping[str, Any]) -> dict[str, str | None]:
 
 
 def resolve_escalation(spec: str, *, runs_root: Path) -> dict[str, Any]:
-    """``graph:<id or dir>``, ``document:<tree run>`` or ``runs:<val dir>[,<gate dir>]``."""
+    """``graph:<id or dir>``, ``document:<tree run>`` or ``runs:<benchmark dir>[,<gate dir>]``."""
     kind, _, ref = spec.partition(":")
     if not ref:
         raise ValueError("--escalate needs kind:reference")
@@ -329,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
                          "has several).")
     ap.add_argument("--escalate", required=True,
                     help="graph:<graph experiment id or folder> | document:<tree run "
-                         "with --document-final> | runs:<validation run dir>[,<gate run dir>]")
+                         "with --document-final> | runs:<benchmark (test) run dir>[,<validation (gate) run dir>]")
     ap.add_argument("--escalate-model", default="system",
                     help="Take the second source's panel majority (system, default) or "
                          "one judge's label (its model id).")

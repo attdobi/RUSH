@@ -3,7 +3,7 @@
 
 Defaults are intentionally safe:
     * ``--dry-run`` is ON unless you pass ``--live`` AND ``--allow-spend``.
-    * ``--allow-holdout`` is required to touch the holdout split.
+    * ``--allow-holdout`` is required to touch a locked benchmark (test) split (holdout or validation).
     * Live mode requires X1's provider clients to be wired (currently NotImplemented).
 
 Examples
@@ -159,7 +159,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--allow-holdout", action="store_true",
-                        help="Required to dispatch against the holdout split.")
+                        help="Required to dispatch against a locked benchmark (test) split (holdout or validation).")
     parser.add_argument("--live", action="store_true",
                         help="Use real provider clients (requires X1's pipeline.providers).")
     parser.add_argument("--allow-spend", action="store_true",

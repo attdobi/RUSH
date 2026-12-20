@@ -2,7 +2,7 @@
 """Compare a decision-tree run with a knowledge-graph run.
 
 Reads the two ``experiment.json`` files and prints a Markdown report with
-decision quality on the locked validation items, cost (total, learning,
+decision quality on the locked benchmark (test) items, cost (total, learning,
 serving per 1,000 decisions), time (cycles, calls, wall time) and the
 fairness checks (same split plan, same gate items, same models). No model is
 called.
@@ -13,7 +13,7 @@ called.
         --out data/tree-experiments/comparisons/genai-seed42.md
 
 ``--tree`` / ``--graph`` take an experiment id or a path. To add the graph
-arm's flip rate, label the same validation items two or more times under the
+arm's flip rate, label the same benchmark (test) items two or more times under the
 final policy version (no label cache) and pass the run ids:
 
         --graph-repeat-runs 20261220T030405-aaaa1111,20261220T030912-bbbb2222
@@ -40,10 +40,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--graph", required=True, help="Knowledge-graph experiment id or path.")
     ap.add_argument("--runs-root", type=Path, default=None,
                     help="Labeling run folders (default: data/runs). Used to price the "
-                         "graph arm's validation leg from its run manifest.")
+                         "graph arm's benchmark (test) leg from its run manifest.")
     ap.add_argument("--graph-repeat-runs", default=None,
                     help="Comma-separated labeling run ids (or paths) that re-label the "
-                         "same validation items under the graph's final policy; the "
+                         "same benchmark (test) items under the graph's final policy; the "
                          "first is the reference.")
     ap.add_argument("--out", type=Path, default=None, help="Write the Markdown report here.")
     ap.add_argument("--json", type=Path, default=None, help="Write the comparison JSON here.")

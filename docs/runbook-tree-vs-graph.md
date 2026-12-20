@@ -289,6 +289,29 @@ Every arm sends one image per judge call, so the arms compare like for like; a b
 
 **Measured, graph arm on the 100/100/200 plan under the recall and FPR gate (20 December 2026, `exp-20261220T053027-ae3254`, commit `f3cb790`, five cycles):** $2.53 in 12 minutes (Gemini $1.53 over 1,102 single-image calls, Luna $0.32 over 110 batched calls, Astra drafter $0.68). One of five edits accepted (cycle 3, authentic photo and repeated-details nodes; one gate image each way); cycles 4 and 5 were refused for raising FPR (0.12 to 0.16 and to 0.22), cycles 1 and 2 for changing nothing on the compared items. Benchmark, right of 200 (AI found / real flagged): Gemini 173 (83 / 9) at v0.1, 170 (78 / 7) after; Luna 150 (50 / 0) and 146 (46 / 0); within noise. Two flaws in that run's gate, fixed afterwards: a 20-image training batch with 12 real images flagged Luna as one-sided (18 of 20 "not AI") and the sticky flag dropped it from the gate's vote from cycle 3 on, so the gate compared Gemini alone; and counting only images both versions decided hid edits 1 and 5, which made the judges agree on 7 and 9 more of the 50 AI gate images with no new false alarm. Now the gate counts every gate item and keeps the baseline's judges. Luna read 150 of 200 right batched 10 to a call against 131 one image per call (sub-graph run), at $0.29 against $1.13 per 1,000.
 
+**Measured, tree arm on gate200.val200 under today's gate (20 December 2026, `texp-20261220T063458-d47958`, commit `858fa5d`, drafter with images):** $2.80 in 49 minutes, 0 of 5 splits kept. Every attempt was on the leaf reached after four no answers (68 AI and 99 real training images by cycle 5). In cycles 1 to 4 no candidate passed the split checks on training images: 5 gave both children the same label, 6 gained under 0.01, and 4 failed the chance test. Cycle 5's "Are the image's width and height equal?" passed them (62 of 68 training AI images square against 55 of 99 real), and the gate refused it: recall 0.07 to 0.87, FPR 0.00 to 0.41. Validation, both judges must flag: recall 0.07, FPR 0.00. Gemini alone found 60 of 100 AI images and flagged 4 of 100 real; Luna found 7 and flagged 2. Benchmark val200: Gemini 157 right, Luna 112. The tree did not change.
+
+**Measured, graph arm with the drafter fixes on gate200.val200 (20 December 2026, `exp-20261220T162612-9bb68d`, commit `8bf2505`, five cycles, training screen and one redraft):** $5.01 in 25 minutes. Gemini cost $2.93 (2,121 calls), Luna $0.60 (222 calls) and the Astra drafter $1.49 (8 calls, 70 reasoning tokens in all). By role: candidate reads $1.70, drafter $1.49, gate re-asks $0.74, baseline $0.32, benchmark $0.32, screens $0.29, training $0.16. No API error. 0 of 5 edits kept, all five as chance (`drafter_funnel`: chance 5).
+- The screen stopped 3 of 8 drafts. In 3 of 5 cycles the redraft passed after the first draft failed.
+- At the gate every edit held or raised recall (by 0.02, 0.04, 0, 0.05 and 0.03) with FPR flat.
+- After the re-asks the net was 0 to 5 images of 200. First readings had 115 flips, and the re-asks removed 69 of them, so most flips were reading noise. Four of the five would have passed the flip check on first readings alone.
+- Validation at the start, both judges must flag: recall 0.36, FPR 0.00. Gemini alone 170 right (84 found, 14 flagged), Luna 142 (43, 1).
+- Benchmark val200, unchanged policy: Gemini 174 (84, 9; one image without a label), Luna 144 (45, 1), both must flag 143 (43, 0).
+- Reading: the drafts are no longer bad, they are too small. At 200 gate images an edit needs about 8 good flips against 2 bad to pass; these are worth 2 to 5.
+
+**Measured, third judge on the 200 development images (20 December 2026, v0.1, mixed order, $0.70):** right of 200 (AI found, real flagged). Each judge alone:
+- Gemini 3.1 Flash-Lite at 1 per call: 168 (78, 10)
+- Luna low at 10 per call: 153 (53, 0)
+- Haiku 5.5 low at 1 per call: 142 (43, 1). Four answers used the label "violative", which RUSH refuses; counted as flags it is 146 (47, 1).
+- Terra low at 10 per call: 140 (44, 4)
+
+Panels:
+- Gemini + Luna, both must flag: 146 (46, 0)
+- Gemini + Luna + Haiku, majority: 162 (62, 0), or 163 (63, 0) with the four "violative" answers as flags
+- Gemini + Luna + Terra, majority: 160 (60, 0)
+
+Of the 54 images the two-judge panel gets wrong, Haiku is right on 20 and Terra on 17. Cost per 1,000 images: Haiku $0.66, Terra $2.65. Gemini 3.5 Flash-Lite was not tested: Attila wants 3.1 Flash-Lite as the default and in all tests, and 3.5 only later. The panel was picked on development images, so read it on validation before trusting it.
+
 ## MNIST, second
 
 A tree needs nine accepted splits to give each digit a leaf, and five cycles of one split give at most six leaves. Run the MNIST tree with `--splits-per-cycle 3` or from a seed tree. The graph arm already scores 0.96 to 1.00 on MNIST at the start, so there is little room to show learning there. ai_gen_image is the informative set.
