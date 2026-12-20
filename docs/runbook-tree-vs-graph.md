@@ -314,6 +314,13 @@ Panels:
 
 Of the 54 images the two-judge panel gets wrong, Haiku is right on 20 and Terra on 17. Cost per 1,000 images: Haiku $0.66, Terra $2.65. Gemini 3.5 Flash-Lite was not tested: Attila wants 3.1 Flash-Lite as the default and in all tests, and 3.5 only later. The panel was picked on development images, so read it on validation before trusting it.
 
+**Measured, MNIST graph arm (20 December 2026 evening, MNIST_Digits fit100.gate100.val200, Gemini 1 per call, Luna 10 per call, Astra medium drafter, v0.1):**
+
+- Run #11 (`exp-20261220T182042-03c0a1`, `ca10340`, `--batch-n 20 --k-max 5`): $0.79 in 4 minutes, no edit. Training batches of 20 held 0 or 1 misaligned digit, and the drafter, still given the GenAI advice to base a rule on three shared samples, returned an empty edit all three times it was called. Fixed for MNIST in `56d8777`.
+- Run #12 (`exp-20261220T184803-5751ee`, `56d8777`, `--batch-n 100 --k-max 2`): $1.55 in 8 minutes (about $0.57 a cycle: training read $0.13, drafter $0.14, screen $0.15, gate read $0.14, re-asks under $0.02; baseline $0.13, benchmark $0.27). Both drafts were real edits (a new "8 versus 6" node, a looped-2 cue against 6) and both passed the screen, but the gate kept neither: cycle 1 had 3 good flips and 0 bad on first reading, 1 and 0 after re-asks (chance); cycle 2 had 0 and 1. Over 100 training images Luna was right on all, Gemini on 97 (three ties where Gemini answered 6).
+- Validation v0.1 (100): Gemini 94, Luna 92 to 94, agreed and right 89, ties 9 to 10. Benchmark v0.1 (200, read once per run): Gemini 185, Luna 194, agreed and right 180, agreed and wrong 0, ties 20. With two judges on ten classes every disagreement is a tie, so the panel loses to Luna alone; RUSH's "system" line drops ties (0.978 to 1.0). One wrong digit moves macro FPR by about 0.001, so the 0.03 FPR tolerance cannot bind and the gate is accuracy plus the flip check (at least 4 good and 0 bad flips), with only about 11 of 100 validation digits not already agreed and right. Reading noise: Gemini gave the same label on 400 of 400 repeated reads, Luna changed 6.
+- Next, not run: stacked drafts (`--stack-size`), a larger MNIST validation list (1,000 available), and a tie-break or third judge for the two-judge vote. The judges read the digits at their native 28 pixels.
+
 ## MNIST, second
 
 A tree needs nine accepted splits to give each digit a leaf, and five cycles of one split give at most six leaves. Run the MNIST tree with `--splits-per-cycle 3` or from a seed tree. The graph arm already scores 0.96 to 1.00 on MNIST at the start, so there is little room to show learning there. ai_gen_image is the informative set.
