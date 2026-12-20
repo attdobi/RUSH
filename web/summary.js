@@ -265,7 +265,13 @@
     } else if (cycle.status === 'stacked') {
       head = `<b>Cycle ${esc(cycle.k)}’s draft passed its training check and joined a stack.</b> ${cycle.stack_outcome ? `The gate judged the stack${typeof cycle.stack_gated_at === 'number' ? ` in cycle ${esc(cycle.stack_gated_at)}` : ''}: ${esc(cycle.stack_outcome)}.` : 'It waits for the gate with the next drafts.'} The policy stayed ${before} in this cycle.`;
     } else if (cycle.status === 'accepted') head = `<b>Cycle ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
-    else if (cycle.status === 'skipped') head = `<b>Cycle ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
+    else if (cycle.status === 'skipped' && !Object.keys(cycle.gate || {}).length) {
+      // No gate ran: say why, as the record has it, rather than "did not keep its edit".
+      const why = /^drafter_error:/.test(String(cycle.error || '')) ? 'the drafter’s answer could not be read'
+        : cycle.draft_screen?.screens && !cycle.draft_screen?.passed ? 'no draft passed the check on the training images'
+          : 'the drafter proposed no change';
+      head = `<b>Cycle ${esc(cycle.k)} sent nothing to the gate:</b> ${why}. The policy stayed ${before}.`;
+    } else if (cycle.status === 'skipped') head = `<b>Cycle ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
     else if (cycle.status === 'open' && exp.status === 'unfinished') head = `<b>Cycle ${esc(cycle.k)} did not finish.</b> The run stopped before this cycle ended; these are the answers stored by then.`;
     else head = `<b>Cycle ${esc(cycle.k)}: ${esc(cycleWord(cycle))}.</b>`;
     let scores = '';

@@ -1972,6 +1972,8 @@
     ['moved_nothing', 'Changed no validation image', 'flat'],
     ['failed_screen', 'Failed the training check', 'warm'],
     ['no_edit', 'No edit drafted', 'flat'],
+    ['drafter_error', 'Drafter answer unusable', 'warm'],
+    ['stopped', 'Stopped before the gate', 'flat'],
     ['other', 'Rejected another way', 'risk']
   ];
   const STAGE_HINT = {
@@ -1983,6 +1985,8 @@
     moved_nothing: 'The edit changed no answer on the validation images.',
     failed_screen: 'No draft passed the check on the training images, so nothing went to the gate.',
     no_edit: 'The drafter proposed no change.',
+    drafter_error: 'The drafter’s answer could not be read, so the cycle was skipped.',
+    stopped: 'The run was stopped after this cycle drafted its edit, before the gate judged it.',
     other: 'Rejected by another rule, such as an F1 gate or the gate agent.'
   };
   // PR 7's funnel_stage(), for any record (older runs carry no summary).
@@ -1992,6 +1996,10 @@
     if (c.status === 'stacked') return 'stacked';
     const gate = c.gate || {};
     if (!Object.keys(gate).length) {
+      // No gate ran. A run stopped by hand can leave a drafted edit behind (status "stopped"),
+      // and a drafter error leaves its reason in c.error: neither is "no edit drafted".
+      if (c.status === 'stopped') return 'stopped';
+      if (/^drafter_error:/.test(String(c.error || ''))) return 'drafter_error';
       const screen = c.draft_screen || {};
       return screen.screens && !screen.passed ? 'failed_screen' : 'no_edit';
     }
@@ -2000,10 +2008,12 @@
     const rule = gate.rule || {};
     if (Object.keys(rule).length) {
       if (rule.recall_ok === false || rule.fpr_ok === false || rule.anchor?.ok === false) return 'rate_limit';
+      // PR 7's funnel_stage calls both of these "chance". When the rule says nothing improved
+      // (the runner's reason reads "neither recall nor FPR improved; could be chance"), "No gain"
+      // is what the record shows; "Gain within chance" is kept for a gain the flip check found
+      // too small (the mini's preview of 1b5796 and 9bb68d, 2026-12-20).
+      if (rule.improved === false) return 'no_gain';
       if (rule.flip_ok === false) return 'chance';
-      // PR 7 calls this "chance" too; with no flip check recorded (records before it), the record
-      // only says that nothing improved.
-      if (rule.improved === false) return Object.keys(flips).length ? 'chance' : 'no_gain';
     }
     return 'other';
   }
@@ -2071,7 +2081,7 @@
       const hint = stage === 'stacked' && typeof c.stack_gated_at === 'number'
         ? `The draft passed its training check and waited for the next drafts; the gate judged the stack in cycle ${c.stack_gated_at}.`
         : STAGE_HINT[stage] || '';
-      return `<button type="button" class="hx-why-tile is-${tone}" data-why-k="${c.k}" title="${esc(hint)} Opens the cycle's row.">
+      return `<button type="button" class="hx-why-tile is-${tone}" data-why-k="${c.k}" title="${esc(hint)} Jumps to the cycle's row.">
           <span class="hx-why-k">${esc(cycleName(c.k))}</span><b>${esc(word[stage] || stage)}</b>${stackNote}${moved}</button>`;
     }).join('');
 
@@ -2088,8 +2098,9 @@
     let flipsHtml = '';
     if (rows.length) {
       const max = Math.max(1, ...rows.flatMap((r) => [r.good, r.bad, r.first?.good || 0, r.first?.bad || 0]));
-      // Bars use at most 84% of each side, leaving room for the count at the end.
-      const pct = (n) => `${Math.round((n / max) * 840) / 10}%`;
+      // Bars use at most 72% of each side, leaving room for a two-digit count at the end even on a
+      // phone (at 84% the count touched the row label and the p column at 402 px).
+      const pct = (n) => `${Math.round((n / max) * 720) / 10}%`;
       // The first reading's count at the end of its dashed outline, where it has room.
       const firstLabel = (first, now, side) => (typeof first === 'number' && (first - now) / max > 0.18
         ? `<em class="is-first" style="${side}:${pct(first)}">${esc(first)}</em>` : '');

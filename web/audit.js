@@ -175,7 +175,11 @@
     const fs = say(tolTerms(g, 'fpr'));
     return rs === fs ? { both: rs } : { recall: rs, fpr: fs };
   }
-  const tolLabel = (g) => { const t = tolWords(g); return t.both ? `${t.both} either way` : `recall ${t.recall}; false positives ${t.fpr}`; };
+  const tolLabel = (g) => {
+    const t = tolWords(g);
+    const w = (x) => x.replace(/, whichever is more$/, ' (whichever is more)');
+    return t.both ? `${w(t.both)}, for each rate` : `recall ${w(t.recall)}; false positives ${w(t.fpr)}`;
+  };
 
   // The paired flip check (PR 7's 050ab2e, gate.flips, gate.flip_alpha, gate.rule.flip_*): the validation
   // images whose right or wrong answer the edit changed, and a one-sided sign test that more went right
@@ -231,7 +235,9 @@
 
   // How the run's gate decided, from its mode. Unknown modes are named as recorded.
   function gateRule(exp) {
-    const agent = String(exp.gate_model || 'the gate agent').split('/').pop();
+    // Display name where the page has one ("GPT-5.5 (low)"), as the other pages say it.
+    const named = exp.gate_model && window.rushRunPicker?.modelName ? window.rushRunPicker.modelName(exp.gate_model) : '';
+    const agent = named || String(exp.gate_model || 'the gate agent').split('/').pop();
     const rg = runRateGate(exp);
     if (rg && exp.gate_mode !== 'off' && exp.gate_mode !== 'agent_only') {
       return {
@@ -307,10 +313,15 @@
   function headHtml(a, exp, cycles) {
     const { esc, flowHtml, fmtPct, fmtUsd, deltaChip } = a;
     const edits = cycles.filter((c) => c.k > 0);
-    const kept = edits.filter((c) => c.status === 'accepted').length;
-    // Not kept: the gate said no. Ended early: the cycle stopped or failed before the gate.
-    const dropped = edits.filter((c) => c.status !== 'accepted' && c.gate?.decision).length;
-    const early = edits.filter((c) => c.status !== 'accepted' && !c.gate?.decision).length;
+    // A stacked draft (PR 7 --stack-size) is judged with its stack in a later cycle: it counts as
+    // kept or not kept by that verdict, and as waiting until then. Not kept: the gate said no.
+    // Ended early: the cycle stopped or failed before any gate judged its draft.
+    const judged = (c) => Boolean(c.gate?.decision) || (c.status === 'stacked' && Boolean(c.stack_outcome));
+    const isKept = (c) => c.status === 'accepted' || c.stack_outcome === 'kept';
+    const kept = edits.filter(isKept).length;
+    const dropped = edits.filter((c) => !isKept(c) && judged(c)).length;
+    const waiting = edits.filter((c) => c.status === 'stacked' && !c.stack_outcome).length;
+    const early = edits.filter((c) => !isKept(c) && !judged(c) && !(c.status === 'stacked' && !c.stack_outcome)).length;
     const first = cycles[0];
     const last = cycles[cycles.length - 1];
     // A stopped or failed last cycle can lack scores: read the last cycle that has them.
@@ -349,7 +360,8 @@
     const facts = [
       `<span class="audit-fact"><i>Kept</i><b>${kept}</b><small>of ${edits.length}</small></span>`,
       dropped ? `<span class="audit-fact"><i>Not kept</i><b>${dropped}</b></span>` : '',
-      early ? `<span class="audit-fact" title="Cycles that stopped or failed before the gate decided"><i>Ended early</i><b>${early}</b></span>` : '',
+      waiting ? `<span class="audit-fact" title="Drafts that passed their training check and wait for the gate with the next drafts"><i>In a stack</i><b>${waiting}</b></span>` : '',
+      early ? `<span class="audit-fact" title="Cycles that stopped or failed before any gate judged their draft"><i>Ended early</i><b>${early}</b></span>` : '',
       flow('Recall', rStart.recall, rEnd.recall, false, `${names.recall} of the panel (majority vote) on the validation set${byGate}: higher is better`),
       flow('False positives', rStart.fpr, rEnd.fpr, true, `${names.fpr} of the panel (majority vote) on the validation set${byGate}: lower is better`),
       spreadFact(a, exp, grew),
@@ -567,7 +579,7 @@
     const who = ordered.map((sc) => `<button type="button" class="audit-seg" data-trade-who="${esc(sc)}" aria-pressed="${sc === st.tradeWho}">${esc(sc === 'system' ? 'Panel' : a.seriesName(sc))}</button>`).join('');
     const tol = rg
       ? `<span class="audit-trade-tol" title="The tolerance this run's gate used">Gate tolerance: ${esc(tolLabel(rg))}</span>`
-      : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === st.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} points` : 'none'}</option>`).join('')}</select></label>`;
+      : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === st.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} point${t === 0.01 ? '' : 's'}` : 'none'}</option>`).join('')}</select></label>`;
     const what = cls ? `the share of “${cls.replace(/_/g, ' ')}” items it missed (1 − recall)` : 'the share of items it missed, averaged over the classes (1 − macro recall)';
     const note = rg
       ? `The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A judge's view uses that judge's own validation scores.`
@@ -743,10 +755,18 @@
     // The shaded area widens the axes only up to half again the data's own reach; past that it is
     // cut at the edge (MNIST's false positives sit under 1%, where a 3-point room would squash
     // every point into a corner).
-    if (slack && pickedFrom) {
+    // The reach is taken over every cycle's area, not only the picked one's, so the axes stay put
+    // when another point is picked (the mini's preview: the recall axis moved on each press).
+    {
       const fx = Math.max(...fprs, 1e-4), my = Math.max(...misses, 1e-4);
-      fprs.push(Math.min(pickedFrom.fpr + slack.fpr, fx * 1.5));
-      misses.push(Math.min(missOf(pickedFrom) + slack.recall, my * 1.5));
+      cycles.filter((c) => c.k > 0).forEach((c) => {
+        const own = [...steps, ...tries].find((p) => p.c.k === c.k && p.from);
+        const from = own?.from || [...steps].reverse().find((s0) => s0.c.k < c.k) || steps[0];
+        const sl = from ? slackFor(c, from, ctx) : null;
+        if (!sl) return;
+        fprs.push(Math.min(from.fpr + sl.fpr, fx * 1.5));
+        misses.push(Math.min(missOf(from) + sl.recall, my * 1.5));
+      });
     }
     // Both axes start at 0, the perfect corner, and end a round step above the data.
     const STEPS = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.25];

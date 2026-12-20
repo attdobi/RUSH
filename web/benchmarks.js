@@ -176,7 +176,7 @@
       const done = e.cycles_done ?? 0;
       return `<tr class="result-entry ${e.benchmark ? '' : 'benchmarks-row--none'}">
         <td data-field="Run" data-col="run" class="benchmarks-run-cell"><span class="benchmarks-run"><strong>Run #${esc(e.run_number ?? '?')}</strong></span>${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
-        <td data-field="Status" data-col="status">${statusChip(e.status)}<span class="hint">kept ${esc(e.accepted ?? 0)} of ${esc(done)} edit${done === 1 ? '' : 's'}</span></td>
+        <td data-field="Status" data-col="status">${statusChip(e.status)}<span class="hint">${(e.accepted ?? 0) ? `kept an edit in ${esc(e.accepted)} of ${esc(done)} cycle${done === 1 ? '' : 's'}` : `kept no edit in ${esc(done)} cycle${done === 1 ? '' : 's'}`}</span></td>
         <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(e.base_version)} ${ARROW} ${e.current_version ? `<strong>${esc(e.current_version)}</strong>` : '<span class="result-none">—</span>'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
         <td data-field="Gate" data-col="gate">${gate}</td>
         <td data-field="Settings" data-col="setup"><details class="benchmarks-setup"><summary>Settings</summary>
