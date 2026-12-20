@@ -451,6 +451,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # misaligned and 5 to 10 correct examples; the mix is a hyperparameter.
     ap.add_argument("--max-anchors", type=int, default=exp.DEFAULT_MAX_MISALIGNED_ANCHORS,
                     help="Max MISALIGNED anchors per edit (the panel's errors; default 10).")
+    ap.add_argument("--aligned-mode", choices=list(exp.ALIGNED_MODES),
+                    default=exp.DEFAULT_ALIGNED_MODE,
+                    help="How the aligned anchors are picked: contrast (default since "
+                         "2026-12-20: favour correct calls of the other class than most "
+                         "errors, citing the nodes the wrong votes cited) or random (the "
+                         "earlier seeded sample). See docs/drafter-acceptance-review.md.")
+    ap.add_argument("--drafter-feedback", choices=["on", "off"], default="on",
+                    help="on (default since 2026-12-20): the drafter packet carries the "
+                         "gate rule and the current gate recall and FPR, this run's "
+                         "earlier edits with their gate results, and the error mix by "
+                         "class. off: the earlier packet and prompt exactly.")
     ap.add_argument("--max-aligned-anchors", type=int,
                     default=exp.DEFAULT_MAX_ALIGNED_ANCHORS,
                     help="Max ALIGNED anchors per edit — a sample of correctly-classified "
@@ -812,6 +823,8 @@ def main(argv: list[str] | None = None) -> int:
         "batch_size_for": batch_size_for,
         "gate_basis": args.gate_basis,
         "strategy": args.strategy,
+        "aligned_mode": args.aligned_mode,
+        "drafter_feedback": args.drafter_feedback,
         "judge_models": models,
         "gate_model": args.gate_model,
         "gate_mode": args.gate_mode,
@@ -1158,10 +1171,16 @@ def main(argv: list[str] | None = None) -> int:
             # Aligned anchors: a sample of the panel's CORRECT calls, fed
             # alongside the errors so the drafter learns from correct
             # classifications and does not regress them (Attila 2026-07-07).
-            aligned_anchors = exp.select_aligned_anchors(
-                opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
-                train_ids=train_ids,
-            )
+            if args.aligned_mode == "contrast":
+                aligned_anchors = exp.select_contrast_aligned_anchors(
+                    opt_records, anchors, seed=seed, k=k,
+                    max_aligned=args.max_aligned_anchors, train_ids=train_ids,
+                )
+            else:
+                aligned_anchors = exp.select_aligned_anchors(
+                    opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
+                    train_ids=train_ids,
+                )
             eligible = [
                 r for r in opt_records
                 if r.get("misalignment_type") != "all_agree"
@@ -1232,6 +1251,44 @@ def main(argv: list[str] | None = None) -> int:
                     })
                 return out
 
+            # Drafter feedback (docs/drafter-acceptance-review.md): the gate
+            # rule and the current gate rates, this run's earlier edits and
+            # what the gate measured, and the error mix by class.
+            feedback: dict[str, Any] = {}
+            if args.drafter_feedback == "on":
+                decided = [c for c in state["cycles"]
+                           if int(c.get("k") or 0) > 0
+                           and c.get("status") in ("accepted", "skipped")]
+                gate_context: dict[str, Any] = {
+                    "rule": exp.gate_rule_text(
+                        args.gate_objective, rel_tol=args.gate_rel_tol,
+                        abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
+                        recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
+                        min_items=args.gate_min_items, basis=gate_basis,
+                        flip_alpha=args.gate_flip_alpha,
+                    ),
+                    "validation_images": len(test_ids),
+                }
+                if decided:
+                    last_gate = decided[-1].get("gate") or {}
+                    kept = decided[-1].get("status") == "accepted"
+                    gate_context["current_recall"] = last_gate.get(
+                        "recall_after" if kept else "recall_before")
+                    gate_context["current_fpr"] = last_gate.get(
+                        "fpr_after" if kept else "fpr_before")
+                feedback = {
+                    "gate_context": gate_context,
+                    "edit_history": exp.drafter_edit_history(decided) or None,
+                    "error_mix": exp.drafter_error_mix(anchors, opt_records,
+                                                       train_ids=train_ids),
+                }
+                cycle["drafter_feedback"] = {
+                    "edit_history_rows": len(feedback["edit_history"] or []),
+                    "error_mix": feedback["error_mix"],
+                    "current_recall": gate_context.get("current_recall"),
+                    "current_fpr": gate_context.get("current_fpr"),
+                }
+            cycle["aligned_mode"] = args.aligned_mode
             with_images = args.drafter_context == "text_and_images"
             anchor_images = (
                 _load_anchor_images(anchors, "misaligned") if live and with_images else []
@@ -1253,6 +1310,7 @@ def main(argv: list[str] | None = None) -> int:
                 else "openai",
                 policy_blame=blame or None,
                 judge_health=cycle["judge_health"] or None,
+                **feedback,
             )
             chat = drafter_chat or exp.fake_drafter_callable(base_dir)
             n_drafter_calls = len(usage_drafter)
