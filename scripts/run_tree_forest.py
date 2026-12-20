@@ -75,6 +75,10 @@ READOUT_CHUNK = 10          # questions per readout call
 MIN_TREE_BUDGET = 0.5       # do not start a tree with less than this left
 # A tree stopped by its cap is still a tree: its last accepted version is saved.
 USABLE = ("completed", "stopped_budget")
+# A tree whose process was killed keeps status "running"; its last accepted
+# version (trees/<version>.json) is still a usable tree, and its money spent.
+INTERRUPTED = "running"
+SPEND_LEDGER = "forest.spend.json"   # readout and merge spend across calls
 
 
 def _utcnow() -> str:
@@ -99,6 +103,10 @@ def parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, list[str]]:
                     help="Hard cap for the whole forest (trees, readout and merge).")
     ap.add_argument("--per-tree-max-cost-usd", type=float, default=None,
                     help="Cap per tree (default: the whole cap split evenly).")
+    ap.add_argument("--reserve-usd", type=float, default=2.5,
+                    help="Part of the cap no tree may use: kept for the shared readout "
+                         "and the merge call (a tree can overrun its own cap by one "
+                         "drafter exchange, so this also absorbs that).")
     ap.add_argument("--merge-model", default="openai/gpt-6.3-astra-medium")
     ap.add_argument("--merge-effort", default="high", choices=["medium", "high", "xhigh"])
     ap.add_argument("--no-llm-merge", action="store_true")
@@ -229,13 +237,15 @@ def grow(args: argparse.Namespace, rest: list[str], forest_dir: Path, live: bool
     trees_dir.mkdir(parents=True, exist_ok=True)
     per_tree = args.per_tree_max_cost_usd
     if live and per_tree is None:
-        per_tree = float(args.max_cost_usd) / args.trees
+        per_tree = max(0.0, float(args.max_cost_usd) - float(args.reserve_usd)) / args.trees
     rows: list[dict[str, Any]] = []
     for i in range(1, args.trees + 1):
         tree_id = f"{forest_dir.name}-t{i}"
         run_dir = trees_dir / tree_id
         state = _tree_state(run_dir)
-        spent = sum(float(r.get("cost_usd") or 0.0) for r in rows)
+        paid = _ledger(forest_dir)
+        spent = (sum(float(r.get("cost_usd") or 0.0) for r in rows)
+                 + paid["readout_usd"] + paid["merge_usd"])
         if state is not None:
             rows.append(_tree_row(i, tree_id, state, args))
             print(f"{TAG} tree {i}: kept from an earlier call ({state.get('status')})",
@@ -248,7 +258,7 @@ def grow(args: argparse.Namespace, rest: list[str], forest_dir: Path, live: bool
         cap: list[str] = []
         if live:
             left = float(args.max_cost_usd) - spent
-            budget = min(float(per_tree), left)
+            budget = min(float(per_tree), left - float(args.reserve_usd))
             if budget < MIN_TREE_BUDGET:
                 print(f"{TAG} stopping before tree {i}: ${left:.2f} left of the cap",
                       flush=True)
@@ -259,8 +269,15 @@ def grow(args: argparse.Namespace, rest: list[str], forest_dir: Path, live: bool
         rc = rte.main([*rest, "--seed", str(seed), "--experiment-id", tree_id,
                        "--out-root", str(trees_dir), *cap])
         state = _tree_state(run_dir)
-        if rc != 0 or state is None:
-            print(f"{TAG} tree {i} failed to start (exit {rc}); stopping", flush=True)
+        # The tree runner exits 3 when a tree stops on its cap: that tree is
+        # still usable, so judge by the saved status, not the exit code.
+        if state is None or (rc != 0 and state.get("status") not in USABLE):
+            print(f"{TAG} tree {i} failed (exit {rc}, status "
+                  f"{None if state is None else state.get('status')}); stopping", flush=True)
+            if state is not None:
+                rows.append(_tree_row(i, tree_id, state, args))
+                if on_tree is not None:
+                    on_tree(rows)
             break
         rows.append(_tree_row(i, tree_id, state, args))
         if on_tree is not None:
@@ -276,7 +293,45 @@ def _tree_row(i: int, tree_id: str, state: dict[str, Any], args: argparse.Namesp
     return {"tree": f"t{i}", "experiment_id": tree_id, "seed": args.seed_base + i,
             "status": state.get("status"), "cost_usd": state.get("cost_usd_total"),
             "n_accepted": (state.get("summary") or {}).get("n_accepted"),
+            "tree_version": (state.get("current_tree") or {}).get("version"),
             "drafter_quality": state.get("drafter_quality")}
+
+
+def tree_file(run_dir: Path, row: dict[str, Any]) -> Path | None:
+    """The tree a run left: tree.final.json, or for a run killed mid-growth
+    its last accepted version under trees/."""
+    final = run_dir / "tree.final.json"
+    if final.is_file():
+        return final
+    version = row.get("tree_version")
+    if row.get("status") == INTERRUPTED and version:
+        path = run_dir / "trees" / f"{version}.json"
+        if path.is_file():
+            return path
+    return None
+
+
+def usable(row: dict[str, Any], trees_dir: Path) -> bool:
+    if row.get("status") in USABLE:
+        return tree_file(trees_dir / row["experiment_id"], row) is not None
+    return (row.get("status") == INTERRUPTED
+            and tree_file(trees_dir / row["experiment_id"], row) is not None)
+
+
+def _ledger(forest_dir: Path) -> dict[str, float]:
+    path = forest_dir / SPEND_LEDGER
+    if not path.is_file():
+        return {"readout_usd": 0.0, "merge_usd": 0.0}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {"readout_usd": float(data.get("readout_usd") or 0.0),
+            "merge_usd": float(data.get("merge_usd") or 0.0)}
+
+
+def _ledger_add(forest_dir: Path, key: str, usd: float) -> dict[str, float]:
+    data = _ledger(forest_dir)
+    data[key] = round(data[key] + float(usd or 0.0), 6)
+    (forest_dir / SPEND_LEDGER).write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return data
 
 
 def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: list[Path],
@@ -482,14 +537,22 @@ def main(argv: list[str] | None = None) -> int:
 
     def _write(rows: list[dict[str, Any]]) -> None:
         record["runs"] = rows
-        record["cost_usd_total"] = round(sum(float(r.get("cost_usd") or 0.0) for r in rows), 6)
+        paid = _ledger(forest_dir)
+        record["cost_usd_total"] = round(sum(float(r.get("cost_usd") or 0.0) for r in rows)
+                                         + paid["readout_usd"] + paid["merge_usd"], 6)
         (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
 
     _write([])
     rows = grow(args, rest, forest_dir, live, on_tree=_write)
-    done = [r for r in rows if r["status"] in USABLE]
-    spent = sum(float(r.get("cost_usd") or 0.0) for r in rows)
+    trees_dir = forest_dir / "trees"
+    done = [r for r in rows if usable(r, trees_dir)]
+    # Trees' own spend plus what earlier calls paid for readouts and merges,
+    # so the cap holds when a forest is resumed.
+    earlier = _ledger(forest_dir)
+    spent = (sum(float(r.get("cost_usd") or 0.0) for r in rows)
+             + earlier["readout_usd"] + earlier["merge_usd"])
     record["runs"] = rows
+    record["interrupted_trees"] = [r["tree"] for r in done if r["status"] == INTERRUPTED]
     if len(done) < 2:
         record["status"] = "too few trees to merge"
         record["cost_usd_total"] = round(spent, 6)
@@ -497,8 +560,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{TAG} {len(done)} tree(s) completed; nothing to merge", flush=True)
         return 0
     setup = _setup(targs)
-    trees_dir = forest_dir / "trees"
-    trees = {r["tree"]: DecisionTree.load(trees_dir / r["experiment_id"] / "tree.final.json")
+    trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
              for r in done}
     left = None if args.max_cost_usd is None else float(args.max_cost_usd) - spent
     readout_budget = None if left is None else max(0.0, left - (0 if args.no_llm_merge else 1.0))
@@ -507,10 +569,15 @@ def main(argv: list[str] | None = None) -> int:
     store, read = readout(setup, trees, [trees_dir / r["experiment_id"] for r in done],
                           forest_dir, live=live, targs=targs, budget=readout_budget)
     spent += read["cost_usd"]
+    if live:
+        _ledger_add(forest_dir, "readout_usd", read["cost_usd"])
     merge_budget = None if args.max_cost_usd is None else float(args.max_cost_usd) - spent
     result = analyse(setup, trees, store, forest_dir, targs=targs, args=args, live=live,
                      budget=merge_budget)
     llm_cost = float((result["merges"].get("llm") or {}).get("cost_usd") or 0.0)
+    if live:
+        _ledger_add(forest_dir, "merge_usd", llm_cost)
+    record["spend_ledger"] = _ledger(forest_dir)
     record.update({"status": "completed" if not read["stopped"] else "readout_incomplete",
                    "readout": read, **result,
                    "cost_usd_total": round(spent + llm_cost, 6),

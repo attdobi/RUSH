@@ -192,3 +192,54 @@ def test_forest_json_says_growing_after_each_tree(tmp_path: Path, monkeypatch) -
     monkeypatch.setattr(rtf, "grow", spy)
     assert rtf.main(_forest_args(tmp_path)) == 0
     assert seen == [("growing", 1), ("growing", 2)]
+
+
+def _fake_capped_tree(caps: list[float], overrun: float = 0.25):
+    """A stand-in for the tree runner: every tree stops on its cap (exit 3)."""
+    def fake_main(argv):
+        run_dir = Path(argv[argv.index("--out-root") + 1]) / argv[argv.index("--experiment-id") + 1]
+        run_dir.mkdir(parents=True, exist_ok=True)
+        cap = float(argv[argv.index("--max-cost-usd") + 1])
+        caps.append(cap)
+        (run_dir / "experiment.json").write_text(json.dumps(
+            {"status": "stopped_budget", "cost_usd_total": cap + overrun,
+             "current_tree": {"version": "t1"}}))
+        return 3
+    return fake_main
+
+
+def test_trees_that_stop_on_their_cap_are_kept_and_the_reserve_holds(tmp_path, monkeypatch):
+    rtf = _script()
+    caps: list[float] = []
+    monkeypatch.setattr(rtf.rte, "main", _fake_capped_tree(caps))
+    args, rest = rtf.parse_args(["--trees", "5", "--max-cost-usd", "14",
+                                 "--per-tree-max-cost-usd", "2.0", "--models", "a,b"])
+    rows = rtf.grow(args, rest, tmp_path, live=True)
+    assert [r["status"] for r in rows] == ["stopped_budget"] * 5
+    assert caps == [2.0] * 5          # 14 - 4 x 2.25 - 2.5 reserve = 2.5 left for tree 5
+    # With a tighter cap the reserve shortens the last trees instead of the readout.
+    caps.clear()
+    args, rest = rtf.parse_args(["--trees", "5", "--max-cost-usd", "12",
+                                 "--per-tree-max-cost-usd", "2.0", "--models", "a,b"])
+    rows = rtf.grow(args, rest, tmp_path / "b", live=True)
+    assert caps[:4] == [2.0] * 4 and abs(caps[4] - 0.5) < 1e-9
+    assert sum(r["cost_usd"] for r in rows) <= 12 - 2.5 + 0.25 * 5
+
+
+def test_a_killed_tree_is_merged_from_its_last_version_and_spend_carries_over(tmp_path):
+    rtf = _script()
+    assert rtf.main(_forest_args(tmp_path)) == 0
+    out = tmp_path / "fexp-test"
+    run_dir = out / "trees" / "fexp-test-t2"
+    state = json.loads((run_dir / "experiment.json").read_text())
+    version = state["current_tree"]["version"]
+    assert (run_dir / "trees" / f"{version}.json").is_file()
+    state["status"] = "running"                 # as if the process had been killed
+    (run_dir / "experiment.json").write_text(json.dumps(state))
+    (run_dir / "tree.final.json").unlink()
+    (out / "forest.spend.json").write_text(json.dumps({"readout_usd": 1.0, "merge_usd": 0.5}))
+    assert rtf.main(_forest_args(tmp_path, "--readout-only")) == 0
+    record = json.loads((out / "forest.json").read_text())
+    assert record["status"] == "completed" and set(record["trees"]) == {"t1", "t2"}
+    assert record["interrupted_trees"] == ["t2"]
+    assert record["cost_usd_total"] >= 1.5      # earlier readout and merge still count

@@ -91,7 +91,7 @@ python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-p
 
 # 3. Many trees, merged (5 MNIST trees; any run_tree_experiment flag passes through)
 python scripts/run_tree_forest.py --trees 5 --forest-id <fexp-id> \
-    --max-cost-usd 15 --per-tree-max-cost-usd 2.2 --area MNIST_Digits --models $M \
+    --max-cost-usd 14 --per-tree-max-cost-usd 2.0 --area MNIST_Digits --models $M \
     --split-plan data/split-plans/MNIST_Digits.seed42.fit100.gate100.val200.json \
     --drafter-model $D --k-max 10 --batch-n 20 --drafter-feedback on --examples-mode contrast \
     --candidate-batching per_image --screen-min-yes 10 --screen-min-agreement 0.7 \
@@ -110,6 +110,6 @@ python scripts/build_question_bank.py data/tree-experiments/<texp-id> [...] --ou
 - The screen counts image-by-judge samples, not images.
 - `--estimate` prints worst cases (three parse attempts per drafter call, every path at its deepest); expected spend is lower.
 - `benchmark (test)` images stay unread until the whole job ends; "validation" means the gate set (README, "Names for the image sets").
-- `run_tree_forest.py` sets each tree's seed, id, output folder, cap and mode itself, so `--seed`, `--experiment-id`, `--out-root`, `--mode`, `--flip-repeats` and the final-readout flags are refused (its own `--max-cost-usd` is the forest total). Rerunning with the same `--forest-id` keeps finished trees.
+- `run_tree_forest.py` sets each tree's seed, id, output folder, cap and mode itself, so `--seed`, `--experiment-id`, `--out-root`, `--mode`, `--flip-repeats` and the final-readout flags are refused (its own `--max-cost-usd` is the forest total). Rerunning with the same `--forest-id` keeps finished trees, merges a killed tree from its last accepted version, and counts earlier readout and merge spend (`forest.spend.json`) against the cap. Set the machine's watchdog about $1 above `--max-cost-usd`: trees, the readout and the merge can each overrun by one call.
 - Forest convergence is measured on benchmark decisions, but nothing is chosen on them: the best single tree and every merge verdict use validation.
 - The repository is public: no home paths, user names, host names or service labels in tracked files; machine notes go in `local-notes/`.
