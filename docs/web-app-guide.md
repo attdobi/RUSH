@@ -1,0 +1,95 @@
+# A tour of the RUSH web app
+
+This page describes each part of the RUSH site, so that the "Where to start" links in the [README](../README.md#website-and-demos) work when you read the repository on GitHub. Each section says where the view sits in the menu, what to do there, its address, and which file in this repository explains it in more depth.
+
+## Opening a view
+
+Every view has its own address, the part after `#`. You can open it in two places.
+
+- **Hosted site.** Each section below has an "Open on the hosted site" link. The hosted site runs the last release, which can trail `main` by a few changes.
+- **Your own checkout.** Start the server as in the [README quickstart](../README.md#quickstart), then open `http://127.0.0.1:8876/web/` followed by the view's `?demo=…#…` part. That address exists only on the machine running the server, so it is not a link here.
+
+The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated image or camera photo) and `?demo=mnist` opens the MNIST digit demo. The dataset menu in the header switches between them. The menu has four items: **Overview**, **Prompt lab**, **Run** and **Results**. Results holds three pages: Summary, Review and Benchmarks.
+
+| View | Menu | Address |
+| --- | --- | --- |
+| [About](#about) | Overview, then Review loop | `#about-example` |
+| [Model costs](#model-costs) | Overview, then Model costs | `#about-prices` |
+| [Prompt lab](#prompt-lab) | Prompt lab | `#lab` |
+| [Run the loop](#run-the-loop) | Run | `#loop` |
+| [Run summary](#run-summary) | Results, then Summary | `#summary` |
+| [Adjudicate](#adjudicate) | Results, then Review | `#adjudicate` |
+| [Benchmarks](#benchmarks) | Results, then Benchmarks | `#benchmarks` |
+| [Technical reference](#technical-reference) | Overview, then Technical reference | `#about-details` |
+
+## About
+
+**Menu:** Overview, then **Review loop** under "On this page". **Address:** `#about-example`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#about-example)
+
+The walkthrough follows one disputed example in four steps: **Compare votes**, **Verify the label**, **Refine the rule** and **Check the impact**. Follow the decision, check the human reference, compare the revised instruction and inspect the proposed production review. Switch demos to change the example. The walkthrough is illustrative. It cannot change a label, approve a release or start a paid run.
+
+The Overview also links the two hosted demos: **Watch a Judge Learn** (hosted on ChatGPT, with a lo-fi soundtrack) and **Active learning loops** (hosted on Claude).
+
+More in this repository: the [presenter script](DEMO-FLOW.md) walks through the same story for a live demo, and [What production would require](../README.md#what-production-would-require) covers corrected labels and policy rulings.
+
+## Model costs
+
+**Menu:** Overview, then **Model costs**. **Address:** `#about-prices`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#about-prices)
+
+A calculator that compares one call per judge per item. Enter the same token budget for all judges (input tokens per call, output tokens per call), change the call volume and compare uncached list rates. **Show** picks which judges to list: the current picks, the default three, the extended five, the frontier three, local or hosted models, or all of them. The rates exclude cache adjustments, discounts, retries, drafting and review. Changing an estimate never starts a run.
+
+More in this repository: the [model note](model-check.md) records the provider sources and the recommended defaults, and [the rate registry](../pipeline/providers/pricing.py) is the source of truth for prices.
+
+## Prompt lab
+
+**Menu:** Prompt lab. **Address:** `#lab`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#lab)
+
+The Prompt lab shows the policy the judges read, how it was learned and why each change was kept. It has five parts, each with its own address.
+
+| Part | Address | What it shows |
+| --- | --- | --- |
+| Graph | `#lab` (records: `#lab-records`) | The knowledge graph of versioned guidelines. Select a node to read the rule, trace related clauses and step through a run's cycles. |
+| Tree | `#policy-tree` | The decision tree for each accepted version. It traces the path behind a decision, plots the score after each accepted split and sets the tree run beside a knowledge graph run on the same items. |
+| Sandbox | `#lab-sandbox` | Twelve made-up examples. Change a training label and watch the tree refit, then replay the decisions that changed. Nothing is saved, and no policy or run is updated. |
+| Audit | `#lab-history` | How each cycle changed the policy and why: what each accepted edit changed, the images behind it, and the net change since the first cycle. |
+| Prompt | `#lab-prompt` | The compiled policy: every guideline file of one version joined into the single document a judge labels from, in full or compressed form. |
+
+More in this repository: the [Prompt lab review guide](prompt-lab.md) has step by step exercises for the sandbox and the graph, and the policy files themselves are in [`policy-graph/`](../policy-graph/).
+
+## Run the loop
+
+**Menu:** Run. **Address:** `#loop`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#loop)
+
+Set up and start a policy experiment, and follow past runs. Use **Edit panel** to see every judge, and filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, the drafter, the gate and the benchmark before starting. **Allow paid calls** starts unchecked, and a live run can incur charges. Below the form, **Run history** shows each run's learning curve, how each judge did, and each cycle's edit with the gate's decision.
+
+More in this repository: [What the loop learns](../README.md#what-the-loop-learns) in the README, the [experiment design](RESEARCH.md), and [one mini-batch, end to end](DESIGN-minibatch-gradient-descent.md).
+
+## Run summary
+
+**Menu:** Results, then **Summary**. **Address:** `#summary`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#summary)
+
+Results image by image. Pick a run, a cycle and a set of images. Images the judges got wrong come first. Open one to read each judge's reasoning and the clauses it cited. A majority can repeat a common error, so check the reasoning as well as the vote count.
+
+## Adjudicate
+
+**Menu:** Results, then **Review**. **Address:** `#adjudicate`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#adjudicate)
+
+The adjudication queue: images from every run where the judges disagreed with the expert's label or with each other, most important first. Select **Review** to inspect the votes, clause citations and disputed labels, and decide on a label. Open an image to see its full record. How the queue is ranked is under **Scoring and review priority** in the Technical reference (`#about-scoring`).
+
+More in this repository: [What production would require](../README.md#what-production-would-require) explains what to do when the reference label, the instruction or the policy turns out to be wrong.
+
+## Benchmarks
+
+**Menu:** Results, then **Benchmarks**. **Address:** `#benchmarks`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#benchmarks)
+
+Each run's panel score on the same benchmark images, before and after its edits. Compare versions on a shared split, and open **Settings** to see how a run was set up. Record the selection history, and keep independent evidence for final claims.
+
+More in this repository: the [MNIST benchmark anchors](mnist-benchmarks-v0.md) and the [experiment design](RESEARCH.md).
+
+## Technical reference
+
+**Menu:** Overview, then **Technical reference**. **Address:** `#about-details`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#about-details)
+
+Expandable sections with the architecture diagrams, the scoring definitions, the label experiments and the parameter defaults. Old links to `#about-knobs` still work.
+
+More in this repository: the [technical report](TECHNICAL-REPORT.md) and the [foundation architecture](architecture.md).
