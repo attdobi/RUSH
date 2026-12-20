@@ -108,6 +108,11 @@ class TreeConfig:
     chance_alpha: float = 0.05
     permutations: int = growth.DEFAULT_PERMUTATIONS
     epsilon: float = 0.0
+    # The gate's objective, shared with the graph loop (exp.recall_fpr_rule):
+    # recall and FPR as two gates with a tolerance (default), or macro F1.
+    gate_objective: str = exp.DEFAULT_GATE_OBJECTIVE
+    gate_rel_tol: float = exp.DEFAULT_GATE_REL_TOL
+    gate_abs_tol: float = exp.DEFAULT_GATE_ABS_TOL
     gate_mode: str = "metric"
     ask_scope: str = "path"
     examples_per_class: int = 4
@@ -136,6 +141,10 @@ class TreeConfig:
             raise ValueError("refine_rounds must be >= 0 and splits_per_cycle >= 1")
         if self.carry_over < 0:
             raise ValueError("carry_over must be >= 0")
+        if self.gate_objective not in exp.GATE_OBJECTIVES:
+            raise ValueError(f"gate_objective must be one of {exp.GATE_OBJECTIVES}")
+        if self.gate_rel_tol < 0 or self.gate_abs_tol < 0:
+            raise ValueError("gate tolerances must be >= 0")
         if self.criterion not in growth.CRITERIA:
             raise ValueError(f"criterion must be one of {growth.CRITERIA}")
         if self.min_leaf < 1 or self.max_depth < 1 or self.max_leaves < 2:
@@ -753,14 +762,36 @@ class TreeCrank:
             growth.votes_from_decisions(before), growth.votes_from_decisions(after),
             gate_truth, task=self.task,
         )
-        metric_pass = exp.metric_passes(
-            comparison["value_before"], comparison["value_after"], epsilon=cfg.epsilon
-        )
+        gate_rule = None
+        if cfg.gate_objective == "recall_fpr":
+            # Against the run's starting tree too, so allowed small
+            # regressions cannot add up over the cycles.
+            _, start = self._decide(self.base_tree, self.gate_ids)
+            anchor = exp.gate_comparison(
+                growth.votes_from_decisions(start), growth.votes_from_decisions(after),
+                gate_truth, task=self.task,
+            )
+            gate_rule = exp.recall_fpr_rule(comparison, rel_tol=cfg.gate_rel_tol,
+                                            abs_tol=cfg.gate_abs_tol, anchor=anchor)
+            metric_pass = gate_rule["pass"]
+        else:
+            metric_pass = exp.metric_passes(
+                comparison["value_before"], comparison["value_after"], epsilon=cfg.epsilon
+            )
         accept = metric_pass if cfg.gate_mode == "metric" else True
         if cfg.gate_mode == "off" and comparison["value_after"] is None:
             accept = False  # an unmeasurable split is never applied
         record["gate"] = {
-            "metric": GATE_METRIC,
+            "metric": GATE_METRIC if cfg.gate_objective == "macro_f1" else "gate_system_recall_fpr",
+            "objective": cfg.gate_objective,
+            "scorer": exp.SYSTEM_SCORER,
+            "rule": gate_rule,
+            "rel_tol": cfg.gate_rel_tol,
+            "abs_tol": cfg.gate_abs_tol,
+            "recall_before": comparison.get("recall_before"),
+            "recall_after": comparison.get("recall_after"),
+            "fpr_before": comparison.get("fpr_before"),
+            "fpr_after": comparison.get("fpr_after"),
             "mode": cfg.gate_mode,
             "value_before": comparison["value_before"],
             "value_after": comparison["value_after"],
@@ -773,6 +804,11 @@ class TreeCrank:
                 1 for pair in before if before[pair].label != after[pair].label
             ),
         }
+        record["learned"] = [{
+            "kind": "question", "question": best.question, "question_id": best.question_id,
+            "leaf_id": leaf_id, "yes_label": best.yes_label, "no_label": best.no_label,
+            "accepted": bool(accept),
+        }]
         if accept:
             carried.clear()  # the leaf is split; its children start fresh
             record["carry_next"] = []

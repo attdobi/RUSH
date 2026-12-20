@@ -409,7 +409,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help=f"Clip: max node-file changes per policy update "
                          f"(1-{exp.MAX_CHANGES_HARD_CAP}).")
     ap.add_argument("--epsilon", type=float, default=0.0,
-                    help="Accept iff test system macro-F1 > before + epsilon.")
+                    help="--gate-objective macro_f1 only: accept iff test system macro-F1 "
+                         "> before + epsilon.")
+    ap.add_argument("--gate-objective", choices=list(exp.GATE_OBJECTIVES),
+                    default=exp.DEFAULT_GATE_OBJECTIVE,
+                    help="recall_fpr (default): recall and false positive rate are the two "
+                         "gates, each with a tolerance, and one must improve. macro_f1: the "
+                         "old single-number rule.")
+    ap.add_argument("--gate-rel-tol", type=float, default=exp.DEFAULT_GATE_REL_TOL,
+                    help="recall_fpr: allowed regression per step as a share of the value "
+                         "before (default 0.05).")
+    ap.add_argument("--gate-abs-tol", type=float, default=exp.DEFAULT_GATE_ABS_TOL,
+                    help="recall_fpr: absolute floor of that allowance (default 0; 0.02 is "
+                         "one image among 50 negatives).")
     ap.add_argument("--policy-version", default="v0.1",
                     help="Starting generator (k=0). FIXED at v0.1 by default so every "
                          "run number starts from the same baseline; accepted versions "
@@ -515,6 +527,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     import math
 
+    if not (math.isfinite(args.gate_rel_tol) and math.isfinite(args.gate_abs_tol)
+            and args.gate_rel_tol >= 0 and args.gate_abs_tol >= 0):
+        print("[experiment] --gate-rel-tol and --gate-abs-tol must be finite and >= 0",
+              file=sys.stderr)
+        return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
         # equal-or-worse candidates — including dry-run no-op edits.
@@ -679,6 +696,9 @@ def main(argv: list[str] | None = None) -> int:
         "max_aligned_anchors": args.max_aligned_anchors,
         "max_changes": args.max_changes,
         "epsilon": args.epsilon,
+        "gate_objective": args.gate_objective,
+        "gate_rel_tol": args.gate_rel_tol,
+        "gate_abs_tol": args.gate_abs_tol,
         "strategy": args.strategy,
         "judge_models": models,
         "gate_model": args.gate_model,
@@ -871,6 +891,9 @@ def main(argv: list[str] | None = None) -> int:
             _run_dir(baseline["run_id"]), test_ids, _sys_excl()
         )
         current_test_run_id = baseline["run_id"]
+        # The run's starting policy on the gate items: the 2D gate checks that
+        # small allowed regressions do not add up over the cycles.
+        anchor_test_run_id = baseline["run_id"]
         _ingest(baseline["run_id"])
         state["cycles"].append(
             {
@@ -1309,6 +1332,16 @@ def main(argv: list[str] | None = None) -> int:
                     task=task,
                     system_exclude=_sys_excl(),
                 )
+                anchor_comparison = None
+                if args.gate_objective == "recall_fpr":
+                    anchor_comparison = (
+                        comparison if current_test_run_id == anchor_test_run_id
+                        else exp.gate_comparison(
+                            exp.load_votes(_run_dir(anchor_test_run_id)),
+                            exp.load_votes(_run_dir(cand_run["run_id"])),
+                            gate_truth, task=task, system_exclude=_sys_excl(),
+                        )
+                    )
             except ExperimentStopped:
                 _archive_inflight_proposal("experiment stopped")
                 raise
@@ -1332,7 +1365,19 @@ def main(argv: list[str] | None = None) -> int:
 
             value_before = comparison["value_before"]
             value_after = comparison["value_after"]
-            metric_pass = exp.metric_passes(value_before, value_after, epsilon=args.epsilon)
+            gate_rule = None
+            if args.gate_objective == "recall_fpr":
+                gate_rule = exp.recall_fpr_rule(
+                    comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
+                    anchor=anchor_comparison,
+                )
+                metric_pass = gate_rule["pass"]
+            else:
+                metric_pass = exp.metric_passes(value_before, value_after, epsilon=args.epsilon)
+            rates_text = (
+                f"recall {comparison.get('recall_before')} -> {comparison.get('recall_after')}, "
+                f"FPR {comparison.get('fpr_before')} -> {comparison.get('fpr_after')}"
+            )
             # Measured prompt mass — the bundle is every judge's context (a
             # 7B collapses under a bloated one; 2026-07-09 probe). Recorded on
             # every cycle (policy size over k = the parameter-count analog)
@@ -1352,8 +1397,9 @@ def main(argv: list[str] | None = None) -> int:
             gate_cost = 0.0
             if gate_chat is not None:
                 _phase(f"cycle {k}/{args.k_max}: gate review "
-                       f"(F1 {value_before} -> {value_after} on {comparison['n_common']} "
-                       f"common, rule {'pass' if metric_pass else 'fail'})")
+                       f"({rates_text}, F1 {value_before} -> {value_after} on "
+                       f"{comparison['n_common']} common, rule "
+                       f"{'pass' if metric_pass else 'fail'})")
                 gate_messages = exp.build_gate_messages(
                     metric=exp.GATE_METRIC, value_before=value_before,
                     value_after=value_after, epsilon=args.epsilon,
@@ -1367,6 +1413,10 @@ def main(argv: list[str] | None = None) -> int:
                     bundle_chars_before=bundle_before,
                     bundle_chars_after=bundle_after,
                     policy_blame=blame or None,
+                    rule_text=exp.gate_rule_text(
+                        args.gate_objective, rel_tol=args.gate_rel_tol,
+                        abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
+                    ),
                 )
                 n_gate_calls = len(usage_gate)
                 try:
@@ -1411,9 +1461,20 @@ def main(argv: list[str] | None = None) -> int:
                     metric_pass=metric_pass, agent=agent_verdict,
                     gate_off=args.gate_mode == "off",
                     agent_only=args.gate_mode == "agent_only",
+                    rule_reason=(gate_rule or {}).get("reason"),
                 )
             cycle["gate"] = {
-                "metric": exp.GATE_METRIC,
+                "metric": (exp.GATE_METRIC if args.gate_objective == "macro_f1"
+                           else "test_system_recall_fpr"),
+                "objective": args.gate_objective,
+                "scorer": exp.SYSTEM_SCORER,
+                "rule": gate_rule,
+                "rel_tol": args.gate_rel_tol,
+                "abs_tol": args.gate_abs_tol,
+                "recall_before": comparison.get("recall_before"),
+                "recall_after": comparison.get("recall_after"),
+                "fpr_before": comparison.get("fpr_before"),
+                "fpr_after": comparison.get("fpr_after"),
                 "value_before": value_before,
                 "value_after": value_after,
                 "comparison": comparison,
@@ -1454,7 +1515,7 @@ def main(argv: list[str] | None = None) -> int:
                 current_test_run_id = cand_run["run_id"]
                 _phase(
                     f"cycle {k}/{args.k_max}: ACCEPTED -> {accepted['new_version']} "
-                    f"(system F1 {value_before} -> {value_after}, "
+                    f"({rates_text}, system F1 {value_before} -> {value_after}, "
                     f"{clip['n_applied']} change{'s' if clip['n_applied'] != 1 else ''})"
                 )
             else:
@@ -1467,8 +1528,11 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["status"] = "skipped"
                 _phase(
                     f"cycle {k}/{args.k_max}: skipped ({outcome['decided_by']}; "
-                    f"system F1 {value_before} -> {value_after})"
+                    f"{rates_text}, system F1 {value_before} -> {value_after})"
                 )
+            cycle["learned"] = exp.learned_from_edit(
+                clip, accepted=outcome["decision"] == "accept"
+            )
             cycle["metrics"]["test"] = current_test_metrics
             cycle["cost_usd"] = round(
                 _run_cost(train_run["run_id"]) + _run_cost(cand_run["run_id"])
@@ -1611,9 +1675,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  k=0 baseline: test system F1 {f1}")
             continue
         gate = cycle.get("gate") or {}
+        rates = ""
+        if gate.get("recall_before") is not None:
+            rates = (f"recall {gate.get('recall_before')} -> {gate.get('recall_after')}, "
+                     f"FPR {gate.get('fpr_before')} -> {gate.get('fpr_after')}, ")
         print(
             f"  k={cycle['k']}: {cycle.get('status')} "
-            f"(F1 {gate.get('value_before')} -> {gate.get('value_after')}, "
+            f"({rates}F1 {gate.get('value_before')} -> {gate.get('value_after')}, "
             f"{cycle.get('n_changes_applied', 0)} changes, "
             f"{cycle.get('n_misaligned', 0)} misaligned)"
         )

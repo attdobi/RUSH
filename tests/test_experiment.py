@@ -265,6 +265,20 @@ def test_gate_truth_table():
     assert out["risk_flags"] == ["leak"]
 
 
+def test_gate_rationale_names_the_rule_that_decided():
+    # Under the recall/FPR rule the record must not claim F1 decided.
+    out = exp.resolve_gate_decision(
+        metric_pass=False, agent=None, rule_reason="FPR rose 0.0400, more than its tolerance 0.0100"
+    )
+    assert out["rationale"].startswith("FPR rose") and "F1" not in out["rationale"]
+    out = exp.resolve_gate_decision(
+        metric_pass=True, agent=None, rule_reason="neither rate regressed"
+    )
+    assert out["rationale"] == "neither rate regressed (metric_only gate)"
+    out = exp.resolve_gate_decision(metric_pass=False, agent=None)
+    assert "macro-F1" in out["rationale"]
+
+
 def test_gate_agent_only_verdict_decides_regardless_of_metric():
     accept = {"decision": "accept", "rationale": "sound boundary node", "risk_flags": []}
     veto = {"decision": "skip", "rationale": "overfits", "risk_flags": ["overfit"]}
@@ -1689,3 +1703,74 @@ def test_gate_comparison_honors_system_exclude():
     )
     assert comparison["n_common"] == 2
     assert comparison["value_before"] == comparison["value_after"] == 1.0
+
+
+# ---------------------------------------------------------------------------
+# The 2D gate: recall and FPR (Attila, 2026-12-20)
+
+
+def _cmp(rb, ra, fb, fa, n=100):
+    return {"recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
+            "rates_basis": "positive class gen_ai", "n_common": n}
+
+
+def test_recall_fpr_rule_accepts_a_tolerated_trade() -> None:
+    # Recall up 0.10, FPR up 0.004: within 5% of 0.10.
+    rule = exp.recall_fpr_rule(_cmp(0.70, 0.80, 0.100, 0.104))
+    assert rule["pass"] and rule["improved"] and rule["fpr_slack"] == pytest.approx(0.005)
+    # The same trade with FPR up 0.02 is past the tolerance.
+    rule = exp.recall_fpr_rule(_cmp(0.70, 0.80, 0.10, 0.12))
+    assert not rule["pass"] and rule["reason"].startswith("FPR rose")
+    # F1 might rise here; the 2D gate still refuses a recall drop past 5%.
+    rule = exp.recall_fpr_rule(_cmp(0.80, 0.70, 0.20, 0.05))
+    assert not rule["pass"] and rule["reason"].startswith("recall fell")
+
+
+def test_recall_fpr_rule_needs_an_improvement_and_measurable_rates() -> None:
+    assert not exp.recall_fpr_rule(_cmp(0.8, 0.8, 0.1, 0.1))["pass"]
+    assert exp.recall_fpr_rule(_cmp(0.8, 0.8, 0.1, 0.1))["reason"] == \
+        "neither recall nor FPR improved"
+    assert not exp.recall_fpr_rule(_cmp(0.8, None, 0.1, 0.1))["pass"]
+    # Zero FPR before: a relative tolerance allows no new false positive...
+    assert not exp.recall_fpr_rule(_cmp(0.6, 0.9, 0.0, 0.02))["pass"]
+    # ...unless an absolute floor says one image of fifty is fine.
+    assert exp.recall_fpr_rule(_cmp(0.6, 0.9, 0.0, 0.02), abs_tol=0.02)["pass"]
+    with pytest.raises(ValueError):
+        exp.recall_fpr_rule(_cmp(0.6, 0.9, 0.0, 0.0), rel_tol=-0.1)
+
+
+def test_recall_fpr_rule_stops_drift_against_the_start() -> None:
+    step = _cmp(0.80, 0.85, 0.100, 0.104)              # fine on its own
+    drifted = _cmp(0.80, 0.85, 0.080, 0.104)           # start FPR 0.08: +0.024 overall
+    rule = exp.recall_fpr_rule(step, anchor=drifted)
+    assert not rule["pass"] and rule["anchor"]["ok"] is False
+    assert rule["reason"].startswith("drifted")
+    assert exp.recall_fpr_rule(step, anchor=step)["pass"]
+
+
+def test_gate_comparison_reports_recall_and_fpr_of_the_positive_class() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truth = {"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"}
+
+    def votes(labels):
+        return [{"image_id": i, "model_id": m, "label": lab}
+                for i, lab in labels.items() for m in ("j1", "j2", "j3")]
+
+    before = votes({"a": "gen_ai", "b": "not_gen_ai", "c": "gen_ai", "d": "not_gen_ai"})
+    after = votes({"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"})
+    cmp = exp.gate_comparison(before, after, truth, task=GENAI_BINARY)
+    assert cmp["rates_basis"] == "positive class gen_ai"
+    assert (cmp["recall_before"], cmp["recall_after"]) == (0.5, 1.0)
+    assert (cmp["fpr_before"], cmp["fpr_after"]) == (0.5, 0.0)
+    assert exp.recall_fpr_rule(cmp)["pass"]
+
+
+def test_learned_from_edit_names_nodes_and_titles() -> None:
+    clip = {"files": {"GA.new.md": "---\nid: GA.new\ntitle: Melted jewelry\n---\nbody"},
+            "changes": [{"change": "added", "path": "GA.new.md"},
+                        {"change": "removed", "path": "GA.old.md"}]}
+    rows = exp.learned_from_edit(clip, accepted=True)
+    assert rows[0] == {"kind": "node", "change": "added", "node_id": "GA.new",
+                       "title": "Melted jewelry", "accepted": True}
+    assert rows[1]["node_id"] == "GA.old" and rows[1]["title"] is None

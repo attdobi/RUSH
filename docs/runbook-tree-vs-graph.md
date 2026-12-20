@@ -8,10 +8,12 @@ Nothing below spends money until a command carries `--live --allow-spend`. Every
 
 Two ways of holding a labeling policy, taught on the same images with the same judges, drafter and accept rule:
 
-- **Knowledge graph arm** (`scripts/run_experiment.py`): the judges read the policy graph and label the image. A drafter edits the graph. An edit is kept only if the panel's macro F1 on the gate images improves.
+- **Knowledge graph arm** (`scripts/run_experiment.py`): the judges read the policy graph and label the image. A drafter edits the graph. An edit is kept only if it passes the recall and FPR gate on the gate images (below).
 - **Decision tree arm** (`scripts/run_tree_experiment.py`): the judges answer one yes or no question per call and code turns the answers into the label. A drafter proposes the next question. A split is kept under the same rule.
 
 Both arms read one frozen split plan: 100 fit images, 100 gate images and 200 locked validation images per golden set. Validation is scored once, after both policies are frozen.
+
+**The accept rule (both arms, since 20 December 2026).** Recall and false positive rate are two separate gates; F1 is recorded but no longer decides, because it can rise while FPR slips. On the gate items both versions decided, recall may fall and FPR may rise by at most `max(rel_tol x value before, abs_tol)`, at least one of them must strictly improve, and the same tolerance holds against the run's starting policy so small regressions cannot add up. Defaults: `--gate-objective recall_fpr --gate-rel-tol 0.05 --gate-abs-tol 0`. The rates are the gen_ai class's on ai_gen_image and macro averages on MNIST. With about 50 negatives among the gate items one false positive is 0.02 of FPR, so 5% relative allows no extra false positive at all; `--gate-abs-tol 0.02` gives one item of room. `--gate-objective macro_f1` restores the old rule (F1 must rise by more than `--epsilon`). Runs started before this change used the F1 rule; their records have no `gate.objective`.
 
 ## Roles and models
 
@@ -31,7 +33,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 938 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 954 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 

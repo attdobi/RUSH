@@ -23,8 +23,27 @@ The overview is the default landing page. It opens in dark mode, and the header 
 
 1. Two to five judges label a seeded batch. Each records a decision and confidence. The system compares agreement with the reference and consensus among models separately.
 2. A drafter reads selected examples and proposes one patch to the Markdown nodes in `policy-graph/`. The default limit is three files, with a maximum of five. The full and compressed renders can differ. Pin the exact render when comparing models.
-3. The default gate requires higher panel macro F1 on the run’s selection partition, labeled “test” in the UI. The optional critic can veto a passing edit. Critic only and gate off are experimental alternatives. A selection win gives no guarantee of improvement on unseen data.
+3. The default gate treats recall and false positive rate (FPR) as two separate gates on the run’s selection partition, labeled “test” in the UI (see [The gate](#the-gate-recall-and-fpr-not-f1)). The optional critic can veto a passing edit. Critic only and gate off are experimental alternatives. A selection win gives no guarantee of improvement on unseen data.
 4. A reviewer can inspect the new version, examine residual disagreements and review the gate. Shared citations and near constant votes are diagnostic signals. Inspect prompt length and class balance before blaming a rule.
+
+### The gate: recall and FPR, not F1
+
+Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and the decision tree loop (`scripts/run_tree_experiment.py`) accept an edit with a two-dimensional rule. The aim is to raise recall and lower FPR, while keeping time and cost down. A single F1 score can hide a trade: recall climbs while FPR slips, and the score still rises. In trust and safety work a rising FPR is the costly error, so F1 is no longer the gate.
+
+The rule, on the items both versions decided (`n_common`), with gen_ai as the positive class for a binary task and macro averages for a multiclass task:
+
+- Recall may fall by at most `slack = max(rel_tol × recall before, abs_tol)`.
+- FPR may rise by at most `max(rel_tol × FPR before, abs_tol)`.
+- At least one of the two must strictly improve.
+- The same tolerance holds against the run’s starting policy, so small allowed regressions cannot add up over many cycles.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--gate-objective` | `recall_fpr` | `macro_f1` brings back the old rule (F1 must rise by more than `--epsilon`). |
+| `--gate-rel-tol` | `0.05` | Relative tolerance, 5% of the value before. A first guess, to be tested. |
+| `--gate-abs-tol` | `0.0` | Absolute floor on the tolerance. |
+
+On a small gate set a relative tolerance is very strict. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005. Set `--gate-abs-tol 0.02` (one item in 50) when you want one item of give. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks and the anchor check), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
 
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 

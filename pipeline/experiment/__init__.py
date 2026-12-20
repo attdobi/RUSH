@@ -72,6 +72,18 @@ DEFAULT_STRATEGY = "random_misalignment"  # S1; S2-S4 are the next experiments
 # boundary) — "leverage all information to stack-rank the anchors" (Attila).
 STRATEGIES = ("random_misalignment", "top_gradient", "top_importance")
 GATE_METRIC = "test_system_macro_f1"
+# The gate's objective (Attila, 2026-12-20): recall and false positive rate
+# are the two gates, each with a small tolerance, instead of macro F1. F1 can
+# rise while FPR slips (or while only recall climbs), which for trust and
+# safety work is the failure that matters. "macro_f1" keeps the old rule.
+GATE_OBJECTIVES = ("recall_fpr", "macro_f1")
+DEFAULT_GATE_OBJECTIVE = "recall_fpr"
+# Allowed regression per step, the larger of a share of the value before and
+# an absolute floor. 5% relative is Attila's starting point ("We'll have to
+# test it"); on 50 negative gate items one false positive is 0.02 FPR, so 5%
+# of a small FPR tolerates no extra false positive until the sets grow.
+DEFAULT_GATE_REL_TOL = 0.05
+DEFAULT_GATE_ABS_TOL = 0.0
 
 _EXPERIMENT_ID_RE = re.compile(r"^exp-[0-9]{8}T[0-9]{6}-[a-f0-9]{6}$")
 
@@ -887,7 +899,133 @@ def gate_comparison(
             "value_after": metrics_after.get("macro_f1"),
         }
     )
+    rates_before = gate_rates(metrics_before, task)
+    rates_after = gate_rates(metrics_after, task)
+    result.update(
+        {
+            "rates_basis": rates_before["basis"],
+            "recall_before": rates_before["recall"],
+            "recall_after": rates_after["recall"],
+            "fpr_before": rates_before["fpr"],
+            "fpr_after": rates_after["fpr"],
+        }
+    )
     return result
+
+
+def gate_rates(metrics: dict[str, Any], task: ScoringTask) -> dict[str, Any]:
+    """Recall and FPR the gate compares: the positive class's for a binary
+    task (``gen_ai`` for Generative_AI), else the macro averages."""
+    positive = task.positive_class
+    if positive is not None:
+        row = (metrics.get("per_class") or {}).get(positive) or {}
+        return {"basis": f"positive class {positive}", "recall": row.get("recall"),
+                "fpr": row.get("fpr")}
+    return {"basis": "macro", "recall": metrics.get("macro_recall"),
+            "fpr": metrics.get("macro_fpr")}
+
+
+def _slack(value: float, rel_tol: float, abs_tol: float) -> float:
+    return max(rel_tol * value, abs_tol)
+
+
+def recall_fpr_rule(
+    comparison: dict[str, Any],
+    *,
+    rel_tol: float = DEFAULT_GATE_REL_TOL,
+    abs_tol: float = DEFAULT_GATE_ABS_TOL,
+    anchor: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The 2D gate. Pass when, on the same gate items:
+
+    * recall falls by no more than its slack and FPR rises by no more than
+      its slack (slack = max(rel_tol x value before, abs_tol)),
+    * at least one of the two strictly improves, and
+    * against the run's starting policy (``anchor``, a ``gate_comparison``
+      of the start against the candidate), neither has drifted past the same
+      slack: small regressions may not add up over the cycles.
+
+    ``comparison`` is :func:`gate_comparison`'s result for current vs
+    candidate. Returns the decision with every number it used.
+    """
+    if rel_tol < 0 or abs_tol < 0:
+        raise ValueError("gate tolerances must be >= 0")
+    rb, ra = comparison.get("recall_before"), comparison.get("recall_after")
+    fb, fa = comparison.get("fpr_before"), comparison.get("fpr_after")
+    out: dict[str, Any] = {
+        "objective": "recall_fpr", "rel_tol": rel_tol, "abs_tol": abs_tol,
+        "basis": comparison.get("rates_basis"), "n_common": comparison.get("n_common"),
+        "recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
+    }
+    if None in (rb, ra, fb, fa):
+        out.update({"pass": False, "reason": "recall or FPR could not be measured on the "
+                    "common gate items"})
+        return out
+    recall_slack, fpr_slack = _slack(rb, rel_tol, abs_tol), _slack(fb, rel_tol, abs_tol)
+    recall_ok = ra >= rb - recall_slack - 1e-12
+    fpr_ok = fa <= fb + fpr_slack + 1e-12
+    improved = ra > rb + 1e-12 or fa < fb - 1e-12
+    out.update({"recall_slack": round(recall_slack, 6), "fpr_slack": round(fpr_slack, 6),
+                "recall_ok": recall_ok, "fpr_ok": fpr_ok, "improved": improved})
+    anchor_ok = True
+    if anchor is not None:
+        arb, ara = anchor.get("recall_before"), anchor.get("recall_after")
+        afb, afa = anchor.get("fpr_before"), anchor.get("fpr_after")
+        if None in (arb, ara, afb, afa):
+            anchor_ok = False
+        else:
+            anchor_ok = (ara >= arb - _slack(arb, rel_tol, abs_tol) - 1e-12
+                         and afa <= afb + _slack(afb, rel_tol, abs_tol) + 1e-12)
+        out["anchor"] = {"recall_start": arb, "recall_candidate": ara, "fpr_start": afb,
+                         "fpr_candidate": afa, "n_common": anchor.get("n_common"),
+                         "ok": anchor_ok}
+    passed = recall_ok and fpr_ok and improved and anchor_ok
+    if passed:
+        reason = "neither rate regressed past its tolerance and at least one improved"
+    elif not improved:
+        reason = "neither recall nor FPR improved"
+    elif not recall_ok:
+        reason = f"recall fell {rb - ra:.4f}, more than its tolerance {recall_slack:.4f}"
+    elif not fpr_ok:
+        reason = f"FPR rose {fa - fb:.4f}, more than its tolerance {fpr_slack:.4f}"
+    else:
+        reason = "drifted past the tolerance against the run's starting policy"
+    out.update({"pass": passed, "reason": reason})
+    return out
+
+
+def learned_from_edit(clip: dict[str, Any], *, accepted: bool) -> list[dict[str, Any]]:
+    """What a graph cycle tried to learn, for the site's per-step notes: one row
+    per node file the clipped edit touched, with the node's title when the new
+    text has one. ``accepted`` says whether the gate let it in."""
+    texts = dict(clip.get("files") or {})
+    rows: list[dict[str, Any]] = []
+    for change in clip.get("changes") or []:
+        path = str(change.get("path") or "")
+        node_id = path[:-3] if path.endswith(".md") else path
+        title = None
+        match = re.search(r"^title:\s*(.+?)\s*$", str(texts.get(path) or ""), re.MULTILINE)
+        if match:
+            title = match.group(1).strip().strip('"').strip("'")
+        rows.append({"kind": "node", "change": change.get("change"), "node_id": node_id,
+                     "title": title, "accepted": accepted})
+    return rows
+
+
+def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: float) -> str:
+    """One paragraph for the gate agent: which hard rule ``metric_pass`` applied."""
+    if objective == "macro_f1":
+        return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
+                f"value before by more than epsilon {epsilon:g}.")
+    return (
+        "Hard rule this run (it replaces the macro F1 rule above): recall and false "
+        "positive rate are the two gates. On the common gate items, recall may fall and "
+        f"FPR may rise by at most max({rel_tol:g} x the value before, {abs_tol:g}); at least "
+        "one of the two must strictly improve; and neither may drift past that tolerance "
+        "against the run's starting policy. metric_pass already applies this rule; the F1 "
+        "values are context only. Read comparison_coverage for the numbers. Weigh a rising "
+        "FPR heavily: in trust and safety work it is the costly error."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1020,6 +1158,7 @@ def build_gate_messages(
     bundle_chars_before: int | None = None,
     bundle_chars_after: int | None = None,
     policy_blame: list[dict[str, Any]] | None = None,
+    rule_text: str | None = None,
 ) -> list[dict[str, str]]:
     """Assemble the gate agent's review packet (metric table + diff + anchors).
 
@@ -1102,7 +1241,8 @@ def build_gate_messages(
     return [
         {
             "role": "system",
-            "content": f"{base_prompt}\n\n{GATE_PERSONAS[persona]}",
+            "content": f"{base_prompt}\n\n{GATE_PERSONAS[persona]}"
+                       + (f"\n\n{rule_text}" if rule_text else ""),
         },
         {"role": "user", "content": json.dumps(payload, indent=2)},
     ]
@@ -1129,8 +1269,13 @@ def resolve_gate_decision(
     agent: dict[str, Any] | None,
     gate_off: bool = False,
     agent_only: bool = False,
+    rule_reason: str | None = None,
 ) -> dict[str, Any]:
     """Compose the final gate outcome from the rule and the agent's review.
+
+    ``rule_reason`` is the hard rule's own one-line reason (for example the
+    recall/FPR rule's ``reason``). It replaces the macro-F1 wording in the
+    rationale when the rule alone decides.
 
     Truth table (the rule is the hard wall, the agent is a one-way valve):
       gate_off                   -> accept (gate_off; --gate-mode off — the metric
@@ -1181,7 +1326,7 @@ def resolve_gate_decision(
             "decision": "skip",
             "decided_by": decided_by,
             "rationale": (agent or {}).get(
-                "rationale", "test system macro-F1 did not improve"
+                "rationale", rule_reason or "test system macro-F1 did not improve"
             ),
             "risk_flags": (agent or {}).get("risk_flags", []),
         }
@@ -1189,7 +1334,10 @@ def resolve_gate_decision(
         return {
             "decision": "accept",
             "decided_by": "metric_rule",
-            "rationale": "test system macro-F1 improved (metric_only gate)",
+            "rationale": (
+                f"{rule_reason} (metric_only gate)" if rule_reason
+                else "test system macro-F1 improved (metric_only gate)"
+            ),
             "risk_flags": [],
         }
     if agent["decision"] == "accept":

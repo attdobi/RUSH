@@ -490,3 +490,31 @@ def test_carry_over_must_not_be_negative(tmp_path: Path) -> None:
     plan, truth, images = _world()
     with pytest.raises(ValueError, match="carry_over"):
         _crank(tmp_path, plan=plan, truth=truth, images=images, carry_over=-1).run()
+
+
+@pytest.mark.parametrize("objective", ["recall_fpr", "macro_f1"])
+def test_the_gate_records_recall_fpr_and_what_was_learned(tmp_path: Path, objective: str) -> None:
+    plan, truth, images = _world()
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, k_max=1,
+                   gate_objective=objective)
+    state = crank.run()
+    split = state["cycles"][1]["splits"][0]
+    gate = split["gate"]
+    assert split["status"] == "accepted" and gate["objective"] == objective
+    assert gate["scorer"] == "system" and gate["rel_tol"] == 0.05 and gate["abs_tol"] == 0.0
+    assert gate["recall_after"] == 1.0 and gate["fpr_after"] == 0.0
+    if objective == "recall_fpr":
+        assert gate["metric"] == "gate_system_recall_fpr"
+        assert gate["rule"]["pass"] is True and gate["rule"]["anchor"]["ok"] is True
+    else:
+        assert gate["metric"] == tc.GATE_METRIC and gate["rule"] is None
+    assert split["learned"] == [{
+        "kind": "question", "question": GOOD, "question_id": question_id(GOOD),
+        "leaf_id": "r", "yes_label": "gen_ai", "no_label": "not_gen_ai", "accepted": True,
+    }]
+
+
+def test_gate_objective_is_checked(tmp_path: Path) -> None:
+    plan, truth, images = _world()
+    with pytest.raises(ValueError, match="gate_objective"):
+        _crank(tmp_path, plan=plan, truth=truth, images=images, gate_objective="f2").run()
