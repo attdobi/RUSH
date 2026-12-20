@@ -422,6 +422,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--gate-abs-tol", type=float, default=exp.DEFAULT_GATE_ABS_TOL,
                     help="recall_fpr: absolute floor of that allowance (default 0; 0.02 is "
                          "one image among 50 negatives).")
+    ap.add_argument("--gate-min-items", type=int, default=exp.DEFAULT_GATE_MIN_ITEMS,
+                    help="recall_fpr: the allowance is at least this many images' worth of "
+                         "each rate on the compared items (default 1; 0 turns it off).")
     ap.add_argument("--policy-version", default="v0.1",
                     help="Starting generator (k=0). FIXED at v0.1 by default so every "
                          "run number starts from the same baseline; accepted versions "
@@ -528,8 +531,10 @@ def main(argv: list[str] | None = None) -> int:
     import math
 
     if not (math.isfinite(args.gate_rel_tol) and math.isfinite(args.gate_abs_tol)
-            and args.gate_rel_tol >= 0 and args.gate_abs_tol >= 0):
-        print("[experiment] --gate-rel-tol and --gate-abs-tol must be finite and >= 0",
+            and args.gate_rel_tol >= 0 and args.gate_abs_tol >= 0
+            and args.gate_min_items >= 0):
+        print("[experiment] --gate-rel-tol, --gate-abs-tol and --gate-min-items must be "
+              "finite and >= 0",
               file=sys.stderr)
         return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
@@ -699,6 +704,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_objective": args.gate_objective,
         "gate_rel_tol": args.gate_rel_tol,
         "gate_abs_tol": args.gate_abs_tol,
+        "gate_min_items": args.gate_min_items,
         "strategy": args.strategy,
         "judge_models": models,
         "gate_model": args.gate_model,
@@ -1369,7 +1375,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.gate_objective == "recall_fpr":
                 gate_rule = exp.recall_fpr_rule(
                     comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
-                    anchor=anchor_comparison,
+                    min_items=args.gate_min_items, anchor=anchor_comparison,
                 )
                 metric_pass = gate_rule["pass"]
             else:
@@ -1416,6 +1422,7 @@ def main(argv: list[str] | None = None) -> int:
                     rule_text=exp.gate_rule_text(
                         args.gate_objective, rel_tol=args.gate_rel_tol,
                         abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
+                        min_items=args.gate_min_items,
                     ),
                 )
                 n_gate_calls = len(usage_gate)
@@ -1471,6 +1478,7 @@ def main(argv: list[str] | None = None) -> int:
                 "rule": gate_rule,
                 "rel_tol": args.gate_rel_tol,
                 "abs_tol": args.gate_abs_tol,
+                "min_items": args.gate_min_items,
                 "recall_before": comparison.get("recall_before"),
                 "recall_after": comparison.get("recall_after"),
                 "fpr_before": comparison.get("fpr_before"),

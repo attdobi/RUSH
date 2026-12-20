@@ -113,6 +113,7 @@ class TreeConfig:
     gate_objective: str = exp.DEFAULT_GATE_OBJECTIVE
     gate_rel_tol: float = exp.DEFAULT_GATE_REL_TOL
     gate_abs_tol: float = exp.DEFAULT_GATE_ABS_TOL
+    gate_min_items: int = exp.DEFAULT_GATE_MIN_ITEMS
     gate_mode: str = "metric"
     ask_scope: str = "path"
     examples_per_class: int = 4
@@ -143,7 +144,7 @@ class TreeConfig:
             raise ValueError("carry_over must be >= 0")
         if self.gate_objective not in exp.GATE_OBJECTIVES:
             raise ValueError(f"gate_objective must be one of {exp.GATE_OBJECTIVES}")
-        if self.gate_rel_tol < 0 or self.gate_abs_tol < 0:
+        if self.gate_rel_tol < 0 or self.gate_abs_tol < 0 or self.gate_min_items < 0:
             raise ValueError("gate tolerances must be >= 0")
         if self.criterion not in growth.CRITERIA:
             raise ValueError(f"criterion must be one of {growth.CRITERIA}")
@@ -774,7 +775,8 @@ class TreeCrank:
                 gate_truth, task=self.task,
             )
             gate_rule = exp.recall_fpr_rule(comparison, rel_tol=cfg.gate_rel_tol,
-                                            abs_tol=cfg.gate_abs_tol, anchor=anchor)
+                                            abs_tol=cfg.gate_abs_tol,
+                                            min_items=cfg.gate_min_items, anchor=anchor)
             metric_pass = gate_rule["pass"]
         else:
             metric_pass = exp.metric_passes(
@@ -790,6 +792,7 @@ class TreeCrank:
             "rule": gate_rule,
             "rel_tol": cfg.gate_rel_tol,
             "abs_tol": cfg.gate_abs_tol,
+            "min_items": cfg.gate_min_items,
             "recall_before": comparison.get("recall_before"),
             "recall_after": comparison.get("recall_after"),
             "fpr_before": comparison.get("fpr_before"),

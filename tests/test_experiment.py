@@ -1768,6 +1768,7 @@ def test_gate_comparison_reports_recall_and_fpr_of_the_positive_class() -> None:
     assert cmp["rates_basis"] == "positive class gen_ai"
     assert (cmp["recall_before"], cmp["recall_after"]) == (0.5, 1.0)
     assert (cmp["fpr_before"], cmp["fpr_after"]) == (0.5, 0.0)
+    assert (cmp["recall_unit"], cmp["fpr_unit"]) == (0.5, 0.5)
     assert exp.recall_fpr_rule(cmp)["pass"]
 
 
@@ -1779,3 +1780,31 @@ def test_learned_from_edit_names_nodes_and_titles() -> None:
     assert rows[0] == {"kind": "node", "change": "added", "node_id": "GA.new",
                        "title": "Melted jewelry", "accepted": True}
     assert rows[1]["node_id"] == "GA.old" and rows[1]["title"] is None
+
+
+def test_rate_units_are_one_image_of_each_rate() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truths = ["gen_ai"] * 20 + ["not_gen_ai"] * 32
+    units = exp.rate_units(truths, GENAI_BINARY)
+    assert units["recall"] == pytest.approx(1 / 20) and units["fpr"] == pytest.approx(1 / 32)
+    assert exp.rate_units(["gen_ai"] * 3, GENAI_BINARY)["fpr"] is None
+
+
+def test_min_items_gives_one_image_of_room() -> None:
+    # FPR 0 before: 5% relative and abs 0 allow nothing, one image's worth allows 1/32.
+    one_more = {**_cmp(0.60, 0.70, 0.0, 1 / 32), "recall_unit": 1 / 20, "fpr_unit": 1 / 32}
+    assert not exp.recall_fpr_rule(one_more, min_items=0)["pass"]
+    rule = exp.recall_fpr_rule(one_more, min_items=1)
+    assert rule["pass"] and rule["fpr_slack"] == pytest.approx(1 / 32, abs=1e-6)
+    two_more = {**one_more, "fpr_after": 2 / 32}
+    assert not exp.recall_fpr_rule(two_more, min_items=1)["pass"]
+    # The anchor gets the same one image, measured on its own items: two
+    # one-image steps in a row are stopped by the check against the start.
+    start = {**_cmp(0.60, 0.80, 0.0, 2 / 32), "recall_unit": 1 / 20, "fpr_unit": 1 / 32}
+    rule = exp.recall_fpr_rule(one_more, min_items=1, anchor=start)
+    assert not rule["pass"] and "drifted" in rule["reason"]
+    # Without units (an old record) min_items changes nothing.
+    assert not exp.recall_fpr_rule(_cmp(0.6, 0.7, 0.0, 0.03), min_items=1)["pass"]
+    with pytest.raises(ValueError):
+        exp.recall_fpr_rule(one_more, min_items=-1)

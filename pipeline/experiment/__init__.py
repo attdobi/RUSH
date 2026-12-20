@@ -84,6 +84,11 @@ DEFAULT_GATE_OBJECTIVE = "recall_fpr"
 # of a small FPR tolerates no extra false positive until the sets grow.
 DEFAULT_GATE_REL_TOL = 0.05
 DEFAULT_GATE_ABS_TOL = 0.0
+# At least this many images' worth of slack on the compared items (2026-12-20):
+# with 30 to 50 negatives on a 100-image gate set, 5% relative is smaller than
+# one image unless the rate is already very high, so a relative tolerance alone
+# allows no regression at all. 0 turns it off.
+DEFAULT_GATE_MIN_ITEMS = 1
 
 _EXPERIMENT_ID_RE = re.compile(r"^exp-[0-9]{8}T[0-9]{6}-[a-f0-9]{6}$")
 
@@ -901,8 +906,11 @@ def gate_comparison(
     )
     rates_before = gate_rates(metrics_before, task)
     rates_after = gate_rates(metrics_after, task)
+    units = rate_units(truths, task)
     result.update(
         {
+            "recall_unit": units["recall"],
+            "fpr_unit": units["fpr"],
             "rates_basis": rates_before["basis"],
             "recall_before": rates_before["recall"],
             "recall_after": rates_after["recall"],
@@ -925,8 +933,37 @@ def gate_rates(metrics: dict[str, Any], task: ScoringTask) -> dict[str, Any]:
             "fpr": metrics.get("macro_fpr")}
 
 
-def _slack(value: float, rel_tol: float, abs_tol: float) -> float:
-    return max(rel_tol * value, abs_tol)
+def rate_units(truths: list[str], task: ScoringTask) -> dict[str, float | None]:
+    """How far one image moves the gate's recall and FPR on these items.
+
+    Binary task: 1 / positives for recall, 1 / negatives for FPR. Multiclass
+    (macro rates): one image moves one class's rate, so the unit is the mean
+    over classes of 1 / that class's count (recall) or 1 / the count of the
+    other classes (FPR), divided by the number of classes.
+    """
+    counts: dict[str, int] = {}
+    for t in truths:
+        counts[t] = counts.get(t, 0) + 1
+    n = len(truths)
+    positive = task.positive_class
+    if positive is not None:
+        n_pos = counts.get(positive, 0)
+        n_neg = n - n_pos
+        return {"recall": (1 / n_pos) if n_pos else None,
+                "fpr": (1 / n_neg) if n_neg else None}
+    classes = [c for c in task.classes if counts.get(c)]
+    if not classes:
+        return {"recall": None, "fpr": None}
+    k = len(classes)
+    recall_unit = sum(1 / counts[c] for c in classes) / k / k
+    others = [n - counts[c] for c in classes if n - counts[c] > 0]
+    fpr_unit = (sum(1 / o for o in others) / len(others) / k) if others else None
+    return {"recall": recall_unit, "fpr": fpr_unit}
+
+
+def _slack(value: float, rel_tol: float, abs_tol: float,
+           unit: float | None = None, min_items: int = 0) -> float:
+    return max(rel_tol * value, abs_tol, (unit or 0.0) * min_items)
 
 
 def recall_fpr_rule(
@@ -934,12 +971,14 @@ def recall_fpr_rule(
     *,
     rel_tol: float = DEFAULT_GATE_REL_TOL,
     abs_tol: float = DEFAULT_GATE_ABS_TOL,
+    min_items: int = DEFAULT_GATE_MIN_ITEMS,
     anchor: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The 2D gate. Pass when, on the same gate items:
 
     * recall falls by no more than its slack and FPR rises by no more than
-      its slack (slack = max(rel_tol x value before, abs_tol)),
+      its slack (slack = max(rel_tol x value before, abs_tol, min_items x
+      one image's worth of that rate on the compared items)),
     * at least one of the two strictly improves, and
     * against the run's starting policy (``anchor``, a ``gate_comparison``
       of the start against the candidate), neither has drifted past the same
@@ -948,12 +987,14 @@ def recall_fpr_rule(
     ``comparison`` is :func:`gate_comparison`'s result for current vs
     candidate. Returns the decision with every number it used.
     """
-    if rel_tol < 0 or abs_tol < 0:
+    if rel_tol < 0 or abs_tol < 0 or min_items < 0:
         raise ValueError("gate tolerances must be >= 0")
     rb, ra = comparison.get("recall_before"), comparison.get("recall_after")
     fb, fa = comparison.get("fpr_before"), comparison.get("fpr_after")
     out: dict[str, Any] = {
         "objective": "recall_fpr", "rel_tol": rel_tol, "abs_tol": abs_tol,
+        "min_items": min_items,
+        "recall_unit": comparison.get("recall_unit"), "fpr_unit": comparison.get("fpr_unit"),
         "basis": comparison.get("rates_basis"), "n_common": comparison.get("n_common"),
         "recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
     }
@@ -961,7 +1002,8 @@ def recall_fpr_rule(
         out.update({"pass": False, "reason": "recall or FPR could not be measured on the "
                     "common gate items"})
         return out
-    recall_slack, fpr_slack = _slack(rb, rel_tol, abs_tol), _slack(fb, rel_tol, abs_tol)
+    recall_slack = _slack(rb, rel_tol, abs_tol, comparison.get("recall_unit"), min_items)
+    fpr_slack = _slack(fb, rel_tol, abs_tol, comparison.get("fpr_unit"), min_items)
     recall_ok = ra >= rb - recall_slack - 1e-12
     fpr_ok = fa <= fb + fpr_slack + 1e-12
     improved = ra > rb + 1e-12 or fa < fb - 1e-12
@@ -974,8 +1016,12 @@ def recall_fpr_rule(
         if None in (arb, ara, afb, afa):
             anchor_ok = False
         else:
-            anchor_ok = (ara >= arb - _slack(arb, rel_tol, abs_tol) - 1e-12
-                         and afa <= afb + _slack(afb, rel_tol, abs_tol) + 1e-12)
+            anchor_ok = (
+                ara >= arb - _slack(arb, rel_tol, abs_tol, anchor.get("recall_unit"),
+                                    min_items) - 1e-12
+                and afa <= afb + _slack(afb, rel_tol, abs_tol, anchor.get("fpr_unit"),
+                                        min_items) + 1e-12
+            )
         out["anchor"] = {"recall_start": arb, "recall_candidate": ara, "fpr_start": afb,
                          "fpr_candidate": afa, "n_common": anchor.get("n_common"),
                          "ok": anchor_ok}
@@ -1017,7 +1063,8 @@ def learned_from_edit(clip: dict[str, Any], *, accepted: bool) -> list[dict[str,
     return rows
 
 
-def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: float) -> str:
+def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: float,
+                   min_items: int = DEFAULT_GATE_MIN_ITEMS) -> str:
     """One paragraph for the gate agent: which hard rule ``metric_pass`` applied."""
     if objective == "macro_f1":
         return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
@@ -1025,7 +1072,8 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
     return (
         "Hard rule this run (it replaces the macro F1 rule above): recall and false "
         "positive rate are the two gates. On the common gate items, recall may fall and "
-        f"FPR may rise by at most max({rel_tol:g} x the value before, {abs_tol:g}); at least "
+        f"FPR may rise by at most max({rel_tol:g} x the value before, {abs_tol:g}, "
+        f"{min_items} image(s) worth of that rate on the compared items); at least "
         "one of the two must strictly improve; and neither may drift past that tolerance "
         "against the run's starting policy. metric_pass already applies this rule; the F1 "
         "values are context only. Read comparison_coverage for the numbers. Weigh a rising "
