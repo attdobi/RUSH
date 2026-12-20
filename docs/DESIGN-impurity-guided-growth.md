@@ -285,3 +285,16 @@ Attila: "maybe we should grow multiple trees and combine them at the end like gr
 - The 100 training images are used up after cycle 5. From then on a leaf already tried gets no new images, so it is not eligible again: tree 2 (still a stump) had "no leaf is eligible to split" in cycles 6 to 10, and in tree 1 no candidate passed the split guards on the small leaves in cycles 8 and 9, then no leaf was eligible in cycle 10. Those cycles cost little; with the stump fix the root splits early, so later cycles have fresh leaves. A bigger training pool would give more room.
 
 **Second attempt:** with the stump fix (`e5837c8`), waiting on Attila's go-ahead (cap $14).
+
+## 14. Iterations, full cycles and chained cycles (Attila, 22:47 UTC)
+
+Attila: "when I look at the gradient descent I want to see on the right a summary of the key rule that was learned for the improvement. What led to the improvement in recall and fpr. The primary driver. Another reason to only grow the policy as one or two rules at a time - per iteration of the 10 or 20 in the full cycle. btw we can have multiple cycles." The graph arm's side is in PR 7's README ("Iterations, cycles and the size of each step"). The tree side:
+
+- **Iteration = one crank turn** (record `cycles[k]`). The tree arm already grows at most one rule per iteration: one split, one question, gated on its own. A boosted round adds one depth 1 or 2 question tree (one to three questions), gated as one step. So each recall/FPR step has one primary driver, recorded in the iteration's gate record: `learned` (the question, the leaf it splits, the labels on each side, accepted or not), `recall_before`/`recall_after`, `fpr_before`/`fpr_after`, `flips` and the rule's reason. That is what the Prompt lab can show next to the 2D plot (the UI thread owns the view).
+- **Full cycle = one run** of `--k-max` iterations, 10 or 20.
+- **Multiple cycles = chained runs**: the next run starts from the previous run's tree with `--init-tree <run>/tree.final.json` (for a forest, from each tree's own final tree, or from the merged tree for a single next run). Each run is gated and recorded on its own.
+- **Gaps for trees, not built:**
+  1. *Training pool.* With the fit100 plans and `--batch-n 20`, all 100 training images are seen by iteration 5. After that a leaf already tried gets no new images and is not eligible again, so iterations 6 to 20 mostly do nothing (13.2). A 20-iteration cycle needs a bigger training pool (a new split plan from the 19,077-image source tree for Generative_AI, or more MNIST images), or `--batch-n 5` to 10.
+  2. *The start check does not carry across cycles.* The anchor ("never both rates worse than the run's start") uses the run's own starting tree, so small allowed regressions could add up over chained runs. Fix: an `--anchor-tree` option holding the first cycle's start (not built).
+  3. *Tried questions do not carry across cycles.* The drafter's `tried_questions` and the cue bank start empty in each run; pass the previous run's `cue_bank.json` with `--question-bank` meanwhile.
+  4. The stump rule (13.1) applies only to a run that starts from a one-leaf stump, which is right: a chained run starts from real rules.

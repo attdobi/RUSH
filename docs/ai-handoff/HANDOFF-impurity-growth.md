@@ -5,7 +5,7 @@ Written 2026-12-20 (evening, UTC) by the thread "Design impurity-based tree and 
 ## Where it stands
 
 - PR 10 on `attdobi/RUSH`, branch `claude/project-thread-e3gvoa`. Its base is PR 7's branch `claude/project-thread-8i5h30` (the tree-vs-graph experiment), not `main`. PR 7's commits up to `763c629` are merged in (branch tip `b2ba47a` or later). Neither PR is merged or released; that needs Attila's go-ahead.
-- `python -m pytest -q tests` gives 1,097 passed, 3 skipped. `tests/test_public_hygiene.py` passes.
+- `python -m pytest -q tests` gives 1,111 passed, 3 skipped. `tests/test_public_hygiene.py` passes.
 - **No paid call was made by this branch.** Every number below comes from run folders already paid for, read again without new calls, or from `--estimate`.
 - Ownership: PR 7's thread ("Set up tree versus graph experiment") owns the graph loop (`scripts/run_experiment.py`, `pipeline/experiment/__init__.py`), the providers, the gate code and the runbook. This branch owns `pipeline/tree/boost*.py`, `pipeline/tree/drafter_quality.py`, `pipeline/experiment/purity.py`, `pipeline/experiment/soft_gate.py` and the tree drafter fixes. Merge PR 7 into this branch with `git merge` (never rebase or force-push), and tell that thread when its files change here.
 
@@ -16,7 +16,9 @@ Written 2026-12-20 (evening, UTC) by the thread "Design impurity-based tree and 
 3. **The drafter is the bottleneck** (14:09 UTC): "If only 0.6 of 10 are passing then we're not learning good rules. Might have to revisit the drafter agent and the prompt ... Important". The gate stays hard; the work is on what gets proposed.
 4. **Smarter rule creation** (16:31 UTC): "we need to get smarter about rule creation (nodes for the KG and questions for the tree)". Answered with the cue bank and the shortcut check (design note, section 12).
 5. **No image cropping** (16:43 UTC, standing): "No image cropping. Unless we are adding some attention layer (not anytime soon)." A size or shape rule is rejected "unless it really does help to classify gen_ai_images": the shortcut check decides, not a word list. He cares about tree depth, maximum leaves and split purity. He also asked to slow down: bundle updates, cards only for real blockers.
-6. **Many trees, merged** (16:43 UTC, "maybe"): grow 5 or 10 trees and have a high-reasoning model merge them, to show convergence (same rules and paths whatever the inputs and order) for a paper. Design and cost in section 13. Then (18:03 UTC): "Yea, that'll be an amazing learning. Run it, test it, document and let's take it from there". Built (section 13.1); the first run, 5 MNIST trees, is queued on the RUSH machine behind a budget card (cap $15).
+6. **Many trees, merged** (16:43 UTC, "maybe"): grow 5 or 10 trees and have a high-reasoning model merge them, to show convergence (same rules and paths whatever the inputs and order) for a paper. Design and cost in section 13. Then (18:03 UTC): "Yea, that'll be an amazing learning. Run it, test it, document and let's take it from there". Built (section 13.1). The first MNIST forest (approved 20:23 UTC under "Up to $25 for all three") was stopped at $2.87 after tree 2 ended a stump: the gate's flip check refused every first split from the one-leaf start (13.1, 13.2). Fixed in `e5837c8` and `c4e853e`; the rerun (cap $14) waits for his go-ahead on a card in the experiment thread.
+
+7. **One or two rules per iteration, full cycles, multiple cycles** (22:47 UTC): "I want to see on the right a summary of the key rule that was learned for the improvement ... Another reason to only grow the policy as one or two rules at a time - per iteration of the 10 or 20 in the full cycle. btw we can have multiple cycles. Be sure to add this to the technical and handoff docs". Trees already grow one split per iteration (boost: one small question tree per round), each with its `learned` row and recall/FPR before and after; a full cycle is `--k-max` 10 or 20; multiple cycles are chained runs with `--init-tree`. Gaps (training pool used up by iteration 5, anchor and tried questions not carried across runs): design note section 14.
 
 ## What is built (map)
 
@@ -66,11 +68,12 @@ Tree defaults stay off so new tree runs remain comparable with the 20 December o
 1. **Paid tree run with the fixes on**, gate200.val200, after `--estimate` (worst case $6.9 assumed, $11.3 upper bound; the drafter's worst case is $3.7 of that at 15 calls, one call per cycle is about $1.2). Add `--shortcut-check on`, and optionally a hand-pruned `--question-bank` from `scripts/build_question_bank.py` (drop subject-matter questions). Set `--max-cost-usd` inside the day's budget, and agree the day with the experiment thread, which holds the RUSH machine's spending. Compare hit rate, screen refusals and splits kept with the two runs above using `scripts/drafter_quality_report.py`.
 2. **Paid boosted run**, same plan (worst case $7.8 assumed, $10.8 upper bound; about $4.5 expected). Do not run both on one day under the standing $10.
 3. Many trees, merged (section 13): built. Read the first forest (5 MNIST trees) when it lands: convergence numbers, whether the split halves agree more than single trees, and the merges' gate verdicts; write them into section 13.2. Then 10 trees, then Generative_AI (about $2 to $3 per extra tree; ask Attila first).
-4. A funnel for the tree and boosted arms like PR 7's `drafter_funnel` (not built), so all three arms report where candidates die.
-5. Check that the tree drafter records reasoning tokens through PR 7's provider change (`reasoning_tokens` per call); if Astra barely reasons, try `--drafter-effort high` or a stronger drafter on one run.
-6. Prompt lab views of `nodes`, `node_purity`, boost rounds and `quality`: add the fields to the allow list in `pipeline/web/handlers_tree.py` first (UI thread owns the site).
-7. Bigger boosting steps; the shortcut check and bank in the boosted arm or rounds that accumulate several weak questions (design note, section 11, item 9).
-8. Isolation-forest style mining of hard items into new rules; MNIST boosting (one score per class); refitting seed leaf weights; pruning.
+4. Chained cycles for trees (design note section 14): a bigger training pool or a smaller `--batch-n` for 20-iteration cycles, `--anchor-tree` so the start check holds across chained runs, and carrying `cue_bank.json` forward with `--question-bank`.
+5. A funnel for the tree and boosted arms like PR 7's `drafter_funnel` (not built), so all three arms report where candidates die.
+6. Check that the tree drafter records reasoning tokens through PR 7's provider change (`reasoning_tokens` per call); if Astra barely reasons, try `--drafter-effort high` or a stronger drafter on one run.
+7. Prompt lab views of `nodes`, `node_purity`, boost rounds and `quality`: add the fields to the allow list in `pipeline/web/handlers_tree.py` first (UI thread owns the site).
+8. Bigger boosting steps; the shortcut check and bank in the boosted arm or rounds that accumulate several weak questions (design note, section 11, item 9).
+9. Isolation-forest style mining of hard items into new rules; MNIST boosting (one score per class); refitting seed leaf weights; pruning.
 
 Commands (dry until `--live --allow-spend --max-cost-usd` are added; on the RUSH machine set `RUSH_PORTABLE=1`):
 
