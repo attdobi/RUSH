@@ -255,6 +255,11 @@ def test_answer_store_skips_a_torn_last_line(tmp_path: Path) -> None:
     path.write_text("\n".join(src[:3]) + "\n" + src[3][: len(src[3]) // 2])
     store = AnswerStore(path)
     assert len(store._rows) == 3
+    # The fragment is cut off, so the next append and every later load are clean.
+    assert path.read_text().endswith("\n") and len(path.read_text().splitlines()) == 3
+    store.put(__import__("pipeline.tree.answers", fromlist=["Answer"]).Answer(
+        **json.loads(src[3])))
+    assert len(AnswerStore(path)._rows) == 4
     path.write_text(src[0][:10] + "\n" + "\n".join(src[1:3]) + "\n")
     with pytest.raises(json.JSONDecodeError):
         AnswerStore(path)
@@ -285,3 +290,12 @@ def test_analyse_only_is_free_reuses_the_model_merge_and_reports_coverage(tmp_pa
     cov = after["coverage"]
     assert cov["training"]["complete"] == cov["training"]["n"]
     assert cov["benchmark"]["complete"] < cov["benchmark"]["n"]
+    # Other tree arguments than the run's, or a record still growing: refused.
+    assert rtf.main(_forest_args(tmp_path, "--analyse-only", "--k-max", "3")) == 2
+    grown = json.loads((out / "forest.json").read_text())
+    (out / "forest.json").write_text(json.dumps({**grown, "status": "growing"}))
+    assert rtf.main(_forest_args(tmp_path, "--analyse-only")) == 2
+    # --no-llm-merge does not drop the stored merge.
+    (out / "forest.json").write_text(json.dumps(grown))
+    assert rtf.main(_forest_args(tmp_path, "--analyse-only", "--no-llm-merge")) == 0
+    assert json.loads((out / "forest.json").read_text())["merges"]["llm"]["reused"] is True

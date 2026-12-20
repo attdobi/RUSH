@@ -433,9 +433,12 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
     # An image counts only when every judge answered every question: a
     # readout cut short leaves later (benchmark) images unread, and an unread
     # answer would send them down default branches.
+    def _read(image_id: str, model: str, qid: str) -> bool:
+        row = store.get(images[image_id].key, qid, model)
+        return row is not None and not row.error     # a failed call is not an answer
+
     complete = {i for i in images
-                if all(answers.get((i, m), {}).get(q) is not None
-                       for m in models for q in questions)}
+                if all(_read(i, m, q) for m in models for q in questions)}
     coverage = {role: {"n": len(ids), "complete": sum(1 for i in ids if i in complete)}
                 for role, ids in (("training", fit_ids), ("validation", gate_ids),
                                   ("benchmark", bench_ids))}
@@ -678,6 +681,18 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
               forest_dir: Path, prev: dict[str, Any]) -> int:
     """Re-score a finished forest from its stored answers: no call, no spend.
     The record before the first re-analysis is kept as forest.original.json."""
+    if prev.get("status") == "growing":
+        print(f"{TAG} the forest's record says growing: let the run end (or stop it) and "
+              "re-analyse a copy, not a live folder", file=sys.stderr)
+        return 2
+    paid_flags = {"--live", "--allow-spend"}
+    stored = [a for a in (prev.get("tree_args") or []) if a not in paid_flags]
+    given = [a for a in rest if a not in paid_flags]
+    if stored and stored != given:
+        print(f"{TAG} --analyse-only needs the run's own tree arguments "
+              f"(tree_args in forest.json), apart from --live and --allow-spend",
+              file=sys.stderr)
+        return 2
     original = forest_dir / "forest.original.json"
     if not original.is_file():
         original.write_text(json.dumps(prev, indent=1), encoding="utf-8")
@@ -694,8 +709,8 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
     store, read = readout(setup, trees, [trees_dir / r["experiment_id"] for r in done],
                           forest_dir, live=False, targs=targs, budget=None, ask=False)
     reuse = (prev.get("merges") or {}).get("llm")
-    if not reuse:
-        args.no_llm_merge = True       # never a new (or fake) merge call here
+    # Never a new (or fake) merge call here; a stored one is always kept.
+    args.no_llm_merge = not reuse
     result = analyse(setup, trees, store, forest_dir, targs=targs, args=args, live=False,
                      budget=None, reuse_llm=reuse or None)
     record = dict(prev)
