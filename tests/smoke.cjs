@@ -209,6 +209,10 @@ async function testScreen(browser, width, height) {
     await fit('hosted');
     await shot('hosted');
     await at('#draftSettings summary').first().click();
+    // The drafter sees images by default, with 10 wrong and 5 right examples (PR 7 c6ff90e).
+    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_and_images');
+    assert.equal(await at('#experimentMaxAnchors').inputValue(), '10');
+    assert.equal(await at('#experimentMaxAlignedAnchors').inputValue(), '5');
     await at('#experimentDrafterContext').selectOption('text_and_images');
     await at('#experimentDrafterModel').selectOption('google/gemini-helium-low');
     assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_only');
@@ -218,6 +222,8 @@ async function testScreen(browser, width, height) {
     await at('#experimentDrafterModel').selectOption('openai/gpt-6.2-sol-medium');
     assert.ok(!await at('#fableNote').isVisible());
     assert.ok(!await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
+    // Leaving the text-only drafter gives back the choice made before it.
+    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_and_images');
     await fit('drafter');
     await spendOff();
     assert.deepEqual(await checks(false), hosted);

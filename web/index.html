@@ -8,32 +8,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r107"></script>
+  <script src="theme.js?v=rush-ui-r108"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r107" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r107" />
-  <script src="demos.js?v=rush-ui-r107"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r108" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r108" />
+  <script src="demos.js?v=rush-ui-r108"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -185,10 +185,10 @@
                         <option value="anthropic/claude-opus-4-7">Claude Opus 4.7</option>
                       </select>
                     </label>
-                    <label title="What the drafter reads per anchor. Text fields only (default): every judge's full text output — label, confidence, difficulty, boundary flag, justification — plus the SME truth; cheap, and usually enough because the justifications describe what the judges saw. Images + text fields: additionally attaches the anchor image bytes so the drafter can look at the pixels itself — stronger evidence on visual boundary cases, at extra input-token cost per cycle."><span class="field-label">Input</span>
+                    <label title="What the drafter reads per example. Images and text (default): the example images themselves plus every judge's full answer (label, confidence, difficulty, boundary flag, justification) and the expert label, so the drafter can look at the pixels — stronger evidence on visual cases, at extra input cost per cycle. Text only: the answers and the expert label without the images; cheaper. Gemini drafters take text only."><span class="field-label">Input</span>
                       <select id="experimentDrafterContext">
-                        <option value="text_only" selected>text fields only (default)</option>
-                        <option value="text_and_images">images + text — drafter sees pixels</option>
+                        <option value="text_and_images" selected>images and text (default)</option>
+                        <option value="text_only">text only</option>
                       </select>
                     </label>
                     <label title="Edit clip: the most policy-node files one proposal may touch — the trust region that keeps every step human-reviewable."><span class="field-label">Max changes</span><input id="experimentMaxChanges" type="number" value="3" min="1" max="5"></label>
@@ -204,9 +204,10 @@
                         <option value="top_importance">top importance — 4-tier (misalignment × consensus × boundary)</option>
                       </select>
                     </label>
-                    <label title="misaligned (error/SVM) anchors sent to the drafter"><span class="field-label">Misaligned</span><input id="experimentMaxAnchors" type="number" value="15" min="1" max="20"></label>
-                    <label title="correctly-classified anchors sent alongside so the drafter learns from correct calls too (0 = off)"><span class="field-label">Aligned</span><input id="experimentMaxAlignedAnchors" type="number" value="5" min="0" max="20"></label>
+                    <label title="Misaligned anchors: training images the panel got wrong, sent to the drafter each cycle (up to this many)"><span class="field-label">Wrong examples</span><input id="experimentMaxAnchors" type="number" value="10" min="1" max="20"></label>
+                    <label title="Aligned anchors: training images the panel got right, sent alongside so the drafter learns from correct calls too (0 = none)"><span class="field-label">Right examples</span><input id="experimentMaxAlignedAnchors" type="number" value="5" min="0" max="20"></label>
                   </div>
+                  <small class="run-row-hint">The drafter sees the images the panel got wrong and some it got right. The mix is a setting to test.</small>
                 </div>
               </div>
             </details>
@@ -378,8 +379,8 @@
             </label>
             <label>X axis
               <select id="experimentXAxis">
-                <option value="steps" selected>Accepted steps (learning only)</option>
-                <option value="cycles">Every cycle k</option>
+                <option value="steps" selected>Kept edits</option>
+                <option value="cycles">Every cycle</option>
               </select>
             </label>
             <label class="checkbox-label chart-train-toggle"><input id="experimentShowTrain" type="checkbox" /> Training batches</label>
@@ -394,12 +395,12 @@
       </section>
 
       <section class="hx-block" data-run-block aria-labelledby="hxJudgesTitle">
-        <h3 class="experiment-block-title" id="hxJudgesTitle">Judge performance</h3>
+        <h3 class="experiment-block-title" id="hxJudgesTitle">How each judge did</h3>
         <div id="experimentJudgeTable"></div>
       </section>
 
       <section class="hx-block" data-run-block aria-labelledby="hxGateTitle">
-        <h3 class="experiment-block-title" id="hxGateTitle">Gate decisions</h3>
+        <h3 class="experiment-block-title" id="hxGateTitle">Each cycle: the edit and the gate’s decision</h3>
         <div id="experimentLedger"></div>
         <div id="experimentHoldout"></div>
       </section>
@@ -484,9 +485,9 @@
     </nav>
     <section id="summary" data-view="summary" class="section api-section">
       <div class="section-head compact">
-        <p class="eyebrow">Run summary</p>
-        <h2>Decisions by run and cycle</h2>
-        <p>See each judge’s vote, confidence and cited rules. Disagreements appear first.</p>
+        <p class="eyebrow">Results, image by image</p>
+        <h2>What each judge answered</h2>
+        <p>Pick a run, a cycle and a set of images. Images the judges got wrong come first; open one to read each judge’s reasoning.</p>
       </div>
       <div class="run-controls results-toolbar" aria-label="Summary picker">
         <label class="results-field results-field--run">Run
@@ -495,10 +496,10 @@
         <label class="results-field">Cycle
           <select id="summaryCycleSelect"></select>
         </label>
-        <label class="results-field">Evaluation
+        <label class="results-field">Images
           <select id="summaryEvalSelect"></select>
         </label>
-        <label class="checkbox-label"><input id="summaryOnlyMisaligned" type="checkbox" /> Misaligned only</label>
+        <label class="checkbox-label"><input id="summaryOnlyMisaligned" type="checkbox" /> Only images a judge got wrong</label>
         <button id="summaryRefresh" type="button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5l1.7-2M20 20v-4.5h-4.5"/></svg>Refresh</button>
         <span id="summaryStatusLine" class="status-line" role="status"></span>
       </div>
@@ -565,28 +566,28 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r107"></script>
-  <script src="genai-sampler.js?v=rush-ui-r107"></script>
-  <script src="app.js?v=rush-ui-r107"></script>
-  <script src="run-trigger.js?v=rush-ui-r107"></script>
-  <script src="experiment.js?v=rush-ui-r107"></script>
-  <script src="summary.js?v=rush-ui-r107"></script>
-  <script src="adjudicate.js?v=rush-ui-r107"></script>
-  <script src="benchmarks.js?v=rush-ui-r107"></script>
-  <script src="reference.js?v=rush-ui-r107"></script>
-  <script src="loop-hero.js?v=rush-ui-r107"></script>
-  <script src="about.js?v=rush-ui-r107"></script>
-  <script src="provenance.js?v=rush-ui-r107"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r107"></script>
-  <script src="graph-path.js?v=rush-ui-r107"></script>
-  <script src="policy-graph.js?v=rush-ui-r107"></script>
-  <script src="graph-explorer.js?v=rush-ui-r107"></script>
-  <script src="tree-view.js?v=rush-ui-r107"></script>
-  <script src="tree-audit.js?v=rush-ui-r107"></script>
-  <script src="lab.js?v=rush-ui-r107"></script>
-  <script src="audit.js?v=rush-ui-r107"></script>
-  <script src="decision-tree.js?v=rush-ui-r107"></script>
-  <script src="prompt-lab.js?v=rush-ui-r107"></script>
-  <script src="justifications.js?v=rush-ui-r107"></script>
+  <script src="shell.js?v=rush-ui-r108"></script>
+  <script src="genai-sampler.js?v=rush-ui-r108"></script>
+  <script src="app.js?v=rush-ui-r108"></script>
+  <script src="run-trigger.js?v=rush-ui-r108"></script>
+  <script src="experiment.js?v=rush-ui-r108"></script>
+  <script src="summary.js?v=rush-ui-r108"></script>
+  <script src="adjudicate.js?v=rush-ui-r108"></script>
+  <script src="benchmarks.js?v=rush-ui-r108"></script>
+  <script src="reference.js?v=rush-ui-r108"></script>
+  <script src="loop-hero.js?v=rush-ui-r108"></script>
+  <script src="about.js?v=rush-ui-r108"></script>
+  <script src="provenance.js?v=rush-ui-r108"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r108"></script>
+  <script src="graph-path.js?v=rush-ui-r108"></script>
+  <script src="policy-graph.js?v=rush-ui-r108"></script>
+  <script src="graph-explorer.js?v=rush-ui-r108"></script>
+  <script src="tree-view.js?v=rush-ui-r108"></script>
+  <script src="tree-audit.js?v=rush-ui-r108"></script>
+  <script src="lab.js?v=rush-ui-r108"></script>
+  <script src="audit.js?v=rush-ui-r108"></script>
+  <script src="decision-tree.js?v=rush-ui-r108"></script>
+  <script src="prompt-lab.js?v=rush-ui-r108"></script>
+  <script src="justifications.js?v=rush-ui-r108"></script>
 </body>
 </html>

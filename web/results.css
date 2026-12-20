@@ -618,3 +618,9 @@ html[data-theme] .justifications-drawer :focus-visible {outline:2px solid var(--
 @keyframes results-rise {from {opacity:0;transform:translateY(-6px)} to {opacity:1;transform:none}}
 @keyframes results-fade {from {opacity:0} to {opacity:1}}
 @keyframes results-slide {from {transform:translateX(36px);opacity:0} to {transform:none;opacity:1}}
+
+/* Results, image by image (2026-12-20): the cycle in words, and how to read a card. */
+#summary .summary-cycle-note {max-width:72ch;margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-lg, 14px);background:var(--panel);font-size:15px;line-height:1.55;color:var(--text)}
+#summary .summary-cycle-note b {font-weight:650}
+.result-howto {max-width:72ch;margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
+.result-howto .result-boundary-icon {width:14px;height:14px;vertical-align:-2px;margin:0 2px}

@@ -15,12 +15,12 @@
   })[ch]);
 
   const METRICS = [
-    ['macro_f1', 'Macro F1 (gate metric)'],
+    ['macro_f1', 'Macro F1'],
+    ['macro_recall', 'Recall (macro)'],
+    ['macro_fpr', 'False positives (macro)'],
     ['accuracy', 'Accuracy'],
     ['macro_precision', 'Precision (macro)'],
-    ['macro_recall', 'Recall (macro)'],
-    ['macro_fpr', 'FPR (macro)'],
-    ['macro_fnr', 'FNR (macro)']
+    ['macro_fnr', 'False negatives (macro)']
   ];
   // Chart colours are tokens in history.css: a series is a class (lc-sys for the
   // system majority, lc-s0 to lc-s5 for judges) and a marker shape, so the chart
@@ -181,12 +181,25 @@
 
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // "openai/gpt-5.5": the provider is muted and the model is emphasised.
+  // "openai/gpt-5.4-mini-low" reads "GPT-5.4 mini, low": the catalog's display name, the
+  // reasoning effort when the id names one, and "local GPU" for a model on the workstation.
+  // The full id stays in the title (Attila, 2026-12-20: the raw ids were not user friendly).
+  const EFFORT = /-(none|minimal|low|medium|high|xhigh)$/;
+  function modelName(id) {
+    const text = String(id ?? '');
+    if (!text.includes('/')) return text;
+    const shown = window.RushCatalog?.displayName ? window.RushCatalog.displayName(text) : text.split('/').pop();
+    const effort = text.match(EFFORT)?.[1];
+    const extra = [effort && !shown.toLowerCase().endsWith(effort) ? effort : '', text.startsWith('local/') ? 'local GPU' : '']
+      .filter(Boolean).join(', ');
+    return extra ? `${shown} (${extra})` : shown;
+  }
   function modelHtml(id) {
     const text = String(id ?? '');
-    const cut = text.indexOf('/');
-    if (cut < 0) return `<b class="hx-model">${esc(text)}</b>`;
-    return `<b class="hx-model"><i>${esc(text.slice(0, cut + 1))}</i>${esc(text.slice(cut + 1))}</b>`;
+    const name = modelName(text);
+    const cut = name.indexOf(' (');
+    const body = cut < 0 ? esc(name) : `${esc(name.slice(0, cut))}<i>${esc(name.slice(cut))}</i>`;
+    return `<b class="hx-model" title="${esc(text)}">${body}</b>`;
   }
 
   // Signed change in percentage points, as a chip. Colour says better or worse,
@@ -276,7 +289,7 @@
   }
 
   function seriesName(scorer) {
-    return scorer === 'system' ? 'System (majority)' : String(scorer).split('/').pop();
+    return scorer === 'system' ? 'Panel (majority vote)' : modelName(scorer);
   }
 
   function nextRunNumber() {
@@ -294,9 +307,9 @@
       open: 'experiment-chip experiment-chip--neutral'
     }[status] || 'experiment-chip experiment-chip--neutral';
     const label = {
-      accepted: 'accepted',
-      skipped: 'skipped',
-      no_misalignments: 'aligned — no edit',
+      accepted: 'kept',
+      skipped: 'not kept',
+      no_misalignments: 'nothing to fix',
       failed: 'failed',
       stopped: 'stopped',
       open: 'running'
@@ -325,7 +338,10 @@
   function describeRoles() {
     const draft = $('#experimentDrafterModel');
     const label = $('#drafterLabel');
-    if (label) label.textContent = draft.selectedOptions[0].textContent.replace(' (default)', '');
+    if (label) {
+      const sees = $('#experimentDrafterContext')?.value === 'text_and_images' && !draft.value.startsWith('google/') ? ' · sees images' : ' · text only';
+      label.textContent = draft.selectedOptions[0].textContent.replace(' (default)', '').replace(' (text only)', '') + sees;
+    }
     const roles = [...selectedPanelModels(), draft.value, $('#experimentGateModel').value];
     $('#fableNote').hidden = !roles.some(id => id.includes('claude-fable-5-2'));
   }
@@ -426,14 +442,14 @@
       batch_n: Number($('#experimentBatchN')?.value || 20),
       test_n: Number($('#experimentTestN')?.value || 100),
       max_changes: Number($('#experimentMaxChanges')?.value || 3),
-      max_anchors: Number($('#experimentMaxAnchors')?.value || 15),
+      max_anchors: Number($('#experimentMaxAnchors')?.value || 10),
       max_aligned_anchors: Number($('#experimentMaxAlignedAnchors')?.value ?? 5),
       gate_mode: gateMode,
       gate_model: (gateMode === 'agent' || gateMode === 'agent_only')
         ? gateModel : 'anthropic/claude-sonnet-5-5-medium',
       gate_persona: $('#experimentGatePersona')?.value || 'lenient',
       drafter_model: $('#experimentDrafterModel')?.value || 'openai/gpt-6.2-sol-medium',
-      drafter_context: $('#experimentDrafterContext')?.value || 'text_only',
+      drafter_context: $('#experimentDrafterContext')?.value || 'text_and_images',
       compressed_models: selectedCompressedModels(models),
       // Cross-run label cache: only byte-identical prompts hit (v0
       // baseline/benchmark legs); candidates always run live.
@@ -496,6 +512,45 @@
 
   // ---- list + detail --------------------------------------------------------
 
+  // On a two-class set (generated vs real) the rates that matter are the positive class's:
+  // macro recall and macro FPR of two classes hide a rising false positive rate.
+  const NEGATIVE_CLASS = /^(?:not|non|no)[_-]|^(?:real|human|authentic|benign|safe|negative|clean)$/i;
+  function positiveClassOf(scores) {
+    const keys = Object.keys(scores?.per_class || {});
+    if (keys.length !== 2) return null;
+    const neg = keys.filter((key) => NEGATIVE_CLASS.test(key));
+    return neg.length === 1 ? keys.find((key) => key !== neg[0]) : null;
+  }
+
+  // Run picker words (Attila, 2026-12-20: "Are these the latest runs?"). A run reads by its date,
+  // newest first; runs older than 30 days sit under their own heading, and their page says which
+  // judges they used, since the models on offer have changed since.
+  const OLD_RUN_DAYS = 30;
+  const runDate = (e) => { const t = Date.parse(e?.started_at || ''); return Number.isFinite(t) ? new Date(t) : null; };
+  const isOldRun = (e) => { const d = runDate(e); return !!d && Date.now() - d.getTime() > OLD_RUN_DAYS * 864e5; };
+  const STATUS_WORD = { completed: 'finished', running: 'running', stopped: 'stopped', failed: 'failed', open: 'running' };
+  function runOptionLabel(e, list) {
+    const d = runDate(e);
+    const day = d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'no date';
+    const sameDay = d && list.some((o) => o !== e && runDate(o)?.toDateString() === d.toDateString());
+    const time = sameDay ? `, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '';
+    return `Run #${e.run_number ?? '?'} · ${day}${time} · ${STATUS_WORD[e.status] || e.status || '—'}${e.dry_run ? ' · dry run' : ''}`;
+  }
+  function runOptionsHtml(list, escape = esc) {
+    const option = (e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`;
+    const recent = list.filter((e) => !isOldRun(e));
+    const older = list.filter(isOldRun);
+    if (!older.length) return recent.map(option).join('');
+    return (recent.length ? `<optgroup label="Last ${OLD_RUN_DAYS} days">${recent.map(option).join('')}</optgroup>` : '')
+      + `<optgroup label="Older runs">${older.map(option).join('')}</optgroup>`;
+  }
+  const cycleName = (k) => (Number(k) === 0 ? 'Start' : `Cycle ${k}`);
+  const judgeNames = (ids) => {
+    const names = (ids || []).map(modelName);
+    return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
+  };
+  window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, judgeNames, modelName };
+
   async function loadList(preserveSelection = true) {
     let payload;
     try {
@@ -513,11 +568,7 @@
     const select = $('#experimentSelect');
     const previous = preserveSelection ? select.value : '';
     select.innerHTML = state.list.length
-      ? state.list.map((e) => {
-        const stamp = (e.started_at || '').slice(0, 16).replace('T', ' ');
-        const label = `Run #${e.run_number ?? '?'} · seed ${e.seed} · ${e.status}${e.dry_run ? ' · dry-run' : ''} · ${stamp}`;
-        return `<option value="${esc(e.experiment_id)}">${esc(label)}</option>`;
-      }).join('')
+      ? runOptionsHtml(state.list)
       : '<option value="">No runs yet. Start run #1 above</option>';
     if (previous && state.list.some((e) => e.experiment_id === previous)) {
       select.value = previous;
@@ -684,7 +735,7 @@
         <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next cycle"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
       </div>
       <div class="hx-stepper-meta">
-        <span class="experiment-kg-note">After k=${state.kgCycleK}: <strong>${esc(version)}</strong> in force</span>${artifactLinks}
+        <span class="experiment-kg-note">After ${esc(cycleName(state.kgCycleK).toLowerCase())}: <strong>${esc(version)}</strong> in force</span>${artifactLinks}
       </div>`;
     // Keep the selected node in view inside its own scroller (never the page).
     const row = host.querySelector('.experiment-kg-chip-row');
@@ -783,9 +834,10 @@
     let detail = String(exp.phase || (running ? 'running…' : ''));
     if (detail.toLowerCase().startsWith(`${status.toLowerCase()}:`)) detail = detail.slice(status.length + 1);
     else if (detail === status) detail = '';
+    if (status === 'completed') detail = '';
     detail = detail.trim().replace(/\s*->\s*/g, ' \u2192 ');
     statusLine.innerHTML = `<span class="ui-chip ${running ? '' : 'ui-chip--dot '}${RUN_STATUS_CHIP[status] || ''}">`
-      + `${running ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(status || 'unknown')}</span>`
+      + `${running ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(STATUS_WORD[status] || status || 'unknown')}</span>`
       + (detail ? ` <span class="hx-status-detail">${esc(detail)}</span>` : '');
   }
 
@@ -823,29 +875,55 @@
     const cycles = exp.cycles || [];
     const accepted = cycles.filter((c) => c.status === 'accepted');
     const baseline = cycles.find((c) => c.k === 0);
-    const latest = cycles[cycles.length - 1];
-    const f1Start = baseline?.metrics?.test?.system?.macro_f1;
-    const f1Now = latest?.metrics?.test?.system?.macro_f1;
+    // The policy in force at the end is the last cycle that stored scores (a skipped or open
+    // cycle stores none, which used to blank the numbers).
+    const inForce = [...cycles].reverse().find((c) => c?.metrics?.test?.system) || null;
+    // A cycle cut short (open, or stopped with the run) tried no edit.
+    const tried = cycles.filter((c) => typeof c.k === 'number' && c.k >= 1 && c.status !== 'open' && c.status !== 'stopped');
     const policyMoved = exp.base_version !== exp.current_version;
-    const pips = cycles.filter((c) => typeof c.k === 'number' && c.k >= 1).map((c) => (
-      `<i class="hx-pip hx-pip--${PIP_KIND[c.status] || 'open'}" title="k=${esc(c.k)} ${esc(c.status)}"></i>`
-    )).join('');
     const drafterSpend = cycles.reduce((sum, c) => sum + (c.drafter?.cost_usd || 0), 0);
     const gateMode = String(exp.gate_mode || '').replace(/_/g, ' ');
-    summary.innerHTML = `
+    const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+    // What happened, in one or two sentences.
+    const ran = {
+      completed: 'finished',
+      running: `is running, ${plural(tried.length, 'cycle')} of ${exp.k_max ?? '?'} done`,
+      stopped: `stopped after ${plural(tried.length, 'cycle')}`,
+      failed: `failed after ${plural(tried.length, 'cycle')}`
+    }[exp.status] || String(exp.status || '');
+    const kept = tried.length
+      ? `It kept ${accepted.length} of ${plural(tried.length, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
+      : `No edit has been tried yet; the policy is ${esc(exp.base_version)}.`;
+    const startScores = baseline?.metrics?.test?.system;
+    const endScores = inForce?.metrics?.test?.system;
+    const pos = positiveClassOf(startScores);
+    let scored = '';
+    if (startScores && endScores && inForce !== baseline) {
+      const n = exp.test_n ?? endScores.n ?? startScores.n;
+      const on = `On ${n ? `the ${esc(n)} ` : 'the '}validation images`;
+      scored = pos
+        ? `${on} the panel’s recall went from ${fmtPct(startScores.per_class[pos].recall)} to ${fmtPct(endScores.per_class?.[pos]?.recall)} and its false positives from ${fmtPct(startScores.per_class[pos].fpr)} to ${fmtPct(endScores.per_class?.[pos]?.fpr)}.`
+        : `${on} the panel’s macro F1 went from ${fmtPct(startScores.macro_f1)} to ${fmtPct(endScores.macro_f1)}.`;
+    } else if (startScores) {
+      scored = pos
+        ? `At the start the panel’s recall was ${fmtPct(startScores.per_class[pos].recall)} and its false positives ${fmtPct(startScores.per_class[pos].fpr)} on the validation images.`
+        : `At the start the panel’s macro F1 was ${fmtPct(startScores.macro_f1)} on the validation images.`;
+    }
+    const cost = typeof exp.cost_usd_total === 'number' ? ` It cost ${fmtUsd(exp.cost_usd_total)}${exp.status === 'running' ? ' so far' : ''}.` : '';
+    const started = runDate(exp);
+    const oldNote = isOldRun(exp)
+      ? `<p class="hx-old-note"><b>An older run.</b> It ran on ${esc(started.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))} with ${esc(judgeNames(exp.judge_models))} as judges. The models on offer have changed since; start a run above for results with today’s judges.</p>`
+      : '';
+    const sees = exp.drafter_context === 'text_and_images' ? 'sees the images' : exp.drafter_context === 'text_only' ? 'text only' : '';
+    summary.innerHTML = `${oldNote}
+      <p class="hx-headline"><b>Run #${esc(exp.run_number)} ${esc(ran)}.</b> ${kept} ${scored}${cost}${exp.dry_run ? ' <em class="ui-chip">dry run</em>' : ''}</p>
       <div class="experiment-summary-grid hx-tiles">
-        <div><span>Run</span><strong>#${esc(exp.run_number)} <small>seed ${esc(exp.seed)}</small>${exp.dry_run ? ' <em class="ui-chip">dry-run</em>' : ''}</strong></div>
-        <div><span>Policy</span><strong>${flowHtml(esc(exp.base_version), esc(exp.current_version))}${policyMoved ? '' : ' <small>unchanged</small>'}</strong></div>
-        <div><span>Accepted edits</span><strong>${accepted.length} <small>in ${Math.max(0, cycles.length - 1)} completed cycles</small>${pips ? `<b class="hx-pips" aria-hidden="true">${pips}</b>` : ''}</strong></div>
-        <div><span>Validation F1</span><strong>${flowHtml(fmtPct(f1Start), fmtPct(f1Now))} ${deltaChip(f1Start, f1Now)}</strong></div>
-        <div><span>Splits</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)}/cycle</b><b><i>benchmark (test)</i> locked</b></strong></div>
+        <div><span>Judges</span><strong class="hx-judges">${(exp.judge_models || []).map((m) => modelHtml(m)).join('<br>') || '—'}</strong></div>
+        <div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all cycles"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
-          ? 'Off <small>accepts every edit</small>'
-          : `${modelHtml(exp.gate_model || 'metric rule')} <small>${esc(gateMode)}${(exp.gate_persona && exp.gate_mode !== 'metric_only') ? ` · ${esc(exp.gate_persona)}` : ''}</small>`}</strong></div>
-        <div title="The drafter that proposes each policy edit: its model, what it sees per anchor, and its total spend across all cycles so far"><span>Optimizer</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${exp.drafter_context === 'text_only' ? ' <small>text only</small>' : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
-        <div><span>Cost</span><strong>${fmtUsd(exp.cost_usd_total)}${exp.status === 'completed'
-          ? ' <small class="experiment-cost-note">final</small>'
-          : (exp.status === 'running' ? ' <small class="experiment-cost-note">so far</small>' : '')}</strong></div>
+          ? 'Off <small>keeps every edit</small>'
+          : `${exp.gate_model && exp.gate_mode !== 'metric_only' ? modelHtml(exp.gate_model) : 'Metric rule'} <small>${esc(gateMode)}${(exp.gate_persona && exp.gate_mode !== 'metric_only') ? ` · ${esc(exp.gate_persona)}` : ''}</small>`}</strong></div>
+        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)} per cycle</b><b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
       </div>`;
 
     // Heavy panels re-render ONLY when their inputs changed — the 2.5s poll
@@ -970,9 +1048,9 @@
     const mark = (inner) => `<svg class="lc-key lc-sys" viewBox="0 0 14 12" width="14" height="12" aria-hidden="true" focusable="false">${inner}</svg>`;
     const bits = [`${line('')}Validation set`];
     if (parts.train) bits.push(`${line('lc-key--train')}Training sample`);
-    if (parts.accepted) bits.push(`${mark(`<path class="lc-xmark lc-xmark--accepted" d="${markerPath('up', 7, 6.4, 4.4)}"/>`)}Accepted step`);
-    if (parts.ghost) bits.push(`${mark('<circle class="lc-ghost" cx="7" cy="6" r="4"/>')}Skipped candidate, system score`);
-    if (parts.hollow) bits.push(`${mark(`<path class="lc-mark lc-mark--hollow" d="${markerPath('circle', 7, 6, 3.6)}"/>`)}Cycle with no accepted edit`);
+    if (parts.accepted) bits.push(`${mark(`<path class="lc-xmark lc-xmark--accepted" d="${markerPath('up', 7, 6.4, 4.4)}"/>`)}Kept edit`);
+    if (parts.ghost) bits.push(`${mark('<circle class="lc-ghost" cx="7" cy="6" r="4"/>')}Edit not kept (panel score)`);
+    if (parts.hollow) bits.push(`${mark(`<path class="lc-mark lc-mark--hollow" d="${markerPath('circle', 7, 6, 3.6)}"/>`)}Cycle that kept no edit`);
     el.innerHTML = bits.map((bit) => `<span class="lc-keyitem">${bit}</span>`).join('');
   }
 
@@ -1434,7 +1512,7 @@
     const tipHtml = (slot) => {
       const version = versionAt(slot.cycle);
       const anyTrain = slot.rows.some((row) => defined(row.train));
-      const head = `<div class="lc-tip-head"><b>k=${esc(slot.k)}</b>${version ? `<span>${esc(version)}</span>` : ''}${statusChip(slot.cycle.status)}</div>`;
+      const head = `<div class="lc-tip-head"><b>${esc(cycleName(slot.k))}</b>${version ? `<span>${esc(version)}</span>` : ''}${statusChip(slot.cycle.status)}</div>`;
       const cols = anyTrain ? '<div class="lc-tip-cols"><span></span><span></span><span>Validation</span><span>Training</span></div>' : '';
       const rows = [...slot.rows].sort((a, b) => b.s.system - a.s.system).map((row) => (
         `<div class="lc-tip-row${row.s.system ? ' lc-tip-row--sys' : ''}">${seriesKey(row.s.look)}<span class="lc-tip-name">${esc(row.s.name)}</span>`
@@ -1442,7 +1520,7 @@
       )).join('');
       const ghost = defined(slot.candidate)
         ? `<div class="lc-tip-row lc-tip-row--ghost"><svg class="lc-key lc-sys" viewBox="0 0 26 12" width="26" height="12" aria-hidden="true"><circle class="lc-ghost" cx="13" cy="6" r="4"/></svg>`
-          + `<span class="lc-tip-name">Candidate, not accepted</span><b>${fmt(slot.candidate)}</b>${anyTrain ? '<b></b>' : ''}</div>`
+          + `<span class="lc-tip-name">The edit, not kept (panel)</span><b>${fmt(slot.candidate)}</b>${anyTrain ? '<b></b>' : ''}</div>`
         : '';
       return `${head}<div class="lc-tip-rows${anyTrain ? ' lc-tip-rows--train' : ''}">${cols}${rows}${ghost}</div>`;
     };
@@ -1450,8 +1528,8 @@
       const version = versionAt(slot.cycle);
       const bits = [...slot.rows].sort((a, b) => b.s.system - a.s.system)
         .filter((row) => defined(row.test)).map((row) => `${row.s.name} ${fmt(row.test)}`);
-      if (defined(slot.candidate)) bits.push(`candidate not accepted, system ${fmt(slot.candidate)}`);
-      return `k=${slot.k}${version ? `, ${version}` : ''}, ${slot.cycle.status}. ${bits.join(', ')}.`;
+      if (defined(slot.candidate)) bits.push(`edit not kept, panel ${fmt(slot.candidate)}`);
+      return `${cycleName(slot.k)}${version ? `, ${version}` : ''}, ${STATUS_WORD[slot.cycle.status] || slot.cycle.status}. ${bits.join(', ')}.`;
     };
 
     // -- accessible name: what is plotted, and where the system line starts and ends
@@ -1535,11 +1613,15 @@
       if (narrow) {
         const version = versionAt(slot.cycle);
         legend.classList.add('is-reading');
-        readout.innerHTML = `<b>k=${esc(slot.k)}</b>${version ? `<span>${esc(version)}</span>` : ''}`
-          + `${defined(slot.candidate) ? `<span>candidate ${fmt(slot.candidate)}</span>` : ''}${statusChip(slot.cycle.status)}`;
+        // A dropped candidate has no judge scores of its own: show the policy that stayed in force.
+        const held = slot.rows.length ? null : [...slots].filter((o) => o.rows.length && o.x < slot.x).pop();
+        const heldVersion = held ? versionAt(held.cycle) : '';
+        readout.innerHTML = `<b>${esc(cycleName(slot.k))}</b>${version ? `<span>${esc(version)}</span>` : ''}`
+          + `${defined(slot.candidate) ? `<span>edit scored ${fmt(slot.candidate)}</span>` : ''}${statusChip(slot.cycle.status)}`
+          + `${held ? `<span class="lc-readout-held">below: ${heldVersion ? esc(heldVersion) : 'the policy'} stayed in force</span>` : ''}`;
         chipValues((scorer) => {
-          const row = slot.rows.find((r) => r.s.scorer === scorer);
-          if (!row) return '—';
+          const row = (held || slot).rows.find((r) => r.s.scorer === scorer);
+          if (!row) return '';
           return `${defined(row.test) ? fmt(row.test) : '—'}${defined(row.train) ? `<i>training ${fmt(row.train)}</i>` : ''}`;
         });
         if (announce) live.textContent = slotText(slot);
@@ -1571,7 +1653,7 @@
         ${showTrain ? tableSeries.map((s) => `<th scope="col">${esc(s.name)}, training</th>`).join('') : ''}
       </tr></thead>
       <tbody>${cycles.map((c) => `<tr>
-        <th scope="row">k=${esc(c.k)}</th><td>${statusChip(c.status)}</td>
+        <th scope="row">${esc(cycleName(c.k))}</th><td>${statusChip(c.status)}</td>
         <td>${esc(versionInForceAfter(cycles, c.k))}</td>
         ${tableSeries.map((s) => `<td>${fmt(c.metrics?.test?.[s.scorer]?.[metricKey])}</td>`).join('')}
         ${anyGhost ? `<td>${c.status !== 'accepted' ? fmt(c.metrics?.test_candidate?.system?.[metricKey]) : '—'}</td>` : ''}
@@ -1586,70 +1668,74 @@
     });
   }
 
+  // One short table: recall, false positives and macro F1 per judge, for the policy in force at
+  // the end against the start (Attila, 2026-12-20: the seven-number cards full of dashes were
+  // "not user friendly or clear at all"). A judge with nothing stored is left out; with nothing
+  // at all the section hides.
   function renderJudgeTable() {
     const host = $('#experimentJudgeTable');
+    const section = host?.closest('.hx-block');
+    const show = (yes) => { if (section) section.hidden = !yes; };
     const exp = state.current;
     const cycles = exp?.cycles || [];
-    if (!exp || !cycles.length) { host.innerHTML = ''; return; }
-    const baseline = cycles.find((c) => c.k === 0)?.metrics?.test || {};
-    const finalMetrics = cycles[cycles.length - 1]?.metrics?.test || {};
-    const scorers = Array.from(new Set([...Object.keys(baseline), ...Object.keys(finalMetrics)]))
-      .sort((a, b) => ((a === 'system') - (b === 'system')) || a.localeCompare(b));
-    if (!scorers.length) { host.innerHTML = ''; return; }
-    // The same colour and marker as the judge's line in the chart above.
-    const ordered = runScorers(cycles.filter((c) => typeof c.k === 'number'));
-
-    // Δ vs k=0 on every key metric; FPR/FNR are lower-is-better so the
-    // green/red coloring inverts for them.
-    const metric = (scorer, key, digits = 1, lowerBetter = false) => {
-      const value = finalMetrics[scorer]?.[key];
-      const chip = deltaChip(baseline[scorer]?.[key], value, { lowerBetter })
-        || '<b class="experiment-delta experiment-delta--flat hx-delta-none" aria-hidden="true"></b>';
-      return `<td><span class="hx-metric"><span class="hx-metric-val">${fmtPct(value, digits)}</span>${chip}</span></td>`;
+    if (!exp || !cycles.length) { host.innerHTML = ''; show(false); return; }
+    const start = cycles.find((c) => c.k === 0)?.metrics?.test || {};
+    const endCycle = [...cycles].reverse().find((c) => c?.metrics?.test && Object.keys(c.metrics.test).length);
+    const end = endCycle?.metrics?.test || {};
+    const pos = positiveClassOf(start.system || end.system);
+    const rate = (m, key) => {
+      const v = pos ? m?.per_class?.[pos]?.[key] : m?.[key === 'recall' ? 'macro_recall' : 'macro_fpr'];
+      return typeof v === 'number' ? v : null;
     };
-
-    // Compliance flag from the latest cycle that recorded judge health: a
-    // non-compliant judge emits a near-constant label — policy edits cannot
-    // move it, so say so right where its flat Δ row invites the question.
-    // When the run deweights, its votes are out of the system majority.
+    const f1 = (m) => (typeof m?.macro_f1 === 'number' ? m.macro_f1 : null);
+    const hasAny = (scorer) => [start[scorer], end[scorer]].some((m) => rate(m, 'recall') !== null || rate(m, 'fpr') !== null || f1(m) !== null);
+    const scorers = Array.from(new Set([...Object.keys(start), ...Object.keys(end)])).filter(hasAny)
+      .sort((a, b) => ((a === 'system') - (b === 'system')) || a.localeCompare(b));
+    if (!scorers.length) { host.innerHTML = ''; show(false); return; }
+    show(true);
+    const ordered = runScorers(cycles.filter((c) => typeof c.k === 'number'));
     const healthByJudge = {};
-    cycles.forEach((c) => (c.judge_health || []).forEach((h) => {
-      if (h?.model) healthByJudge[h.model] = h;
-    }));
+    cycles.forEach((c) => (c.judge_health || []).forEach((h) => { if (h?.model) healthByJudge[h.model] = h; }));
     const deweighted = exp.compliance_deweight !== false;
-
+    const moved = endCycle && endCycle.k !== 0;
+    const fd = scorers.every((sc) => [rate(start[sc], 'fpr'), rate(end[sc], 'fpr')].every((v) => v === null || v < 0.01)) ? 2 : 1;
+    const cell = (before, after, opts = {}) => {
+      const value = moved ? after : before;
+      const chip = moved ? deltaChip(before, after, opts) : '';
+      return `<td><span class="hx-jt-val">${fmtPct(value, opts.digits || 1)}</span>${chip ? `<span class="hx-jt-chip">${chip}</span>` : ''}</td>`;
+    };
     const rows = scorers.map((scorer) => {
-      const m = finalMetrics[scorer] || {};
       const isSystem = scorer === 'system';
-      const name = isSystem ? '<b class="hx-model">System <i>majority vote</i></b>' : modelHtml(scorer);
+      const a = start[scorer];
+      const b = end[scorer];
       const health = healthByJudge[scorer];
       const nonCompliant = health && (health.compliant === false || health.degenerate === true);
-      const complianceChip = nonCompliant
-        ? ` <span class="experiment-chip experiment-chip--failed"
-            title="Non-compliant judge: ${Math.round((health.top_share || 0) * 100)}% of its training votes are '${esc(health.top_label || '')}' — it is not conditioning on the policy text, so no policy edit can improve it.${deweighted ? ' Deweighted: its votes are excluded from the system majority vote and the optimizer signal (this row stays for transparency).' : ''} Fix lives outside the policy: prompt compression, a lighter response contract, or drop it from the panel.">⚠ non-compliant${deweighted ? ' · deweighted' : ''}</span>`
+      const flag = nonCompliant
+        ? `<span class="experiment-chip experiment-chip--failed" title="${esc(`${Math.round((health.top_share || 0) * 100)}% of its training answers were '${health.top_label || ''}': it is not following the policy text, so no policy edit can move it.${deweighted ? ' Its votes were left out of the panel’s majority.' : ''}`)}">ignores the policy${deweighted ? ', left out' : ''}</span>`
         : '';
-      return `<tr class="${isSystem ? 'experiment-judge-system' : ''}">
-        <td><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${complianceChip}</td>
-        ${metric(scorer, 'accuracy')}
-        ${metric(scorer, 'macro_f1')}
-        ${metric(scorer, 'macro_precision')}
-        ${metric(scorer, 'macro_recall')}
-        ${metric(scorer, 'macro_fpr', 2, true)}
-        ${metric(scorer, 'macro_fnr', 2, true)}
-        <td class="hx-n">${m.n ?? '—'}${m.n_abstained ? ` <span class="hint">+${m.n_abstained} abstain</span>` : ''}</td>
+      const name = isSystem ? '<b class="hx-model">Panel <i>majority vote</i></b>' : modelHtml(scorer);
+      const n = (b || a)?.n;
+      return `<tr class="${isSystem ? 'hx-jt-system' : ''}">
+        <th scope="row"><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${flag}${n ? `<small class="hx-jt-n">${esc(n)} images</small>` : ''}</th>
+        ${cell(rate(a, 'recall'), rate(b, 'recall'))}
+        ${cell(rate(a, 'fpr'), rate(b, 'fpr'), { lowerBetter: true, digits: fd })}
+        ${cell(f1(a), f1(b))}
       </tr>`;
     }).join('');
+    const which = pos ? ` <small>${esc(String(pos).replace(/_/g, ' '))}</small>` : ' <small>macro</small>';
     host.innerHTML = `
-      <div class="hx-tablecard"><table class="experiment-ledger-table experiment-judge-table">
+      <div class="hx-tablecard hx-jt-wrap"><table class="hx-jt">
         <thead><tr>
-          <th scope="col">Judge</th><th scope="col">Accuracy</th><th scope="col">Macro F1</th>
-          <th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">FPR</th><th scope="col">FNR</th><th scope="col">n</th>
+          <th scope="col">Judge</th>
+          <th scope="col" title="${pos ? `Share of the ${esc(pos)} images the judge flagged` : 'Average share of each class found'}: higher is better">Recall${which}</th>
+          <th scope="col" title="${pos ? `Share of the other images wrongly flagged as ${esc(pos)}` : 'Average share wrongly given each class'}: lower is better">False positives${which}</th>
+          <th scope="col">Macro F1</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
-      <p class="legend-note">Chips compare the final policy with k=0 on this run's validation set, in percentage points.
-      Green is better: FPR and FNR improve downward. Recorded to the run's summary block at completion.</p>`;
-    mobileLabels(host);
+      <p class="legend-note">${moved
+        ? `On the validation images, with the policy in force at the end (${esc(versionInForceAfter(cycles, endCycle.k) || exp.current_version || '')}). The chips are the change from the start, in points; green is better.`.replace(' ()', '')
+        : 'On the validation images, with the starting policy. No later scores were stored.'}</p>`;
   }
 
   // ---- gate ledger with expandable evidence ---------------------------------
@@ -1675,7 +1761,7 @@
       const votes = (a.votes || []).map((v) => {
         const wrong = v.label !== a.sme_truth;
         return `<span class="experiment-vote ${wrong ? 'experiment-vote--wrong' : 'experiment-vote--right'}"
-          title="${esc(v.model)} · confidence ${v.confidence ?? '—'} · ${wrong ? 'differs from the SME label' : 'matches the SME label'}">${icon(wrong ? 'cross' : 'check')}<i>${esc(String(v.model || '').split('/').pop())}</i><b>${esc(v.label)}</b></span>`;
+          title="${esc(v.model)} · confidence ${v.confidence ?? '—'} · ${wrong ? 'differs from the SME label' : 'matches the SME label'}">${icon(wrong ? 'cross' : 'check')}<i>${esc(modelName(v.model || ''))}</i><b>${esc(v.label)}</b></span>`;
       }).join('');
       const src = a.repo_rel_path ? thumbnailUrl(a.repo_rel_path) : '';
       const thumb = `<button type="button" class="hx-thumb${!src || missingThumbs.has(src) ? ' is-missing' : ''}" data-evidence-image="${esc(a.image_id)}"
@@ -1898,9 +1984,9 @@
         : '';
       const filesList = files.map((e) => `<li>${changeChip(e.change)}<code>${esc(e.path)}</code></li>`).join('');
       return `<tr class="hx-rec hx-rec--${esc(PIP_KIND[c.status] || 'open')}${anyOpen ? ' is-open' : ''}">
-        <td class="hx-rec-k"><b>k=${c.k}</b></td>
+        <td class="hx-rec-k"><b>${esc(cycleName(c.k))}</b></td>
         <td class="hx-rec-gate">${statusChip(c.status)}${decided}</td>
-        <td class="hx-rec-mis" title="misaligned in batch / anchors sampled">${c.n_misaligned ?? '—'} / ${(c.anchor_ids || []).length}</td>
+        <td class="hx-rec-mis" title="Training images the panel got wrong this cycle, and how many of them went to the drafter as examples">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.anchor_ids.length} sent to the drafter</small>` : ''}</td>
         <td class="hx-rec-edit">${files.length ? `${files.length} file${files.length === 1 ? '' : 's'}` : '<span class="hint">—</span>'}${clipNote}</td>
         <td class="hx-rec-f1">${f1}</td>
         <td class="hx-rec-cost" title="training batch + candidate eval on the validation set + optimizer (drafter) + gate agent for this cycle">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
@@ -1929,12 +2015,12 @@
     host.innerHTML = `
       <table class="experiment-ledger-table hx-ledger">
         <thead><tr>
-          <th scope="col">Cycle</th><th scope="col">Gate</th><th scope="col" title="Misaligned in batch / anchors sampled (random misalignment anchors)">Misaligned / anchors</th>
-          <th scope="col">Edit (≤${esc(exp.max_changes)} changes)</th>
+          <th scope="col">Cycle</th><th scope="col">Decision</th><th scope="col" title="Training images the panel got wrong this cycle, and how many went to the drafter">Wrong in training</th>
+          <th scope="col" title="At most ${esc(exp.max_changes)} changes per edit">Edit</th>
           <th scope="col">Validation F1</th>
-          <th scope="col" title="What this cycle spent: training batch + candidate eval on the validation set + optimizer (drafter) + gate agent">Cost (k)</th>
+          <th scope="col" title="What this cycle spent: training batch + candidate eval on the validation set + optimizer (drafter) + gate agent">Cost</th>
           <th scope="col">Policy</th>
-          <th scope="col" title="Was the gate's decision correct? Your verdicts are recorded as training data for the critic agent.">SME review</th>
+          <th scope="col" title="Was the gate's decision right? Your answers are kept as training data for the critic agent.">Your review</th>
           <th scope="col">Details</th>
         </tr></thead>
         <tbody>${rows}</tbody>
@@ -2070,27 +2156,31 @@
   async function renderConfusion() {
     const host = $('#experimentConfusion');
     if (!host) return;
+    // An empty section hides, rather than say there is nothing to show (2026-12-20).
+    const section = host.closest('.hx-block');
+    const show = (yes) => { if (section) section.hidden = !yes; };
     // Token first: every invocation (including early-return clears)
     // invalidates in-flight renders so a slow fetch can't repaint the host.
     const token = ++state.confusionToken;
     const exp = state.current;
     const cycles = (exp?.cycles || []);
-    if (!exp || !cycles.length) { host.innerHTML = ''; return; }
+    if (!exp || !cycles.length) { host.innerHTML = ''; show(false); return; }
     // The final measured test eval: the last accepted candidate's run (its
     // metrics ARE the final policy's), else the k=0 baseline eval.
     const lastAccepted = [...cycles].reverse().find((c) => c.status === 'accepted' && c.candidate_run_id);
     const runId = lastAccepted?.candidate_run_id || cycles.find((c) => c.k === 0)?.test_run_id;
-    if (!runId) { host.innerHTML = ''; return; }
+    if (!runId) { host.innerHTML = ''; show(false); return; }
     const summary = await fetchRunWebSummary(runId);
     if (token !== state.confusionToken) return; // superseded by a newer render
     const labelers = Array.isArray(summary?.labelers) ? summary.labelers : [];
     const withCM = labelers.filter((l) => l?.metrics?.confusion_matrix);
     const labeler = withCM.find(isEnsembleLabeler) || withCM[0];
     if (!labeler) {
-      host.innerHTML = '<p class="hint">No multiclass confusion artifact for this run yet'
-        + ' (the grid appears once the final validation pass is scored).</p>';
+      host.innerHTML = '';
+      show(false);
       return;
     }
+    show(true);
     const m = labeler.metrics;
     const cm = m.confusion_matrix;
     const perClass = m.per_class || {};
@@ -2649,8 +2739,15 @@
       }
       if (isGemini && contextSelect && contextSelect.value === 'text_and_images') {
         contextSelect.value = 'text_only';
+      } else if (!isGemini && contextSelect && state.drafterInputChoice) {
+        // Back from a Gemini drafter: restore what the SME last picked (images by default).
+        contextSelect.value = state.drafterInputChoice;
       }
+      describeRoles();
     };
+    // Images are the default (Attila, 2026-12-20); remember an explicit pick across a Gemini detour.
+    state.drafterInputChoice = $('#experimentDrafterContext')?.value || 'text_and_images';
+    $('#experimentDrafterContext')?.addEventListener('change', (event) => { state.drafterInputChoice = event.target.value; describeRoles(); });
     $('#experimentDrafterModel')?.addEventListener('change', syncDrafterInputForModel);
     syncDrafterInputForModel();
     $('#genaiSplitsMint')?.addEventListener('click', mintSplits);

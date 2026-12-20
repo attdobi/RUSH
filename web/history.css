@@ -61,6 +61,14 @@ em.ui-chip {font-style:normal}
 #experimentStatusLine .spinner {width:9px;height:9px;border-color:color-mix(in srgb,currentColor 28%,transparent);border-top-color:currentColor}
 .hx-status-detail {color:var(--muted)}
 
+/* What happened, in words, above the tiles (2026-12-20). */
+#experiment .hx-headline {max-width:72ch;margin:0 0 14px;font-size:16px;line-height:1.55;color:var(--text)}
+#experiment .hx-headline b {font-weight:650}
+#experiment .hx-old-note {max-width:72ch;margin:0 0 12px;padding:10px 14px;border:1px solid color-mix(in srgb,var(--warm-ink) 30%,var(--line));border-radius:var(--r-md);background:var(--warm-fill);color:var(--text);font-size:14px;line-height:1.5}
+#experiment .hx-old-note b {color:var(--warm-ink)}
+main #experiment .hx-tiles .hx-judges {display:block;font-size:14.5px;line-height:1.5}
+main #experiment .hx-tiles .hx-judges .hx-model {display:inline}
+main #experiment .hx-tiles .hx-kv {display:flex;flex-direction:column;align-items:flex-start;gap:2px;font-size:14.5px}
 main #experiment .hx-tiles strong {display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px}
 main #experiment .hx-tiles strong small {font-size:12.5px;font-weight:500;line-height:1.35;letter-spacing:0;color:var(--muted)}
 main #experiment .hx-tiles .experiment-cost-note {margin:0;text-transform:none;letter-spacing:0}
@@ -223,7 +231,7 @@ main #experiment .experiment-judge-table tbody tr.experiment-judge-system:hover 
 /* 6. Gate decisions: one record per cycle, on a timeline */
 main #experiment .hx-ledger,main #experiment .hx-ledger :is(thead,tbody) {display:block;width:100%;margin:0;background:none;border:0;overflow:visible}
 main #experiment .hx-ledger tr {
-  display:grid;grid-template-columns:70px minmax(0,1.3fr) minmax(0,1.9fr) minmax(0,1.15fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.2fr);
+  display:grid;grid-template-columns:96px minmax(0,1.3fr) minmax(0,1.9fr) minmax(0,1.15fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.2fr);
 }
 main #experiment .hx-ledger thead tr {grid-template-areas:"k gate f1 mis edit cost policy";padding-left:34px}
 main #experiment .hx-ledger thead th {background:none;border:0;padding:0 14px 9px}
@@ -257,7 +265,8 @@ main #experiment .hx-ledger .hx-rec > td {
 main #experiment .hx-ledger .hx-rec > td::before {content:none}
 main #experiment .hx-ledger tbody tr.hx-rec:hover > td {background:none}
 main #experiment .hx-ledger .hx-rec > .hx-rec-k {grid-area:k;padding-right:4px}
-main #experiment .hx-ledger .hx-rec > .hx-rec-k b {font:620 14px/1.6 var(--mono);color:var(--text)}
+main #experiment .hx-ledger .hx-rec > .hx-rec-k b {font:650 14.5px/1.6 var(--font-sans);color:var(--text);white-space:nowrap}
+main #experiment .hx-ledger .hx-rec > .hx-rec-mis small {display:block;font-size:12.5px;font-weight:450}
 main #experiment .hx-ledger .hx-rec > .hx-rec-gate {grid-area:gate;display:grid;gap:5px;justify-items:start}
 main #experiment .hx-ledger .hx-rec > .hx-rec-f1 {grid-area:f1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-weight:620;font-size:15px}
 main #experiment .hx-ledger .hx-rec > .hx-rec-mis {grid-area:mis}
@@ -520,7 +529,7 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   /* Gate records: labelled cards. */
   main #experiment .hx-ledger thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   main #experiment .hx-ledger tbody tr.hx-rec {
-    grid-template-columns:60px repeat(4,minmax(0,1fr));
+    grid-template-columns:88px repeat(4,minmax(0,1fr));
     grid-template-areas:"k gate f1 f1 policy" "k mis edit cost cost" "k more more more more" "k sme sme sme sme";
   }
   main #experiment .hx-ledger .hx-rec > td:is(.hx-rec-f1,.hx-rec-mis,.hx-rec-edit,.hx-rec-cost)::before {
@@ -605,3 +614,27 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   main #experiment .lc-chip,main #experiment .hx-ledger :is(.hx-disc,.experiment-kg-link),main #experiment .hx-review button {min-height:44px}
   main #experimentKgCycles .experiment-kg-step {width:44px;min-width:44px;min-height:44px}
 }
+
+/* Judge table (2026-12-20): recall, false positives and macro F1, one row per judge. */
+#experiment .hx-block[hidden] {display:none}
+#experiment .hx-jt-wrap {overflow-x:auto;padding:0}
+#experiment .hx-jt {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#experiment .hx-jt th, #experiment .hx-jt td {padding:10px 12px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+#experiment .hx-jt thead th {font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--muted);white-space:nowrap}
+#experiment .hx-jt thead th small {display:block;font-weight:500;letter-spacing:0;text-transform:none}
+#experiment .hx-jt th[scope="row"], #experiment .hx-jt thead th:first-child {text-align:left}
+#experiment .hx-jt th[scope="row"] {font-weight:500;min-width:0}
+#experiment .hx-jt tbody tr:last-child > * {border-bottom:0}
+#experiment .hx-jt .hx-judge {display:inline-flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+#experiment .hx-jt .hx-jt-n {display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+#experiment .hx-jt .experiment-chip {display:inline-block;margin-top:4px}
+#experiment .hx-jt-val {display:block;font-size:15px;font-weight:600;color:var(--text)}
+#experiment .hx-jt-chip {display:block;margin-top:3px}
+#experiment .hx-jt-chip .experiment-delta {display:inline-block}
+#experiment .hx-jt .hx-jt-system > * {background:color-mix(in srgb,var(--accent) 6%,transparent)}
+@media (max-width:560px) {
+  #experiment .hx-jt th, #experiment .hx-jt td {padding:9px 8px}
+  #experiment .hx-jt .hx-model {font-size:13.5px}
+  #experiment .hx-jt-val {font-size:14px}
+}
+.is-narrow .lc-readout .lc-readout-held {flex-basis:100%;font-size:12px}
