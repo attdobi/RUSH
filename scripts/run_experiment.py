@@ -539,8 +539,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "label/confidence/justification text only (cheaper). Gemini "
                          "drafters default to text_only (images not wired there).")
     ap.add_argument("--strategy", choices=list(exp.STRATEGIES), default=exp.DEFAULT_STRATEGY,
-                    help="Anchor selection: random_misalignment (S1, unbiased) or "
-                         "top_gradient (most-important-first: panel avg |g| desc).")
+                    help="Anchor selection: random_misalignment (S1, unbiased), "
+                         "top_gradient (most-important-first: panel avg |g| desc), "
+                         "top_importance, or impurity_focus (grow at the policy node "
+                         "with the largest weighted error mass across judges: its "
+                         "errors and correct calls become the anchors and the "
+                         "drafter is told to split, narrow or broaden that node; see "
+                         "docs/DESIGN-impurity-guided-growth.md).")
+    ap.add_argument("--fp-cost", type=float, default=1.0,
+                    help="Weight of a negative (a possible false positive) in the "
+                         "per-node purity table and the impurity_focus target, "
+                         "relative to a positive. 1 = neutral; 2 makes nodes whose "
+                         "errors are false alarms rank first. The gate is unchanged.")
     ap.add_argument("--corrupt-labels", type=float, default=0.0,
                     help="Protocol A (sim/label-noise): flip this fraction of "
                          f"golden labels [0..{exp.CORRUPT_LABELS_MAX}] IN MEMORY "
@@ -812,6 +822,7 @@ def main(argv: list[str] | None = None) -> int:
         "batch_size_for": batch_size_for,
         "gate_basis": args.gate_basis,
         "strategy": args.strategy,
+        "fp_cost": args.fp_cost,
         "judge_models": models,
         "gate_model": args.gate_model,
         "gate_mode": args.gate_mode,
@@ -1150,17 +1161,38 @@ def main(argv: list[str] | None = None) -> int:
             blame = [r for r in cycle["policy_blame"]
                      if r["n_models_wrong"] >= 2][:8]
             blamed_node_ids = frozenset(r["node"] for r in blame)
+            # Purity per policy node on this training batch (2026-12-20,
+            # Attila: "each node in the KG has purity (f1, recall, fpr,
+            # accuracy stats)"): the truth mix and the decisions of the votes
+            # that cite each node. Recorded every cycle; with --strategy
+            # impurity_focus the node with the largest weighted error mass
+            # across judges becomes the cycle's growth target.
+            from pipeline.experiment import purity as _purity
+
+            purity_table = _purity.graph_node_purity(
+                opt_records, classes=task.classes, positive_class=task.positive_class,
+                fp_cost=args.fp_cost, abstain=task.abstain, image_ids=train_ids,
+            )
+            cycle["node_purity"] = _purity.compact_purity_table(purity_table)
+            growth_target = None
+            focus_nodes: frozenset[str] | None = None
+            if args.strategy == "impurity_focus":
+                growth_target = _purity.graph_growth_target(purity_table)
+                if growth_target:
+                    growth_target["fp_cost"] = args.fp_cost
+                    focus_nodes = frozenset({growth_target["node"]})
+                cycle["growth_target"] = growth_target
             anchors = exp.select_anchors(
                 opt_records, seed=seed, k=k, max_anchors=args.max_anchors,
                 train_ids=train_ids, strategy=args.strategy,
-                blamed_nodes=blamed_node_ids or None,
+                blamed_nodes=blamed_node_ids or None, focus_nodes=focus_nodes,
             )
             # Aligned anchors: a sample of the panel's CORRECT calls, fed
             # alongside the errors so the drafter learns from correct
             # classifications and does not regress them (Attila 2026-07-07).
             aligned_anchors = exp.select_aligned_anchors(
                 opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
-                train_ids=train_ids,
+                train_ids=train_ids, focus_nodes=focus_nodes,
             )
             eligible = [
                 r for r in opt_records
@@ -1253,6 +1285,7 @@ def main(argv: list[str] | None = None) -> int:
                 else "openai",
                 policy_blame=blame or None,
                 judge_health=cycle["judge_health"] or None,
+                growth_target=growth_target,
             )
             chat = drafter_chat or exp.fake_drafter_callable(base_dir)
             n_drafter_calls = len(usage_drafter)

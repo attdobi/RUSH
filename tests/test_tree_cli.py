@@ -113,6 +113,8 @@ def test_split_plan_near_duplicate_report_tolerates_missing_files(
     (["--candidates", "99"], "candidates"),
     (["--drafter-model", "google/gemini-3.5-flash-lite", "--drafter-context",
       "text_and_images"], "text_only"),
+    (["--mode", "boost", "--document-final", "--validation-final"], "not --mode boost"),
+    (["--mode", "boost", "--flip-repeats", "1"], "flip"),
 ])
 def test_tree_runner_refuses_unsafe_or_bad_arguments(
     tmp_path: Path, manifest: Path, plan: Path, capsys, extra: list[str], message: str
@@ -215,6 +217,51 @@ def test_estimate_prints_bounds_and_touches_nothing(
                                      "--ask-scope", "tree", "--estimate"))
     assert tree_scope == 0
     assert json.loads(capsys.readouterr().out)["worst_case_router_calls"]["validation"] == 60
+
+
+def test_boost_mode_estimate_dry_run_and_simulation(
+    tmp_path: Path, manifest: Path, plan: Path, capsys
+) -> None:
+    """``--mode boost`` prices, dry-runs and (on a simulated signal) adds rules.
+
+    The defaults of the tree mode are untouched: no ``--mode`` still builds a
+    ``TreeConfig`` with ``carry_over`` 1, and the boost run records its own kind.
+    """
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
+                               "--validation-final", "--estimate")) == 0
+    assert not (tmp_path / "runs").exists()
+    est = json.loads(capsys.readouterr().out)
+    assert est["mode"] == "boost" and "no call was made" in est["kind"]
+    calls = est["worst_case_router_calls"]
+    assert calls["total"] == sum(v for k, v in calls.items() if k != "total")
+    assert est["worst_case_drafter_calls"] == 2 * 3
+
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
+                               "--validation-final", "--experiment-id", "bdry")) == 0
+    dry = json.loads((tmp_path / "runs" / "bdry" / "experiment.json").read_text())
+    assert dry["policy_kind"] == "boosted_trees" and dry["dry_run"] is True
+    assert dry["n_accepted"] == 0 and dry["cost_usd_total"] == 0.0
+    assert dry["config"]["carry_over"] == 0 and dry["config"]["boost_gate"] == "soft"
+
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
+                               "--simulate-accuracy", "1.0", "--validation-final",
+                               "--experiment-id", "bsim")) == 0
+    out = capsys.readouterr().out
+    assert "not measurements" in out and "ACCEPTED rule" in out
+    run = tmp_path / "runs" / "bsim"
+    sim = json.loads((run / "experiment.json").read_text())
+    assert sim["n_accepted"] >= 1
+    accepted = [c for c in sim["cycles"] if c.get("status") == "accepted"]
+    gate = accepted[0]["round"]["gate"]
+    assert gate["decided_by"] == "soft_rule" and gate["soft"]["pass"] is True
+    assert gate["rule"]["recall_ok"] and gate["rule"]["fpr_ok"]
+    assert (run / "boost.final.json").is_file()
+    assert (run / "policy" / "Generative_AI.boost.md").is_file()
+
+    tree_cfg = rte.build_config(rte.parse_args(_tree_args(plan, manifest, tmp_path)),
+                                seed=5, models=MODELS.split(","), live=False)
+    assert type(tree_cfg).__name__ == "TreeConfig" and tree_cfg.carry_over == 1
+    assert tree_cfg.leaf_priority == "errors" and tree_cfg.fp_cost == 1.0
 
 
 # ---------------------------------------------------------------------------

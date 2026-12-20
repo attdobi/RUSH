@@ -163,6 +163,38 @@ def leaf_report(
     return rows
 
 
+LEAF_PRIORITIES = ("errors", "impurity")
+
+
+def leaf_priority_score(
+    members: Sequence[Sample],
+    label: str,
+    *,
+    priority: str = "errors",
+    criterion: str = "gini",
+    positive_class: str | None = None,
+    fp_cost: float = 1.0,
+) -> float:
+    """How much a split of this leaf could gain, by ``priority``.
+
+    * ``errors``: fit samples the leaf's label gets wrong (the original rule).
+    * ``impurity``: the leaf's weighted impurity mass ``W * I_w``, the
+      largest weighted impurity decrease any split of it can achieve (a split
+      into pure children). Ranking by it is best-first, leaf-wise growth,
+      as in LightGBM and XGBoost's ``lossguide`` policy: the next question
+      goes where the hardest boundary is, not where the leaf is merely
+      biggest. Negatives weigh ``fp_cost`` (false alarms count more).
+    """
+    if priority == "errors":
+        return errors_under(Counter(s.truth for s in members), label)
+    if priority == "impurity":
+        from pipeline.experiment.purity import split_potential
+
+        return split_potential([s.truth for s in members], positive_class=positive_class,
+                               fp_cost=fp_cost, criterion=criterion)
+    raise ValueError(f"priority must be one of {LEAF_PRIORITIES}, got {priority!r}")
+
+
 def select_leaf(
     tree: DecisionTree,
     by_leaf: Mapping[str, Sequence[Sample]],
@@ -171,8 +203,13 @@ def select_leaf(
     min_leaf: int,
     max_depth: int,
     skip: Mapping[str, int] | None = None,
+    priority: str = "errors",
+    criterion: str = "gini",
+    positive_class: str | None = None,
+    fp_cost: float = 1.0,
 ) -> str | None:
-    """The leaf to try splitting next: the one with the most fit errors.
+    """The leaf to try splitting next: the eligible leaf with the highest
+    :func:`leaf_priority_score` (by default the most fit errors).
 
     Eligible leaves are impure, shallower than ``max_depth`` and hold at
     least ``2 * min_leaf`` effective images (so both children can satisfy the
@@ -194,10 +231,69 @@ def select_leaf(
             continue
         if leaf.node_id in skip and len(members) - skip[leaf.node_id] < min_leaf * max(1, n_models):
             continue
-        key = (-errors, leaf.node_id)
+        score = errors if priority == "errors" else leaf_priority_score(
+            members, str(leaf.label), priority=priority, criterion=criterion,
+            positive_class=positive_class, fp_cost=fp_cost,
+        )
+        key = (-score, leaf.node_id)
         if best is None or key < best:
             best = key
     return None if best is None else best[1]
+
+
+def node_report(
+    tree: DecisionTree,
+    samples: Sequence[Sample],
+    decisions: Mapping[tuple[str, str], Decision],
+    *,
+    positive_class: str | None = None,
+    fp_cost: float = 1.0,
+    criterion: str = "gini",
+) -> list[dict[str, Any]]:
+    """Purity of EVERY node (questions and leaves), in node-id order.
+
+    A node's evidence is the samples whose decision path passes through it,
+    with the label the whole tree finally gave them, so an internal node's
+    recall and FPR describe the subtree under it. The record is
+    :func:`pipeline.experiment.purity.node_purity` plus the node's kind,
+    depth, question or label, and the leaf priority under both rules.
+    """
+    from pipeline.experiment.purity import Evidence, node_purity
+
+    through: dict[str, list[Evidence]] = defaultdict(list)
+    for sample in samples:
+        decision = decisions.get(sample.pair)
+        if decision is None:
+            continue
+        ev = Evidence(image_id=sample.image_id, model_id=sample.model_id,
+                      truth=sample.truth, decision=decision.label)
+        for step in decision.path:
+            through[step.node_id].append(ev)
+        through[decision.leaf_id].append(ev)
+    rows: list[dict[str, Any]] = []
+    for node_id in sorted(tree.nodes):
+        node = tree.nodes[node_id]
+        rec = node_purity(through.get(node_id, []), classes=tree.classes,
+                          positive_class=positive_class, fp_cost=fp_cost,
+                          criterion=criterion)
+        rec.pop("wrong_image_ids", None)
+        row: dict[str, Any] = {
+            "node_id": node_id,
+            "kind": node.kind,
+            "depth": depth_of(node_id),
+            "label": node.label if node.is_leaf else None,
+            "question": node.question,
+        }
+        row.update(rec)
+        if node.is_leaf:
+            members = [s for s in samples
+                       if s.pair in decisions and decisions[s.pair].leaf_id == node_id]
+            row["priority_errors"] = leaf_priority_score(members, str(node.label))
+            row["priority_impurity"] = round(leaf_priority_score(
+                members, str(node.label), priority="impurity", criterion=criterion,
+                positive_class=positive_class, fp_cost=fp_cost), 6)
+        rows.append(row)
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -499,6 +595,7 @@ def votes_from_decisions(
 __all__ = [
     "CRITERIA",
     "DEFAULT_PERMUTATIONS",
+    "LEAF_PRIORITIES",
     "Sample",
     "SplitEval",
     "apply_split",
@@ -509,9 +606,11 @@ __all__ = [
     "gini",
     "group_by_leaf",
     "impurity",
+    "leaf_priority_score",
     "leaf_report",
     "majority_label",
     "make_samples",
+    "node_report",
     "permutation_p_value",
     "route",
     "select_leaf",

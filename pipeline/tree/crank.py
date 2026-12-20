@@ -101,6 +101,12 @@ class TreeConfig:
     carry_over: int = 1
     splits_per_cycle: int = 1
     criterion: str = "gini"
+    # Which leaf to try next (docs/DESIGN-impurity-guided-growth.md):
+    # "errors" (most fit errors, the original rule) or "impurity" (largest
+    # weighted impurity mass, best-first growth). fp_cost weighs negatives
+    # (possible false positives) in that mass and in the node purity table.
+    leaf_priority: str = "errors"
+    fp_cost: float = 1.0
     min_gain: float = 0.01
     min_leaf: int = 3
     max_depth: int = 4
@@ -160,6 +166,10 @@ class TreeConfig:
             raise ValueError("gate_reask must be 0..5")
         if self.criterion not in growth.CRITERIA:
             raise ValueError(f"criterion must be one of {growth.CRITERIA}")
+        if self.leaf_priority not in growth.LEAF_PRIORITIES:
+            raise ValueError(f"leaf_priority must be one of {growth.LEAF_PRIORITIES}")
+        if self.fp_cost <= 0:
+            raise ValueError("fp_cost must be positive")
         if self.min_leaf < 1 or self.max_depth < 1 or self.max_leaves < 2:
             raise ValueError("min_leaf >= 1, max_depth >= 1 and max_leaves >= 2 are required")
         if not (0 <= self.chance_alpha < 1):
@@ -1148,6 +1158,12 @@ class TreeCrank:
                 cycle["leaves"] = growth.leaf_report(
                     self.tree, by_leaf, n_models=len(cfg.models), criterion=cfg.criterion
                 )
+                # Purity of every node on the fit items seen so far (truth
+                # mix, recall, FPR, F1, accuracy, split potential).
+                cycle["nodes"] = growth.node_report(
+                    self.tree, samples, decisions, positive_class=self.task.positive_class,
+                    fp_cost=cfg.fp_cost, criterion=cfg.criterion,
+                )
 
                 stop_reason: str | None = None
                 for j in range(cfg.splits_per_cycle):
@@ -1157,6 +1173,8 @@ class TreeCrank:
                     leaf_id = growth.select_leaf(
                         self.tree, by_leaf, n_models=len(cfg.models), min_leaf=cfg.min_leaf,
                         max_depth=cfg.max_depth, skip=failed_leaves,
+                        priority=cfg.leaf_priority, criterion=cfg.criterion,
+                        positive_class=self.task.positive_class, fp_cost=cfg.fp_cost,
                     )
                     if leaf_id is None:
                         stop_reason = "no leaf is eligible to split"

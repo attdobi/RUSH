@@ -134,13 +134,40 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Extra drafter calls per split attempt that see measured results "
                          "of the earlier candidates (0 = one drafter call per cycle, "
                          "matching the knowledge-graph loop).")
-    ap.add_argument("--carry-over", type=int, default=1,
+    ap.add_argument("--carry-over", type=int, default=None,
                     help="Best rejected questions per leaf that are asked again, on more "
-                         "fit items, the next time that leaf is tried (default 1; 0 = off). "
-                         "They join that attempt's chance-test family and the gate still "
-                         "decides.")
+                         "fit items, the next time that leaf is tried (default 1 in tree "
+                         "mode, 0 in boost mode; 0 = off). They join that attempt's "
+                         "chance-test family and the gate still decides.")
     ap.add_argument("--splits-per-cycle", type=int, default=1)
     ap.add_argument("--criterion", choices=list(CRITERIA), default="gini")
+    ap.add_argument("--leaf-priority", choices=["errors", "impurity"], default="errors",
+                    help="Which leaf to split next: errors (most fit errors, default) or "
+                         "impurity (largest weighted impurity mass = best-first growth; "
+                         "see docs/DESIGN-impurity-guided-growth.md).")
+    ap.add_argument("--fp-cost", type=float, default=1.0,
+                    help="Weight of a negative (a possible false positive) in the "
+                         "impurity priority, the node purity table and, in boost mode, "
+                         "the loss. 1 = neutral.")
+    ap.add_argument("--mode", choices=["tree", "boost"], default="tree",
+                    help="tree (one decision tree, default) or boost (gradient-boosted "
+                         "question trees, binary tasks; docs/DESIGN-impurity-guided-growth.md).")
+    ap.add_argument("--boost-gate", choices=["soft", "hard"], default="soft",
+                    help="boost: soft = recall/FPR as guardrails, improvement in the "
+                         "validation log loss with a sign test; hard = the tree rule.")
+    ap.add_argument("--learning-rate", type=float, default=0.5, help="boost: eta.")
+    ap.add_argument("--reg-lambda", type=float, default=1.0, help="boost: L2 on leaf weights.")
+    ap.add_argument("--min-split-loss", type=float, default=0.0, help="boost: gamma.")
+    ap.add_argument("--min-child-weight", type=float, default=1.0,
+                    help="boost: hessian each child must keep.")
+    ap.add_argument("--boost-depth", type=int, default=2, choices=[1, 2],
+                    help="boost: depth of each round's tree.")
+    ap.add_argument("--hard-n", type=int, default=10,
+                    help="boost: hardest training images (largest |g|) shown to the drafter.")
+    ap.add_argument("--easy-n", type=int, default=5,
+                    help="boost: confidently right training images shown to the drafter.")
+    ap.add_argument("--seed-weight", type=float, default=1.0,
+                    help="boost: points of the seed tree's leaves (rule 0).")
     ap.add_argument("--min-gain", type=float, default=0.01)
     ap.add_argument("--min-leaf", type=int, default=3,
                     help="Minimum images each child of a split must keep.")
@@ -228,12 +255,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
                  live: bool) -> TreeConfig:
-    return TreeConfig(
+    boost_mode = getattr(args, "mode", "tree") == "boost"
+    carry_over = args.carry_over if args.carry_over is not None else (0 if boost_mode else 1)
+    extra: dict[str, Any] = {}
+    cls: type[TreeConfig] = TreeConfig
+    if boost_mode:
+        from pipeline.tree.boost_crank import BoostConfig
+
+        cls = BoostConfig
+        extra = dict(boost_gate=args.boost_gate, learning_rate=args.learning_rate,
+                     reg_lambda=args.reg_lambda, min_split_loss=args.min_split_loss,
+                     min_child_weight=args.min_child_weight, boost_depth=args.boost_depth,
+                     hard_n=args.hard_n, easy_n=args.easy_n, seed_weight=args.seed_weight)
+    return cls(
+        **extra,
         area=args.area, models=models, seed=seed, drafter_model=args.drafter_model,
         k_max=args.k_max, batch_n=args.batch_n, candidates=args.candidates,
-        refine_rounds=args.refine_rounds, carry_over=args.carry_over,
+        refine_rounds=args.refine_rounds, carry_over=carry_over,
         splits_per_cycle=args.splits_per_cycle,
-        criterion=args.criterion, min_gain=args.min_gain, min_leaf=args.min_leaf,
+        criterion=args.criterion, leaf_priority=args.leaf_priority, fp_cost=args.fp_cost,
+        min_gain=args.min_gain, min_leaf=args.min_leaf,
         max_depth=args.max_depth, max_leaves=args.max_leaves,
         chance_alpha=args.chance_alpha, permutations=args.permutations,
         epsilon=args.epsilon, gate_objective=args.gate_objective,
@@ -399,6 +440,73 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     }
 
 
+def estimate_boost(config: Any, plan: dict[str, Any], init_tree: DecisionTree | None
+                   ) -> dict[str, Any]:
+    """Worst-case router and drafter calls of a boost run, priced like the
+    tree estimate. Every round is taken to be accepted (so every gate image
+    is asked the new questions); re-asks of flipped gate images are not
+    counted. NOT a measurement."""
+    from pipeline.providers.pricing import compute_call_cost
+
+    m = len(config.models)
+    fit_n, gate_n, val_n = (len(plan[f"{r}_ids"]) for r in ("fit", "gate", "validation"))
+    has_seed = bool(init_tree is not None and init_tree.question_nodes())
+    fit_seen = 0
+    fit_calls = candidate_calls = gate_calls = 0
+    for k in range(1, config.k_max + 1):
+        batch = min(config.batch_n, fit_n - fit_seen)
+        fit_seen += batch
+        if has_seed or k > 1:
+            fit_calls += batch * m              # rule questions on the new images
+        candidate_calls += fit_seen * m         # all candidates in one call
+        gate_calls += gate_n * m                # the round's new questions
+    calls = {
+        "gate_baseline": gate_n * m if has_seed else 0,
+        "fit": fit_calls, "candidates": candidate_calls, "gate": gate_calls,
+        "validation": 2 * val_n * m if config.validation_final else 0,
+    }
+    router_calls = sum(calls.values())
+    image_tokens = EST_IMAGE_TOKENS.get(config.area, EST_IMAGE_TOKENS["default"])
+    prompt_tokens = (len(ROUTER_SYSTEM_PROMPT) + len(ROUTER_USER_INSTRUCTIONS)) // 4
+    questions = max(config.candidates, (init_tree.n_questions if init_tree else 0)
+                    + config.k_max * (3 if config.boost_depth == 2 else 1))
+    input_tokens = prompt_tokens + EST_QUESTION_TOKENS * questions + image_tokens
+    per_model = {mid: _router_call_cost(mid, input_tokens=input_tokens) for mid in config.models}
+    per_model_calls = router_calls / max(1, m)
+
+    def _total(key: str) -> float | None:
+        if any(per_model[mid][key] is None for mid in config.models):
+            return None
+        return round(sum(per_model[mid][key] * per_model_calls for mid in config.models), 4)
+
+    drafter_calls = config.k_max * DRAFTER_PARSE_ATTEMPTS
+    unit = compute_call_cost(config.drafter_model, EST_DRAFTER_INPUT_TOKENS,
+                             EST_DRAFTER_OUTPUT_TOKENS, image_count=0)
+    drafter_cost = None if unit is None else round(unit * drafter_calls, 4)
+    assumed, bound = _total("assumed"), _total("bound")
+    return {
+        "kind": "estimate (no call was made)",
+        "mode": "boost",
+        "area": config.area,
+        "models": list(config.models),
+        "items": {"fit": fit_n, "gate": gate_n, "validation": val_n},
+        "worst_case_router_calls": {**calls, "total": router_calls},
+        "worst_case_drafter_calls": drafter_calls,
+        "router_cost_usd": {"assumed": assumed, "upper_bound": bound},
+        "drafter_cost_usd_assumed": drafter_cost,
+        "total_cost_usd_assumed": (None if assumed is None or drafter_cost is None
+                                   else round(assumed + drafter_cost, 4)),
+        "total_cost_usd_upper_bound": (None if bound is None or drafter_cost is None
+                                       else round(bound + drafter_cost, 4)),
+        "assumptions": {
+            "router_input_tokens_per_call": input_tokens,
+            "every_round_accepted": True,
+            "gate_reasks": "not counted (only the gate images a round flips)",
+            "drafter_images": "not priced (hard_n + easy_n images per drafter call)",
+        },
+    }
+
+
 # ---------------------------------------------------------------------------
 # --document-final: the same tree, executed by the ordinary judge panel
 
@@ -487,6 +595,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.document_final and not args.validation_final:
         print(f"{tag} --document-final needs --validation-final", file=sys.stderr)
         return 2
+    boost_mode = args.mode == "boost"
+    if boost_mode and args.document_final:
+        print(f"{tag} --document-final is for a single tree, not --mode boost",
+              file=sys.stderr)
+        return 2
+    if boost_mode and args.area == MNIST_POLICY_AREA:
+        print(f"{tag} --mode boost needs a binary task (MNIST would need one score per "
+              "class; not built)", file=sys.stderr)
+        return 2
     if live and args.simulate_accuracy is not None:
         print(f"{tag} --simulate-accuracy is for dry runs only", file=sys.stderr)
         return 2
@@ -555,10 +672,13 @@ def main(argv: list[str] | None = None) -> int:
             area=area, classes=task.classes, label=label, version="t0", meta={"init": "stump"}
         )
 
+    if boost_mode and args.init_tree is None:
+        init_tree = None  # an empty model: base score 0, no rule yet
     if args.estimate:
-        print(json.dumps(
-            estimate_run(config, plan, init_tree, document_final=args.document_final), indent=1
-        ))
+        estimate = (estimate_boost(config, plan, init_tree) if boost_mode else
+                    estimate_run(config, plan, init_tree,  # type: ignore[arg-type]
+                                 document_final=args.document_final))
+        print(json.dumps(estimate, indent=1))
         return 0
 
     planned = [*plan["fit_ids"], *plan["gate_ids"], *plan["validation_ids"]]
@@ -610,7 +730,12 @@ def main(argv: list[str] | None = None) -> int:
                            "the simulator, not a model or a policy",
             }
         routers = [FakeRouter(m, strategy=strategy) for m in models]
-        drafter_chat = fake_question_drafter()
+        if boost_mode:
+            from pipeline.tree.boost import fake_boost_drafter
+
+            drafter_chat = fake_boost_drafter()
+        else:
+            drafter_chat = fake_question_drafter()
 
     def _image_loader(image_id: str) -> dict[str, Any] | None:
         from pipeline.labeling.image_prep import prepare_image
@@ -627,14 +752,21 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     mode = "LIVE" if live else ("dry-run (simulated signal)" if "simulation" in notes else "dry-run")
+    start_label = ("empty boosted model" if init_tree is None else
+                   f"{init_tree.version} ({init_tree.n_leaves} leaf/leaves)")
     print(
         f"{tag} {experiment_id} (seed {seed}): routers {', '.join(models)} | "
-        f"{init_tree.version} ({init_tree.n_leaves} leaf/leaves) -> k_max {args.k_max} | "
+        f"{'boost ' if boost_mode else ''}{start_label} -> k_max {args.k_max} | "
         f"fit {len(plan['fit_ids'])} / gate {len(plan['gate_ids'])} / "
         f"validation {len(plan['validation_ids'])} | {mode}",
         flush=True,
     )
-    crank = TreeCrank(
+    crank_cls: Any = TreeCrank
+    if boost_mode:
+        from pipeline.tree.boost_crank import BoostCrank
+
+        crank_cls = BoostCrank
+    crank = crank_cls(
         config=config, plan=plan, truth=truth, images=images, task=task, routers=routers,
         drafter_chat=drafter_chat, out_dir=out_dir, experiment_id=experiment_id,
         init_tree=init_tree, image_loader=_image_loader, drafter_usage=usage,
@@ -670,8 +802,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{tag} document readout not scored: "
               f"{document.get('skipped') or document.get('error')}")
     print(f"{tag} state: {out_dir / 'experiment.json'}")
-    print(f"{tag} final tree: {out_dir / 'tree.final.json'} "
-          f"(readable: {out_dir / 'policy' / (area + '.tree.md')})")
+    if boost_mode:
+        print(f"{tag} final model: {out_dir / 'boost.final.json'} "
+              f"(scorecard: {out_dir / 'policy' / (area + '.boost.md')})")
+    else:
+        print(f"{tag} final tree: {out_dir / 'tree.final.json'} "
+              f"(readable: {out_dir / 'policy' / (area + '.tree.md')})")
     if "simulation" in notes:
         print(f"{tag} NOTE: simulated signal. These numbers are not measurements.")
     if state["status"] == "completed":

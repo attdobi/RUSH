@@ -1,0 +1,185 @@
+# Impurity-guided growth for trees and knowledge graphs
+
+Written 2026-12-20 for Attila's request (13:29 UTC): "At difficult boundaries, decisions, new splits should be created. Like a gini index or entropy in random forest. Like each node in the KG has purity (f1, recall, fpr, accuracy stats .. etc). Use a tree growth optimizer and document it. ... think xgb gb decision trees. We should have a similar method for growing our knowledge graph already." Isolation-forest style mining of hard items is left for later (section 9).
+
+Set names as in the README: **training** (fit), **validation** (the gate set, part of development), **benchmark (test)** (locked, scored once at the end). Nothing here changes the gate's recall/FPR rule for the existing arms, and every new behavior is behind a flag whose default keeps today's runs as they were.
+
+## 1. Why
+
+On the 200 benchmark images of 2026-12-20 the single tree lost to the graph: 158 right against 173 at four questions, and 152 at six questions with false alarms up from 3% to 36%. Depth is not the main cause. Two things are:
+
+1. **Leaves starve.** With 100 training images, a leaf three questions down sees a handful of them. The question chosen there is chosen on that handful.
+2. **Hard routing.** One wrong yes or no from a router sends an image down the wrong subtree, and nothing downstream can correct it.
+
+Both arms also share one blind spot, visible in the purity tables of section 7: AI images that show none of the listed artifacts fall into the policy's negative default (the graph's `GA.negative.authentic_photo`, the tree's last "no" leaf).
+
+## 2. Node purity: one record for every node of either arm
+
+A node is any place decisions pass through. Its **evidence** is the (image, judge or router) samples that reached it:
+
+| Arm | Node | Evidence |
+| --- | --- | --- |
+| Tree | question node or leaf | samples whose decision path passes through it, with the label the whole tree gave them |
+| Graph | policy node (`GA.*`, `MD.*`) | decisive judge votes that cite it (`l2_label` or `policy_citations`); a vote citing three nodes is evidence for each |
+
+From the evidence, `pipeline/experiment/purity.py` (`node_purity`) computes the same record for both:
+
+* **Truth mix:** class counts, Gini `1 - sum p_c^2`, entropy `-sum p_c log2 p_c`, minority share.
+* **Decisions:** TP, FP, TN, FN for the positive class (gen_ai), recall, FPR, precision, F1, accuracy. MNIST gets one-vs-rest macro rates over the classes present at the node.
+* **Errors and error mass:** wrong decisions, each weighted by its sample weight.
+* **Split potential:** the weighted impurity mass `W * I_w`. It is the largest weighted impurity decrease any split of the node can reach (a split into pure children takes the impurity to zero), so it is an upper bound on what growing there can gain.
+* **Gradient sums** when soft scores exist (judge confidence turned into P(gen_ai), or a boosted model's probability): `G = sum c(p - y)`, `H = sum c p(1 - p)`.
+* **Hint** (advisory), read against what the node mostly decides: `split` (both error kinds at a mixed node, or a node that mostly says *negative* where positives hide: carve them out with a child rule or exception), `narrow` (a positive node whose errors are false alarms), `broaden` (a positive node that still misses, or a negative node whose errors are false alarms), `fix` (multiclass, not mixed), `keep` (no errors).
+
+**Cost weights.** `fp_cost` weighs each negative sample (a possible false positive) against a positive one, in the error mass, the impurity and (section 5) the loss. 1 is neutral; 2 makes nodes whose errors are false alarms rank first. The gate still holds FPR on its own.
+
+## 3. Where to grow: best-first by potential
+
+CART grows depth-first by a fixed order; LightGBM (leaf-wise) and XGBoost's `lossguide` policy grow the leaf whose best split gains the most. We cannot know a leaf's best split before paying for candidate questions, so we rank by the bound:
+
+* **Tree** (`--leaf-priority impurity`): the eligible leaf with the largest split potential `W * I_w`. The original rule (`errors`, still the default) picks the leaf with the most wrong samples. The two differ when a big leaf is only mildly mixed against a small one that is half and half: errors pick the second, impurity the first, because a split of the first can clean up more mass.
+* **Graph** (`--strategy impurity_focus`): the node with the largest weighted **error mass** among nodes where at least two judges erred (one model's quirk never picks the target; a single-judge fallback is flagged). Error mass rather than impurity, because a graph node's decisions differ sample by sample: what a perfect fix of the node could remove is its errors.
+
+## 4. How the graph grows at the target
+
+With `--strategy impurity_focus` each cycle of `scripts/run_experiment.py`:
+
+1. builds the purity table on the cycle's **training** batch (never validation or benchmark), and records it on the cycle (`node_purity`) whatever the strategy;
+2. picks the growth target (`growth_target`: node, hint, purity record, runner-up nodes);
+3. takes the misaligned anchors from the target's errors first (largest |g| first), then fills the budget from the other errors; the aligned anchors are the target's correct calls first (the other side of the boundary);
+4. sends the drafter the target in its packet and one extra paragraph of instructions (`exp.GROWTH_TARGET_GUIDANCE`): grow the policy at this node the way a tree splits its most impure leaf (split: add a child node or exception with a sharper observable condition; narrow; broaden);
+5. gates the edit exactly as today.
+
+This is the knowledge-graph reading of gradient boosting: each judge vote has a residual `g = p - y` (confidence-weighted, as `exp.vote_gradient` already defined in July), the node's evidence aggregates them, and the edit is drafted where the residual mass concentrates. Without the flag the packet and the system prompt are byte-for-byte what they were.
+
+## 5. Boosted question trees (the XGBoost arm)
+
+`pipeline/tree/boost.py` (model and math) and `pipeline/tree/boost_crank.py` (the run loop), started with `scripts/run_tree_experiment.py --mode boost`.
+
+### The model
+
+```
+F(x) = base + sum over rules m of w_m(leaf_m(x))        margin (log-odds)
+P(gen_ai | x) = sigmoid(F(x));  label = gen_ai  iff  F(x) > threshold (0)
+```
+
+Each rule is a small tree (a stump, or depth 2) of yes/no questions, and each of its leaves carries points. The seed tree (v0.1 compiled, `--init-tree`) becomes rule 0 with +1 or -1 per leaf, so the starting model decides exactly as the seed tree does. The model prints as a points scorecard (`policy/<area>.boost.md`) a person can apply by hand, and every (image, router) decision is traced rule by rule with its answers and points (`traces/boost-<role>-<version>.jsonl`).
+
+### One round (one cycle)
+
+With the logistic loss and weights `c_i = fp_cost` for negatives, 1 for positives:
+
+```
+p_i = sigmoid(F(x_i)),   g_i = c_i (p_i - y_i),   h_i = c_i p_i (1 - p_i)
+```
+
+1. The drafter sees the **hard** training images (largest mean |g| across routers: the difficult boundary, default 10) and a seeded sample of **easy** ones (right with confidence, default 5), as images when the drafter context includes them, plus the current scorecard. It proposes up to `--candidates` questions.
+2. The routers answer every candidate on **every** training image seen so far, all candidates in one call per (image, router).
+3. Split finding is XGBoost's exact greedy rule with the candidate questions as features:
+   ```
+   gain(q) = 1/2 [ G_yes^2/(H_yes+lambda) + G_no^2/(H_no+lambda) - G^2/(H+lambda) ] - gamma
+   w_leaf  = - eta * G_leaf / (H_leaf + lambda)
+   ```
+   The best valid candidate is the root; at depth 2 each branch takes the best other candidate on its own samples, at no extra call.
+4. Guards: each child keeps `min_child_weight` of hessian and `min_leaf` effective images; a permutation test (residuals shuffled across images, within images seen by the same routers) at `chance_alpha / n_candidates`.
+5. The candidate model faces the validation (gate) images (section 6).
+
+Why this answers section 1: every question is chosen on all training images, not on a leaf's handful; and a wrong answer moves an image's score by one rule's points instead of sending it down the wrong subtree. Unknown answers follow the node's default branch, as in the tree.
+
+Defaults (`BoostConfig`): `learning_rate` 0.5, `reg_lambda` 1, `min_split_loss` 0, `min_child_weight` 1, `boost_depth` 2, `hard_n` 10, `easy_n` 5, `seed_weight` 1, `carry_over` 0 (a near miss re-scored on the same samples is biased, found for the tree arm on 2026-12-20). Binary tasks only for now: MNIST needs one score per class (softmax boosting), not built.
+
+## 6. The gate for a boosted round: a decision for Attila
+
+A boosting round moves every image's score a little. From a seed at plus or minus 1 a single round rarely flips a decision, so under today's rule ("recall or FPR must strictly improve", with the flip check) nearly every early round is refused even when it helps: in the simulation below the hard gate accepted 0.6 rounds per run against 4.6 for the soft gate.
+
+Two gates are built (`--boost-gate`):
+
+* **soft** (default in boost mode): recall and FPR stay the guardrails, each within its tolerance (0.03) of the current model and of the run's start, and no more images may go right to wrong than wrong to right; the **improvement** must show in the validation log loss, with a one-sided sign test over the images whose loss moved (p at most `gate_flip_alpha`, 0.10). This is how XGBoost's early stopping reads a validation set.
+* **hard**: the tree and graph rule, unchanged.
+
+This changes what "a gain" means for the new arm only, so it is Attila's call; the soft gate is the recommendation.
+
+## 7. What the December runs already say (no new spend)
+
+Computed with `scripts/node_purity_report.py` from answers paid for on 2026-12-20, development images only (training plus validation; the benchmark was not read).
+
+**Graph, v0.1**, 200 development images, Gemini 3.1 Flash-Lite (one image per call) and Luna low (ten per call, mixed) merged as a two-judge panel; samples are votes:
+
+| node | votes | AI / real | gini | recall | FPR | acc | errors | judges wrong | hint |
+|---|---|---|---|---|---|---|---|---|---|
+| GA.negative.authentic_photo | 244 | 62 / 182 | 0.38 | 0.11 | 0.01 | 0.77 | 56 | 2 | split |
+| GA.root | 76 | 61 / 15 | 0.32 | 0.79 | 0.20 | 0.79 | 16 | 2 | broaden |
+| GA.boundary.cgi_game_render | 29 | 25 / 4 | 0.24 | 0.48 | 0.00 | 0.55 | 13 | 2 | split |
+| GA.surface_texture.plastic_skin | 119 | 72 / 47 | 0.48 | 0.89 | 0.11 | 0.89 | 13 | 2 | split |
+| GA.visual_artifacts.repeated_details | 49 | 34 / 15 | 0.42 | 0.88 | 0.40 | 0.80 | 10 | 2 | split |
+| GA.boundary.low_quality_uncertain | 20 | 11 / 9 | 0.49 | 0.36 | 0.00 | 0.65 | 7 | 2 | split |
+| GA.boundary.photo_editing | 40 | 19 / 21 | 0.50 | 0.74 | 0.00 | 0.88 | 5 | 2 | split |
+| GA.visual_artifacts.anatomy.hands | 47 | 31 / 16 | 0.45 | 0.97 | 0.12 | 0.94 | 3 | 2 | split |
+
+(Seven more nodes have three errors or fewer.) The growth target is `GA.negative.authentic_photo`: a quarter of the votes that cite it are on AI images, and those are called real 89% of the time. The CGI/render boundary node is the July failure again (stylized AI art routed to not_gen_ai): 25 of its 29 votes are on AI images and half of them are missed.
+
+**Tree**, run `texp-20261220T043111-6391ea` (the 100-image run that grew two splits under the old F1 gate), read on its 100 validation images by both routers:
+
+* t0 (the v0.1 seed chain): the last "no" leaf holds 68 AI and 99 real samples, labeled not_gen_ai. It is the same blind spot as `authentic_photo`.
+* t1 split that leaf on "a thin bright outline tracing the main subject's edge". Its yes child got 41 AI and 37 real samples (Gini 0.50, as mixed as a coin) and was labeled gen_ai, which is where FPR jumped from 0.01 to 0.38 on these validation images. The split was chosen by Gini gain on the few training images at that leaf; on validation it separates nothing.
+
+Both arms point at the same boundary: AI images with no visible artifact from the current list.
+
+## 8. Simulation (no model called; not a measurement)
+
+`scripts/simulate_growth_rules.py`: every drafted question is a weak, noisy cue (`pipeline/tree/simulate.py` `weak_signal_strategy`: yes-rate 0.5 plus or minus s/2 by class, s below a cap, 5% router flips); the same plan (100 training, 100 validation, 200 benchmark), seed tree, drafter, two routers, 20 new training images per cycle, 10 cycles and recall/FPR gate for every arm; 8 seeds.
+
+| arm | benchmark accuracy (min to max) | recall | FPR | rounds or splits accepted |
+|---|---|---|---|---|
+| tree, leaf by errors | 0.586 (0.418 to 0.774) | 0.599 | 0.427 | 0.0 |
+| tree, leaf by impurity | 0.589 (0.418 to 0.774) | 0.630 | 0.456 | 0.1 |
+| boosted, hard gate | 0.710 (0.549 to 0.774) | 0.733 | 0.313 | 0.6 |
+| boosted, soft gate | 0.816 (0.580 to 0.935) | 0.865 | 0.234 | 4.6 |
+
+Cues capped at s 0.6. With weaker cues (cap 0.35) every arm stays near its start (0.554) except boosted with the soft gate (0.594). What the simulation shows is mechanical, not a prediction: a single split moves a block of images at once, so its recall gain arrives with an FPR jump far beyond 0.03 and the gate refuses it; rounds of a sum move the score in small steps that the gate can accept. Whether real routers' cues behave like this is what the first paid run answers.
+
+## 9. Not built yet
+
+* **Isolation-forest style hard-item mining** (Attila: "for items that are difficult to classify ... these should generate new rules as well"). The ingredients are now recorded: per-item residuals (`hard` in each boosting round), per-node error mass, and per-item traces. A later step can score items by how isolated they are in answer space (few questions separate them from everything else) and by persistent |g| across rounds, and send those to the drafter as their own rule-generation batch.
+* MNIST boosting (softmax, one score per class), a refit of the seed rule's points on training data, and pruning.
+* Purity in the site's Prompt lab views: the records are in `experiment.json` (`cycles[].nodes` for trees, `cycles[].node_purity` and `growth_target` for graphs, `cycles[].round` for boosting). `pipeline/web/handlers_tree.py` sends an allow list of fields, so those must be added there first (UI thread).
+
+## 10. How to run it
+
+All commands are dry runs unless `--live --allow-spend --max-cost-usd` are given.
+
+```sh
+# Purity tables from runs already paid for (no call)
+python scripts/node_purity_report.py graph data/runs/<run_a> data/runs/<run_b> \
+    --split-plan data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json --role dev
+python scripts/node_purity_report.py tree data/tree-experiments/<texp-id> --tree t2 \
+    --split-plan data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json --role gate
+
+# Graph arm, grow at the most impure node
+python scripts/run_experiment.py ... --strategy impurity_focus [--fp-cost 2]
+
+# Tree arm, best-first by impurity mass
+python scripts/run_tree_experiment.py ... --leaf-priority impurity [--fp-cost 2]
+
+# Boosted question trees
+python scripts/run_tree_experiment.py ... --mode boost --init-tree data/seed-trees/<seed>.json \
+    [--boost-gate soft|hard] [--learning-rate 0.5] [--boost-depth 2] [--hard-n 10] [--easy-n 5]
+
+# The simulation of section 8
+python scripts/simulate_growth_rules.py --seeds 8
+```
+
+New flags and defaults:
+
+| Flag | Where | Default | Effect |
+| --- | --- | --- | --- |
+| `--strategy impurity_focus` | graph | `random_misalignment` (unchanged) | anchors and drafter target from the purity table |
+| `--fp-cost` | graph, tree, boost | 1 | weight of a negative in error mass, impurity and loss |
+| `--leaf-priority` | tree | `errors` (unchanged) | `impurity` = best-first by split potential |
+| `--mode` | tree runner | `tree` (unchanged) | `boost` runs the boosted arm |
+| `--boost-gate` | boost | `soft` | section 6 |
+| `--learning-rate`, `--reg-lambda`, `--min-split-loss`, `--min-child-weight`, `--boost-depth`, `--hard-n`, `--easy-n`, `--seed-weight` | boost | 0.5, 1, 0, 1, 2, 10, 5, 1 | section 5 |
+
+Recorded fields added (the old ones are unchanged): graph cycles `node_purity` (always) and `growth_target` (with the flag), config `fp_cost`; tree cycles `nodes` (purity of every node), config `leaf_priority` and `fp_cost`; boost runs `policy_kind: boosted_trees`, `cycles[].round` (hard and easy items, every candidate's G, H, gain, weights and guards, the gate with its `soft` block), `boost/` model versions, `boost.final.json`, the scorecard and the traces.
+
+**Cost of one boosted run** (from `--estimate`, priced at the per-call rates of 2026-12-20; no call was made): `--mode boost --k-max 5 --batch-n 20 --validation-final` on `Generative_AI.seed42.fit100.gate200.val200.json` with Luna and Gemini 3.1 Flash-Lite as routers and the default drafter asks at most 3,560 router calls (600 candidate, 160 new training, 2,000 validation, 800 benchmark for the start and final models) and 15 drafter calls: about $4.5 assumed, $7.4 upper bound. Re-asks of flipped validation images and drafter images are not priced. A seed tree (`--init-tree`) adds its questions on every image once.
