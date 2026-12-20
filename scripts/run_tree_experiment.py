@@ -128,8 +128,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "v0.1 bundle). Default: a one-leaf stump grown from labels alone.")
     ap.add_argument("--stump-label", default=None,
                     help="Label of the starting stump (default: the first class).")
-    ap.add_argument("--candidates", type=int, default=3,
-                    help=f"Candidate questions per drafter call (1-{MAX_CANDIDATES_HARD_CAP}).")
+    ap.add_argument("--candidates", type=int, default=None,
+                    help=f"Candidate questions per drafter call (1-{MAX_CANDIDATES_HARD_CAP}; "
+                         "default 3 in tree mode, 8 in boost mode).")
     ap.add_argument("--refine-rounds", type=int, default=0,
                     help="Extra drafter calls per split attempt that see measured results "
                          "of the earlier candidates (0 = one drafter call per cycle, "
@@ -149,6 +150,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Weight of a negative (a possible false positive) in the "
                          "impurity priority, the node purity table and, in boost mode, "
                          "the loss. 1 = neutral.")
+    # Drafter fixes (docs/drafter-acceptance-review.md, plan step G). Off by
+    # default in tree mode (runs stay comparable), on in boost mode.
+    ap.add_argument("--drafter-feedback", choices=["on", "off"], default=None,
+                    help="on: the drafter packet carries the gate rule, current recall "
+                         "and FPR, and every question tried so far with its measured "
+                         "separation and judge agreement (default off in tree mode, on "
+                         "in boost mode).")
+    ap.add_argument("--examples-mode", choices=["random", "contrast"], default=None,
+                    help="contrast: drafter examples come as pairs, a wrongly decided "
+                         "image next to one of the other class decided the same way "
+                         "(default random in tree mode, contrast in boost mode).")
+    ap.add_argument("--candidate-batching", choices=["per_question", "per_image"],
+                    default="per_question",
+                    help="tree: per_image asks every candidate about an image in one "
+                         "router call, so screening many candidates is cheap (boost "
+                         "mode always does).")
+    ap.add_argument("--screen-min-yes", type=int, default=None,
+                    help="A candidate needs at least this many yes answers to be chosen "
+                         "(default 0 = off in tree mode, 10 in boost mode).")
+    ap.add_argument("--screen-min-agreement", type=float, default=None,
+                    help="A candidate needs the judges to agree on at least this share "
+                         "of images (default 0 = off in tree mode, 0.7 in boost mode).")
     ap.add_argument("--mode", choices=["tree", "boost"], default="tree",
                     help="tree (one decision tree, default) or boost (gradient-boosted "
                          "question trees, binary tasks; docs/DESIGN-impurity-guided-growth.md).")
@@ -259,6 +282,21 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
                  live: bool) -> TreeConfig:
     boost_mode = getattr(args, "mode", "tree") == "boost"
     carry_over = args.carry_over if args.carry_over is not None else (0 if boost_mode else 1)
+
+    def _mode_default(value: Any, tree_default: Any, boost_default: Any) -> Any:
+        if value is not None:
+            return value
+        return boost_default if boost_mode else tree_default
+
+    drafter_fix = dict(
+        drafter_feedback=_mode_default(getattr(args, "drafter_feedback", None), "off", "on"),
+        examples_mode=_mode_default(getattr(args, "examples_mode", None), "random", "contrast"),
+        candidate_batching=getattr(args, "candidate_batching", None) or "per_question",
+        screen_min_yes=_mode_default(getattr(args, "screen_min_yes", None), 0, 10),
+        screen_min_agreement=_mode_default(getattr(args, "screen_min_agreement", None),
+                                           0.0, 0.7),
+    )
+    candidates = _mode_default(args.candidates, 3, 8)
     extra: dict[str, Any] = {}
     cls: type[TreeConfig] = TreeConfig
     if boost_mode:
@@ -272,7 +310,8 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
     return cls(
         **extra,
         area=args.area, models=models, seed=seed, drafter_model=args.drafter_model,
-        k_max=args.k_max, batch_n=args.batch_n, candidates=args.candidates,
+        **drafter_fix,
+        k_max=args.k_max, batch_n=args.batch_n, candidates=candidates,
         refine_rounds=args.refine_rounds, carry_over=carry_over,
         splits_per_cycle=args.splits_per_cycle,
         criterion=args.criterion, leaf_priority=args.leaf_priority, fp_cost=args.fp_cost,

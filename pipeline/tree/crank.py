@@ -60,6 +60,9 @@ SCHEMA = "rush-tree-experiment/1"
 GATE_MODES = ("metric", "off")
 ASK_SCOPES = ("path", "tree")
 PHASES = ("fit", "candidates", "gate", "validation", "repeat", "document")
+DRAFTER_FEEDBACK_MODES = ("off", "on")
+EXAMPLES_MODES = ("random", "contrast")
+CANDIDATE_BATCHING = ("per_question", "per_image")
 GATE_METRIC = "gate_system_macro_f1"
 
 
@@ -131,6 +134,25 @@ class TreeConfig:
     max_example_classes: int = 4
     drafter_context: str = exp.DEFAULT_DRAFTER_CONTEXT  # images too, since 2026-12-20
     allow_label_questions: bool = False
+    # Drafter fixes (plan step G of docs/drafter-acceptance-review.md, Attila
+    # 2026-12-20: "we're not learning good rules"). All off by default in the
+    # tree arm so its runs stay comparable; the boosted arm turns them on.
+    #   drafter_feedback "on": the packet carries the gate rule and current
+    #     recall/FPR (gate_context) and every question tried so far in the run
+    #     with its separation and judge agreement (tried_questions), and the
+    #     system prompt gains drafter_quality.DRAFTER_FEEDBACK_GUIDANCE.
+    #   examples_mode "contrast": the examples are pairs, a wrongly routed
+    #     image next to an image of the other class that ends at the same leaf.
+    #   candidate_batching "per_image": all candidate questions about an
+    #     image go to a router in one call (the boosted arm always does this).
+    #   screen_min_yes / screen_min_agreement: a candidate with fewer yes
+    #     answers, or judges agreeing on fewer images, cannot be chosen
+    #     (0 = off).
+    drafter_feedback: str = "off"
+    examples_mode: str = "random"
+    candidate_batching: str = "per_question"
+    screen_min_yes: int = 0
+    screen_min_agreement: float = 0.0
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -178,6 +200,14 @@ class TreeConfig:
             raise ValueError("epsilon and min_gain must be non-negative")
         if self.gate_mode not in GATE_MODES:
             raise ValueError(f"gate_mode must be one of {GATE_MODES}")
+        if self.drafter_feedback not in DRAFTER_FEEDBACK_MODES:
+            raise ValueError(f"drafter_feedback must be one of {DRAFTER_FEEDBACK_MODES}")
+        if self.examples_mode not in EXAMPLES_MODES:
+            raise ValueError(f"examples_mode must be one of {EXAMPLES_MODES}")
+        if self.candidate_batching not in CANDIDATE_BATCHING:
+            raise ValueError(f"candidate_batching must be one of {CANDIDATE_BATCHING}")
+        if self.screen_min_yes < 0 or not 0 <= self.screen_min_agreement <= 1:
+            raise ValueError("screen_min_yes must be >= 0 and screen_min_agreement in [0, 1]")
         if self.ask_scope not in ASK_SCOPES:
             raise ValueError(f"ask_scope must be one of {ASK_SCOPES}")
         if self.drafter_context not in {"text_only", "text_and_images"}:

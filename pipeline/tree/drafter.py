@@ -19,7 +19,7 @@ from typing import Any, Callable, Mapping, Sequence
 from pipeline.tree.model import DecisionTree, normalize_question, question_id
 
 MAX_QUESTION_CHARS = 300
-MAX_CANDIDATES_HARD_CAP = 8
+MAX_CANDIDATES_HARD_CAP = 10
 
 QUESTION_DRAFTER_SYSTEM_PROMPT = (
     "You are RUSH's decision-tree policy writer. The policy is a binary "
