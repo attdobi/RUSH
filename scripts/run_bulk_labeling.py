@@ -40,6 +40,7 @@ from pipeline.io_paths import (  # noqa: E402  (after sys.path edit)
 from pipeline.manifest import HOLDOUT_SPLITS, load_records, select_samples  # noqa: E402
 from pipeline.policy_render import parse_compressed_models  # noqa: E402
 from pipeline.providers._config import resolve_temperature  # noqa: E402
+from pipeline.runner import parse_batch_size_for  # noqa: E402
 from pipeline.runner import (  # noqa: E402
     DEFAULT_PROMPT_VERSION,
     ModelSpec,
@@ -114,6 +115,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="In-flight provider calls per provider (default 1; max recommended: 4).")
     parser.add_argument("--batch-size", type=int, default=20,
                         help="Images per logical provider batch (default 20).")
+    parser.add_argument("--batch-size-for", default="",
+                        help="Images per call for named judges, overriding --batch-size: "
+                             "model=N[,model=N]. Example: "
+                             "google/gemini-3.1-flash-lite=1 keeps Gemini at one image per "
+                             "call while the others batch.")
     parser.add_argument("--batch-order", choices=["mixed", "id"], default="mixed",
                         help="Which images share a multi-image call: mixed (default; a "
                              "fixed hash of the id, so batches are not grouped by source "
@@ -293,6 +299,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.batch_size < 1:
         print(f"[X2] --batch-size must be >= 1 (got {args.batch_size})", file=sys.stderr)
         return 2
+    try:
+        batch_size_overrides = parse_batch_size_for(args.batch_size_for)
+    except ValueError as exc:
+        print(f"[X2] --batch-size-for: {exc}", file=sys.stderr)
+        return 2
 
     if args.run_id is not None:
         # It names a directory under runs-root: keep it filesystem-safe.
@@ -404,6 +415,7 @@ def main(argv: list[str] | None = None) -> int:
         concurrency=args.concurrency,
         batch_size=args.batch_size,
         batch_order=args.batch_order,
+        batch_size_overrides=batch_size_overrides,
         allow_holdout=args.allow_holdout,
         dry_run=not args.live,
         reasoning_effort=args.reasoning_effort,

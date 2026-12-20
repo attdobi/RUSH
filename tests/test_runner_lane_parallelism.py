@@ -347,3 +347,34 @@ def test_batches_mix_images_instead_of_cutting_sorted_ids() -> None:
     assert [b[0][0].sample_id for b in single] == [s.sample_id for s in samples[:3]]
     with pytest.raises(ValueError):
         _build_work_batches(samples, spec, batch_size=10, batch_order="random")
+
+
+def test_batch_size_for_one_judge_only() -> None:
+    """2026-12-20: Gemini 3.1 Flash-Lite at one image per call, Luna batched."""
+    from pipeline.runner import _build_work_batches, parse_batch_size_for
+
+    assert parse_batch_size_for("google/gemini-3.1-flash-lite=1, openai/gpt-6-luna-low=25") == {
+        "google/gemini-3.1-flash-lite": 1, "openai/gpt-6-luna-low": 25}
+    assert parse_batch_size_for("") == {}
+    for bad in ("gemini", "=3", "m=0", "m=x"):
+        with pytest.raises(ValueError):
+            parse_batch_size_for(bad)
+    specs = [ModelSpec("openai/gpt-5.5"), ModelSpec("google/gemini-3.1-flash-lite")]
+    batches = _build_work_batches(_samples(20), specs, batch_size=10,
+                                  batch_size_overrides={"google/gemini-3.1-flash-lite": 1})
+    sizes = {}
+    for batch in batches:
+        sizes.setdefault(batch[0][1].model_id, []).append(len(batch))
+    assert sizes == {"openai/gpt-5.5": [10, 10], "google/gemini-3.1-flash-lite": [1] * 20}
+    # Batching one judge from a default of one image per call.
+    batches = _build_work_batches(_samples(4), specs, batch_size=1,
+                                  batch_size_overrides={"openai/gpt-5.5": 4})
+    assert sorted(len(b) for b in batches) == [1, 1, 1, 1, 4]
+
+
+def test_run_labeling_records_and_checks_batch_size_overrides(tmp_path) -> None:
+    from pipeline.runner import run_labeling
+
+    with pytest.raises(ValueError, match="not in this run's panel"):
+        run_labeling(models=["openai/gpt-5.5"], samples=_samples(2), runs_root=tmp_path,
+                     batch_size=2, batch_size_overrides={"google/x": 1})

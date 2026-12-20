@@ -87,6 +87,7 @@ _STOP_REQUESTED = False
 # Comma-separated judge ids labeling under the compressed policy render;
 # set once in main() and appended to every child argv (see _run_child).
 _COMPRESSED_MODELS_ARG: str = ""
+_BATCH_SIZE_FOR_ARG: str = ""
 # Cross-run label cache flag; set once in main() and appended to every child
 # argv. In practice only the fixed benchmark/baseline legs ever hit — every
 # candidate policy has fresh bytes, so its fingerprint never matches.
@@ -263,6 +264,10 @@ def _run_child(
         argv += ["--live", "--allow-spend"]
     if allow_holdout:
         argv += ["--allow-holdout"]
+    if _BATCH_SIZE_FOR_ARG:
+        # Images per call per judge (2026-12-20): Gemini 3.1 Flash-Lite reads
+        # worse with more images in a call, Luna better.
+        argv += ["--batch-size-for", _BATCH_SIZE_FOR_ARG]
     if _COMPRESSED_MODELS_ARG:
         # Per-judge policy render (policy-rendering × judge-scale axis): the
         # flagged judges label under the deterministic digest in EVERY child
@@ -552,6 +557,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--batch-size", type=int, default=10,
                     help="Images per provider batch inside child runs.")
+    ap.add_argument("--batch-size-for", default="",
+                    help="Images per call for named judges, overriding --batch-size: "
+                         "model=N[,model=N]. Measured 2026-12-20 on 200 development images "
+                         "in mixed batches: Gemini 3.1 Flash-Lite 168 right at 1 per call, "
+                         "154 at 10; Luna 118 at 1, 153 at 10. So "
+                         "google/gemini-3.1-flash-lite=1 with --batch-size 10.")
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--allow-spend", action="store_true")
     ap.add_argument("--holdout-final", action="store_true",
@@ -637,6 +648,20 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     global _COMPRESSED_MODELS_ARG
     _COMPRESSED_MODELS_ARG = ",".join(compressed_models)
+    from pipeline.runner import parse_batch_size_for
+
+    try:
+        batch_size_for = parse_batch_size_for(args.batch_size_for)
+    except ValueError as exc:
+        print(f"[experiment] --batch-size-for: {exc}", file=sys.stderr)
+        return 2
+    unknown_batch = sorted(set(batch_size_for) - set(models))
+    if unknown_batch:
+        print("[experiment] --batch-size-for names judges outside --models: "
+              + ", ".join(unknown_batch), file=sys.stderr)
+        return 2
+    global _BATCH_SIZE_FOR_ARG
+    _BATCH_SIZE_FOR_ARG = ",".join(f"{m}={n}" for m, n in sorted(batch_size_for.items()))
     global _LABEL_CACHE_ARG
     _LABEL_CACHE_ARG = bool(args.label_cache)
     if (args.drafter_model.startswith("google/")
@@ -779,6 +804,8 @@ def main(argv: list[str] | None = None) -> int:
         "gate_min_items": args.gate_min_items,
         "gate_flip_alpha": args.gate_flip_alpha,
         "gate_reask": args.gate_reask,
+        "batch_size": args.batch_size,
+        "batch_size_for": batch_size_for,
         "gate_basis": args.gate_basis,
         "strategy": args.strategy,
         "judge_models": models,

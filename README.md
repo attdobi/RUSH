@@ -38,6 +38,10 @@ RUSH splits labeled images into two pools, development and benchmark (test) (nam
 
 “Validation” always means the development pool’s gate set, never the benchmark. The validation set is read by every decision, so a policy slowly fits it; only the benchmark (test) set gives an unbiased number. A benchmark set that has been read many times becomes a second validation set, so keep a fresh one for the final claim. In the data files `dev_golden` is the development pool. A graph run without a split plan can read two benchmarks: the cross-run benchmark (the data’s `validation` split, the same images every run, `--validation-final`) and the locked benchmark (the `holdout` pool, `--holdout-final`). With a split plan, `--validation-final` reads the plan’s locked benchmark ids, drawn from `holdout`; the tree arm has one benchmark. The GenAI sampler’s separate `benchmark` split is a benchmark set too.
 
+### Images per call
+
+`--batch-size` sets how many images share one judge call (graph loop default 10), `--batch-size-for model=N` overrides it per judge, and `--batch-order mixed` (default) keeps a call from holding one class from one source. Measured on 200 development images in mixed batches (2026-12-20), right of 200: Gemini 3.1 Flash-Lite 168 at one image per call, 154 at 10, 140 at 25, 125 at 50; GPT-6 Luna low 118 at one, 153 at 10, 155 at 25, 144 at 50. Batching cuts cost per 1,000 images about 2.5 to 6 times, but it hurts Gemini and helps Luna, so use `--batch-size 10 --batch-size-for google/gemini-3.1-flash-lite=1`.
+
 ### The gate: recall and FPR, not F1
 
 Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and the decision tree loop (`scripts/run_tree_experiment.py`) accept an edit with a two-dimensional rule. The aim is to raise recall and lower FPR, while keeping time and cost down. A single F1 score can hide a trade: recall climbs while FPR slips, and the score still rises. In trust and safety work a rising FPR is the costly error, so F1 is no longer the gate.

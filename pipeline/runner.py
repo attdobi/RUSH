@@ -500,6 +500,7 @@ def _initial_manifest(
     dry_run: bool,
     batch_size: int = 20,
     batch_order: str = DEFAULT_BATCH_ORDER,
+    batch_size_overrides: dict[str, int] | None = None,
     effective_batches: int = 0,
     reasoning_effort: str | None = None,
     area: str = "Generative_AI",
@@ -543,6 +544,7 @@ def _initial_manifest(
         "concurrency": concurrency,
         "batch_size": batch_size,
         "batch_order": batch_order,
+        **({"batch_size_overrides": dict(batch_size_overrides)} if batch_size_overrides else {}),
         "effective_batches": effective_batches,
         "image_prep": {
             "longest_edge_px": IMAGE_PREP_LONGEST_EDGE_PX,
@@ -593,6 +595,28 @@ def _chunked(
 
 
 
+def parse_batch_size_for(text: str | None) -> dict[str, int]:
+    """``"model=N,model=N"`` -> ``{model: N}`` (images per call for those
+    judges only; 2026-12-20: Gemini 3.1 Flash-Lite lost 14 of 200 images
+    at 10 per call in mixed batches, while Luna gained)."""
+    out: dict[str, int] = {}
+    for part in (text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        model, sep, size = part.rpartition("=")
+        if not sep or not model.strip():
+            raise ValueError(f"expected model=N, got {part!r}")
+        try:
+            n = int(size)
+        except ValueError as exc:
+            raise ValueError(f"images per call must be a whole number, got {part!r}") from exc
+        if n < 1:
+            raise ValueError(f"images per call must be >= 1, got {part!r}")
+        out[model.strip()] = n
+    return out
+
+
 def _mixed_order(selected: list[SampleRecord]) -> list[SampleRecord]:
     return sorted(selected, key=lambda r: hashlib.sha256(
         (_BATCH_ORDER_SALT + r.sample_id).encode("utf-8")).hexdigest())
@@ -604,26 +628,34 @@ def _build_work_batches(
     *,
     batch_size: int,
     batch_order: str = DEFAULT_BATCH_ORDER,
+    batch_size_overrides: dict[str, int] | None = None,
 ) -> list[list[tuple[SampleRecord, ModelSpec]]]:
     """Build deterministic logical provider batches.
 
-    ``batch_size=1`` intentionally preserves the historical sample-major
-    dispatch order byte-for-byte. Larger batches group by model because one
-    provider batch call can only target one concrete model. Local models keep
-    singleton dispatch even when API models are batched. ``batch_order``
-    (:data:`BATCH_ORDERS`) says which images share a call.
+    One image per call for every judge intentionally preserves the
+    historical sample-major dispatch order byte-for-byte. Larger batches
+    group by model because one provider batch call can only target one
+    concrete model. Local models keep singleton dispatch even when API models
+    are batched. ``batch_size_overrides`` sets images per call for named
+    judges. ``batch_order`` (:data:`BATCH_ORDERS`) says which images share a
+    call.
     """
     if batch_order not in BATCH_ORDERS:
         raise ValueError(f"batch_order must be one of {BATCH_ORDERS}")
-    if batch_size == 1:
+    overrides = dict(batch_size_overrides or {})
+    sizes = {
+        spec.model_id: 1 if spec.model_id.startswith("local/")
+        else overrides.get(spec.model_id, batch_size)
+        for spec in model_specs
+    }
+    if all(n == 1 for n in sizes.values()):
         return [[(s, m)] for s in selected for m in model_specs]
 
     ordered = _mixed_order(selected) if batch_order == "mixed" else selected
     batches: list[list[tuple[SampleRecord, ModelSpec]]] = []
     for spec in model_specs:
         model_pairs = [(sample, spec) for sample in ordered]
-        spec_batch_size = 1 if spec.model_id.startswith("local/") else batch_size
-        batches.extend(_chunked(model_pairs, spec_batch_size))
+        batches.extend(_chunked(model_pairs, sizes[spec.model_id]))
     return batches
 
 
@@ -703,6 +735,7 @@ def run_labeling(
     compressed_models: frozenset[str] | set[str] | None = None,
     label_cache: bool = False,
     batch_order: str = DEFAULT_BATCH_ORDER,
+    batch_size_overrides: dict[str, int] | None = None,
 ) -> RunSummary:
     """Execute one labeling run.
 
@@ -820,8 +853,16 @@ def run_labeling(
 
     sample_ids_sorted = [r.sample_id for r in selected]
     expected = len(sample_ids_sorted) * len(model_specs)
+    overrides = dict(batch_size_overrides or {})
+    unknown_overrides = set(overrides) - {s.model_id for s in model_specs}
+    if unknown_overrides:
+        raise ValueError("batch_size_overrides not in this run's panel: "
+                         + ", ".join(sorted(unknown_overrides)))
+    if any(n < 1 for n in overrides.values()):
+        raise ValueError("batch_size_overrides must be >= 1")
     batches = _build_work_batches(selected, model_specs, batch_size=batch_size,
-                                  batch_order=batch_order)
+                                  batch_order=batch_order,
+                                  batch_size_overrides=overrides)
     effective_batches = len(batches)
     started_at = _utcnow_iso()
 
@@ -842,6 +883,7 @@ def run_labeling(
         concurrency=concurrency,
         batch_size=batch_size,
         batch_order=batch_order,
+        batch_size_overrides=overrides,
         effective_batches=effective_batches,
         expected_calls=expected,
         dry_run=dry_run,

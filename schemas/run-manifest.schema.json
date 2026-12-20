@@ -108,6 +108,11 @@
       "enum": ["mixed", "id"],
       "description": "Which images share a multi-image call: mixed (a fixed hash of the id, no grouping by source or class) or id (sorted ids, the order before 2026-12-20)."
     },
+    "batch_size_overrides": {
+      "type": "object",
+      "additionalProperties": {"type": "integer", "minimum": 1},
+      "description": "Images per call for named judges, overriding batch_size (for example Gemini 3.1 Flash-Lite at 1 while Luna batches)."
+    },
     "effective_batches": {
       "type": "integer",
       "minimum": 0,
