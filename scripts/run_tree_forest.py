@@ -112,6 +112,9 @@ def parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, list[str]]:
     ap.add_argument("--no-llm-merge", action="store_true")
     ap.add_argument("--readout-only", action="store_true",
                     help="Grow nothing; read out and merge the trees already there.")
+    ap.add_argument("--analyse-only", action="store_true",
+                    help="Free: no call at all. Re-score a finished forest from its stored "
+                         "answers and reuse its stored model merge.")
     ap.add_argument("--estimate", action="store_true")
     args, rest = ap.parse_known_args(argv)
     bad = [a for a in rest if a.split("=")[0] in RESERVED]
@@ -163,6 +166,7 @@ def _forest_facts(targs: argparse.Namespace, args: argparse.Namespace) -> dict[s
         "max_depth": targs.max_depth,
         "max_leaves": targs.max_leaves,
         "per_tree_max_cost_usd": args.per_tree_max_cost_usd,
+        "reserve_usd": args.reserve_usd,
     }
 
 
@@ -344,8 +348,9 @@ def _ledger_add(forest_dir: Path, key: str, usd: float) -> dict[str, float]:
 
 def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: list[Path],
             forest_dir: Path, *, live: bool, targs: argparse.Namespace,
-            budget: float | None) -> tuple[AnswerStore, dict[str, Any]]:
-    """Every tree's questions on every planned image, reusing the trees' answers."""
+            budget: float | None, ask: bool = True) -> tuple[AnswerStore, dict[str, Any]]:
+    """Every tree's questions on every planned image, reusing the trees' answers.
+    With ``ask`` False nothing is asked (a free re-analysis)."""
     store = AnswerStore(forest_dir / "answers.jsonl")
     seeded = 0
     for run_dir in tree_dirs:
@@ -355,7 +360,10 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
-            row = Answer(**json.loads(line))
+            try:
+                row = Answer(**json.loads(line))
+            except json.JSONDecodeError:
+                continue          # a torn line from a killed tree; asked again
             if row.error or store.has(row.image_key, row.question_id, row.model_id):
                 continue
             store.put(row)
@@ -392,15 +400,22 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
     spent = 0.0
     n_calls = n_errors = 0
     stopped = None
+    if not ask:
+        jobs = []
     for start in range(0, len(jobs), 40):
         if budget is not None and spent >= budget:
             stopped = f"readout stopped at ${spent:.2f}, the cap left for it"
             break
+        block = 0.0
         for call in ask_many(jobs[start:start + 40], concurrency=int(targs.concurrency)):
             store.put_call(call, phase="forest_readout")
-            spent += float(call.cost_usd or 0.0)
+            block += float(call.cost_usd or 0.0)
             n_calls += 1
             n_errors += 1 if call.error else 0
+        spent += block
+        if live:
+            # Booked block by block, so an abnormal stop leaves the books right.
+            _ledger_add(forest_dir, "readout_usd", block)
     return store, {"seeded_answers": seeded, "calls": n_calls, "errors": n_errors,
                    "cost_usd": round(spent, 6), "questions": len(questions),
                    "stopped": stopped}
@@ -408,13 +423,26 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
 
 def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: AnswerStore,
             forest_dir: Path, *, targs: argparse.Namespace, args: argparse.Namespace,
-            live: bool, budget: float | None) -> dict[str, Any]:
+            live: bool, budget: float | None,
+            reuse_llm: dict[str, Any] | None = None) -> dict[str, Any]:
     plan, truth, task, models = setup["plan"], setup["truth"], setup["task"], setup["models"]
     images = setup["images"]
     answers = answers_by_pair(store, images.values(), models)
     fit_ids, gate_ids, bench_ids = plan["fit_ids"], plan["gate_ids"], plan["validation_ids"]
-    fit_answers = {k: v for k, v in answers.items() if k[0] in set(fit_ids)}
     questions = forest.union_questions(trees)
+    # An image counts only when every judge answered every question: a
+    # readout cut short leaves later (benchmark) images unread, and an unread
+    # answer would send them down default branches.
+    complete = {i for i in images
+                if all(answers.get((i, m), {}).get(q) is not None
+                       for m in models for q in questions)}
+    coverage = {role: {"n": len(ids), "complete": sum(1 for i in ids if i in complete)}
+                for role, ids in (("training", fit_ids), ("validation", gate_ids),
+                                  ("benchmark", bench_ids))}
+    fit_ids = [i for i in fit_ids if i in complete]
+    gate_ids = [i for i in gate_ids if i in complete]
+    bench_ids = [i for i in bench_ids if i in complete]
+    fit_answers = {k: v for k, v in answers.items() if k[0] in set(fit_ids)}
     rule_of, pairs = forest.equivalence_clusters(list(questions), fit_answers)
 
     def _scores(tree: DecisionTree) -> dict[str, Any]:
@@ -462,7 +490,8 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
     if not args.no_llm_merge:
         merges["llm"] = _llm_merge(setup, trees, questions, rule_of, answers, tree_scores,
                                    forest_dir, targs=targs, args=args, live=live,
-                                   budget=budget, best_gate=best_gate, scores_fn=_scores)
+                                   budget=budget, best_gate=best_gate, scores_fn=_scores,
+                                   fit_ids=fit_ids, gate_ids=gate_ids, reuse=reuse_llm)
     return {
         "questions": [{"question_id": q, "question": t, **rule_of[q]}
                       for q, t in questions.items()],
@@ -472,18 +501,32 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
                                         or p["agreement"] <= 0.2]},
         "trees": {n: {"tree": t.to_dict(), "scores": tree_scores[n]} for n, t in trees.items()},
         "best_single_by_validation_accuracy": best,
+        "trees_without_splits": [n for n, tr in trees.items() if tr.n_questions == 0],
+        "coverage": coverage,
         "convergence": conv,
         "merges": merges,
     }
 
 
 def _llm_merge(setup, trees, questions, rule_of, answers, tree_scores, forest_dir, *,
-               targs, args, live, budget, best_gate, scores_fn) -> dict[str, Any]:
+               targs, args, live, budget, best_gate, scores_fn, fit_ids, gate_ids,
+               reuse=None) -> dict[str, Any]:
     from pipeline.policy_diff import call_and_parse_with_reask
     from pipeline.providers.pricing import compute_call_cost
 
-    plan, truth, task, models = setup["plan"], setup["truth"], setup["task"], setup["models"]
-    table = forest.question_table(questions, rule_of, trees, answers, truth, plan["fit_ids"])
+    truth, task, models = setup["truth"], setup["task"], setup["models"]
+    if reuse is not None:
+        # A free re-analysis: keep the model's merged tree and what it cost,
+        # score and gate it again on the current answers.
+        out = {k: v for k, v in reuse.items() if k not in ("scores", "gate_vs_best")}
+        out["reused"] = True
+        if reuse.get("tree"):
+            tree = DecisionTree.from_dict(reuse["tree"])
+            out.update({"scores": scores_fn(tree), "gate_vs_best": forest.gate_verdict(
+                forest.decide(tree, gate_ids, models, truth, answers), best_gate, truth,
+                task=task)})
+        return out
+    table = forest.question_table(questions, rule_of, trees, answers, truth, fit_ids)
     messages = forest.merge_messages(
         trees, table, classes=task.classes, max_depth=targs.max_depth,
         max_leaves=targs.max_leaves,
@@ -495,9 +538,24 @@ def _llm_merge(setup, trees, questions, rule_of, answers, tree_scores, forest_di
             return {"skipped": f"only ${budget:.2f} left of the cap"}
         from pipeline.providers.registry import get_chat_callable
 
-        chat = get_chat_callable(args.merge_model, usage_sink=usage)
+        paid_chat = get_chat_callable(args.merge_model, usage_sink=usage)
     else:
-        chat = forest.fake_merge_chat(trees)
+        paid_chat = forest.fake_merge_chat(trees)
+    replies: list[Any] = []
+
+    def _usage_cost() -> float:
+        return sum(compute_call_cost(r.get("model_id") or args.merge_model,
+                                     r.get("input_tokens"), r.get("output_tokens"),
+                                     image_count=0) or 0.0 for r in usage)
+
+    def chat(messages_in, **kw):
+        # No new attempt once the attempts so far have used the budget; each
+        # reply is kept for the audit trail.
+        if live and budget is not None and replies and _usage_cost() >= budget - 0.25:
+            raise RuntimeError(f"merge stopped: ${_usage_cost():.2f} of ${budget:.2f} used")
+        reply = paid_chat(messages_in, **kw)
+        replies.append(reply if isinstance(reply, (str, dict, list)) else str(reply))
+        return reply
     kwargs = dict(questions=questions, area=setup["area"], classes=task.classes,
                   max_depth=targs.max_depth, max_leaves=targs.max_leaves)
     error = None
@@ -510,11 +568,12 @@ def _llm_merge(setup, trees, questions, rule_of, answers, tree_scores, forest_di
             backoff_s=2.0)
     except Exception as exc:  # noqa: BLE001 - recorded, the rest of the readout stands
         error = f"{type(exc).__name__}: {exc}"[:400]
-    cost = sum(compute_call_cost(r.get("model_id") or args.merge_model,
-                                 r.get("input_tokens"), r.get("output_tokens"),
-                                 image_count=0) or 0.0 for r in usage)
+    cost = _usage_cost()
     (forest_dir / "merge.llm.messages.json").write_text(json.dumps(messages, indent=1),
                                                         encoding="utf-8")
+    (forest_dir / "merge.llm.replies.json").write_text(json.dumps(replies, indent=1,
+                                                                  default=str),
+                                                       encoding="utf-8")
     out: dict[str, Any] = {"model": args.merge_model, "effort": args.merge_effort,
                            "calls": len(usage) or 1, "cost_usd": round(cost, 6),
                            "usage": usage, "error": error}
@@ -523,7 +582,7 @@ def _llm_merge(setup, trees, questions, rule_of, answers, tree_scores, forest_di
         out.update({"tree": tree.to_dict(), "rationale": rationale,
                     "scores": scores_fn(tree),
                     "gate_vs_best": forest.gate_verdict(
-                        forest.decide(tree, plan["gate_ids"], models, truth, answers),
+                        forest.decide(tree, gate_ids, models, truth, answers),
                         best_gate, truth, task=task)})
     return out
 
@@ -543,6 +602,19 @@ def main(argv: list[str] | None = None) -> int:
     forest_id = args.forest_id or mint_forest_id()
     root = args.forest_root or (ROOT / "data" / "tree-forests")
     forest_dir = root / forest_id
+    prev_path = forest_dir / "forest.json"
+    prev = json.loads(prev_path.read_text(encoding="utf-8")) if prev_path.is_file() else None
+    if args.analyse_only:
+        if prev is None or not prev.get("runs"):
+            print(f"{TAG} --analyse-only needs a forest with finished trees in {forest_id}",
+                  file=sys.stderr)
+            return 2
+        return reanalyse(args, rest, targs, forest_dir, prev)
+    if prev is not None and prev.get("live") and not live:
+        print(f"{TAG} {forest_id} was grown live: a call without --live --allow-spend would "
+              "mix simulated answers into it. Use --analyse-only for a free re-analysis.",
+              file=sys.stderr)
+        return 2
     forest_dir.mkdir(parents=True, exist_ok=True)
     started = _utcnow()
     record: dict[str, Any] = {
@@ -585,9 +657,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{len(trees)} trees on {len(setup['images'])} images", flush=True)
     store, read = readout(setup, trees, [trees_dir / r["experiment_id"] for r in done],
                           forest_dir, live=live, targs=targs, budget=readout_budget)
-    spent += read["cost_usd"]
-    if live:
-        _ledger_add(forest_dir, "readout_usd", read["cost_usd"])
+    spent += read["cost_usd"]          # booked in the ledger block by block
     merge_budget = None if args.max_cost_usd is None else float(args.max_cost_usd) - spent
     result = analyse(setup, trees, store, forest_dir, targs=targs, args=args, live=live,
                      budget=merge_budget)
@@ -599,6 +669,45 @@ def main(argv: list[str] | None = None) -> int:
                    "readout": read, **result,
                    "cost_usd_total": round(spent + llm_cost, 6),
                    "finished_at": _utcnow()})
+    (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+    _print_summary(record)
+    return 0
+
+
+def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespace,
+              forest_dir: Path, prev: dict[str, Any]) -> int:
+    """Re-score a finished forest from its stored answers: no call, no spend.
+    The record before the first re-analysis is kept as forest.original.json."""
+    original = forest_dir / "forest.original.json"
+    if not original.is_file():
+        original.write_text(json.dumps(prev, indent=1), encoding="utf-8")
+    args.readout_only = True
+    rows = grow(args, rest, forest_dir, live=False)
+    trees_dir = forest_dir / "trees"
+    done = [r for r in rows if usable(r, trees_dir)]
+    if len(done) < 2:
+        print(f"{TAG} {len(done)} usable tree(s); nothing to re-analyse", file=sys.stderr)
+        return 2
+    setup = _setup(targs)
+    trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
+             for r in done}
+    store, read = readout(setup, trees, [trees_dir / r["experiment_id"] for r in done],
+                          forest_dir, live=False, targs=targs, budget=None, ask=False)
+    reuse = (prev.get("merges") or {}).get("llm")
+    if not reuse:
+        args.no_llm_merge = True       # never a new (or fake) merge call here
+    result = analyse(setup, trees, store, forest_dir, targs=targs, args=args, live=False,
+                     budget=None, reuse_llm=reuse or None)
+    record = dict(prev)
+    record.update({**_forest_facts(targs, args), "runs": rows, **result,
+                   "interrupted_trees": [r["tree"] for r in done
+                                         if r["status"] == INTERRUPTED],
+                   "reanalysed_at": _utcnow(),
+                   "reanalysis": {"seeded_answers": read["seeded_answers"], "calls": 0}})
+    for key in ("live", "max_cost_usd", "merge_model", "per_tree_max_cost_usd",
+                "reserve_usd"):
+        if key in prev:
+            record[key] = prev[key]     # what the run itself used
     (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     _print_summary(record)
     return 0
@@ -627,6 +736,10 @@ def _print_summary(record: dict[str, Any]) -> None:
     halves = record["merges"]["split_halves"]["convergence"]
     print(f"  split-half merges: decision agreement {halves['mean_decision_agreement']}, "
           f"rule Jaccard {halves['mean_rule_jaccard']}")
+    cov = record.get("coverage") or {}
+    if any(c["complete"] < c["n"] for c in cov.values()):
+        print("  NOTE: scored only on fully read images: " + ", ".join(
+            f"{role} {c['complete']} of {c['n']}" for role, c in cov.items()))
     print(f"{TAG} spend ${record['cost_usd_total']:.4f}")
 
 

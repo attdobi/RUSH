@@ -258,3 +258,30 @@ def test_answer_store_skips_a_torn_last_line(tmp_path: Path) -> None:
     path.write_text(src[0][:10] + "\n" + "\n".join(src[1:3]) + "\n")
     with pytest.raises(json.JSONDecodeError):
         AnswerStore(path)
+
+
+def test_analyse_only_is_free_reuses_the_model_merge_and_reports_coverage(tmp_path):
+    rtf = _script()
+    assert rtf.main(_forest_args(tmp_path)) == 0
+    out = tmp_path / "fexp-test"
+    record = json.loads((out / "forest.json").read_text())
+    record["live"] = True                      # as if it had been grown live
+    (out / "forest.json").write_text(json.dumps(record))
+    # A plain (simulated) call on a live forest is refused.
+    assert rtf.main(_forest_args(tmp_path, "--readout-only")) == 2
+    # Drop the readout's benchmark answers: the re-analysis must not ask for them.
+    bench = set(json.loads((ROOT / "data/split-plans/MNIST_Digits.seed42.fit100.gate100"
+                                    ".val200.json").read_text())["validation_ids"])
+    lines = (out / "answers.jsonl").read_text().splitlines()
+    kept = [ln for ln in lines if json.loads(ln)["image_id"] not in bench]
+    assert len(kept) < len(lines)
+    (out / "answers.jsonl").write_text("\n".join(kept) + "\n")
+    assert rtf.main(_forest_args(tmp_path, "--analyse-only")) == 0
+    after = json.loads((out / "forest.json").read_text())
+    assert len((out / "answers.jsonl").read_text().splitlines()) == len(kept)   # no call
+    assert (out / "forest.original.json").is_file() and after["reanalysed_at"]
+    assert after["live"] is True and after["cost_usd_total"] == record["cost_usd_total"]
+    assert after["merges"]["llm"]["reused"] is True and "scores" in after["merges"]["llm"]
+    cov = after["coverage"]
+    assert cov["training"]["complete"] == cov["training"]["n"]
+    assert cov["benchmark"]["complete"] < cov["benchmark"]["n"]

@@ -1122,6 +1122,8 @@ class TreeCrank:
             row = {"question": ev.question, "cycle_k": k, "where": leaf_id,
                    "separation": quality["separation"], "n_yes": quality["n_yes"],
                    "router_agreement": quality["router_agreement"], "outcome": outcome}
+            if quality.get("separation_class") is not None:
+                row["separation_class"] = quality["separation_class"]
             self._tried_rows.append(row)
             if ev is best:
                 chosen_row = row

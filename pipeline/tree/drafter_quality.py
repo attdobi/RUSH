@@ -159,6 +159,9 @@ def tried_table(rows: Sequence[Mapping[str, Any]], *,
             "n_yes": row.get("n_yes"),
             "outcome": row.get("outcome"),
         }
+        if row.get("separation_class") is not None:
+            # Ten classes: the digit the separation is measured against.
+            latest[q]["separation_class"] = row["separation_class"]
     return list(latest.values())[-limit:]
 
 

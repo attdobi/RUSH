@@ -182,6 +182,7 @@ class AnswerStore:
         self._rows: dict[tuple[str, str, str], Answer] = {}
         self._by_item: dict[tuple[str, str], dict[str, str]] = {}
         self._lock = threading.Lock()
+        self._torn = False
         if self.path is not None and self.path.exists():
             lines = [ln for ln in self.path.read_text(encoding="utf-8").splitlines()
                      if ln.strip()]
@@ -191,7 +192,8 @@ class AnswerStore:
                 except json.JSONDecodeError:
                     if n == len(lines):
                         # A process killed mid-write leaves a torn last line:
-                        # that answer is simply asked again.
+                        # that answer is simply asked again, on a new line.
+                        self._torn = not self.path.read_bytes().endswith(b"\n")
                         break
                     raise
                 self._index(Answer(**row))
@@ -221,6 +223,9 @@ class AnswerStore:
             if self.path is not None:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with self.path.open("a", encoding="utf-8") as fh:
+                    if self._torn:
+                        fh.write("\n")
+                        self._torn = False
                     fh.write(json.dumps(answer.to_dict(), sort_keys=True) + "\n")
 
     def put_call(self, call: RouterCall, *, phase: str = "", k: int | None = None) -> list[Answer]:
