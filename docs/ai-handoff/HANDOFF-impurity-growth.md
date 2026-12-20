@@ -91,10 +91,10 @@ python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-p
 
 # 3. Many trees, merged (5 MNIST trees; any run_tree_experiment flag passes through)
 python scripts/run_tree_forest.py --trees 5 --forest-id <fexp-id> \
-    --max-cost-usd 14 --per-tree-max-cost-usd 2.0 --area MNIST_Digits --models $M \
+    --max-cost-usd 14 --per-tree-max-cost-usd 1.8 --reserve-usd 3.5 --area MNIST_Digits --models $M \
     --split-plan data/split-plans/MNIST_Digits.seed42.fit100.gate100.val200.json \
     --drafter-model $D --k-max 10 --batch-n 20 --drafter-feedback on --examples-mode contrast \
-    --candidate-batching per_image --screen-min-yes 10 --screen-min-agreement 0.7 \
+    --candidate-batching per_image --screen-min-yes 6 --screen-min-agreement 0.7 \
     --candidates 8 --estimate
 
 # Free, before or after

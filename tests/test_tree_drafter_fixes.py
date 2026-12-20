@@ -423,7 +423,10 @@ def test_feedback_gives_no_rates_without_a_positive_class(tmp_path: Path) -> Non
     gate = _payload(seen[0])["gate_context"]
     assert gate["current_recall"] is None and gate["current_fpr"] is None
     rows = state["cycles"][1]["splits"][0]["candidates"]
-    assert rows and all(row["quality"]["separation"] is None for row in rows)
+    # Separation is one digit against the rest, and names its digit.
+    assert rows and all("separation_class" in row["quality"] for row in rows)
+    assert all(row["quality"]["separation_class"] in classes for row in rows
+               if row["quality"]["separation"] is not None)
 
 
 # ---------------------------------------------------------------------------

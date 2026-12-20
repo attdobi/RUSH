@@ -20,9 +20,15 @@ def test_candidate_quality_reads_separation_from_branch_counts() -> None:
     assert q["n_yes"] == 56
     assert dq.screen(q) is not None and "agree" in dq.screen(q)
     assert not dq.is_hit(q)
-    # No positive class (MNIST): no separation, so never a hit.
+    # No positive class (MNIST): the best one-digit-against-the-rest separation.
     m = dq.candidate_quality({"3": 5}, {"8": 5}, positive_class=None, router_agreement=1.0)
-    assert m["separation"] is None and not dq.is_hit(m)
+    assert m["separation"] == 1.0 and m["separation_class"] == "3" and dq.is_hit(m)
+    loops = dq.candidate_quality({"0": 4, "8": 4, "1": 1}, {"1": 3, "7": 4, "8": 1},
+                                 positive_class=None, router_agreement=0.9)
+    # Never yes on 7 beats always yes on 0: |0 - 9/13| > 1 - 5/13.
+    assert loops["separation_class"] == "7" and loops["separation"] == round(-9 / 13, 4)
+    assert dq.candidate_quality({"3": 5}, {"3": 2}, positive_class=None,
+                                router_agreement=1.0)["separation"] is None
     # One side empty: separation unknown.
     assert dq.candidate_quality({"gen_ai": 4}, {"gen_ai": 2}, positive_class=POS,
                                 router_agreement=None)["separation"] is None

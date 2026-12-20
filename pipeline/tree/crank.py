@@ -1003,8 +1003,11 @@ class TreeCrank:
                     forbidden_terms=record["example_ids"],
                     # With the shortcut check on, it decides about size and
                     # shape questions from the answers, not from the wording.
+                    # Digits all share one image size: no file cue exists there,
+                    # and "wider than tall" is a stroke question.
                     reject_format_cues=((feedback or bool(cfg.question_bank))
-                                        and cfg.shortcut_check != "on"),
+                                        and cfg.shortcut_check != "on"
+                                        and cfg.area != "MNIST_Digits"),
                 )
 
             parsed, meta = self._draft(messages, _parse, k=k, tag=f"drafter-s{j}-r{round_no}")

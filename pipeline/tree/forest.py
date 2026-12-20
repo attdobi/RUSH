@@ -441,7 +441,10 @@ def tree_from_spec(spec: Mapping[str, Any], *, questions: Mapping[str, str], are
 
     def _first_label(node: Mapping[str, Any]) -> str:
         while "label" not in node:
-            node = node["no"]
+            child = node.get("no")
+            if not isinstance(child, Mapping):
+                raise ValueError("a question node needs yes and no children")
+            node = child
         return _label(node)
 
     tree = DecisionTree.stump(area=area, classes=classes, label=_first_label(spec),

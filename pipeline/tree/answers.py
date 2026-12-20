@@ -183,10 +183,18 @@ class AnswerStore:
         self._by_item: dict[tuple[str, str], dict[str, str]] = {}
         self._lock = threading.Lock()
         if self.path is not None and self.path.exists():
-            for line in self.path.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                self._index(Answer(**json.loads(line)))
+            lines = [ln for ln in self.path.read_text(encoding="utf-8").splitlines()
+                     if ln.strip()]
+            for n, line in enumerate(lines, start=1):
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    if n == len(lines):
+                        # A process killed mid-write leaves a torn last line:
+                        # that answer is simply asked again.
+                        break
+                    raise
+                self._index(Answer(**row))
 
     def _index(self, answer: Answer) -> None:
         self._rows[(answer.image_key, answer.question_id, answer.model_id)] = answer

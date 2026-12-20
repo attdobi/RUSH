@@ -225,6 +225,14 @@ def estimate(args: argparse.Namespace, rest: list[str]) -> int:
         "total_cost_usd_assumed": round(args.trees * tree_assumed + readout_cost + merge_cost, 2),
         "total_cost_usd_upper_bound": round(args.trees * tree_bound + 2 * readout_cost
                                             + merge_cost, 2),
+        # What a live run can spend: the caps stop it first (plus at most one
+        # call's overrun per tree, readout block and merge attempt).
+        "max_cost_usd": args.max_cost_usd,
+        "per_tree_max_cost_usd": args.per_tree_max_cost_usd,
+        "reserve_usd_for_readout_and_merge": args.reserve_usd,
+        "capped_total_usd": (None if args.max_cost_usd is None else round(min(
+            float(args.max_cost_usd),
+            args.trees * tree_assumed + readout_cost + merge_cost), 2)),
     }, indent=1))
     return 0
 
@@ -366,10 +374,19 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
                                           seed=int(setup["plan"]["seed"]))
         routers = {m: FakeRouter(m, strategy=strategy) for m in models}
     jobs = []
-    for image_id, image in sorted(setup["images"].items()):
+    # Training first (the merges are fitted there), then validation (their
+    # gate), then the benchmark (reporting only), so a readout cut short by
+    # the cap loses benchmark answers first. A stored answer whose call
+    # failed is asked again.
+    plan = setup["plan"]
+    order = [*plan["fit_ids"], *plan["gate_ids"], *plan["validation_ids"]]
+    order += sorted(set(setup["images"]) - set(order))
+    for image_id in order:
+        image = setup["images"][image_id]
         for m in models:
             need = [Question(q, t) for q, t in questions.items()
-                    if not store.has(image.key, q, m)]
+                    if not store.has(image.key, q, m)
+                    or store.get(image.key, q, m).error]
             for start in range(0, len(need), READOUT_CHUNK):
                 jobs.append((routers[m], image, need[start:start + READOUT_CHUNK]))
     spent = 0.0

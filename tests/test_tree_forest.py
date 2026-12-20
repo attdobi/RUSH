@@ -243,3 +243,18 @@ def test_a_killed_tree_is_merged_from_its_last_version_and_spend_carries_over(tm
     assert record["status"] == "completed" and set(record["trees"]) == {"t1", "t2"}
     assert record["interrupted_trees"] == ["t2"]
     assert record["cost_usd_total"] >= 1.5      # earlier readout and merge still count
+
+
+def test_answer_store_skips_a_torn_last_line(tmp_path: Path) -> None:
+    from pipeline.tree.answers import AnswerStore
+
+    path = tmp_path / "answers.jsonl"
+    rtf = _script()
+    assert rtf.main(_forest_args(tmp_path)) == 0
+    src = (tmp_path / "fexp-test" / "answers.jsonl").read_text().splitlines()
+    path.write_text("\n".join(src[:3]) + "\n" + src[3][: len(src[3]) // 2])
+    store = AnswerStore(path)
+    assert len(store._rows) == 3
+    path.write_text(src[0][:10] + "\n" + "\n".join(src[1:3]) + "\n")
+    with pytest.raises(json.JSONDecodeError):
+        AnswerStore(path)

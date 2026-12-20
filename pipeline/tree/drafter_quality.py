@@ -47,28 +47,49 @@ def candidate_quality(
     """Separation, yes count and agreement of one candidate.
 
     ``separation`` is the yes rate on ``positive_class`` minus the yes rate on
-    every other class (None for a task without a positive class, or when a
-    side has no samples). Unknown answers are not in the counts.
+    every other class (None when a side has no samples). Without a positive
+    class (MNIST) it is the largest one-class-against-the-rest separation
+    over the classes present, and ``separation_class`` names that class: a
+    question that isolates one digit or a group of digits scores high.
+    Unknown answers are not in the counts.
     """
     yes = {str(k): int(v) for k, v in (counts_yes or {}).items()}
     no = {str(k): int(v) for k, v in (counts_no or {}).items()}
     n_yes = sum(yes.values())
+
+    def _one_vs_rest(cls: str) -> tuple[float, float, float] | None:
+        pos_total = yes.get(cls, 0) + no.get(cls, 0)
+        neg_yes = sum(v for c, v in yes.items() if c != cls)
+        neg_total = neg_yes + sum(v for c, v in no.items() if c != cls)
+        if not (pos_total and neg_total):
+            return None
+        rate_pos, rate_neg = yes.get(cls, 0) / pos_total, neg_yes / neg_total
+        return rate_pos - rate_neg, rate_pos, rate_neg
+
     separation = yes_pos = yes_neg = None
+    sep_class = positive_class
     if positive_class is not None:
-        pos_total = yes.get(positive_class, 0) + no.get(positive_class, 0)
-        neg_yes = sum(v for c, v in yes.items() if c != positive_class)
-        neg_total = neg_yes + sum(v for c, v in no.items() if c != positive_class)
-        if pos_total and neg_total:
-            yes_pos = yes.get(positive_class, 0) / pos_total
-            yes_neg = neg_yes / neg_total
-            separation = yes_pos - yes_neg
-    return {
+        found = _one_vs_rest(positive_class)
+        if found is not None:
+            separation, yes_pos, yes_neg = found
+    else:
+        best = None
+        for cls in sorted(set(yes) | set(no)):
+            found = _one_vs_rest(cls)
+            if found is not None and (best is None or abs(found[0]) > abs(best[1][0]) + 1e-12):
+                best = (cls, found)
+        if best is not None:
+            sep_class, (separation, yes_pos, yes_neg) = best
+    out = {
         "separation": None if separation is None else round(separation, 4),
         "yes_rate_positive": None if yes_pos is None else round(yes_pos, 4),
         "yes_rate_negative": None if yes_neg is None else round(yes_neg, 4),
         "n_yes": n_yes,
         "router_agreement": router_agreement,
     }
+    if positive_class is None:
+        out["separation_class"] = None if separation is None else sep_class
+    return out
 
 
 def is_hit(quality: Mapping[str, Any], *, min_separation: float = HIT_MIN_SEPARATION,
