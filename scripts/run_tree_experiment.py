@@ -480,8 +480,13 @@ def estimate_boost(config: Any, plan: dict[str, Any], init_tree: DecisionTree | 
         return round(sum(per_model[mid][key] * per_model_calls for mid in config.models), 4)
 
     drafter_calls = config.k_max * DRAFTER_PARSE_ATTEMPTS
-    unit = compute_call_cost(config.drafter_model, EST_DRAFTER_INPUT_TOKENS,
-                             EST_DRAFTER_OUTPUT_TOKENS, image_count=0)
+    # The drafter sees the hard and easy images (hard_n + easy_n) unless it is
+    # text only; each image is priced as input tokens plus any per-image fee.
+    drafter_images = (config.hard_n + config.easy_n
+                      if config.drafter_context == "text_and_images" else 0)
+    drafter_input = EST_DRAFTER_INPUT_TOKENS + drafter_images * image_tokens
+    unit = compute_call_cost(config.drafter_model, drafter_input,
+                             EST_DRAFTER_OUTPUT_TOKENS, image_count=drafter_images)
     drafter_cost = None if unit is None else round(unit * drafter_calls, 4)
     assumed, bound = _total("assumed"), _total("bound")
     return {
@@ -493,6 +498,8 @@ def estimate_boost(config: Any, plan: dict[str, Any], init_tree: DecisionTree | 
         "worst_case_router_calls": {**calls, "total": router_calls},
         "worst_case_drafter_calls": drafter_calls,
         "router_cost_usd": {"assumed": assumed, "upper_bound": bound},
+        "drafter_model": config.drafter_model,
+        "drafter_cost_usd_per_call": None if unit is None else round(unit, 4),
         "drafter_cost_usd_assumed": drafter_cost,
         "total_cost_usd_assumed": (None if assumed is None or drafter_cost is None
                                    else round(assumed + drafter_cost, 4)),
@@ -502,7 +509,10 @@ def estimate_boost(config: Any, plan: dict[str, Any], init_tree: DecisionTree | 
             "router_input_tokens_per_call": input_tokens,
             "every_round_accepted": True,
             "gate_reasks": "not counted (only the gate images a round flips)",
-            "drafter_images": "not priced (hard_n + easy_n images per drafter call)",
+            "drafter_calls": (f"{DRAFTER_PARSE_ATTEMPTS} per round (every reply "
+                              "unparsable twice); usually 1"),
+            "drafter_images_per_call": drafter_images,
+            "drafter_input_tokens_per_call": drafter_input,
         },
     }
 

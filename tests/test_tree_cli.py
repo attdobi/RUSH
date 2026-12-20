@@ -235,6 +235,14 @@ def test_boost_mode_estimate_dry_run_and_simulation(
     calls = est["worst_case_router_calls"]
     assert calls["total"] == sum(v for k, v in calls.items() if k != "total")
     assert est["worst_case_drafter_calls"] == 2 * 3
+    # The drafter's hard and easy images are priced (10 + 5 by default).
+    assert est["assumptions"]["drafter_images_per_call"] == 15
+    text_only = rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
+                                    "--drafter-context", "text_only", "--estimate"))
+    assert text_only == 0
+    est_text = json.loads(capsys.readouterr().out)
+    assert est_text["assumptions"]["drafter_images_per_call"] == 0
+    assert est_text["drafter_cost_usd_per_call"] < est["drafter_cost_usd_per_call"]
 
     assert rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
                                "--validation-final", "--experiment-id", "bdry")) == 0
