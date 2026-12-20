@@ -354,3 +354,25 @@ def test_a_first_split_from_a_stump_must_get_more_images_right() -> None:
     assert not stump_first_split(cmp(10, 10))[0]      # as many right
     assert stump_first_split(cmp(14, 10))[0] and stump_first_split(cmp(10, 6))[0]
     assert not stump_first_split(cmp(6, 10))[0]
+
+
+def test_a_shared_gate_asks_the_candidate_with_its_screen_companions(tmp_path: Path) -> None:
+    from pipeline.tree.crank import TreeConfig
+
+    with pytest.raises(ValueError):
+        TreeConfig(area="MNIST_Digits", models=["a"], seed=1, gate_shape="shared").validate()
+    rtf = _script()
+    assert rtf.main(_forest_args(tmp_path, "--gate-shape", "shared")) == 0
+    run = tmp_path / "fexp-test" / "trees" / "fexp-test-t1"
+    state = json.loads((run / "experiment.json").read_text())
+    gates = [s for c in state["cycles"] for s in c.get("splits", []) if s.get("gate")]
+    assert gates and all(s["gate"]["shape"] == "shared" for s in gates)
+    first = gates[0]
+    assert first["gate"]["companions"]
+    # The companions were answered on validation images, in the same calls.
+    gate_ids = set(json.loads((ROOT / "data/split-plans/MNIST_Digits.seed42.fit100.gate100"
+                                       ".val200.json").read_text())["gate_ids"])
+    rows = [json.loads(ln) for ln in (run / "answers.jsonl").read_text().splitlines()]
+    asked = {r["question_id"] for r in rows if r["image_id"] in gate_ids}
+    assert set(first["gate"]["companions"]) <= asked
+    assert first["chosen"]["question_id"] in asked

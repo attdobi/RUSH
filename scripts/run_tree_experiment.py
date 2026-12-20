@@ -239,6 +239,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "good flips (wrong to right) outnumber bad flips (right to wrong) "
                          "with a one-sided sign test p at or below this (default 0.10; "
                          "4 good and 0 bad pass, 3 and 0 do not). 1 turns it off.")
+    ap.add_argument("--gate-shape", choices=["alone", "shared"], default="alone",
+                    help="How the gate asks a candidate on the validation images: alone "
+                         "(one question a call) or shared (in one call with the other "
+                         "candidates screened beside it, as the training screen asked; "
+                         "needs --candidate-batching per_image). A judge can answer "
+                         "differently in the two shapes (scripts/call_shape_check.py).")
     ap.add_argument("--flip-check-at-stump", action="store_true",
                     help="Apply the flip check to the first split from a one-leaf stump "
                          "too. Off by default: a stump's right answers come from its fixed "
@@ -366,6 +372,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
         gate_flip_alpha=args.gate_flip_alpha, gate_reask=args.gate_reask,
         flip_check_at_stump=args.flip_check_at_stump,
+        gate_shape=args.gate_shape,
         gate_mode=args.gate_mode, ask_scope=args.ask_scope,
         drafter_context=(args.drafter_context
                          or exp.default_drafter_context(args.drafter_model)),
@@ -487,7 +494,9 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
          for mid in config.models}
         if extra_tokens else per_model
     )
-    candidate_calls_per_model = candidate_calls / max(1, m)
+    # A shared gate call carries the screened candidates too.
+    shaped_calls = candidate_calls + (gate_calls if config.gate_shape == "shared" else 0)
+    candidate_calls_per_model = shaped_calls / max(1, m)
 
     def _total(key: str) -> float | None:
         if any(per_model[mid][key] is None or per_model_candidate[mid][key] is None

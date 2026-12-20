@@ -5,7 +5,7 @@ Written 2026-12-20 (evening, UTC) by the thread "Design impurity-based tree and 
 ## Where it stands
 
 - PR 10 on `attdobi/RUSH`, branch `claude/project-thread-e3gvoa`. Its base is PR 7's branch `claude/project-thread-8i5h30` (the tree-vs-graph experiment), not `main`. PR 7's commits up to `763c629` are merged in (branch tip `b2ba47a` or later). Neither PR is merged or released; that needs Attila's go-ahead.
-- `python -m pytest -q tests` gives 1,112 passed, 3 skipped. `tests/test_public_hygiene.py` passes.
+- `python -m pytest -q tests` gives 1,113 passed, 3 skipped. `tests/test_public_hygiene.py` passes.
 - **No paid call was made by this branch.** Every number below comes from run folders already paid for, read again without new calls, or from `--estimate`.
 - Ownership: PR 7's thread ("Set up tree versus graph experiment") owns the graph loop (`scripts/run_experiment.py`, `pipeline/experiment/__init__.py`), the providers, the gate code and the runbook. This branch owns `pipeline/tree/boost*.py`, `pipeline/tree/drafter_quality.py`, `pipeline/experiment/purity.py`, `pipeline/experiment/soft_gate.py` and the tree drafter fixes. Merge PR 7 into this branch with `git merge` (never rebase or force-push), and tell that thread when its files change here.
 
@@ -16,7 +16,7 @@ Written 2026-12-20 (evening, UTC) by the thread "Design impurity-based tree and 
 3. **The drafter is the bottleneck** (14:09 UTC): "If only 0.6 of 10 are passing then we're not learning good rules. Might have to revisit the drafter agent and the prompt ... Important". The gate stays hard; the work is on what gets proposed.
 4. **Smarter rule creation** (16:31 UTC): "we need to get smarter about rule creation (nodes for the KG and questions for the tree)". Answered with the cue bank and the shortcut check (design note, section 12).
 5. **No image cropping** (16:43 UTC, standing): "No image cropping. Unless we are adding some attention layer (not anytime soon)." A size or shape rule is rejected "unless it really does help to classify gen_ai_images": the shortcut check decides, not a word list. He cares about tree depth, maximum leaves and split purity. He also asked to slow down: bundle updates, cards only for real blockers.
-6. **Many trees, merged** (16:43 UTC, "maybe"): grow 5 or 10 trees and have a high-reasoning model merge them, to show convergence (same rules and paths whatever the inputs and order) for a paper. Design and cost in section 13. Then (18:03 UTC): "Yea, that'll be an amazing learning. Run it, test it, document and let's take it from there". Built (section 13.1). The first MNIST forest (approved 20:23 UTC under "Up to $25 for all three") was stopped at $2.87 after tree 2 ended a stump: the gate's flip check refused every first split from the one-leaf start (13.1, 13.2). Fixed in `e5837c8` and `c4e853e`; he said yes to a rerun capped at $14 (22:58 UTC). The rerun waits for `scripts/call_shape_check.py` (Luna answers yes about half as often in shared calls as alone; 13.2).
+6. **Many trees, merged** (16:43 UTC, "maybe"): grow 5 or 10 trees and have a high-reasoning model merge them, to show convergence (same rules and paths whatever the inputs and order) for a paper. Design and cost in section 13. Then (18:03 UTC): "Yea, that'll be an amazing learning. Run it, test it, document and let's take it from there". Built (section 13.1). The first MNIST forest (approved 20:23 UTC under "Up to $25 for all three") was stopped at $2.87 after tree 2 ended a stump: the gate's flip check refused every first split from the one-leaf start (13.1, 13.2). Fixed in `e5837c8` and `c4e853e`; he said yes to a rerun capped at $14 (22:58 UTC). `scripts/call_shape_check.py` then showed Luna answering yes more often alone (0.45) than in shared calls (0.34) on the same images, with no gain in separation, so the rerun asks in shared calls everywhere (`--gate-shape shared`, readout 8 a call; 13.2).
 
 7. **One or two rules per iteration, full cycles, multiple cycles** (22:47 UTC): "I want to see on the right a summary of the key rule that was learned for the improvement ... Another reason to only grow the policy as one or two rules at a time - per iteration of the 10 or 20 in the full cycle. btw we can have multiple cycles. Be sure to add this to the technical and handoff docs". Trees already grow one split per iteration (boost: one small question tree per round), each with its `learned` row and recall/FPR before and after; a full cycle is `--k-max` 10 or 20; multiple cycles are chained runs with `--init-tree`. Gaps (training pool used up by iteration 5, anchor and tried questions not carried across runs): design note section 14.
 
@@ -99,7 +99,7 @@ python scripts/run_tree_forest.py --trees 5 --forest-id <fexp-id> \
     --split-plan data/split-plans/MNIST_Digits.seed42.fit100.gate100.val200.json \
     --drafter-model $D --k-max 10 --batch-n 20 --drafter-feedback on --examples-mode contrast \
     --candidate-batching per_image --screen-min-yes 6 --screen-min-agreement 0.7 \
-    --candidates 8 --estimate
+    --candidates 8 --gate-shape shared --estimate
 
 # Free, before or after
 python scripts/drafter_quality_report.py data/tree-experiments/<texp-id> [...]

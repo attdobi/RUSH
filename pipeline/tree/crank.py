@@ -140,6 +140,14 @@ class TreeConfig:
     # any split lowers it). Recall/FPR and the anchor still apply. True
     # restores the old behaviour.
     flip_check_at_stump: bool = False
+    # How the gate asks a candidate question on the validation images.
+    # "alone": one question per call (the old way). "shared": the candidate
+    # rides in one call with the other candidates screened beside it, the
+    # same call the training screen made, so a judge sees the question the
+    # same way at both steps (Luna said yes on 45% of answers alone and 34%
+    # in shared calls, Gemini 26% and 25%; call-shape check, 20 December).
+    # Needs candidate_batching "per_image".
+    gate_shape: str = "alone"
     gate_reask: int = exp.DEFAULT_GATE_REASK
     gate_mode: str = "metric"
     ask_scope: str = "path"
@@ -236,6 +244,11 @@ class TreeConfig:
             raise ValueError(f"shortcut_check must be one of {SHORTCUT_CHECK_MODES}")
         if len(self.question_bank) > MAX_QUESTION_BANK:
             raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
+        if self.gate_shape not in ("alone", "shared"):
+            raise ValueError("gate_shape must be alone or shared")
+        if self.gate_shape == "shared" and self.candidate_batching != "per_image":
+            raise ValueError("gate_shape shared needs candidate_batching per_image "
+                             "(the gate then asks the way the screen did)")
         if self.question_bank and self.candidate_batching != "per_image":
             raise ValueError("question_bank needs candidate_batching per_image "
                              "(one call per image and judge for every question)")
@@ -549,6 +562,7 @@ class TreeCrank:
         phase: str,
         k: int | None,
         store: AnswerStore | None = None,
+        companions: Sequence[Question] = (),
     ) -> None:
         """Ask whatever is still needed to decide ``image_ids`` under ``tree``.
 
@@ -556,6 +570,8 @@ class TreeCrank:
         (image, router) path — the next question depends on the last answer.
         ``tree`` scope asks every unanswered question in the tree in one call
         per (image, router). Cached answers are never asked again.
+        ``companions`` ride along in any call made for an (image, router)
+        that has not answered them yet (the shared gate shape).
         """
         self._guard_roles(image_ids, phase)
         store = store if store is not None else self.store
@@ -580,6 +596,10 @@ class TreeCrank:
                             if node.question_id not in seen:
                                 seen.add(str(node.question_id))
                                 questions.append(Question(str(node.question_id), str(node.question)))
+                        for q in companions:
+                            if q.question_id not in seen and q.question_id not in known:
+                                seen.add(q.question_id)
+                                questions.append(q)
                         jobs.append((router, image, questions))
             if not jobs:
                 return
@@ -1191,7 +1211,10 @@ class TreeCrank:
 
         # The gate: same rule and same code as the knowledge-graph loop.
         self._phase(f"cycle {k}/{cfg.k_max}: gate eval of the candidate split at {leaf_id}")
-        self._ensure_routed(candidate_tree, self.gate_ids, phase="gate", k=k)
+        companions = ([Question(str(ev.question_id), str(ev.question)) for ev in evals
+                       if ev is not best] if cfg.gate_shape == "shared" else [])
+        self._ensure_routed(candidate_tree, self.gate_ids, phase="gate", k=k,
+                            companions=companions)
         _, before = self._decide(tree, self.gate_ids)
         _, after = self._decide(candidate_tree, self.gate_ids)
         gate_truth = {i: self.truth[i] for i in self.gate_ids}
@@ -1215,8 +1238,10 @@ class TreeCrank:
                 self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
                             f"images, reading {r + 1}")
                 store = AnswerStore(self.out_dir / f"answers.gate-reask.k{k}.s{j}.r{r + 1}.jsonl")
-                self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k, store=store)
-                self._ensure_routed(tree, reask_ids, phase="gate", k=k, store=store)
+                self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k, store=store,
+                                    companions=companions)
+                self._ensure_routed(tree, reask_ids, phase="gate", k=k, store=store,
+                                    companions=companions)
                 _, b = self._decide(tree, reask_ids, store)
                 _, a = self._decide(candidate_tree, reask_ids, store)
                 again_before.append(growth.votes_from_decisions(b))
@@ -1278,6 +1303,8 @@ class TreeCrank:
                            if flip_alpha_for(tree, cfg) >= 1 > cfg.gate_flip_alpha
                            else "on"),
             "flips": comparison.get("flips"),
+            "shape": cfg.gate_shape,
+            "companions": [q.question_id for q in companions],
             "reask": cfg.gate_reask,
             "basis": basis,
             "recall_before": comparison.get("recall_before"),
