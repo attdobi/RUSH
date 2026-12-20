@@ -618,6 +618,11 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
 /* Judge table (2026-12-20): recall, false positives and macro F1, one row per judge. */
 #experiment .hx-block[hidden] {display:none}
 #experiment .hx-jt-wrap {overflow-x:auto;padding:0}
+/* The judge table stays a real table at every width: the phone rules that turn the old judge table
+   into blocks (workspace.css) would split its head from its rows, so the columns stopped lining up. */
+#experiment #experimentJudgeTable table.hx-jt {display:table}
+#experiment #experimentJudgeTable .hx-jt > thead {display:table-header-group}
+#experiment #experimentJudgeTable .hx-jt > tbody {display:table-row-group}
 #experiment .hx-jt {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #experiment .hx-jt th, #experiment .hx-jt td {padding:10px 12px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
 #experiment .hx-jt thead th {font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--muted);white-space:nowrap}
@@ -636,5 +641,6 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   #experiment .hx-jt th, #experiment .hx-jt td {padding:9px 8px}
   #experiment .hx-jt .hx-model {font-size:13.5px}
   #experiment .hx-jt-val {font-size:14px}
+  #experiment .hx-jt thead th {white-space:normal}
 }
 .is-narrow .lc-readout .lc-readout-held {flex-basis:100%;font-size:12px}
