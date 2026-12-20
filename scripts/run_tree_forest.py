@@ -689,8 +689,10 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
               "died, add --run-ended to re-analyse what it left", file=sys.stderr)
         return 2
     # The forest's own shape comes from the record, not this command line.
-    args.trees = int(prev.get("trees_requested") or args.trees)
-    args.seed_base = int(prev.get("seed_base") or args.seed_base)
+    if prev.get("trees_requested") is not None:
+        args.trees = int(prev["trees_requested"])
+    if prev.get("seed_base") is not None:
+        args.seed_base = int(prev["seed_base"])
     paid_flags = {"--live", "--allow-spend"}
     stored = [a for a in (prev.get("tree_args") or []) if a not in paid_flags]
     given = [a for a in rest if a not in paid_flags]
@@ -730,7 +732,14 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
         if key in prev:
             record[key] = prev[key]     # what the run itself used
     if prev.get("status") == "growing":
-        record["status"] = "ended_early"   # its process died before the end
+        # Its process died before the end: the stored total is from the last
+        # per-tree write, so add up the trees and the ledger again.
+        paid = _ledger(forest_dir)
+        record["status"] = "ended_early"
+        record["spend_ledger"] = paid
+        record["cost_usd_total"] = round(
+            sum(float(r.get("cost_usd") or 0.0) for r in rows)
+            + paid["readout_usd"] + paid["merge_usd"], 6)
     (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     _print_summary(record)
     return 0
