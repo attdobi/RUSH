@@ -178,6 +178,13 @@ def test_drafter_packet_unchanged_without_growth_target() -> None:
     assert grown[0]["content"].endswith(exp.GROWTH_TARGET_GUIDANCE)
     assert json.loads(grown[1]["content"])["growth_target"] == target
     assert grown[0]["content"].startswith(plain[0]["content"])
+    # With the drafter feedback of PR 7 too: feedback guidance first, then the target.
+    both = exp.build_drafter_messages(**kwargs, growth_target=target,
+                                      error_mix={"misaligned_by_truth": {"gen_ai": 3}})
+    system = both[0]["content"]
+    assert system.index(exp.DRAFTER_FEEDBACK_GUIDANCE) < system.index(exp.GROWTH_TARGET_GUIDANCE)
+    payload = json.loads(both[1]["content"])
+    assert payload["growth_target"] == target and "error_mix" in payload
 
 
 # ---------------------------------------------------------------------------

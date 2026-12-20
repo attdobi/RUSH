@@ -1366,6 +1366,77 @@ def test_build_drafter_messages_carries_aligned_anchors_and_images():
     assert isinstance(only_aligned[1]["content"], list)
 
 
+def _cvote(label, cites=()):
+    return {"label": label, "policy_citations": list(cites)}
+
+
+def test_drafter_feedback_is_opt_in_per_packet_and_changes_nothing_without_it():
+    # docs/drafter-acceptance-review.md, steps A and B.
+    mis = [{"image_id": "a1", "sme_truth": "gen_ai", "misalignment_type": "consensus_wrong",
+            "votes": []}]
+    base = exp.build_drafter_messages(
+        policy_markdown="# p", base_version="v0.1", area="Generative_AI",
+        anchors=mis, max_changes=1, k=2)
+    assert base[0]["content"] == exp.drafter_system_prompt(area="Generative_AI", max_changes=1)
+    assert not {"gate_context", "edit_history", "error_mix"} & set(json.loads(base[1]["content"]))
+    fed = exp.build_drafter_messages(
+        policy_markdown="# p", base_version="v0.1", area="Generative_AI",
+        anchors=mis, max_changes=1, k=2,
+        gate_context={"rule": "Hard rule", "current_recall": 0.7, "current_fpr": 0.1},
+        edit_history=[{"cycle_k": 1, "outcome": "rejected"}],
+        error_mix={"misaligned_by_truth": {"gen_ai": 5}})
+    payload = json.loads(fed[1]["content"])
+    assert payload["gate_context"]["current_fpr"] == 0.1
+    assert payload["edit_history"][0]["outcome"] == "rejected"
+    assert fed[0]["content"].endswith(exp.DRAFTER_FEEDBACK_GUIDANCE)
+
+
+def test_drafter_edit_history_keeps_decided_cycles_with_gate_numbers():
+    cycles = [
+        {"k": 0, "status": "baseline"},
+        {"k": 1, "status": "skipped",
+         "learned": [{"kind": "node", "change": "modified", "node_id": "GA.x", "title": "X"}],
+         "gate": {"rule": {"reason": "FPR rose 0.06, more than its tolerance 0.03"},
+                  "recall_before": 0.7, "recall_after": 0.8, "fpr_before": 0.1,
+                  "fpr_after": 0.16, "flips": {"good": 9, "bad": 6}}},
+        {"k": 2, "status": "open"},
+    ]
+    rows = exp.drafter_edit_history(cycles)
+    assert len(rows) == 1 and rows[0]["outcome"] == "rejected"
+    assert rows[0]["nodes"] == ["modified GA.x (X)"]
+    assert rows[0]["fpr"] == [0.1, 0.16] and rows[0]["flips_bad"] == 6
+    assert rows[0]["reason"].startswith("FPR rose")
+
+
+def test_contrast_aligned_anchors_show_the_other_class_at_the_same_nodes():
+    # Most errors are AI images called real, citing GA.texture; the aligned
+    # anchors should be the real photos that also cite GA.texture first.
+    anchors = [
+        {"image_id": f"m{i}", "sme_truth": "gen_ai", "misalignment_type": "consensus_wrong",
+         "votes": [_cvote("not_gen_ai", ["GA.texture"])]} for i in range(3)
+    ]
+    right = [
+        {"image_id": "r_tex", "sme_truth": "not_gen_ai", "misalignment_type": "all_agree",
+         "votes": [_cvote("not_gen_ai", ["GA.texture"])]},
+        {"image_id": "r_other", "sme_truth": "not_gen_ai", "misalignment_type": "all_agree",
+         "votes": [_cvote("not_gen_ai", ["GA.light"])]},
+        {"image_id": "g_tex", "sme_truth": "gen_ai", "misalignment_type": "all_agree",
+         "votes": [_cvote("gen_ai", ["GA.texture"])]},
+        {"image_id": "g_other", "sme_truth": "gen_ai", "misalignment_type": "all_agree",
+         "votes": [_cvote("gen_ai", ["GA.light"])]},
+    ]
+    records = anchors + right
+    picked = exp.select_contrast_aligned_anchors(records, anchors, seed=1, k=1, max_aligned=2)
+    assert [r["image_id"] for r in picked] == ["r_other", "r_tex"]
+    picked = exp.select_contrast_aligned_anchors(records, anchors, seed=1, k=1, max_aligned=3)
+    assert "g_tex" in {r["image_id"] for r in picked}
+    assert exp.select_contrast_aligned_anchors(records, anchors, seed=1, k=1,
+                                               max_aligned=0) == []
+    mix = exp.drafter_error_mix(anchors, records)
+    assert mix["misaligned_by_truth"] == {"gen_ai": 3}
+    assert mix["batch_images_by_truth"] == {"gen_ai": 5, "not_gen_ai": 2}
+
+
 # ---------------------------------------------------------------------------
 # Wave 7: the importance formalism — SME alignment vs LLM consensus, 4 tiers
 

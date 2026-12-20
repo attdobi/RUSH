@@ -85,4 +85,4 @@ Read on the 23 December runs, the funnel says which step matters most. Step 1 po
 
 ## Status
 
-Steps A to G are proposals, not built. The 23 December graph arm runs PR 7's tip as queued unless Attila decides otherwise. Older acceptance numbers in `data/experiments/` (July 2026, MNIST) came from an earlier loop and a different gate, so they are not compared here.
+Built on PR 7 (graph arm, default on): A and B as `--drafter-feedback on` (the packet gains `gate_context`, `edit_history` and `error_mix`, and the system prompt gains `DRAFTER_FEEDBACK_GUIDANCE`; `off` keeps the old packet byte for byte), and D as `--aligned-mode contrast` (`random` is the old sample). Each cycle records `drafter_feedback` and `aligned_mode`. An offline rehearsal on the gate200 plan ran three cycles with the history growing 0, 1, 2 rows. Not built yet: C (screening drafts on the training batch), E, F, G. The 23 December graph arm runs PR 7's tip as queued unless Attila decides otherwise. Older acceptance numbers in `data/experiments/` (July 2026, MNIST) came from an earlier loop and a different gate, so they are not compared here.

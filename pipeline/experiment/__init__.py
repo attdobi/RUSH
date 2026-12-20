@@ -504,6 +504,76 @@ def select_aligned_anchors(
     )
 
 
+ALIGNED_MODES = ("random", "contrast")
+DEFAULT_ALIGNED_MODE = "contrast"
+
+
+def _wrong_cited_nodes(record: dict[str, Any]) -> set[str]:
+    truth = record.get("sme_truth")
+    nodes: set[str] = set()
+    for vote in record.get("votes") or []:
+        label = vote.get("label")
+        if label in (None, "", "abstain") or label == truth:
+            continue
+        nodes.update(str(c) for c in (vote.get("policy_citations") or []) if c)
+    return nodes
+
+
+def _cited_nodes(record: dict[str, Any]) -> set[str]:
+    nodes: set[str] = set()
+    for vote in record.get("votes") or []:
+        nodes.update(str(c) for c in (vote.get("policy_citations") or []) if c)
+    return nodes
+
+
+def select_contrast_aligned_anchors(
+    misalignment_records: list[dict[str, Any]],
+    anchors: list[dict[str, Any]],
+    *,
+    seed: int,
+    k: int,
+    max_aligned: int,
+    train_ids: Iterable[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Correct calls chosen to show the drafter what its fix must NOT catch.
+
+    Drafter review (2026-12-20): on Generative_AI most misaligned anchors are
+    AI images the panel called real, and the drafter's fix ("treat cue X as
+    generated") then flags real photos that share cue X, so the gate rejects
+    it on FPR. Here the aligned anchors favour the OTHER class than most
+    misaligned anchors (real photos when the errors are misses), and among
+    those, images whose votes cite the nodes the wrong votes cited: the other
+    side of the boundary the edit will move. The rest of the budget is a
+    seeded sample of the remaining correct calls. Same eligibility as
+    :func:`select_aligned_anchors` (``all_agree`` train images).
+    """
+    if max_aligned <= 0:
+        return []
+    allowed = set(train_ids) if train_ids is not None else None
+    eligible = sorted(
+        (r for r in misalignment_records
+         if r.get("misalignment_type") == "all_agree"
+         and (allowed is None or str(r.get("image_id")) in allowed)),
+        key=lambda r: str(r.get("image_id")),
+    )
+    if len(eligible) <= max_aligned:
+        return eligible
+    truths = Counter(str(a.get("sme_truth")) for a in anchors if a.get("sme_truth") is not None)
+    error_truth = truths.most_common(1)[0][0] if truths else None
+    hot = set().union(*(_wrong_cited_nodes(a) for a in anchors)) if anchors else set()
+
+    def _rank(r: dict[str, Any]) -> int:
+        other = error_truth is not None and str(r.get("sme_truth")) != error_truth
+        shares = bool(hot & _cited_nodes(r))
+        return 0 if other and shares else 1 if other else 2 if shares else 3
+
+    rng = random.Random(f"{seed}:aligned-contrast:{k}")
+    shuffled = eligible[:]
+    rng.shuffle(shuffled)
+    picked = sorted(shuffled, key=_rank)[:max_aligned]
+    return sorted(picked, key=lambda r: str(r.get("image_id")))
+
+
 def policy_blame(
     misalignment_records: list[dict[str, Any]],
     *,
@@ -1802,6 +1872,84 @@ GENAI_DRAFTER_GUIDANCE = (
 )
 
 
+# Appended to the drafter's system prompt when the packet carries the gate's
+# rule, the run's edit history or the error mix (drafter review 2026-12-20,
+# docs/drafter-acceptance-review.md: the drafter did not know how its edits
+# are judged, had no memory of rejected ones, and saw mostly one kind of
+# error). Runs with --drafter-feedback off keep the old prompt exactly.
+DRAFTER_FEEDBACK_GUIDANCE = (
+    "HOW YOUR EDIT IS JUDGED: gate_context states the rule. The same judges "
+    "read your edited policy on a fixed validation set you never see, "
+    "larger than this batch. The edit is kept only if one of recall and "
+    "false positive rate improves, the other moves by no more than its "
+    "tolerance, neither is worse than at the run's start on both, and more "
+    "validation images go from wrong to right than from right to wrong, "
+    "beyond chance. So write a rule that generalises, not one that only "
+    "fixes these samples. "
+    "ERROR MIX: error_mix counts this batch's misaligned samples by true "
+    "class. When most errors are one class (for example generated images "
+    "called authentic), the easy fix (treat cue X as a sign of that class) "
+    "also catches images of the other class that show cue X, and the gate "
+    "rejects it on false positives. The aligned samples are chosen to show "
+    "you those images: make your rule exclude them, and prefer cues they "
+    "do not show. "
+    "EDIT HISTORY: edit_history lists this run's earlier edits, the nodes "
+    "they touched and what the gate measured. Do not repeat a rejected "
+    "direction in other words. If an edit moved no validation image, the "
+    "judges ignored its wording: make the boundary concrete and observable, "
+    "or edit the node the judges actually cite. If it was rejected on false "
+    "positives, narrow it; if it was chance, it rested on too few cases."
+)
+
+
+def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) -> list[dict[str, Any]]:
+    """This run's earlier edits and what the gate measured, newest last.
+
+    One row per decided cycle (accepted or skipped): the nodes the edit
+    touched, the decision and its reason, recall and FPR before and after on
+    the gate, and the good and bad flips. Compact on purpose: it goes into
+    every later drafter packet.
+    """
+    rows: list[dict[str, Any]] = []
+    for cycle in cycles:
+        if int(cycle.get("k") or 0) <= 0 or cycle.get("status") not in ("accepted", "skipped"):
+            continue
+        gate = cycle.get("gate") or {}
+        rule = gate.get("rule") or {}
+        flips = gate.get("flips") or {}
+        rows.append({
+            "cycle_k": cycle.get("k"),
+            "outcome": "kept" if cycle.get("status") == "accepted" else "rejected",
+            "nodes": [
+                f"{row.get('change')} {row.get('node_id')}"
+                + (f" ({row.get('title')})" if row.get("title") else "")
+                for row in cycle.get("learned") or [] if row.get("kind") == "node"
+            ],
+            "reason": rule.get("reason") or gate.get("rationale") or gate.get("decided_by"),
+            "recall": [gate.get("recall_before"), gate.get("recall_after")],
+            "fpr": [gate.get("fpr_before"), gate.get("fpr_after")],
+            "flips_good": flips.get("good"),
+            "flips_bad": flips.get("bad"),
+        })
+    return rows[-limit:]
+
+
+def drafter_error_mix(
+    anchors: Iterable[dict[str, Any]], records: Iterable[dict[str, Any]], *,
+    train_ids: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """Misaligned samples by true class, next to the batch's class totals."""
+    allowed = set(train_ids) if train_ids is not None else None
+    batch = [r for r in records if allowed is None or str(r.get("image_id")) in allowed]
+    wrong = [r for r in batch if r.get("misalignment_type") not in (None, "all_agree")]
+    return {
+        "batch_images_by_truth": dict(sorted(Counter(str(r.get("sme_truth")) for r in batch).items())),
+        "misaligned_by_truth": dict(sorted(Counter(str(r.get("sme_truth")) for r in wrong).items())),
+        "misaligned_shown_by_truth": dict(sorted(
+            Counter(str(a.get("sme_truth")) for a in anchors).items())),
+    }
+
+
 # Appended to the drafter's system prompt ONLY when the packet carries a
 # growth_target (--strategy impurity_focus), so runs without it keep the
 # exact prompt (and prompt cache) they had.
@@ -1893,14 +2041,24 @@ def build_drafter_messages(
     provider: str = "openai",
     policy_blame: list[dict[str, Any]] | None = None,
     judge_health: list[dict[str, Any]] | None = None,
+    gate_context: dict[str, Any] | None = None,
+    edit_history: list[dict[str, Any]] | None = None,
+    error_mix: dict[str, Any] | None = None,
     growth_target: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Assemble the drafter packet: current bundle + both anchor sets + budget.
 
+    ``gate_context``, ``edit_history`` and ``error_mix`` (``--drafter-feedback
+    on``, the default since 2026-12-20) tell the drafter how its edit is
+    judged, what this run's earlier edits did at the gate, and which class
+    its errors are; when any is given the system prompt gains
+    :data:`DRAFTER_FEEDBACK_GUIDANCE`.
+
     ``growth_target`` (``--strategy impurity_focus``): the node chosen by
     measured impurity, with its purity record; when given, the system prompt
-    gains :data:`GROWTH_TARGET_GUIDANCE`. Without it the packet and the
-    prompt are exactly what they were before.
+    gains :data:`GROWTH_TARGET_GUIDANCE` (after the feedback guidance).
+    Without any of them the packet and the prompt are exactly what they
+    were before.
 
     Two anchor sets (Attila 2026-07-07: "aligned and misaligned anchors"):
     ``anchors`` are the panel's misalignments (the SVM/boundary errors to
@@ -1947,6 +2105,14 @@ def build_drafter_messages(
         # prompt tells the drafter not to chase them.
         volatile_payload["judge_health"] = judge_health
     system_text = drafter_system_prompt(area=area, max_changes=max_changes)
+    if gate_context:
+        volatile_payload["gate_context"] = gate_context
+    if edit_history:
+        volatile_payload["edit_history"] = edit_history
+    if error_mix:
+        volatile_payload["error_mix"] = error_mix
+    if gate_context or edit_history or error_mix:
+        system_text = f"{system_text}\n\n{DRAFTER_FEEDBACK_GUIDANCE}"
     if growth_target:
         volatile_payload["growth_target"] = growth_target
         system_text = f"{system_text}\n\n{GROWTH_TARGET_GUIDANCE}"
