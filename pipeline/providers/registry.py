@@ -536,16 +536,45 @@ def list_models(*, phase: int | None = None) -> list[ModelSpec]:
     return sorted(specs, key=lambda s: (s.phase, s.model_id))
 
 
-def _apply_local_reasoning_toggle(
+# Reasoning efforts a local model can be given per run. LM Studio's chat
+# offers None, Minimal, Low, Medium, High and Extra High (0.4.31, December
+# 2026); "xhigh" is the API spelling of the last one.
+LOCAL_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
+# Efforts with little or no hidden reasoning keep the small output budget;
+# the rest need headroom so reasoning cannot crowd out the visible JSON.
+_LOCAL_SHORT_EFFORTS = {"none", "minimal"}
+
+
+def local_reasoning_params(
     spec: ModelSpec,
-    *,
-    local_reasoning_on: bool,
+    setting: bool | str,
 ) -> tuple[str, int]:
-    if not local_reasoning_on:
+    """Map a per-run local reasoning setting to ``(reasoning_effort, max_completion_tokens)``.
+
+    ``setting`` is the web toggle's boolean or an explicit effort from
+    :data:`LOCAL_REASONING_EFFORTS`. ``False`` means thinking off (``none``);
+    ``True`` means low for Qwen and medium for other local models.
+    """
+    if isinstance(setting, str):
+        effort = setting.strip().lower()
+        if effort not in LOCAL_REASONING_EFFORTS:
+            raise ValueError(
+                f"local reasoning effort must be one of {', '.join(LOCAL_REASONING_EFFORTS)}"
+            )
+        return effort, 4000 if effort in _LOCAL_SHORT_EFFORTS else 6000
+    if not setting:
         return "none", 4000
     if spec.provider_model_name.startswith("qwen/"):
         return "low", 6000
     return "medium", 6000
+
+
+def _apply_local_reasoning_toggle(
+    spec: ModelSpec,
+    *,
+    local_reasoning_on: bool | str,
+) -> tuple[str, int]:
+    return local_reasoning_params(spec, local_reasoning_on)
 
 
 def build_client(
@@ -553,7 +582,7 @@ def build_client(
     *,
     client: Any | None = None,
     reasoning_effort: str | None = None,
-    local_reasoning_on: bool | None = None,
+    local_reasoning_on: bool | str | None = None,
 ) -> LabelClient:
     """Construct a configured :class:`LabelClient` for ``model_id``.
 
@@ -569,10 +598,11 @@ def build_client(
             historical ``openai/gpt-5.5``. Variant ids such as
             ``openai/gpt-5.5-high`` encode their reasoning level in the
             registry and should not be combined with this override.
-        local_reasoning_on: Optional per-run local-model reasoning toggle.
+        local_reasoning_on: Optional per-run local-model reasoning setting.
             ``False`` forces ``reasoning_effort="none"`` and a small completion
             budget; ``True`` overrides local registry defaults to enable
-            thinking with enough headroom for visible JSON.
+            thinking with enough headroom for visible JSON; a string from
+            :data:`LOCAL_REASONING_EFFORTS` sends that effort as is.
 
     Returns:
         A ready-to-call :class:`LabelClient` instance.

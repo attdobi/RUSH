@@ -120,8 +120,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--local-reasoning",
         default=None,
         help=(
-            "Comma-separated local model reasoning toggles, e.g. "
-            "local/qwen3.6-27b=on,local/gemma-4-26b-a4b-qat=off."
+            "Comma-separated local model reasoning settings, e.g. "
+            "local/qwen3.8-27b=off,local/inkling-2-mini=minimal. on and off "
+            "are the web toggle (off sends none; on sends low to Qwen and "
+            "medium to others); none, minimal, low, medium, high or xhigh "
+            "send that effort."
         ),
     )
     parser.add_argument(
@@ -158,43 +161,61 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _parse_local_reasoning_arg(raw: str | None) -> dict[str, bool]:
-    """Parse ``model=on|off`` CSV into a local model reasoning map."""
+def _parse_local_reasoning_arg(raw: str | None) -> dict[str, bool | str]:
+    """Parse ``model=on|off|<effort>`` CSV into a local model reasoning map.
+
+    ``on``/``off`` become booleans (the web toggle); an explicit effort from
+    ``LOCAL_REASONING_EFFORTS`` stays a string.
+    """
     if raw is None or not raw.strip():
         return {}
 
     try:
-        from pipeline.providers.registry import MODEL_REGISTRY  # type: ignore
+        from pipeline.providers.registry import (  # type: ignore
+            LOCAL_REASONING_EFFORTS,
+            MODEL_REGISTRY,
+        )
     except Exception as exc:  # noqa: BLE001 - explicit operator-facing error
         raise ValueError(
             "local reasoning validation requires pipeline.providers.registry.MODEL_REGISTRY"
         ) from exc
 
-    out: dict[str, bool] = {}
+    out: dict[str, bool | str] = {}
     for item in raw.split(","):
         part = item.strip()
         if not part:
             continue
         if "=" not in part:
-            raise ValueError("--local-reasoning entries must use model=on|off")
+            raise ValueError("--local-reasoning entries must use model=on|off|<effort>")
         model_id, state = [s.strip() for s in part.split("=", 1)]
         if not model_id.startswith("local/"):
             raise ValueError("--local-reasoning model ids must start with local/")
         reg_spec = MODEL_REGISTRY.get(model_id)
         if reg_spec is None or reg_spec.provider != "local":
             raise ValueError(f"--local-reasoning unknown local model_id: {model_id}")
-        if state not in {"on", "off"}:
-            raise ValueError("--local-reasoning values must be on or off")
-        out[model_id] = state == "on"
+        state = state.lower()
+        if state in {"on", "off"}:
+            out[model_id] = state == "on"
+        elif state in LOCAL_REASONING_EFFORTS:
+            out[model_id] = state
+        else:
+            raise ValueError(
+                "--local-reasoning values must be on, off or one of "
+                + ", ".join(LOCAL_REASONING_EFFORTS)
+            )
     return out
 
 
-def _local_reasoning_runtime_params(model_id: str, enabled: bool) -> dict[str, int | str]:
-    if not enabled:
-        return {"reasoning_effort": "none", "max_completion_tokens": 4000}
-    if model_id.startswith("local/qwen"):
-        return {"reasoning_effort": "low", "max_completion_tokens": 6000}
-    return {"reasoning_effort": "medium", "max_completion_tokens": 6000}
+def _local_reasoning_runtime_params(model_id: str, setting: bool | str) -> dict[str, int | str]:
+    """Request params a local reasoning setting adds to the run's recorded spec.
+
+    Same mapping as the client (``registry.local_reasoning_params``), so the
+    run record says what was sent.
+    """
+    from pipeline.providers.registry import MODEL_REGISTRY, local_reasoning_params
+
+    effort, max_tokens = local_reasoning_params(MODEL_REGISTRY[model_id], setting)
+    return {"reasoning_effort": effort, "max_completion_tokens": max_tokens}
 
 
 def _resolve_sample_manifest(area: str, manifest: Path | None) -> Path:
@@ -210,7 +231,7 @@ def _resolve_factory(
     use_live: bool,
     *,
     reasoning_effort: str | None = None,
-    local_reasoning: dict[str, bool] | None = None,
+    local_reasoning: dict[str, bool | str] | None = None,
 ):
     """Return a client factory.
 

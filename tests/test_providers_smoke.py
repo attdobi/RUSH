@@ -1042,6 +1042,24 @@ class TestRegistry:
         assert gemma_on_params["reasoning_effort"] == "medium"
         assert gemma_on_params["max_completion_tokens"] == 6000
 
+    def test_local_reasoning_takes_an_explicit_effort(self) -> None:
+        """The speed test sets Inkling to none, minimal or low by name."""
+        for effort, budget in (("none", 4000), ("minimal", 4000), ("low", 6000)):
+            client = build_client(
+                "local/inkling-2-mini",
+                client=_RecordingOpenAIClient(_fake_openai_response()),
+                local_reasoning_on=effort,
+            )
+            params = client._build_api_params(messages=[])
+            assert params["reasoning_effort"] == effort
+            assert params["max_completion_tokens"] == budget
+        with pytest.raises(ValueError):
+            build_client(
+                "local/inkling-2-mini",
+                client=_RecordingOpenAIClient(_fake_openai_response()),
+                local_reasoning_on="maximum",
+            )
+
     def test_local_endpoint_never_receives_the_hosted_openai_key(self, monkeypatch) -> None:
         """A local server is another address, often over plain http. The
         OpenAI key must not be sent to it as the bearer token."""
