@@ -1085,6 +1085,45 @@ class TestRegistry:
         build_client("openai/gpt-6-luna-low")._ensure_client()
         assert seen[-1]["api_key"] == "sk-hosted-secret" and "base_url" not in seen[-1]
 
+    def test_local_calls_get_a_long_limit_and_no_retry_after_a_timeout(self, monkeypatch) -> None:
+        """A slow local model needs minutes per image. Its call gets a longer
+        limit than a hosted one, the SDK adds no silent retries, and a timed
+        out local call is not repeated (measured: 6 retries x 2 min = 37 min
+        per image with the old settings)."""
+        import httpx
+        import openai
+
+        from pipeline.providers import registry as _registry
+
+        seen: list[dict[str, Any]] = []
+
+        class _FakeSDK:
+            def __init__(self, **kwargs: Any) -> None:
+                seen.append(kwargs)
+
+        monkeypatch.setattr(openai, "OpenAI", _FakeSDK)
+        monkeypatch.delenv("RUSH_LOCAL_TIMEOUT_S", raising=False)
+        local = build_client("local/inkling-2-mini")
+        assert local.config.request_timeout_s == _registry.DEFAULT_LOCAL_TIMEOUT_S == 600.0
+        local._ensure_client()
+        assert seen[-1]["timeout"] == 600.0 and seen[-1]["max_retries"] == 0
+
+        monkeypatch.setenv("RUSH_LOCAL_TIMEOUT_S", "900")
+        assert build_client("local/qwen3.8-27b").config.request_timeout_s == 900.0
+        for bad in ("zero", "0", "-5"):
+            monkeypatch.setenv("RUSH_LOCAL_TIMEOUT_S", bad)
+            assert _registry.local_request_timeout_s() == 600.0
+
+        hosted = build_client("openai/gpt-6-luna-low")
+        assert hosted.config.request_timeout_s == 120.0
+
+        request = httpx.Request("POST", "http://127.0.0.1:1234/v1/chat/completions")
+        timeout = openai.APITimeoutError(request=request)
+        assert local._is_retryable(timeout) is False
+        assert hosted._is_retryable(timeout) is True
+        # A refused connection (server restarting) is still retried locally.
+        assert local._is_retryable(openai.APIConnectionError(request=request)) is True
+
     def test_local_base_url_env_override(self, monkeypatch) -> None:
         from pipeline.providers import registry as _registry
 

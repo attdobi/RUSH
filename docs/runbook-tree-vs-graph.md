@@ -31,7 +31,7 @@ Reasoning effort. The judges run at low. A tree question is a narrow yes or no a
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q tests          # 898 passed, 3 skipped on this branch
+.venv/bin/python -m pytest -q tests          # 902 passed, 3 skipped on this branch
 export RUSH_PORTABLE=1                        # the committed 900 image GenAI set, the same on every machine
 ```
 
@@ -60,6 +60,19 @@ curl -s $RUSH_LOCAL_BASE_URL/models          # must list both identifiers exactl
 ```
 
 `--live --allow-spend` is needed even for local models, because it is the switch for real clients. The local server is never sent a hosted provider's key: it gets a placeholder, or the value of `RUSH_LOCAL_API_KEY` if the LM Studio server is set to require a token. If an identifier differs, load the model under the registry's name (`lms load <key> --identifier qwen/qwen3.8-27b`).
+
+Measured on 19 December 2026, LM Studio 0.4.31 on the GPU workstation, reached through LM Studio on the RUSH machine (`http://127.0.0.1:1234`), one request at a time, 10 dev_golden images per row unless noted. No cost.
+
+| Model | Task | Seconds per image | Output tokens per second | Correct |
+| --- | --- | --- | --- | --- |
+| `local/qwen3.8-27b` | Generative_AI, reasoning off | 12.1 (slowest 14.4) | 41.6 | 7 of 10 |
+| `local/qwen3.8-27b` | Generative_AI, reasoning on | 22.3 (slowest 27.5) | 56.0 | 6 of 10 |
+| `local/qwen3.8-27b` | MNIST_Digits, reasoning off | 6.2 (slowest 9.5) | 64 | 9 of 10 |
+| `local/inkling-2-mini` | Generative_AI, 7 images, reasoning cannot be switched off | 204.5 (slowest 278.5) | 5.6 | 3 of 7 |
+
+Both models answered `not_gen_ai` for nearly every Generative_AI image. Inkling produced reasoning tokens under every setting tried (`none`, `minimal`, `low`, `off` and others) and ran at 10 to 11 tokens per second, against about 50 to 90 published for one 3090. Qwen fell from 59 to 15 tokens per second whenever Inkling generated, so the two models most likely shared both cards. Load each model with the other card switched off and confirm placement before comparing speeds. With LM Studio's parallel 4, two RUSH-sized prompts to one model overflowed the shared 16K context (HTTP 400), so keep one request at a time per model.
+
+Local calls have a 600 second limit (`RUSH_LOCAL_TIMEOUT_S`) where hosted calls have 120, and a local call that times out is not retried. Two local models run side by side in `scripts/run_bulk_labeling.py` even at its default `--concurrency 1`, which limits each card to one call.
 
 Known gap: the registry sends `reasoning_effort` `none` to both local models, and neither experiment driver has a switch for it. That is right for MNIST. For Generative_AI the July decision was reasoning on for local judges. Add a `-low` registry id for Qwen3.8 once the endpoint is up and the accepted values can be probed.
 

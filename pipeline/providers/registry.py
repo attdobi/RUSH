@@ -33,6 +33,23 @@ def local_base_url() -> str:
     return os.environ.get("RUSH_LOCAL_BASE_URL", DEFAULT_LOCAL_BASE_URL)
 
 
+# Hosted calls keep the 120 s default. A local model on one consumer GPU can
+# need minutes per image (a reasoning model with an 8k-token policy prompt
+# measured 3.5 to 4.6 minutes on 2026-12-19), so local calls get a longer
+# limit, and a timed-out local call is not retried (see OpenAIClient).
+DEFAULT_LOCAL_TIMEOUT_S: Final[float] = 600.0
+
+
+def local_request_timeout_s() -> float:
+    """Seconds one local request may take (``RUSH_LOCAL_TIMEOUT_S``)."""
+    raw = os.environ.get("RUSH_LOCAL_TIMEOUT_S", "").strip()
+    try:
+        value = float(raw) if raw else DEFAULT_LOCAL_TIMEOUT_S
+    except ValueError:
+        return DEFAULT_LOCAL_TIMEOUT_S
+    return value if value > 0 else DEFAULT_LOCAL_TIMEOUT_S
+
+
 @dataclass(frozen=True)
 class ModelSpec:
     """Static metadata for a registered model.
@@ -654,6 +671,7 @@ def build_client(
             reasoning_effort=configured_reasoning_effort,
             max_completion_tokens=max_completion_tokens,
             base_url=local_base_url(),
+            request_timeout_s=local_request_timeout_s(),
             # Never the hosted OpenAI key (the config default): see auth.py.
             api_key_env_var=LOCAL_API_KEY_VAR,
             # LM Studio rejects response_format={"type": "json_object"} with
@@ -711,5 +729,7 @@ __all__ = [
     "build_client",
     "get_chat_callable",
     "local_base_url",
+    "local_request_timeout_s",
+    "DEFAULT_LOCAL_TIMEOUT_S",
     "DEFAULT_LOCAL_BASE_URL",
 ]

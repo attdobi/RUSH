@@ -213,6 +213,54 @@ def test_two_distinct_local_models_dispatch_concurrently(tmp_path) -> None:
     assert state["max_inflight"].get("local/qwen3.6-27b", 0) == 1
 
 
+def test_two_local_models_overlap_at_the_default_concurrency(tmp_path) -> None:
+    """``run_bulk_labeling.py`` defaults to --concurrency 1, which is a limit
+    per provider lane (per GPU card for local models). Two local models must
+    still run side by side there, one call at a time each, instead of the
+    second card waiting for the first (measured on 2026-12-19)."""
+    state = {"inflight": {}, "max_inflight": {}, "co_active": []}
+    lock = threading.Lock()
+    release = threading.Event()
+    release.set()
+
+    models = ["local/qwen3.8-27b", "local/inkling-2-mini"]
+    run_labeling(
+        models=models,
+        samples=_samples(6),
+        client_factory=_make_factory(state, lock, set(), release),
+        concurrency=1,
+        batch_size=1,
+        dry_run=False,
+        runs_root=tmp_path,
+        allow_holdout=True,
+    )
+
+    assert any(set(models) <= set(active) for active in state["co_active"])
+    assert state["max_inflight"].get("local/qwen3.8-27b", 0) == 1
+    assert state["max_inflight"].get("local/inkling-2-mini", 0) == 1
+
+
+def test_one_lane_at_concurrency_one_stays_serial(tmp_path) -> None:
+    """A single provider at --concurrency 1 keeps exactly one call in flight."""
+    state = {"inflight": {}, "max_inflight": {}, "co_active": []}
+    lock = threading.Lock()
+    release = threading.Event()
+    release.set()
+
+    run_labeling(
+        models=["openai/gpt-5.5", "openai/gpt-5.5-low"],
+        samples=_samples(4),
+        client_factory=_make_factory(state, lock, set(), release),
+        concurrency=1,
+        batch_size=1,
+        dry_run=False,
+        runs_root=tmp_path,
+        allow_holdout=True,
+    )
+
+    assert all(len(active) == 1 for active in state["co_active"])
+
+
 def test_interleave_lane_batches_round_robins_models() -> None:
     """Model-major input comes out A0,B0,A1,B1,… with per-model order kept."""
     from pipeline.runner import _build_work_batches, _interleave_lane_batches

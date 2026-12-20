@@ -18,6 +18,9 @@ Written 2026-12-19 by a Claude cloud thread ("Add decision tree growth") for the
 - Fixed: the local (LM Studio) client used the OpenAI key as its bearer token whenever that key was set, so the key would have travelled to the address in `RUSH_LOCAL_BASE_URL` over plain http. `pipeline/providers/registry.py` and `openai_client.py` now send a placeholder, or `RUSH_LOCAL_API_KEY` if set. Test: `test_local_endpoint_never_receives_the_hosted_openai_key`. Pull this commit before a local model joins any run.
 - Checked offline with the chosen ids (`openai/gpt-6-luna-low`, `google/gemini-3.1-flash-lite` or `3.5`, `local/qwen3.8-27b`, drafter `openai/gpt-6.3-astra-medium`): `--estimate`, a simulated tree run, a graph dry run on the same plan and the comparison report. The rehearsal output was deleted.
 
+- Added later on 19 December: `local/inkling-2-mini` as a selectable local judge (Attila: "add these as additional options for the user to select"). The local speed test is in [the runbook](../runbook-tree-vs-graph.md), section 1. Fixes from it: local calls get a 600 second limit and no retry after a timeout (`pipeline/providers/registry.py`, `openai_client.py`), and two local models run side by side at `--concurrency 1` (`pipeline/runner.py`). `python -m pytest -q tests` gives 902 passed, 3 skipped.
+- Not fixed, found in that test: run folders do not store reasoning tokens or the server's error text; no temperature is sent to local models although the manifest records 0.1, and Qwen3.8 labeled one image both ways in two runs; Inkling's reasoning cannot be switched off.
+
 Left, in order:
 
 1. Attila's go-ahead, then the smoke test in the runbook (two images per judge and one Astra text call).

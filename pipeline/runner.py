@@ -1134,7 +1134,15 @@ def run_labeling(
         _record_batch_cost(batch_index, spec.model_id, len(batch), batch_cost)
         return spec.model_id, completed, errored
 
-    if concurrency == 1:
+    # One lane at concurrency 1 runs inline. With more than one lane (two
+    # local models on their own cards, or two providers) the lanes still run
+    # side by side: ``--concurrency`` is a per-provider (per-card) limit, so
+    # its default of 1 must not make a second GPU wait for the first.
+    n_lanes = len({
+        _sem_key_and_size(batch[0][1].provider, batch[0][1].model_id, concurrency)[0]
+        for batch in batches if batch
+    })
+    if concurrency == 1 and n_lanes <= 1:
         for batch_index, batch in enumerate(batches):
             model_id, completed, errored = _process_batch(batch_index, batch)
             summary.completed_calls += completed

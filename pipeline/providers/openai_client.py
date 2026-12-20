@@ -126,6 +126,9 @@ class OpenAIClient(LabelClient):
                 api_key=api_key,
                 base_url=self.config.base_url,
                 timeout=self.config.request_timeout_s,
+                # RUSH's own retry policy decides; the SDK's two silent
+                # retries would triple a slow local call.
+                max_retries=0,
             )
             return self._client
         api_key = auth.get_secret(self.config.api_key_env_var)
@@ -219,8 +222,7 @@ class OpenAIClient(LabelClient):
             params.setdefault(k, v)
         return params
 
-    @staticmethod
-    def _is_retryable(exc: BaseException) -> bool:
+    def _is_retryable(self, exc: BaseException) -> bool:
         # Lazy-import the SDK error types to keep this module light.
         try:
             from openai import (  # type: ignore[import-not-found]
@@ -232,6 +234,12 @@ class OpenAIClient(LabelClient):
         except ImportError:  # pragma: no cover - SDK absent
             APIConnectionError = APITimeoutError = InternalServerError = RateLimitError = ()  # type: ignore[assignment]
 
+        # A local server that runs past the timeout is slow, not overloaded:
+        # the same request would time out again, so it is not retried. Only
+        # this check comes before the general one, because the SDK's timeout
+        # error is a subclass of its connection error.
+        if self.config.base_url is not None and APITimeoutError and isinstance(exc, APITimeoutError):
+            return False
         if isinstance(exc, ProviderRateLimitError):
             return True
         if isinstance(exc, (RateLimitError, APIConnectionError, APITimeoutError, InternalServerError)):
