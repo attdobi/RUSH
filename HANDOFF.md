@@ -10,7 +10,8 @@ The repository is public. Keep personal names, home folders, host names and mach
 2. This file: where everything is, the standing decisions, what is in flight and what is next.
 3. [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md): what the tree versus knowledge graph study measured (18 to 20 December 2026).
 4. [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md): how the prompt optimization loop works (arms, drafter, gate, records).
-5. The handoff for the area you will touch (table below). Most of the experiment code and its notes are on PR 7's and PR 10's branches, not on `main` yet.
+5. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12, docs only): the working hypothesis that strong priors, rules stated as a cause and a mechanism rather than a surface cue, are why the graph beat the tree, with five hypotheses and six experiments (E0 to E5; the core is a 2x2 of rich or poor priors by tree or graph format). The project owner called this idea critical to the project.
+6. The handoff for the area you will touch (table below). Most of the experiment code and its notes are on PR 7's and PR 10's branches, not on `main` yet.
 
 ## Where things stand (20 December 2026, about 21:00 UTC)
 
@@ -27,6 +28,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 | 10 | `claude/project-thread-e3gvoa` | PR 7's branch | open, tip `d6a6487` or later | Node purity for both arms, impurity-guided growth, boosted question trees (`--mode boost`), tree drafter fixes, cue bank, shortcut check, many trees merged (`scripts/run_tree_forest.py`). Contains PR 7 up to `56d8777` (PR 7's last two commits are docs only) | `docs/ai-handoff/HANDOFF-impurity-growth.md`, `docs/DESIGN-impurity-guided-growth.md` |
 | 9 | `claude/project-thread-q6v8xe` | `main` | open, live at `d4fafb8` | The site: new look, Prompt lab growth rings, tree split trail, audit trail. Commits after `d4fafb8` wait for a release | `docs/ai-handoff/HANDOFF-ui-design-system.md` |
 | 3 | `claude/project-thread-3uzc1s` | `main` | open | The first tree arm. Fully contained in PR 7; close it when PR 7 merges | `docs/ai-handoff/HANDOFF-decision-trees.md` |
+| 12 | `claude/project-thread-753lba` | `main` | open | Design note on priors and fundamental rules (docs only), with the experiments that test it | `docs/DESIGN-priors-and-fundamental-rules.md` |
 | 5 | `claude/project-thread-sm1qim` | `main` | open | One docs note for the trees versus graphs research plan | |
 | 1 | `codex/labeling-workspace` | `main` | open since November | An earlier Codex branch: labeling workspace with versioned gold and policy graph traces. Not reviewed in round one | its PR description |
 | 2, 4, 6, 8 | | `main` | merged | December model catalog and Gemini default, the site redesign and Prompt lab, small site fixes | `docs/ai-handoff/HANDOFF.md`, `docs/model-check.md` |
@@ -97,6 +99,7 @@ When they land, add the results to [docs/FINDINGS-round-one.md](docs/FINDINGS-ro
 
 ## Next steps (round two: more tests, solidify the logic)
 
+0. **Test the priors hypothesis** in `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): its experiments E0 to E5, starting with the 2x2 of rich or poor priors by tree or graph format. It frames most of the steps below.
 1. **Read the three in-flight runs.** Does stacking let small graph gains pass the flip check? Do the five MNIST trees converge on the same questions, and does any merge beat the best single tree on validation?
 2. **Fix the panel's vote.** Two judges tie on every disagreement, so the panel flags only what both flag. Choose a third judge (Haiku 5.5 low found 62 to 63 of 100 AI images in a three-judge majority, against 46 for two) or a confidence-weighted tie-break; fix Haiku's "violative" label first. The owner has not chosen yet.
 3. **Better proposals before the gate.** Bring PR 10's cue bank to the graph arm: the drafter proposes 15 to 20 yes/no cues, the judges answer them in one call per training image, and only cues that clearly separate the classes (and survive the shortcut check) become nodes or questions. Try a drafter that reasons (`--drafter-effort high`, or GPT-6.2 Sol) on one run.
