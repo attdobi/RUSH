@@ -48,8 +48,8 @@ With `--strategy impurity_focus` each cycle of `scripts/run_experiment.py`:
 
 1. builds the purity table on the cycle's **training** batch (never validation or benchmark), and records it on the cycle (`node_purity`) whatever the strategy;
 2. picks the growth target (`growth_target`: node, hint, purity record, runner-up nodes);
-3. takes the misaligned anchors from the target's errors first (largest |g| first), then fills the budget from the other errors; the aligned anchors are the target's correct calls first (the other side of the boundary);
-4. sends the drafter the target in its packet and one extra paragraph of instructions (`exp.GROWTH_TARGET_GUIDANCE`): grow the policy at this node the way a tree splits its most impure leaf (split: add a child node or exception with a sharper observable condition; narrow; broaden);
+3. takes the misaligned anchors from the target's errors first (largest |g| first), then fills the budget from the other errors; the aligned anchors are the target's correct calls first (the other side of the boundary), whatever `--aligned-mode` says (PR 7's contrast anchors apply when no target is set);
+4. sends the drafter the target in its packet and one extra paragraph of instructions (`exp.GROWTH_TARGET_GUIDANCE`, after PR 7's `DRAFTER_FEEDBACK_GUIDANCE` when `--drafter-feedback` is on): grow the policy at this node the way a tree splits its most impure leaf (split: add a child node or exception with a sharper observable condition; narrow; broaden);
 5. gates the edit exactly as today.
 
 This is the knowledge-graph reading of gradient boosting: each judge vote has a residual `g = p - y` (confidence-weighted, as `exp.vote_gradient` already defined in July), the node's evidence aggregates them, and the edit is drafted where the residual mass concentrates. Without the flag the packet and the system prompt are byte-for-byte what they were.
