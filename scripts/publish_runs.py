@@ -13,9 +13,10 @@ when someone copied its folders over by hand. This script does that copy, the sa
   run, the policy versions its kept edits made (``policy-graph/<area>/<version>``);
 * it never overwrites: a folder that already exists on the site with the same content is skipped,
   one with other content stops that run (for example a policy version name used by another run);
-* it checks every text file for a home folder with a real user name and for any extra pattern
-  given in a local, git-ignored file (``--patterns-file``, one literal per line), and stops the run
-  on a hit, naming the file and line, never the match;
+* it writes a home folder with a real user name as ``~`` in the copy (the source is left as it
+  is; Attila, 2026-12-20: "Scrub anything that's not needed in public"), and checks every text file
+  for any extra pattern given in a local, git-ignored file (``--patterns-file``, one literal per
+  line), stopping the run on a hit, naming the file and line, never the match;
 * without ``--apply`` it only reports. With ``--apply`` it copies and writes a manifest of exactly
   what it added, which ``--rollback`` removes again.
 
@@ -74,14 +75,58 @@ def _read_json(path: Path) -> Any:
         return None
 
 
+def _redact(text: str) -> tuple[str, int]:
+    """A home folder with a real user name becomes ``~/``. Returns the text and how many were changed."""
+    count = 0
+
+    def swap(match: re.Match[str]) -> str:
+        nonlocal count
+        if match.group(1) in PLACEHOLDER_USERS:
+            return match.group(0)
+        count += 1
+        return "~/"
+    return HOME_PATH.sub(swap, text), count
+
+
+def _is_text(path: Path) -> bool:
+    return path.suffix.lower() in TEXT_SUFFIXES and path.stat().st_size <= MAX_SCAN_BYTES
+
+
+def _published_bytes(path: Path) -> bytes:
+    """A file as the site gets it: text files with home folders written as ``~``."""
+    data = path.read_bytes()
+    if not _is_text(path):
+        return data
+    try:
+        return _redact(data.decode("utf-8"))[0].encode("utf-8")
+    except UnicodeDecodeError:
+        return data
+
+
 def _digest(folder: Path) -> str:
+    """Content digest of a folder as published, so a source folder and its copy on the site match."""
     h = hashlib.sha256()
     for path in sorted(p for p in folder.rglob("*") if p.is_file()):
         h.update(path.relative_to(folder).as_posix().encode())
         h.update(b"\0")
-        h.update(path.read_bytes())
+        h.update(_published_bytes(path))
         h.update(b"\0")
     return h.hexdigest()
+
+
+def _redact_tree(folder: Path) -> int:
+    """Write home folders as ``~`` in every text file of a fresh copy. Returns the lines changed."""
+    changed = 0
+    for path in sorted(p for p in folder.rglob("*") if p.is_file() and _is_text(p)):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        new, count = _redact(text)
+        if count:
+            path.write_text(new, encoding="utf-8")
+            changed += count
+    return changed
 
 
 def _why_not(state: Any, kind: str) -> str | None:
@@ -135,8 +180,9 @@ def _named_runs(run_dir: Path, source: Path) -> list[str]:
     return sorted(i for i in ids if (runs_root / i).is_dir())
 
 
-def _scan(folder: Path, rel: str, extra: list[str]) -> list[str]:
+def _scan(folder: Path, rel: str, extra: list[str], notes: list[str] | None = None) -> list[str]:
     hits: list[str] = []
+    homes = 0
     for path in sorted(p for p in folder.rglob("*") if p.is_file()):
         name = f"{rel}/{path.relative_to(folder).as_posix()}"
         if path.name in NEVER_COPY or path.name.endswith((".key", ".pem")):
@@ -149,14 +195,14 @@ def _scan(folder: Path, rel: str, extra: list[str]) -> list[str]:
         except (OSError, UnicodeDecodeError):
             continue
         for number, line in enumerate(text.splitlines(), start=1):
-            users = [u for u in HOME_PATH.findall(line) if u not in PLACEHOLDER_USERS]
-            if users:
-                hits.append(f"{name}:{number}: a home folder with a user name")
+            homes += _redact(line)[1]
             for index, literal in enumerate(extra, start=1):
                 if literal and literal in line:
                     hits.append(f"{name}:{number}: pattern {index} of the patterns file")
             if len(hits) > 20:
                 return hits
+    if homes and notes is not None:
+        notes.append(f"{rel}: {homes} home folder path(s) written as ~ in the copy")
     return hits
 
 
@@ -217,7 +263,7 @@ def plan_runs(source: Path, target: Path, *, area: str | None = None, only: Iter
                     continue
                 plan.folders.append(rel)
             for rel in plan.folders:
-                plan.problems.extend(_scan(source / rel, rel, extra))
+                plan.problems.extend(_scan(source / rel, rel, extra, plan.notes))
     return plans
 
 
@@ -236,6 +282,7 @@ def apply_plans(source: Path, target: Path, plans: list[Plan], manifest_dir: Pat
                 if tmp.exists():
                     shutil.rmtree(tmp)
                 shutil.copytree(src, tmp, ignore=shutil.ignore_patterns(*NEVER_COPY))
+                _redact_tree(tmp)
                 if dst.exists():
                     shutil.rmtree(tmp)
                     raise FileExistsError(rel)
