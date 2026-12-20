@@ -2,7 +2,7 @@
 
 RUSH helps reviewers decide whether an AI judge made a mistake, a reference label needs correction, or a rule needs clarification. It compares judgments against a versioned policy graph and records the proposed edits and their effects. The name stands for Reinforcement learning Using SME feedback and High-reasoning models. The optimizer edits text. Model weights stay fixed.
 
-**Start with the [hosted About page](https://rush.attiladobi.com/?demo=genai#about) or [run this checkout locally](#quickstart).** The running service serves files from its own checkout. After an authorized update, restart the service to pick up backend changes and compare the public build ID with the server’s `/api/build-id` response. To see this revision, open [local About](http://127.0.0.1:8876/web/?demo=genai#about) after starting the server below.
+**Start with the [hosted About page](https://rush.attiladobi.com/?demo=genai#about) or [run this checkout locally](#quickstart).** The running service serves files from its own checkout. After an authorized update, restart the service to pick up backend changes and compare the public build ID with the server’s `/api/build-id` response. To see this revision, start the server below and open `http://127.0.0.1:8876/web/?demo=genai#about`.
 
 [Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
 
@@ -10,14 +10,17 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 The overview is the default landing page. It opens in light mode, and the header toggle switches to dark mode and remembers the choice. The menu has four items: Overview, Prompt lab, Run and Results, with Summary, Review and Benchmarks under Results. Open [Watch a Judge Learn](https://judge-learning-loop.adobi.chatgpt.site/) for the interactive RUSH demo hosted on ChatGPT. On small screens the Run view starts with selected judges, and the advanced controls expand on demand. The About view walks through a disputed example in both the GenAI image and MNIST digit demos. Switch demos to change the example. The walkthrough is illustrative. It cannot change a label, approve a release or start a paid run.
 
+Each link below opens a section of the [web app guide](docs/web-app-guide.md), which names the view's address and links it on the hosted site.
+
 | Where to start | What to do |
 | --- | --- |
-| [About](http://127.0.0.1:8876/web/?demo=genai#about-example) | Follow a decision, check the human reference, compare the revised instruction and inspect the proposed production review. |
-| [Model costs](http://127.0.0.1:8876/web/?demo=genai#about-prices) | Enter the same token budget for all judges. Change call volume and compare uncached list rates. |
-| [Run the loop](http://127.0.0.1:8876/web/?demo=genai#loop) | Use Edit panel to see every judge. Filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, drafter, gate and benchmark before starting. |
-| [Run summary](http://127.0.0.1:8876/web/?demo=genai#summary) and [Adjudicate](http://127.0.0.1:8876/web/?demo=genai#adjudicate) | Inspect votes, clause citations and disputed labels. A majority can repeat a common error. |
-| [Benchmarks](http://127.0.0.1:8876/web/?demo=genai#benchmarks) | Compare versions on a shared split. Record selection history and reserve independent evidence for final claims. |
-| [Technical reference](http://127.0.0.1:8876/web/?demo=genai#about-details) | Expand the architecture diagrams, scoring definitions, label experiments and parameter defaults. Old links to `#about-knobs` still work. |
+| [About](docs/web-app-guide.md#about) | Follow a decision, check the human reference, compare the revised instruction and inspect the proposed production review. |
+| [Model costs](docs/web-app-guide.md#model-costs) | Enter the same token budget for all judges. Change call volume and compare uncached list rates. |
+| [Prompt lab](docs/web-app-guide.md#prompt-lab) | Read the policy the judges use as a knowledge graph or a decision tree, try the learning sandbox, and trace in the audit trail why each change was kept. |
+| [Run the loop](docs/web-app-guide.md#run-the-loop) | Use Edit panel to see every judge. Filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, drafter, gate and benchmark before starting. |
+| [Run summary](docs/web-app-guide.md#run-summary) and [Adjudicate](docs/web-app-guide.md#adjudicate) | Inspect votes, clause citations and disputed labels. A majority can repeat a common error. |
+| [Benchmarks](docs/web-app-guide.md#benchmarks) | Compare versions on a shared split. Record selection history and reserve independent evidence for final claims. |
+| [Technical reference](docs/web-app-guide.md#technical-reference) | Expand the architecture diagrams, scoring definitions, label experiments and parameter defaults. Old links to `#about-knobs` still work. |
 
 ## What the loop learns
 
