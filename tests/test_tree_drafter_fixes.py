@@ -474,3 +474,12 @@ def test_digits_feedback_guidance_talks_about_strokes_not_files():
     assert feedback_guidance("Generative_AI") == DRAFTER_FEEDBACK_GUIDANCE
     assert "loops" in DRAFTER_FEEDBACK_GUIDANCE_DIGITS
     assert "averaged over the classes" in DRAFTER_FEEDBACK_GUIDANCE_DIGITS
+
+
+def test_digits_gate_rule_text_has_no_trust_and_safety_sentence():
+    from pipeline import experiment as exp
+
+    text = exp.gate_rule_text("recall_fpr", rel_tol=0.0, abs_tol=0.0, epsilon=0.0,
+                              min_items=1, area="MNIST_Digits")
+    assert "trust and safety" not in text
+    assert "ten digits" in text

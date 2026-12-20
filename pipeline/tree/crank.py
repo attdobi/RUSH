@@ -825,7 +825,7 @@ class TreeCrank:
                 cfg.gate_objective, rel_tol=cfg.gate_rel_tol, abs_tol=cfg.gate_abs_tol,
                 epsilon=cfg.epsilon, min_items=cfg.gate_min_items, basis=cfg.gate_basis,
                 recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol,
-                flip_alpha=cfg.gate_flip_alpha,
+                flip_alpha=cfg.gate_flip_alpha, area=cfg.area,
             ),
             recall=recall, fpr=fpr, recall_tol=cfg.gate_recall_tol,
             fpr_tol=cfg.gate_fpr_tol, n_gate=len(self.gate_ids),
