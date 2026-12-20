@@ -454,11 +454,13 @@ def _drafter_sequence(*rounds: tuple[str, ...]):
     state = {"n": 0}
 
     def _chat(messages: list[dict[str, Any]], **_: Any) -> str:
+        _chat.seen.append(messages)
         questions = rounds[min(state["n"], len(rounds) - 1)]
         state["n"] += 1
         return json.dumps({"candidates": [{"question": q, "rationale": "scripted"}
                                           for q in questions]})
 
+    _chat.seen = []
     return _chat
 
 
@@ -467,11 +469,15 @@ def test_a_near_miss_is_asked_again_on_more_fit_items(tmp_path: Path, carry_over
     plan, truth, images = _world()
     # min_gain 0.99 rejects every question, so the cycle 1 near miss is the
     # best rejected one; cycle 2 must ask it again on the new fit items.
+    drafter_chat = _drafter_sequence((NEAR, NOISE), (NOISE + " Really?",))
     crank = _crank(tmp_path, plan=plan, truth=truth, images=images, k_max=2, min_gain=0.99,
                    routers=[FakeRouter(m, strategy=_weak_oracle(truth)) for m in MODELS],
-                   drafter=_drafter_sequence((NEAR, NOISE), (NOISE + " Really?",)),
-                   carry_over=carry_over)
+                   drafter=drafter_chat, carry_over=carry_over)
     state = crank.run()
+    # The second attempt's drafter is told what was already asked at the leaf.
+    payload = drafter_chat.seen[-1][1]["content"]
+    payload = payload if isinstance(payload, str) else payload[0]["text"]
+    assert NEAR in json.loads(payload)["questions_already_tried_at_this_leaf"]
     first, second = (c["splits"][0] for c in state["cycles"][1:3])
     assert first["status"] == "no_valid_split" and second["status"] == "no_valid_split"
     assert first["carried_questions"] == []

@@ -422,3 +422,12 @@ def test_document_readout_is_skipped_when_the_cap_cannot_cover_it(tmp_path: Path
         manifest=tmp_path / "m.jsonl", task=None, live=True, concurrency=1, max_cost_usd=1.0,
     )
     assert "no model" in none["skipped"]
+
+
+def test_run_notes_carry_no_absolute_path(tmp_path: Path) -> None:
+    # Run folders may be published; the manifest note must not name a home folder.
+    assert rte._public_path(rte.ROOT / "data" / "x.csv") == "data/x.csv"
+    assert rte._public_path(Path.home() / "Downloads" / "m.csv") == "~/Downloads/m.csv"
+    assert rte._public_path("data/split-plans/p.json") == "data/split-plans/p.json"
+    outside = rte._public_path(Path("/opt/elsewhere/m.csv"))
+    assert outside == "m.csv"

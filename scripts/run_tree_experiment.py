@@ -22,7 +22,9 @@ on the gate items must improve by more than epsilon).
 SAFE BY DEFAULT. Without ``--live --allow-spend`` nothing leaves the machine:
 routers and the drafter are offline fakes. ``--estimate`` prints worst-case
 call counts and a cost bound and exits. A live run also needs
-``--max-cost-usd``; the run stops before the call that would pass the cap.
+``--max-cost-usd``. The cap is checked before each chunk of router calls
+(concurrency x 8) and before each drafter exchange, so a run can pass it by up
+to one chunk; answers already paid for stay in ``answers.jsonl``.
 
 Dry run (no spend, proves the plumbing; no split is expected to pass):
 
@@ -51,6 +53,23 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _public_path(path: Path | str | None) -> str | None:
+    """A path fit for a run record that may be published: relative to the
+    repository when inside it, ``~``-relative when under the home folder,
+    else the file name alone. Never an absolute path (public repo rule)."""
+    if path is None:
+        return None
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        return str(path)
+    for base, prefix in ((ROOT, ""), (Path.home(), "~/")):
+        try:
+            return prefix + str(p.resolve().relative_to(base.resolve()))
+        except ValueError:
+            continue
+    return p.name
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -527,7 +546,8 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     usage: list[dict[str, Any]] = []
-    notes: dict[str, Any] = {"manifest": str(manifest), "split_plan_file": str(args.split_plan)}
+    notes: dict[str, Any] = {"manifest": _public_path(manifest),
+                             "split_plan_file": _public_path(args.split_plan)}
     drafter_provider = "openai"
     if live:
         missing = [i for i in planned if not images[i].path.is_file()]  # type: ignore[union-attr]

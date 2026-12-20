@@ -139,8 +139,13 @@ def build_question_messages(
     previous_attempts: Sequence[Mapping[str, Any]] | None = None,
     images: Sequence[Mapping[str, Any]] | None = None,
     provider: str = "openai",
+    tried_here: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     """The drafter packet for one leaf.
+
+    ``tried_here`` lists questions already asked at this leaf (earlier
+    attempts and carried near misses), so the drafter does not pay for a
+    paraphrase of one; exact repeats are also dropped when parsing.
 
     ``examples`` are fit items at the leaf: ``{"image_id", "truth"}``.
     ``previous_attempts`` carries the measured result of questions already
@@ -174,6 +179,8 @@ def build_question_messages(
             {"image_id": e.get("image_id"), "truth": e.get("truth")} for e in examples
         ],
     }
+    if tried_here:
+        payload["questions_already_tried_at_this_leaf"] = list(dict.fromkeys(tried_here))
     if previous_attempts:
         payload["previous_attempts"] = list(previous_attempts)
     system = {

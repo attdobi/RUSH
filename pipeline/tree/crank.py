@@ -631,14 +631,16 @@ class TreeCrank:
 
     def _attempt_split(
         self, leaf_id: str, members: Sequence[growth.Sample], *, k: int, j: int,
-        tried: list[str], carried: list[tuple[str, str]] | None = None,
+        tried: list[str], carried: list[tuple[str, str, frozenset]] | None = None,
     ) -> dict[str, Any]:
         """Draft, test and gate one split at ``leaf_id``.
 
-        ``carried`` holds (question, rationale) pairs rejected at this leaf
-        before, the near misses: they are asked again on today's members next
-        to the drafter's new questions. On return the list holds this
-        attempt's near misses (or nothing, if the leaf was split).
+        ``carried`` holds (question, rationale, samples seen then) for
+        questions rejected at this leaf before, the near misses: they are
+        asked again on today's members next to the drafter's new questions,
+        and their chance test runs only on the samples added since (they were
+        picked as the best near miss on the old ones). On return the list
+        holds this attempt's near misses (or nothing, if the leaf was split).
         """
         carried = carried if carried is not None else []
         cfg = self.config
@@ -665,8 +667,9 @@ class TreeCrank:
         previous: list[dict[str, Any]] = []
         from pipeline.tree.model import question_id as _qid
 
-        record["carried_questions"] = [q for q, _ in carried]
-        for question, rationale in carried:
+        record["carried_questions"] = [c[0] for c in carried]
+        seen_before = {c[0]: c[2] for c in carried}
+        for question, rationale, _seen in carried:
             self._ask_question(Question(_qid(question), question), pairs,
                                phase="candidates", k=k)
             tested.append((question, rationale))
@@ -675,6 +678,7 @@ class TreeCrank:
                 tree=tree, leaf_id=leaf_id, class_counts=counts, examples=examples,
                 max_candidates=cfg.candidates, k=k, previous_attempts=previous or None,
                 images=images or None, provider=self.drafter_provider,
+                tried_here=[*tried, *(q for q, _ in tested)],
             )
 
             def _parse(raw: str) -> Any:
@@ -718,8 +722,13 @@ class TreeCrank:
         # Final scoring: every question tested at this leaf in this attempt
         # shares one Bonferroni family.
         evals = [
-            self._score(q, r, leaf_id, members, n_candidates=len(tested),
-                        alpha=cfg.chance_alpha, k=k)
+            self._score(
+                q, r, leaf_id, members, n_candidates=len(tested), alpha=cfg.chance_alpha,
+                k=k, test_members=(
+                    [m for m in members if m.pair not in seen_before[q]]
+                    if q in seen_before else None
+                ),
+            )
             for q, r in tested
         ]
         record["candidates"] = [ev.to_dict() for ev in evals]
@@ -734,7 +743,7 @@ class TreeCrank:
             key=lambda ev: (-ev.gain, ev.p_value if ev.p_value is not None else 1.0,
                             ev.question_id),
         )[: cfg.carry_over]
-        carried[:] = [(ev.question, ev.rationale) for ev in near]
+        carried[:] = [(ev.question, ev.rationale, frozenset(pairs)) for ev in near]
         record["carry_next"] = [ev.question for ev in near]
         if best is None:
             record["status"] = "no_valid_split"
@@ -751,7 +760,8 @@ class TreeCrank:
         )
         record["chosen"] = {"question": best.question, "question_id": best.question_id,
                             "gain": best.gain, "yes_label": best.yes_label,
-                            "no_label": best.no_label, "p_value": best.p_value}
+                            "no_label": best.no_label, "p_value": best.p_value,
+                            "carried": best.question in carried_texts}
         trees_dir = self.out_dir / "trees"
         candidate_tree.save(trees_dir / f"k{k}.s{j}.candidate.json")
 
@@ -830,7 +840,8 @@ class TreeCrank:
 
     def _score(self, question: str, rationale: str, leaf_id: str,
                members: Sequence[growth.Sample], *, n_candidates: int, alpha: float,
-               k: int) -> growth.SplitEval:
+               k: int, test_members: Sequence[growth.Sample] | None = None,
+               ) -> growth.SplitEval:
         cfg = self.config
         from pipeline.tree.model import question_id as _qid
 
@@ -845,7 +856,7 @@ class TreeCrank:
             leaf_label=str(self.tree.node(leaf_id).label), n_models=len(cfg.models),
             criterion=cfg.criterion, min_leaf=cfg.min_leaf, min_gain=cfg.min_gain,
             alpha=alpha, n_candidates=n_candidates, n_permutations=cfg.permutations,
-            seed=f"{cfg.seed}:{k}", rationale=rationale,
+            seed=f"{cfg.seed}:{k}", rationale=rationale, test_members=test_members,
         )
 
     # ------------------------------------------------------------------
@@ -1033,7 +1044,7 @@ class TreeCrank:
         self._write()
         failed_leaves: dict[str, int] = {}
         tried_by_leaf: dict[str, list[str]] = {}
-        carried_by_leaf: dict[str, list[tuple[str, str]]] = {}
+        carried_by_leaf: dict[str, list[tuple[str, str, frozenset]]] = {}
         fit_seen: list[str] = []
         try:
             # ---- k = 0: the starting tree on the gate items

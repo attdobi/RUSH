@@ -273,15 +273,30 @@ def permutation_p_value(
 
     Labels are permuted across IMAGES (every router's sample of one image
     keeps sharing a label), so the pooled samples' dependence is respected.
+    The shuffle stays within images seen by the same set of routers at this
+    leaf: routers can send different mixes of images to a leaf, and a
+    question whose yes rate differs by router would otherwise show a gain
+    the shuffle cannot reproduce (an independent check on 2026-12-20 found
+    3.2% false passes at 0.05/3 with unequal membership, against about 1%).
     Returns the add-one estimate ``(1 + #perm >= observed) / (1 + N)``.
     """
-    image_ids = sorted({s.image_id for s in members})
-    truths = [next(s.truth for s in members if s.image_id == i) for i in image_ids]
+    routers_of: dict[str, set[str]] = defaultdict(set)
+    truth_of: dict[str, str] = {}
+    for s in members:
+        routers_of[s.image_id].add(s.model_id)
+        truth_of[s.image_id] = s.truth
+    strata: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    for image_id in sorted(routers_of):
+        strata[tuple(sorted(routers_of[image_id]))].append(image_id)
+    groups = [(ids, [truth_of[i] for i in ids]) for _, ids in sorted(strata.items())]
     hits = 0
     for _ in range(n_permutations):
-        shuffled = truths[:]
-        rng.shuffle(shuffled)
-        gain = _split_gain(members, branch_of, dict(zip(image_ids, shuffled)), criterion)
+        shuffled_truth: dict[str, str] = {}
+        for ids, truths in groups:
+            shuffled = truths[:]
+            rng.shuffle(shuffled)
+            shuffled_truth.update(zip(ids, shuffled))
+        gain = _split_gain(members, branch_of, shuffled_truth, criterion)
         if gain >= observed_gain - 1e-12:
             hits += 1
     return (1 + hits) / (1 + n_permutations)
@@ -305,6 +320,7 @@ def evaluate_split(
     n_permutations: int = DEFAULT_PERMUTATIONS,
     seed: int | str = 0,
     rationale: str = "",
+    test_members: Sequence[Sample] | None = None,
 ) -> SplitEval:
     """Score ``question`` as a split of the samples at one leaf.
 
@@ -315,6 +331,11 @@ def evaluate_split(
     children get different labels (unless ``require_label_change`` is off)
     and, with ``alpha > 0``, the permutation p-value clears the
     Bonferroni-corrected level ``alpha / n_candidates``.
+
+    ``test_members``, when given, are the samples the chance test runs on
+    (with the gain measured on them alone). A question carried over from an
+    earlier attempt was picked as the best near miss on the samples seen
+    then, so it is retested only on samples added since.
     """
     text = normalize_question(question)
     qid = question_id(text)
@@ -391,9 +412,24 @@ def evaluate_split(
     elif alpha > 0:
         level = alpha / max(1, n_candidates)
         result.alpha = round(level, 6)
+        test_set, observed = members, before - after
+        if test_members is not None:
+            test_set = list(test_members)
+            result.extra["n_test"] = len(test_set)
+            if not test_set:
+                result.valid = False
+                result.reject_reason = "carried question: no new samples to retest it on"
+                return result
+            for s in test_set:
+                if s.pair not in branch_of:
+                    a = normalize_answer(answers.get(s.pair))
+                    branch_of[s.pair] = default_branch if a == UNKNOWN else a
+            observed = _split_gain(test_set, branch_of,
+                                   {s.image_id: s.truth for s in test_set}, criterion)
+            result.extra["test_gain"] = round(observed, 6)
         result.p_value = round(
             permutation_p_value(
-                members, branch_of, criterion=criterion, observed_gain=before - after,
+                test_set, branch_of, criterion=criterion, observed_gain=observed,
                 n_permutations=n_permutations,
                 rng=random.Random(f"{seed}:perm:{leaf_id}:{qid}"),
             ),

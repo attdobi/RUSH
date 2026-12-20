@@ -137,6 +137,39 @@ def test_permutation_shuffles_whole_images() -> None:
     assert p == pytest.approx(1 / 101)  # nothing random reaches a perfect split
 
 
+def test_permutation_keeps_router_membership_fixed() -> None:
+    # Router m1 sees 20 extra AI images that m2 does not, and m1 says yes to
+    # everything while m2 says no. The question says nothing about the image,
+    # yet pooled it "separates" the classes because membership differs. A
+    # shuffle across all images would call that rare; within routers it is
+    # exactly what chance gives.
+    truth = {f"s{i:02d}": ("gen_ai" if i % 2 else "not_gen_ai") for i in range(40)}
+    truth.update({f"x{i:02d}": "gen_ai" for i in range(20)})
+    samples = [growth.Sample(i, m, truth[i]) for i in sorted(truth) if i.startswith("s")
+               for m in ("m1", "m2")]
+    samples += [growth.Sample(i, "m1", truth[i]) for i in sorted(truth) if i.startswith("x")]
+    answers = {s.pair: (YES if s.model_id == "m1" else NO) for s in samples}
+    ev = growth.evaluate_split(Q, samples, answers, leaf_id="r", classes=CLASSES,
+                               leaf_label="not_gen_ai", n_models=2, min_leaf=3,
+                               min_gain=0.01, alpha=0.05, n_candidates=3, seed=7)
+    assert ev.gain > 0.01
+    assert ev.p_value == 1.0 and not ev.valid and "chance guard" in ev.reject_reason
+
+
+def test_carried_question_is_retested_on_new_samples_only() -> None:
+    truth = _truth()
+    samples = growth.make_samples(truth, MODELS, truth)
+    answers = _perfect(samples)
+    ev = _evaluate(answers, samples, test_members=[])
+    assert not ev.valid and "no new samples" in ev.reject_reason
+    fresh = [s for s in samples if s.image_id.endswith(("5", "6", "7", "8", "9"))]
+    ev = _evaluate(answers, samples, test_members=fresh)
+    assert ev.valid and ev.extra["n_test"] == len(fresh) and ev.extra["test_gain"] == 0.5
+    # On new samples where the answer is noise, the old fit does not carry it.
+    noisy = {**answers, **{s.pair: (YES if int(s.image_id[1:]) % 2 else NO) for s in fresh}}
+    assert not _evaluate(noisy, samples, test_members=fresh).valid
+
+
 def test_choose_best_prefers_gain_then_is_stable() -> None:
     truth = _truth()
     samples = growth.make_samples(truth, MODELS, truth)
