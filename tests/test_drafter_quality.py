@@ -89,3 +89,51 @@ def test_format_cues_are_named_and_the_tree_parser_can_refuse_them() -> None:
     assert "image file" in rejected[0]["reason"]
     ok_all, _ = parse_candidates(raw, tree=tree, leaf_id="r", max_candidates=3)
     assert len(ok_all) == 2
+
+
+def test_report_script_reads_tree_and_boost_runs(tmp_path) -> None:
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import drafter_quality_report as rep
+
+    good = {"counts_yes": {"gen_ai": 18, "not_gen_ai": 2},
+            "counts_no": {"gen_ai": 2, "not_gen_ai": 18}, "router_agreement": 0.9}
+    weak = {"counts_yes": {"gen_ai": 5, "not_gen_ai": 4},
+            "counts_no": {"gen_ai": 15, "not_gen_ai": 16}, "router_agreement": 0.6}
+    tree_run = tmp_path / "texp-a"
+    tree_run.mkdir()
+    (tree_run / "experiment.json").write_text(json.dumps({"cycles": [
+        {"k": 1, "splits": [{"leaf_id": "r", "status": "accepted",
+                             "chosen": {"question": "Do shadows fall two ways?"},
+                             "candidates": [
+                                 {"question": "Do shadows fall two ways?", **good},
+                                 {"question": "Is the image resolution low?", **weak}]}]},
+    ]}))
+    out = rep.report(tree_run, positive_class="gen_ai", min_yes=10, min_agreement=0.7)
+    assert out["hit_rate"]["n_hits"] == 1 and out["hit_rate"]["n_candidates"] == 2
+    first, second = out["candidates"]
+    assert first["kept"] and first["hit"] and not first["screen"]
+    assert not second["kept"] and second["screen"] and second["format_cue"]
+    assert out["n_screened_out"] == 1 and out["n_format_cues"] == 1
+
+    boost_run = tmp_path / "bexp-a"
+    boost_run.mkdir()
+    (boost_run / "experiment.json").write_text(json.dumps({
+        "policy_kind": "boosted_trees", "cycles": [
+            {"k": 1, "round": {"status": "skipped",
+                               "learned": [{"questions": ["Do shadows fall two ways?"]}],
+                               "growth": {"candidates": [
+                                   {"question": "Do shadows fall two ways?", **good}]}}},
+            {"k": 2, "round": {"status": "accepted",
+                               "learned": [{"questions": ["Are hands odd?"]}],
+                               "growth": {"candidates": [
+                                   {"question": "Are hands odd?", **good},
+                                   {"question": "Is it a cat?", **weak}]}}}]}))
+    out = rep.report(boost_run, positive_class="gen_ai", min_yes=10, min_agreement=0.7)
+    assert [r["kept"] for r in out["candidates"]] == [False, True, False]
+    assert out["hit_rate"]["n_hits"] == 2
+    assert rep.main([str(tree_run), str(boost_run), "--json"]) == 0
+    assert rep.main([str(tmp_path / "missing")]) == 2
