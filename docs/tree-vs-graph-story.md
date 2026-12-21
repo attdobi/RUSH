@@ -51,16 +51,26 @@ Google's Decisions API (Gemini Decision 2, added 21 December) walks the trees mu
 |---|---|---|
 | One question, Google Decisions | 172 | 185 |
 | One question, OpenAI Decisions | 174 (186 at the cut picked on validation) | 169 |
-| Graph v0.1, read by Gemini | 174 | 185 |
-| Graph v0.1, read by Luna | 144 | 194 |
+| One question, Gemini chat judge | 162 | 187 |
+| One question, Luna chat judge | 167 | 194 |
+| Graph v0.1, read by Gemini | 174 (three readings: 174, 173, 173) | 185 (three times) |
+| Graph v0.1, read by Luna | 144 (150, 144, 137) | 194 (194, 194, 192) |
 | Best tree, chat judge | 157 | 153 |
 | Best tree, Decisions API (at the validation cut) | 152 | 120 |
 
-The plain question also costs least: $0.02 to $0.13 per 1,000 images and 3 to 7 seconds for 200 images.
+Asked through a Decisions API, the plain question also costs least: $0.02 to $0.13 per 1,000 images and 3 to 7 seconds for 200 images.
 
 ![Quality, cost and time per method](figures/tree-vs-graph-labeling.png)
 
-*What it changes:* the bar for any policy is the model's own judgment, not the other policy. On these two areas the model already knows the label's meaning: what a digit is, and roughly what an AI image looks like. A written policy can only add what the model does not already know. So far, only Luna reading the MNIST graph (194 against 185) beats the plain question, and that compares different readers. The fair test, the same two chat judges asked the plain question with no policy, is the next row of the table.
+*The fair test of the graph:* the same chat judges, in the same call shapes as the graph readings, with the policy text replaced by the one question (21 December, 04:27 to 04:30 UTC, $0.40; runs `20261221T042653-41a64db9` and `20261221T042849-2a14a703`). Same reader, with and without the graph:
+
+- **GenAI, Gemini:** the graph adds about 11 right answers (174 against 162), mostly by cutting false positives (FPR 0.09 against 0.25).
+- **GenAI, Luna:** the graph costs 17 to 30 right answers (137 to 150 against 167). Reading the policy, Luna calls far fewer images AI (recall 0.45 against 0.70).
+- **MNIST, both:** no gain (Gemini 185 against 187, Luna 192 to 194 against 194).
+
+One caveat: with the policy removed, the judge prompt still carries the rest of the labeler instructions (about 4,600 characters on GenAI, 3,800 on MNIST, including MNIST stroke hints), so this isolates the policy text, not the whole prompt.
+
+*What it changes:* the bar for any policy is the model's own judgment, not the other policy. On these two areas the model already knows the label's meaning: what a digit is, and roughly what an AI image looks like. A written policy can only add what the model does not already know, and it can also take away: the same v0.1 text helps Gemini and hurts Luna on GenAI. The best GenAI result so far needs no policy at all (OpenAI's Decisions API, 174 plain and 186 at the cut picked on validation).
 
 *How it fits the bet:* the plain question is the model's built-in prior. The graph is a written prior, the tree is rules learned from labels. Chapter 4 says that, on these areas, the built-in prior is already strong, and a tree grown from labels throws much of it away (one narrow question per step, hard yes/no at each step).
 
@@ -68,9 +78,23 @@ The plain question also costs least: $0.02 to $0.13 per 1,000 images and 3 to 7 
 
 *Question:* can learned rules add to the model's own judgment, if they start from it? This is the tree version of the stove: keep the fundamental rule, learn the exceptions.
 
-*Setup:* MNIST, Google's Decisions API as the only reader, a start tree that asks the plain question as nine yes/no steps ("Does the image show the handwritten digit 0?", then 1, and so on; a digit that gets no at every step is a 9). The drafter may not add more "is it a 4?" questions; it must add visual rules under the leaves where the start tree errs. 500 training and 1,000 validation images (100 per digit), so the gate can see a gain of about 1 percentage point; the same 200 benchmark images as every row above. 15 cycles of up to 2 splits, cap $14. Inputs: `data/seed-trees/MNIST_Digits.direct-question.tree.json`, `data/split-plans/MNIST_Digits.seed42.fit500.gate1000.val200.json`.
+*Setup:* MNIST, Google's Decisions API as the only reader, a start tree that asks the plain question as nine yes/no steps ("Does the image show the handwritten digit 0?", then 1, and so on; a digit that gets no at every step is a 9). The drafter may not add more "is it a 4?" questions; it must add visual rules under the leaves where the start tree errs. 500 training and 1,000 validation images (100 per digit), so the gate can see a gain of about 1 percentage point; the same 200 benchmark images as every row above. 15 cycles of up to 2 splits, drafter `gpt-6.3-astra` medium, cap $14. Run `texp-20261221T043529-a24860` (started 04:35 UTC; a first start, `texp-20261221T043133-5fd584`, was stopped after 3 minutes and $0.47 because it used the runner's default drafter). Inputs: `data/seed-trees/MNIST_Digits.direct-question.tree.json`, `data/split-plans/MNIST_Digits.seed42.fit500.gate1000.val200.json`.
 
 *Result:* to be added when the run ends.
+
+## Models
+
+Checked on 21 December 2026 against each provider's own page.
+
+| Role in the tables | Model id | Provider page | Newest of its kind? |
+|---|---|---|---|
+| Google Decisions API reader | `gemini-decision-2` (Gemini Decision 2, released 15 December 2026) | [launch post](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/), [API docs](https://aistudio.google.com/docs/decisions-api); no model card published | Yes; replaces Gemini Decision 1 |
+| OpenAI Decisions API reader | `gpt-6-luna` through `POST /v1/decisions` | [Decisions guide](https://developers.openai.com/api/docs/guides/decisions), [model page](https://developers.openai.com/api/docs/models/gpt-6-luna) | Yes; the only model the API accepts, one snapshot |
+| Chat judge | `gemini-3.1-flash-lite` (Gemini 3.1 Flash-Lite) | [model card](https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/) (published 3 March 2026) | No: [Gemini 3.5 Flash-Lite](https://deepmind.google/models/model-cards/gemini-3-5-flash-lite/) is newer; the project uses 3.1 by the owner's choice (20 December 2026) |
+| Chat judge | `gpt-6-luna`, reasoning effort low | [model page](https://developers.openai.com/api/docs/models/gpt-6-luna) | Yes; marked "Latest" |
+| Drafter (writes tree questions and graph edits) | `gpt-6.3-astra`, reasoning effort medium | [model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | Yes; marked "Latest" |
+
+Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about one image token and Google as about 1,100 (chapter 3).
 
 ## Methodology
 
@@ -85,7 +109,7 @@ The plain question also costs least: $0.02 to $0.13 per 1,000 images and 3 to 7 
 
 ## What we would test next, and why
 
-1. **The chat judges with no policy** (running): says whether the graph's text adds anything over Gemini's and Luna's own judgment.
+1. **Why v0.1 hurts Luna on GenAI:** read Luna's answers where the graph flips a right plain answer to wrong (stored records, no calls). That tells which rules mislead a reader.
 2. **Chapter 5's result:** if learned rules add to the prior on MNIST, repeat on GenAI with a bigger validation set (needs the 19,000 unused source images, which wait on the project owner's OK).
 3. **An area where the label is a local policy, not common knowledge** (for example adult or racy content under one platform's rules). There the model's own judgment should fall short of the policy, and a written policy should matter. That is the case RUSH exists for.
 4. **H3 directly:** the 2x2 of priors and format (experiment E1 in the priors document) on the same images.
@@ -93,3 +117,4 @@ The plain question also costs least: $0.02 to $0.13 per 1,000 images and 3 to 7 
 ## Change log
 
 - 2026-12-21: first version (chapters 1 to 5, figures, methodology). Plots: `scripts/plot_tree_vs_graph.py`.
+- 2026-12-21: chat judges with no policy added to chapter 4 and the figure; Models section with each provider's page.

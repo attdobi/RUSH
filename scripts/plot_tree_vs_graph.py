@@ -31,39 +31,39 @@ INK, INK_2, GRID = "#191919", "#666666", "#e6e6e6"
 # (label, family, reader kind, key of the plain row, key of the cut row or None)
 ROWS: dict[str, list[tuple[str, str, str, str, str | None]]] = {
     "Generative_AI": [
-        ("One question, Google Decisions", "one_question", "decisions",
+        ("One question, gemini-decision-2", "one_question", "decisions",
          "zero_shot_google_decisions", "zero_shot_google_decisions_at_validation_cut"),
-        ("One question, OpenAI Decisions", "one_question", "decisions",
+        ("One question, gpt-6-luna (Decisions)", "one_question", "decisions",
          "zero_shot_openai_decisions", "zero_shot_openai_decisions_at_validation_cut"),
-        ("One question, Gemini chat judge", "one_question", "chat", "zero_shot_chat_gemini", None),
-        ("One question, Luna chat judge", "one_question", "chat", "zero_shot_chat_luna", None),
-        ("Graph v0.1, read by Gemini", "graph", "chat", "graph_v01_gemini", None),
-        ("Graph v0.1, read by Luna", "graph", "chat", "graph_v01_luna", None),
-        ("Tree (seed), walked by Gemini", "tree", "chat", "tree_seed_walked_by_gemini", None),
-        ("Tree (grown), walked by Luna", "tree", "chat", "tree_grown_walked_by_luna", None),
-        ("Tree (seed), Google Decisions", "tree", "decisions",
+        ("One question, gemini-3.1-flash-lite", "one_question", "chat", "zero_shot_chat_gemini", None),
+        ("One question, gpt-6-luna low", "one_question", "chat", "zero_shot_chat_luna", None),
+        ("Graph v0.1, gemini-3.1-flash-lite", "graph", "chat", "graph_v01_gemini", None),
+        ("Graph v0.1, gpt-6-luna low", "graph", "chat", "graph_v01_luna", None),
+        ("Tree (seed), gemini-3.1-flash-lite", "tree", "chat", "tree_seed_walked_by_gemini", None),
+        ("Tree (grown), gpt-6-luna low", "tree", "chat", "tree_grown_walked_by_luna", None),
+        ("Tree (seed), gemini-decision-2", "tree", "decisions",
          "tree_seed_walked_by_google_decisions",
          "tree_seed_walked_by_google_decisions_at_validation_cut"),
-        ("Tree (seed), OpenAI Decisions", "tree", "decisions",
+        ("Tree (seed), gpt-6-luna (Decisions)", "tree", "decisions",
          "tree_seed_walked_by_openai_decisions",
          "tree_seed_walked_by_openai_decisions_at_validation_cut"),
     ],
     "MNIST_Digits": [
-        ("One question, Google Decisions", "one_question", "decisions",
+        ("One question, gemini-decision-2", "one_question", "decisions",
          "zero_shot_google_decisions", None),
-        ("One question, OpenAI Decisions", "one_question", "decisions",
+        ("One question, gpt-6-luna (Decisions)", "one_question", "decisions",
          "zero_shot_openai_decisions", None),
-        ("One question, Gemini chat judge", "one_question", "chat", "zero_shot_chat_gemini", None),
-        ("One question, Luna chat judge", "one_question", "chat", "zero_shot_chat_luna", None),
-        ("Graph v0.1, read by Gemini", "graph", "chat", "graph_v01_gemini", None),
-        ("Graph v0.1, read by Luna", "graph", "chat", "graph_v01_luna", None),
-        ("Tree (model merge), walked by Gemini", "tree", "chat",
+        ("One question, gemini-3.1-flash-lite", "one_question", "chat", "zero_shot_chat_gemini", None),
+        ("One question, gpt-6-luna low", "one_question", "chat", "zero_shot_chat_luna", None),
+        ("Graph v0.1, gemini-3.1-flash-lite", "graph", "chat", "graph_v01_gemini", None),
+        ("Graph v0.1, gpt-6-luna low", "graph", "chat", "graph_v01_luna", None),
+        ("Tree (model merge), gemini-3.1-flash-lite", "tree", "chat",
          "forest_llm_merge_walked_by_gemini", None),
-        ("Tree (model merge), walked by Luna", "tree", "chat",
+        ("Tree (model merge), gpt-6-luna low", "tree", "chat",
          "forest_llm_merge_walked_by_luna", None),
-        ("Tree (model merge), Google Decisions", "tree", "decisions",
+        ("Tree (model merge), gemini-decision-2", "tree", "decisions",
          "forest_llm_merge_walked_by_google_decisions", None),
-        ("Tree (fitted merge), OpenAI Decisions", "tree", "decisions",
+        ("Tree (fitted merge), gpt-6-luna (Decisions)", "tree", "decisions",
          "forest_fitted_merge_walked_by_openai_decisions", None),
     ],
 }
@@ -165,7 +165,7 @@ def plot_labeling(table: dict[str, Any], out: Path) -> Path:
                 ax.set_xticklabels(["3 s", "10 s", "1 min", "5 min", "20 min"])
             ax.grid(axis="y", visible=False)
             ax.set_title(title, loc="left", fontsize=9.5, color=INK_2, pad=6)
-        axes[ai][0].annotate(AREA_TITLE[area], xy=(-0.62, 1.13), xycoords="axes fraction",
+        axes[ai][0].annotate(AREA_TITLE[area], xy=(-0.78, 1.13), xycoords="axes fraction",
                              fontsize=11.5, fontweight="bold", color=INK, ha="left")
     handles = [
         Line2D([], [], marker="s", ls="", color=COLOR["one_question"], markersize=8,
@@ -174,8 +174,8 @@ def plot_labeling(table: dict[str, Any], out: Path) -> Path:
                label="Knowledge graph v0.1 (hand-written policy)"),
         Line2D([], [], marker="s", ls="", color=COLOR["tree"], markersize=8,
                label="Decision tree (best built so far)"),
-        Line2D([], [], marker="o", ls="", color=INK_2, markersize=7, label="Chat judge"),
-        Line2D([], [], marker="D", ls="", color=INK_2, markersize=6, label="Decisions API"),
+        Line2D([], [], marker="o", ls="", color=INK_2, markersize=7, label="Chat model (reads the policy text)"),
+        Line2D([], [], marker="D", ls="", color=INK_2, markersize=6, label="Decisions API (probability per question)"),
         Line2D([], [], marker="D", ls="", markerfacecolor="white", markeredgecolor=INK_2,
                markersize=6, label="At the cut picked on validation"),
     ]
@@ -186,6 +186,9 @@ def plot_labeling(table: dict[str, Any], out: Path) -> Path:
              "per digit). Cost at list prices on the usage the APIs returned. Tree rows "
              "show the best tree for each reader, picked on the benchmark itself, which "
              "flatters the trees. Wall time as run, with the calls in flight shown. "
+             "Models: gemini-decision-2 (Google Decisions API, 15 Dec 2026); gpt-6-luna (OpenAI; "
+             "its Decisions API, or chat at reasoning low); gemini-3.1-flash-lite (chat; 3.5 "
+             "Flash-Lite is newer, 3.1 chosen for the project). "
              "Source: docs/data/tree-vs-graph.comparison.json.",
              fontsize=7.5, color=INK_2, ha="left", wrap=True)
     path = out / "tree-vs-graph-labeling.png"
