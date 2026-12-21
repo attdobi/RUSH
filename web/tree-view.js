@@ -576,7 +576,9 @@
     state.forests = forests;
     state.listFailed = failed;
     const keepForest = keep && state.forestId && forests.some(f => f.forest_id === state.forestId);
-    const realForest = forests.find(f => f.live && f.status === 'completed' && f.n_trees >= 2);
+    // A real set of trees opens first. "readout_incomplete" has every tree and its merges (only the
+    // benchmark readout stopped), and the publish step copies it, so it counts as finished here too.
+    const realForest = forests.find(f => f.live && (f.status === 'completed' || f.status === 'readout_incomplete') && f.n_trees >= 2);
     const wanted = keepForest ? `forest:${state.forestId}`
       : keep && runs.some(run => run.experiment_id === state.runId) ? state.runId
         : realForest ? `forest:${realForest.forest_id}`
