@@ -473,3 +473,40 @@ def test_ask_stream_keeps_a_lane_busy_while_one_call_is_slow(image: ans.ImageRef
     for index, _call in ans.ask_stream(jobs, concurrency=2):
         order.append(index)
     assert order[-1] == 0 and sorted(order) == list(range(10))
+
+
+def test_ask_stream_can_keep_the_judges_in_step(image: ans.ImageRef) -> None:
+    """With max_lead a cap that binds part way leaves both judges with about
+    the same number of answers; without it the fast judge runs ahead."""
+
+    class _Delay(ans.FakeRouter):
+        def __init__(self, model_id: str, delay: float) -> None:
+            super().__init__(model_id)
+            self.delay = delay
+
+        def ask(self, image: ans.ImageRef, questions: Any) -> ans.RouterCall:
+            time.sleep(self.delay)
+            return super().ask(image, questions)
+
+    class Stop(Exception):
+        pass
+
+    def run(max_lead: int | None) -> dict[str, int]:
+        slow, fast = _Delay("openai/slow", 0.03), _Delay("google/fast", 0.001)
+        jobs = [(router, image, [Q1]) for _ in range(40) for router in (slow, fast)]
+        got = {"openai/slow": 0, "google/fast": 0}
+        t0 = time.monotonic()
+
+        def before() -> None:
+            if time.monotonic() - t0 > 0.15:
+                raise Stop
+
+        with pytest.raises(Stop):
+            for _index, call in ans.ask_stream(jobs, concurrency=2, before_submit=before,
+                                               max_lead=max_lead):
+                got[call.model_id] += 1
+        return got
+
+    free, step = run(None), run(2)
+    assert free["google/fast"] - free["openai/slow"] > 10
+    assert abs(step["google/fast"] - step["openai/slow"]) <= 2

@@ -75,7 +75,10 @@ READOUT_CHUNK = 8           # questions per readout call: the candidate screen's
                             # size (8 or 9), whose replies fit Luna's 2,000 tokens
 MIN_TREE_BUDGET = 0.5       # do not start a tree with less than this left
 # A tree stopped by its cap is still a tree: its last accepted version is saved.
-USABLE = ("completed", "stopped_budget")
+USABLE = ("completed", "stopped_budget", "stopped_rate_limited")
+# A tree stopped by a provider's rate limits keeps its last accepted version,
+# but no further tree is started (they would hit the same limits).
+STOP_AFTER = ("stopped_rate_limited",)
 # A tree whose process was killed keeps status "running"; its last accepted
 # version (trees/<version>.json) is still a usable tree, and its money spent.
 INTERRUPTED = "running"
@@ -312,7 +315,7 @@ def grow(args: argparse.Namespace, rest: list[str], forest_dir: Path, live: bool
         rows.append(_tree_row(i, tree_id, state, args))
         if on_tree is not None:
             on_tree(rows)
-        if state.get("status") not in USABLE:
+        if state.get("status") not in USABLE or state.get("status") in STOP_AFTER:
             print(f"{TAG} tree {i} ended {state.get('status')}; stopping", flush=True)
             break
     return rows
@@ -451,10 +454,12 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
 
     unbooked, n_unbooked = 0.0, 0
     try:
-        # A rolling pool, one lane per judge: the cap is checked before every
-        # submit, so only the calls already in flight can pass it.
+        # A rolling pool, one lane per judge, kept in step so a cap that
+        # binds leaves both judges with the same images read; the cap is
+        # checked before every submit, so only calls in flight can pass it.
         for _index, call in ask_stream(jobs, concurrency=int(targs.concurrency),
-                                       before_submit=_before_submit):
+                                       before_submit=_before_submit,
+                                       max_lead=int(targs.concurrency)):
             store.put_call(call, phase="forest_readout")
             cost = float(call.cost_usd or 0.0)
             spent += cost

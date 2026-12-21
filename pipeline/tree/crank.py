@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import secrets
 import tempfile
 import time
@@ -85,6 +86,26 @@ class RouterFailing(RuntimeError):
 # Stop once a router has made this many live calls and every one failed
 # with no usage reported (see RouterFailing).
 ROUTER_FAILURE_MIN_CALLS = 8
+
+
+class RouterRateLimited(RuntimeError):
+    """A judge kept failing on rate limits after every pause; the run stops
+    rather than store more unknown answers."""
+
+
+# A judge whose last RATE_LIMIT_STREAK calls all failed on a rate limit
+# (each call already retried by its provider) pauses every new call for the
+# next of these waits; the calls that failed are asked again afterwards.
+# Past the last wait the run stops (status stopped_rate_limited).
+RATE_LIMIT_STREAK = 5
+RATE_LIMIT_PAUSES_S: tuple[float, ...] = (30.0, 60.0, 120.0)
+_RATE_LIMIT_TEXT = re.compile(
+    r"\b429\b|rate.?limit|too many requests|resource.?exhausted|quota", re.IGNORECASE)
+
+
+def is_rate_limited(error: str | None) -> bool:
+    """Whether a router call's error reads as a provider rate limit."""
+    return bool(error) and bool(_RATE_LIMIT_TEXT.search(str(error)))
 
 
 class ValidationLocked(RuntimeError):
@@ -443,6 +464,8 @@ class TreeCrank:
         self._t0 = time.monotonic()
         # model id -> [live calls, failed calls with no usage reported]
         self._router_health: dict[str, list[int]] = {}
+        self._rate_streak: dict[str, int] = {}
+        self._rate_pauses = 0
         # Every candidate reading of this run (all leaves, all cycles), for
         # the drafter's tried-question table and the run's hit rate.
         self._tried_rows: list[dict[str, Any]] = []
@@ -525,16 +548,20 @@ class TreeCrank:
         on_call: Callable[[int, RouterCall], None] | None = None,
     ) -> list[RouterCall]:
         """Run router jobs in a rolling pool (one lane per judge) and log
-        every answer as it comes back. The budget and router health are
-        checked before every submit, so the cap can be passed only by the
-        calls already in flight. ``store`` is one store or one per job.
-        ``on_call`` runs after each call is logged and may append jobs (and
-        their stores). Calls come back in job order."""
+        every answer as it comes back. The budget, router health and rate
+        limits are checked before every submit, so the cap can be passed only
+        by the calls already in flight. A call that failed on a rate limit is
+        asked once more. ``store`` is one store or one per job. ``on_call``
+        runs after each call is logged and may append jobs (and their
+        stores). Calls come back in job order."""
+        jobs = jobs if isinstance(jobs, list) else list(jobs)
         results: dict[int, RouterCall] = {}
+        retries: set[int] = set()     # job indexes that are themselves a retry
 
         def _before_submit() -> None:
             self._check_budget()
             self._check_routers_alive()
+            self._check_rate_limits()
 
         for index, call in ask_stream(jobs, concurrency=self.config.concurrency,
                                       before_submit=_before_submit):
@@ -551,6 +578,11 @@ class TreeCrank:
                 health = self._router_health.setdefault(call.model_id, [0, 0])
                 health[0] += 1
                 health[1] += 1 if (call.error and call.cost_usd is None) else 0
+            limited = is_rate_limited(call.error)
+            if limited:
+                self._rate_streak[call.model_id] = self._rate_streak.get(call.model_id, 0) + 1
+            elif not call.error:
+                self._rate_streak[call.model_id] = 0
             self._append_jsonl("calls.jsonl", {
                 "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
                 "model_id": call.model_id, "image_id": call.image_id,
@@ -562,10 +594,38 @@ class TreeCrank:
                 "attempts": call.attempts, "error": call.error,
                 "source": call.source, "recorded_at": _utcnow_iso(),
             })
+            if limited and index not in retries:
+                # Asked once more at the end of its judge's queue (after any
+                # pause); its answer then replaces the stored unknown, and
+                # the retry, not this call, carries the image's path on.
+                retries.add(len(jobs))
+                jobs.append(jobs[index])
+                if isinstance(store, list):
+                    store.append(store[index])
+                continue
             results[index] = call
             if on_call is not None:
                 on_call(index, call)
         return [results[i] for i in sorted(results)]
+
+    def _check_rate_limits(self) -> None:
+        """Pause new calls while a judge is rate limited; stop past the last
+        pause."""
+        limited = sorted(m for m, n in self._rate_streak.items() if n >= RATE_LIMIT_STREAK)
+        if not limited:
+            return
+        if self._rate_pauses >= len(RATE_LIMIT_PAUSES_S):
+            raise RouterRateLimited(
+                f"{', '.join(limited)} kept failing on rate limits after "
+                f"{self._rate_pauses} pause(s); stopping before the next call")
+        wait_s = RATE_LIMIT_PAUSES_S[self._rate_pauses]
+        self._rate_pauses += 1
+        self.state["rate_limit_pauses"] = self._rate_pauses
+        self._log(f"rate limited ({', '.join(limited)}): pausing new calls {wait_s:.0f} s "
+                  f"(pause {self._rate_pauses} of {len(RATE_LIMIT_PAUSES_S)})")
+        time.sleep(wait_s)
+        for model_id in limited:
+            self._rate_streak[model_id] = 0
 
     def _ensure_routed(
         self,
@@ -1740,6 +1800,10 @@ class TreeCrank:
             self.state["status"] = "stopped_router_errors"
             self.state["error"] = str(exc)
             self._log(str(exc))
+        except RouterRateLimited as exc:
+            self.state["status"] = "stopped_rate_limited"
+            self.state["error"] = str(exc)
+            self._log(str(exc))
         except Exception as exc:  # noqa: BLE001 - finalize state, keep artifacts
             self.state["status"] = "failed"
             self.state["error"] = f"{type(exc).__name__}: {exc}"[:600]
@@ -1823,6 +1887,8 @@ class TreeCrank:
 __all__ = [
     "ROUTER_FAILURE_MIN_CALLS",
     "RouterFailing",
+    "RouterRateLimited",
+    "is_rate_limited",
     "ASK_SCOPES",
     "BudgetExceeded",
     "GATE_METRIC",

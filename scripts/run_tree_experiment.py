@@ -282,9 +282,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "itself (one call per item and model). Needs --validation-final.")
     ap.add_argument("--flip-n", type=int, default=None,
                     help="Items re-asked per flip repeat (seeded subset; default: all).")
-    ap.add_argument("--concurrency", type=int, default=4,
-                    help="Router calls in flight per hosted judge (each judge has its "
-                         "own lane; a local model always 1).")
+    ap.add_argument("--concurrency", type=int, default=16,
+                    help="Router calls in flight per hosted judge: each judge has its "
+                         "own lane, so with two judges 16 means 32 calls in flight "
+                         "(a local model always 1).")
     ap.add_argument("--max-cost-usd", type=float, default=None,
                     help="Hard spend cap. Required with --live.")
     ap.add_argument("--live", action="store_true")

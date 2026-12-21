@@ -6,6 +6,7 @@ calls a model.
 from __future__ import annotations
 
 import json
+import threading
 import sys
 from pathlib import Path
 
@@ -457,3 +458,83 @@ def test_a_run_that_died_before_its_readout_is_reseeded_as_it_was_started(
     rows = [json.loads(ln) for ln in (out / "answers.jsonl").read_text().splitlines()]
     assert rows and {r["image_id"] for r in rows} <= fit   # no validation answer copied
     assert json.loads((out / "forest.json").read_text())["status"] == "ended_early"
+
+
+def _rate_limit_args(tmp_path: Path) -> list[str]:
+    plan = ROOT / "data/split-plans/MNIST_Digits.seed42.fit100.gate100.val200.json"
+    if not plan.is_file():
+        pytest.skip("MNIST split plan not in this checkout")
+    return ["--area", "MNIST_Digits",
+            "--models", "openai/gpt-6-luna-low,google/gemini-3.1-flash-lite",
+            "--split-plan", str(plan), "--drafter-model", "openai/gpt-6.3-astra-medium",
+            "--k-max", "2", "--batch-n", "20", "--candidate-batching", "per_image",
+            "--candidates", "4", "--simulate-accuracy", "0.9", "--gate-shape", "shared",
+            "--concurrency", "4", "--out-root", str(tmp_path), "--seed", "102",
+            "--experiment-id", "texp-rl"]
+
+
+def _gemini_429(monkeypatch, *, fail_first_try_from: int, until: int | None) -> dict:
+    """Gemini fails with a 429 on calls from ``fail_first_try_from`` on (a
+    retry of the same call succeeds unless ``until`` is None: then every
+    Gemini call from there on fails)."""
+    import pipeline.tree.answers as ans
+    import pipeline.tree.crank as crank
+
+    monkeypatch.setattr(crank, "RATE_LIMIT_PAUSES_S", (0.0, 0.0, 0.0))
+    original = ans.FakeRouter.ask
+    seen = {"n": 0, "keys": set(), "failed": 0}
+    lock = threading.Lock()
+
+    def ask(self, image, questions):
+        call = original(self, image, questions)
+        if "gemini" not in self.model_id:
+            return call
+        key = (image.key, tuple(q.question_id for q in questions))
+        with lock:
+            seen["n"] += 1
+            n = seen["n"]
+            retry = key in seen["keys"]
+            seen["keys"].add(key)
+            fail = n >= fail_first_try_from and (
+                until is None or (n < until and not retry))
+            if fail:
+                seen["failed"] += 1
+        if fail:
+            call.answers = {q: "unknown" for q in call.answers}
+            call.error = "Error code: 429 - Resource has been exhausted (e.g. check quota)."
+        return call
+
+    monkeypatch.setattr(ans.FakeRouter, "ask", ask)
+    return seen
+
+
+def test_a_rate_limited_judge_pauses_and_its_calls_are_asked_again(
+        tmp_path: Path, monkeypatch) -> None:
+    _script()                       # puts scripts/ on the path
+    import run_tree_experiment as rte
+
+    seen = _gemini_429(monkeypatch, fail_first_try_from=30, until=50)
+    assert rte.main(_rate_limit_args(tmp_path)) == 0
+    run = tmp_path / "texp-rl"
+    state = json.loads((run / "experiment.json").read_text())
+    assert state["status"] == "completed" and seen["failed"] >= 5
+    assert state.get("rate_limit_pauses", 0) >= 1
+    # Every call that failed on the rate limit was asked again and answered.
+    latest: dict[tuple, dict] = {}
+    for line in (run / "answers.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        latest[(row["image_key"], row["question_id"], row["model_id"])] = row
+    assert not [r for r in latest.values() if r.get("error")]
+
+
+def test_a_judge_that_stays_rate_limited_stops_the_tree(tmp_path: Path, monkeypatch) -> None:
+    _script()
+    import run_tree_experiment as rte
+
+    _gemini_429(monkeypatch, fail_first_try_from=30, until=None)
+    assert rte.main(_rate_limit_args(tmp_path)) == 1
+    state = json.loads((tmp_path / "texp-rl" / "experiment.json").read_text())
+    assert state["status"] == "stopped_rate_limited"
+    assert state["rate_limit_pauses"] == 3 and "rate limits" in state["error"]
+    rtf = _script()
+    assert "stopped_rate_limited" in rtf.USABLE and "stopped_rate_limited" in rtf.STOP_AFTER

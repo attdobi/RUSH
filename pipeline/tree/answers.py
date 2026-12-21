@@ -793,6 +793,7 @@ def ask_stream(
     *,
     concurrency: int = 4,
     before_submit: Callable[[], None] | None = None,
+    max_lead: int | None = None,
 ) -> Iterator[tuple[int, RouterCall]]:
     """Run router jobs in a rolling pool and yield ``(job index, call)`` as
     each call comes back.
@@ -811,8 +812,15 @@ def ask_stream(
     yielded (they may be billed), and then the exception is raised. The
     caller records each yielded call before the next submit, so the check
     sees the spend so far. A router that raises is handled the same way.
+
+    By default a fast judge runs ahead of a slow one. ``max_lead`` keeps the
+    lanes in step: a lane sends a job only while it has sent fewer than
+    ``max_lead`` more than every lane that still has jobs waiting, so a stop
+    part way (a cap) leaves the judges with the same images answered. The
+    total time is the slow judge's either way.
     """
     queues: dict[str, deque[int]] = {}
+    sent: dict[str, int] = {}
     limits: dict[str, int] = {}
     inflight: dict[str, int] = {}
     cursor = 0
@@ -826,6 +834,7 @@ def ask_stream(
                 queues[lane] = deque()
                 limits[lane] = lane_limit(router, concurrency)
                 inflight[lane] = 0
+                sent[lane] = 0
             queues[lane].append(cursor)
             cursor += 1
 
@@ -848,15 +857,21 @@ def ask_stream(
     workers = max(1, int(concurrency)) * max(4, len(queues)) + len(queues)
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tree-router") as pool:
 
+        def _in_step(lane: str) -> bool:
+            if max_lead is None:
+                return True
+            others = [sent[o] for o, q in queues.items() if o != lane and q]
+            return not others or sent[lane] < min(others) + max(1, int(max_lead))
+
         def _fill() -> None:
             nonlocal failure
             _take_new()
-            # Round-robin over the lanes, one submit at a time, so a budget
-            # stop leaves every judge with about the same share of the work.
+            # Round-robin over the lanes, one submit at a time. Without
+            # max_lead a faster judge still sends more over time.
             while failure is None:
                 moved = False
                 for lane, queue in queues.items():
-                    if not queue or inflight[lane] >= limits[lane]:
+                    if not queue or inflight[lane] >= limits[lane] or not _in_step(lane):
                         continue
                     if before_submit is not None:
                         try:
@@ -866,6 +881,7 @@ def ask_stream(
                             return
                     index = queue.popleft()
                     inflight[lane] += 1
+                    sent[lane] += 1
                     futures[pool.submit(_run, index)] = (lane, index)
                     moved = True
                 if not moved:

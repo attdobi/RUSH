@@ -217,7 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for index, call in ask_stream([job for _, job in jobs],
                                       concurrency=int(targs.concurrency),
-                                      before_submit=_before_submit):
+                                      before_submit=_before_submit,
+                                      max_lead=int(targs.concurrency)):
             shape = jobs[index][0]
             stores[shape].put_call(call, phase=f"shape_check_{shape}")
             spent += float(call.cost_usd or 0.0)
