@@ -47,13 +47,13 @@ Run ids for the grouped rows:
 - Decisions read-outs, Gemini Decision 2: `texp-20261221T034921-18ecd8` (GenAI seed), `texp-20261221T034942-4aba0c` (GenAI grown), `texp-20261221T035010-a52a2b` (MNIST model merge), `texp-20261221T035026-a80a38` (fitted merge), `texp-20261221T035036-acd8d8` (best single tree). OpenAI Decisions on the same MNIST trees: `texp-20261221T034445-2b8461`, `texp-20261221T034503-451951`, `texp-20261221T034524-ccf339`.
 - Plain question: `zs-20261221T040654-7acf94` (GenAI, Google), `zs-20261221T040705-f5a1b6` (GenAI, OpenAI), `zs-20261221T040719-308bcf` (MNIST, Google), `zs-20261221T040725-519bbf` (MNIST, OpenAI).
 
-**On the site.** "Yes" means the run opens on the live site with its audit trail, and the live Findings page links the 20 December runs. Read-outs, one-off checks and the plain-question and chat-judge records are not carried to the site yet; that is not built. PR 15 (built, not live) shows 21 December's numbers on the Findings page as a figure.
+**On the site.** "Yes" means the run opens on the live site with its audit trail, and the live Findings page links the 20 December runs. Read-outs, one-off checks and the plain-question and chat-judge records are not carried to the site yet; that is not built. PR 15 (merged into `main`, not live until the next release) shows 21 December's numbers on the Findings page as a figure.
 
 **Spend for the round: about $43** in paid calls. That is about $20 for the first runs (19 December 23:11 UTC to 20 December 20:00 UTC), $18.80 for the three evening runs approved together, and $4.40 on 21 December.
 
 ## Still open
 
 - **Not built:** the site's Run page starting graph, tree, boosted and forest runs on the current code, and one-off checks saved as site records. This is the first gap.
-- **Built, not live:** PR 15 adds 21 December's results to the Findings page and waits for the owner's go.
+- **On `main`, not live:** PR 15 adds 21 December's results to the Findings page. It goes live with the next release, on the owner's go.
 - **Built, not merged:** PR 10 (purity growth, forests, the Gemini Decision 2 reader), PR 16 (plain-question baseline and the story), PR 12 (priors note).
 - **Next tests:** compare every policy with the plain question asked of the same reader, and try an area where the label is a local rule (adult or racy content), where a written policy should matter. Then the priors 2x2 in PR 12, more validation images (needs the owner's OK to use about 19,000 unused source images), and a third judge or a tie-break.
