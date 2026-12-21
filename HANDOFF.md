@@ -14,13 +14,21 @@ The repository is public. Keep personal names, home folders, host names and mach
 6. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm, `HANDOFF-ui-design-system.md` for the site, and `HANDOFF-impurity-growth.md` (on PR 10) for purity growth, boosting and forests.
 
+## One-rule GenAI comparison · 21 December 2026
+
+[Results and plot](docs/rule-study.md) · [Aggregate report](web/rule-study.json) · [Training options](docs/drafter-and-gate.md). All 18 independent proposals passed structural checks after three format repairs. All selected images led the edited conditions at 73% recall and 1.5% FPR. The starting KG averaged 74% and 1.33% over three readings. No repeatable gain, adoption or benchmark access. The separate eight-image follow-up added one majority error and seven split votes across two larger batches. All 31 passes were complete. Estimated total for this study including the follow-up was $10.2457.
+
+New custom GenAI jobs use up to ten difficult and five correct examples with images, majority mistakes first and one rule per batch. Lower either limit or choose four images or scaled sampling for cost tests. These defaults are a research choice. The replay kept the original training selections. It did not test the new ranking or grow a cumulative KG. Historical presets and CLI defaults are unchanged. The numerical gate still tracks recall and false positives independently. F1 can rise while false alarms worsen.
+
+**Next.** Run a short gated sequence under frozen settings. Review repeated unchanged controls, per-reader rates and the largest retained changes against their actual parents. Keep protected evaluation closed. The separate website release record tracks deployment.
+
 ## Automatic graph checks and GenAI training images · 21 December 2026
 
 **[Study, limitations and plots](docs/anchor-study.md)** · [aggregate data](web/anchor-study.json). Four-image drafts cost $0.186 versus $0.254 for all selected images, based on recorded token usage. On the three complete steps they averaged 74.7% recall and 1.0% false positives. The larger selection averaged 73.3% and 1.3%. One step drove the difference. The seven rejected drafts all changed the authentic-photo header. Both steps from the 40-image training batches are missing from the paired results. Do not generalize or change the default from this sample.
 
 **Implementation.** Check each clipped edit before scoring, validate stacked edits and verify proposals at adoption. New graph nodes must declare valid relationships. Existing nodes have immutable metadata. The worker asks for Markdown bodies and supplies the original header. The separate six-request body check passed on all six with no further judgments. This is structural evidence only. The guard covers typed graphs. Initial imports and unstructured Markdown retain their prior behavior.
 
-**Remaining.** Repeat the comparison with this format in all three conditions, independent writer draws and the same unchanged controls. Keep ten images per judge call and unchanged recall/FPR thresholds. No policy changes or protected evaluation occurred. Estimated follow-up cost $7.4455. See the ledger for 11 scored drafts and two controls.
+**Original follow-up, now covered above.** Repeat the comparison with this format in all three conditions, independent writer draws and the same unchanged controls. Keep ten images per judge call and unchanged recall/FPR thresholds. No policy changes or protected evaluation occurred. Estimated follow-up cost $7.4455. See the ledger for 11 scored drafts and two controls.
 
 ## GenAI writer images and original groups · 21 December 2026
 
@@ -196,3 +204,5 @@ Newest last. One entry per working session: date, who (Claude thread or Codex se
 
 
 - **2026-12-21 · Codex, `codex/validate-focused-drafts` from `a63434f`, worker and audit scripts `aaf58fd`.** Added draft validation, a header-preserving format, feedback on rejected edits, checks at adoption, aggregate study data, documentation, web/anchor-study assets and audit coverage. Verified 1,618 Python tests with three private-data skips, 56 Node checks, foundation and sampler, 91 release checks, 217 runtime tests and read-only phone and desktop previews. This note precedes merge and deployment. The separate release handoff records the actual build. Next repeat with the fixed format across all three conditions before deciding whether to change defaults.
+
+- **2026-12-21 · Codex, `codex/one-rule-steps` from `16f5a44`, implementation `6ee561e`.** Updated the graph worker, example selection, web launch checks, validation plots, Findings, audit ledger, study builders, guides and tests. Verified the isolated checkout with 1,756 Python checks and three fixture skips, 74 JavaScript tests, foundation and sampler validation. Rebuilt the prior study unchanged and reconciled the new 31 judging passes. The read-only site preview passed at 390 and 1440 pixels, including the direct study link and scale controls. Release verification follows separately. No protected evaluation, raw records or images were published.

@@ -40,6 +40,7 @@
   };
 
   const STRATEGY_LABELS = {
+    majority_first: 'majority mistakes first',
     random_misalignment: 'random (S1)',
     top_gradient: 'top |g|',
     top_importance: 'top importance',
@@ -165,7 +166,7 @@
       const inputLabel = e.drafter_context === 'text_and_images' ? ', sees the images'
         : (e.drafter_context === 'text_only' ? ', text only' : '');
       const optimizer = `${modelName(e.drafter_model)}${inputLabel}`;
-      const anchors = `${esc(e.max_anchors ?? '—')} wrong, ${esc(e.max_aligned_anchors ?? '—')} right · ${STRATEGY_LABELS[e.strategy] || esc(e.strategy || '—')}`;
+      const anchors = `${esc(e.max_anchors ?? '—')} errors or splits, ${esc(e.max_aligned_anchors ?? '—')} correct · ${STRATEGY_LABELS[e.strategy] || esc(e.strategy || '—')}`;
       const judgeList = (e.judge_models || []).map(modelName).join(', ');
       // policy-rendering × judge-scale: flag judges that labeled under the
       // compressed render so cross-run rows are comparable at a glance.

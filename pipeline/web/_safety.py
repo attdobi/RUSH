@@ -537,12 +537,51 @@ def _experiment_provider_settings(payload: dict[str, Any], objective: str) -> di
     """Validate provider grouping both at the API boundary and before dispatch."""
     if "study_batch_n" in payload:
         # The fixed study owns its own CLI options, including request sizes.
-        for key in ("images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups"):
+        for key in ("images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups",
+                    "single_rule", "drafter_images"):
             if key in payload:
                 raise APIError(400, "validation_error", f"The study fixes {key}.",
                                details={"field": key})
         return {}
 
+    raw_area = payload.get("area")
+    demo = payload.get("demo")
+    try:
+        area = normalize_policy_area(raw_area if isinstance(raw_area, str) else None,
+                                     demo=demo if isinstance(demo, str) else None)
+    except ValueError as exc:
+        raise APIError(400, "validation_error", "Choose a valid policy area.",
+                       details={"field": "area"}) from exc
+    if area == "Generative_AI":
+        for key, lo, hi in (("max_anchors", 1, 10), ("max_aligned_anchors", 0, 5)):
+            value = payload.get(key)
+            if value is not None and (type(value) is not int or not lo <= value <= hi):
+                raise APIError(400, "validation_error", f"{key} must be an integer in [{lo}, {hi}].",
+                               details={"field": key})
+    single = payload.get("single_rule", False)
+    if type(single) is not bool:
+        raise APIError(400, "validation_error", "single_rule must be a boolean.",
+                       details={"field": "single_rule"})
+    if single:
+        for key in ("max_changes", "stack_size"):
+            value = payload.get(key, 1)
+            if type(value) is not int or value != 1:
+                raise APIError(400, "validation_error", "Single-rule editing needs one change and no stacking.",
+                               details={"field": key})
+    selection = payload.get("drafter_images", "all")
+    if selection not in ("all", "focused", "scaled"):
+        raise APIError(400, "validation_error", "Choose focused, scaled or all for drafter images.",
+                       details={"field": "drafter_images"})
+    if selection != "all":
+        if ((raw_area is not None and not isinstance(raw_area, str))
+                or (demo is not None and not isinstance(demo, str))):
+            raise APIError(400, "validation_error", "Choose a valid policy area.",
+                           details={"field": "area"})
+        if (area != "Generative_AI" or payload.get("drafter_context", "text_and_images") != "text_and_images"
+                or str(payload.get("drafter_model", "")).strip().startswith("google/")):
+            raise APIError(400, "validation_error",
+                           f"{selection.title()} images require a GenAI drafter using images and text.",
+                           details={"field": "drafter_images"})
     sizes = payload.get("images_per_call", {})
     if not isinstance(sizes, dict) or any(p not in _JUDGE_PROVIDERS for p in sizes):
         raise APIError(400, "validation_error",
@@ -576,6 +615,8 @@ def _experiment_provider_settings(payload: dict[str, Any], objective: str) -> di
                 details={"field": "gate_reask_original_groups"},
             )
     return {
+        "single_rule": single,
+        "drafter_images": selection,
         "images_per_call": widths,
         "anthropic_prompt_cache": cache,
         "gate_reask_original_groups": recheck,
@@ -828,9 +869,8 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "k_max": _int_field("k_max", 5, 1, 50),
         "batch_n": _int_field("batch_n", 20, 2, 200),
         "test_n": test_n,
-        # Defaults (Attila 2026-12-20): 10 misaligned + 5 aligned anchors,
-        # shown to the drafter with their images; max 3 changes per edit.
-        "max_changes": _int_field("max_changes", 3, 1, 5),
+        # Preserve the previous API default for clients without a rule limit.
+        "max_changes": _int_field("max_changes", 1 if launch_settings.get("single_rule") else 3, 1, 5),
         "max_anchors": _int_field("max_anchors", 10, 1, 20),
         "max_aligned_anchors": _int_field("max_aligned_anchors", 5, 0, 20),
         "concurrency": _int_field("concurrency", 4, 1, 4),

@@ -59,6 +59,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
 from pipeline.experiment import store as exp_store  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
@@ -525,7 +526,7 @@ def _append_agent_cost(
 
 def _draft_repairs(errors: list[str]) -> list[str]:
     """Trusted suggestions only. Never send text from a rejected file back as feedback."""
-    return [ERROR_HINTS[code] for code in errors]
+    return [rule_focus.REPAIR if code == "single_rule" else ERROR_HINTS[code] for code in errors]
 
 
 def _load_misalignment(run_id: str) -> list[dict[str, Any]]:
@@ -651,9 +652,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Max ALIGNED anchors per edit — a sample of correctly-classified "
                          "images so the drafter also learns from correct calls (default 5; "
                          "0 disables). The misaligned to aligned mix is a hyperparameter.")
-    ap.add_argument("--max-changes", type=int, default=3,
+    ap.add_argument("--single-rule", action="store_true",
+                    help="Test one short passage replacement or new graph node per batch. "
+                         "Requires --max-changes 1 and --stack-size 1.")
+    ap.add_argument("--max-changes", type=int, default=None,
                     help=f"Clip: max node-file changes per policy update "
-                         f"(1-{exp.MAX_CHANGES_HARD_CAP}).")
+                         f"(1-{exp.MAX_CHANGES_HARD_CAP}, default 3, or 1 with --single-rule).")
     ap.add_argument("--epsilon", type=float, default=0.0,
                     help="--gate-objective macro_f1 only: accept iff validation (gate) system macro-F1 "
                          "> before + epsilon.")
@@ -736,10 +740,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "the judges got wrong and right | text_only = the judges' "
                          "label/confidence/justification text only (cheaper). Gemini "
                          "drafters default to text_only (images not wired there).")
+    ap.add_argument("--drafter-images", choices=["all", "focused", "scaled"], default="all",
+                    help="Keep all selected text. Attach all images, or for GenAI choose "
+                         "focused (up to two difficult and two correct images) or scaled "
+                         "(one more difficult image per five training images beyond 20, "
+                         "up to eight total).")
     ap.add_argument("--strategy", choices=list(exp.STRATEGIES), default=exp.DEFAULT_STRATEGY,
                     help="Anchor selection: random_misalignment (S1, unbiased), "
                          "top_gradient (most-important-first: panel avg |g| desc), "
-                         "top_importance, or impurity_focus (grow at the policy node "
+                         "top_importance, majority_first (one wrong class wins over "
+                         "half the decisive votes, then other disagreements, by importance), "
+                         "or impurity_focus (grow at the policy node "
                          "with the largest weighted error mass across judges: its "
                          "errors and correct calls become the anchors and the "
                          "drafter is told to split, narrow or broaden that node; see "
@@ -797,7 +808,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "(scripts/run_tree_experiment.py) see the same items in the "
                          "same roles. Overrides --test-n; the seed defaults to the "
                          "plan's seed.")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    if args.max_changes is None:
+        args.max_changes = 1 if args.single_rule else 3
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -820,6 +834,9 @@ def main(argv: list[str] | None = None) -> int:
         # A dry run with the gate off would mint REAL policy-graph versions
         # out of fake-label no-op edits every single cycle.
         print("[experiment] --gate-mode off requires --live --allow-spend", file=sys.stderr)
+        return 2
+    if args.single_rule and (args.max_changes != 1 or args.stack_size != 1):
+        print("[experiment] --single-rule requires --max-changes 1 and --stack-size 1", file=sys.stderr)
         return 2
     if not 1 <= args.max_changes <= exp.MAX_CHANGES_HARD_CAP:
         print(f"[experiment] --max-changes must be 1..{exp.MAX_CHANGES_HARD_CAP}", file=sys.stderr)
@@ -920,6 +937,12 @@ def main(argv: list[str] | None = None) -> int:
     _LABEL_CACHE_ARG = bool(args.label_cache)
     if args.drafter_context is None:
         args.drafter_context = exp.default_drafter_context(args.drafter_model)
+    if args.drafter_images != "all" and (
+        area != "Generative_AI" or args.drafter_context != "text_and_images"
+    ):
+        print(f"[experiment] --drafter-images {args.drafter_images} requires --area Generative_AI "
+              "and --drafter-context text_and_images", file=sys.stderr)
+        return 2
     if (args.drafter_model.startswith("google/")
             and args.drafter_context == "text_and_images"):
         # Mirror of the web validator: the gemini text transport would
@@ -1060,6 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
         "max_anchors": args.max_anchors,
         "max_aligned_anchors": args.max_aligned_anchors,
         "max_changes": args.max_changes,
+        "single_rule": args.single_rule,
         "epsilon": args.epsilon,
         "gate_objective": args.gate_objective,
         "gate_rel_tol": args.gate_rel_tol,
@@ -1088,6 +1112,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_persona": args.gate_persona,
         "drafter_model": args.drafter_model,
         "drafter_context": args.drafter_context,
+        "drafter_images": args.drafter_images,
         "compressed_models": compressed_models,
         "label_cache": bool(args.label_cache),
         "test_mode": args.test_mode,
@@ -1617,17 +1642,30 @@ def main(argv: list[str] | None = None) -> int:
                 }
             cycle["aligned_mode"] = args.aligned_mode
             with_images = args.drafter_context == "text_and_images" and not gate_stack_now
+            focus = None
+            image_anchors, image_controls = anchors, aligned_anchors
+            if live and with_images and args.drafter_images != "all":
+                from pipeline.drafter_evidence import select_focused_images
+
+                focus = select_focused_images(
+                    anchors, aligned_anchors, train_ids=train_ids,
+                    train_votes=exp.load_votes(_run_dir(train_run["run_id"])),
+                    selection=args.drafter_images,
+                )
+                image_anchors = [anchors[i] for i in focus.misaligned_image_positions]
+                image_controls = [aligned_anchors[i] for i in focus.aligned_image_positions]
             anchor_images = (
-                _load_anchor_images(anchors, train_ids=train_ids, root=ROOT) if live and with_images else []
+                _load_anchor_images(image_anchors, train_ids=train_ids, root=ROOT) if live and with_images else []
             )
             aligned_images = (
-                _load_anchor_images(aligned_anchors, train_ids=train_ids, root=ROOT) if live and with_images else []
+                _load_anchor_images(image_controls, train_ids=train_ids, root=ROOT) if live and with_images else []
             )
             bundle = load_policy_markdown(draft_base)
             body_edits = "\nnode_type:" in bundle
-            cycle["draft_format"] = "markdown_body" if body_edits else "full_file"
+            cycle["draft_format"] = ("single_rule" if args.single_rule else
+                                     "markdown_body" if body_edits else "full_file")
             messages = exp.build_drafter_messages(
-                policy_markdown=bundle, body_edits=body_edits,
+                policy_markdown=bundle, body_edits=body_edits, single_rule=args.single_rule,
                 base_version=state["current_version"],
                 area=area,
                 anchors=anchors,
@@ -1647,9 +1685,13 @@ def main(argv: list[str] | None = None) -> int:
                 from pipeline.drafter_evidence import validate_packet
 
                 cycle["drafter_evidence"] = validate_packet(
-                    messages, require_images=with_images, train_ids=train_ids,
+                    messages, require_images=with_images, train_ids=train_ids, focus=focus,
                 )
             chat = drafter_chat or exp.fake_drafter_callable(draft_base)
+            if focus is not None:
+                from pipeline.drafter_evidence import guard_drafter_retries
+
+                chat = guard_drafter_retries(chat, messages)
             n_drafter_calls = len(usage_drafter)
 
             def _close_drafter_cost(cycle: dict[str, Any], n_before: int) -> float:
@@ -1729,18 +1771,32 @@ def main(argv: list[str] | None = None) -> int:
             clip: dict[str, Any] | None = None
             draft_exc: Exception | None = None
             draft_errors: list[str] = []
+
+            def _parse_draft(text: str) -> tuple[dict[str, str], list[str]]:
+                if not args.single_rule:
+                    return _proposal_from_llm_json(text, body_base=draft_base if body_edits else None)
+                try:
+                    files, removed, cycle["rule_focus"] = rule_focus.parse_rule(
+                        text, base_dir=draft_base, reserved=(r.sample_id for r in records),
+                    )
+                except ValueError as exc:
+                    # Use the structural repair path with fixed hints and no
+                    # rejected text echoed to the writer.
+                    draft_errors.append(exc.code if isinstance(exc, rule_focus.StructuralError)
+                                        else "single_rule")
+                    return {}, []
+                return files, removed
+
             try:
                 for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
+                    cycle.pop("rule_focus", None)
+                    draft_errors = []
                     try:
-                        # Transport errors retry inside _call_chat_with_retries; a
-                        # syntactically bad completion (empty / prose / broken JSON)
-                        # gets re-asked with the parse error echoed back instead of
-                        # skipping the cycle — the train batch is already paid for.
+                        # Single-rule drafts use only the configured draft attempts.
+                        # Legacy syntax retries stay unchanged.
                         raw, (proposed_files, removed), messages = call_and_parse_with_reask(
-                            chat, messages,
-                            parse=lambda text: _proposal_from_llm_json(
-                                text, body_base=draft_base if body_edits else None),
-                            parse_attempts=3,
+                            chat, messages, parse=_parse_draft,
+                            parse_attempts=1 if args.single_rule else 3,
                             on_parse_retry=lambda attempt, exc: _phase(
                                 f"cycle {k}/{args.k_max}: drafter reply unparseable "
                                 f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
@@ -1765,13 +1821,12 @@ def main(argv: list[str] | None = None) -> int:
                     clip = exp.clip_changes(
                         proposed_files, removed, base_dir=draft_base, max_changes=args.max_changes
                     )
-                    if clip["n_applied"] == 0:
-                        draft_errors = []
+                    if not draft_errors and clip["n_applied"] == 0:
                         break
                     # Check the actual clipped overlay, including references to
                     # edits dropped by the file budget. Even unscreened edits and
                     # gate-off runs must pass before any judge sees a draft.
-                    draft_errors = validate_candidate(
+                    draft_errors = draft_errors or validate_candidate(
                         base_dir=draft_base, files=clip["files"], removed=clip["removed"],
                     )
                     cycle.setdefault("draft_validation", []).append({

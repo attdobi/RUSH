@@ -275,6 +275,7 @@ html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg:foc
 :is(#labAudit,#experimentTrade) .audit-step-pt {stroke:var(--panel);stroke-width:2}
 :is(#labAudit,#experimentTrade) .audit-step-pt.is-kept {fill:var(--nav-ink)}
 :is(#labAudit,#experimentTrade) .audit-step-pt.is-base {fill:var(--text)}
+:is(#labAudit,#experimentTrade) .audit-gain-ring {fill:none;stroke:var(--good-ink);stroke-width:2;stroke-dasharray:3 2;pointer-events:none}
 :is(#labAudit,#experimentTrade) .audit-try-pt {fill:var(--panel);stroke:var(--risk-ink);stroke-width:2}
 :is(#labAudit,#experimentTrade) .audit-pt-num {fill:var(--panel);font:700 12.5px var(--font-sans);font-variant-numeric:tabular-nums;pointer-events:none}
 :is(#labAudit,#experimentTrade) .audit-pt-num.is-try {fill:var(--risk-ink)}
@@ -290,6 +291,21 @@ html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg:foc
 :is(#labAudit,#experimentTrade) .audit-trade-key svg {width:30px;height:10px;overflow:visible}
 :is(#labAudit,#experimentTrade) .audit-key-band {display:inline-block;width:18px;height:12px;border:1px dashed color-mix(in srgb,var(--nav-ink) 45%,transparent);border-radius:2px;background:color-mix(in srgb,var(--nav-ink) 9%,transparent)}
 :is(#labAudit,#experimentTrade) .audit-trade-note {margin:0;max-width:96ch;font-size:14px;line-height:1.5;color:var(--muted)}
+:is(#labAudit,#experimentTrade) .audit-gains:not([hidden]) {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:8px;margin-top:10px;
+}
+:is(#labAudit,#experimentTrade) .audit-gains p {grid-column:1/-1;margin:0;font-size:14px;line-height:1.45;color:var(--muted)}
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-gains button {
+  display:grid;justify-items:start;align-content:start;gap:4px;min-width:0;height:auto;min-height:44px;padding:10px 12px;
+  white-space:normal;overflow-wrap:anywhere;text-align:left;font:inherit;font-size:15px;line-height:1.4;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md,12px);box-shadow:none;color:var(--text);cursor:pointer;
+}
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-gains button:is(:hover,[aria-pressed="true"]) {
+  border-color:var(--nav-ink);background:color-mix(in srgb,var(--nav-ink) 6%,var(--panel));
+}
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-gains button:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+:is(#labAudit,#experimentTrade) .audit-gains button span:first-child {font-size:14px;color:var(--nav-ink);font-weight:620}
+:is(#labAudit,#experimentTrade) .audit-gains button b {color:var(--good-ink);font-variant-numeric:tabular-nums}
 /* The story of the picked (or hovered) cycle, beside the plot or under it on narrow screens. */
 :is(#labAudit,#experimentTrade) .audit-story {
   display:grid;gap:12px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-md,12px);

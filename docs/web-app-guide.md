@@ -108,6 +108,10 @@ More in this repository: [What the loop learns](../README.md#what-the-loop-learn
 
 ## Findings
 
+In **GenAI → Results → Findings**, select **Explore six rule proposals**. Choose a numbered proposal to see the rule, the original training step, corrections, new mistakes and a second reading. The numbers identify separate proposals against the same unchanged policy. Set axis limits to inspect small changes, or reset both to automatic. [The report](rule-study.md) explains how these proposals differ from adopted changes.
+
+For a new custom KG run, open **Drafting and examples** to switch between **One rule** and **Multiple files**. Custom GenAI runs prioritize majority mistakes and default to showing the visual drafter all selected examples. Adjust the limits down from 10 errors or splits and 5 correct examples. To attach fewer images, choose a fixed cap of four or scale from four to eight with batch size. The written evidence stays available either way. Open an iteration to see which examples had images. Pick a highlighted gain on the validation plot to inspect the change. If several changes were scored together, the whole group shares the result.
+
 On GenAI, **Can the drafter use fewer images?** compares text, four images and all selected examples. Expand a step for the recorded writer cost, correctness breakdown and rejection status. The chart uses ordinary rates without caching. **Run IDs and total cost** includes both starting-policy controls and the separate format checks. For future graph runs, **Prompt lab → Audit** shows which edit failed structural checks and whether a later attempt passed.
 
 For GenAI, scroll to **Do the edits still help in the original groups of ten?** Open either step to compare catches and false alarms. Below it, **Is it worth showing the writer the images?** compares six pairs of drafts. Expand a pair for token counts, example counts and results. The cost record includes the excluded attempt. These are development results. MNIST has its own findings.

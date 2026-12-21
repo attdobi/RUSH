@@ -8,38 +8,39 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r135"></script>
+  <script src="theme.js?v=rush-ui-r136"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="findings.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r135" />
-  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r135" />
-  <script src="demos.js?v=rush-ui-r135"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="findings.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r136" />
+  <link rel="stylesheet" href="rule-study.css?v=rush-ui-r136" />
+  <script src="demos.js?v=rush-ui-r136"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -226,21 +227,35 @@
                         <option value="anthropic/claude-opus-4-7">Claude Opus 4.7</option>
                       </select>
                     </label>
-                    <label title="Each example includes the expert label, judge votes and up to 400 characters of each explanation. Visual mode adds the image. Gemini drafters use text only."><span class="field-label">Input</span>
+                    <label title="Each example includes the expert label, judge votes and up to 400 characters of each explanation. Visual mode attaches the chosen images. Gemini drafters use text only."><span class="field-label">Input</span>
                       <select id="experimentDrafterContext">
                         <option value="text_and_images" selected>images and text (default)</option>
                         <option value="text_only">text only</option>
                       </select>
                     </label>
-                    <label title="Edit clip: the most policy-node files one proposal may touch — the trust region that keeps every step human-reviewable."><span class="field-label">Max changes</span><input id="experimentMaxChanges" type="number" value="3" min="1" max="5"></label>
+                    <label id="drafterImageChoice"><span class="field-label">Images for the drafter</span>
+                      <select id="experimentDrafterImages" autocomplete="off">
+                        <option value="all" selected>All selected examples</option>
+                        <option value="focused">Up to 4 focused images</option>
+                        <option value="scaled">Scale with batch size · 4 to 8</option>
+                      </select>
+                    </label>
+                    <label><span class="field-label">Edit per batch</span>
+                      <select id="experimentEditMode" autocomplete="off">
+                        <option value="one" selected>One rule</option>
+                        <option value="files">Multiple files</option>
+                      </select>
+                    </label>
+                    <label id="draftFileLimit" hidden><span class="field-label">Max files</span><input id="experimentMaxChanges" type="number" value="3" min="1" max="5"></label>
                   </div>
                 </div>
                 <div class="run-controls experiment-config-row" role="group" aria-label="Anchors">
                   <span class="experiment-group-label">Anchors</span>
                   <div class="run-fields">
                     <label title="How the misaligned anchors that drive each edit are chosen."><span class="field-label">Method</span>
-                      <select id="experimentStrategy">
-                        <option value="random_misalignment" selected>random misalignments (S1)</option>
+                      <select id="experimentStrategy" autocomplete="off">
+                        <option value="majority_first">Majority mistakes first</option>
+                        <option value="random_misalignment" selected>Random errors or splits</option>
                         <option value="top_gradient">top gradient |g| — most informative first</option>
                         <option value="top_importance">top importance — 4-tier (misalignment × consensus × boundary)</option>
                       </select>
@@ -248,7 +263,7 @@
                     <label title="Maximum training examples with an error or disagreement in one iteration"><span class="field-label">Errors or splits</span><input id="experimentMaxAnchors" type="number" value="10" min="1" max="20"></label>
                     <label title="Aligned anchors: training images the panel got right, sent alongside so the drafter learns from correct calls too (0 = none)"><span class="field-label">Correct examples</span><input id="experimentMaxAlignedAnchors" type="number" value="5" min="0" max="20"></label>
                   </div>
-                  <small class="run-row-hint">Show the drafter what to fix and which correct decisions to preserve. A split means the judges disagreed.</small>
+                  <small class="run-row-hint" id="drafterScopeHint"></small>
                 </div>
               </div>
             </details>
@@ -648,36 +663,37 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r135"></script>
-  <script src="genai-sampler.js?v=rush-ui-r135"></script>
-  <script src="app.js?v=rush-ui-r135"></script>
-  <script src="run-trigger.js?v=rush-ui-r135"></script>
-  <script src="digit-matrix.js?v=rush-ui-r135"></script>
-  <script src="rate-axes.js?v=rush-ui-r135"></script>
-  <script src="experiment.js?v=rush-ui-r135"></script>
-  <script src="summary.js?v=rush-ui-r135"></script>
-  <script src="adjudicate.js?v=rush-ui-r135"></script>
-  <script src="benchmarks.js?v=rush-ui-r135"></script>
-  <script src="findings.js?v=rush-ui-r135"></script>
-  <script src="decisions-audit.js?v=rush-ui-r135"></script>
-  <script src="apo-comparison.js?v=rush-ui-r135"></script>
-  <script src="kg-schedules.js?v=rush-ui-r135"></script>
-  <script src="repeatability.js?v=rush-ui-r135"></script>
-  <script src="anchor-study.js?v=rush-ui-r135"></script>
-  <script src="reference.js?v=rush-ui-r135"></script>
-  <script src="loop-hero.js?v=rush-ui-r135"></script>
-  <script src="about.js?v=rush-ui-r135"></script>
-  <script src="provenance.js?v=rush-ui-r135"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r135"></script>
-  <script src="graph-path.js?v=rush-ui-r135"></script>
-  <script src="policy-graph.js?v=rush-ui-r135"></script>
-  <script src="graph-explorer.js?v=rush-ui-r135"></script>
-  <script src="tree-view.js?v=rush-ui-r135"></script>
-  <script src="tree-audit.js?v=rush-ui-r135"></script>
-  <script src="lab.js?v=rush-ui-r135"></script>
-  <script src="audit.js?v=rush-ui-r135"></script>
-  <script src="decision-tree.js?v=rush-ui-r135"></script>
-  <script src="prompt-lab.js?v=rush-ui-r135"></script>
-  <script src="justifications.js?v=rush-ui-r135"></script>
+  <script src="shell.js?v=rush-ui-r136"></script>
+  <script src="genai-sampler.js?v=rush-ui-r136"></script>
+  <script src="app.js?v=rush-ui-r136"></script>
+  <script src="run-trigger.js?v=rush-ui-r136"></script>
+  <script src="digit-matrix.js?v=rush-ui-r136"></script>
+  <script src="rate-axes.js?v=rush-ui-r136"></script>
+  <script src="experiment.js?v=rush-ui-r136"></script>
+  <script src="summary.js?v=rush-ui-r136"></script>
+  <script src="adjudicate.js?v=rush-ui-r136"></script>
+  <script src="benchmarks.js?v=rush-ui-r136"></script>
+  <script src="findings.js?v=rush-ui-r136"></script>
+  <script src="decisions-audit.js?v=rush-ui-r136"></script>
+  <script src="apo-comparison.js?v=rush-ui-r136"></script>
+  <script src="kg-schedules.js?v=rush-ui-r136"></script>
+  <script src="repeatability.js?v=rush-ui-r136"></script>
+  <script src="anchor-study.js?v=rush-ui-r136"></script>
+  <script src="rule-study.js?v=rush-ui-r136"></script>
+  <script src="reference.js?v=rush-ui-r136"></script>
+  <script src="loop-hero.js?v=rush-ui-r136"></script>
+  <script src="about.js?v=rush-ui-r136"></script>
+  <script src="provenance.js?v=rush-ui-r136"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r136"></script>
+  <script src="graph-path.js?v=rush-ui-r136"></script>
+  <script src="policy-graph.js?v=rush-ui-r136"></script>
+  <script src="graph-explorer.js?v=rush-ui-r136"></script>
+  <script src="tree-view.js?v=rush-ui-r136"></script>
+  <script src="tree-audit.js?v=rush-ui-r136"></script>
+  <script src="lab.js?v=rush-ui-r136"></script>
+  <script src="audit.js?v=rush-ui-r136"></script>
+  <script src="decision-tree.js?v=rush-ui-r136"></script>
+  <script src="prompt-lab.js?v=rush-ui-r136"></script>
+  <script src="justifications.js?v=rush-ui-r136"></script>
 </body>
 </html>

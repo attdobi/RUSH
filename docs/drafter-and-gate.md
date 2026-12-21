@@ -1,5 +1,17 @@
 # What the drafter sees and who keeps an edit
 
+## One rule per training batch
+
+For new custom KG runs the web form selects **One rule**. Each draft can replace one unique passage in an existing rule or propose one connected node. An existing passage must match the current body exactly, stay within one line and preserve its headings and metadata. The replacement is limited to 100 words and 750 characters. A new node needs a title, links and one rule paragraph. The validator checks the format and graph. Reviewers should still check whether the passage expresses a single general principle. The summary appears in the audit trail and stays out of the judges’ prompt.
+
+The custom GenAI form defaults to **Majority mistakes first** and **All selected examples**. Set the two limits separately, from 1 to 10 errors or splits and from 0 to 5 correct examples. A majority mistake means that over half the decisive votes remaining after exclusions chose the same wrong answer. Other disagreements follow. Within each group, importance ranks the examples. The actual counts can be smaller when a batch has few errors or correct examples. Every selected example goes to a visual drafter with its image and written evidence.
+
+Two optional modes reduce the images while keeping the written evidence. **Scale with batch size** starts at four images and adds one difficult slot per additional five distinct training examples above twenty. At forty or more it allows six difficult and two correct images. Both original limits still apply. **Up to 4 focused images** keeps every selected training record in writing. The first two images prioritize panel mistakes, then split votes in the original selection order. The other two illustrate correct decisions, one per reference class when available. If one class is absent, the next correct example can fill its place. Missing examples leave fewer attachments. No validation example fills an empty slot. Roles, order and attachments are checked before submission and on retries. The run records the attachment positions. A complete request cannot show which cues a model attended to.
+
+The writer gets the current policy, labels, votes and available explanations. It can also receive prior edit and gate feedback. A malformed proposal consumes one configured attempt and gets a fixed repair hint if another attempt remains. A single-rule run cannot combine multiple batches into one gate decision. A retained rule is compared with its actual parent, with recall and false alarms tracked separately. Each largest-gain annotation requires the other rate to hold or improve. Bundled historical changes share credit.
+
+For the same drafting choices on the command line, use `--single-rule --max-changes 1 --stack-size 1 --strategy majority_first --max-anchors 10 --max-aligned-anchors 5 --drafter-context text_and_images --drafter-images all`. The optional image values are `focused` and `scaled`. The CLI keeps its previous defaults. Fixed schedule presets keep their historical protocol. The [independent replay](rule-study.md) only tested replacements of existing passages. It did not grow new nodes.
+
 A proposal can stop at three different points. The training screen tests whether it fixes examples used to write it. A numerical gate tests the change on separate validation images. An optional reviewer checks the quality of the rule. The reviewer cannot rescue a failed numerical check in the standard mode.
 
 ```mermaid
