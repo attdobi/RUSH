@@ -47,8 +47,9 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequenc
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
 
 DECISIONS_PREFIX = "decisions/"
-# https://developers.openai.com/api/docs/guides/decisions (checked 2026-12-17,
-# again at general availability 2026-12-20): gpt-6-luna only; uncached input
+# https://developers.openai.com/api/docs/guides/decisions (checked 2026-12-17
+# and 2026-12-20; generally available since 2026-10-22): gpt-6-luna only, one
+# snapshot; uncached input
 # $0.10 per 1M tokens; output is not charged. Since GA the shared input is
 # cached by default and cache writes are charged; usage reports them under
 # input_tokens_details.cache_write_tokens (included in input_tokens). The page

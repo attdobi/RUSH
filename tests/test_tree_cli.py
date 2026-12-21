@@ -545,3 +545,14 @@ def test_a_loaded_tree_starts_as_t0_and_a_repeated_question_is_paid_once(
     assert bench["set"] == "benchmark (test)"
     cost = bench["final"]["decision_cost"]
     assert cost["answers_per_decision"] == 2.0   # two distinct questions, three nodes
+
+
+def test_the_tree_drafter_defaults_to_astra_and_the_start_line_names_it(
+    tmp_path: Path, manifest: Path, plan: Path, capsys
+) -> None:
+    """Every tree run so far used Astra medium; one deeper MNIST tree started on
+    the graph loop's default by mistake. The default and the start line say it."""
+    args = rte.parse_args(["--models", MODELS, "--split-plan", str(plan)])
+    assert args.drafter_model == rte.TREE_DRAFTER_MODEL == "openai/gpt-6.3-astra-medium"
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--experiment-id", "d")) == 0
+    assert "drafter openai/gpt-6.3-astra-medium" in capsys.readouterr().out

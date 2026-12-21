@@ -112,6 +112,13 @@ EST_DRAFTER_OUTPUT_TOKENS = 2500
 DRAFTER_PARSE_ATTEMPTS = 3
 
 
+# Every tree, boost and forest run so far used Astra medium as the drafter
+# (Attila's choice); the graph loop's default (exp.DEFAULT_DRAFTER_MODEL) is a
+# different model, and a deeper MNIST tree started on it by mistake
+# (2026-12-21, stopped at $0.47). The start line names the drafter.
+TREE_DRAFTER_MODEL = "openai/gpt-6.3-astra-medium"
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -265,7 +272,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--ask-scope", choices=list(ASK_SCOPES), default="path",
                     help="path = one question per call, only along the item's path; "
                          "tree = every question in the tree in one call per item.")
-    ap.add_argument("--drafter-model", default=exp.DEFAULT_DRAFTER_MODEL)
+    ap.add_argument("--drafter-model", default=TREE_DRAFTER_MODEL,
+                    help=f"Writes the candidate questions (default {TREE_DRAFTER_MODEL}, "
+                         "the drafter of every tree run so far; the graph loop's "
+                         "default differs).")
     ap.add_argument("--drafter-context", choices=["text_only", "text_and_images"],
                     default=None,
                     help="text_and_images (default since 2026-12-20; text_only for a "
@@ -946,7 +956,8 @@ def main(argv: list[str] | None = None) -> int:
         f"{tag} {experiment_id} (seed {seed}): routers {', '.join(models)} | "
         f"{'boost ' if boost_mode else ''}{start_label} -> k_max {args.k_max} | "
         f"training {len(plan['fit_ids'])} / validation (gate) {len(plan['gate_ids'])} / "
-        f"benchmark (test) {len(plan['validation_ids'])} | {mode}",
+        f"benchmark (test) {len(plan['validation_ids'])} | drafter {args.drafter_model} | "
+        f"{mode}",
         flush=True,
     )
     crank_cls: Any = TreeCrank

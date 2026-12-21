@@ -141,7 +141,7 @@ class TreeConfig:
     area: str
     models: list[str]
     seed: int
-    drafter_model: str = "openai/gpt-5.5"
+    drafter_model: str = "openai/gpt-6.3-astra-medium"  # every tree run so far
     k_max: int = 5
     batch_n: int = 20
     candidates: int = 3
