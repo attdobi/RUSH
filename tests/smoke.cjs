@@ -1,0 +1,398 @@
+// node smoke.cjs http://127.0.0.1:8876 <screenshot-folder-prefix>
+// Open the UI only. No model providers, writes, or experiment launches.
+'use strict';
+const assert = require('node:assert/strict');
+// Use the Mac mini's cached Playwright when it exists, otherwise whichever one Node can resolve.
+function loadPlaywright() {
+  try { return require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/node_modules/playwright'); }
+  catch { return require('playwright'); }
+}
+const { chromium } = loadPlaywright();
+const [, , base, prefix] = process.argv;
+assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
+const origin = new URL(base).origin;
+assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
+const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+// A fresh clone has no run outputs. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing run file as optional.
+const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/runs\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
+const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
+
+async function testScreen(browser, width, height) {
+  const ctx = await browser.newContext({
+    viewport: {width,height}, isMobile: width < 600, hasTouch: width < 600,
+    serviceWorkers: 'block', deviceScaleFactor: 1, reducedMotion: 'reduce'
+  });
+  const problems = new Set();
+  const missing = new Set();
+  const blocked = new WeakSet();
+  await ctx.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() !== 'GET' || url.origin !== origin ||
+        (url.pathname.startsWith('/api/') && !readApi.test(url.pathname))) {
+      blocked.add(request);
+      if (!beacon(url)) problems.add('Blocked ' + request.method() + ' ' + url.pathname);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', err => problems.add('Script error ' + err.message));
+  page.on('requestfailed', req => {
+    const why = req.failure()?.errorText;
+    if (why !== 'net::ERR_ABORTED' && !blocked.has(req)) problems.add(why + ' ' + new URL(req.url()).pathname);
+  });
+  page.on('response', res => {
+    if (res.status() < 400) return;
+    const pathname = new URL(res.url()).pathname;
+    if (res.status() === 404 && optional.test(pathname)) missing.add(pathname);
+    else problems.add(res.status() + ' ' + pathname);
+  });
+  const at = selector => page.locator(selector);
+  const shot = name => page.screenshot({path: prefix + '-' + width + '-' + name + '.png', animations:'disabled'});
+  const fit = async label => {
+    await page.evaluate(() => document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))));
+    const [actual, viewport] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    if (actual > viewport + 1 || viewport > width + 1) problems.add(label + ' width ' + actual + '/' + viewport + '/' + width);
+  };
+  const go = async path => {
+    const response = await page.goto(origin + path, {waitUntil: 'load', timeout: 30000});
+    if (response) assert.equal(response.status(), 200);
+    await at('body.rush-api-available').waitFor();
+  };
+  const checkTheme = theme => at('html[data-theme="' + theme + '"]').waitFor({state:'attached'});
+  const changeTheme = async theme => {
+    await at('#themeToggle').click();
+    await checkTheme(theme);
+    await fit(theme);
+  };
+  // The menu has four items. Findings, Summary, Review and Benchmarks are the four pages under
+  // Results (it opens on Findings), and the row that switches between them shows on those pages only.
+  const RESULTS = ['findings','summary','adjudicate','benchmarks'];
+  const view = async name => {
+    const under = RESULTS.includes(name);
+    const top = at('#viewSwitcher [data-view="' + (under ? 'findings' : name) + '"]');
+    if (!under || !(await at('#resultsNav').isVisible())) await top.click();
+    const choice = under ? at('#resultsNav [data-view-link="' + name + '"]') : top;
+    if (under) {
+      await choice.click();
+      assert.equal(await top.getAttribute('aria-pressed'), 'true', 'Results stays pressed on ' + name);
+    }
+    // The Prompt lab is the policy block of the Run section, shown on its own.
+    await at(name === 'lab' ? 'body.view-lab #policyEvolution' : 'body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
+    assert.equal(await choice.getAttribute('aria-pressed'), 'true');
+    assert.equal(await at('#resultsNav').isVisible(), under, 'The results row shows on the results pages only');
+    const target = {findings:'#findingsContent .fx-exp', summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
+    await at(target).first().waitFor();
+    await fit(name);
+  };
+  const checks = visible => at('#runTriggerModels .model-select-input' + (visible ? ':visible' : ':checked'))
+    .evaluateAll(nodes => nodes.map(node => node.value).sort());
+  const spendOff = async () => assert.equal(await at('#experimentAllowSpend').isChecked(), false);
+  try {
+    await go('/');
+    // Light is the default. The switch in the header turns on the dark theme and the choice is kept.
+    await checkTheme('light');
+    assert.equal(await at('#viewSwitcher [data-view]').count(), 4, 'The menu has four items');
+    assert.equal(await at('.intro-main').getAttribute('href'), '#lab', 'The main button on the home page opens the Prompt lab');
+    await at('body.view-about .demo-action').first().waitFor();
+    assert.equal(await at('.demo-action').first().getAttribute('href'), 'https://judge-learning-loop.adobi.chatgpt.site/');
+    console.log(width, 'build', await at('meta[name="build-id"]').getAttribute('content'));
+    await fit('home');
+    await shot('home');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.evaluate(() => document.activeElement.matches('a, button, select, input, [tabindex]')));
+    await at('#themeToggle').focus();
+    await page.keyboard.press('Enter');
+    await checkTheme('dark');
+    await go('/web/?demo=genai#about');
+    await checkTheme('dark');
+    await fit('home dark');
+    await shot('home-dark');
+    await changeTheme('light');
+    const examples = new Set();
+    for (const dataset of ['genai','mnist']) {
+      if (dataset === 'mnist') {
+        await Promise.all([page.waitForURL(url => url.searchParams.get('demo') === dataset && url.hash === '#about'),
+          at('#demoSelector').selectOption(dataset)]);
+      }
+      await at('body[data-rush-demo="' + dataset + '"]').waitFor();
+      await checkTheme('light');
+      assert.equal(await at('#demoSelector').inputValue(), dataset);
+      await at('a[href="#about-example"]:visible').first().click();
+      await page.waitForURL(/#about-example$/);
+      await at('#case-body').waitFor();
+      examples.add(await at('#case-body').innerText());
+      const stages = at('#about-example [data-step]');
+      assert.equal(await stages.count(), 4);
+      const seen = new Set();
+      for (let i=0; i<4; i++) {
+        assert.equal(await stages.nth(i).getAttribute('aria-pressed'), 'true');
+        seen.add(await at('#case-body').innerText());
+        await fit(dataset + ' step ' + i);
+        if (!i) await shot(dataset + '-case');
+        await at('#next-stage').click();
+      }
+      assert.equal(seen.size, 4);
+      assert.equal(await stages.first().getAttribute('aria-pressed'), 'true');
+      await page.goBack();
+      await page.waitForURL(/#about$/);
+      await at('body.view-about').waitFor();
+      console.log(width, dataset, '4 stages, restart and Back passed');
+    }
+    assert.equal(examples.size, 2, 'Dataset switch should change the example');
+    await go('/?demo=genai#about-prices');
+    await at('#input-size').waitFor();
+    const picks = await at('.prices tbody code').allTextContents();
+    const core = ['anthropic/claude-haiku-5-5-low','google/gemini-3.1-flash-lite','openai/gpt-6-luna-low'];
+    const frontier = ['anthropic/claude-opus-5-5-medium','google/gemini-4-carbon-medium','openai/gpt-6.3-astra-medium'];
+    assert.deepEqual(picks.slice(0,3).sort(), core);
+    assert.equal(picks.length, 13);
+    assert.ok(picks.every(id => !id.includes('gpt-5') && !id.includes('local/') && (id.endsWith('-flash-lite') || !id.includes('gemini-3'))));
+    assert.equal(await at('#panel-cost strong').textContent(), '$4.50');
+    await shot('picks');
+    for (const [preset,expected] of [['default',core],['extended',[...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort()],['frontier',frontier]]) {
+      await at('#selection').selectOption(preset);
+      assert.deepEqual((await at('.prices tbody code').allTextContents()).sort(), expected);
+    }
+    await at('#cost-reset').click();
+    const fields = ['#input-size','#output-size','#volume','#selection'];
+    const values = () => Promise.all(fields.map(selector => at(selector).inputValue()));
+    const defaults = await values();
+    await at('#input-size').fill('10000');
+    await at('#output-size').fill('1000');
+    await at('#volume').fill('1000');
+    await at('#selection').selectOption('hosted');
+    const cost = await at('.prices tbody tr').filter({hasText:'openai/gpt-5.5-low'}).locator('td').last().innerText();
+    assert.equal(cost.trim(), '$80.00');
+    await fit('calculator');
+    await shot('prices');
+    await at('#cost-reset').click();
+    assert.deepEqual(await values(), defaults);
+    await go('/web/?demo=genai#about-knobs');
+    await at('#about-parameters[open] #about-knobs').waitFor();
+    await fit('parameters');
+    await view('loop');
+    await spendOff();
+    const selected = await checks(false);
+    assert.deepEqual(selected,core);
+    assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.2-sol-medium');
+    assert.equal(await at('#experimentGateModel').inputValue(),'metric_only');
+    assert.match(await at('#panelEstimate').textContent(),/4\.275/);
+    assert.equal(await at('#judgeFilter').inputValue(), 'selected');
+    assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
+    await shot('run');
+    await changeTheme('dark');
+    await shot('run-dark');
+    await changeTheme('light');
+    await at('#editJudges').click();
+    assert.ok((await checks(true)).length > selected.length);
+    for (const group of ['google','anthropic','openai','local']) {
+      await at('#judgeFilter').selectOption(group);
+      const visible = await checks(true);
+      assert.ok(visible.length && visible.every(id => id.startsWith(group + '/')), group);
+      assert.deepEqual(await checks(false), selected, 'Filters should preserve checkboxes');
+      await fit('filter ' + group);
+    }
+    await at('#judgeFilter').selectOption('selected');
+    await at('#frontierPanel').click();
+    assert.deepEqual(await checks(false),frontier);
+    await fit('frontier');
+    await spendOff();
+    await shot('frontier');
+    await at('#hostedPanel').click();
+    const hosted = await checks(false);
+    assert.deepEqual(hosted, [...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort());
+    assert.ok(hosted.every(id => !id.startsWith('local/')));
+    await spendOff();
+    await fit('hosted');
+    await shot('hosted');
+    await at('#draftSettings summary').first().click();
+    // The drafter sees images by default, with 10 wrong and 5 right examples (PR 7 c6ff90e).
+    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_and_images');
+    assert.equal(await at('#experimentMaxAnchors').inputValue(), '10');
+    assert.equal(await at('#experimentMaxAlignedAnchors').inputValue(), '5');
+    await at('#experimentDrafterContext').selectOption('text_and_images');
+    await at('#experimentDrafterModel').selectOption('google/gemini-helium-low');
+    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_only');
+    assert.ok(await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
+    await at('#experimentDrafterModel').selectOption('anthropic/claude-fable-5-2-high');
+    assert.ok(await at('#fableNote').isVisible());
+    await at('#experimentDrafterModel').selectOption('openai/gpt-6.2-sol-medium');
+    assert.ok(!await at('#fableNote').isVisible());
+    assert.ok(!await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
+    // Leaving the text-only drafter gives back the choice made before it.
+    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_and_images');
+    await fit('drafter');
+    await spendOff();
+    assert.deepEqual(await checks(false), hosted);
+    console.log(width, cost, 'reset, parameters, filters and text restriction passed. Hosted preset', hosted);
+    await at('#resetPanel').click();
+    assert.deepEqual(await checks(false), selected);
+    await spendOff();
+    // Prompt lab: the policy graph controls, the decision tree, the version history and the
+    // compiled policy text. They only read, and never start a run.
+    assert.equal(await at('#policyEvolution').isVisible(), false, 'The Run page links to the lab instead of holding the policy');
+    assert.ok(await at('#experiment .lab-teaser').isVisible());
+    await view('lab');
+    assert.equal(await at('#run-judges').isVisible(), false);
+    await shot('lab');
+    await at('#policyGraphSearch').fill('root');
+    assert.match(await at('#policyGraphSearchCount').textContent(), /guidelines? match/);
+    await at('#policyGraphSearch').fill('');
+    await at('#policyGraphExpand').click();
+    await at('.policy-graph-block.is-expanded').waitFor();
+    await fit('graph full window');
+    await page.keyboard.press('Escape');
+    await at('.policy-graph-block.is-expanded').waitFor({state:'detached'});
+    // The graph has one more view. Records lists every guideline with its metadata. A traced path
+    // shows in both. The address of the retired Explore view opens the graph.
+    const guidelines = await at('#policyGraphSvg g.policy-node').count();
+    assert.equal(await at('.pgx-modes [data-graph-mode]').count(), 2, 'The graph has two views, Graph and Records');
+    assert.equal(await at('.policy-graph-copy .pgx-modes').count(), 1, 'The view switch sits in the header of the graph card');
+    await page.evaluate(() => { location.hash = '#lab-explore'; });
+    await page.waitForTimeout(250);
+    assert.ok(await at('#policyGraphSvg').isVisible(), 'The old Explore address opens the graph');
+    assert.equal(await at('.pgx-modes [data-graph-mode="map"]').getAttribute('aria-pressed'), 'true');
+    // With the graph, the strip of how it grew shows one card per closed cycle, with the final policy links.
+    const growthCards = await at('#experimentKgCycles .kgg-card').count();
+    if (growthCards) assert.ok(await at('#experimentKgCycles .kgg-card').first().isVisible(), 'The graph shows how it grew');
+    const finalLinks = await at('#experimentKgCycles .experiment-kg-artifact a').count();
+    if (finalLinks) assert.ok(await at('#experimentKgCycles .experiment-kg-artifact a').first().isVisible(), 'The final policy links show with the graph');
+    await at('.pgx-modes [data-graph-mode="records"]').click();
+    assert.equal(await at('.pgx-table tbody tr').count(), guidelines, 'Records has one row for each guideline');
+    await at('.pgx-table [data-sort="links"]').click();
+    await at('.pgx-table th.pgx-col-links[aria-sort]').waitFor();
+    await at('.pgx-table .pgx-row-open').first().click();
+    await at('#policyNodeRecord .pgx-facts').waitFor();
+    assert.ok(await at('#policyNodeRecord details.pgx-fold').count() >= 2, 'The record lists its links and its history');
+    await at('#policyNodeRecord details[data-fold="history"] summary').click();
+    await at('#policyNodeRecord .pgx-spark-bar, #policyNodeRecord details[data-fold="history"] .pgx-quiet').first().waitFor();
+    const far = await at('#pgxPathTo option').evaluateAll(options => options.map(option => option.value).filter(Boolean).pop());
+    await at('#pgxPathTo').selectOption(far);
+    await at('.pgx-path:not([hidden])').waitFor();
+    await fit('graph records');
+    await shot('records');
+    await at('.pgx-modes [data-graph-mode="map"]').click();
+    assert.ok(await at('#policyGraphSvg').isVisible());
+    assert.ok(await at('#policyGraphSvg g.policy-node.on-path').count() >= 2, 'The traced path shows on the map');
+    await at('#pgxPathClear').click();
+    await at('.pgx-path').waitFor({state:'hidden'});
+    assert.equal(await at('#policyGraphSvg .on-path').count(), 0);
+    await at('#policyMode [data-policy-mode="tree"]').click();
+    await at('#policy-tree:not([hidden]) #tvSvg g.tv-node').first().waitFor();
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    await fit('decision tree');
+    await shot('tree');
+    // A branch folds into its question and opens again.
+    const treeNodes = await at('#tvSvg g.tv-node').count();
+    if (await at('#tvSvg g.tv-node.kind-question').count()) {
+      await at('#tvSvg g.tv-node.kind-question').first().dispatchEvent('click');
+      await at('#tvPanel [data-tv-action="fold"]').click();
+      await at('#tvSvg g.tv-node.is-folded .tv-fold').waitFor();
+      assert.ok(await at('#tvSvg g.tv-node').count() < treeNodes, 'Folding hides the branch');
+      await fit('decision tree folded');
+      await at('#tvKey [data-tv-action="unfold"]').click();
+      await page.waitForFunction(n => document.querySelectorAll('#tvSvg g.tv-node').length === n, treeNodes);
+    }
+    // The learning sandbox refits its tree in the page when a training label changes. Nothing is sent.
+    await at('#policyMode [data-policy-mode="sandbox"]').click();
+    await at('#lab-sandbox:not([hidden]) #labDiagram .lab-node').first().waitFor();
+    await at('#policy-tree').waitFor({state:'hidden'});
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    assert.equal(await page.evaluate(() => location.hash), '#lab-sandbox');
+    assert.ok(await at('#lab-sandbox .lab-sandbox-banner').isVisible(), 'The sandbox says its examples are synthetic');
+    await at('#lab-sandbox .lab-training > summary').click();
+    assert.ok(await at('#labRestore').isDisabled(), 'Nothing to restore before an edit');
+    const fitted = await at('#labDiagram').innerText();
+    const labelCount = at('[data-lab-count="2"]');
+    const most = await labelCount.locator('option').last().getAttribute('value');
+    await labelCount.selectOption(most === await labelCount.inputValue() ? '0' : most);
+    await page.waitForFunction(before => document.querySelector('#labDiagram').innerText !== before, fitted);
+    assert.match(await at('#labComparison').innerText(), /[1-4] of 4 answer pairs changed/);
+    await at('#labComparison button').first().click();
+    await at('#labResult').waitFor();
+    await fit('learning sandbox');
+    await shot('sandbox');
+    await at('#labRestore').click();
+    await page.waitForFunction(before => document.querySelector('#labDiagram').innerText === before, fitted);
+    assert.match(await at('#labComparison').innerText(), /0 of 4 answer pairs changed/);
+    await at('#policyMode [data-policy-mode="history"]').click();
+    await at('#lab-history').waitFor();
+    await at('#lab-sandbox').waitFor({state:'hidden'});
+    assert.equal(await at('.policy-graph-block').isVisible(), false);
+    assert.equal(await at('#policyMode [data-policy-mode="history"]').textContent(), 'Audit');
+    // Audit: one lane column per closed cycle replaces the cycle timeline. A column picks the cycle
+    // for the whole lab, and the case file below shows its trail. Nothing here is sent anywhere.
+    const chips = await at('#experimentKgCycles .experiment-kg-chip').count();
+    if (chips) {
+      assert.equal(await at('#experimentKgCycles .hx-stepper').isVisible(), false, 'The audit lanes replace the cycle timeline');
+      const cols = at('#labAudit .audit-col');
+      assert.equal(await cols.count(), chips, 'One lane column per closed cycle');
+      await cols.first().click();
+      await at('#labAudit .audit-col[aria-pressed="true"]').first().waitFor();
+      assert.equal(await cols.first().getAttribute('aria-pressed'), 'true');
+      await cols.last().click();
+      await page.waitForFunction(() => document.querySelector('#labAudit .audit-col:last-child')?.getAttribute('aria-pressed') === 'true');
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction(n => document.querySelectorAll('#labAudit .audit-col')[n - 2]?.getAttribute('aria-pressed') === 'true', chips);
+      assert.ok(await at('#labAudit .audit-case .audit-step').count() >= 1, 'The case file shows the trail of the picked cycle');
+      assert.ok(await at('#labAudit .audit-chart .audit-pt').count() >= 1, 'The growth chart has a point per cycle');
+      await fit('audit trail');
+      await shot('audit');
+      // From the graph, "Trace this change" opens the trail of the cycle that made the shown version.
+      await at('#policyMode [data-policy-mode="graph"]').click();
+      await at('#policyGraphSvg').waitFor();
+      if (await at('.policy-legend-trace').count()) {
+        const k = await at('.policy-legend-trace').getAttribute('data-legend-trace');
+        await at('.policy-legend-trace').click();
+        await at('#lab-history').waitFor();
+        await page.waitForFunction(want => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === want, k);
+      } else {
+        await at('#policyMode [data-policy-mode="history"]').click();
+      }
+    }
+    await fit('version history');
+    await at('#policyMode [data-policy-mode="prompt"]').click();
+    await at('#labPromptText, #labPromptEmpty').first().waitFor();
+    if (await at('#labPromptText').isVisible()) {
+      const full = (await at('#labPromptText code').textContent()).length;
+      assert.ok(full > 200, 'The compiled policy has text');
+      await at('#labPromptRender [data-render="compressed"]').click();
+      await page.waitForFunction(before => document.querySelector('#labPromptText code').textContent.length !== before, full);
+      assert.ok((await at('#labPromptText code').textContent()).length < full, 'The compressed render is shorter');
+    }
+    assert.ok(await at('#provenance').isVisible());
+    await fit('judge prompt');
+    await shot('prompt');
+    await at('#policyMode [data-policy-mode="graph"]').click();
+    await at('#lab-prompt').waitFor({state:'hidden'});
+    assert.ok(await at('.policy-graph-block').isVisible());
+    assert.equal(await at('#provenance').isVisible(), false);
+    console.log(width, 'prompt lab passed: graph search, full window, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
+    for (const name of ['findings','summary','adjudicate','benchmarks','about']) {
+      await view(name);
+      if (name !== 'about') await shot(name);
+    }
+    await checkTheme('light');
+    console.log(width, 'views passed, optional history files absent', missing.size);
+    assert.deepEqual([...problems], []);
+  } catch (error) {
+    await shot('error').catch(() => {});
+    console.error(width, page.url(), error, [...problems]);
+    process.exitCode = 1;
+  } finally {
+    await ctx.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch({headless: true});
+  try {
+    await testScreen(browser, 390, 844);
+    await testScreen(browser, 1440, 950);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

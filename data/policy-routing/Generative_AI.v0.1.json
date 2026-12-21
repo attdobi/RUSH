@@ -1,0 +1,27 @@
+{
+  "schema": "rush-policy-routing/1",
+  "area": "Generative_AI",
+  "policy_version": "v0.1",
+  "about": "Applicability questions for routing the v0.1 knowledge graph. A router answers every question about one image in one call; the judge then sees the always-on nodes, the nodes whose question was answered yes (or unsure), and their closure (parents, exception children, boundary and confusion neighbours). Questions ask whether a node's subject is present, never whether the image is AI-generated. A node with no question here and not listed as always-on is kept (safety over size). Written by hand on 2026-12-20 from the node texts.",
+  "always": [
+    "GA.root",
+    "GA.negative.authentic_photo",
+    "GA.boundary.low_quality_uncertain",
+    "GA.boundary.photo_editing",
+    "GA.exception.compression_artifacts"
+  ],
+  "applies_when": {
+    "GA.visual_artifacts.anatomy.hands": "Are any human or animal hands, fingers, arms, legs or feet visible in the image, even partly?",
+    "GA.exception.medical_prosthetic": "Does the image show a person whose hands, limbs, skin or body look unusual in any way, or any prosthetic, cast, bandage or assistive device?",
+    "GA.visual_artifacts.eyes": "Is at least one human or animal eye visible clearly enough to see the iris, pupil or eyelid?",
+    "GA.visual_artifacts.text_symbols": "Does the image contain any text, letters, numbers, logos, signs, labels or symbols, however small or blurry?",
+    "GA.visual_artifacts.repeated_details": "Does the image contain several similar elements, such as repeated objects, faces, windows, tiles, patterns or textures?",
+    "GA.surface_texture.plastic_skin": "Is any human or animal skin, face or body visible in the image?",
+    "GA.surface_texture.over_smoothed": "Does the image contain large areas of surface texture, such as skin, fur, fabric, foliage, water, sky, stone or wood?",
+    "GA.scene_geometry.inconsistent_perspective": "Does the image show a scene with depth or physical structure, such as buildings, rooms, furniture, roads, reflections, mirrors or cast shadows?",
+    "GA.provenance.synthetic_disclosure": "Is there any watermark, caption, overlay text, signature, platform label or logo placed on top of the image?",
+    "GA.boundary.cgi_game_render": "Could the image be a 3D render, video game scene, cartoon, drawing, painting, illustration or other non-photographic picture, even in part?"
+  },
+  "parents_follow": true,
+  "edge_types_followed": ["boundary_with", "confused_with"]
+}

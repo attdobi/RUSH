@@ -1,5 +1,81 @@
 # RUSH — AI-to-AI Knowledge Transfer / Handoff
 
+## Current work: model catalog refresh (19 December 2026)
+
+> Newest notes first. Everything below the next horizontal rule is the July handoff and is historical.
+
+**README links (20 December 2026):** the README's "Where to start" table linked the local server (`127.0.0.1:8876`), so every link failed on GitHub. Each row now opens a section of the new [web app guide](../web-app-guide.md), which names the view's menu place and address, links it on the hosted site and points to the deeper docs. A Prompt lab row was added. The "local About" link in the README's opening became plain text. Branch `claude/project-thread-4p19t3`, docs only. Left: when a view is renamed or its address changes, update the guide's table and section with it.
+
+**Also in flight (20 December 2026):** the web UI's ninth round, growth and audit trails in the Prompt lab (the History part is now Audit, the graph rings what each cycle changed, the tree has a split trail; Play and a guideline's history follow the picked run, and the graph opens on the run's own version; a 2D plot of recall against false positives with the guidelines learned at each step, the recall and FPR gate in the case file, and an About section on why the gate left F1; the site now names the image sets development (training and validation) and benchmark), on the same branch and pull request as the eighth. Read "Ninth round" in [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md).
+
+**Earlier (19 December 2026):** the web UI's eighth round, a new look with light as the default, a four-item menu and one graph view in the Prompt lab. Branch `claude/project-thread-q6v8xe`, restarted from `main` at `2f9c677`, in its own pull request, front end only, not released. Read "Eighth round" in [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) before touching `web/`.
+
+**Branch:** `claude/project-thread-g78v7o`, pull request 2. Merged into `main` on 19 December 2026 as `695b00b`, at Attila's word. Not deployed: the site still serves the earlier build with Helium as the default Gemini judge.
+**Base:** `main` at `9adf51a`, merged in on 19 December. That is the Mac mini's dark build (`claude/mini-live-build` at `07486c1`) plus the site redesign, the Prompt lab and the public-repository scrub. Read [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) for the front end and [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md) for how the tree relates to the Mac mini.
+**Author:** Claude (Fable 5.2), working in a cloud checkout with no access to the Mac mini and no provider keys. No provider was called.
+
+### Latest: Gemini 3.1 Flash-Lite is the default Gemini judge (19 December 2026)
+
+Attila looked at the live site, which still showed Helium, and wrote that Helium is far too pricey for a default. He asked for the best Flash-Lite, then for 3.1 Flash-Lite as "the bare minimum to start testing", then: "make 3.1 the site default". This follow-up to pull request 2 does that, on the same branch, restarted from `main` at `695b00b`.
+
+- Default panel: `openai/gpt-6-luna-low`, `anthropic/claude-haiku-5-5-low`, `google/gemini-3.1-flash-lite`. The Run page shows $4.275 per 1,000 items and Model costs shows $4.50 at 7,500 input and 450 output tokens.
+- `google/gemini-3.5-flash-lite` and `google/gemini-helium-low` are unchecked and stay in the picker. Model costs lists both, thirteen rows in all. Both Flash-Lite models sort with the current generation in the Gemini group.
+- Files: `web/run-trigger.js` (two flags, the sort rule, the comment), `web/about.js` (3.5 Flash-Lite joins the comparison), `web/reference.js` (defaults table), `tests/smoke.cjs`, `tests/test_panel_defaults.py`, `tests/test_pricing.py`, `tests/test_catalog.py`, `tests/test_review_catalog.py`, `README.md`, `AGENTS.md`, `docs/model-check.md`. No provider code changed. 3.1 Flash-Lite was already in the registry and the price table.
+- Checked on Google's pricing and deprecations pages on 19 December: 3.5 Flash-Lite (July 2026) is the newest text Flash-Lite. There is no 3.8 or 4 Flash-Lite. 3.1 Flash-Lite is stable until its shutdown, 7 May 2027 at the earliest, and 3.5 Flash-Lite is the named successor. **Move the default before that date.**
+- Checks here: `python -m pytest -q tests` gave 754 passed, 3 skipped. `RUSH_SMOKE_NO_RUN_DATA=1 node tests/smoke.cjs` passed at 390 and 1440 pixels with the new figures.
+- Not deployed. A release from the mini needs the three web files. The registry change from pull request 2 (output cap 32,768 for Helium, Neon and Carbon) still needs to go out with it if it has not yet.
+
+The rest of this section describes pull request 2 as it was merged. Where it names 3.5 Flash-Lite as the default, the lines above replace it.
+
+### How the two refreshes were reconciled
+
+This branch was first written from `main` at `760841f` on 18 December, while the live build existed only on the mini. Both sides then added the same eight model ids with the same list rates. On 19 December the live build was merged in. Wherever the two overlapped the live build's code was taken, so after the merge commit `pipeline/` and `web/` are byte-identical to `claude/mini-live-build`. This branch's own registry, pricing, Gemini client and web edits were dropped. Two differences were then re-applied as separate commits, so each can be judged or reverted alone.
+
+| Commit | Difference from the live build | Reason |
+| --- | --- | --- |
+| `58e68c5` Merge the Mac mini's live build into the model refresh | None under `pipeline/` or `web/`. Adds tests for rates, long-prompt tiers, cache billing, cost estimates, temperature handling and request shapes of the new ids, plus this note, the model note and the README and AGENTS updates. | The live build's code was already checked against what the site serves. |
+| `183abcc` Keep Gemini 3.5 Flash-Lite as the default Gemini judge | Flash-Lite is the checked Gemini judge and Helium is unchecked. Flash-Lite sorts with the current generation. The About comparison lists Helium as a ninth alternative, twelve rows in all. The defaults table, `tests/smoke.cjs`, `tests/test_catalog.py` and three other tests follow. | About $4.95 per 1,000 images against $16.58. **Attila confirmed this on 18 December 2026 (Pacific): Flash-Lite by default, with Helium as an option.** Should that change, swap the two `checked` flags in `web/run-trigger.js` and update the tests that pin the default. This commit shows every file involved. A plain `git revert` no longer applies cleanly, because a later commit edited the same comments. |
+| `eb88327` Give Gemini 4 and Helium Google's minimum output cap | `max_output_tokens` is 32,768 for Helium, Neon and Carbon, where the live build has 4,000, 8,000 and 8,000. | On these models the cap covers thinking and the reply together, and a level does not bound thinking. Google staff recommend at least 32,768. Details and link in [the model note](../model-check.md). |
+
+Per model, the registry now holds:
+
+| Model id | First version of this branch | Live build | Kept |
+| --- | --- | --- | --- |
+| `openai/gpt-6.1-terra-low` | cap 2,000 | cap 4,000 | Live build |
+| `openai/gpt-6.2-sol-medium` | cap 2,000 | cap 6,000 | Live build |
+| `openai/gpt-6.3-astra-medium` | cap 2,000 | cap 8,000 | Live build |
+| `anthropic/claude-fable-5-2-high` | 8,000, effort high | the same | Either |
+| `google/gemini-3.8-flash-low` | level low, cap 4,000 | level LOW, cap 4,000 | Live build |
+| `google/gemini-helium-low` | level low, cap 32,768 | level LOW, cap 4,000, cache writes off | Live build with cap 32,768 |
+| `google/gemini-4-neon-medium`, `google/gemini-4-carbon-medium` | level medium, cap 32,768 | level MEDIUM, cap 8,000, cache writes off | Live build with cap 32,768 |
+
+Pricing needed no choice. Base rates, the 272,000 token tier for Terra, Sol and Astra, the cache read factors, the 1.25x GPT-6 cache write and the 1 January change for 3.8 Flash were the same on both sides.
+
+Later on 19 December `main` moved to `9adf51a` with the site redesign, and it was merged into this branch. Only `AGENTS.md` conflicted, in the manual check paragraph, and both sides' sentences were kept. `web/about.js`, `web/reference.js`, `web/run-trigger.js` and `tests/smoke.cjs` merged without conflict. Against `main`, this branch still differs only by the three changes in the table above and the docs.
+
+### Checks run for pull request 2
+
+All on the tree merged with `main` at `9adf51a`, in a cloud clone with no run history and no provider keys.
+
+- `python -m pytest -q tests`: 754 passed, 3 skipped. That includes `tests/test_panel_defaults.py`, which fails on `main` until this branch lands, and `tests/test_public_hygiene.py`.
+- Before the merge with `main`, the suite also passed with Helium as the default, in a scratch worktree with `183abcc` reverted.
+- `python scripts/validate_foundation.py` and `node scripts/validate_web_sampler.js` passed. `python -m scripts.sync_model_prices` left the price block unchanged.
+- `RUSH_SMOKE_NO_RUN_DATA=1 node tests/smoke.cjs` against a local server passed at 390 and 1440 pixels: both demos, the price calculator, the three presets, the judge filters, the Prompt lab and every view. The Run page checks Luna, Haiku 5.5 and Flash-Lite and shows $4.95 per 1,000 items. Model costs lists twelve models with a default panel of $5.325 at 7,500 input and 450 output tokens.
+- `tests/layout.cjs` ran until the Summary detail row, which needs run history that only the mini has. That stop is the same on `main`.
+
+### What is left
+
+1. **Default Gemini judge: decided.** Attila chose Gemini 3.1 Flash-Lite on 19 December 2026, after first choosing 3.5 Flash-Lite the evening before. 3.5 Flash-Lite and Helium stay options in the picker. The site still serves Helium as the default until a release goes out.
+2. **Live smoke test on the Mac mini, after Attila allows paid calls.** Plan and then run two images per new id, for example `python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-6.1-terra-low,google/gemini-helium-low --split dev_golden --limit 2 --live --allow-spend`. Watch for a 400 on `reasoning_effort`, `thinkingLevel`, `cacheControl` or `max_output_tokens`, for `MAX_TOKENS` finishes and for `parse_failed`. Fable 5.2 needs 30 day data retention on the Anthropic account.
+3. **Rerun `tests/smoke.cjs` and `tests/layout.cjs` on the mini with real run history.** Long real labels and Summary rows cannot be checked in a clone.
+4. **Release.** Pull request 2 is merged, which does not change the site. The site changes only when the mini cuts a release, and each release needs Attila's go-ahead. The release must carry `pipeline/providers/registry.py` as well as the three web files, or the output cap change stays behind.
+5. **Paths with no model selector still use GPT 5.5:** `DEFAULT_POLICY_MODEL` in `pipeline/policy_diff.py`, `web/policy-diff.js` and `web/policy-grow.js`, `DEFAULT_DRAFTER_MODEL` and `DEFAULT_GATE_MODEL` in `pipeline/experiment/__init__.py`, the fallbacks in `pipeline/web/_safety.py` and the script defaults. Move them to Sol after one live Sol draft succeeds.
+6. **1 January 2027:** 3.6 Flash and 3.8 Flash double. The schedule is in `pricing.py`. Restart workers and reload the page.
+7. **Gemini 4 caching.** Helium, Neon and Carbon opt out of cache writes, so the 12 January 2027 write charge does not apply and nothing is read from cache either. Measure whether caching a shared policy prefix would be cheaper for bulk runs before removing the opt-out.
+8. **Benchmarks.** The five comparisons in [the model note](../model-check.md). Local model runs were deferred by Attila on 18 December.
+
+---
+
 > **Audience:** the next AI operators of this repo — **Claude-Code** and **Fable-5** (running locally with access to Gemma-embeddings on Attila's GPUs), plus any human reviewer.
 > **Author:** Pista (CEO agent, Claude Opus 4.8) with the OpenClaw office team (Theo/CTO, engineers X1–X3).
 > **Date:** 2026-07-05.
@@ -67,8 +143,8 @@ RUSH/
 
 ## 3. How to run it (operational quickstart)
 
-- **Web server:** runs under a macOS LaunchAgent `com.attdobi.rush-web` using the repo venv `.venv/bin/python scripts/rush_web_server.py --host 127.0.0.1 --port 8766 --repo-root <repo>`. Serves the working-tree `web/` and the `/api/*` endpoints.
-  - Restart: `launchctl kickstart -k gui/$(id -u)/com.attdobi.rush-web`
+- **Web server:** runs under a macOS LaunchAgent (its label is in the machine notes on the host, `local-notes/`, which git ignores) using the repo venv `.venv/bin/python scripts/rush_web_server.py --host 127.0.0.1 --port 8766 --repo-root <repo>`. Serves the working-tree `web/` and the `/api/*` endpoints.
+  - Restart: `launchctl kickstart -k gui/$(id -u)/<label>`
   - **ALWAYS verify after restart:** `launchctl list | grep rush` for PID, then `ps -o pid,lstart -p <pid>` for start-time. See §6 "stale server" lesson.
   - URL: `http://127.0.0.1:8766/web/`
 - **Headless labeling:** `cd <repo> && .venv/bin/python scripts/run_bulk_labeling.py --area MNIST_Digits --models <csv> --split dev_golden --live --allow-spend --concurrency 4 --limit 20`

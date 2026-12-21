@@ -633,8 +633,12 @@ def test_status_transitions_from_running_job_to_resolved_run(monkeypatch, tmp_pa
     assert created
     expected_python = run_registry_mod._runner_python(tmp_path.resolve())
     assert created[0].argv[:4] == [expected_python, "-u", "scripts/run_bulk_labeling.py", "--models"]
-    # Machine-independent: never a hardcoded home directory (regression guard).
-    assert "/Users/sacsimoto/" not in created[0].argv[0]
+    # Machine-independent: the interpreter comes from the checkout or from the
+    # running Python, never from a path written into the code (regression guard).
+    assert created[0].argv[0] in {
+        str(tmp_path.resolve() / ".venv" / "bin" / "python"),
+        run_registry_mod.sys.executable,
+    }
     assert "--reasoning-effort" in created[0].argv
     assert created[0].argv[created[0].argv.index("--reasoning-effort") + 1] == "high"
     assert state["reasoning_effort"] == "high"
@@ -748,6 +752,7 @@ def test_start_job_threads_local_reasoning_arg_and_state(monkeypatch, tmp_path: 
             "local_reasoning": {
                 "local/qwen3.6-27b": True,
                 "local/gemma-4-26b-a4b-qat": False,
+                "local/inkling-2-mini": "minimal",
             },
             "allow_spend": True,
             "allow_holdout": False,
@@ -757,11 +762,12 @@ def test_start_job_threads_local_reasoning_arg_and_state(monkeypatch, tmp_path: 
 
     argv = created[0].argv
     assert argv[argv.index("--local-reasoning") + 1] == (
-        "local/qwen3.6-27b=on,local/gemma-4-26b-a4b-qat=off"
+        "local/qwen3.6-27b=on,local/gemma-4-26b-a4b-qat=off,local/inkling-2-mini=minimal"
     )
     assert state["local_reasoning"] == {
         "local/qwen3.6-27b": True,
         "local/gemma-4-26b-a4b-qat": False,
+        "local/inkling-2-mini": "minimal",
     }
 
 
@@ -815,11 +821,10 @@ def test_start_job_threads_mnist_area_manifest_and_policy(monkeypatch, tmp_path:
 
 
 def test_runner_python_prefers_repo_venv_then_falls_back(tmp_path: Path) -> None:
-    # No venv on disk -> fall back to the running interpreter, never a
-    # hardcoded home directory (regression guard for the sacsimoto path).
+    # No venv on disk -> fall back to the running interpreter, never a path
+    # written into the code (regression guard for a hardcoded home directory).
     resolved = run_registry_mod._runner_python(tmp_path)
     assert resolved == run_registry_mod.sys.executable
-    assert "/Users/sacsimoto/" not in resolved
 
     venv_python = tmp_path / ".venv" / "bin" / "python"
     venv_python.parent.mkdir(parents=True)

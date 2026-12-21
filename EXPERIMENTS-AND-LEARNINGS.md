@@ -1,0 +1,66 @@
+# Experiments and learnings (round one, 18 to 21 December 2026)
+
+What we ran, what it cost, what we learned, and whether the site shows it. The detailed numbers are in [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md), the tests as one argument with figures in `docs/tree-vs-graph-story.md` (PR 16), and status and next steps in [HANDOFF.md](HANDOFF.md).
+
+Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
+
+## What we learned
+
+1. **A plain question is the bar to beat.** Asked once per image with no policy, through a Decisions API, the model got 172 to 174 on GenAI and 169 to 185 on MNIST, for $0.02 to $0.13 per 1,000 images. That beats every tree and ties the graph in paired tests.
+2. **A written policy helps one reader and hurts another.** With the same chat judge, the v0.1 graph lifts Gemini 3.1 Flash-Lite on GenAI from 162 to 173 to 174, and its false positives fall from 25% to 9% (likely, p 0.036 to 0.061). It drops Luna from 167 to 131 to 150 (settled, p 0.008 or less). On MNIST it changes nothing. So every policy has to be compared with the same reader given no policy.
+3. **Trees lost on quality and were not cheaper to use.** The best tree got 157 to 158 on GenAI and 153 on MNIST, against 173 to 174 and 194 for the graph. On GenAI, with Gemini reading both, the graph beats the tree at p 0.005 to 0.007. A Decisions API walks a tree for $0.14 to $0.16 per 1,000 images, the same as Luna reading the whole MNIST graph ten images a call ($0.14, 194 right). Chat judges walking a tree are the most expensive option ($1.0 to $1.7 per 1,000) and the slowest.
+4. **Pick a tree's reader by its answers to that tree's questions.** On the merged MNIST tree, Gemini Decision 2 got 120 and OpenAI's Decisions API 34. OpenAI's API names the digit from one direct question (80 of 100), but it answers the tree's compound shape questions worse than always saying "no" (326 against 340 right of 500).
+5. **The loops learned little, and their edits are no bigger than the noise.** Six graph runs kept 1 edit in 26 cycles, and it did not move the benchmark. Growing the GenAI tree did not change its score (p 0.52). A 15-iteration MNIST tree that started from the plain question accepted no split: the best candidate fixed 5 images and broke 1 (p 0.109 against the 0.10 bar). Two identical readings of 200 GenAI images by Luna differ on 23 labels (Gemini on 0), which is as many as an edit moves. More validation images, or a steadier reader, have to come before more iterations.
+6. **Merging small trees works, but convergence is not shown.** Five MNIST trees grown from nothing took 12 splits in 39 cycles. The best single tree scored 0.43 on the benchmark, the fitted merge 0.555 and the model merge 0.72, and both merges passed the gate. The trees share few rules (Jaccard 0.095) because they stopped early.
+7. **The new gate works.** F1 accepted a tree that raised false alarms on real photos from 3% to 36%. The recall and FPR gates refuse it: 0.03 tolerance each, only one may slip, flipped images are re-read, and a sign test runs on the flips.
+8. **How the question is asked changes the answer.** With two judges every disagreement is a tie, so the panel flags only what both flag (46 of 100 AI images; a third judge gives 60 to 63). Gemini reads best at one image per call, Luna at ten. Luna says yes to 19% of tree questions when they share a call and to 46% when each is asked alone. Class-sorted batches flattered results until batches were mixed. 249 of 250 AI images are square, against 171 of 250 real photos. A tree found that shortcut and only the gate refused it; images are never cropped.
+9. **Speed.** Tree runs were slow because both judges shared 4 calls in flight and Luna low takes 5.3 s a call. A lane per judge is 4.8 times faster (dry run, PR 10). With a Decisions API as the reader, 15 iterations on 1,000 validation images took under 10 minutes. With reasoning off, Luna answers no to nearly everything on half the tree questions, so trees keep Luna at low.
+10. **MNIST is near the ceiling for these judges.** Luna gets 194 with or without the graph. MNIST suits convergence tests, not gains.
+
+## Experiments
+
+Times are UTC. GenAI: AI-generated images against real photos. MNIST: handwritten digits, ten classes. "Read-out" means the run read a fixed tree with no growth iteration.
+
+| When | Run | What | Cost | Result | On the site |
+| --- | --- | --- | --- | --- | --- |
+| 19 Dec 23:11 | smoke test | Two images per judge, one seed tree compile | $0.10 | Passed, no errors | No |
+| 20 Dec 03:44 | `…-bb5c9b` (GenAI graph run #1) | Graph arm, small plan (40 training, 40 validation, 80 benchmark) | $0.74 | Stayed at v0.1; Gemini 0.86, Luna 0.68 | Yes |
+| 20 Dec 03:53 | `texp-20261220T035330-3801b1`, `texp-20261220T040007-19172d`, `texp-20261220T041240-865e4a` | Tree arm, small plan: from one leaf, from the seed tree, regrown at depth 6 | $1.13 | No split in any; seed tree 0.76 (Gemini) | Yes for the first two; the third not checked |
+| 20 Dec 04:09 | `texp-20261220T040957-619515` | Decisions API reads the seed tree, small plan | $0.03 | 0.51 at the 0.5 cut | No (read-out) |
+| 20 Dec 04:31 | `texp-20261220T043111-6391ea` | GenAI tree arm under the old F1 gate | $2.04 | Seed tree 158, grown tree 152 (real photos flagged 3% to 36%) | Yes |
+| 20 Dec 05:10 | `texp-20261220T051030-63c5f0`, `texp-20261220T051113-6eec67` | OpenAI Decisions API walks the seed and grown trees | $0.09 | Seed tree 105 at cut 0.5, 152 at a tuned cut; grown tree 119 | No (read-outs) |
+| 20 Dec 05:18 | `kgs-20261220T051836` | Routed sub-graph, Gemini | $0.98 | 177 against 173 for the whole graph; not cheaper with the router | No |
+| 20 Dec 05:30 | `exp-20261220T053027-ae3254` (GenAI graph run #2) | Graph arm, first run under the recall and FPR gate | $2.53 | 1 of 5 edits kept; benchmark unchanged within noise | Yes |
+| 20 Dec 06:00 | none | Images per call: 1, 10, 25 or 50 | $1.40 | Gemini best at 1 (168), Luna at 10 (153) | No |
+| 20 Dec 06:34 | `texp-20261220T063458-d47958` | GenAI tree arm, 200-image gate | $2.80 | 0 of 5 splits kept; the square-image shortcut refused at the gate | Yes |
+| 20 Dec 16:26 | `exp-20261220T162612-9bb68d` | GenAI graph arm with the drafter fixes | $5.01 | 0 of 5 edits kept | Yes |
+| 20 Dec, afternoon | none | Third judge: Haiku 5.5 low or Terra low | $0.70 | AI images found rise from 46 to 62 or 63 (Haiku), 60 (Terra); no real photo flagged | No |
+| 20 Dec 18:20 | `exp-20261220T182042-03c0a1` | MNIST graph arm | $0.79 | No edit drafted | Yes |
+| 20 Dec 18:48 | `exp-20261220T184803-5751ee` | MNIST graph arm | $1.55 | 2 edits drafted, none kept | Yes |
+| 20 Dec 20:37 | `exp-20261220T203715-1b5796` | GenAI graph, drafts gated together in stacks | $3.87 | Nothing kept | Yes |
+| 20 Dec 21:01 | `exp-20261220T210144-9cc0f1` | MNIST graph, drafts gated together in stacks | $2.22 | Nothing kept | Yes |
+| 20 Dec 21:23 | `fexp-mnist5-20261220T212354` | Five MNIST trees, first attempt | $2.87 | Stopped by a flaw, since fixed | No (stopped) |
+| 20 Dec 23:05 | none | Call shape: the same questions alone and shared | $0.41 | Luna says yes 19% shared, 46% alone; Gemini 19% and 20% | No |
+| 20 Dec 23:40 | `fexp-mnist5-20261220T234013` | Five MNIST trees and their merges | $9.85 | Best tree 0.43, model merge 0.72 | Yes, since 21 Dec 03:25 |
+| 20 Dec | none | Other checks: gate replay and cascade (from stored answers), Luna with reasoning off | small | Points 7 and 9 above; the cascade kept quality at $1.00 instead of $1.30 per 1,000 (80 images) | No |
+| 21 Dec 03:44 | 8 read-outs (ids below) | Gemini Decision 2 against OpenAI Decisions, walking GenAI and MNIST trees | $0.31 | GenAI seed tree 152 for both; grown tree 139 against 119; MNIST merged tree 120 against 34 | No (read-outs) |
+| 21 Dec 04:06 | 4 runs (ids below) | One plain question, no policy, both Decisions APIs | $0.11 | GenAI 172 (Google), 174 (OpenAI); MNIST 185, 169 | No |
+| 21 Dec 04:26 | `20261221T042653-41a64db9`, `20261221T042849-2a14a703` | Chat judges with the plain question in place of the policy | $0.40 | GenAI: Gemini 162, Luna 167. MNIST: 187, 194 | No |
+| 21 Dec 04:31 | `texp-20261221T043133-5fd584` | Deeper MNIST tree, false start (wrong drafter) | $0.47 | Stopped after 3 minutes | No |
+| 21 Dec 04:35 | `texp-20261221T043529-a24860` | MNIST tree started from the plain question as nine yes/no steps, Gemini Decision 2 reader, 500 training and 1,000 validation images, 15 iterations | $3.07 | No split accepted; 177 against 185 for the plain question | Not checked |
+
+Run ids for the grouped rows:
+
+- Decisions read-outs, Gemini Decision 2: `texp-20261221T034921-18ecd8` (GenAI seed), `texp-20261221T034942-4aba0c` (GenAI grown), `texp-20261221T035010-a52a2b` (MNIST model merge), `texp-20261221T035026-a80a38` (fitted merge), `texp-20261221T035036-acd8d8` (best single tree). OpenAI Decisions on the same MNIST trees: `texp-20261221T034445-2b8461`, `texp-20261221T034503-451951`, `texp-20261221T034524-ccf339`.
+- Plain question: `zs-20261221T040654-7acf94` (GenAI, Google), `zs-20261221T040705-f5a1b6` (GenAI, OpenAI), `zs-20261221T040719-308bcf` (MNIST, Google), `zs-20261221T040725-519bbf` (MNIST, OpenAI).
+
+**On the site.** "Yes" means the run opens on the live site with its audit trail, and the live Findings page links the 20 December runs. "Not checked" means a finished run the site's copier should carry, not yet confirmed there. Read-outs, one-off checks and the plain-question and chat-judge records are not carried to the site yet; that is not built. PR 15 (merged into `main`, not live until the next release) shows 21 December's numbers on the Findings page as a figure.
+
+**Spend for the round: about $43.50** in paid calls: $39.10 through 20 December (the $18.80 of the three evening runs approved together is part of it) and $4.40 on 21 December.
+
+## Still open
+
+- **Not built:** the site's Run page starting graph, tree, boosted and forest runs on the current code, and one-off checks saved as site records. This is the first gap.
+- **On `main`, not live:** PR 15 adds 21 December's results to the Findings page. It goes live with the next release, on the owner's go.
+- **Built, not merged:** PR 10 (purity growth, forests, the Gemini Decision 2 reader), PR 16 (plain-question baseline and the story), PR 12 (priors note).
+- **Next tests:** compare every policy with the plain question asked of the same reader, and try an area where the label is a local rule (adult or racy content), where a written policy should matter. Then the priors 2x2 in PR 12, more validation images (needs the owner's OK to use about 19,000 unused source images), and a third judge or a tie-break.

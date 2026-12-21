@@ -295,14 +295,14 @@ def test_validate_experiment_payload_defaults() -> None:
     assert request["k_max"] == 5
     assert request["batch_n"] == 20
     assert request["test_n"] == 100
-    # Run-form defaults (Attila 2026-07-09): 15 misaligned + 5 aligned
-    # anchors, max 3 changes per edit.
+    # Run-form defaults (Attila 2026-12-20): 10 misaligned + 5 aligned
+    # anchors shown with their images, max 3 changes per edit.
     assert request["max_changes"] == 3
-    assert request["max_anchors"] == 15
+    assert request["max_anchors"] == 10
     assert request["max_aligned_anchors"] == 5
     assert request["gate_model"] == "openai/gpt-5.5"
     assert request["gate_mode"] == "agent"
-    assert request["drafter_context"] == "text_only"
+    assert request["drafter_context"] == "text_and_images"
     assert request["seed"] is None
     assert request["epsilon"] == 0.0
     assert "launch_pin" not in request
@@ -540,7 +540,7 @@ def test_validate_experiment_payload_strategy_and_drafter() -> None:
 
     request = validate_experiment_payload(_experiment_payload())
     assert request["strategy"] == "random_misalignment"
-    assert request["max_anchors"] == 15
+    assert request["max_anchors"] == 10
 
     request = validate_experiment_payload(
         _experiment_payload(strategy="top_gradient",
@@ -692,12 +692,16 @@ def test_validate_experiment_payload_test_n_bounded_by_dev_golden_pool() -> None
 def test_validate_experiment_payload_drafter_context() -> None:
     from pipeline.web._safety import APIError, validate_experiment_payload
 
-    # Omitted / null / empty -> text_only (Attila 2026-07-09: the judges'
-    # justifications usually carry the signal; images are the opt-in).
+    # Omitted / null / empty -> text_and_images (Attila 2026-12-20: "By
+    # default the drafter agent should also see the images"); a Gemini
+    # drafter, whose transport carries no images, defaults to text_only.
     assert validate_experiment_payload(
-        _experiment_payload())["drafter_context"] == "text_only"
+        _experiment_payload())["drafter_context"] == "text_and_images"
     assert validate_experiment_payload(
-        _experiment_payload(drafter_context=None))["drafter_context"] == "text_only"
+        _experiment_payload(drafter_context=None))["drafter_context"] == "text_and_images"
+    assert validate_experiment_payload(
+        _experiment_payload(drafter_model="google/gemini-3.1-flash-lite")
+    )["drafter_context"] == "text_only"
     # The image-attaching mode passes through; anything else is rejected.
     assert validate_experiment_payload(
         _experiment_payload(drafter_context="text_and_images")
@@ -754,3 +758,53 @@ def test_handle_adjudication_review_records_and_returns_queue(tmp_path) -> None:
             assert False, f"expected APIError for {bad}"
         except APIError:
             pass
+
+
+def test_a_run_that_stopped_without_finishing_reads_as_stalled(tmp_path: Path) -> None:
+    """Attila, 2026-12-20: MNIST run #10 from July still said "running"."""
+    from datetime import datetime, timezone
+
+    from pipeline import experiment as exp
+    from pipeline.web import handlers_experiment as he
+
+    old = exp.mint_experiment_id()
+    exp.write_state(tmp_path, {
+        "experiment_id": old, "area": "MNIST_Digits", "status": "running",
+        "started_at": "2026-07-07T15:16:14+00:00",
+        "cycles": [{"k": 0, "started_at": "2026-07-07T15:16:14+00:00"},
+                   {"k": 1, "status": "open", "started_at": "2026-07-07T15:22:26+00:00"}],
+    })
+    state = exp.load_state(tmp_path, old)
+    state["updated_at"] = "2026-07-07T15:34:19+00:00"
+    exp.state_path(tmp_path, old).write_text(json.dumps(state), encoding="utf-8")
+    now = datetime(2026, 12, 20, 20, 0, tzinfo=timezone.utc)
+
+    entry = {"experiment_id": old, "status": "running"}
+    he.annotate_liveness(entry, state, [], now=now)
+    assert entry == {"experiment_id": old, "status": "running",
+                     "last_activity_at": "2026-07-07T15:34:19+00:00", "stalled": True}
+
+    # A recent command-line run with no job is still running.
+    fresh = {"experiment_id": old, "status": "running"}
+    he.annotate_liveness(fresh, {**state, "updated_at": "2026-12-20T19:30:00Z"}, [], now=now)
+    assert fresh["stalled"] is False
+
+    # The server's own job decides when it knows the run.
+    alive = {"experiment_id": old, "status": "open"}
+    he.annotate_liveness(alive, state, [{"experiment_id": old, "running": True}], now=now)
+    assert alive["stalled"] is False
+    dead = {"experiment_id": old, "status": "running"}
+    he.annotate_liveness(dead, {**state, "updated_at": "2026-12-20T19:59:00Z"},
+                         [{"experiment_id": old, "running": False}], now=now)
+    assert dead["stalled"] is True
+
+    # Finished runs are left alone; the endpoints carry the flag.
+    done = {"experiment_id": old, "status": "completed"}
+    he.annotate_liveness(done, state, [], now=now)
+    assert "stalled" not in done
+    _, body = he.handle_list_experiments(tmp_path, jobs_fn=lambda: [])
+    assert body["experiments"][0]["stalled"] is True
+    # Its open cycle never tried an edit, so it does not count as done.
+    assert body["experiments"][0]["cycles_done"] == 0
+    _, detail = he.handle_get_experiment(tmp_path, old, jobs_fn=lambda: [])
+    assert detail["stalled"] is True and detail["last_activity_at"]

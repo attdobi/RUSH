@@ -1,6 +1,6 @@
 # OpenAI labeling source review
 
-Reviewed local source repo: `/Users/sacsimoto/GitHub/d-ai-trader`.
+Reviewed local source repo: a local checkout of `d-ai-trader`.
 
 ## Credential handling
 

@@ -31,7 +31,10 @@ def resolve_temperature(model_id: str, override: float | None = None) -> float |
     bare_model_id = model_id.split("/", 1)[-1]
     # This includes the older Flash alias that routes to Gemini 3.6.
     # https://aistudio.google.com/docs/whats-new-gemini-3.6#sampling-parameter-deprecation
-    if bare_model_id.startswith(("gemini-3.5-flash", "gemini-3.6-flash")):
+    if bare_model_id.startswith((
+        "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.8-flash",
+        "gemini-4-", "gemini-helium", "claude-fable-5",
+    )):
         return None
     if override is not None:
         return override

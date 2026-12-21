@@ -22,6 +22,14 @@ _BASE_RATES = {
     "gpt-5.5": (5.0, 30.0),
     "gpt-5.4-mini": (0.75, 4.50),
     "gpt-6-luna": (0.10, 0.50),
+    "gpt-6.1-terra": (1.0, 5.0),
+    "gpt-6.2-sol": (2.0, 10.0),
+    "gpt-6.3-astra": (8.0, 40.0),
+    "claude-fable-5-2": (8.0, 40.0),
+    "gemini-3.8-flash": (0.75, 3.75),
+    "gemini-helium": (1.50, 7.50),
+    "gemini-4-neon": (3.0, 15.0),
+    "gemini-4-carbon": (4.0, 20.0),
     "claude-opus-4-6": (5.0, 25.0),
     "claude-opus-4-7": (5.0, 25.0),
     "claude-sonnet-4-6": (3.0, 15.0),
@@ -43,6 +51,9 @@ _BILLING_ALIAS = {"gemini-3.5-flash": "gemini-3.6-flash"}
 _LONG_RATES = {
     "gpt-5.5": (272_000, 10.0, 45.0),
     "gpt-6-luna": (272_000, 0.20, 0.75),
+    "gpt-6.1-terra": (272_000, 2.0, 7.50),
+    "gpt-6.2-sol": (272_000, 4.0, 15.0),
+    "gpt-6.3-astra": (272_000, 16.0, 60.0),
     "gemini-3.1-pro-preview": (200_000, 4.0, 18.0),
     "claude-haiku-5-5": (100_000, 0.50, 2.50),
 }
@@ -65,6 +76,7 @@ def pricing_snapshot(day: str) -> tuple[str, dict[str, dict[str, float]]]:
     version = REVIEW_DATE
     if day >= FLASH_CHANGE_DATE:
         rates["gemini-3.6-flash"] = (1.50, 7.50)
+        rates["gemini-3.8-flash"] = (1.50, 7.50)
         version = FLASH_CHANGE_DATE
     return version, {
         key: _rate(0.0, 0.0) if key.startswith("local/") else _rate(*rates[name])
@@ -190,7 +202,11 @@ def cost_tier_for(model_id: str) -> str:
 # breakpoint. OpenAI Chat Completions uses the default 30-minute write.
 # https://developers.openai.com/api/docs/guides/prompt-caching
 CACHED_INPUT_MULTIPLIER = {"anthropic": 0.10, "openai": 0.10, "google": 0.10}
-_READ_OVERRIDES = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
+_READ_OVERRIDES = {
+    "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-2": 0.025,
+    "gpt-6.1-terra": 0.05, "gpt-6.2-sol": 0.05, "gpt-6.3-astra": 0.05,
+    "gemini-helium": 0.05, "gemini-4-neon": 0.05, "gemini-4-carbon": 0.05,
+}
 
 
 def compute_call_cost(
@@ -228,10 +244,10 @@ def compute_call_cost(
     read_factor = _READ_OVERRIDES.get(name, CACHED_INPUT_MULTIPLIER.get(provider, 1.0))
     if provider != "anthropic":
         # OpenAI and Gemini include cache hits in the prompt token total.
-        # Luna's writes are also a subset. Older GPT and Gemini 3 have no
-        # additional write charge for automatic caching.
+        # GPT-6 write counts are also a subset of the input total.
+        # Gemini 4 requests disable new paid cache writes in the transport.
         reads = min(reads, ordinary)
-        writes = min(writes, ordinary - reads) if name == "gpt-6-luna" else 0
+        writes = min(writes, ordinary - reads) if (name or "").startswith("gpt-6") else 0
         ordinary -= reads + writes
     weighted_input = ordinary + reads * read_factor + writes * 1.25
     return (

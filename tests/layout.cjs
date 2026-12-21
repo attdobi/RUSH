@@ -1,0 +1,78 @@
+// Use the Mac mini's cached Playwright when it exists, otherwise whichever one Node can resolve.
+function loadPlaywright() {
+  try { return require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/node_modules/playwright'); }
+  catch { return require('playwright'); }
+}
+const {chromium} = loadPlaywright();
+const assert = require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try {
+  const page=await browser.newPage({viewport:{width:1440,height:950},serviceWorkers:'block',reducedMotion:'reduce'});
+  const base=process.env.RUSH_BASE_URL||'http://127.0.0.1:8876';
+  page.setDefaultTimeout(10000);
+  await page.route('**/*',route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(req.method()!=='GET'||url.origin!==base)return route.abort();
+    if(url.pathname==='/api/runs') return new Promise(resolve=>setTimeout(resolve,850)).then(()=>route.continue());
+    return route.continue();
+  });
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const snap=async (label,what)=>{await page.locator(what).first().evaluate(e=>e.scrollIntoView({block:'start'}));await page.waitForTimeout(200);await page.screenshot({path:(process.env.SCREENSHOT_DIR || __dirname)+'/detail-'+label+'.png'})}
+  const fit=async(name)=>{
+    const dims=await page.evaluate(()=>[innerWidth,document.documentElement.scrollWidth]);
+    if(dims[1]>dims[0]+1) errors.push([name,dims]);
+  };
+  // RUSH_LAYOUT_DEMO=mnist checks the demo whose run records are in the repository.
+  await page.goto(base+'/?demo='+(process.env.RUSH_LAYOUT_DEMO||'genai')+'#loop',{waitUntil:'domcontentloaded'});
+  await page.click('#hostedPanel');await page.waitForTimeout(1800);
+  assert.equal(await page.locator('.model-select-input:checked').count(),5);
+  assert.equal(await page.locator('.model-pick--local .model-select-input:checked').count(),0);
+  await page.click('#resetPanel');
+  assert.equal(await page.locator('.model-select-input:checked').count(),3);
+  // The run's progress opens on recall against false positives; one metric over the cycles is the fallback.
+  await page.waitForSelector('#experimentTrade svg, #experimentChart svg');
+  await snap('history','#run-history');await snap('ledger','#experimentLedger');
+  // The policy graph is in the Prompt lab, which shows the Run section's policy block on its own.
+  await page.click('button[data-view="lab"]');await page.waitForSelector('body.view-lab #policyGraphSvg g.policy-node');
+  await snap('graph','#policyEvolution');
+  // Light is the default. One click on the switch shows the dark theme, a second one goes back.
+  await page.click('#themeToggle');await page.waitForSelector('html[data-theme="dark"]');await snap('graph-dark','#policyEvolution');
+  await page.click('button[data-view="loop"]');await page.waitForSelector('body.view-loop');await snap('history-dark','#run-history');
+  await page.click('#themeToggle');await page.waitForSelector('html[data-theme="light"]');
+  for(const w of [320,360,390,430,768,850,1024,1252,1280,1366]){
+    await page.setViewportSize({width:w,height:910});
+    for(const view of ['about','loop','lab','findings','summary','adjudicate','benchmarks']){
+     // Summary, Review and Benchmarks are reached from the row under Results, which opens on Findings.
+     if(['summary','adjudicate','benchmarks'].includes(view)) await page.click('#resultsNav [data-view-link="'+view+'"]');
+     else await page.locator('#viewSwitcher button[data-view="'+view+'"]').click();
+     await page.waitForSelector('body.view-'+view);
+     await fit(view);
+     if (w===320 && ['about','loop'].includes(view)) await snap('small-'+view,'.hero');
+     if(view==='about' && [768,1024].includes(w))await snap('tablet-'+w,'.hero');
+     if(w===390 && view==='loop')await snap('small-history','#run-history');
+     if(view==='lab'){
+      // Each part of the lab must fit the width too.
+      for(const part of ['tree','sandbox','history','prompt','graph']){
+       await page.click('#policyMode [data-policy-mode="'+part+'"]');await page.waitForTimeout(350);await fit('lab '+part);
+      }
+      // So must the graph's Records view.
+      for(const mode of ['records','map']){
+       await page.click('.pgx-modes [data-graph-mode="'+mode+'"]');await page.waitForTimeout(350);await fit('lab graph '+mode);
+      }
+     }
+    }
+    console.log('Checked',w);
+  }
+  await page.setViewportSize({width:1440,height:950});
+  for(const view of ['benchmarks','summary','adjudicate']){
+   await page.click('#resultsNav [data-view-link="'+view+'"]');await page.waitForSelector('body.view-'+view);
+   const button=view==='benchmarks'?'#benchmarksTable details summary':'#'+view+'Table .experiment-detail-toggle';
+   await page.locator(button).first().click();
+   await snap('open-'+view,view==='benchmarks'?'#benchmarksTable':('#'+view+'Table .result-detail'));
+   await fit(view+' details');
+  }
+  assert.deepEqual(errors,[]);
+ }finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

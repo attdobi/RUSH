@@ -8,7 +8,7 @@ import re
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from pipeline.providers.registry import MODEL_REGISTRY
+from pipeline.providers.registry import MODEL_REGISTRY, local_reasoning_choices
 from pipeline.web.demo_area import normalize_policy_area
 
 _ALLOWED_SPLITS = {"dev_golden", "holdout", "all"}
@@ -54,6 +54,14 @@ _STATIC_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/docs/visuals/", "docs/visuals"),
     ("/schemas/", "schemas"),
 )
+
+# Under data/runs, an entry whose name starts with "_" is not a run. "_jobs"
+# holds the job state files and job logs, which record command lines and
+# absolute paths of this host, and the other "_" entries are archives. The site
+# is public and no page loads these as files (run status comes from /api/*),
+# so they are never served.
+_RUNS_URL_PREFIX = "/data/runs/"
+_PRIVATE_RUN_ENTRY_PREFIX = "_"
 
 
 class APIError(Exception):
@@ -150,7 +158,15 @@ def safe_static_path(
             suffix_parts = [part for part in suffix.split("/") if part]
             allowed_root = (repo / repo_rel).resolve()
             candidate = allowed_root.joinpath(*suffix_parts) if suffix_parts else allowed_root
-            return _ensure_under_root(allowed_root, candidate)
+            resolved = _ensure_under_root(allowed_root, candidate)
+            if url_prefix == _RUNS_URL_PREFIX:
+                # Check the address as asked and the file it resolves to, so a
+                # link inside a run folder cannot lead back into "_jobs".
+                entries = [suffix_parts[0]] if suffix_parts else []
+                entries.extend(resolved.relative_to(allowed_root).parts[:1])
+                if any(entry.startswith(_PRIVATE_RUN_ENTRY_PREFIX) for entry in entries):
+                    raise APIError(404, "not_found", "this folder is not served")
+            return resolved
 
     # Browsers resolve relative assets from /web/ and /web/index.html as /web/*.
     # Treat that route prefix as the web root instead of 404ing CSS/JS assets.
@@ -184,7 +200,9 @@ def _require_bool_true(payload: dict[str, Any], name: str, message: str) -> None
         raise APIError(400, "validation_error", message, details={"field": name})
 
 
-def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool]:
+def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool | str]:
+    """Local model id -> reasoning level (a string the model offers) or the
+    older on/off boolean."""
     raw = payload.get("local_reasoning")
     if raw is None:
         return {}
@@ -192,11 +210,11 @@ def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool]:
         raise APIError(
             400,
             "validation_error",
-            "local_reasoning must be an object mapping local model ids to booleans",
+            "local_reasoning must be an object mapping local model ids to a reasoning level",
             details={"field": "local_reasoning"},
         )
 
-    out: dict[str, bool] = {}
+    out: dict[str, bool | str] = {}
     for model_id, enabled in raw.items():
         if not isinstance(model_id, str) or not model_id.startswith("local/"):
             raise APIError(
@@ -213,11 +231,20 @@ def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool]:
                 f"unknown local model_id: {model_id}",
                 details={"field": "local_reasoning", "model_id": model_id},
             )
-        if not isinstance(enabled, bool):
+        if isinstance(enabled, str):
+            choices = local_reasoning_choices(model_id)
+            if enabled not in choices:
+                raise APIError(
+                    400,
+                    "validation_error",
+                    f"local_reasoning for {model_id} must be one of {', '.join(choices)}",
+                    details={"field": "local_reasoning", "model_id": model_id},
+                )
+        elif not isinstance(enabled, bool):
             raise APIError(
                 400,
                 "validation_error",
-                "local_reasoning values must be booleans",
+                "local_reasoning values must be a reasoning level or a boolean",
                 details={"field": "local_reasoning", "model_id": model_id},
             )
         out[model_id] = enabled
@@ -340,7 +367,7 @@ def validate_start_payload(payload: dict[str, Any]) -> dict[str, Any]:
         _require_bool_true(
             payload,
             "allow_holdout",
-            "allow_holdout: true is required before labeling holdout/testing records",
+            "allow_holdout: true is required before labeling locked holdout records (the benchmark (test) pool)",
         )
 
     concurrency = payload.get("concurrency", 1)
@@ -506,7 +533,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate ``POST /api/experiments/start`` JSON (the crank launcher).
 
     An experiment is a seeded PPO iteration run: judge panel (2-5 models),
-    k_max cycles of batch_n train images each, a fixed seeded test partition
+    k_max cycles of batch_n train images each, a fixed seeded validation (gate) partition
     of test_n images gating acceptance, and edits clipped to 1..5 changes.
     """
     raw_area = payload.get("area")
@@ -566,7 +593,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if pool_n is not None and test_n >= pool_n:
         raise APIError(
             400, "validation_error",
-            f"test_n must be at most {pool_n - 1} for {area}: its dev_golden "
+            f"test_n (the validation (gate) size) must be at most {pool_n - 1} for {area}: its dev_golden "
             f"pool has only {pool_n} images and the remainder becomes the "
             "train pool",
             details={"field": "test_n", "dev_golden_pool": pool_n},
@@ -654,7 +681,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     drafter_model = _agent_model(
         "drafter_model", "openai/gpt-5.5", policy_allowed_only=True
     )
-    drafter_context = _drafter_context(payload.get("drafter_context"))
+    drafter_context = _drafter_context(payload.get("drafter_context"), drafter_model)
     if drafter_model.startswith("google/") and drafter_context == "text_and_images":
         # The drafter's image attachments are shaped for OpenAI/Anthropic
         # transports; the gemini text transport would silently DROP the
@@ -674,10 +701,10 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "k_max": _int_field("k_max", 5, 1, 50),
         "batch_n": _int_field("batch_n", 20, 2, 200),
         "test_n": test_n,
-        # Defaults mirror the run form (Attila 2026-07-09): 15 misaligned +
-        # 5 aligned anchors, max 3 changes per edit.
+        # Defaults (Attila 2026-12-20): 10 misaligned + 5 aligned anchors,
+        # shown to the drafter with their images; max 3 changes per edit.
         "max_changes": _int_field("max_changes", 3, 1, 5),
-        "max_anchors": _int_field("max_anchors", 15, 1, 20),
+        "max_anchors": _int_field("max_anchors", 10, 1, 20),
         "max_aligned_anchors": _int_field("max_aligned_anchors", 5, 0, 20),
         "concurrency": _int_field("concurrency", 4, 1, 4),
         "epsilon": float(epsilon),
@@ -710,7 +737,7 @@ def _test_mode(raw: Any) -> str:
     if raw == "resample":
         return "resample"
     raise APIError(400, "validation_error",
-                   "test_mode must be 'fixed' or 'resample'",
+                   "test_mode (how the validation (gate) set is drawn) must be 'fixed' or 'resample'",
                    details={"field": "test_mode"})
 
 
@@ -786,15 +813,17 @@ def _compressed_models(raw: Any, models: list[str]) -> list[str]:
     return sorted(set(raw))
 
 
-def _drafter_context(raw: Any) -> str:
+def _drafter_context(raw: Any, drafter_model: str | None = None) -> str:
     """What the drafter (optimizer) sees per anchor: with or without images.
 
-    Default text_only (Attila 2026-07-09): the judges' justifications usually
-    carry the signal; attaching anchor image bytes is the opt-in for visual
-    boundary cases.
+    Default text_and_images since 2026-12-20 (Attila: "By default the drafter
+    agent should also see the images"), text_only for a Gemini drafter, whose
+    transport does not carry the images (2026-07-09 the default was
+    text_only).
     """
     if raw in (None, ""):
-        return "text_only"
+        return "text_only" if str(drafter_model or "").startswith("google/") \
+            else "text_and_images"
     if raw not in {"text_and_images", "text_only"}:
         raise APIError(400, "validation_error",
                        "drafter_context must be text_and_images|text_only",

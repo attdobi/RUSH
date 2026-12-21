@@ -26,10 +26,17 @@ Response:
 {
   "status": "ok",
   "server_version": "rush-web-server-v1",
-  "started_at": "2026-05-10T22:30:00Z",
-  "repo_root": "/Users/sacsimoto/GitHub/RUSH"
+  "started_at": "2026-05-10T22:30:00Z"
 }
 ```
+The site is public, so no response carries an absolute path, a user name or a
+host name. Paths in responses are relative to the repository root. As a second
+line of defence every JSON response passes through `public_text` in
+`pipeline/web/handlers_runs.py`, which replaces the repository root with
+`<repo>` and the home folder with `~` in log tails, error messages and stored
+run files. Static files are not filtered, so the server's own working files
+under `data/runs/` (any entry whose name starts with `_`, such as the job state
+and job logs in `_jobs`) are never served as files.
 
 ### `GET /api/runs`
 Lists discovered runs, newest first.

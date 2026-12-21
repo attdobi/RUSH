@@ -1,0 +1,368 @@
+#!/usr/bin/env python3
+"""Cost vs quality of a cheap tree router with escalation to a full prompt.
+
+Reads a finished tree run (its ``traces/`` folder, written by every run of
+``scripts/run_tree_experiment.py``) and a second source of labels for the
+same items, typically the knowledge-graph arm's judges reading the full
+policy prompt. For every threshold it computes what happens if items whose
+tree confidence is below it are escalated to the second source: macro F1,
+accuracy, share escalated and cost per 1,000 decisions. Nothing is called:
+both sources' answers and costs were already paid for, so the whole curve
+is free.
+
+The threshold is picked on the validation (gate) items and read off the benchmark (test) curve
+at that same threshold, so the benchmark never tunes it. When the second source
+has no gate answers the pick falls back to the benchmark and says so.
+
+Typical use, after the small run (see docs/runbook-tree-vs-graph.md):
+
+    # 1. score the grown tree with the Decisions API (one call per image)
+    python scripts/run_tree_experiment.py --area Generative_AI \\
+        --models decisions/gpt-6-luna --ask-scope tree --k-max 0 \\
+        --init-tree data/tree-experiments/<tree-run>/tree.final.json \\
+        --split-plan <plan> --validation-final --flip-repeats 2 \\
+        --live --allow-spend --max-cost-usd 0.25
+
+    # 2. the cascade against the graph arm's full-prompt judges
+    python scripts/tree_cascade_report.py \\
+        --tree-run data/tree-experiments/<decisions-run> \\
+        --escalate graph:<graph-experiment-id>
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pipeline.scoring._common import load_label_votes  # noqa: E402
+from pipeline.tree import trace  # noqa: E402
+from pipeline.tree.compare import load_state, resolve_state_path  # noqa: E402
+from pipeline.tree.model import DecisionTree  # noqa: E402
+
+
+def graph_run_ids(state: Mapping[str, Any]) -> dict[str, str | None]:
+    """The graph arm's child runs that labeled the validation (gate) and benchmark (test) items
+    under its FINAL policy version."""
+    gate: str | None = None
+    for cycle in state.get("cycles") or []:
+        if cycle.get("test_run_id"):
+            gate = cycle["test_run_id"]
+        if cycle.get("status") == "accepted" and cycle.get("candidate_run_id"):
+            gate = cycle["candidate_run_id"]
+    final = ((state.get("benchmark") or {}).get("final") or {})
+    return {"gate": gate, "validation": final.get("run_id")}
+
+
+def resolve_escalation(spec: str, *, runs_root: Path) -> dict[str, Any]:
+    """``graph:<id or dir>``, ``document:<tree run>`` or ``runs:<benchmark dir>[,<gate dir>]``."""
+    kind, _, ref = spec.partition(":")
+    if not ref:
+        raise ValueError("--escalate needs kind:reference")
+    if kind == "graph":
+        path = resolve_state_path(ref, repo_root=ROOT, kind="graph")
+        state = load_state(path)
+        ids = graph_run_ids(state)
+        return {
+            "kind": "graph", "source": state.get("experiment_id") or ref,
+            "policy_version": state.get("current_version"),
+            "models": state.get("judge_models") or state.get("models"),
+            "validation": runs_root / ids["validation"] if ids["validation"] else None,
+            "gate": runs_root / ids["gate"] if ids["gate"] else None,
+        }
+    if kind == "document":
+        path = resolve_state_path(ref, repo_root=ROOT, kind="tree")
+        state = load_state(path)
+        doc = ((state.get("benchmark") or {}).get("document") or {})
+        if not doc.get("run_id"):
+            raise ValueError(f"{ref} has no document readout")
+        return {
+            "kind": "document", "source": state.get("experiment_id") or ref,
+            "policy_version": doc.get("version"), "models": doc.get("models"),
+            "validation": path.parent / "document-runs" / doc["run_id"], "gate": None,
+        }
+    if kind == "runs":
+        parts = [Path(p) for p in ref.split(",") if p]
+        return {
+            "kind": "runs", "source": ",".join(_repo_relative(p) for p in parts),
+            "policy_version": None, "models": None,
+            "validation": parts[0], "gate": parts[1] if len(parts) > 1 else None,
+        }
+    raise ValueError("--escalate kind must be graph, document or runs")
+
+
+def _votes(run_dir: Path | None) -> list[dict[str, Any]] | None:
+    if run_dir is None:
+        return None
+    path = Path(run_dir) / "label_votes.jsonl"
+    return load_label_votes(path) if path.is_file() else None
+
+
+def second_source_alone(
+    traces: Sequence[Mapping[str, Any]], escalation: Mapping[str, Mapping[str, Any]],
+    classes: Sequence[str],
+) -> dict[str, Any]:
+    """Quality and cost of the second source on the same items, with no tree.
+
+    Accuracy and macro F1 cover the items it decided; ``accuracy_all_items``
+    counts an undecided item (a panel tie) as wrong. Cost covers every item it
+    was asked about, decided or not, since a tie is paid for too.
+    """
+    pairs, cost, missing = [], 0.0, 0
+    for t in traces:
+        row = escalation.get(t["image_id"])
+        if row is None:
+            missing += 1
+            continue
+        cost += float(row.get("cost_usd") or 0.0)
+        if row.get("label") is None:
+            missing += 1
+            continue
+        pairs.append((str(row["label"]), str(t["truth"])))
+    metrics = trace.label_metrics(pairs, classes)
+    n = len(traces)
+    correct = sum(1 for label, truth in pairs if label == truth)
+    return {**metrics, "no_decision": missing,
+            "accuracy_all_items": round(correct / n, 4) if n else None,
+            "cost_usd": round(cost, 6),
+            "cost_per_1k_decisions_usd": round(cost / n * 1000, 4) if n else None}
+
+
+def probability_cut_report(
+    gate_traces: Sequence[Mapping[str, Any]], val_traces: Sequence[Mapping[str, Any]],
+    classes: Sequence[str], *, positive: str | None,
+) -> dict[str, Any] | None:
+    """The tree alone, read through its soft P(positive) with a cut picked on
+    gate items. None when the task is not binary or no trace has a complete
+    soft distribution (path scope)."""
+    if len(classes) != 2:
+        return None
+    positive = positive or ("gen_ai" if "gen_ai" in classes else None)
+    if positive not in classes:
+        return None
+    val_curve = trace.probability_cut_curve(val_traces, classes, positive)
+    if not val_curve or not val_curve[0]["n_usable"]:
+        return None
+    gate_curve = trace.probability_cut_curve(gate_traces, classes, positive) if gate_traces else []
+    picked = trace.pick_cut(gate_curve) if gate_curve and gate_curve[0]["n_usable"] else None
+    at_picked = (next(r for r in val_curve if r["cut"] == picked["cut"])
+                 if picked is not None else None)
+    at_half = next((r for r in val_curve if r["cut"] == 0.5), None)
+    return {
+        "positive": positive,
+        "picked_on": f"gate items ({len(gate_traces)})" if picked else None,
+        "picked": picked,
+        "auc": {"gate": trace.probability_auc(gate_traces, positive) if gate_traces else None,
+                "validation": trace.probability_auc(val_traces, positive)},
+        "validation_at_picked": at_picked,
+        "validation_at_half": at_half,
+        "gate_curve": gate_curve,
+        "validation_curve": val_curve,
+    }
+
+
+def _repo_relative(path: Path) -> str:
+    """A path inside the checkout as ``<repo>``-relative text (the repo is
+    public, so no absolute path is written)."""
+    try:
+        return Path(path).resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        return Path(path).name
+
+
+def _money(value: Any) -> str:
+    return "n/a" if value is None else f"${float(value):.4f}"
+
+
+def _num(value: Any) -> str:
+    return "n/a" if value is None else f"{float(value):.3f}"
+
+
+def render_markdown(report: Mapping[str, Any]) -> str:
+    val = report["validation"]
+    lines = [
+        f"# Cascade: {report['model']} on tree {report['tree_version']}, "
+        f"escalating to {report['escalation']['kind']} ({report['escalation']['source']})",
+        "",
+        f"Confidence: `{report['confidence_key']}`. Threshold picked on "
+        f"{report['picked_on']}: **{report['picked'] and report['picked']['rule']}**.",
+        "",
+        "| Benchmark | Escalated | Macro F1 | Accuracy | Cost per 1,000 |",
+        "| --- | --- | --- | --- | --- |",
+        f"| Tree alone | 0% | {_num(val['tree_alone']['macro_f1'])} | "
+        f"{_num(val['tree_alone']['accuracy'])} | "
+        f"{_money(val['tree_alone']['cost_per_1k_decisions_usd'])} |",
+        f"| Second source alone | 100% | {_num(val['second_alone']['macro_f1'])} | "
+        f"{_num(val['second_alone']['accuracy'])} | "
+        f"{_money(val['second_alone']['cost_per_1k_decisions_usd'])} |",
+    ]
+    at = val.get("at_picked")
+    if at:
+        lines.append(
+            f"| Cascade at the picked threshold | {100 * (at['escalated_share'] or 0):.0f}% | "
+            f"{_num(at['macro_f1'])} | {_num(at['accuracy'])} | "
+            f"{_money(at['cost_per_1k_decisions_usd'])} |"
+        )
+    undecided = val["second_alone"].get("no_decision") or 0
+    if undecided:
+        lines += ["", f"The second source left {undecided} item(s) undecided (a tie). Its macro F1 "
+                  "and accuracy above cover only the items it decided; over all items its "
+                  f"accuracy is {_num(val['second_alone'].get('accuracy_all_items'))}, and its "
+                  "cost counts every item. In the cascade an undecided item keeps the tree's label."]
+    cut = report.get("probability_cut")
+    if cut and cut.get("picked"):
+        at, half = cut["validation_at_picked"], cut["validation_at_half"]
+        lines += [
+            "", "## The tree's probabilities with a cut-off picked on the validation (gate) set",
+            "",
+            f"Label `{cut['positive']}` when the tree's soft P({cut['positive']}) is above "
+            f"the cut. Picked on {cut['picked_on']}: **{cut['picked']['cut']:g}** "
+            f"(gate accuracy {_num(cut['picked']['accuracy'])}). Rank AUC: gate "
+            f"{_num(cut['auc']['gate'])}, benchmark {_num(cut['auc']['validation'])}. "
+            "Same answers and cost as the tree alone.", "",
+            "| Benchmark | Macro F1 | Accuracy |", "| --- | --- | --- |",
+            f"| Cut {cut['picked']['cut']:g} (picked on gate) | {_num(at['macro_f1'])} | "
+            f"{_num(at['accuracy'])} |",
+        ]
+        if half:
+            lines.append(f"| Cut 0.5 | {_num(half['macro_f1'])} | {_num(half['accuracy'])} |")
+        lines += ["", "| Cut | Validation (gate) accuracy | Benchmark accuracy |",
+                  "| --- | --- | --- |"]
+        for g, v in zip(cut["gate_curve"], cut["validation_curve"]):
+            lines.append(f"| {g['cut']:g} | {_num(g['accuracy'])} | {_num(v['accuracy'])} |")
+    lines += ["", "## Benchmark curve", "",
+              "| Rule | Escalated | Macro F1 | Accuracy | Cost per 1,000 |",
+              "| --- | --- | --- | --- | --- |"]
+    for row in val["curve"]:
+        lines.append(
+            f"| {row['rule']} | {row['escalated']} ({100 * (row['escalated_share'] or 0):.0f}%) | "
+            f"{_num(row['macro_f1'])} | {_num(row['accuracy'])} | "
+            f"{_money(row['cost_per_1k_decisions_usd'])} |"
+        )
+    lines += ["", "Costs are what both sources were measured to cost on these items. "
+              "The cascade's cost counts the tree for every item and the second source "
+              "only for escalated ones.", ""]
+    return "\n".join(lines)
+
+
+def build_report(
+    *, tree_run: Path, model: str | None, escalation: Mapping[str, Any],
+    escalate_model: str, key: str, thresholds: Sequence[float] = trace.DEFAULT_THRESHOLDS,
+    positive: str | None = None,
+) -> dict[str, Any]:
+    state = load_state(tree_run)
+    tree = DecisionTree.load(tree_run / "tree.final.json")
+    version = tree.version
+    traces_dir = tree_run / "traces"
+    val_path = traces_dir / f"validation-{version}.jsonl"
+    if not val_path.is_file():
+        raise FileNotFoundError(f"{val_path} not found (run with --validation-final)")
+    val_traces = trace.load_traces(val_path)
+    gate_path = traces_dir / f"gate-{version}.jsonl"
+    gate_traces = trace.load_traces(gate_path) if gate_path.is_file() else []
+    models = sorted({t["model_id"] for t in val_traces})
+    chosen = model or (models[0] if len(models) == 1 else None)
+    if chosen not in models:
+        raise ValueError(f"pick --model from {models}")
+    val_traces = [t for t in val_traces if t["model_id"] == chosen]
+    gate_traces = [t for t in gate_traces if t["model_id"] == chosen]
+    classes = tree.classes
+
+    val_votes = _votes(escalation.get("validation"))
+    if val_votes is None:
+        raise FileNotFoundError(f"no label_votes.jsonl in {escalation.get('validation')}")
+    val_esc = trace.escalation_from_votes(val_votes, model=escalate_model)
+    gate_votes = _votes(escalation.get("gate"))
+    gate_esc = trace.escalation_from_votes(gate_votes, model=escalate_model) if gate_votes else None
+
+    val_curve = trace.cascade_curve(val_traces, val_esc, classes, key=key, thresholds=thresholds)
+    if gate_esc and gate_traces:
+        gate_curve = trace.cascade_curve(gate_traces, gate_esc, classes, key=key,
+                                         thresholds=thresholds)
+        picked = trace.pick_threshold(gate_curve)
+        picked_on = f"gate items ({len(gate_traces)})"
+    else:
+        gate_curve = []
+        picked = trace.pick_threshold(val_curve)
+        picked_on = ("benchmark items (optimistic: the second source has no gate "
+                     "answers, so the threshold was tuned on the items it is scored on)")
+    at_picked = None
+    if picked is not None:
+        at_picked = next(r for r in val_curve if r["threshold"] == picked["threshold"])
+    return {
+        "probability_cut": probability_cut_report(gate_traces, val_traces, classes,
+                                                  positive=positive),
+        "schema": "rush-tree-cascade/1",
+        "tree_run": state.get("experiment_id"),
+        "tree_version": version,
+        "tree_fingerprint": tree.fingerprint(),
+        "model": chosen,
+        "confidence_key": key,
+        "escalation": {**{k: (_repo_relative(v) if isinstance(v, Path) else v)
+                          for k, v in escalation.items()},
+                       "label_from": escalate_model},
+        "picked_on": picked_on,
+        "picked": picked,
+        "gate": {"n": len(gate_traces), "curve": gate_curve},
+        "validation": {
+            "n": len(val_traces),
+            "tree_alone": val_curve[0],
+            "second_alone": second_source_alone(val_traces, val_esc, classes),
+            "at_picked": at_picked,
+            "curve": val_curve,
+            "tree_aggregate": trace.aggregate(val_traces, classes, key=key)["models"][chosen],
+        },
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--tree-run", type=Path, required=True,
+                    help="A finished tree run folder, or its experiment id.")
+    ap.add_argument("--model", default=None,
+                    help="The router whose traces decide first (needed when the run "
+                         "has several).")
+    ap.add_argument("--escalate", required=True,
+                    help="graph:<graph experiment id or folder> | document:<tree run "
+                         "with --document-final> | runs:<benchmark (test) run dir>[,<validation (gate) run dir>]")
+    ap.add_argument("--escalate-model", default="system",
+                    help="Take the second source's panel majority (system, default) or "
+                         "one judge's label (its model id).")
+    ap.add_argument("--confidence", choices=list(trace.CONFIDENCE_KEYS), default="soft")
+    ap.add_argument("--positive", default=None,
+                    help="Binary tasks: the class whose soft probability is cut "
+                         "(default gen_ai when the task has it).")
+    ap.add_argument("--runs-root", type=Path, default=ROOT / "data" / "runs")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="Where to write the JSON (default <tree-run>/cascade.json); the "
+                         "Markdown goes next to it.")
+    args = ap.parse_args(argv)
+
+    tree_run = args.tree_run
+    if not tree_run.exists():
+        tree_run = resolve_state_path(str(args.tree_run), repo_root=ROOT, kind="tree").parent
+    try:
+        escalation = resolve_escalation(args.escalate, runs_root=args.runs_root)
+        report = build_report(tree_run=tree_run, model=args.model, escalation=escalation,
+                              escalate_model=args.escalate_model, key=args.confidence,
+                              positive=args.positive)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"[cascade] {exc}", file=sys.stderr)
+        return 2
+    out = args.out or tree_run / "cascade.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    markdown = render_markdown(report)
+    out.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    print(markdown)
+    print(f"[cascade] wrote {out} and {out.with_suffix('.md')}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

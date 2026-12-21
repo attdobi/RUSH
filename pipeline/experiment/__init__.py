@@ -5,9 +5,9 @@ base policy version (the generator at k=0), turn the crank ``k_max`` times.
 Each cycle labels a fresh seeded mini-batch of N train images with the fixed
 judge panel, proposes ONE clipped policy edit (1..max_changes node files) from
 S1 randomly-sampled misalignment anchors, evaluates the candidate on the
-experiment's fixed seeded TEST partition, and gates acceptance PPO-style:
+experiment's fixed seeded validation (gate) partition, and gates acceptance PPO-style:
 
-    accept  iff  test system macro-F1 (majority vote) improves, i.e.
+    accept  iff  validation (gate) system macro-F1 (majority vote) improves, i.e.
             f1_after > f1_before + epsilon        (the trust region hard wall)
 
 The gate agent (gpt-5.5 by default) reviews every candidate and may VETO a
@@ -16,10 +16,10 @@ force-accept a metric-failed one. Human SME review of gate decisions is
 deferred to the end of the iteration cycle and recorded (``gate_review``) for
 future RLHF of the critic agent.
 
-Split discipline (the DS-honest reading of "gate on the test set"): the test
+Split discipline (validation is the gate; the code still says "test"): the gate
 partition is carved once per experiment out of ``dev_golden`` with the master
 seed and reused by every gate — formally a validation set, since the loop
-adapts to it. The 500-image ``holdout`` split stays LOCKED: it is only scored
+adapts to it. The 500-image ``holdout`` split (a benchmark (test) pool) stays LOCKED: it is only scored
 under the start and final versions (``--holdout-final``) for the untouched
 before/after readout.
 
@@ -34,7 +34,7 @@ State lives in two places, deliberately:
     stops the crank.
 
 Metrics tracked per cycle, per judge AND the system of judges (majority
-vote), on both train and test: accuracy, F1, precision, recall, FPR, FNR
+vote), on both train and validation (gate): accuracy, F1, precision, recall, FPR, FNR
 (macro + micro + per-class) — via
 :func:`pipeline.scoring.decision_quality_multiclass.compute_multiclass_metrics`.
 """
@@ -65,6 +65,22 @@ DEFAULT_GATE_MODEL = "openai/gpt-5.5"
 DEFAULT_DRAFTER_MODEL = "openai/gpt-5.5"
 DEFAULT_MAX_CHANGES = 5
 MAX_CHANGES_HARD_CAP = 5  # Attila: "limit to 1, max 5 changes at a time"
+# What the drafter sees (Attila, 2026-12-20): "By default the drafter agent
+# should also see the images (anchor points / misalignments and a few correct
+# examples) ... up to 10 misalignment and 5-10 correct for the learning". The
+# mix is a hyperparameter to test. Gemini drafters stay text only (the image
+# attachments are not wired for that transport).
+DEFAULT_MAX_MISALIGNED_ANCHORS = 10
+DEFAULT_MAX_ALIGNED_ANCHORS = 5
+DEFAULT_DRAFTER_CONTEXT = "text_and_images"
+
+
+def default_drafter_context(drafter_model: str | None) -> str:
+    """``text_and_images`` unless the drafter is a Gemini model."""
+    return "text_only" if str(drafter_model or "").startswith("google/") \
+        else DEFAULT_DRAFTER_CONTEXT
+
+
 DEFAULT_STRATEGY = "random_misalignment"  # S1; S2-S4 are the next experiments
 # Anchor-selection strategies the driver accepts. top_gradient ranks by avg
 # |g| (confidence x error) descending; top_importance ranks by the full
@@ -72,6 +88,53 @@ DEFAULT_STRATEGY = "random_misalignment"  # S1; S2-S4 are the next experiments
 # boundary) — "leverage all information to stack-rank the anchors" (Attila).
 STRATEGIES = ("random_misalignment", "top_gradient", "top_importance")
 GATE_METRIC = "test_system_macro_f1"
+# The gate's objective (Attila, 2026-12-20): recall and false positive rate
+# are the two gates, each with a small tolerance, instead of macro F1. F1 can
+# rise while FPR slips (or while only recall climbs), which for trust and
+# safety work is the failure that matters. "macro_f1" keeps the old rule.
+GATE_OBJECTIVES = ("recall_fpr", "macro_f1")
+DEFAULT_GATE_OBJECTIVE = "recall_fpr"
+# Allowed regression per step. Attila (2026-12-20 05:56 UTC): "a fixed FPR
+# and recall amount is ideal. Like 0.03 regression in FPR is ok as long as a
+# gain in recall is observed". So each rate has a fixed tolerance (0.03), and
+# the 5% relative start (04:40 UTC, "We'll have to test it") is off by
+# default: on 50 negative gate items one false positive is 0.02 FPR, so 5% of
+# a small FPR tolerated no extra false positive at all. The slack is the
+# largest of the rate's fixed tolerance, rel_tol x the value before, abs_tol
+# (a floor for both rates) and min_items images' worth.
+DEFAULT_GATE_RECALL_TOL = 0.03
+DEFAULT_GATE_FPR_TOL = 0.03
+DEFAULT_GATE_REL_TOL = 0.0
+DEFAULT_GATE_ABS_TOL = 0.0
+# At least this many images' worth of slack on the compared items (2026-12-20):
+# with 30 to 50 negatives on a 100-image gate set, 5% relative is smaller than
+# one image unless the rate is already very high, so a relative tolerance alone
+# allows no regression at all. 0 turns it off.
+DEFAULT_GATE_MIN_ITEMS = 1
+# Which gate items the recall/FPR rule counts (2026-12-20). "all": every gate
+# item; an item the panel did not decide (a tie, or every call failed) counts
+# as not flagged, so it is a miss if it is positive and not a false alarm if
+# it is negative. "common": only items both versions decided (the F1 rule's
+# basis), which cannot see an edit that makes the judges agree on more
+# positives. The macro_f1 objective always uses "common".
+GATE_BASES = ("all", "common")
+DEFAULT_GATE_BASIS = "all"
+UNDECIDED = "__undecided__"
+# Paired flip check (2026-12-20, after Attila asked whether the gate is
+# "highly unstable per batch"): rates on 100 gate images move in steps of 2 to
+# 3 points, so a "gain" can be two or three images that flipped by chance. The
+# check counts only the gate images an edit changed: good flips (wrong to
+# right) against bad flips (right to wrong), and passes when a one-sided sign
+# test says the good ones outnumber the bad by more than chance, p <= alpha.
+# 1.0 turns it off. At 0.10, four good flips and no bad one pass (p 0.0625),
+# three and none do not (p 0.125).
+DEFAULT_GATE_FLIP_ALPHA = 0.10
+# Re-ask the flipped gate images (2026-12-20, same request): before the rule
+# decides, the gate images whose right/wrong status changed are read this many
+# more times under both versions, and each judge's answer on them is its
+# majority over all readings (the first one breaks a tie). Images that did not
+# flip keep their single reading. 0 turns it off.
+DEFAULT_GATE_REASK = 2
 
 _EXPERIMENT_ID_RE = re.compile(r"^exp-[0-9]{8}T[0-9]{6}-[a-f0-9]{6}$")
 
@@ -118,7 +181,7 @@ def partition_test_train(
     test_n: int,
     pool_split: str = "dev_golden",
 ) -> tuple[list[str], list[str]]:
-    """Carve the experiment's fixed test partition out of the golden pool.
+    """Carve the experiment's fixed validation (gate) partition out of the golden pool.
 
     Stratified by the human/gold label so the gate metric (macro-F1) is
     stable: each class contributes ``test_n / n_classes`` (lexically-first
@@ -131,7 +194,7 @@ def partition_test_train(
     )
     if test_n < 1 or test_n >= len(pool):
         raise ValueError(
-            f"test_n must be in [1, {len(pool) - 1}] for a {len(pool)}-image pool; got {test_n}"
+            f"test_n (the validation (gate) size) must be in [1, {len(pool) - 1}] for a {len(pool)}-image pool; got {test_n}"
         )
     by_label: dict[str, list[str]] = defaultdict(list)
     for rec in pool:
@@ -385,6 +448,76 @@ def select_aligned_anchors(
     return sorted(
         rng.sample(eligible, max_aligned), key=lambda r: str(r.get("image_id"))
     )
+
+
+ALIGNED_MODES = ("random", "contrast")
+DEFAULT_ALIGNED_MODE = "contrast"
+
+
+def _wrong_cited_nodes(record: dict[str, Any]) -> set[str]:
+    truth = record.get("sme_truth")
+    nodes: set[str] = set()
+    for vote in record.get("votes") or []:
+        label = vote.get("label")
+        if label in (None, "", "abstain") or label == truth:
+            continue
+        nodes.update(str(c) for c in (vote.get("policy_citations") or []) if c)
+    return nodes
+
+
+def _cited_nodes(record: dict[str, Any]) -> set[str]:
+    nodes: set[str] = set()
+    for vote in record.get("votes") or []:
+        nodes.update(str(c) for c in (vote.get("policy_citations") or []) if c)
+    return nodes
+
+
+def select_contrast_aligned_anchors(
+    misalignment_records: list[dict[str, Any]],
+    anchors: list[dict[str, Any]],
+    *,
+    seed: int,
+    k: int,
+    max_aligned: int,
+    train_ids: Iterable[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Correct calls chosen to show the drafter what its fix must NOT catch.
+
+    Drafter review (2026-12-20): on Generative_AI most misaligned anchors are
+    AI images the panel called real, and the drafter's fix ("treat cue X as
+    generated") then flags real photos that share cue X, so the gate rejects
+    it on FPR. Here the aligned anchors favour the OTHER class than most
+    misaligned anchors (real photos when the errors are misses), and among
+    those, images whose votes cite the nodes the wrong votes cited: the other
+    side of the boundary the edit will move. The rest of the budget is a
+    seeded sample of the remaining correct calls. Same eligibility as
+    :func:`select_aligned_anchors` (``all_agree`` train images).
+    """
+    if max_aligned <= 0:
+        return []
+    allowed = set(train_ids) if train_ids is not None else None
+    eligible = sorted(
+        (r for r in misalignment_records
+         if r.get("misalignment_type") == "all_agree"
+         and (allowed is None or str(r.get("image_id")) in allowed)),
+        key=lambda r: str(r.get("image_id")),
+    )
+    if len(eligible) <= max_aligned:
+        return eligible
+    truths = Counter(str(a.get("sme_truth")) for a in anchors if a.get("sme_truth") is not None)
+    error_truth = truths.most_common(1)[0][0] if truths else None
+    hot = set().union(*(_wrong_cited_nodes(a) for a in anchors)) if anchors else set()
+
+    def _rank(r: dict[str, Any]) -> int:
+        other = error_truth is not None and str(r.get("sme_truth")) != error_truth
+        shares = bool(hot & _cited_nodes(r))
+        return 0 if other and shares else 1 if other else 2 if shares else 3
+
+    rng = random.Random(f"{seed}:aligned-contrast:{k}")
+    shuffled = eligible[:]
+    rng.shuffle(shuffled)
+    picked = sorted(shuffled, key=_rank)[:max_aligned]
+    return sorted(picked, key=lambda r: str(r.get("image_id")))
 
 
 def policy_blame(
@@ -774,6 +907,64 @@ def load_truth_labels(
     }
 
 
+def majority_over_readings(
+    first: list[dict[str, Any]],
+    repeats: list[list[dict[str, Any]]],
+    image_ids: Iterable[str],
+) -> list[dict[str, Any]]:
+    """Votes where each judge's answer on ``image_ids`` is its majority over
+    the first reading and the repeats.
+
+    A tie keeps the first reading's answer (or, with no first reading, gives
+    no vote). Other images keep the first reading unchanged. The vote dict
+    kept is the earliest reading with the winning label, so fields such as
+    ``l2_label`` stay consistent with it; ``n_readings`` records how many
+    readings were counted.
+    """
+    ids = {str(i) for i in image_ids}
+    readings: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for votes in [first, *repeats]:
+        for vote in votes:
+            image_id = str(vote.get("image_id") or "")
+            if image_id in ids:
+                readings[(image_id, _common.labeler_id_for(vote))].append(vote)
+
+    def _winner(rows: list[dict[str, Any]], fallback: dict[str, Any] | None):
+        counts = Counter(str(r.get("label")) for r in rows).most_common()
+        if not counts:
+            return fallback
+        if len(counts) > 1 and counts[0][1] == counts[1][1]:
+            return fallback
+        return next(r for r in rows if str(r.get("label")) == counts[0][0])
+
+    out: list[dict[str, Any]] = []
+    done: set[tuple[str, str]] = set()
+    for vote in first:
+        image_id = str(vote.get("image_id") or "")
+        key = (image_id, _common.labeler_id_for(vote))
+        if image_id not in ids:
+            out.append(vote)
+            continue
+        if key in done:
+            continue
+        done.add(key)
+        rows = readings.get(key, [])
+        out.append({**_winner(rows, vote), "n_readings": len(rows)})
+    for key, rows in sorted(readings.items()):
+        if key in done:
+            continue
+        chosen = _winner(rows, None)
+        if chosen is not None:
+            out.append({**chosen, "n_readings": len(rows)})
+    return out
+
+
+def flipped_ids(comparison: dict[str, Any]) -> list[str]:
+    """The gate images whose right/wrong status changed, good flips first."""
+    flips = comparison.get("flips") or {}
+    return [*(flips.get("good_ids") or []), *(flips.get("bad_ids") or [])]
+
+
 def load_votes(run_dir: Path) -> list[dict[str, Any]]:
     """A run's label votes (schema-tolerant JSONL)."""
     return _common.load_label_votes(Path(run_dir) / "label_votes.jsonl")
@@ -847,8 +1038,13 @@ def gate_comparison(
     *,
     task: ScoringTask,
     system_exclude: frozenset[str] | set[str] = frozenset(),
+    basis: str = "common",
 ) -> dict[str, Any]:
     """The gate's before/after values, computed over the SAME images.
+
+    ``basis="all"`` scores every item in ``truth_labels`` instead, with an
+    undecided item standing as ``UNDECIDED`` (a miss for its own class, a
+    false alarm for none); ``n_common`` is then the number of items scored.
 
     Errored calls (partial-error child runs) and majority-vote ties both
     remove images from one side's system verdicts — comparing full-run
@@ -864,8 +1060,14 @@ def gate_comparison(
     after = system_decisions(
         votes_after, truth_labels, task=task, system_exclude=system_exclude
     )
-    common = sorted(set(before) & set(after))
+    if basis not in GATE_BASES:
+        raise ValueError(f"basis must be one of {GATE_BASES}")
+    if basis == "all":
+        common = sorted(truth_labels)
+    else:
+        common = sorted(set(before) & set(after))
     result: dict[str, Any] = {
+        "basis": basis,
         "n_common": len(common),
         "n_before": len(before),
         "n_after": len(after),
@@ -875,19 +1077,305 @@ def gate_comparison(
         result.update({"value_before": None, "value_after": None})
         return result
     truths = [truth_labels[i] for i in common]
+    preds_before = [before.get(i, UNDECIDED) for i in common]
+    preds_after = [after.get(i, UNDECIDED) for i in common]
     metrics_before = compute_multiclass_metrics(
-        [before[i] for i in common], truths, classes=task.classes, abstain=task.abstain
+        preds_before, truths, classes=task.classes, abstain=task.abstain,
     )
     metrics_after = compute_multiclass_metrics(
-        [after[i] for i in common], truths, classes=task.classes, abstain=task.abstain
+        preds_after, truths, classes=task.classes, abstain=task.abstain,
     )
+    result["flips"] = paired_flips(common, preds_before, preds_after, truths, task)
     result.update(
         {
             "value_before": metrics_before.get("macro_f1"),
             "value_after": metrics_after.get("macro_f1"),
         }
     )
+    rates_before = gate_rates(metrics_before, task)
+    rates_after = gate_rates(metrics_after, task)
+    units = rate_units(truths, task)
+    result.update(
+        {
+            "recall_unit": units["recall"],
+            "fpr_unit": units["fpr"],
+            "rates_basis": rates_before["basis"],
+            "recall_before": rates_before["recall"],
+            "recall_after": rates_after["recall"],
+            "fpr_before": rates_before["fpr"],
+            "fpr_after": rates_after["fpr"],
+        }
+    )
     return result
+
+
+def gate_rates(metrics: dict[str, Any], task: ScoringTask) -> dict[str, Any]:
+    """Recall and FPR the gate compares: the positive class's for a binary
+    task (``gen_ai`` for Generative_AI), else the macro averages."""
+    positive = task.positive_class
+    if positive is not None:
+        row = (metrics.get("per_class") or {}).get(positive) or {}
+        return {"basis": f"positive class {positive}", "recall": row.get("recall"),
+                "fpr": row.get("fpr")}
+    return {"basis": "macro", "recall": metrics.get("macro_recall"),
+            "fpr": metrics.get("macro_fpr")}
+
+
+def rate_units(truths: list[str], task: ScoringTask) -> dict[str, float | None]:
+    """How far one image moves the gate's recall and FPR on these items.
+
+    Binary task: 1 / positives for recall, 1 / negatives for FPR. Multiclass
+    (macro rates): one image moves one class's rate, so the unit is the mean
+    over classes of 1 / that class's count (recall) or 1 / the count of the
+    other classes (FPR), divided by the number of classes.
+    """
+    counts: dict[str, int] = {}
+    for t in truths:
+        counts[t] = counts.get(t, 0) + 1
+    n = len(truths)
+    positive = task.positive_class
+    if positive is not None:
+        n_pos = counts.get(positive, 0)
+        n_neg = n - n_pos
+        return {"recall": (1 / n_pos) if n_pos else None,
+                "fpr": (1 / n_neg) if n_neg else None}
+    classes = [c for c in task.classes if counts.get(c)]
+    if not classes:
+        return {"recall": None, "fpr": None}
+    k = len(classes)
+    recall_unit = sum(1 / counts[c] for c in classes) / k / k
+    others = [n - counts[c] for c in classes if n - counts[c] > 0]
+    fpr_unit = (sum(1 / o for o in others) / len(others) / k) if others else None
+    return {"recall": recall_unit, "fpr": fpr_unit}
+
+
+def _item_correct(pred: str, truth: str, task: ScoringTask) -> bool:
+    """Binary task: right when flagged exactly when the truth is the positive
+    class (an undecided or abstained item counts as not flagged). Multiclass:
+    right when the decision is the true class."""
+    positive = task.positive_class
+    if positive is not None:
+        return (pred == positive) == (truth == positive)
+    return pred == truth
+
+
+def sign_test_p(good: int, bad: int) -> float:
+    """One-sided sign test: the chance of at least ``good`` good flips out of
+    ``good + bad`` if each flip were a fair coin. 1.0 when nothing flipped."""
+    n = good + bad
+    if n <= 0:
+        return 1.0
+    return sum(math.comb(n, k) for k in range(good, n + 1)) / 2 ** n
+
+
+def paired_flips(ids: list[str], preds_before: list[str], preds_after: list[str],
+                 truths: list[str], task: ScoringTask) -> dict[str, Any]:
+    """The gate images whose right/wrong status the edit changed.
+
+    ``good``: wrong before, right after; ``bad``: right before, wrong after.
+    ``by_truth`` splits both by true class, so on a binary task the positive
+    class's good flips are misses fixed and the negative class's bad flips are
+    new false alarms. ``sign_p`` is :func:`sign_test_p`."""
+    good_ids: list[str] = []
+    bad_ids: list[str] = []
+    by_truth: dict[str, dict[str, int]] = {}
+    for image_id, pb, pa, truth in zip(ids, preds_before, preds_after, truths):
+        right_before = _item_correct(pb, truth, task)
+        right_after = _item_correct(pa, truth, task)
+        if right_before == right_after:
+            continue
+        row = by_truth.setdefault(truth, {"good": 0, "bad": 0})
+        if right_after:
+            good_ids.append(image_id)
+            row["good"] += 1
+        else:
+            bad_ids.append(image_id)
+            row["bad"] += 1
+    return {"good": len(good_ids), "bad": len(bad_ids),
+            "sign_p": round(sign_test_p(len(good_ids), len(bad_ids)), 6),
+            "good_ids": good_ids, "bad_ids": bad_ids, "by_truth": by_truth}
+
+
+_RATE_EPS = 2e-6  # rates are stored rounded to 6 decimals
+
+
+def _slack(value: float, rel_tol: float, abs_tol: float,
+           unit: float | None = None, min_items: int = 0) -> float:
+    return max(rel_tol * value, abs_tol, (unit or 0.0) * min_items)
+
+
+def recall_fpr_rule(
+    comparison: dict[str, Any],
+    *,
+    rel_tol: float = DEFAULT_GATE_REL_TOL,
+    abs_tol: float = DEFAULT_GATE_ABS_TOL,
+    min_items: int = DEFAULT_GATE_MIN_ITEMS,
+    recall_tol: float = DEFAULT_GATE_RECALL_TOL,
+    fpr_tol: float = DEFAULT_GATE_FPR_TOL,
+    anchor: dict[str, Any] | None = None,
+    flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA,
+) -> dict[str, Any]:
+    """The 2D gate. Pass when, on the same gate items:
+
+    * recall falls by no more than its slack and FPR rises by no more than
+      its slack (slack = max(that rate's fixed tolerance, rel_tol x value
+      before, abs_tol, min_items x one image's worth of that rate on the
+      compared items)),
+    * at least one of the two strictly improves, and
+    * against the run's starting policy (``anchor``, a ``gate_comparison``
+      of the start against the candidate), neither has drifted past the same
+      slack, and the two are not both worse than at the start: small
+      regressions may not add up over the cycles, and only one of the two
+      rates may sit below the start at a time (Attila, 2026-12-20: "Hard gate
+      for sure. Only allow regression in one dimension"), and
+    * the images the edit changed are more than a coin flip: good flips
+      (wrong to right) outnumber bad flips (right to wrong) with a one-sided
+      sign test p <= ``flip_alpha`` (1.0 turns this off; a comparison with
+      no ``flips`` record, such as an older one, is not checked).
+
+    ``comparison`` is :func:`gate_comparison`'s result for current vs
+    candidate. Returns the decision with every number it used.
+    """
+    if min(rel_tol, abs_tol, min_items, recall_tol, fpr_tol) < 0:
+        raise ValueError("gate tolerances must be >= 0")
+    if not 0 < flip_alpha <= 1:
+        raise ValueError("flip_alpha must be in (0, 1]")
+    recall_abs, fpr_abs = max(abs_tol, recall_tol), max(abs_tol, fpr_tol)
+    rb, ra = comparison.get("recall_before"), comparison.get("recall_after")
+    fb, fa = comparison.get("fpr_before"), comparison.get("fpr_after")
+    out: dict[str, Any] = {
+        "objective": "recall_fpr", "rel_tol": rel_tol, "abs_tol": abs_tol,
+        "recall_tol": recall_tol, "fpr_tol": fpr_tol, "min_items": min_items,
+        "recall_unit": comparison.get("recall_unit"), "fpr_unit": comparison.get("fpr_unit"),
+        "basis": comparison.get("rates_basis"), "n_common": comparison.get("n_common"),
+        "recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
+        "flip_alpha": flip_alpha,
+    }
+    flips = comparison.get("flips")
+    flip_checked = flip_alpha < 1 and isinstance(flips, dict)
+    if isinstance(flips, dict):
+        out.update({"flips_good": flips.get("good"), "flips_bad": flips.get("bad"),
+                    "flip_p": flips.get("sign_p")})
+    if None in (rb, ra, fb, fa):
+        out.update({"pass": False, "reason": "recall or FPR could not be measured on the "
+                    "common gate items"})
+        return out
+    recall_slack = _slack(rb, rel_tol, recall_abs, comparison.get("recall_unit"), min_items)
+    fpr_slack = _slack(fb, rel_tol, fpr_abs, comparison.get("fpr_unit"), min_items)
+    # The rates arrive rounded to 6 decimals and the one-image unit does not,
+    # so compare with that rounding's margin: 0 -> 1/36 is one image, not
+    # "0.0278 more than its tolerance 0.0278".
+    recall_ok = ra >= rb - recall_slack - _RATE_EPS
+    fpr_ok = fa <= fb + fpr_slack + _RATE_EPS
+    improved = ra > rb + 1e-12 or fa < fb - 1e-12
+    out.update({"recall_slack": round(recall_slack, 6), "fpr_slack": round(fpr_slack, 6),
+                "recall_ok": recall_ok, "fpr_ok": fpr_ok, "improved": improved})
+    anchor_ok = True
+    anchor_both_worse = False
+    if anchor is not None:
+        arb, ara = anchor.get("recall_before"), anchor.get("recall_after")
+        afb, afa = anchor.get("fpr_before"), anchor.get("fpr_after")
+        if None in (arb, ara, afb, afa):
+            anchor_ok = False
+        else:
+            within = (
+                ara >= arb - _slack(arb, rel_tol, recall_abs, anchor.get("recall_unit"),
+                                    min_items) - _RATE_EPS
+                and afa <= afb + _slack(afb, rel_tol, fpr_abs, anchor.get("fpr_unit"),
+                                        min_items) + _RATE_EPS
+            )
+            # One dimension at a time, also against the start: after several
+            # steps recall may sit below the start or FPR above it, not both.
+            anchor_both_worse = ara < arb - _RATE_EPS and afa > afb + _RATE_EPS
+            anchor_ok = within and not anchor_both_worse
+        out["anchor"] = {"recall_start": arb, "recall_candidate": ara, "fpr_start": afb,
+                         "fpr_candidate": afa, "n_common": anchor.get("n_common"),
+                         "both_worse": anchor_both_worse, "ok": anchor_ok}
+    flip_ok = True
+    if flip_checked:
+        flip_ok = float(flips.get("sign_p", 1.0)) <= flip_alpha + 1e-9
+    out.update({"flip_checked": flip_checked, "flip_ok": flip_ok})
+    passed = recall_ok and fpr_ok and improved and anchor_ok and flip_ok
+    if passed:
+        reason = "neither rate regressed past its tolerance and at least one improved"
+        if flip_checked:
+            reason += (f"; {flips.get('good')} image(s) went wrong to right and "
+                       f"{flips.get('bad')} right to wrong (sign test p "
+                       f"{float(flips.get('sign_p', 1.0)):.3f})")
+    else:
+        # Every failed check, in a fixed order, so the record never hides one.
+        reasons = []
+        if not improved:
+            reasons.append("neither recall nor FPR improved")
+        if not recall_ok:
+            reasons.append(f"recall fell {rb - ra:.4f}, more than its tolerance "
+                           f"{recall_slack:.4f}")
+        if not fpr_ok:
+            reasons.append(f"FPR rose {fa - fb:.4f}, more than its tolerance {fpr_slack:.4f}")
+        if not flip_ok:
+            reasons.append(f"could be chance: {flips.get('good')} image(s) went wrong to "
+                           f"right and {flips.get('bad')} right to wrong (sign test p "
+                           f"{float(flips.get('sign_p', 1.0)):.3f} > {flip_alpha:g})")
+        if not anchor_ok:
+            reasons.append("both recall and FPR are worse than at the run's start"
+                           if anchor_both_worse else
+                           "drifted past the tolerance against the run's starting policy")
+        reason = "; ".join(reasons)
+    out.update({"pass": passed, "reason": reason})
+    return out
+
+
+def learned_from_edit(clip: dict[str, Any], *, accepted: bool) -> list[dict[str, Any]]:
+    """What a graph cycle tried to learn, for the site's per-step notes: one row
+    per node file the clipped edit touched, with the node's title when the new
+    text has one. ``accepted`` says whether the gate let it in."""
+    texts = dict(clip.get("files") or {})
+    rows: list[dict[str, Any]] = []
+    for change in clip.get("changes") or []:
+        path = str(change.get("path") or "")
+        node_id = path[:-3] if path.endswith(".md") else path
+        title = None
+        match = re.search(r"^title:\s*(.+?)\s*$", str(texts.get(path) or ""), re.MULTILINE)
+        if match:
+            title = match.group(1).strip().strip('"').strip("'")
+        rows.append({"kind": "node", "change": change.get("change"), "node_id": node_id,
+                     "title": title, "accepted": accepted})
+    return rows
+
+
+def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: float,
+                   min_items: int = DEFAULT_GATE_MIN_ITEMS,
+                   basis: str = DEFAULT_GATE_BASIS,
+                   recall_tol: float = DEFAULT_GATE_RECALL_TOL,
+                   fpr_tol: float = DEFAULT_GATE_FPR_TOL,
+                   flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA,
+                   area: str | None = None) -> str:
+    """One paragraph for the gate agent: which hard rule ``metric_pass`` applied.
+    On MNIST the trust-and-safety sentence about false positives is left out
+    (rates are macro averages over ten digits there)."""
+    if objective == "macro_f1":
+        return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
+                f"value before by more than epsilon {epsilon:g}.")
+    return (
+        "Hard rule this run (it replaces the macro F1 rule above): recall and false "
+        "positive rate are the two gates. "
+        + ("On every gate item (an item the panel left undecided counts as not flagged), "
+           if basis == "all" else "On the gate items both versions decided, ")
+        + f"recall may fall by at most {max(recall_tol, abs_tol):g} and FPR may rise by at "
+        f"most {max(fpr_tol, abs_tol):g} (or, if larger, {rel_tol:g} x the value before or "
+        f"{min_items} image(s) worth of that rate on the compared items); at least "
+        "one of the two must strictly improve; neither may drift past that tolerance "
+        "against the run's starting policy, and the two may not both be worse than at "
+        "the start"
+        + (f"; and the gate images the edit changed must lean right: more went wrong to "
+           f"right than right to wrong, with a one-sided sign test p <= {flip_alpha:g}"
+           if flip_alpha < 1 else "")
+        + ". metric_pass already applies this rule; the F1 "
+        "values are context only. Read comparison_coverage for the numbers."
+        + (" Rates are macro averages over the ten digits." if area == "MNIST_Digits"
+           else " Weigh a rising FPR heavily: in trust and safety work it is the "
+                "costly error.")
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -897,7 +1385,7 @@ def gate_comparison(
 def metric_passes(
     value_before: float | None, value_after: float | None, *, epsilon: float = 0.0
 ) -> bool:
-    """The trust-region rule: candidate must strictly improve test system F1."""
+    """The trust-region rule: candidate must strictly improve validation (gate) system F1."""
     if value_before is None or value_after is None:
         return False
     return value_after > value_before + epsilon
@@ -905,8 +1393,9 @@ def metric_passes(
 
 GATE_SYSTEM_PROMPT = (
     "You are RUSH's PPO acceptance gate for policy-prompt updates. A candidate "
-    "policy edit was evaluated on the held-out test partition. The hard rule: "
-    "ACCEPT only if the system-of-judges macro-F1 on test improved "
+    "policy edit was evaluated on the validation (gate) partition, which the "
+    "drafter never saw. The hard rule: "
+    "ACCEPT only if the system-of-judges macro-F1 on it improved "
     "(value_after > value_before + epsilon). You may SKIP a metric-passing "
     "candidate when the edit itself is unsound — e.g. it leaks ground-truth "
     "answers, overfits to named examples instead of stating a general "
@@ -939,11 +1428,11 @@ GATE_SYSTEM_PROMPT = (
 GATE_AGENT_ONLY_SYSTEM_PROMPT = (
     "You are RUSH's acceptance CRITIC for policy-prompt updates — in this run "
     "your verdict alone decides; there is no hard metric rule. A candidate "
-    "policy edit was evaluated on the held-out test partition and the metric "
+    "policy edit was evaluated on the validation (gate) partition and the metric "
     "comparison (value_before/value_after, per-judge tables, comparison "
     "coverage) is supplied as ADVISORY evidence: weigh it, but you may accept "
     "an edit whose metric did not improve if the edit is sound and clearly "
-    "valuable (e.g. a well-formed boundary node the small test partition "
+    "valuable (e.g. a well-formed boundary node the small validation (gate) partition "
     "cannot yet measure), and you should SKIP any edit that is unsound — it "
     "leaks ground-truth answers, overfits to named examples instead of "
     "stating a general guideline, targets one judge model's quirks, tells "
@@ -977,7 +1466,7 @@ DEFAULT_GATE_PERSONA = "lenient"
 GATE_PERSONAS: dict[str, str] = {
     "lenient": (
         "STANCE — LENIENT: favor progress. A flat or mildly negative metric "
-        "on a small test partition is sampling noise, not a defect — do not "
+        "on a small validation (gate) partition is sampling noise, not a defect — do not "
         "treat it alone as a reason to skip. Skip ONLY on a clear defect "
         "(ground-truth leakage, per-image answers, abstain guidance, "
         "root-dumping, incoherent structure, meaning-preserving rewording, "
@@ -1020,6 +1509,7 @@ def build_gate_messages(
     bundle_chars_before: int | None = None,
     bundle_chars_after: int | None = None,
     policy_blame: list[dict[str, Any]] | None = None,
+    rule_text: str | None = None,
 ) -> list[dict[str, str]]:
     """Assemble the gate agent's review packet (metric table + diff + anchors).
 
@@ -1102,7 +1592,8 @@ def build_gate_messages(
     return [
         {
             "role": "system",
-            "content": f"{base_prompt}\n\n{GATE_PERSONAS[persona]}",
+            "content": f"{base_prompt}\n\n{GATE_PERSONAS[persona]}"
+                       + (f"\n\n{rule_text}" if rule_text else ""),
         },
         {"role": "user", "content": json.dumps(payload, indent=2)},
     ]
@@ -1129,8 +1620,13 @@ def resolve_gate_decision(
     agent: dict[str, Any] | None,
     gate_off: bool = False,
     agent_only: bool = False,
+    rule_reason: str | None = None,
 ) -> dict[str, Any]:
     """Compose the final gate outcome from the rule and the agent's review.
+
+    ``rule_reason`` is the hard rule's own one-line reason (for example the
+    recall/FPR rule's ``reason``). It replaces the macro-F1 wording in the
+    rationale when the rule alone decides.
 
     Truth table (the rule is the hard wall, the agent is a one-way valve):
       gate_off                   -> accept (gate_off; --gate-mode off — the metric
@@ -1181,7 +1677,7 @@ def resolve_gate_decision(
             "decision": "skip",
             "decided_by": decided_by,
             "rationale": (agent or {}).get(
-                "rationale", "test system macro-F1 did not improve"
+                "rationale", rule_reason or "validation (gate) system macro-F1 did not improve"
             ),
             "risk_flags": (agent or {}).get("risk_flags", []),
         }
@@ -1189,7 +1685,10 @@ def resolve_gate_decision(
         return {
             "decision": "accept",
             "decided_by": "metric_rule",
-            "rationale": "test system macro-F1 improved (metric_only gate)",
+            "rationale": (
+                f"{rule_reason} (metric_only gate)" if rule_reason
+                else "validation (gate) system macro-F1 improved (metric_only gate)"
+            ),
             "risk_flags": [],
         }
     if agent["decision"] == "accept":
@@ -1324,6 +1823,267 @@ GENAI_DRAFTER_GUIDANCE = (
 )
 
 
+# Appended to the drafter's system prompt when the packet carries the gate's
+# rule, the run's edit history or the error mix (drafter review 2026-12-20,
+# docs/drafter-acceptance-review.md: the drafter did not know how its edits
+# are judged, had no memory of rejected ones, and saw mostly one kind of
+# error). Runs with --drafter-feedback off keep the old prompt exactly.
+DRAFTER_FEEDBACK_GUIDANCE = (
+    "HOW YOUR EDIT IS JUDGED: gate_context states the rule. The same judges "
+    "read your edited policy on a fixed validation set you never see, "
+    "larger than this batch. The edit is kept only if one of recall and "
+    "false positive rate improves, the other moves by no more than its "
+    "tolerance, neither is worse than at the run's start on both, and more "
+    "validation images go from wrong to right than from right to wrong, "
+    "beyond chance. So write a rule that generalises, not one that only "
+    "fixes these samples: base each rule on a cue that at least three of the "
+    "misaligned samples share, because a cue seen in one or two is noise at "
+    "the gate's size. Be wary of rules about the image file: its size, "
+    "width or height, aspect ratio, resolution, compression, file format or "
+    "metadata. In this data they mostly follow how the images were collected, "
+    "not whether they were generated (a square-image question passed the "
+    "training checks and raised false alarms from 0 to 41% at the gate). "
+    "Propose one only when the samples show it separates the classes on its "
+    "own, and expect the gate to reject it unless it holds on validation. "
+    "ERROR MIX: error_mix counts this batch's misaligned samples by true "
+    "class. When most errors are one class (for example generated images "
+    "called authentic), the easy fix (treat cue X as a sign of that class) "
+    "also catches images of the other class that show cue X, and the gate "
+    "rejects it on false positives. The aligned samples are chosen to show "
+    "you those images: make your rule exclude them, and prefer cues they "
+    "do not show. "
+    "EDIT HISTORY: edit_history lists this run's earlier edits, the nodes "
+    "they touched and what the gate measured. Do not repeat a rejected "
+    "direction in other words. If an edit moved no validation image, the "
+    "judges ignored its wording: make the boundary concrete and observable, "
+    "or edit the node the judges actually cite. If it was rejected on false "
+    "positives, narrow it; if it was chance, it rested on too few cases. An "
+    "edit marked failed training screen did not even fix its own samples."
+)
+
+
+# The same feedback for MNIST (preflight on the RUSH machine, 2026-12-20):
+# the GenAI text's image-file warning, its "generated images called
+# authentic" example and its three-sample floor do not fit ten digit classes
+# of identical 28 x 28 images with one to four misaligned samples a batch.
+MNIST_DRAFTER_FEEDBACK_GUIDANCE = (
+    "HOW YOUR EDIT IS JUDGED: gate_context states the rule. The same judges "
+    "read your edited policy on a fixed validation set you never see, "
+    "larger than this batch, with every digit in it. Recall and false "
+    "positive rate are averaged over the ten digits, so in practice the "
+    "edit is kept when more validation digits go from wrong to right than "
+    "from right to wrong, beyond chance, without hurting any digit badly. "
+    "So write a rule that generalises, not one that only fixes these "
+    "samples: base it on a stroke or shape cue (loops, closed or open tops, "
+    "crossings, stroke endings, slant) that separates the two digits being "
+    "confused, and that holds for how most people write them. Where the "
+    "batch has two or more samples of the same confusion, use what they "
+    "share; a rule fitted to one unusual handwriting rarely holds. Every "
+    "image has the same size and format, so rules about the image file "
+    "cannot help. "
+    "ERROR MIX: error_mix counts this batch's misaligned samples by true "
+    "digit. When the errors are one confusion (for example 4 read as 9), "
+    "the easy fix (treat cue X as a sign of 4) also catches 9s that show "
+    "cue X, and those digits flip from right to wrong. The aligned samples "
+    "are chosen to show you such digits: make your rule exclude them. "
+    "EDIT HISTORY: edit_history lists this run's earlier edits, the nodes "
+    "they touched and what the gate measured. Do not repeat a rejected "
+    "direction in other words. If an edit moved no validation image, the "
+    "judges ignored its wording: make the cue concrete and visible, or edit "
+    "the node the judges actually cite. If it broke correct digits, narrow "
+    "it; if it was chance, it rested on too few cases. An edit marked failed "
+    "training screen did not even fix its own samples."
+)
+
+
+def drafter_feedback_guidance(area: str) -> str:
+    """The feedback guidance appended to the drafter's system prompt."""
+    return (MNIST_DRAFTER_FEEDBACK_GUIDANCE if area == "MNIST_Digits"
+            else DRAFTER_FEEDBACK_GUIDANCE)
+
+
+def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) -> list[dict[str, Any]]:
+    """This run's earlier edits and what the gate measured, newest last.
+
+    One row per decided cycle (accepted, skipped or stacked) whose edit
+    reached the gate, joined a stack (``--stack-size``) or failed the training
+    screen: the nodes the edit touched, the
+    decision and its reason, recall and FPR before and after (on the gate, or
+    on the training batch for a failed screen), and the good and bad flips.
+    Compact on purpose: it goes into every later drafter packet.
+    """
+    rows: list[dict[str, Any]] = []
+    for cycle in cycles:
+        if (int(cycle.get("k") or 0) <= 0
+                or cycle.get("status") not in ("accepted", "skipped", "stacked")):
+            continue
+        gate = cycle.get("gate") or {}
+        screens = (cycle.get("draft_screen") or {}).get("screens") or []
+        nodes = [
+            f"{row.get('change')} {row.get('node_id')}"
+            + (f" ({row.get('title')})" if row.get("title") else "")
+            for row in cycle.get("learned") or [] if row.get("kind") == "node"
+        ]
+        if cycle.get("status") == "stacked":
+            # Passed its own screen and joined a stack; the gate numbers sit on
+            # the cycle that took the stack to the gate.
+            last = screens[-1] if screens else {}
+            gated_at = cycle.get("stack_gated_at")
+            rows.append({
+                "cycle_k": cycle.get("k"),
+                "outcome": ("stacked, waiting for the gate" if not cycle.get("stack_outcome")
+                            else f"stacked; the stack was {cycle.get('stack_outcome')}"
+                            + (f" at cycle {gated_at}" if gated_at else "")),
+                "nodes": nodes,
+                "reason": last.get("reason"),
+                "measured_on": "training batch",
+                "recall": [last.get("recall_before"), last.get("recall_after")],
+                "fpr": [last.get("fpr_before"), last.get("fpr_after")],
+                "flips_good": last.get("flips_good"),
+                "flips_bad": last.get("flips_bad"),
+            })
+            continue
+        if not gate:
+            # A cycle that never reached the gate: list it only when its last
+            # draft failed the training screen (a drafter error or an empty
+            # edit tried nothing). Its numbers are the training batch's.
+            if not screens or screens[-1].get("pass"):
+                continue
+            last = screens[-1]
+            rows.append({
+                "cycle_k": cycle.get("k"),
+                "outcome": "failed training screen",
+                "nodes": nodes,
+                "reason": last.get("reason"),
+                "measured_on": "training batch",
+                "recall": [last.get("recall_before"), last.get("recall_after")],
+                "fpr": [last.get("fpr_before"), last.get("fpr_after")],
+                "flips_good": last.get("flips_good"),
+                "flips_bad": last.get("flips_bad"),
+            })
+            continue
+        rule = gate.get("rule") or {}
+        flips = gate.get("flips") or {}
+        row = {
+            "cycle_k": cycle.get("k"),
+            "outcome": "kept" if cycle.get("status") == "accepted" else "rejected",
+            "nodes": nodes,
+            "reason": rule.get("reason") or gate.get("rationale") or gate.get("decided_by"),
+            "recall": [gate.get("recall_before"), gate.get("recall_after")],
+            "fpr": [gate.get("fpr_before"), gate.get("fpr_after")],
+            "flips_good": flips.get("good"),
+            "flips_bad": flips.get("bad"),
+        }
+        stack_cycles = (cycle.get("stack_gate") or {}).get("cycles")
+        if stack_cycles and list(stack_cycles) != [cycle.get("k")]:
+            row["gated_together_with_cycles"] = [c for c in stack_cycles
+                                                 if c != cycle.get("k")]
+        rows.append(row)
+    return rows[-limit:]
+
+
+def drafter_error_mix(
+    anchors: Iterable[dict[str, Any]], records: Iterable[dict[str, Any]], *,
+    train_ids: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """Misaligned samples by true class, next to the batch's class totals."""
+    allowed = set(train_ids) if train_ids is not None else None
+    batch = [r for r in records if allowed is None or str(r.get("image_id")) in allowed]
+    wrong = [r for r in batch if r.get("misalignment_type") not in (None, "all_agree")]
+    return {
+        "batch_images_by_truth": dict(sorted(Counter(str(r.get("sme_truth")) for r in batch).items())),
+        "misaligned_by_truth": dict(sorted(Counter(str(r.get("sme_truth")) for r in wrong).items())),
+        "misaligned_shown_by_truth": dict(sorted(
+            Counter(str(a.get("sme_truth")) for a in anchors).items())),
+    }
+
+
+# Draft screen (drafter review 2026-12-20, fix C): before the validation gate,
+# the judges read the cycle's own training batch under the drafted edit. An
+# edit that cannot fix the images it was drafted from will not pass the gate,
+# so it goes back to the drafter with the numbers instead. The batch is the
+# drafter's own evidence, so a pass is necessary, not sufficient: the gate
+# still decides.
+DRAFT_SCREEN_MODES = ("on", "off")
+DEFAULT_DRAFT_SCREEN = "on"
+DEFAULT_DRAFT_ATTEMPTS = 2
+
+
+def screen_draft_rule(
+    comparison: dict[str, Any],
+    *,
+    rel_tol: float = DEFAULT_GATE_REL_TOL,
+    abs_tol: float = DEFAULT_GATE_ABS_TOL,
+    min_items: int = DEFAULT_GATE_MIN_ITEMS,
+    recall_tol: float = DEFAULT_GATE_RECALL_TOL,
+    fpr_tol: float = DEFAULT_GATE_FPR_TOL,
+) -> dict[str, Any]:
+    """Pass a draft to the gate when, on its own training batch, more images
+    went wrong to right than right to wrong, and recall and FPR each stay
+    within the gate's per-step tolerances (no sign test: 20 images are too few
+    for one, and no anchor check: the batch has no start reading).
+
+    ``comparison`` is :func:`gate_comparison` of the batch under the current
+    policy against the batch under the draft."""
+    rule = recall_fpr_rule(comparison, rel_tol=rel_tol, abs_tol=abs_tol,
+                           min_items=min_items, recall_tol=recall_tol,
+                           fpr_tol=fpr_tol, flip_alpha=1.0)
+    flips = comparison.get("flips") or {}
+    good, bad = int(flips.get("good") or 0), int(flips.get("bad") or 0)
+    more_good = good > bad
+    passed = bool(rule.get("pass")) and more_good
+    if passed:
+        reason = (f"{good} training image(s) went wrong to right and {bad} right to "
+                  "wrong, rates within tolerance")
+    elif good + bad == 0:
+        reason = "the edit changed no answer on its own training images"
+    else:
+        reasons = [] if more_good else [
+            f"{good} training image(s) went wrong to right and {bad} right to wrong"]
+        if not rule.get("pass"):
+            reasons += [part for part in str(rule.get("reason") or "").split("; ")
+                        if part and part != "neither recall nor FPR improved"]
+        reason = "; ".join(reasons) or str(rule.get("reason") or "failed")
+    return {
+        "pass": passed, "reason": reason, "flips_good": good, "flips_bad": bad,
+        "good_ids": list(flips.get("good_ids") or []),
+        "bad_ids": list(flips.get("bad_ids") or []),
+        "n_common": comparison.get("n_common"),
+        **{key: rule.get(key) for key in (
+            "recall_before", "recall_after", "fpr_before", "fpr_after",
+            "recall_slack", "fpr_slack", "recall_ok", "fpr_ok", "improved")},
+    }
+
+
+def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
+                           attempts: int) -> str:
+    """The redraft request after a draft failed its training screen: a JSON
+    user turn (the drafter's packets are JSON) with the measured numbers and
+    which images each way, so the drafter can keep what helped and narrow
+    what broke correct calls."""
+    return json.dumps({
+        "cycle_k": k,
+        "redraft_attempt": attempt + 1,
+        "redraft_attempts": attempts,
+        "screen_result": {
+            key: screen.get(key) for key in (
+                "pass", "reason", "flips_good", "flips_bad", "good_ids", "bad_ids",
+                "recall_before", "recall_after", "fpr_before", "fpr_after", "n_common")
+        },
+        "instruction": (
+            "Your edit was tried on this batch's training images before the "
+            "validation gate. It did not pass the screen (screen_result). An edit "
+            "that cannot fix the samples it was drafted from will not pass the "
+            "gate. good_ids went from wrong to right under your edit; bad_ids "
+            "went from right to wrong. Revise the edit: keep the wording that "
+            "fixed good_ids, narrow or drop what broke bad_ids, and if nothing "
+            "moved, make the boundary concrete and observable or edit the node "
+            "the judges cite. Reply with the complete revised edit in the same "
+            "JSON format as before; it replaces your previous edit."
+        ),
+    }, sort_keys=True)
+
+
 def drafter_system_prompt(*, area: str, max_changes: int) -> str:
     """Render the drafter system prompt with area-appropriate node guidance."""
     guidance = (
@@ -1392,8 +2152,18 @@ def build_drafter_messages(
     provider: str = "openai",
     policy_blame: list[dict[str, Any]] | None = None,
     judge_health: list[dict[str, Any]] | None = None,
+    gate_context: dict[str, Any] | None = None,
+    edit_history: list[dict[str, Any]] | None = None,
+    error_mix: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Assemble the drafter packet: current bundle + both anchor sets + budget.
+
+    ``gate_context``, ``edit_history`` and ``error_mix`` (``--drafter-feedback
+    on``, the default since 2026-12-20) tell the drafter how its edit is
+    judged, what this run's earlier edits did at the gate, and which class
+    its errors are; when any is given the system prompt gains
+    :data:`DRAFTER_FEEDBACK_GUIDANCE`. Without them the packet and the prompt
+    are exactly what they were before.
 
     Two anchor sets (Attila 2026-07-07: "aligned and misaligned anchors"):
     ``anchors`` are the panel's misalignments (the SVM/boundary errors to
@@ -1439,9 +2209,18 @@ def build_drafter_messages(
         # carry no policy-text gradient (see judge_health) — the system
         # prompt tells the drafter not to chase them.
         volatile_payload["judge_health"] = judge_health
+    system_text = drafter_system_prompt(area=area, max_changes=max_changes)
+    if gate_context:
+        volatile_payload["gate_context"] = gate_context
+    if edit_history:
+        volatile_payload["edit_history"] = edit_history
+    if error_mix:
+        volatile_payload["error_mix"] = error_mix
+    if gate_context or edit_history or error_mix:
+        system_text = f"{system_text}\n\n{drafter_feedback_guidance(area)}"
     system = {
         "role": "system",
-        "content": drafter_system_prompt(area=area, max_changes=max_changes),
+        "content": system_text,
     }
     if not anchor_images and not aligned_images:
         # Single JSON string (dry runs, old tests): key order is
@@ -1482,6 +2261,73 @@ def build_drafter_messages(
 # Dry-run fakes (no network): exercise the full loop shape offline
 
 
+# Stacked drafts (Attila 2026-12-20, "let several screened edits go to the
+# gate together, so small gains can add up"): with --stack-size K > 1, an edit
+# that passes its training screen joins a working candidate instead of going
+# to the gate alone. The next cycles read and draft against that candidate,
+# and the gate judges the whole stack against the accepted version once K
+# edits have joined (or at the last cycle). One gate, one decision: the stack
+# is kept or rejected as a unit.
+DEFAULT_STACK_SIZE = 1
+MAX_STACK_SIZE = 5
+
+
+def policy_dir_changes(base_dir: Path, cand_dir: Path) -> tuple[dict[str, str], list[str]]:
+    """The top-level policy files ``cand_dir`` adds or changes against
+    ``base_dir`` (name to new text), and the files it removes. Policy version
+    folders are flat (node ``.md`` files plus ``edges.json``)."""
+    def _files(folder: Path) -> dict[str, Path]:
+        return {p.name: p for p in sorted(folder.iterdir()) if p.is_file()}
+
+    base, cand = _files(base_dir), _files(cand_dir)
+    files: dict[str, str] = {}
+    for name, path in cand.items():
+        text = path.read_text(encoding="utf-8")
+        if name not in base or base[name].read_text(encoding="utf-8") != text:
+            files[name] = text
+    removed = sorted(name for name in base if name not in cand)
+    return files, removed
+
+
+def stack_context(stack: Iterable[dict[str, Any]], *, stack_size: int) -> dict[str, Any] | None:
+    """What the drafter is told about edits already in the working candidate
+    that the gate has not judged yet, or None when the stack is empty."""
+    rows = [
+        {"cycle_k": entry.get("k"),
+         "changes": [f"{c.get('change')} {c.get('path')}" for c in entry.get("changes") or []]}
+        for entry in stack
+    ]
+    if not rows:
+        return None
+    return {
+        "stack_size": stack_size,
+        "edits_waiting": rows,
+        "note": (
+            f"The policy you see already contains {len(rows)} earlier edit(s) from "
+            "this run that fixed their own training samples but have not been "
+            "through the validation gate yet. The gate will judge them together "
+            f"with yours once {stack_size} edits are waiting. Keep them: do not undo "
+            "or repeat them. Add a different cue that these samples need."
+        ),
+    }
+
+
+def resolve_stack(cycles: Iterable[dict[str, Any]], stack_ks: Iterable[int], *,
+                  outcome: str, gated_at: int | None) -> None:
+    """Record the stack's gate result on every cycle whose edit was in it:
+    ``stack_outcome`` (kept, rejected, failed, or not gated) and
+    ``stack_gated_at``; a kept stack marks those cycles' learned rows as
+    accepted."""
+    members = {int(k) for k in stack_ks}
+    for cycle in cycles:
+        if int(cycle.get("k") or 0) not in members:
+            continue
+        cycle["stack_outcome"] = outcome
+        cycle["stack_gated_at"] = gated_at
+        for row in cycle.get("learned") or []:
+            row["accepted"] = outcome == "kept"
+
+
 def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
     """Deterministic offline drafter: one benign modification to one node.
 
@@ -1493,12 +2339,14 @@ def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
     def _chat(messages: list[dict[str, Any]], **_: Any) -> str:
         payload = json.loads(messages[-1]["content"])
         k = payload.get("cycle_k", 0)
+        redraft = payload.get("redraft_attempt")
         nodes = sorted(p.name for p in base_dir.glob("*.md"))
         if not nodes:
             return json.dumps({"files": []})
         target = nodes[0]
         content = (base_dir / target).read_text(encoding="utf-8")
-        content += f"\n<!-- dry-run experiment edit, cycle k={k} -->\n"
+        content += (f"\n<!-- dry-run experiment edit, cycle k={k}"
+                    + (f", draft {redraft}" if redraft else "") + " -->\n")
         return json.dumps(
             {"files": [{"path": target, "change": "modified", "content": content}]}
         )
@@ -1535,6 +2383,76 @@ SUMMARY_METRIC_KEYS = (
     "accuracy", "macro_f1", "macro_precision", "macro_recall",
     "macro_fpr", "macro_fnr", "micro_f1", "n", "n_abstained",
 )
+
+
+# Where each cycle's edit stopped (drafter review 2026-12-20): low acceptance
+# has different fixes depending on whether edits move nothing, move images at
+# chance, or move them the wrong way on one rate.
+FUNNEL_STAGES = ("no_edit", "failed_screen", "stacked", "moved_nothing", "rate_limit",
+                 "chance", "other", "kept")
+
+
+def funnel_stage(cycle: dict[str, Any]) -> str | None:
+    """One cycle's place in the drafter funnel, or None for the baseline and
+    open cycles.
+
+    ``no_edit``: no edit was tried (drafter error, empty edit, nothing
+    misaligned, a failed cycle). ``failed_screen``: no draft passed the
+    training screen. ``stacked``: the edit passed its screen and joined a
+    stack that a later cycle took to the gate (``--stack-size``); that cycle
+    carries the gate's stage. ``moved_nothing``: the gate saw no image change.
+    ``rate_limit``: a rate moved past its tolerance, or both are worse than
+    at the start. ``chance``: images moved but the sign test (or no net gain)
+    rejected it. ``other``: rejected another way (an F1 gate, the gate
+    agent). ``kept``: accepted."""
+    k = cycle.get("k")
+    if not isinstance(k, int) or k <= 0 or cycle.get("status") == "open":
+        return None
+    if cycle.get("status") == "accepted":
+        return "kept"
+    if cycle.get("status") == "stacked":
+        return "stacked"
+    gate = cycle.get("gate") or {}
+    if not gate:
+        screen = cycle.get("draft_screen") or {}
+        if screen.get("screens") and not screen.get("passed"):
+            return "failed_screen"
+        return "no_edit"
+    flips = gate.get("flips") or {}
+    if flips and int(flips.get("good") or 0) + int(flips.get("bad") or 0) == 0:
+        return "moved_nothing"
+    rule = gate.get("rule") or {}
+    if rule:
+        if (rule.get("recall_ok") is False or rule.get("fpr_ok") is False
+                or (rule.get("anchor") or {}).get("ok") is False):
+            return "rate_limit"
+        if rule.get("flip_ok") is False or rule.get("improved") is False:
+            return "chance"
+    return "other"
+
+
+def drafter_funnel(cycles: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """Counts of :func:`funnel_stage` over a run's cycles, with each cycle's
+    stage and, for cycles that reached the gate, its flips."""
+    counts = {stage: 0 for stage in FUNNEL_STAGES}
+    rows: list[dict[str, Any]] = []
+    for cycle in cycles:
+        stage = funnel_stage(cycle)
+        if stage is None:
+            continue
+        counts[stage] += 1
+        flips = (cycle.get("gate") or {}).get("flips") or {}
+        screen = cycle.get("draft_screen") or {}
+        row = {"k": cycle.get("k"), "stage": stage,
+               "n_drafts": screen.get("n_drafts"),
+               "flips_good": flips.get("good"), "flips_bad": flips.get("bad")}
+        if cycle.get("stack_gate"):
+            row["stack_cycles"] = (cycle.get("stack_gate") or {}).get("cycles")
+        if stage == "stacked":
+            row["stack_gated_at"] = cycle.get("stack_gated_at")
+            row["stack_outcome"] = cycle.get("stack_outcome")
+        rows.append(row)
+    return {"n_cycles": len(rows), "counts": counts, "cycles": rows}
 
 
 def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
@@ -1591,7 +2509,8 @@ def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
                 "k_max", "batch_n", "test_n", "max_changes", "max_anchors",
                 "max_aligned_anchors", "epsilon", "strategy", "gate_mode",
                 "gate_model", "drafter_model", "judge_models", "concurrency",
-                "dry_run",
+                "dry_run", "aligned_mode", "drafter_feedback", "draft_screen",
+                "draft_attempts", "stack_size",
             )
         },
         "policy": {
@@ -1600,6 +2519,7 @@ def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
             "accepted_cycles": [c["k"] for c in cycles if c.get("status") == "accepted"],
             "n_cycles": max(0, len(cycles) - 1),
         },
+        "drafter_funnel": drafter_funnel(cycles),
         "cost_usd_total": state.get("cost_usd_total"),
         "started_at": state.get("started_at"),
         "finished_at": state.get("finished_at"),
@@ -1857,7 +2777,7 @@ def build_readjudication(
     Latest evidence per image: train batches under the policy in force at
     their cycle k (sample_train_batch may RE-USE a train image once the pool
     runs short — later cycles overwrite, and an all_agree re-judgment CLEARS
-    a stale flag); the test partition under the final policy (last accepted
+    a stale flag); the validation (gate) partition under the final policy (last accepted
     candidate eval, else the k=0 baseline); holdout and benchmark under
     their final leg, falling back to the paid start leg when a stop/failure
     interrupted the run before the final pass.
@@ -1867,9 +2787,13 @@ def build_readjudication(
     sources: list[dict[str, Any]] = []
     for cycle in cycles:
         if cycle.get("train_run_id"):
-            sources.append({"kind": "train", "k": cycle["k"],
-                            "run_id": cycle["train_run_id"],
-                            "policy": cycle.get("generator_before")})
+            source = {"kind": "train", "k": cycle["k"],
+                      "run_id": cycle["train_run_id"],
+                      "policy": cycle.get("generator_before")}
+            if cycle.get("stack_open"):
+                # Read under the accepted version plus waiting stacked edits.
+                source["stacked_edits_from_cycles"] = list(cycle["stack_open"])
+            sources.append(source)
     accepted = [c for c in cycles
                 if c.get("status") == "accepted" and c.get("candidate_run_id")]
     if accepted:
@@ -2413,13 +3337,33 @@ def list_experiments(repo_root: Path | str) -> list[dict[str, Any]]:
     return out
 
 
-def next_run_number(repo_root: Path | str, area: str) -> int:
-    """Human-friendly sequential run number per area (Attila's 'run numbers')."""
+def next_run_number(repo_root: Path | str, area: str, *,
+                    also_count: Iterable[Path | str] = ()) -> int:
+    """Human-friendly sequential run number per area (Attila's 'run numbers').
+
+    ``also_count`` names other checkouts whose runs the number must pass
+    (``--count-runs-in``): a runs checkout whose finished runs are copied to
+    the site's checkout must not mint ``v<run>.<k>`` names the site already
+    holds. For those, both their experiment records and their policy
+    version folders named ``v<n>.<k>`` count."""
     numbers = [
         int(e["run_number"])
         for e in list_experiments(repo_root)
         if e.get("area") == area and isinstance(e.get("run_number"), int)
     ]
+    for other in also_count:
+        other = Path(other)
+        numbers += [
+            int(e["run_number"])
+            for e in list_experiments(other)
+            if e.get("area") == area and isinstance(e.get("run_number"), int)
+        ]
+        versions = other / "policy-graph" / area
+        if versions.is_dir():
+            for entry in versions.iterdir():
+                match = re.fullmatch(r"v(\d+)\.\d+", entry.name)
+                if entry.is_dir() and match:
+                    numbers.append(int(match.group(1)))
     return (max(numbers) + 1) if numbers else 1
 
 

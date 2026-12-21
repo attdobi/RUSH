@@ -48,6 +48,12 @@ data/policy_proposals/
 # Attila's local notes drop-box for routing context between sessions.
 .attila-notes/
 
+# Machine notes: absolute paths, user and host names, service labels and the
+# commands for operating a host. This repository is public, so they stay on
+# the machine. See AGENTS.md.
+local-notes/
+*.local.md
+
 # Built policy PDFs are build artifacts, not source.
 *.pdf
 !docs/**/*.pdf
@@ -57,3 +63,6 @@ data/policy_proposals/
 
 # SME re-adjudication actions are local runtime state, not committed demo data
 data/adjudication_reviews.jsonl
+
+# Screenshots that tests/layout.cjs writes when SCREENSHOT_DIR is not set.
+tests/detail-*.png

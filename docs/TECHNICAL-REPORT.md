@@ -660,6 +660,34 @@ clearly labeled as illustrative; every run reproducible from its committed
 
 ---
 
+## 10. Speed and calls: decision tree versus policy graph (added 2026-12-21)
+
+Measured on the December tree-versus-graph runs; full tables in
+[speed-tree-vs-graph.md](speed-tree-vs-graph.md).
+
+- **Why a tree was slow.** The tree runner kept 4 calls in flight shared by both judges,
+  and Luna at low reasoning needs 5.3 s per call (725 output tokens, 72% reasoning).
+  About 1,900 judge calls per tree at about 60 a minute is 32 minutes per tree. RUSH's own
+  code adds no time: router time equals API time.
+- **More calls to walk a tree.** The graph labels 10 images per Luna call with the whole
+  policy; the tree asks yes/no questions of one image per call, one call per node on the
+  path. On 200 GenAI benchmark images: graph 221 calls, 1.9 min, $0.32; tree 1,561 calls,
+  8.8 min, $0.48. A Decisions API readout with `--ask-scope tree` asks every question in one
+  call per image instead.
+- **Per iteration.** A gated graph cycle on 200 validation images: 3.6 to 4.4 min, $0.80 to
+  $1.00 (gate first reading 42% of the wall, drafter 30% of the cost). A gated tree cycle
+  on 100 validation images: 3.2 to 8.7 min, $0.18 to $0.40. The tree is 2 to 4 times cheaper
+  per cycle, because its drafter exchange is small and it reads only the images at one
+  leaf, but slower, because every read is one image per call.
+- **Fixed** (PR 10, `5eefd1d`): one pool per judge, no batch barrier, `--concurrency` =
+  calls in flight per judge. Timed dry run: 4.8 times faster at 16 per judge.
+- **Reasoning off** (`openai/gpt-6-luna-none`): 3.6 times faster on the tree's questions but
+  says no to nearly everything on half of them, so it is not a drop-in for trees; on GenAI
+  whole-image labels it is as accurate as Luna-low and only 17% faster, because the written
+  reasons, not the reasoning, are most of the output there.
+
+---
+
 ## Appendix A — Formula → code map
 
 | Formula | Function / view |

@@ -1,46 +1,18 @@
 /* Page chrome and the experiment workspace. The evidence and result views
    own their components in graph-light.css and results-light.css. */
-html, body {
-  color-scheme: light;
-  --text:#201f22; --muted:#56545c; --blue:#2b558a; --line:#dbd9d7; --nav-ink:#891c38;
-  --green:#106a54; --red:#a43d27; --gold:#845112; --purple:#7044b1;
-  --bg:#fdfcf9; --panel:#fff; --panel-2:#f6f5f2; --shadow:none;
-  --x1-bg:var(--bg); --x1-bg-2:#fff; --x1-surface:#fff; --x1-surface-2:#f7f6f4;
-  --x1-line:var(--line); --x1-line-strong:#a9a7a3; --x1-text:var(--text); --x1-muted:var(--muted);
-  background:var(--bg); color:var(--text);
-}
 body {min-height:100vh; accent-color:var(--nav-ink)}
 button,select,summary,a,input {touch-action:manipulation}
-:focus-visible {outline:3px solid #216c99;outline-offset:3px}
+:focus-visible {outline:3px solid var(--nav-ink);outline-offset:3px}
 [hidden] {display:none!important}
-.hero {background:#fff;border-color:var(--line)}
-.hero .brand svg {color:var(--nav-ink)}
-.hero .topbar, .hero-grid, main > .section {max-width:1200px}
-.hero .topbar {gap:12px 22px}
-.hero .view-switcher-option, .source-link, .demo-menu select {min-height:44px}
-.hero .source-link {display:flex;align-items:center;gap:5px}
-.hero .demo-menu select {background:#fff;color:var(--text)}
-.intro-actions .demo-action {min-height:48px}
-.intro-spread .demo-credit {margin:9px 0 0;color:var(--muted);font-size:13px}
-.about-jumps,.run-jumps {display:flex;align-items:center;gap:26px;flex-wrap:wrap}
-.about-jumps {border-top:1px solid var(--line);justify-content:center;gap:clamp(20px,6vw,90px)}
-.about-jumps a,.run-jumps a {padding:14px 0;font-size:15px;font-weight:600;color:var(--nav-ink)}
+.run-jumps {display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.run-jumps a {padding:14px 0;font-size:14px;font-weight:550;color:var(--nav-ink)}
 .run-jumps a:hover {text-decoration:underline}
-.about-doc .arch-scroll {
-  --text:#16171b; --muted:#45454d; --blue:#2b558a; --green:#106a54;
-  --purple:#7647a9; --gold:#80521c; --red:#a43d27; --line:#afa8a4;
-  background:#fff
-}
-.about-doc .arch-scroll rect[fill^="rgba"] {fill:#faf9f6}
-.about-doc .arch-scroll path[stroke^="rgba"] {stroke:#76737a}
-.about-doc .arch-scroll text[fill^="rgba"] {fill:var(--muted)}
-.about-doc .about-tier-table span {color:var(--text);background:#eeecea}
 .hero-grid--compact {padding:22px 0 10px;margin-top:0}
 .hero .hero-copy h1,.section .section-head.compact h2 {color:var(--text);font-size:clamp(28px,3vw,39px);line-height:1.14;letter-spacing:-.035em;margin:6px 0 12px}
 .hero .lede,.section .section-head.compact p:not(.eyebrow) {font-size:16px;line-height:1.5;color:var(--muted);margin:0;max-width:70ch}
 .hero .eyebrow,.section .section-head .eyebrow {color:var(--nav-ink);font-size:12px;font-weight:650;letter-spacing:.1em}
 main > .section:not(#about) {background:none;padding:0;border:0;box-shadow:none;min-width:0;overflow-wrap:anywhere;margin-top:28px}
-#experiment .api-panel, .api-placeholder,.api-unavailable-hint {background:white;border:1px solid var(--line);box-shadow:none;color:var(--text)}
+#experiment .api-panel, .api-placeholder,.api-unavailable-hint {background:var(--panel);border:1px solid var(--line);box-shadow:none;color:var(--text)}
 #experiment .experiment-config {padding:clamp(14px,2.3vw,30px);border-radius:16px;gap:12px}
 #experiment h2 {font-size:25px;line-height:1.23;letter-spacing:-.025em;margin:0}
 #experiment #run-history {margin:38px 0 16px;scroll-margin-top:15px}
@@ -50,7 +22,7 @@ main > .section:not(#about) {background:none;padding:0;border:0;box-shadow:none;
 #experiment .experiment-config :is(input:not([type=checkbox]),select),
 #experiment .run-controls :is(input:not([type=checkbox]),select),
 #experiment .panel-filter select {
-  color:var(--text);background:#fff;min-height:44px;border:1px solid #c8c5c4;box-shadow:none;
+  color:var(--text);background:var(--panel);min-height:44px;border:1px solid var(--edge);box-shadow:none;
   padding:9px 10px;border-radius:8px;font-size:15px;font-weight:450;max-width:100%;min-width:0;
 }
 #experiment :is(label,button) {letter-spacing:normal;text-transform:none}
@@ -58,11 +30,11 @@ main > .section:not(#about) {background:none;padding:0;border:0;box-shadow:none;
 #experiment .run-controls .checkbox-label {display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
 #experiment input:is(.model-select-input,.checkbox-label input){width:18px;height:18px;margin:0;accent-color:var(--nav-ink);flex-shrink:0}
 #experiment :is(.run-controls,.panel-filter,.experiment-review-buttons) button, #experiment :is(.experiment-detail-toggle,.experiment-kg-link) {
-  box-shadow:none;border:1px solid #ccc8c7;background:white;color:var(--nav-ink);font:600 14px system-ui;
+  box-shadow:none;border:1px solid var(--edge);background:var(--panel);color:var(--nav-ink);font:600 14px var(--font-sans,system-ui);
   border-radius:8px;min-width:44px;min-height:44px;padding:8px 13px;cursor:pointer
 }
-#experiment :is(.run-controls,.panel-filter,.experiment-review-buttons) button:hover {border-color:var(--nav-ink);background:#fff6f7}
-#experiment .run-controls #experimentStart {background:var(--nav-ink);color:white;border-color:var(--nav-ink);min-height:48px;font-size:16px;padding-inline:22px}
+#experiment :is(.run-controls,.panel-filter,.experiment-review-buttons) button:hover {border-color:var(--nav-ink);background:var(--active)}
+#experiment .run-controls #experimentStart {background:var(--action);color:var(--on-action);border-color:var(--nav-ink);min-height:48px;font-size:16px;padding-inline:22px}
 #experiment .run-controls #experimentStart:hover {background:#64152c}
 #experiment .run-controls button:disabled {opacity:.5;cursor:default}
 #experiment .model-picker {border:0;padding:0;margin-top:12px;background:none;min-width:0}
@@ -75,20 +47,20 @@ main > .section:not(#about) {background:none;padding:0;border:0;box-shadow:none;
 #runTriggerModels .model-picker-provider {font-size:12px;letter-spacing:.06em;color:var(--muted);border:0;margin:3px 0;padding:0}
 #runTriggerModels .model-picker-grid {gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
 #runTriggerModels .model-pick {border:1px solid var(--line);padding:10px 13px 4px;background:var(--panel);gap:0;flex-flow:row wrap}
-#runTriggerModels .model-pick:has(.model-select-input:checked) {background:#f2faf7;border-color:#87b9aa}
+#runTriggerModels .model-pick:has(.model-select-input:checked) {background:var(--active);border-color:var(--selected)}
 #runTriggerModels .model-pick-select {width:100%;display:flex;align-items:flex-start;gap:10px;min-height:47px;padding-top:3px;cursor:pointer}
 #runTriggerModels .model-pick code {color:var(--text);font-size:13px;white-space:normal;font-weight:600}
 #runTriggerModels .model-pick em {color:var(--muted);font-size:12px;line-height:1.5}
 #runTriggerModels .local-reasoning-control {min-height:42px;margin:0 14px 0 0;color:var(--muted);font-weight:520;font-size:12px}
 #runTriggerModels .local-reasoning-state {color:var(--green)}
-#runTriggerModels .local-reasoning-slider {background:#e5e4e3;border-color:#b8b6b6}
-#runTriggerModels .local-reasoning-slider::after {background:#68686f}
+#runTriggerModels .local-reasoning-slider {background:var(--edge);border-color:var(--edge)}
+#runTriggerModels .local-reasoning-slider::after {background:var(--muted)}
 #runTriggerModels input:checked + .local-reasoning-slider {background:#13765c}
-#runTriggerModels input:checked + .local-reasoning-slider::after {background:#fff}
+#runTriggerModels input:checked + .local-reasoning-slider::after {background:white}
 #runTriggerModels .cost-badge {font-size:10px;font-weight:600}
-.cost-badge--high, .experiment-chip--failed,.experiment-delta--down {background:#fce8e8;color:#962637;border-color:#eabdc5}
-.cost-badge--medium,.experiment-chip--skipped {background:#faf0ce;color:#724800;border-color:#e8d59b}
-.cost-badge--local,.cost-badge--low,.experiment-chip--accepted,.experiment-delta--up {background:#d8f2e8;color:#075740;border-color:#abdecc}
+.cost-badge--high, .experiment-chip--failed,.experiment-delta--down {background:var(--risk-fill);color:var(--risk-ink);border-color:var(--line)}
+.cost-badge--medium,.experiment-chip--skipped {background:var(--warm-fill);color:var(--warm-ink);border-color:var(--line)}
+.cost-badge--local,.cost-badge--low,.experiment-chip--accepted,.experiment-delta--up {background:var(--good-fill);color:var(--good-ink);border-color:var(--selected)}
 .run-fold {border-top:1px solid var(--line);padding:0}
 .run-fold summary {display:grid;grid-template-columns:1fr auto;align-items:center;padding:13px 0 4px;cursor:pointer;list-style:none}
 .run-fold summary::-webkit-details-marker {display:none}
@@ -110,50 +82,35 @@ main > .section:not(#about) {background:none;padding:0;border:0;box-shadow:none;
 #experiment .experiment-chart svg {min-width:var(--plot-width,420px);max-height:380px}
 #experiment .experiment-chart:empty {display:none}
 #experiment .experiment-detail-row td,#experiment .experiment-diff-pre,#experiment .experiment-diff-head,#experiment .experiment-node-card-head {background:var(--panel-2);color:var(--text)}
-#experiment .experiment-kg-chip {background:#fff;color:var(--text)}
-#experiment .experiment-kg-chip--active {background:#d8f2e8;color:var(--green)}
-#experiment .experiment-diff-pre .diff-add {color:#0b6749;background:#e7f7ef}
-#experiment .experiment-diff-pre .diff-del {color:#a43d27;background:#fff1f1}
+#experiment .experiment-kg-chip {background:var(--panel);color:var(--text)}
+#experiment .experiment-kg-chip--active {background:var(--good-fill);color:var(--green)}
+#experiment .experiment-diff-pre .diff-add {color:var(--good-ink);background:var(--good-fill)}
+#experiment .experiment-diff-pre .diff-del {color:var(--risk-ink);background:var(--risk-fill)}
 #experiment .experiment-diff-pre .diff-hunk {color:var(--blue)}
 #experiment :is(.experiment-kg-step,.experiment-kg-chip) {min-height:44px}
 #experiment .experiment-anchor-card img {background:var(--panel-2)}
 #experimentConfusion {max-width:100%;overflow:auto}
-body .justifications-drawer {background:white;color:var(--text);overflow-wrap:anywhere}
+body .justifications-drawer {background:var(--panel);color:var(--text);overflow-wrap:anywhere}
 body .justifications-drawer :is(.justifications-vote,.justifications-image,.justifications-inline-image,.justifications-pill,.justifications-cost div,.justifications-close,.justifications-citation){background:var(--panel-2);color:var(--text);border-color:var(--line)}
 body .justifications-drawer :is(p,h3,code,span,strong,dt,dd,blockquote){color:var(--text)}
 body .justifications-drawer img {max-width:100%}
 body .justifications-drawer button {min-height:44px}
 @media(max-width:1050px) {
-  .hero .topbar {gap:4px 16px}
   #experiment .experiment-summary-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
   #experiment :is(#experimentJudgeTable,#experimentLedger) table, #experiment :is(#experimentJudgeTable,#experimentLedger) tbody {display:block}
   #experiment .experiment-ledger-table thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-  #experiment .experiment-ledger-table tbody tr:not([hidden]) {display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px;border:1px solid var(--line);background:#fff;border-radius:12px;margin-bottom:14px}
-  #experiment .experiment-ledger-table td {display:block;min-width:0;overflow-wrap:anywhere;white-space:normal;padding:0;border:0;font:450 14px/1.45 system-ui}
+  #experiment .experiment-ledger-table tbody tr:not([hidden]) {display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px;border:1px solid var(--line);background:var(--panel);border-radius:12px;margin-bottom:14px}
+  #experiment .experiment-ledger-table td {display:block;min-width:0;overflow-wrap:anywhere;white-space:normal;padding:0;border:0;font:450 14px/1.45 var(--font-sans,system-ui)}
   #experiment .experiment-ledger-table td::before {content:attr(data-heading);display:block;color:var(--muted);font-size:12px;font-weight:580;margin-bottom:4px}
   #experiment .experiment-ledger-table td:first-child,#experimentLedger td:is(:nth-child(4),:nth-child(5),:last-child) {grid-column:1/-1}
   #experiment .experiment-judge-system td {background:none}
-  #experiment .experiment-ledger-table tbody tr.experiment-judge-system {background:#eaf7f1}
+  #experiment .experiment-ledger-table tbody tr.experiment-judge-system {background:var(--good-fill)}
   .experiment-review-buttons {gap:8px}
 }
 @media(max-width:720px) {
-  .hero .topbar {gap:0 9px}
   .hero .hero-grid {padding-top:16px}
   main > .section:not(#about) {margin-top:18px}
   .hero .hero-copy .lede {font-size:15px}
-  .hero .topbar .demo-menu select {min-height:44px;font-size:16px}
-  .hero .topbar .source-link {font-size:13px}
-  .hero .view-switcher {min-height:48px;gap:2px}
-  .hero .view-switcher-option {min-width:38px;letter-spacing:0}
-  .intro-actions a,.case-actions a,.case-actions button {font-size:14px;min-height:44px}
-  .intro-actions {gap:8px 17px}
-  .intro-spread .demo-credit {margin-top:3px;font-size:12px}
-  .intro-spread h1 {font-size:clamp(30px,9.2vw,44px)}
-  .intro-spread img {width:68%;max-width:240px;margin-top:5px}
-  .run-jumps, .about-jumps {justify-content:space-between;gap:6px}
-  .about-jumps a,.run-jumps a {font-size:clamp(12px,3.4vw,14px);min-height:44px}
-  #about .stages button {min-height:56px}
-  #about .cost-controls :is(input,select) {font-size:16px;min-height:44px}
   #experiment .experiment-config {padding:14px 12px}
   #experiment .experiment-config-row[aria-label="Loop parameters"] {grid-template-columns:1fr 1fr}
   #experiment .experiment-config-row {gap:10px}
@@ -175,12 +132,7 @@ body .justifications-drawer button {min-height:44px}
   #experiment .experiment-chart-controls .legend-note {flex-basis:100%}
   body .justifications-drawer .justifications-cost {grid-template-columns:1fr}
 }
-@media(max-width:380px) {
-  .hero .topbar .demo-menu select {max-width:128px;padding-inline:3px}
-  .hero .topbar {column-gap:5px}
-  .intro-actions {flex-direction:column}
-  .intro-spread .demo-credit {display:none}
-}
+
 
 #runTriggerModels .local-reasoning-control {margin-right:10px;gap:6px}
 #runTriggerModels .local-reasoning-switch {min-height:44px;font-size:12px}

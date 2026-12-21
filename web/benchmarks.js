@@ -31,6 +31,13 @@
   function shortModel(id) {
     return String(id || '').split('/').pop() || '—';
   }
+  // The Run page's display names ("GPT-5.4 mini (low)"), with the bare id as a fallback.
+  const modelName = (id) => (id ? (window.rushRunPicker?.modelName?.(String(id)) || shortModel(id)) : '—');
+  const runDay = (iso) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? String(iso || '').slice(0, 16).replace('T', ' ')
+      : d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  };
 
   const STRATEGY_LABELS = {
     random_misalignment: 'random (S1)',
@@ -38,28 +45,44 @@
     top_importance: 'top importance',
   };
 
+  const ICON = {
+    runs: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15l3.5-4 3 2.5L19 8"/></svg>',
+    offline: '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5m0 3.5v.5M4.5 19h15a1.5 1.5 0 0 0 1.3-2.25l-7.5-13a1.5 1.5 0 0 0-2.6 0l-7.5 13A1.5 1.5 0 0 0 4.5 19Z"/></svg>'
+  };
+  const ARROW = '<span class="result-arrow" aria-hidden="true">→</span><span class="results-vh"> to </span>';
+  const NONE = '<span class="result-none" title="This run did not score these images">not scored</span>';
+
+  // A designed empty state. `action` is optional trusted markup (a link or button).
+  function emptyState(icon, title, text, action = '') {
+    return `<div class="ui-empty results-empty">${icon}<strong>${esc(title)}</strong><p>${esc(text)}</p>${action}</div>`;
+  }
+
   // start→final readout with a delta chip; the delta is in percentage points
   // of macro-F1 (final − start), the number the whole crank optimizes.
   function readoutCell(block) {
-    if (!block || typeof block.start_macro_f1 !== 'number') {
-      return '<span class="hint">—</span>';
-    }
+    if (!block || typeof block.start_macro_f1 !== 'number') return NONE;
     const start = block.start_macro_f1;
-    const final = (typeof block.final_macro_f1 === 'number') ? block.final_macro_f1 : start;
+    if (typeof block.final_macro_f1 !== 'number') {
+      return `<span class="benchmarks-readout"><span class="benchmarks-from">${fmtPct(start)}</span> ${ARROW} <span class="hint">unavailable</span></span>`;
+    }
+    const final = block.final_macro_f1;
     const deltaPp = (final - start) * 100;
     const cls = deltaPp > 0.05 ? 'up' : (deltaPp < -0.05 ? 'down' : 'flat');
     const sign = deltaPp > 0 ? '+' : '';
     return `<span class="benchmarks-readout" title="system macro-F1 under the START policy (${esc(block.start_version)}) → under the FINAL accepted policy (${esc(block.final_version || block.start_version)}) on the same ${esc(block.n)} images">
-        ${fmtPct(start)} → ${fmtPct(final)}
+        <span class="benchmarks-from">${fmtPct(start)}</span> ${ARROW} <strong class="benchmarks-to">${fmtPct(final)}</strong>
         <span class="benchmarks-delta benchmarks-delta--${cls}">${sign}${deltaPp.toFixed(1)}pp</span>
       </span>
-      <span class="hint">accuracy ${fmtPct(block.start_accuracy)} → ${fmtPct((typeof block.final_accuracy === 'number') ? block.final_accuracy : block.start_accuracy)} · n=${esc(block.n)}</span>`;
+      <span class="hint benchmarks-acc"><span>accuracy ${fmtPct(block.start_accuracy)} → ${fmtPct(block.final_accuracy)}</span><span>n=${esc(block.n)}</span></span>`;
   }
 
+  const hasScore = (block) => !!block && typeof block.start_macro_f1 === 'number';
+
+  const STATUS_WORD = { completed: 'finished', running: 'running', stopped: 'stopped', failed: 'failed', unfinished: 'unfinished' };
   function statusChip(status) {
     const cls = status === 'completed' ? 'experiment-chip--accepted'
       : (status === 'failed' ? 'experiment-chip--failed' : 'experiment-chip--neutral');
-    return `<span class="experiment-chip ${cls}">${esc(status || '?')}</span>`;
+    return `<span class="experiment-chip ${cls}">${esc(STATUS_WORD[status] || status || '?')}</span>`;
   }
 
   // Protocol A runs (label-noise lab): a seeded fraction of this run's
@@ -70,31 +93,47 @@
     const mode = e.corrupt_mode === 'anchors' ? 'k=0 misaligned' : 'random';
     const pct = Math.round(e.corrupt_labels * 1000) / 10; // fraction -> percent
     return `<span class="experiment-chip experiment-chip--corrupted"
-      title="Protocol A label corruption: ${pct}% of this run's golden labels (${esc(mode)} pool) flipped in memory — ρ=${esc(e.corrupt_labels)}. The label store, adjudication queue, holdout, and fixed benchmark were untouched. This row measures corruption response — do NOT read it as a clean baseline.">corrupted ${pct}% ${esc(mode)}</span>`;
+      title="Protocol A label corruption: ${pct}% of this run's golden labels (${esc(mode)} pool) flipped in memory — ρ=${esc(e.corrupt_labels)}. The label store, adjudication queue, locked benchmark and cross-run benchmark were untouched. This row measures corruption response — do NOT read it as a clean baseline.">corrupted ${pct}% ${esc(mode)}</span>`;
   }
+
+  const fact = (term, value) => `<div><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
 
   async function render() {
     const host = $('#benchmarksTable');
     const statusLine = $('#benchmarksStatusLine');
     if (!host) return;
+    if (!host.firstElementChild) {
+      host.innerHTML = `<div class="results-skeleton" role="status"><span class="results-vh">Loading runs</span>${
+        '<span class="ui-skeleton" aria-hidden="true"></span>'.repeat(4)}</div>`;
+    }
     let payload;
     try {
       payload = await window.rushApiGetJson('/api/experiments');
     } catch (err) {
       if (statusLine) statusLine.textContent = 'Experiments API unavailable.';
+      if (!host.querySelector('table')) {
+        host.innerHTML = emptyState(ICON.offline, 'Runs could not be loaded',
+          'The experiments API did not respond. Select Refresh to try again.');
+      }
       return;
     }
     const area = activeArea();
     const runs = (payload?.experiments || [])
-      .filter((e) => e.area === area && !e.dry_run);
+      .filter((e) => e.area === area && !e.dry_run)
+      .map(window.rushRunPicker?.settle || ((e) => e))
+      .filter(window.rushRunPicker?.shown || (() => true));
+    // Only runs that scored the benchmark have numbers to compare; when none did, the score
+    // columns go and one sentence says why (Attila, 2026-12-20: rows of dashes read as broken).
+    const scored = runs.filter((e) => hasScore(e.benchmark) || hasScore(e.holdout)).length;
     if (statusLine) {
-      const withBench = runs.filter((e) => e.benchmark).length;
       statusLine.textContent = runs.length
-        ? `${runs.length} live run(s) · ${withBench} with a benchmark readout`
-        : '';
+        ? `${runs.length} run${runs.length === 1 ? '' : 's'} · ${scored ? `${scored} scored on the benchmark (test)` : 'none scored on the benchmark (test) yet'}`
+        : 'No runs yet';
     }
     if (!runs.length) {
-      host.innerHTML = '<p class="hint">No live runs for this demo yet. Select Benchmark readout on the run form to compare results here.</p>';
+      host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
+        'Select Benchmark readout on the run form to compare results here.',
+        '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>');
       return;
     }
     // The optimized policy IS the run's product for downstream consumers:
@@ -103,10 +142,9 @@
     // /api/policy/render. Link the final version to view + download it.
     function policyArtifactLinks(e) {
       const version = String(e.current_version || '');
-      if (!version) return '—';
+      if (!version) return '';
       const base = `/api/policy/render?area=${encodeURIComponent(e.area)}&version=${encodeURIComponent(version)}`;
-      return `<strong>${esc(version)}</strong>
-        <span class="result-policy-links"><a href="${base}&render=full" target="_blank" rel="noopener"
+      return `<span class="result-policy-links"><a href="${base}&render=full" target="_blank" rel="noopener"
            title="View the final policy bundle — the optimized prompt this run produced">View ↗</a>
         <a href="${base}&render=full" download="${esc(e.area)}-${esc(version)}-policy.md"
            title="Download the final policy bundle as one markdown file">Download</a>
@@ -115,50 +153,57 @@
     }
 
     const rows = runs.map((e) => {
-      const started = String(e.started_at || '').slice(0, 16).replace('T', ' ');
-      const gate = e.gate_mode === 'off' ? 'OFF'
-        : (e.gate_mode === 'metric_only' ? 'metric rule'
-          : `${esc(shortModel(e.gate_model))} (${esc(e.gate_mode)}${e.gate_persona ? ` · ${esc(e.gate_persona)}` : ''})`);
+      const started = runDay(e.started_at);
+      // Gate mode first, then the critic model and its persona when a critic reviewed.
+      const critic = `${esc(modelName(e.gate_model))}${e.gate_persona ? ` · ${esc(e.gate_persona)}` : ''}`;
+      const gate = e.gate_mode === 'off' ? '<strong>Off</strong>'
+        : (e.gate_mode === 'metric_only' ? '<strong>Metric rule</strong>'
+          : `<strong>${esc(e.gate_mode === 'agent_only' ? 'Critic only' : e.gate_mode === 'agent' ? 'Metric + critic' : e.gate_mode)}</strong><span class="hint">${critic}</span>`);
       // Annotate the drafter's Input mode only when the run recorded one —
       // runs predating the knob attached images implicitly, so a fallback
       // label would misreport them.
-      const inputLabel = e.drafter_context === 'text_and_images' ? ' · images+text'
-        : (e.drafter_context === 'text_only' ? ' · text only' : '');
-      const optimizer = `${shortModel(e.drafter_model)}${inputLabel}`;
-      const anchors = `${STRATEGY_LABELS[e.strategy] || esc(e.strategy || '—')} · ${esc(e.max_anchors ?? '—')}/${esc(e.max_aligned_anchors ?? '—')}`;
-      const loop = `${esc(e.k_max ?? '—')} · ${esc(e.batch_n ?? '—')} · ${esc(e.test_n ?? '—')}`;
+      const inputLabel = e.drafter_context === 'text_and_images' ? ', sees the images'
+        : (e.drafter_context === 'text_only' ? ', text only' : '');
+      const optimizer = `${modelName(e.drafter_model)}${inputLabel}`;
+      const anchors = `${esc(e.max_anchors ?? '—')} wrong, ${esc(e.max_aligned_anchors ?? '—')} right · ${STRATEGY_LABELS[e.strategy] || esc(e.strategy || '—')}`;
+      const judgeList = (e.judge_models || []).map(modelName).join(', ');
       // policy-rendering × judge-scale: flag judges that labeled under the
       // compressed render so cross-run rows are comparable at a glance.
       const compressed = Array.isArray(e.compressed_models) ? e.compressed_models : [];
       const judgesCell = compressed.length
-        ? `${esc((e.judge_models || []).length)} judges <span class="hint" title="labeled under the compressed policy render: ${esc(compressed.join(', '))}">· ${compressed.length} compressed</span>`
-        : `${esc((e.judge_models || []).length)} judges`;
+        ? `<span title="${esc(judgeList)}">${esc((e.judge_models || []).length)} judges</span> <span class="hint" title="labeled under the compressed policy render: ${esc(compressed.map(modelName).join(', '))}">· ${compressed.length} compressed</span>`
+        : `<span title="${esc(judgeList)}">${esc((e.judge_models || []).length)} judges</span>`;
+      const done = e.cycles_done ?? 0;
       return `<tr class="result-entry ${e.benchmark ? '' : 'benchmarks-row--none'}">
-        <td data-field="Run" class="benchmarks-run-cell">#${esc(e.run_number ?? '?')} · seed ${esc(e.seed)}${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
-        <td data-field="Status">${statusChip(e.status)}<span class="hint">${esc(e.accepted ?? 0)} accepted / ${esc(e.cycles_done ?? 0)}</span></td>
-        <td data-field="Policy">${esc(e.base_version)} → ${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
-        <td data-field="Gate">${gate}</td>
-        <td data-field="Optimizer">${esc(optimizer)}</td>
-        <td data-field="Anchors">${anchors}</td>
-        <td data-field="Cycles · batch · test">${loop}</td>
-        <td data-field="Benchmark F1">${readoutCell(e.benchmark)}</td>
-        <td data-field="Holdout F1">${readoutCell(e.holdout)}</td>
-        <td data-field="Cost">${fmtUsd(e.cost_usd_total)}</td>
+        <td data-field="Run" data-col="run" class="benchmarks-run-cell"><span class="benchmarks-run"><strong>Run #${esc(e.run_number ?? '?')}</strong></span>${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
+        <td data-field="Status" data-col="status">${statusChip(e.status)}<span class="hint">${(e.accepted ?? 0) ? `kept an edit in ${esc(e.accepted)} of ${esc(done)} iteration${done === 1 ? '' : 's'}` : `kept no edit in ${esc(done)} iteration${done === 1 ? '' : 's'}`}</span></td>
+        <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(e.base_version)} ${ARROW} ${e.current_version ? `<strong>${esc(e.current_version)}</strong>` : '<span class="result-none">—</span>'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
+        <td data-field="Gate" data-col="gate">${gate}</td>
+        <td data-field="Settings" data-col="setup"><details class="benchmarks-setup"><summary>Settings</summary>
+          <dl class="result-facts">
+            ${fact('Judges', esc(judgeList || '—'))}
+            ${fact('Drafter', esc(optimizer))}
+            ${fact('Examples per edit', anchors)}
+            ${fact('Iterations', esc(e.k_max ?? '—'))}${fact('Training batch', esc(e.batch_n ?? '—'))}${fact('Validation images', esc(e.test_n ?? '—'))}${fact('Seed', esc(e.seed ?? '—'))}
+          </dl>
+        </details></td>
+        ${scored ? `<td data-field="Benchmark (test) F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
+        <td data-field="Locked benchmark (test) F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>` : ''}
+        <td data-field="Cost" data-col="cost">${fmtUsd(e.cost_usd_total)}</td>
       </tr>`;
     }).join('');
-    host.innerHTML = `<div class="benchmarks-table-scroll">
+    const note = scored ? '' : `<p class="benchmarks-note">None of these runs scored the benchmark (test) images, so there is nothing to compare yet. A run started with the benchmark readout on shows its panel score before and after its edits here.</p>`;
+    host.innerHTML = `${note}<div class="benchmarks-table-scroll">
       <table class="benchmarks-table" aria-label="Benchmark results by run">
         <thead><tr>
-          <th>Run</th>
-          <th>Status</th>
-          <th>Policy</th>
-          <th title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
-          <th title="Drafter model · what it reads per anchor (Input knob)">Optimizer</th>
-          <th title="Anchor selection method · misaligned/aligned counts per cycle">Anchors</th>
-          <th title="Cycles k · train batch N · test size T">K · N · T</th>
-          <th title="System macro-F1 on the FIXED validation split under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark F1</th>
-          <th title="Same readout on the locked holdout, when the run paid for it (--holdout-final)">Holdout F1</th>
-          <th>Cost</th>
+          <th scope="col">Run</th>
+          <th scope="col">Status</th>
+          <th scope="col">Policy</th>
+          <th scope="col" title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
+          <th scope="col" title="Open to see how the run was set up">Settings</th>
+          ${scored ? `<th scope="col" title="System macro-F1 on the cross-run benchmark (data name: validation split) under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark (test) F1</th>
+          <th scope="col" title="Same readout on the locked benchmark (data name: holdout), when the run paid for it (--holdout-final)">Locked benchmark (test) F1</th>` : ''}
+          <th scope="col" data-col="cost">Cost</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>

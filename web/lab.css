@@ -1,0 +1,260 @@
+/* Prompt lab. Loaded after tree.css. See the header of system.css for the rules.
+
+   The lab is a view of the Run section, not a section of its own: with view-lab on the body the
+   Run section shows only its policy block (#policyEvolution), and the Run view hides that block.
+   The block therefore keeps the button, field and table styles it gets as a child of #experiment.
+
+   The block has four parts. #policyEvolution carries data-lab-mode (graph, tree, history, prompt)
+   and the body carries the same value, for the origin fold that sits outside the block.
+
+   Buttons in #experiment inherit the shared button rule from system.css. Rules here that restyle
+   a button carry an id and a class so they win, and restate :hover:not(:disabled) where the
+   hover look differs. */
+
+/* 1. Which view shows what */
+body.view-lab section[data-view]:not([data-view="loop"]) {display:none !important}
+body.view-lab #experiment > :not(#policyEvolution,.api-placeholder) {display:none !important}
+body:not(.view-lab) #policyEvolution {display:none !important}
+/* Without the local API the Run section shows one notice in place of its content, the lab's
+   switch included. The origin fold needs no API, so it stays readable there. */
+body:not(.view-lab) #provenance,
+body.view-lab:not(.rush-api-unavailable):not([data-lab-mode="prompt"]) #provenance {display:none !important}
+body:not(.view-lab) .hero .hero-grid[data-hero="lab"],
+body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
+
+/* Six names do not fit the top bar of the narrowest phones, so the lab's name shortens there. */
+
+/* The parts. The cycle stepper and the run bar belong to the selected run, so they show with
+   the graph and with the history. */
+#policyEvolution:not([data-lab-mode="graph"]) .policy-graph-block,
+#policyEvolution:not([data-lab-mode="graph"],[data-lab-mode="history"]) #labRun,
+/* The cycle timeline shows with the History part, which compares against the cycle picked
+   there. With the graph only its last line shows: the run's final policy with its View,
+   Download and Digest links, under the run picker. The graph has its own version stepper. */
+#policyEvolution:not([data-lab-mode="graph"],[data-lab-mode="history"]) #experimentKgCycles {display:none}
+#policyEvolution[data-lab-mode="graph"] #experimentKgCycles {justify-content:flex-end;margin:-8px 0 10px;padding:0 4px 0 0;border:0;border-radius:0;background:none;box-shadow:none}
+/* The graph shows how it grew, one card per cycle (Attila, 2026-12-20: a growth view for the graph like the trees' strip). */
+#policyEvolution[data-lab-mode="graph"] #experimentKgCycles .hx-stepper-meta > .experiment-kg-note:not(.experiment-kg-artifact) {display:none}
+#policyEvolution[data-lab-mode="graph"] #experimentKgCycles .hx-stepper {flex:1 1 100%}
+@media(max-width:700px) {
+  #policyEvolution[data-lab-mode="graph"] #experimentKgCycles {justify-content:flex-start;margin:-4px 0 12px;padding:0}
+}
+#policyEvolution .lab-pane[hidden] {display:none}
+#experiment[data-run-state="ready"] #labHistoryEmpty {display:none}
+
+@media (prefers-reduced-motion:no-preference) {
+  body.view-lab #policyEvolution {animation:ui-view-in var(--slow) var(--ease) backwards}
+}
+
+/* The lab's hero is a title and one line, so the graph starts high on the page. */
+.hero .hero-grid[data-hero="lab"] {padding-bottom:6px}
+.hero .hero-grid[data-hero="lab"] .hero-copy {max-width:none}
+.hero .hero-grid[data-hero="lab"] .lede {max-width:none}
+
+/* 2. The switch between the parts */
+/* The parts and the run they follow share one row. With the graph the row is all that stands
+   above it: the cycle stepper shows with the history only, and the graph has its own
+   version stepper. */
+/* One column below 1081 px. From there the parts keep their natural width and the run picker
+   takes the rest of the row, so a long run name never squeezes the parts. (An auto column on
+   phones would shrink the full-width tab row to its smallest size.) */
+#policyEvolution {display:grid;grid-template-columns:minmax(0,1fr);column-gap:14px;align-items:center}
+@media(min-width:1081px) {
+  #policyEvolution {grid-template-columns:auto minmax(0,1fr)}
+}
+#policyEvolution > * {grid-column:1/-1;min-width:0}
+#policyEvolution > .policy-mode-head {grid-column:1;display:block;margin:0 0 16px}
+#policyEvolution .policy-mode {display:inline-grid;grid-auto-flow:column;grid-auto-columns:auto;width:auto;max-width:100%}
+#policyEvolution .policy-mode button {padding:0 20px;white-space:nowrap;line-height:1.2}
+/* Beside the parts only where it is slim: the graph, with a run chosen or with none to choose. */
+@media(min-width:1081px) {
+  #policyEvolution[data-lab-mode="graph"]:is([data-lab-run="ready"],[data-lab-run="empty"]) > #labRun {grid-column:2;justify-self:end}
+}
+@media(max-width:700px) {
+  /* Five short names in one row. The columns follow the words, so the longest keeps its room. */
+  #policyEvolution .policy-mode {display:grid;grid-auto-columns:auto;width:100%}
+  #policyEvolution .policy-mode button {padding:0 3px;font-size:14px}
+}
+@media(max-width:350px) {
+  #policyEvolution .policy-mode button {padding:0 1px;font-size:13px;letter-spacing:-.01em}
+}
+
+/* The graph card's header is one line on wide screens: title, the Graph and Records switch
+   (graph-explorer.js puts it here), the place in the version list and the stepper. */
+#policyEvolution .policy-graph-copy {align-items:center;gap:12px 20px;padding:12px 16px 12px 24px}
+#policyEvolution .policy-graph-heading {flex:0 1 auto}
+#policyEvolution #policyGraphTitle {margin:0}
+#policyEvolution .policy-graph-version-controls {display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 14px}
+#policyEvolution .policy-graph-version-controls > label,
+#policyEvolution #policyGraphNextNote .policy-graph-next-hint {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#policyEvolution #policyGraphNextNote {order:-1;white-space:nowrap;font:500 12px/1.4 var(--mono);letter-spacing:.02em}
+@media(min-width:901px) {
+  #policyEvolution #policyGraphBlurb {display:none}
+}
+@media(max-width:600px) {
+  #policyEvolution .policy-graph-copy {gap:12px;padding:0 0 14px}
+  #policyEvolution .policy-graph-heading {flex:1 1 100%}
+  #policyEvolution #policyGraphTitle {margin:0 0 4px}
+  #policyEvolution .policy-graph-version-controls {flex:1 1 100%;justify-content:space-between}
+  #policyEvolution .policy-graph-version-stepper {flex:1 1 250px}
+  /* The picker names the version. Its place in the list is left to screen readers here. */
+  #policyEvolution #policyGraphNextNote {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)}
+}
+
+/* 3. The run the graph and the history follow */
+#policyEvolution .lab-run {
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:0 0 12px;padding:12px 16px;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-1);
+}
+/* With the graph and a run chosen, the row is the picker and the link. The status and the two
+   facts stay with the history. A dry run keeps its chip, because that changes how to read it. */
+#policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-note > :not(.ui-chip:not(.ui-chip--dot)) {display:none}
+#policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-note:not(:has(> .ui-chip:not(.ui-chip--dot))) {display:none}
+#policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run {flex-wrap:nowrap;gap:16px;margin:0 0 16px;padding:0 4px 0 0;background:none;border:0;border-radius:0;box-shadow:none}
+#policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-pick {flex:1 1 auto}
+#policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-pick > .ui-kicker {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-note {flex:none}
+#policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-link {flex:none}
+@media(min-width:1081px) {
+  #policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run {width:100%}
+}
+/* No run to choose: the graph shows the stored versions, and one quiet line says so. */
+#policyEvolution[data-lab-mode="graph"][data-lab-run="empty"] .lab-run {margin:0 0 16px;padding:0;background:none;border:0;border-radius:0;box-shadow:none}
+#policyEvolution[data-lab-mode="graph"][data-lab-run="empty"] .lab-run-pick {display:none}
+#policyEvolution .lab-run-pick {display:flex;align-items:center;gap:10px;flex:0 1 420px;min-width:0;margin:0}
+#policyEvolution .lab-run-pick .ui-kicker {flex:none}
+html[data-theme] main #experiment #labRunSelect {flex:1 1 auto;width:100%;min-width:0;text-overflow:ellipsis}
+#policyEvolution .lab-run-note {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;flex:1 1 280px;min-width:0;margin:0;
+  font-size:13.5px;line-height:1.5;color:var(--muted);
+}
+#policyEvolution .lab-run-note strong {font-weight:620;color:var(--text);font-variant-numeric:tabular-nums}
+#policyEvolution .lab-run-fact + .lab-run-fact::before {content:'';display:inline-block;width:3px;height:3px;margin:0 12px 3px 0;border-radius:50%;background:var(--edge)}
+#policyEvolution .lab-run-link {
+  flex:none;display:inline-flex;align-items:center;gap:5px;min-height:32px;font-size:13.5px;font-weight:560;color:var(--nav-ink);text-decoration:none;
+}
+#policyEvolution .lab-run-link:hover {text-decoration:underline;text-underline-offset:3px}
+#policyEvolution .lab-run-link:focus-visible {outline:none;border-radius:var(--r-xs);box-shadow:var(--ring)}
+#policyEvolution:not([data-lab-run="ready"]) .lab-run-link {display:none}
+
+/* 4. Version history */
+#policyEvolution #lab-history > h3.experiment-block-title {margin:22px 0 14px}
+#policyEvolution .lab-history-empty {margin:0}
+
+/* 5. Judge prompt: the compiled policy text */
+#lab-prompt .lab-prompt-card {
+  display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow:hidden;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-2);
+}
+#lab-prompt .lab-prompt-head {
+  display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 40px;
+  padding:22px 24px 20px;border-bottom:1px solid var(--line);
+}
+#lab-prompt .lab-prompt-heading {flex:1 1 380px;min-width:0}
+#lab-prompt .lab-prompt-heading h3 {margin:0 0 6px;font-size:19px;font-weight:630;line-height:1.25;letter-spacing:-.018em;color:var(--text);text-transform:none}
+#lab-prompt .lab-prompt-heading p {margin:0;max-width:68ch;font-size:14.5px;line-height:1.55;color:var(--muted);text-wrap:pretty}
+#lab-prompt .lab-prompt-controls {display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;min-width:0}
+#lab-prompt .lab-prompt-pick {display:grid;gap:6px;margin:0;min-width:0}
+html[data-theme] main #experiment #labPromptVersion {min-width:112px}
+#lab-prompt .lab-seg {
+  display:inline-grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;margin:0;padding:3px;
+  border:1px solid var(--edge);border-radius:var(--r-md);background:var(--well);
+}
+#lab-prompt .lab-seg button {
+  min-height:36px;min-width:0;padding:0 16px;border-color:transparent;border-radius:calc(var(--r-md) - 3px);
+  background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:560;
+}
+#lab-prompt .lab-seg button:hover:not(:disabled) {background:var(--hover);border-color:transparent;color:var(--text)}
+#lab-prompt .lab-seg button[aria-pressed=true],
+#lab-prompt .lab-seg button[aria-pressed=true]:hover:not(:disabled) {
+  background:var(--active);border-color:var(--selected);color:var(--nav-ink);box-shadow:var(--shadow-1);
+}
+#lab-prompt .lab-seg button:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
+
+#lab-prompt .lab-prompt-stats {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0;border-bottom:1px solid var(--line);
+  background:color-mix(in srgb,var(--panel-2) 55%,transparent);
+}
+#lab-prompt .lab-prompt-stats:empty {display:none}
+#lab-prompt .lab-prompt-stat {min-width:0;padding:14px 24px;border-left:1px solid var(--line);box-shadow:inset 0 2px 0 transparent}
+#lab-prompt .lab-prompt-stat:first-child {border-left:0}
+#lab-prompt .lab-prompt-stat.is-shown {box-shadow:inset 0 2px 0 var(--nav-ink)}
+#lab-prompt .lab-prompt-stat dt {margin:0 0 5px;font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+#lab-prompt .lab-prompt-stat.is-shown dt {color:var(--nav-ink)}
+#lab-prompt .lab-prompt-stat dd {margin:0;font-size:14px;line-height:1.45;color:var(--muted)}
+#lab-prompt .lab-prompt-stat dd strong {margin-right:5px;font-size:20px;font-weight:630;letter-spacing:-.02em;color:var(--text);font-variant-numeric:tabular-nums}
+#lab-prompt .lab-prompt-stat dd span {display:block;font-size:13px}
+
+#lab-prompt .lab-prompt-bar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;padding:14px 24px 12px}
+#lab-prompt .lab-prompt-note {flex:1 1 300px;min-width:0;margin:0;font-size:13.5px;line-height:1.5;color:var(--muted)}
+#lab-prompt .lab-prompt-actions {display:flex;flex-wrap:wrap;gap:6px}
+#lab-prompt .lab-prompt-actions .ui-btn .glyph {flex:none;width:15px;height:15px}
+#lab-prompt .lab-prompt-actions a.ui-btn {
+  width:auto;max-width:100%;padding:0 12px;border:1px solid var(--edge);border-radius:var(--r-sm);background:var(--panel-2);
+  color:var(--text);font-size:13px;font-weight:560;line-height:1.2;text-decoration:none;box-shadow:var(--shadow-1);
+}
+#lab-prompt .lab-prompt-actions a.ui-btn:hover {background:var(--hover);border-color:color-mix(in srgb,var(--nav-ink) 55%,var(--edge))}
+#lab-prompt .lab-prompt-actions a.ui-btn[hidden] {display:none}
+#lab-prompt #labPromptCopy[data-copied] {color:var(--good-ink);border-color:color-mix(in srgb,var(--good-ink) 50%,var(--edge))}
+#lab-prompt #labPromptText {
+  max-height:min(640px,72vh);margin:0 24px 24px;padding:16px 18px;overflow:auto;scrollbar-width:thin;
+  background:var(--well);border:1px solid var(--line);border-radius:var(--r-md);color:var(--text);
+}
+#lab-prompt #labPromptText[hidden] {display:none}
+#lab-prompt #labPromptText:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
+#lab-prompt #labPromptText code {
+  padding:0;border:0;background:none;color:inherit;font:450 12.5px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;
+}
+#lab-prompt .lab-prompt-empty {margin:0 24px 24px}
+#lab-prompt .lab-prompt-empty[hidden] {display:none}
+/* The origin fold follows the compiled text. */
+body.view-lab main > #provenance.provenance-section {margin-top:16px}
+
+/* 6. On the Run page: where the policy went */
+#experiment .lab-teaser {
+  display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin:52px 0 0;padding:16px 20px;
+  background:radial-gradient(520px 160px at 0 0,var(--tint),transparent 70%),var(--panel);
+  border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-1);color:var(--text);text-decoration:none;
+}
+#experiment .lab-teaser:hover {border-color:color-mix(in srgb,var(--nav-ink) 55%,var(--edge));background-color:var(--hover)}
+#experiment .lab-teaser:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
+#experiment .lab-teaser-icon {
+  flex:none;display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:var(--r-md);
+  background:var(--well);color:var(--nav-ink);
+}
+#experiment .lab-teaser-icon .glyph {width:20px;height:20px}
+#experiment .lab-teaser-copy {display:grid;gap:2px;flex:1 1 320px;min-width:0}
+#experiment .lab-teaser-copy strong {font-size:16px;font-weight:630;line-height:1.35;letter-spacing:-.01em}
+#experiment .lab-teaser-copy span {font-size:14px;line-height:1.5;color:var(--muted)}
+#experiment .lab-teaser-go {flex:none;display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--nav-ink)}
+
+@media (prefers-reduced-motion:no-preference) {
+  #experiment .lab-teaser {transition:background-color var(--fast),border-color var(--fast),box-shadow var(--fast)}
+  #experiment .lab-teaser-go span {transition:transform var(--fast) var(--ease)}
+  #experiment .lab-teaser:hover .lab-teaser-go span {transform:translateX(3px)}
+}
+
+/* 7. Narrow screens */
+@media (max-width:720px) {
+  #policyEvolution .lab-run {padding:12px 14px;gap:10px 14px}
+  #policyEvolution .lab-run-pick {flex:1 1 100%}
+  #policyEvolution .lab-run-note {flex:1 1 100%}
+  #policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-pick {flex:1 1 auto}
+  #policyEvolution[data-lab-mode="graph"][data-lab-run="ready"] .lab-run-note {flex:none}
+  #policyEvolution .lab-run-fact + .lab-run-fact::before {display:none}
+  #lab-prompt .lab-prompt-head {padding:18px 16px 16px;gap:14px}
+  #lab-prompt .lab-prompt-controls {width:100%}
+  #lab-prompt .lab-prompt-pick {flex:1 1 120px}
+  #lab-prompt .lab-prompt-stats {grid-template-columns:minmax(0,1fr)}
+  #lab-prompt .lab-prompt-stat {padding:12px 16px;border-left:0;border-top:1px solid var(--line);box-shadow:inset 2px 0 0 transparent}
+  #lab-prompt .lab-prompt-stat:first-child {border-top:0}
+  #lab-prompt .lab-prompt-stat.is-shown {box-shadow:inset 2px 0 0 var(--nav-ink)}
+  #lab-prompt .lab-prompt-bar {padding:12px 16px}
+  #lab-prompt #labPromptText {max-height:70vh;margin:0 12px 12px;padding:12px}
+  #lab-prompt .lab-prompt-empty {margin:0 12px 12px}
+  #experiment .lab-teaser {margin-top:40px;padding:14px 16px}
+}
+@media (pointer:coarse) {
+  #policyEvolution .policy-mode button, #lab-prompt .lab-seg button {min-height:44px}
+  #policyEvolution .lab-run-link {min-height:44px}
+}

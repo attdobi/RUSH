@@ -5,8 +5,19 @@
   // (slow single-GPU models) routinely exceed 30 min, so keep it generous.
   const MAX_POLL_MS = 12 * 60 * 60 * 1000;
 
-  // Keep the July defaults while the new candidates are benchmarked.
+  // The cheapest judge per provider. Keep earlier models available for replay.
+  // Attila 2026-12-19: Gemini 3.1 Flash-Lite by default, the bare minimum to start
+  // testing. 3.5 Flash-Lite is its named successor (3.1 shuts down on 2027-05-07)
+  // and Helium stays an option. Swap the checked flags to switch.
   const MODEL_LIST = [
+    { id: 'openai/gpt-6.1-terra-low', checked: false },
+    { id: 'openai/gpt-6.2-sol-medium', checked: false },
+    { id: 'openai/gpt-6.3-astra-medium', checked: false },
+    { id: 'anthropic/claude-fable-5-2-high', checked: false },
+    { id: 'google/gemini-helium-low', checked: false },
+    { id: 'google/gemini-4-neon-medium', checked: false },
+    { id: 'google/gemini-4-carbon-medium', checked: false },
+    { id: 'google/gemini-3.8-flash-low', checked: false },
     { id: 'openai/gpt-5.5-xhigh', checked: false },
     { id: 'openai/gpt-5.5-high', checked: false },
     { id: 'openai/gpt-5.5-medium', checked: false },
@@ -20,15 +31,16 @@
     { id: 'openai/gpt-5.4-mini-xhigh', checked: false },
     { id: 'openai/gpt-5.4-mini-high', checked: false },
     { id: 'openai/gpt-5.4-mini-medium', checked: false },
-    { id: 'openai/gpt-5.4-mini-low', checked: true },
-    { id: 'openai/gpt-6-luna-low', checked: false },
-    { id: 'anthropic/claude-haiku-5-5-low', checked: false },
+    { id: 'openai/gpt-5.4-mini-low', checked: false },
+    { id: 'openai/gpt-6-luna-low', checked: true },
+    { id: 'anthropic/claude-haiku-5-5-low', checked: true },
     { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
     { id: 'anthropic/claude-opus-5-5-medium', checked: false },
     { id: 'google/gemini-3.6-flash', checked: false },
     { id: 'google/gemini-3.5-flash-lite', checked: false },
     { id: 'local/qwen3.8-27b', checked: false },
     { id: 'local/qwen4-35b-a3b', checked: false },
+    { id: 'local/inkling-2-mini', checked: false },
     { id: 'google/gemini-3-flash-preview', checked: false },
     // Attila 2026-07-07: haiku out of the defaults (too expensive per
     // unit of quality on this task) — still selectable.
@@ -37,13 +49,20 @@
     { id: 'google/gemini-3.1-flash-lite', checked: true },
     { id: 'local/qwen3.6-27b', checked: false },
     { id: 'local/qwen3.6-35b-a3b', checked: false },
-    { id: 'local/qwen2.5-vl-7b', checked: true },
-    { id: 'local/gemma-4-26b-a4b-qat', checked: true }
+    { id: 'local/qwen2.5-vl-7b', checked: false },
+    { id: 'local/gemma-4-26b-a4b-qat', checked: false }
   ];
+
+  const defaults = MODEL_LIST.filter(entry => entry.checked).map(entry => entry.id);
+  const panels = {
+    default: defaults,
+    extended: [...defaults, 'openai/gpt-6.1-terra-low', 'anthropic/claude-sonnet-5-5-medium'],
+    frontier: ['openai/gpt-6.3-astra-medium', 'anthropic/claude-opus-5-5-medium', 'google/gemini-4-carbon-medium']
+  };
 
   // Ordered PROVIDER display groups (Attila's reorg): scan by family, not by
   // cost tier. Each row still carries a cost-tier BADGE so relative price is
-  // never lost. Within a group, rows sort by price high-to-low.
+  // never lost. Within each generation, rows sort by ascending cost.
   const PROVIDER_GROUP_ORDER = ['OpenAI', 'Anthropic', 'Gemini', 'Local / Open'];
 
   function providerGroupFor(modelId) {
@@ -54,6 +73,18 @@
     return 'Local / Open';
   }
 
+  // Display only: the class slug, label and monogram that mark a provider on a judge card.
+  const PROVIDER_MARKS = {
+    'OpenAI': { slug: 'openai', label: 'OpenAI', mark: 'O' },
+    'Anthropic': { slug: 'anthropic', label: 'Anthropic', mark: 'A' },
+    'Gemini': { slug: 'google', label: 'Google', mark: 'G' },
+    'Local / Open': { slug: 'local', label: 'Local', mark: 'L' }
+  };
+
+  function providerMarkFor(modelId) {
+    return PROVIDER_MARKS[providerGroupFor(modelId)];
+  }
+
   // July input and output profiles are planning assumptions for new judges.
   const INPUT_TOKENS_PER_LABEL = 7500;
   const OUTPUT_TOKENS_BY_TIER = { none: 300, low: 450, medium: 950, high: 1160, xhigh: 1670 };
@@ -62,7 +93,17 @@
   // Buckets on the real input-dominated scale: HIGH>=$20, MEDIUM>=$5, else LOW.
   const COST_TIER_THRESHOLDS = { high: 20.0, medium: 5.0 };
   const REASONING_SUFFIXES = ['xhigh', 'high', 'medium', 'low'];
-  const LOCAL_REASONING_SESSION_KEY = 'rush_local_reasoning_overrides_v1';
+  // v2 holds a reasoning level per local model; v1 held on/off booleans.
+  const LOCAL_REASONING_SESSION_KEY = 'rush_local_reasoning_overrides_v2';
+  // Reasoning levels offered per local model and the level it starts at.
+  // Only models that differ from LOCAL_REASONING_FALLBACK are listed. Mirrors
+  // local_reasoning_choices / local_reasoning_default in
+  // pipeline/providers/registry.py; tests/test_local_reasoning_levels.py
+  // keeps the two in step. Thinking is off by default (Attila, 2026-12-20);
+  // Inkling cannot switch it fully off, so it starts at its low end.
+  const LOCAL_REASONING_LEVELS = /* local-reasoning-levels:start */ {"local/inkling-2-mini": {"default": "low", "choices": ["none", "minimal", "low", "medium", "high"]}, "local/qwen3.6-27b-low": {"default": "low", "choices": ["none", "low", "medium", "high"]}} /* local-reasoning-levels:end */;
+  const LOCAL_REASONING_FALLBACK = { default: 'none', choices: ['none', 'low', 'medium', 'high'] };
+  const LOCAL_REASONING_LABELS = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
   const localReasoningOverrides = readLocalReasoningOverrides();
   // Per-judge policy render (the policy-rendering × judge-scale knob): judges
   // toggled "compressed" label under the deterministic structural digest of
@@ -81,6 +122,7 @@
   const REVIEW_DATE = '2026-12-18';
   const FLASH_CHANGE_DATE = '2027-01-01';
   const PRICING_PER_MTOK = {
+    "anthropic/claude-fable-5-2-high": {"input": 8.0, "output": 40.0},
     "anthropic/claude-haiku-4-5-low": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-4-5-medium": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-5-5-low": {"input": 0.1, "output": 0.5},
@@ -97,7 +139,12 @@
     "google/gemini-3.5-flash": {"input": 0.75, "output": 3.75},
     "google/gemini-3.5-flash-lite": {"input": 0.3, "output": 2.5},
     "google/gemini-3.6-flash": {"input": 0.75, "output": 3.75},
+    "google/gemini-3.8-flash-low": {"input": 0.75, "output": 3.75},
+    "google/gemini-4-carbon-medium": {"input": 4.0, "output": 20.0},
+    "google/gemini-4-neon-medium": {"input": 3.0, "output": 15.0},
+    "google/gemini-helium-low": {"input": 1.5, "output": 7.5},
     "local/gemma-4-26b-a4b-qat": {"input": 0.0, "output": 0.0},
+    "local/inkling-2-mini": {"input": 0.0, "output": 0.0},
     "local/qwen2.5-vl-7b": {"input": 0.0, "output": 0.0},
     "local/qwen3.6-27b": {"input": 0.0, "output": 0.0},
     "local/qwen3.6-27b-low": {"input": 0.0, "output": 0.0},
@@ -114,11 +161,16 @@
     "openai/gpt-5.5-low": {"input": 5.0, "output": 30.0},
     "openai/gpt-5.5-medium": {"input": 5.0, "output": 30.0},
     "openai/gpt-5.5-xhigh": {"input": 5.0, "output": 30.0},
-    "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5}
+    "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5},
+    "openai/gpt-6-luna-none": {"input": 0.1, "output": 0.5},
+    "openai/gpt-6.1-terra-low": {"input": 1.0, "output": 5.0},
+    "openai/gpt-6.2-sol-medium": {"input": 2.0, "output": 10.0},
+    "openai/gpt-6.3-astra-medium": {"input": 8.0, "output": 40.0}
   };
   const SCHEDULED_PRICES = {
     "google/gemini-3.5-flash": {"input": 1.5, "output": 7.5},
-    "google/gemini-3.6-flash": {"input": 1.5, "output": 7.5}
+    "google/gemini-3.6-flash": {"input": 1.5, "output": 7.5},
+    "google/gemini-3.8-flash-low": {"input": 1.5, "output": 7.5}
   };
   const LONG_RATES = {
     "anthropic/claude-haiku-5-5-low": {"limit": 100000, "input": 0.5, "output": 2.5},
@@ -128,7 +180,11 @@
     "openai/gpt-5.5-low": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-medium": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-xhigh": {"limit": 272000, "input": 10.0, "output": 45.0},
-    "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75}
+    "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75},
+    "openai/gpt-6-luna-none": {"limit": 272000, "input": 0.2, "output": 0.75},
+    "openai/gpt-6.1-terra-low": {"limit": 272000, "input": 2.0, "output": 7.5},
+    "openai/gpt-6.2-sol-medium": {"limit": 272000, "input": 4.0, "output": 15.0},
+    "openai/gpt-6.3-astra-medium": {"limit": 272000, "input": 16.0, "output": 60.0}
   };
   // END generated rates
 
@@ -141,7 +197,19 @@
     return Object.hasOwn(PRICING_PER_MTOK, model) ? PRICING_PER_MTOK[model] : null;
   }
 
+  function displayName(id) {
+    const name = id.split('/').pop().replace(/-(xhigh|high|low|medium)$/, '');
+    if (name.startsWith('gpt-')) return name.replace(/^gpt-/, 'GPT-')
+      .replace(/-(luna|terra|astra|sol)$/, (_, family) => ' ' + family[0].toUpperCase() + family.slice(1))
+      .replace('-mini', ' mini');
+    if (name.startsWith('claude-')) return name.replace(/^claude-(\w+)-(\d+)(?:-(\d+))?.*$/,
+      (_, family, major, minor) => 'Claude ' + family[0].toUpperCase() + family.slice(1) + ' ' + major + (minor ? '.' + minor : ''));
+    return name.split('-').map(part => /^(vl|qat|\d+b|a\d+b)$/.test(part)
+      ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)).join(' ').replace('Flash Lite', 'Flash-Lite');
+  }
+
   window.RushCatalog = {
+    displayName, panels,
     version: scheduled ? FLASH_CHANGE_DATE : REVIEW_DATE,
     models: MODEL_LIST,
     prices: PRICING_PER_MTOK,
@@ -477,12 +545,17 @@
     return activeDemo().policyGraph?.area || 'Generative_AI';
   }
 
-  function defaultLocalReasoningForArea(area = activePolicyArea()) {
-    // Same default on every demo (Attila 2026-07-09: GenAI defaulted On while
-    // MNIST defaulted Off — unify): local reasoning is opt-in per model via
-    // the toggle; session overrides still win.
-    void area;
-    return false;
+  function localReasoningLevels(modelId) {
+    // Same default on every demo (Attila 2026-07-09: unify GenAI and MNIST).
+    return LOCAL_REASONING_LEVELS[modelId] || LOCAL_REASONING_FALLBACK;
+  }
+
+  function localReasoningLabel(modelId, level) {
+    // LM Studio calls Inkling's lowest level None, but measured in RUSH
+    // (2026-12-20) it reasons about twice as much there as on Minimal or Low
+    // and is slowest; for Qwen and the rest none means thinking off.
+    if (level === 'none' && localReasoningLevels(modelId).choices.includes('minimal')) return 'None (reasons more)';
+    return LOCAL_REASONING_LABELS[level] || level;
   }
 
   function readLocalReasoningOverrides() {
@@ -508,14 +581,15 @@
     return Object.prototype.hasOwnProperty.call(localReasoningOverrides, modelId);
   }
 
-  function localReasoningEnabled(modelId) {
-    if (hasLocalReasoningOverride(modelId)) return localReasoningOverrides[modelId] === true;
-    return defaultLocalReasoningForArea();
+  function localReasoningLevel(modelId) {
+    const { default: fallback, choices } = localReasoningLevels(modelId);
+    const picked = hasLocalReasoningOverride(modelId) ? localReasoningOverrides[modelId] : null;
+    return choices.includes(picked) ? picked : fallback;
   }
 
   function localReasoningForSelectedModels(models = selectedModels()) {
     return models.filter(isLocalModel).reduce((payload, modelId) => {
-      payload[modelId] = localReasoningEnabled(modelId);
+      payload[modelId] = localReasoningLevel(modelId);
       return payload;
     }, {});
   }
@@ -564,26 +638,23 @@
   }
 
   function renderLocalReasoningToggle(model) {
-    const enabled = localReasoningEnabled(model);
-    const stateText = enabled ? 'On' : 'Off';
+    const level = localReasoningLevel(model);
+    const { default: fallback, choices } = localReasoningLevels(model);
+    const options = choices.map(choice => {
+      const label = localReasoningLabel(model, choice) + (choice === fallback ? ' (default)' : '');
+      return `<option value="${attr(choice)}"${choice === level ? ' selected' : ''}>${esc(label)}</option>`;
+    }).join('');
     return `
       <div class="local-reasoning-control" data-local-reasoning-for="${attr(model)}">
-        <span class="local-reasoning-label">Reasoning</span>
-        <label class="local-reasoning-switch" aria-label="Reasoning for ${attr(model)}">
-          <input class="local-reasoning-input" type="checkbox" data-local-reasoning-model="${attr(model)}"${enabled ? ' checked' : ''} />
-          <span class="local-reasoning-slider" aria-hidden="true"></span>
-          <span class="local-reasoning-state">${esc(stateText)}</span>
-        </label>
+        <span class="local-reasoning-label" title="How much this local model thinks before it answers. Off (or the lowest level) is fastest and is the default for labeling.">Reasoning</span>
+        <select class="local-reasoning-select" data-local-reasoning-model="${attr(model)}" aria-label="Reasoning for ${attr(model)}">${options}</select>
       </div>`;
   }
 
   function syncLocalReasoningControls() {
-    document.querySelectorAll('.local-reasoning-input').forEach(input => {
-      const model = input.dataset.localReasoningModel || '';
-      const enabled = localReasoningEnabled(model);
-      input.checked = enabled;
-      const stateEl = input.closest('.local-reasoning-switch')?.querySelector('.local-reasoning-state');
-      if (stateEl) stateEl.textContent = enabled ? 'On' : 'Off';
+    document.querySelectorAll('.local-reasoning-select').forEach(select => {
+      const model = select.dataset.localReasoningModel || '';
+      select.value = localReasoningLevel(model);
     });
   }
 
@@ -601,17 +672,24 @@
 
   function renderModelPick(model, checked, isLocal) {
     const badgeTier = isLocal ? 'LOCAL' : costTierFor(model);
-    let estimateText;
+    // The card shows the price, its unit and a note as separate parts of one estimate line.
+    let priceText = '';
+    let unitText;
+    let noteText = '';
     if (isLocal) {
-      estimateText = model === 'local/qwen4-35b-a3b'
-        ? '$0 API fees · test alone on both 3090s'
-        : '$0 API fees · hardware excluded';
+      priceText = '$0';
+      unitText = 'API fees';
+      noteText = model === 'local/qwen4-35b-a3b' ? 'test alone on both 3090s' : 'hardware excluded';
     } else {
       const estimate = estimatePerThousandLabels(model);
       const tier = reasoningTierFor(model);
-      estimateText = estimate === null
-        ? 'estimate unavailable'
-        : `$${estimate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / 1k calls · est.${tier === 'none' ? '' : ` (${tier} reasoning)`}`;
+      if (estimate === null) {
+        unitText = 'estimate unavailable';
+      } else {
+        priceText = `$${estimate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+        unitText = '/ 1k calls';
+        noteText = tier === 'none' ? '' : `${tier} reasoning`;
+      }
     }
     // Measured throughput from this machine's recent runs, when we have it:
     // seconds/image (call latency) and output tokens/second.
@@ -627,18 +705,31 @@
       ? `<em class="model-speed" title="median over ${speed.samples} recent run(s) on this machine: seconds/image · tokens/second">${speedBits.join(' · ')}</em>`
       : '';
     const localClass = isLocal ? ' model-pick--local' : '';
-    const badge = `<span class="cost-badge cost-badge--${badgeTier.toLowerCase()}" title="Relative COST tier from the estimated $/1k labels${isLocal ? ' (local GPU, no API fee)' : ''}">${esc(badgeTier)}</span>`;
+    const badge = `<span class="cost-badge cost-badge--${badgeTier.toLowerCase()}" title="Relative COST tier from the estimated $/1k labels${isLocal ? ' (local GPU, no API fee)' : ''}">${isLocal ? 'Local' : esc(badgeTier[0] + badgeTier.slice(1).toLowerCase()) + ' cost'}</span>`;
     const reasoningToggle = isLocal ? renderLocalReasoningToggle(model) : '';
     const policyToggle = renderCompressedPolicyToggle(model);
+    const provider = providerMarkFor(model);
+    const note = noteText ? `<span class="model-note">${esc(noteText)}</span>` : '';
+    const price = priceText ? `<b>${esc(priceText)}</b> ` : '';
     return `
-      <div class="model-pick${localClass}">
+      <div class="model-pick model-pick--${provider.slug}${localClass}">
         <label class="model-pick-select">
           <input class="model-select-input" type="checkbox" value="${attr(model)}"${checked ? ' checked' : ''} />
-          <span class="model-pick-body"><code>${esc(model)}</code><em class="rough-estimate">${esc(estimateText)}</em>${speedText}</span>
+          <span class="model-mark" aria-hidden="true">${esc(provider.mark)}</span>
+          <span class="model-pick-body">
+            <span class="model-provider">${esc(provider.label)}</span>
+            <strong title="${attr(model)}">${esc(displayName(model))}</strong>
+            <code class="model-id" aria-hidden="true">${esc(model)}</code>
+            ${note}
+            <em class="rough-estimate">${price}${esc(unitText)}</em>
+            ${speedText}
+          </span>
           ${badge}
         </label>
-        ${reasoningToggle}
-        ${policyToggle}
+        <div class="model-pick-options">
+          ${reasoningToggle}
+          ${policyToggle}
+        </div>
       </div>`;
   }
 
@@ -705,19 +796,29 @@
       const group = providerGroupFor(entry.id);
       (groups.get(group) || groups.get('Local / Open')).push(entry);
     }
+    // Timing history arrives after the first render. Keep user choices, including an empty panel.
+    const selected = new Map([...picker.querySelectorAll('.model-select-input')].map(el => [el.value, el.checked]));
     picker.innerHTML = PROVIDER_GROUP_ORDER.map(group => {
       const entries = groups.get(group);
       if (!entries.length) return '';
-      entries.sort((a, b) => (estimatePerThousandLabels(b.id) || 0) - (estimatePerThousandLabels(a.id) || 0));
+      // Within each vendor, put the latest generation above legacy choices.
+      const current = id => /^(openai\/gpt-6|anthropic\/claude-\w+-5-[25]-|google\/gemini-(helium|4-|3\.8-|3\.[15]-flash-lite))/.test(id);
+      entries.sort((a, b) => Number(current(b.id)) - Number(current(a.id)) ||
+        (estimatePerThousandLabels(a.id) || 0) - (estimatePerThousandLabels(b.id) || 0));
       const localClass = group === 'Local / Open' ? ' model-picker-provider--local' : '';
+      const provider = PROVIDER_MARKS[group];
       // Each provider is a SELF-CONTAINED block: a full-width header sitting
       // directly above a 2-up grid of ONLY that provider's model rows. Groups
       // stack vertically so a header can never split away from its models
       // across a column break (Attila's screenshot bug).
-      const rows = entries.map(entry => renderModelPick(entry.id, entry.checked === true, isLocalModel(entry.id))).join('');
+      const rows = entries.map(entry => renderModelPick(entry.id, selected.get(entry.id) ?? entry.checked, isLocalModel(entry.id))).join('');
       return `
-      <div class="model-picker-group">
-        <div class="model-picker-provider${localClass}">${esc(group)}</div>
+      <div class="model-picker-group model-picker-group--${provider.slug}">
+        <div class="model-picker-provider${localClass}">
+          <span class="model-mark" aria-hidden="true">${esc(provider.mark)}</span>
+          <span class="model-picker-provider-name">${esc(group)}</span>
+          <span class="model-picker-provider-count">${entries.length} ${entries.length === 1 ? 'model' : 'models'}</span>
+        </div>
         <div class="model-picker-grid">${rows}</div>
       </div>`;
     }).join('');
@@ -1082,6 +1183,8 @@
   // default panel (the first three are the planned next escalation tiers).
   const CASCADE_ESCALATE_OPTIONS = [
     ['', 'None (panel only)'],
+    ...[...panels.frontier, 'openai/gpt-6.1-terra-low', 'openai/gpt-6.2-sol-medium',
+      'google/gemini-4-neon-medium'].map(id => [id, displayName(id)]),
     ['openai/gpt-5.5-low', 'openai/gpt-5.5-low'],
     ['google/gemini-3.6-flash', 'google/gemini-3.6-flash'],
     ['anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-sonnet-5-5-medium'],
@@ -1094,6 +1197,7 @@
     ['anthropic/claude-opus-4-7', 'anthropic/claude-opus-4-7'],
     ['local/qwen3.8-27b', 'local/qwen3.8-27b'],
     ['local/qwen4-35b-a3b', 'local/qwen4-35b-a3b (two GPUs)'],
+    ['local/inkling-2-mini', 'local/inkling-2-mini (local GPU)'],
     ['local/qwen3.6-35b-a3b', 'local/qwen3.6-35b-a3b (local GPU)']
   ];
 
@@ -1195,10 +1299,13 @@
         if (stateEl) stateEl.textContent = input.checked ? 'On' : 'Off';
         return;
       }
-      if (!input.classList.contains('local-reasoning-input')) return;
-      const model = input.dataset.localReasoningModel || '';
+    });
+    $('#runTriggerModels')?.addEventListener('change', event => {
+      const select = event.target;
+      if (!(select instanceof HTMLSelectElement) || !select.classList.contains('local-reasoning-select')) return;
+      const model = select.dataset.localReasoningModel || '';
       if (!isLocalModel(model)) return;
-      localReasoningOverrides[model] = input.checked === true;
+      localReasoningOverrides[model] = select.value;
       writeLocalReasoningOverrides();
       syncLocalReasoningControls();
     });
@@ -1245,6 +1352,37 @@
     }
   }
 
+  // Display only. experiment.js writes one line of text into #panelEstimate, for example
+  // "3 selected · $16.575 per 1,000 items". Show the same words as a large readout beside it.
+  // #panelEstimate stays in the page as the live region that screen readers announce.
+  function mirrorPanelEstimate() {
+    const source = document.getElementById('panelEstimate');
+    const host = source?.parentElement;
+    if (!source || !host || !('MutationObserver' in window)) return;
+    const readout = document.createElement('div');
+    readout.className = 'panel-readout';
+    readout.setAttribute('aria-hidden', 'true');
+    source.insertAdjacentElement('afterend', readout);
+    const paint = () => {
+      const text = source.textContent.trim();
+      host.classList.toggle('is-mirrored', text !== '');
+      if (!text) {
+        readout.replaceChildren();
+        return;
+      }
+      const [count, ...rest] = text.split(' · ');
+      const detail = rest.join(' · ');
+      const priced = detail.match(/^(\$[\d,.]+)\s+(.+)$/);
+      readout.dataset.state = priced ? 'priced' : 'open';
+      readout.innerHTML = priced
+        ? `<strong>${esc(priced[1])}</strong><span>${esc(priced[2])}</span><em>${esc(count)}</em>`
+        : `<strong>${esc(detail || text)}</strong>${detail ? `<em>${esc(count)}</em>` : ''}`;
+    };
+    new MutationObserver(paint).observe(source, { childList: true, characterData: true, subtree: true });
+    paint();
+  }
+
+  mirrorPanelEstimate();
   rushApiOnReady(initRunTrigger);
   window.addEventListener('rush-api-catalog', populatePolicies);
 })();

@@ -85,7 +85,7 @@ copies live on the **Mac mini** at
 Pull it for full parity, then regenerate the gold manifests:
 
 ```bash
-rsync -avh <mac-mini-host>:/Users/sacsimoto/GitHub/RUSH/data/images/genai-classification/source-datasets/ \
+rsync -avh <mac-mini-host>:<path-to-RUSH>/data/images/genai-classification/source-datasets/ \
   data/images/genai-classification/source-datasets/
 python3 scripts/sample_genai_gold_sets.py --n-dev 100 --n-holdout 100 --seed 20260510 --force
 ```

@@ -200,6 +200,11 @@ def _sync_generator(
 def _sync_cycle(conn, exp_id: str, cycle: dict[str, Any]) -> None:
     k = cycle["k"]
     gate = cycle.get("gate") or {}
+    # A stacked gate (--stack-size) judged several cycles' edits at once; the
+    # candidate and any accepted version carry the whole stack's changes.
+    stack_gate = cycle.get("stack_gate") or {}
+    gate_changes = stack_gate.get("changes", cycle.get("edit_summary", []))
+    gate_n_changes = stack_gate.get("n_changes", cycle.get("n_changes_applied"))
 
     # Generator lineage rows before anything that references them.
     _sync_generator(conn, cycle.get("generator_before"))
@@ -215,12 +220,12 @@ def _sync_cycle(conn, exp_id: str, cycle: dict[str, Any]) -> None:
             experiment_id=exp_id,
             parent_id=cycle.get("generator_before"),
             minibatch_k=k,
-            n_changes=cycle.get("n_changes_applied"),
+            n_changes=gate_n_changes,
             gate_status=gate_status,
             accepted_as=cycle.get("generator_after")
             if cycle.get("status") == "accepted"
             else None,
-            diff_text=json.dumps(cycle.get("edit_summary", [])),
+            diff_text=json.dumps(gate_changes),
             f1_before=gate.get("value_before"),
             f1_after=gate.get("value_after"),
         )
@@ -231,9 +236,9 @@ def _sync_cycle(conn, exp_id: str, cycle: dict[str, Any]) -> None:
             experiment_id=exp_id,
             parent_id=cycle.get("generator_before"),
             minibatch_k=k,
-            n_changes=cycle.get("n_changes_applied"),
+            n_changes=gate_n_changes,
             gate_status="accepted",
-            diff_text=json.dumps(cycle.get("edit_summary", [])),
+            diff_text=json.dumps(gate_changes),
             f1_before=gate.get("value_before"),
             f1_after=gate.get("value_after"),
         )
@@ -241,6 +246,7 @@ def _sync_cycle(conn, exp_id: str, cycle: dict[str, Any]) -> None:
     status = str(cycle.get("status", "open"))
     if status not in {
         "open", "baseline", "accepted", "skipped", "no_misalignments", "failed", "stopped",
+        "stacked",
     }:
         status = "open"
     conn.execute(

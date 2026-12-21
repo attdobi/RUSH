@@ -1,0 +1,404 @@
+"""Routers and the answer log. Every SDK client here is a local fake; no test
+in this file opens a network connection."""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from PIL import Image
+
+from pipeline.tree import answers as ans
+from pipeline.tree.model import NO, UNKNOWN, YES, question_id
+
+Q1 = ans.Question(question_id("Is any visible text garbled?"), "Is any visible text garbled?")
+Q2 = ans.Question(question_id("Does a hand show six fingers?"), "Does a hand show six fingers?")
+
+
+@pytest.fixture()
+def image(tmp_path: Path) -> ans.ImageRef:
+    path = tmp_path / "img.png"
+    Image.new("RGB", (64, 48), color=(120, 30, 30)).save(path, format="PNG")
+    return ans.ImageRef(image_id="img_1", path=path, sha256="a" * 64)
+
+
+def _reply(*pairs: tuple[ans.Question, str, float]) -> str:
+    return json.dumps({"answers": [
+        {"name": q.question_id, "answer": a, "probability": p} for q, a, p in pairs
+    ]})
+
+
+# ---------------------------------------------------------------------------
+# Parsing
+
+
+def test_parse_router_answers_accepts_the_contract_and_its_cousins() -> None:
+    contract = json.loads(_reply((Q1, "yes", 0.9), (Q2, "no", 0.2)))
+    answers, probs = ans.parse_router_answers(contract, [Q1, Q2])
+    assert answers == {Q1.question_id: YES, Q2.question_id: NO}
+    assert probs == {Q1.question_id: 0.9, Q2.question_id: 0.2}
+
+    as_map, _ = ans.parse_router_answers({Q1.question_id: "No", Q2.question_id: True}, [Q1, Q2])
+    assert as_map == {Q1.question_id: NO, Q2.question_id: YES}
+
+    lone, lone_p = ans.parse_router_answers({"answer": "yes", "probability": 7}, [Q1])
+    assert lone == {Q1.question_id: YES} and lone_p == {Q1.question_id: 1.0}
+
+    unnamed, _ = ans.parse_router_answers([{"answer": "no"}], [Q1])
+    assert unnamed == {Q1.question_id: NO}
+
+
+def test_parse_router_answers_never_guesses() -> None:
+    partial, _ = ans.parse_router_answers(json.loads(_reply((Q1, "yes", 0.9))), [Q1, Q2])
+    assert partial == {Q1.question_id: YES, Q2.question_id: UNKNOWN}
+    junk, _ = ans.parse_router_answers("not json at all", [Q1])
+    assert junk == {Q1.question_id: UNKNOWN}
+    hedged, _ = ans.parse_router_answers(
+        {"answers": [{"name": Q1.question_id, "answer": "maybe"}]}, [Q1])
+    assert hedged == {Q1.question_id: UNKNOWN}
+    # Two unnamed entries for two questions cannot be matched safely.
+    blind, _ = ans.parse_router_answers([{"answer": "yes"}, {"answer": "no"}], [Q1, Q2])
+    assert set(blind.values()) == {UNKNOWN}
+
+
+def test_router_prompt_carries_the_questions_and_schema() -> None:
+    block = ans.render_questions_block([Q1, Q2])
+    assert Q1.question_id in block and Q2.text in block
+    ontology = ans.router_ontology((112, 112))
+    assert ontology.response_keys == ("answers",) and ontology.max_image_size == (112, 112)
+    assert ontology.system_prompt == ans.ROUTER_SYSTEM_PROMPT
+    item = ans.ROUTER_RESPONSE_SCHEMA["properties"]["answers"]["items"]
+    assert item["properties"]["answer"]["enum"] == [YES, NO]
+
+
+# ---------------------------------------------------------------------------
+# The answer log
+
+
+def test_answer_store_caches_persists_and_splits_usage(tmp_path: Path, image: ans.ImageRef) -> None:
+    path = tmp_path / "answers.jsonl"
+    store = ans.AnswerStore(path)
+    call = ans.RouterCall(
+        model_id="m1", image_id=image.image_id, image_key=image.key,
+        question_ids=[Q1.question_id, Q2.question_id],
+        answers={Q1.question_id: YES, Q2.question_id: NO},
+        probabilities={Q1.question_id: 0.8, Q2.question_id: None},
+        input_tokens=1000, output_tokens=40, cost_usd=0.002, call_id="c1",
+    )
+    rows = store.put_call(call, phase="fit", k=2)
+    assert [r.cost_usd for r in rows] == [0.001, 0.001] and rows[0].input_tokens == 500
+    assert store.has(image.key, Q1.question_id, "m1") and not store.has(image.key, Q1.question_id, "m2")
+    assert store.answers_for(image.key, "m1") == {Q1.question_id: YES, Q2.question_id: NO}
+    assert store.get(image.key, Q2.question_id, "m1").phase == "fit"
+
+    reloaded = ans.AnswerStore(path)
+    assert len(reloaded) == 2 and reloaded.get(image.key, Q1.question_id, "m1").probability == 0.8
+    assert len(path.read_text().splitlines()) == 2
+    # The cache key is the file's sha256, not the sample id.
+    assert reloaded.has("a" * 64, Q1.question_id, "m1")
+    assert ans.ImageRef(image_id="x").key == "x"
+
+
+def test_fake_router_is_deterministic_and_counts_calls(image: ans.ImageRef) -> None:
+    router = ans.FakeRouter("m1")
+    first, second = router.ask(image, [Q1, Q2]), router.ask(image, [Q1, Q2])
+    assert first.answers == second.answers and first.source == "dryrun" and first.cost_usd == 0.0
+    assert (router.n_calls, router.n_questions) == (2, 4)
+    planted = ans.FakeRouter("m1", strategy=lambda model, img, q: q.question_id == Q1.question_id)
+    assert planted.ask(image, [Q1, Q2]).answers == {Q1.question_id: YES, Q2.question_id: NO}
+
+
+def test_ask_many_keeps_job_order_and_stamps_call_ids(image: ans.ImageRef) -> None:
+    routers = [ans.FakeRouter(f"m{i}") for i in range(6)]
+    calls = ans.ask_many([(r, image, [Q1]) for r in routers], concurrency=3)
+    assert [c.model_id for c in calls] == [f"m{i}" for i in range(6)]
+    assert len({c.call_id for c in calls}) == 6 and all(c.call_id for c in calls)
+    assert ans.ask_many([]) == []
+
+
+def test_ask_many_gives_each_local_model_its_own_single_worker(image: ans.ImageRef) -> None:
+    """A local model answers one request at a time on its card, while hosted
+    routers and the other local model keep running beside it."""
+    lock = threading.Lock()
+    inflight: dict[str, int] = {}
+    peak: dict[str, int] = {}
+    overlap = {"hosted_with_local": False, "local_with_local": False}
+
+    class _Tracked(ans.FakeRouter):
+        def ask(self, image: ans.ImageRef, questions: Any) -> ans.RouterCall:
+            with lock:
+                inflight[self.model_id] = inflight.get(self.model_id, 0) + 1
+                peak[self.model_id] = max(peak.get(self.model_id, 0), inflight[self.model_id])
+                busy = {m for m, n in inflight.items() if n > 0}
+                local_busy = {m for m in busy if m.startswith("local/")}
+                if local_busy and busy - local_busy:
+                    overlap["hosted_with_local"] = True
+                if len(local_busy) > 1:
+                    overlap["local_with_local"] = True
+            time.sleep(0.02)
+            try:
+                return super().ask(image, questions)
+            finally:
+                with lock:
+                    inflight[self.model_id] -= 1
+
+    routers = [_Tracked("openai/hosted-a"), _Tracked("local/card-one"),
+               _Tracked("google/hosted-b"), _Tracked("local/card-two")]
+    jobs = [(router, image, [Q1]) for _ in range(6) for router in routers]
+    calls = ans.ask_many(jobs, concurrency=4)
+
+    assert [c.model_id for c in calls] == [router.model_id for router, _, _ in jobs]
+    assert len({c.call_id for c in calls}) == len(jobs)
+    assert peak["local/card-one"] == 1 and peak["local/card-two"] == 1
+    assert overlap == {"hosted_with_local": True, "local_with_local": True}
+    assert ans.router_lane(routers[0]) is None
+    assert ans.router_lane(routers[1]) == "local/card-one"
+
+
+# ---------------------------------------------------------------------------
+# Registry routers (the three provider request shapes, faked)
+
+
+class _OpenAI:
+    def __init__(self, text: str, fail: Exception | None = None) -> None:
+        self.calls: list[dict[str, Any]] = []
+        outer = self
+
+        class _Completions:
+            def create(self, **kwargs: Any) -> Any:
+                outer.calls.append(kwargs)
+                if fail is not None:
+                    raise fail
+                return SimpleNamespace(
+                    id="r", model="m", choices=[SimpleNamespace(
+                        finish_reason="stop", message=SimpleNamespace(content=text))],
+                    usage=SimpleNamespace(prompt_tokens=900, completion_tokens=30,
+                                          total_tokens=930),
+                )
+
+        self.chat = SimpleNamespace(completions=_Completions())
+
+
+class _Anthropic:
+    def __init__(self, text: str) -> None:
+        self.calls: list[dict[str, Any]] = []
+        outer = self
+
+        class _Messages:
+            def create(self, **kwargs: Any) -> Any:
+                outer.calls.append(kwargs)
+                return SimpleNamespace(
+                    id="m", model="m", stop_reason="end_turn",
+                    content=[SimpleNamespace(type="text", text=text)],
+                    usage=SimpleNamespace(input_tokens=800, output_tokens=25),
+                )
+
+        self.messages = _Messages()
+
+
+class _Gemini:
+    def __init__(self, text: str) -> None:
+        self.calls: list[dict[str, Any]] = []
+        outer = self
+
+        class _Models:
+            def generate_content(self, **kwargs: Any) -> Any:
+                outer.calls.append(kwargs)
+                part = SimpleNamespace(text=text)
+                return SimpleNamespace(
+                    text=text,
+                    candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]),
+                                                finish_reason="STOP")],
+                    usage_metadata=SimpleNamespace(prompt_token_count=700,
+                                                   candidates_token_count=20,
+                                                   total_token_count=720),
+                )
+
+        self.models = _Models()
+
+
+@pytest.mark.parametrize(
+    ("model_id", "fake"),
+    [("openai/gpt-6-luna-low", _OpenAI), ("anthropic/claude-haiku-5-5-low", _Anthropic),
+     ("google/gemini-3.5-flash-lite", _Gemini)],
+)
+def test_registry_router_asks_with_the_router_prompt(model_id, fake, image: ans.ImageRef) -> None:
+    client = fake(_reply((Q1, "yes", 0.91), (Q2, "no", 0.07)))
+    router = ans.RegistryRouter(model_id, client=client)
+    call = router.ask(image, [Q1, Q2])
+
+    assert call.error is None and call.model_id == model_id and call.image_key == "a" * 64
+    assert call.answers == {Q1.question_id: YES, Q2.question_id: NO}
+    assert call.probabilities[Q1.question_id] == pytest.approx(0.91)
+    assert call.input_tokens and call.output_tokens and call.cost_usd and call.cost_usd > 0
+    assert len(client.calls) == 1
+    sent = json.dumps(client.calls[0], default=str)
+    # The questions and the router instructions are in the request; the
+    # knowledge-graph labeling prompt is not.
+    assert Q1.question_id in sent and Q2.text in sent
+    assert "decision-tree router" in sent
+    assert "policy_node" not in sent
+
+
+def test_registry_router_turns_failures_into_unknown(image: ans.ImageRef) -> None:
+    broken = ans.RegistryRouter("openai/gpt-6-luna-low", client=_OpenAI("", fail=ValueError("boom")))
+    failed = broken.ask(image, [Q1])
+    assert failed.answers == {Q1.question_id: UNKNOWN} and failed.error.startswith("provider_error")
+
+    prose = ans.RegistryRouter("openai/gpt-6-luna-low", client=_OpenAI("I cannot tell."))
+    assert prose.ask(image, [Q1]).error in {"parse_failed", "no_usable_answers"}
+
+    no_file = ans.RegistryRouter("openai/gpt-6-luna-low", client=_OpenAI("{}"))
+    assert no_file.ask(ans.ImageRef(image_id="x"), [Q1]).error == "no_image_path"
+    with pytest.raises(ValueError):
+        no_file.ask(image, [])
+    with pytest.raises(KeyError):
+        ans.RegistryRouter("openai/not-a-model")
+
+
+# ---------------------------------------------------------------------------
+# OpenAI Decisions router (shape from the public guide; never called live)
+
+
+class _Decisions:
+    def __init__(self, response: Any) -> None:
+        self.payloads: list[dict[str, Any]] = []
+        outer = self
+
+        class _Resource:
+            def create(self, **payload: Any) -> Any:
+                outer.payloads.append(payload)
+                return response
+
+        self.decisions = _Resource()
+
+
+def test_decisions_router_builds_predicates_and_thresholds(image: ans.ImageRef) -> None:
+    response = {
+        "answers": [
+            {"type": "predicate", "name": Q1.question_id, "probability": 0.83},
+            {"type": "refusal", "name": Q2.question_id},
+        ],
+        "usage": {"input_tokens": 1200, "input_tokens_details": {"cached_tokens": 200}},
+    }
+    client = _Decisions(response)
+    router = ans.DecisionsRouter(client=client)
+    call = router.ask(image, [Q1, Q2])
+
+    payload = client.payloads[0]
+    assert payload["model"] == "gpt-6-luna"
+    assert payload["questions"] == [
+        {"type": "predicate", "name": Q1.question_id, "instructions": Q1.text},
+        {"type": "predicate", "name": Q2.question_id, "instructions": Q2.text},
+    ]
+    parts = payload["input"][0]["content"]
+    assert parts[0]["type"] == "input_text"
+    assert parts[1]["type"] == "input_image" and parts[1]["image_url"].startswith("data:image/")
+    assert call.answers == {Q1.question_id: YES, Q2.question_id: UNKNOWN}  # refusal stays unknown
+    assert call.output_tokens == 0 and call.cached_input_tokens == 200
+    # $0.10 per 1M uncached input tokens, cached at a tenth, output free.
+    assert call.cost_usd == pytest.approx((1000 + 200 * 0.1) * 0.10 / 1_000_000)
+
+
+def test_decisions_router_edges(image: ans.ImageRef) -> None:
+    low = ans.DecisionsRouter(client=_Decisions(SimpleNamespace(
+        answers=[SimpleNamespace(type="predicate", name=Q1.question_id, probability=0.49)],
+        usage=SimpleNamespace(input_tokens=10, input_tokens_details=None),
+    )))
+    assert low.ask(image, [Q1]).answers == {Q1.question_id: NO}
+
+    class _Raw:  # an SDK without a typed decisions resource
+        def __init__(self) -> None:
+            self.seen: list[tuple[str, dict]] = []
+
+        def post(self, path: str, *, body: dict, cast_to: Any) -> dict:
+            self.seen.append((path, body))
+            return {"answers": [], "usage": {}}
+
+    raw = _Raw()
+    empty = ans.DecisionsRouter(client=raw).ask(image, [Q1])
+    assert raw.seen[0][0] == "/decisions" and empty.error == "no_usable_answers"
+
+    with pytest.raises(KeyError):
+        ans.DecisionsRouter("decisions/unknown")
+    with pytest.raises(ValueError, match="at most"):
+        ans.DecisionsRouter(client=_Decisions({})).ask(
+            image, [ans.Question(f"q{i}", "?") for i in range(401)])
+
+
+def test_decisions_router_prices_cache_writes(image: ans.ImageRef) -> None:
+    # Since general availability the shared input is cached by default and
+    # cache writes are billed; they are reported inside input_tokens.
+    response = {
+        "answers": [{"type": "predicate", "name": Q1.question_id, "probability": 0.2}],
+        "usage": {"input_tokens": 1500, "input_tokens_details": {
+            "cached_tokens": 0, "cache_write_tokens": 1100}},
+    }
+    call = ans.DecisionsRouter(client=_Decisions(response)).ask(image, [Q1])
+    assert call.cache_creation_input_tokens == 1100
+    assert call.probabilities == {Q1.question_id: 0.2} and call.answers[Q1.question_id] == NO
+    assert call.cost_usd == pytest.approx((400 + 1100 * 1.25) * 0.10 / 1_000_000)
+
+
+def test_fake_router_takes_a_probability_from_its_strategy(image: ans.ImageRef) -> None:
+    router = ans.FakeRouter("m1", strategy=lambda model, img, q: 0.8 if q is Q1 else 0.1)
+    call = router.ask(image, [Q1, Q2])
+    assert call.answers == {Q1.question_id: YES, Q2.question_id: NO}
+    assert call.probabilities == {Q1.question_id: 0.8, Q2.question_id: 0.1}
+
+
+def test_build_router_dispatches_by_id() -> None:
+    assert isinstance(ans.build_router("decisions/gpt-6-luna", client=object()), ans.DecisionsRouter)
+    assert isinstance(
+        ans.build_router("openai/gpt-6-luna-low", client=_OpenAI("{}")), ans.RegistryRouter)
+    known = ans.known_router_ids()
+    assert "decisions/gpt-6-luna" in known and "anthropic/claude-haiku-5-5-low" in known
+
+
+def test_decisions_router_through_the_real_sdk_on_loopback(image: ans.ImageRef) -> None:
+    """The installed openai SDK, pointed at a local fake server: the generic
+    POST path must hand back the parsed reply (a bare ``dict`` cast made the
+    SDK raise after the billed request had gone out)."""
+    import http.server
+
+    openai = pytest.importorskip("openai")
+    seen: list[dict[str, Any]] = []
+    reply = {
+        "answers": [{"type": "predicate", "name": Q1.question_id, "probability": 0.91}],
+        "usage": {"input_tokens": 1400,
+                  "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 1200}},
+    }
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append({"path": self.path, "body": json.loads(body)})
+            data = json.dumps(reply).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = openai.OpenAI(api_key="test-key", max_retries=0,
+                               base_url=f"http://127.0.0.1:{server.server_port}/v1")
+        call = ans.DecisionsRouter(client=client).ask(image, [Q1])
+    finally:
+        server.shutdown()
+    assert len(seen) == 1 and seen[0]["path"] == "/v1/decisions"
+    assert seen[0]["body"]["questions"][0]["name"] == Q1.question_id
+    assert call.error is None and call.answers == {Q1.question_id: YES}
+    assert call.probabilities == {Q1.question_id: 0.91}
+    assert call.input_tokens == 1400 and call.cache_creation_input_tokens == 1200
+    assert call.cost_usd == pytest.approx((200 + 1200 * 1.25) * 0.10 / 1_000_000)

@@ -164,6 +164,11 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
             send_api_error(self, exc)
 
 
+class RushHTTPServer(ThreadingHTTPServer):
+    # The tunnel opens a burst of connections for both policy versions on page load.
+    request_queue_size = 128
+
+
 def create_server(
     *,
     host: str = "127.0.0.1",
@@ -183,4 +188,4 @@ def create_server(
         registry=active_registry,
         started_at=started_at,
     )
-    return ThreadingHTTPServer((host, port), handler_cls)
+    return RushHTTPServer((host, port), handler_cls)
