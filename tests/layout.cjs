@@ -30,7 +30,9 @@ const assert = require('node:assert/strict');
   assert.equal(await page.locator('.model-select-input:checked').count(),5);
   assert.equal(await page.locator('.model-pick--local .model-select-input:checked').count(),0);
   await page.click('#resetPanel');
-  assert.equal(await page.locator('.model-select-input:checked').count(),3);
+  assert.deepEqual(await page.locator('.model-select-input:checked').evaluateAll(nodes => nodes.map(n => n.value).sort()),
+    ['google/gemini-3.1-flash-lite', 'openai/gpt-6-luna-low']);
+  assert.equal(await page.locator('#panelEstimate').textContent(),'2 selected · $3.30 per 1,000 items');
   // The run's progress opens on recall against false positives; one metric over the cycles is the fallback.
   await page.waitForSelector('#experimentTrade svg, #experimentChart svg');
   await snap('history','#run-history');await snap('ledger','#experimentLedger');

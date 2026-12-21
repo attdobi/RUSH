@@ -331,8 +331,7 @@
   }
 
   // ---- many trees, merged ------------------------------------------------------
-  // Attila, 2026-12-20: grow several trees with different seeds and merge them, "very useful for
-  // proving convergence ... we should settle of the same set of rules and decision paths". The
+  // Grow trees from several seeds and compare decision paths after merging. The
   // forest record (data/tree-forests/<id>/forest.json, schema rush.tree_forest.v1) holds the trees,
   // the merges, every question's rule and the convergence numbers. The tree shown first is the
   // merge that passed the gate against the best single tree (the higher validation accuracy, the
@@ -345,7 +344,7 @@
       passing.sort((a, b) => acc(b) - acc(a) || (a.kind === 'merge-llm' ? -1 : b.kind === 'merge-llm' ? 1 : 0));
       return versions.indexOf(passing[0]);
     }
-    const best = versions.findIndex(v => v.name === forest.best_single_by_validation_accuracy);
+    const best = versions.findIndex(v => v.key === forest.best_single_by_validation_accuracy);
     return best >= 0 ? best : 0;
   }
 
@@ -354,9 +353,9 @@
     const names = Object.keys(trees).filter(name => trees[name]?.tree?.schema === TREE_SCHEMA)
       .sort((a, b) => (Number(a.replace(/\D/g, '')) || 0) - (Number(b.replace(/\D/g, '')) || 0));
     if (!names.length) return false;
-    const seeds = new Map((forest.runs || []).map(run => [run.tree, run.seed]));
+    const runs = new Map((forest.runs || []).map(run => [run.tree, run]));
     const versions = names.map((name, i) => ({
-      name: `Tree ${i + 1}`, key: name, kind: 'single', seed: seeds.get(name) ?? null,
+      name: `Tree ${i + 1}`, key: name, kind: 'single', run: runs.get(name),
       tree: normalizeTree(trees[name].tree), scores: trees[name].scores || {},
       cycle: null, added: new Set(), split: null, gate: null, validation: null
     }));
@@ -716,20 +715,38 @@
     els.banner.innerHTML = banner;
   }
 
+  function forestBudgetNote(version) {
+    if (version.run?.status !== 'stopped_budget') return '';
+    const cap = state.forest.per_tree_max_cost_usd;
+    const cost = version.run.cost_usd;
+    return `${version.name} stopped at its ${isNum(cap) ? `${money(cap)} ` : ''}budget limit.${isNum(cost) ? ` Recorded cost was ${money(cost)}.` : ''}`;
+  }
+
+  function forestMergeModel() {
+    const { model, effort } = state.forest.merges?.llm || {};
+    const id = model || state.forest.merge_model;
+    if (!id) return 'a model';
+    // The merge can override the reasoning effort in the model preset.
+    const base = String(id).replace(/-(none|minimal|low|medium|high|xhigh)$/, '');
+    return effort ? `${modelLabel(base)} (${effort} effort)` : modelLabel(id);
+  }
+
   function forestVersionNote(version) {
     const tree = version.tree;
     const size = `${plural(tree.leaves, 'leaf', 'leaves')}, ${plural(tree.questions, 'question')}, depth ${tree.depth}`;
     const best = bestSingle();
     if (version.kind === 'single') {
-      return `${version.name} of ${singleCount()}, grown on its own${version.seed != null ? ` with seed ${version.seed}` : ''}${version === best ? '; the best single tree on the validation items' : ''}. ${size}.`;
+      const seed = version.run?.seed;
+      const note = `${version.name} of ${singleCount()}${seed != null ? `, seed ${seed}` : ''}. ${size}.`;
+      return [note, version === best ? 'Highest validation accuracy among single trees.' : '', forestBudgetNote(version)].filter(Boolean).join(' ');
     }
     const how = version.kind === 'merge-fit'
-      ? `Fitted over the questions of all ${singleCount()} trees, from a fresh read of the training images`
-      : `Written by ${version.key === 'llm' && state.forest.merge_model ? modelLabel(state.forest.merge_model) : 'a model'} from the ${singleCount()} trees, using only their questions`;
+      ? `The fitted merge uses training answers from the shared readout of all ${singleCount()} trees.`
+      : `${forestMergeModel()} combined questions from the ${singleCount()} trees.`;
     const gate = version.gateVsBest
-      ? (version.gateVsBest.pass ? `; it passed the gate against ${best ? best.name : 'the best single tree'}` : `; it did not pass the gate against ${best ? best.name : 'the best single tree'}`)
+      ? ` It ${version.gateVsBest.pass ? 'passed' : 'did not pass'} the gate against ${best ? best.name : 'the best single tree'}.`
       : '';
-    return `${how}${gate}. ${size}.`;
+    return `${how}${gate} ${size}.`;
   }
   function modelLabel(id) {
     return window.rushRunPicker?.modelName ? window.rushRunPicker.modelName(String(id)) : String(id).split('/').pop();
@@ -756,7 +773,7 @@
           : item.kind !== 'single' ? (item.gateVsBest?.pass ? 'passed the gate' : 'did not pass the gate')
             : item.key === state.forest.best_single_by_validation_accuracy ? 'best single tree' : '';
         return `<button type="button" class="tvf-card${item.kind !== 'single' ? ' is-merge' : ''}" data-tv-version="${position}" aria-pressed="${position === state.index}" title="${esc(forestVersionNote(item))}">
-            ${miniTreeSvg(item.tree)}<b>${esc(item.name)}</b><small>${isNum(acc) ? `${pct(acc)} on validation` : `${plural(item.tree.leaves, 'leaf', 'leaves')}`}</small>${tag ? `<i>${esc(tag)}</i>` : ''}</button>`;
+            ${miniTreeSvg(item.tree)}<b>${esc(item.name)}</b><small>${isNum(acc) ? `${pct(acc)} on validation` : `${plural(item.tree.leaves, 'leaf', 'leaves')}`}</small>${tag ? `<i>${esc(tag)}</i>` : ''}${item.run?.status === 'stopped_budget' ? '<small>Stopped at budget limit</small>' : ''}</button>`;
       }).join('');
       els.versions.innerHTML = `<div class="tvf-strip" role="group" aria-label="Trees and their merges">${cards}</div>
         <p class="tv-version-note">${esc(forestVersionNote(version))}</p>`;
@@ -1187,15 +1204,17 @@
 
   // ---- render: outline -------------------------------------------------------
 
-  function outlineNode(node, version) {
+  function outlineNode(node, version, branch = '') {
     const fresh = version.added.has(node.id) || version.split === node.id ? ' is-new' : '';
+    // Keep the branch label inside this row so children inherit only the list indent.
+    const badge = branch ? `<span class="tv-ol-branch is-${branch}">${branch === 'yes' ? 'Yes' : 'No'}</span>` : '';
     if (node.kind === 'leaf') {
-      return `<button type="button" class="tv-ol-leaf${fresh}" data-tv-node="${esc(node.id)}"><span class="tv-ol-arrow" aria-hidden="true">→</span><b>${esc(fullLabel(node.label))}</b></button>`;
+      return `<button type="button" class="tv-ol-leaf${fresh}" data-tv-node="${esc(node.id)}">${badge}<span class="tv-ol-arrow" aria-hidden="true">→</span><b>${esc(fullLabel(node.label))}</b></button>`;
     }
-    return `<button type="button" class="tv-ol-q${fresh}" data-tv-node="${esc(node.id)}"><b>Q${state.qNumber.get(node.id) || ''}</b><span>${esc(node.question)}</span></button>
+    return `<button type="button" class="tv-ol-q${fresh}" data-tv-node="${esc(node.id)}">${badge}<b>Q${state.qNumber.get(node.id) || ''}</b><span class="tv-ol-question">${esc(node.question)}</span></button>
       <ul>
-        <li><span class="tv-ol-branch is-yes">Yes</span><div>${outlineNode(node.yes, version)}</div></li>
-        <li><span class="tv-ol-branch is-no">No</span><div>${outlineNode(node.no, version)}</div></li>
+        <li>${outlineNode(node.yes, version, 'yes')}</li>
+        <li>${outlineNode(node.no, version, 'no')}</li>
       </ul>`;
   }
 
@@ -1219,18 +1238,21 @@
 
   // ---- render: details panel and the walk ------------------------------------
 
-  function classMix(stats) {
-    const counts = stats?.class_counts && typeof stats.class_counts === 'object' ? Object.entries(stats.class_counts) : [];
+  function classMix(node) {
+    // A question's own stats describe the leaf it replaced. Use the same leaf
+    // totals as the branch widths and the panel's fraction for this version.
+    const counts = Object.entries(node.flow?.counts || {});
     const rows = counts.map(([label, count]) => [label, Number(count) || 0]).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1]);
     if (!rows.length) return '';
     const total = rows.reduce((sum, [, count]) => sum + count, 0);
+    if (total !== node.flow.n) return '';
     const shown = rows.slice(0, 6);
     const rest = rows.slice(6).reduce((sum, [, count]) => sum + count, 0);
     const bar = ([label, count]) => `<li><span class="tv-mix-label">${esc(fullLabel(label))}</span><span class="tv-mix-track"><i style="width:${Math.max(2, (count / rows[0][1]) * 100).toFixed(1)}%"></i></span><span class="tv-mix-n">${count}</span></li>`;
     return `<div class="tv-block">
-        <h5>Training answers that reached this node</h5>
+        <h5>Recorded training answers by label</h5>
         <ul class="tv-mix" aria-label="Reference labels of the training answers at this node">${shown.map(bar).join('')}${rest ? `<li><span class="tv-mix-label">Other labels</span><span class="tv-mix-track"></span><span class="tv-mix-n">${rest}</span></li>` : ''}</ul>
-        <p class="tv-fine">${total} in total, counted once per router.</p>
+        <p class="tv-fine">${total} in total${node.kind === 'question' ? ', summed across the leaves below' : ' at this leaf'}. Each router counts separately.</p>
       </div>`;
   }
 
@@ -1314,7 +1336,7 @@
         ${node.defaultBranch ? `<p class="tv-fine">When a router gives no usable answer, the tree follows the <b>${esc(node.defaultBranch)}</b> branch.</p>` : ''}
         ${forestRuleNote(node)}
         ${provenance(node)}
-        ${classMix(node.stats || (node.flow ? { class_counts: node.flow.counts } : null))}
+        ${classMix(node)}
         ${node.depth ? `<div class="tv-block"><h5>How an image gets here</h5>${pathList(node.id)}</div>` : ''}`;
       return;
     }
@@ -1324,7 +1346,7 @@
         ? `<div class="tv-block"><h5>The decision path</h5>${pathList(node.id)}<p class="tv-fine">These ${plural(node.depth, 'answer')} always end at this leaf.</p></div>`
         : '<p class="tv-fine">The tree has no question yet, so every image gets this label.</p>'}
       ${provenance(node)}
-      ${classMix(node.stats)}`;
+      ${classMix(node)}`;
   }
 
   function tracePanel() {
@@ -1552,7 +1574,7 @@
       .sort((a, b) => b.n - a.n || ruleNumber(a.rule) - ruleNumber(b.rule));
     if (!rules.length) return '';
     const row = ({ rule, n }) => `<tr>
-        <th scope="row"><span class="tvf-swatch ${toneClass(rule)}"></span><span class="tvf-rule-text" title="${esc(ruleText(rule))}">${esc(ruleText(rule))}</span></th>
+        <th scope="row"><span class="tvf-rule"><span class="tvf-swatch ${toneClass(rule)}"></span><span class="tvf-rule-text">${esc(ruleText(rule))}</span></span></th>
         <td class="tvf-count">${n}/${singles.length}</td>
         ${cols.map(v => {
           const has = uses.get(v.key).has(rule);
@@ -1576,11 +1598,28 @@
   }
 
   // How each tree and merge scored, with the gate's verdict on the merges.
+  function forestSampleNote() {
+    const forest = state.forest;
+    const n = current().scores?.benchmark?.n_samples;
+    const routers = forest.models?.length;
+    if (!Number.isInteger(n) || n <= 0) return '';
+    const same = state.versions.every(v => v.scores?.benchmark?.n_samples === n);
+    const scope = same ? 'per tree' : `for ${current().name}`;
+    const full = forest.status === 'completed' && !forest.readout?.errors && !forest.readout?.stopped;
+    const detail = full && routers && n % routers === 0
+      ? ` (${plural(n / routers, 'image')} × ${plural(routers, 'router')})` : '';
+    return `Benchmark accuracy counts ${plural(n, 'answer')} ${scope}${detail}.`;
+  }
+
   function renderForestValue() {
     const forest = state.forest;
     const head = `<header class="tv-card-head"><div><span class="ui-kicker">Value</span><h4>How each tree scored</h4></div></header>`;
     const best = bestSingle();
-    const rateWord = forest.positive_class ? 'recall and false positives of the positive class' : 'recall and false positives averaged over the classes';
+    const rates = forest.positive_class ? 'for the positive class' : 'averaged across classes';
+    const readout = forest.readout;
+    const shared = forest.live && readout?.calls > 0
+      ? `The shared readout used ${readout.calls.toLocaleString('en-US')} calls${isNum(readout.cost_usd) ? ` ($${readout.cost_usd.toFixed(2)})` : ''} across all sets.` : '';
+    const notes = [shared, ...state.versions.map(forestBudgetNote)].filter(Boolean).join(' ');
     const rows = state.versions.map((v, position) => {
       const val = v.scores?.validation || {};
       const bench = v.scores?.benchmark || {};
@@ -1594,11 +1633,11 @@
     }).join('');
     const reason = state.versions.filter(v => v.kind !== 'single' && v.gateVsBest?.reason).map(v => `<p class="tv-fine"><b>${esc(v.name)}:</b> ${esc(v.gateVsBest.reason)}</p>`).join('');
     els.value.innerHTML = `${head}
-      <p class="tv-card-lede">Accuracy, ${esc(rateWord)}, on the validation items that the gate uses, and accuracy on the benchmark (test) items read once at the end. A merge is kept only if it passes the same gate against the best single tree; the benchmark never picks the tree.</p>
+      <p class="tv-card-lede">${esc(forestSampleNote())} Validation accuracy also counts each router separately. Validation recall and false positives use the panel vote, ${rates}. The gate compares each merge with the best single tree on validation.</p>
       <div class="tvf-table-scroll" tabindex="0" role="region" aria-label="Scores of each tree">
         <table class="tvf-table"><thead><tr><th scope="col">Tree</th><th scope="col">Validation accuracy</th><th scope="col">Recall</th><th scope="col">False positives</th><th scope="col">Benchmark (test) accuracy</th><th scope="col">Questions</th><th scope="col">Gate</th></tr></thead>
         <tbody>${rows}</tbody></table>
-      </div>${reason}`;
+      </div>${notes ? `<p class="tv-fine">${esc(notes)}</p>` : ''}${reason}`;
   }
 
   function renderConvergence() {

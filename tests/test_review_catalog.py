@@ -52,9 +52,10 @@ def test_about_examples_are_in_the_judge_picker():
     about = (WEB / "about.js").read_text()
     examples = about.split("const comparison = new Set([", 1)[1].split("]);", 1)[0]
     featured = re.findall(r"'([^']+)'", examples)
-    # Eight alternatives plus 3.5 Flash-Lite and Helium, the other candidates
-    # for the Gemini default.
-    assert len(featured) == 10
+    # Haiku stays in the price comparison after leaving the default panel.
+    assert len(featured) == len(set(featured)) == 11
+    assert "anthropic/claude-haiku-5-5-low" in featured
+    assert "{ id: 'anthropic/claude-haiku-5-5-low', checked: false }" in picker
     assert set(featured) <= set(ids)
 
 

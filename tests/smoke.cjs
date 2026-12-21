@@ -145,14 +145,15 @@ async function testScreen(browser, width, height) {
     await go('/?demo=genai#about-prices');
     await at('#input-size').waitFor();
     const picks = await at('.prices tbody code').allTextContents();
-    const core = ['anthropic/claude-haiku-5-5-low','google/gemini-3.1-flash-lite','openai/gpt-6-luna-low'];
+    const core = ['google/gemini-3.1-flash-lite','openai/gpt-6-luna-low'];
+    const extended = [...core,'anthropic/claude-haiku-5-5-low','anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort();
     const frontier = ['anthropic/claude-opus-5-5-medium','google/gemini-4-carbon-medium','openai/gpt-6.3-astra-medium'];
-    assert.deepEqual(picks.slice(0,3).sort(), core);
+    assert.deepEqual((await at('.prices tbody tr.is-pick code').allTextContents()).sort(), core);
     assert.equal(picks.length, 13);
     assert.ok(picks.every(id => !id.includes('gpt-5') && !id.includes('local/') && (id.endsWith('-flash-lite') || !id.includes('gemini-3'))));
-    assert.equal(await at('#panel-cost strong').textContent(), '$4.50');
+    assert.equal(await at('#panel-cost strong').textContent(), '$3.525');
     await shot('picks');
-    for (const [preset,expected] of [['default',core],['extended',[...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort()],['frontier',frontier]]) {
+    for (const [preset,expected] of [['default',core],['extended',extended],['frontier',frontier]]) {
       await at('#selection').selectOption(preset);
       assert.deepEqual((await at('.prices tbody code').allTextContents()).sort(), expected);
     }
@@ -170,16 +171,25 @@ async function testScreen(browser, width, height) {
     await shot('prices');
     await at('#cost-reset').click();
     assert.deepEqual(await values(), defaults);
+    assert.equal(await at('#panel-cost strong').textContent(), '$3.525');
     await go('/web/?demo=genai#about-knobs');
     await at('#about-parameters[open] #about-knobs').waitFor();
     await fit('parameters');
+    await go('/web/?demo=genai#about-gate');
+    await at('#about-gate[open]').waitFor();
+    await fit('gate reference');
+    await go('/web/?demo=genai#about-rules');
+    await at('[data-stove="4"]').click();
+    assert.match(await at('[data-stove-col="3"]').textContent(), /cold/);
+    await fit('stove comparison');
     await view('loop');
     await spendOff();
     const selected = await checks(false);
     assert.deepEqual(selected,core);
     assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.2-sol-medium');
     assert.equal(await at('#experimentGateModel').inputValue(),'metric_only');
-    assert.match(await at('#panelEstimate').textContent(),/4\.275/);
+    assert.equal(await at('#panelEstimate').textContent(),'2 selected · $3.30 per 1,000 items');
+    assert.equal(await at('#resetPanel small').textContent(),'2 judges');
     assert.equal(await at('#judgeFilter').inputValue(), 'selected');
     assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
     await shot('run');
@@ -203,7 +213,7 @@ async function testScreen(browser, width, height) {
     await shot('frontier');
     await at('#hostedPanel').click();
     const hosted = await checks(false);
-    assert.deepEqual(hosted, [...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort());
+    assert.deepEqual(hosted, extended);
     assert.ok(hosted.every(id => !id.startsWith('local/')));
     await spendOff();
     await fit('hosted');
@@ -230,6 +240,7 @@ async function testScreen(browser, width, height) {
     console.log(width, cost, 'reset, parameters, filters and text restriction passed. Hosted preset', hosted);
     await at('#resetPanel').click();
     assert.deepEqual(await checks(false), selected);
+    assert.equal(await at('#panelEstimate').textContent(),'2 selected · $3.30 per 1,000 items');
     await spendOff();
     // Prompt lab: the policy graph controls, the decision tree, the version history and the
     // compiled policy text. They only read, and never start a run.
@@ -376,6 +387,38 @@ async function testScreen(browser, width, height) {
       if (name !== 'about') await shot(name);
     }
     await checkTheme('light');
+    await go('/web/?demo=genai#findings');
+    await at('#findings-versus').waitFor();
+    assert.match(await at('#findings-title').textContent(), /GenAI/);
+    await at('#decisions-audit .da-runs > summary').click();
+    assert.equal(await at('#decisions-audit .da-run').count(), 5);
+    assert.match(await at('#da-title').textContent(), /GenAI/);
+    await at('#decisions-audit .da-run > summary').first().click();
+    assert.match(await at('#decisions-audit .da-run[open]').textContent(), /zs-20261221T070153-1c0ba9/);
+    await at('#decisions-audit .da-errors > summary').click();
+    assert.equal(await at('#decisions-audit .da-errors tbody tr').count(), 14);
+    assert.doesNotMatch(await at('#decisions-audit .da-errors').textContent(), /undefined/);
+    await fit('GenAI run audit');
+    await at('#decisions-audit .da-runs > summary').click();
+    assert.match(await at('.fx-vs').textContent(), /25 more AI images/);
+    await at('.fx-method summary').click();
+    await fit('GenAI methods');
+    await at('.fx-area-switch a').click();
+    await at('body[data-rush-demo="mnist"] #findings-versus').waitFor();
+    assert.match(await at('#findings-title').textContent(), /MNIST/);
+    await at('#decisions-audit .da-runs > summary').click();
+    assert.equal(await at('#decisions-audit .da-run').count(), 3);
+    assert.match(await at('#da-title').textContent(), /MNIST/);
+    await at('#decisions-audit .da-run > summary').first().click();
+    assert.match(await at('#decisions-audit .da-run[open]').textContent(), /zs-20261221T070242-8d5577/);
+    assert.equal(await at('#decisions-audit .da-errors').count(), 0);
+    await fit('MNIST run audit');
+    await at('#decisions-audit .da-runs > summary').click();
+    assert.doesNotMatch(await at('.fx-vs').textContent(), /25 more AI images/);
+    await at('.fx-method summary').click();
+    assert.match(await at('.fx-method').textContent(), /196 of 200/);
+    await fit('MNIST methods');
+    await shot('mnist-findings');
     console.log(width, 'views passed, optional history files absent', missing.size);
     assert.deepEqual([...problems], []);
   } catch (error) {

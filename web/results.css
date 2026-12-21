@@ -366,6 +366,15 @@ main #benchmarks td[data-col=cost] {font-weight:600}
   main #benchmarks td[data-col=setup]:has(details[open]) {min-width:200px}
 }
 
+/* At the table breakpoint, leave room for all eight columns and long run labels. */
+@media(min-width:1251px) and (max-width:1399px) {
+  main #benchmarks .benchmarks-table :is(td,th):not(:first-child) {padding-left:6px}
+  main #benchmarks .benchmarks-table :is(td,th):not(:last-child) {padding-right:6px}
+  main #benchmarks .benchmarks-table th {white-space:normal}
+  main #benchmarks .benchmarks-table td[data-col=gate] {white-space:normal}
+  main #benchmarks td:is([data-col=run],[data-col=status]) .hint {white-space:normal}
+}
+
 /* 7. Row cards on narrow screens. The table keeps its DOM; each row becomes a compact card.
    Summary and Review cards are wrapping rows, so a long class name moves to the next line instead of overflowing. */
 @media(max-width:1250px) {

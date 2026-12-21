@@ -252,20 +252,21 @@
     </section>
     </div>
     </details>
-    <details class="doc-fold" id="about-gate"><summary><span>The gate: recall and false positives, not F1</span><small>Why one score is not enough, and how far a step may slip</small></summary>
+    <details class="doc-fold" id="about-gate"><summary><span>The research gate · recall and false positives</span><small>Why one score is not enough, and how far a step may slip</small></summary>
     <div class="doc-body">
     <section class="about-section about-section--span">
-      <h3>Each iteration is a step of descent</h3>
-      <p>RUSH tunes the judges’ instructions the way gradient descent tunes weights. The wrong answers on a training batch are the gradient. The drafter turns them into one small edit, a step. The gate decides whether to take the step, by scoring the edited instructions on a fixed validation set.</p>
-      <h3>Development and benchmark (test)</h3>
-      <p>The images are split in two, and the two never overlap. Development is what a run learns from and decides on. The benchmark (test) is held out until the whole job ends, and “validation” only ever means the gate’s set.</p>
+      <h3>How an edit earns its place</h3>
+      <p>RUSH searches for better written instructions. The analogy to gradient descent is that an error suggests a direction for the next edit. The drafter changes words in the policy. Model weights stay fixed.</p>
+      <p>The plot tracks two errors. Move left to flag fewer real photos (lower false-positive rate, FPR). Move down to miss fewer AI images (lower false-negative rate, FNR, equal to 1 − recall). Select a step to see its rule change and both rates. The lower left is best.</p>
+      <h3>Which examples influence the rules?</h3>
       <ul>
-        <li><strong>Training set</strong> (development): a new batch each iteration. The judges’ wrong answers on it are what the drafter learns from.</li>
-        <li><strong>Validation set</strong> (development): fixed when the run starts. The gate scores every proposed edit on it and keeps or rejects the edit. Because it decides, it is read again and again, so its scores flatter the final policy.</li>
-        <li><strong>Benchmark (test)</strong>: held-out images scored only at the end of the job; they never decide anything. The cross-run benchmark keeps the same images for every run, so runs can be compared. The locked benchmark is drawn from the locked pool.</li>
+        <li><strong>Training.</strong> The drafter studies errors here and proposes edits. A tree can add a question where many training examples still disagree. Depth and leaf size limit how narrowly it can split.</li>
+        <li><strong>Validation.</strong> The standard comparison fixes 100 or 200 separate labeled images. The gate reuses them to select edits. That can bias the final score even though the drafter never trains on them.</li>
+        <li><strong>Working benchmark.</strong> We compare finished runs on another 200 images. Repeated comparisons make these results exploratory.</li>
+        <li><strong>Final evaluation.</strong> The GenAI reserve stays sealed until prompts, thresholds and models are frozen.</li>
       </ul>
-      <p>Older runs, the data files and the command-line flags keep earlier names: the validation set appears as test or selection, and the benchmark (test) as holdout or validation.</p>
-      <h3>Why not F1</h3>
+      <p>Older files sometimes call the gate set “test” and the working benchmark “validation”. Check the role in the split plan.</p>
+      <h3>What F1 can hide</h3>
       <p>F1 folds two kinds of error into one number, so it can rise while one of them gets worse. A made-up example with 20 generated and 20 real images:</p>
       <table class="about-compare">
         <thead><tr><th>Measure</th><th>Before</th><th>After</th></tr></thead>
@@ -275,7 +276,7 @@
           <tr><td>Macro F1</td><td>82.2%</td><td>85.0%</td></tr>
         </tbody>
       </table>
-      <p>F1 went up, and four times as many real images were flagged. In trust and safety work a false positive is a real person’s content taken down, so that step must not pass. The gate therefore watches the two rates separately: raise recall and lower false positives, while keeping time and cost down.</p>
+      <p>Macro F1 rose while false alarms quadrupled from one real photo to four. A false alarm can lead to an unwarranted removal. The research gate rejects this step. Cost and latency are measured separately.</p>
       <h3>The rule</h3>
       <p>The gate scores both versions on every image of the validation set. An image the panel leaves undecided, because the judges tie, counts as not flagged: a miss if it is generated, no false alarm if it is real, so an edit cannot look better by leaving hard images undecided. The judges the gate counts are fixed when the run starts. On a two-class set the rates are those of the generated (positive) class; with more classes they are macro averages.</p>
       <ul>
@@ -286,8 +287,8 @@
         <li>The room is never less than one image’s worth of the rate on the counted images.</li>
         <li>The images the edit changed must lean right. Only the validation images whose answer changed are counted, wrong to right against right to wrong, and a one-sided sign test must say more went right than a coin flip would give (p at most 0.10). Four fixed and none broken pass; three and none do not. On 100 images a two- or three-image gain can be luck.</li>
       </ul>
-      <p>Why a fixed amount: the first setting, 5% of the value before, was too strict on a small validation set. With 50 real images one extra false positive moves the rate by 2 points, while 5% of a 10% rate is half a point, and a policy that starts with no false positives would get no room at all. A fixed 3 points means the same on every set: on 50 real images it allows one extra false alarm, on 100 it allows three. Some slack matters: with two objectives, a step that costs a little on one can open the way to a better policy a few iterations later. The amounts are a first choice, to be tested.</p>
-      <p>F1 is still recorded, and the Prompt lab keeps its F1 lanes. Runs from before 20 December 2026 were gated on macro F1. The Run page and the Prompt lab’s Audit part draw each run as a path of missed (1 − recall) against false positives, where the bottom left is better, with the room each step was allowed and the story of what led to each step.</p>
+      <p>A relative tolerance of 5% gives only half a percentage point when FPR starts at 10%, and no room at zero. With 50 real photos a single false alarm moves FPR by two points. The current three-point allowance is a starting value for experiments.</p>
+      <p>F1 is still recorded, and the Prompt lab keeps its F1 lanes. Older workers use macro F1. Check the metric named in the Run settings and the individual run record. The Run page and the Prompt lab’s Audit part draw each run as a path of missed (1 − recall) against false positives, where the bottom left is better, with the room each step was allowed and the story of what led to each step.</p>
     </section>
     </div>
     </details>
@@ -410,7 +411,7 @@
       <table class="about-knob-table">
         <thead><tr><th>Knob</th><th>Default</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td>Judges</td><td>GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.1 Flash-Lite</td><td>Each judge receives the same examples. The default uses the lowest-cost judge from each of three providers. Change the panel to compare two to five models.</td></tr>
+          <tr><td>Judges</td><td>GPT-6 Luna and Gemini 3.1 Flash-Lite</td><td>Each judge receives the same examples. Choose two to five models. Anthropic and local judges are optional.</td></tr>
           <tr><td>Iterations <var>k</var></td><td>5</td><td>Optimization steps per run — each iteration proposes at most one policy edit. Accepted edits mint version <code>v&lt;run&gt;.&lt;k&gt;</code>.</td></tr>
           <tr><td>Training batch <var>N</var></td><td>20</td><td>Fresh seeded mini-batch from the training set, labeled every iteration. Its misalignments are the raw gradient signal.</td></tr>
           <tr><td>Validation set size <var>V</var></td><td>100</td><td>The run's fixed validation set, drawn once at k=0 and reused all run — the gate's yardstick. Older runs call it the test set (<code>--test-n</code>).</td></tr>

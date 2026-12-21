@@ -5,10 +5,6 @@
   // (slow single-GPU models) routinely exceed 30 min, so keep it generous.
   const MAX_POLL_MS = 12 * 60 * 60 * 1000;
 
-  // The cheapest judge per provider. Keep earlier models available for replay.
-  // Attila 2026-12-19: Gemini 3.1 Flash-Lite by default, the bare minimum to start
-  // testing. 3.5 Flash-Lite is its named successor (3.1 shuts down on 2027-05-07)
-  // and Helium stays an option. Swap the checked flags to switch.
   const MODEL_LIST = [
     { id: 'openai/gpt-6.1-terra-low', checked: false },
     { id: 'openai/gpt-6.2-sol-medium', checked: false },
@@ -33,7 +29,7 @@
     { id: 'openai/gpt-5.4-mini-medium', checked: false },
     { id: 'openai/gpt-5.4-mini-low', checked: false },
     { id: 'openai/gpt-6-luna-low', checked: true },
-    { id: 'anthropic/claude-haiku-5-5-low', checked: true },
+    { id: 'anthropic/claude-haiku-5-5-low', checked: false },
     { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
     { id: 'anthropic/claude-opus-5-5-medium', checked: false },
     { id: 'google/gemini-3.6-flash', checked: false },
@@ -42,8 +38,6 @@
     { id: 'local/qwen4-35b-a3b', checked: false },
     { id: 'local/inkling-2-mini', checked: false },
     { id: 'google/gemini-3-flash-preview', checked: false },
-    // Attila 2026-07-07: haiku out of the defaults (too expensive per
-    // unit of quality on this task) — still selectable.
     { id: 'anthropic/claude-haiku-4-5-low', checked: false },
     { id: 'anthropic/claude-haiku-4-5-medium', checked: false },
     { id: 'google/gemini-3.1-flash-lite', checked: true },
@@ -56,13 +50,10 @@
   const defaults = MODEL_LIST.filter(entry => entry.checked).map(entry => entry.id);
   const panels = {
     default: defaults,
-    extended: [...defaults, 'openai/gpt-6.1-terra-low', 'anthropic/claude-sonnet-5-5-medium'],
+    extended: [...defaults, 'anthropic/claude-haiku-5-5-low', 'openai/gpt-6.1-terra-low', 'anthropic/claude-sonnet-5-5-medium'],
     frontier: ['openai/gpt-6.3-astra-medium', 'anthropic/claude-opus-5-5-medium', 'google/gemini-4-carbon-medium']
   };
 
-  // Ordered PROVIDER display groups (Attila's reorg): scan by family, not by
-  // cost tier. Each row still carries a cost-tier BADGE so relative price is
-  // never lost. Within each generation, rows sort by ascending cost.
   const PROVIDER_GROUP_ORDER = ['OpenAI', 'Anthropic', 'Gemini', 'Local / Open'];
 
   function providerGroupFor(modelId) {
@@ -99,7 +90,7 @@
   // Only models that differ from LOCAL_REASONING_FALLBACK are listed. Mirrors
   // local_reasoning_choices / local_reasoning_default in
   // pipeline/providers/registry.py; tests/test_local_reasoning_levels.py
-  // keeps the two in step. Thinking is off by default (Attila, 2026-12-20);
+  // keeps the two in step. Thinking is off by default;
   // Inkling cannot switch it fully off, so it starts at its low end.
   const LOCAL_REASONING_LEVELS = /* local-reasoning-levels:start */ {"local/inkling-2-mini": {"default": "low", "choices": ["none", "minimal", "low", "medium", "high"]}, "local/qwen3.6-27b-low": {"default": "low", "choices": ["none", "low", "medium", "high"]}} /* local-reasoning-levels:end */;
   const LOCAL_REASONING_FALLBACK = { default: 'none', choices: ['none', 'low', 'medium', 'high'] };
@@ -546,7 +537,6 @@
   }
 
   function localReasoningLevels(modelId) {
-    // Same default on every demo (Attila 2026-07-09: unify GenAI and MNIST).
     return LOCAL_REASONING_LEVELS[modelId] || LOCAL_REASONING_FALLBACK;
   }
 
@@ -788,9 +778,6 @@
     if (renderLink) {
       renderLink.href = `/api/policy/render?area=${encodeURIComponent(activePolicyArea())}&version=v0.1&render=compressed`;
     }
-    // Group every model by PROVIDER so a family is easy to scan (Attila's
-    // reorg). Within a group, sort by price high-to-low; each row still carries its
-    // computed $/1k estimate and a cost-tier badge.
     const groups = new Map(PROVIDER_GROUP_ORDER.map(group => [group, []]));
     for (const entry of MODEL_LIST) {
       const group = providerGroupFor(entry.id);
@@ -807,10 +794,6 @@
         (estimatePerThousandLabels(a.id) || 0) - (estimatePerThousandLabels(b.id) || 0));
       const localClass = group === 'Local / Open' ? ' model-picker-provider--local' : '';
       const provider = PROVIDER_MARKS[group];
-      // Each provider is a SELF-CONTAINED block: a full-width header sitting
-      // directly above a 2-up grid of ONLY that provider's model rows. Groups
-      // stack vertically so a header can never split away from its models
-      // across a column break (Attila's screenshot bug).
       const rows = entries.map(entry => renderModelPick(entry.id, selected.get(entry.id) ?? entry.checked, isLocalModel(entry.id))).join('');
       return `
       <div class="model-picker-group model-picker-group--${provider.slug}">
@@ -1353,7 +1336,7 @@
   }
 
   // Display only. experiment.js writes one line of text into #panelEstimate, for example
-  // "3 selected · $16.575 per 1,000 items". Show the same words as a large readout beside it.
+  // "2 selected · $3.30 per 1,000 items". Show the same words as a large readout beside it.
   // #panelEstimate stays in the page as the live region that screen readers announce.
   function mirrorPanelEstimate() {
     const source = document.getElementById('panelEstimate');
