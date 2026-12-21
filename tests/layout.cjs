@@ -43,9 +43,9 @@ const assert = require('node:assert/strict');
   await page.click('#themeToggle');await page.waitForSelector('html[data-theme="light"]');
   for(const w of [320,360,390,430,768,850,1024,1252,1280,1366]){
     await page.setViewportSize({width:w,height:910});
-    for(const view of ['about','loop','lab','summary','adjudicate','benchmarks']){
-     // Review and Benchmarks are reached from the row under Results, which opens on Summary.
-     if(['adjudicate','benchmarks'].includes(view)) await page.click('#resultsNav [data-view-link="'+view+'"]');
+    for(const view of ['about','loop','lab','findings','summary','adjudicate','benchmarks']){
+     // Summary, Review and Benchmarks are reached from the row under Results, which opens on Findings.
+     if(['summary','adjudicate','benchmarks'].includes(view)) await page.click('#resultsNav [data-view-link="'+view+'"]');
      else await page.locator('#viewSwitcher button[data-view="'+view+'"]').click();
      await page.waitForSelector('body.view-'+view);
      await fit(view);

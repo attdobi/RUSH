@@ -140,6 +140,7 @@
         <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
         <div class="intro-actions">
           <a class="ui-btn ui-btn--primary intro-main" href="#lab">Open Prompt lab ${right}</a>
+          <a class="ui-btn intro-findings" href="#findings">What we found ${right}</a>
           <a class="demo-action ui-btn" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer" aria-label="Watch a Judge Learn, interactive demo on ChatGPT, opens a new tab">
             <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15"><path d="M4 2.8a1 1 0 0 1 1.5-.9l12 7.2a1 1 0 0 1 0 1.8l-12 7.2a1 1 0 0 1-1.5-.9z" fill="currentColor"/></svg>
             Watch a Judge Learn ${external}

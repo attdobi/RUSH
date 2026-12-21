@@ -66,6 +66,7 @@
   };
 
   const state = {
+    askedTree: (() => { try { return new URLSearchParams(window.location.search).get('tree'); } catch (err) { return null; } })(),
     mode: 'graph',
     started: false,
     api: null,
@@ -579,8 +580,15 @@
     // A real set of trees opens first. "readout_incomplete" has every tree and its merges (only the
     // benchmark readout stopped), and the publish step copies it, so it counts as finished here too.
     const realForest = forests.find(f => f.live && (f.status === 'completed' || f.status === 'readout_incomplete') && f.n_trees >= 2);
+    // A link with ?tree=<run or forest id> (from the Findings section) opens that one, on the first load.
+    const asked = state.askedTree;
+    state.askedTree = null;
+    const askedPick = !asked ? null
+      : runs.some(run => run.experiment_id === asked) ? asked
+        : forests.some(f => f.forest_id === asked) ? `forest:${asked}` : null;
     const wanted = keepForest ? `forest:${state.forestId}`
       : keep && runs.some(run => run.experiment_id === state.runId) ? state.runId
+        : askedPick ? askedPick
         : realForest ? `forest:${realForest.forest_id}`
           : (runs.find(run => !run.dry_run && !run.simulated && run.status === 'completed') || runs[0])?.experiment_id;
     await selectRun(wanted || '');

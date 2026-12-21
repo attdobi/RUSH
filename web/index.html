@@ -8,32 +8,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r115"></script>
+  <script src="theme.js?v=rush-ui-r116"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r115" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r115" />
-  <script src="demos.js?v=rush-ui-r115"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r116" />
+  <link rel="stylesheet" href="findings.css?v=rush-ui-r116" />
+  <script src="demos.js?v=rush-ui-r116"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -45,7 +46,7 @@
         <button class="view-switcher-option" type="button" data-view="about" aria-pressed="true">Overview</button>
         <button class="view-switcher-option" type="button" data-view="lab" aria-pressed="false">Prompt lab</button>
         <button class="view-switcher-option" type="button" data-view="loop" aria-pressed="false">Run</button>
-        <button class="view-switcher-option" type="button" data-view="summary" data-views="summary adjudicate benchmarks" aria-pressed="false">Results</button>
+        <button class="view-switcher-option" type="button" data-view="findings" data-views="findings summary adjudicate benchmarks" aria-pressed="false">Results</button>
       </div>
       <div class="tools">
         <label class="demo-menu">
@@ -490,10 +491,14 @@
       </section>
     </section>
     <nav class="results-nav" id="resultsNav" aria-label="Results pages">
+      <button type="button" data-view-link="findings" aria-pressed="false">Findings</button>
       <button type="button" data-view-link="summary" aria-pressed="false">Summary</button>
       <button type="button" data-view-link="adjudicate" aria-pressed="false">Review</button>
       <button type="button" data-view-link="benchmarks" aria-pressed="false">Benchmarks</button>
     </nav>
+    <section id="findings" data-view="findings" class="section api-section findings" aria-labelledby="findings-title">
+      <div id="findingsContent"></div>
+    </section>
     <section id="summary" data-view="summary" class="section api-section">
       <div class="section-head compact">
         <p class="eyebrow">Results, image by image</p>
@@ -577,28 +582,29 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r115"></script>
-  <script src="genai-sampler.js?v=rush-ui-r115"></script>
-  <script src="app.js?v=rush-ui-r115"></script>
-  <script src="run-trigger.js?v=rush-ui-r115"></script>
-  <script src="experiment.js?v=rush-ui-r115"></script>
-  <script src="summary.js?v=rush-ui-r115"></script>
-  <script src="adjudicate.js?v=rush-ui-r115"></script>
-  <script src="benchmarks.js?v=rush-ui-r115"></script>
-  <script src="reference.js?v=rush-ui-r115"></script>
-  <script src="loop-hero.js?v=rush-ui-r115"></script>
-  <script src="about.js?v=rush-ui-r115"></script>
-  <script src="provenance.js?v=rush-ui-r115"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r115"></script>
-  <script src="graph-path.js?v=rush-ui-r115"></script>
-  <script src="policy-graph.js?v=rush-ui-r115"></script>
-  <script src="graph-explorer.js?v=rush-ui-r115"></script>
-  <script src="tree-view.js?v=rush-ui-r115"></script>
-  <script src="tree-audit.js?v=rush-ui-r115"></script>
-  <script src="lab.js?v=rush-ui-r115"></script>
-  <script src="audit.js?v=rush-ui-r115"></script>
-  <script src="decision-tree.js?v=rush-ui-r115"></script>
-  <script src="prompt-lab.js?v=rush-ui-r115"></script>
-  <script src="justifications.js?v=rush-ui-r115"></script>
+  <script src="shell.js?v=rush-ui-r116"></script>
+  <script src="genai-sampler.js?v=rush-ui-r116"></script>
+  <script src="app.js?v=rush-ui-r116"></script>
+  <script src="run-trigger.js?v=rush-ui-r116"></script>
+  <script src="experiment.js?v=rush-ui-r116"></script>
+  <script src="summary.js?v=rush-ui-r116"></script>
+  <script src="adjudicate.js?v=rush-ui-r116"></script>
+  <script src="benchmarks.js?v=rush-ui-r116"></script>
+  <script src="findings.js?v=rush-ui-r116"></script>
+  <script src="reference.js?v=rush-ui-r116"></script>
+  <script src="loop-hero.js?v=rush-ui-r116"></script>
+  <script src="about.js?v=rush-ui-r116"></script>
+  <script src="provenance.js?v=rush-ui-r116"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r116"></script>
+  <script src="graph-path.js?v=rush-ui-r116"></script>
+  <script src="policy-graph.js?v=rush-ui-r116"></script>
+  <script src="graph-explorer.js?v=rush-ui-r116"></script>
+  <script src="tree-view.js?v=rush-ui-r116"></script>
+  <script src="tree-audit.js?v=rush-ui-r116"></script>
+  <script src="lab.js?v=rush-ui-r116"></script>
+  <script src="audit.js?v=rush-ui-r116"></script>
+  <script src="decision-tree.js?v=rush-ui-r116"></script>
+  <script src="prompt-lab.js?v=rush-ui-r116"></script>
+  <script src="justifications.js?v=rush-ui-r116"></script>
 </body>
 </html>

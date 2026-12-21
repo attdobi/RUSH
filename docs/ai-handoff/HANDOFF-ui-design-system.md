@@ -690,6 +690,15 @@ Attila, 22:04 UTC, on the pictures of the round above: "What is this, 'did not f
 - Not fixed from that list: at 402 the closed run picker cuts off the status word; phone plot points are small targets when points sit close (9bb68d).
 - Checks after `70c34fe`: smoke at 390 and 1440, prompt-lab, run-switch-race, graph-follows-run, JS units, hygiene, publish and web server tests passed; layout on MNIST passed to the end. Layout on the GenAI demo stops at "#summaryTable .experiment-detail-toggle" locally, the same at `a7c6135` (before this round): local data, not this change; check on the mini.
 
+### Findings page (asset string `rush-ui-r116`, 2026-12-21, branch `claude/project-thread-q6v8xe`)
+
+- Attila (2026-12-21 01:29 UTC): "The web UX still sucks and has none of our experiments and findings." Then (01:37 UTC): "Every finding and experiment should be done through the web UI and traceable, auditable through the site."
+- Built: `web/findings.js` and `web/findings.css`, a Findings page that is the first page under Results (`#findings`, view `findings`; the Results button now opens it) and a **What we found** button on Overview. Numbers copied from `docs/FINDINGS-round-one.md` on PR 14; it is a dated record of round one, not part of the explainer (AGENTS.md: no experimental result in the explainer).
+- Each experiment links to its run (`?run=<id>#run-history` for graph runs, read once by `experiment.js` on its first list load; `?tree=<id>#policy-tree` for tree runs and sets of trees, read once by `tree-view.js`). The links are checked against `/api/experiments` and `/api/tree-experiments`: a run that is not on the site says so, and each finding carries a chip: traceable, partly traceable, or not yet traceable on the site. One-off tests (third judge, images per call, the gate replay, the router and cascade) are marked not yet traceable.
+- The last experiment (five MNIST trees) turns into "Finished" with a link to the trees once a live finished set is on the site (`/api/tree-forests?area=MNIST_Digits`).
+- Tests: `tests/smoke.cjs` and `tests/layout.cjs` now walk Findings as a Results page.
+- Next round (gap list): the site's Run page starts graph, tree and forest runs on the current code with the recall/FPR gate, and one-off tests are saved as runs, so every finding is traceable on the site.
+
 ### Known, not fixed
 
 - "Read the diff" of a dropped edit needs the proposal on the server. A clone has none, so it says so.

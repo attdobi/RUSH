@@ -9,7 +9,7 @@ Every view has its own address, the part after `#`. You can open it in two place
 - **Hosted site.** Each section below has an "Open on the hosted site" link. The hosted site runs the last release, which can trail `main` by a few changes.
 - **Your own checkout.** Start the server as in the [README quickstart](../README.md#quickstart), then open `http://127.0.0.1:8876/web/` followed by the view's `?demo=…#…` part. That address exists only on the machine running the server, so it is not a link here.
 
-The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated image or camera photo) and `?demo=mnist` opens the MNIST digit demo. The dataset menu in the header switches between them. The menu has four items: **Overview**, **Prompt lab**, **Run** and **Results**. Results holds three pages: Summary, Review and Benchmarks.
+The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated image or camera photo) and `?demo=mnist` opens the MNIST digit demo. The dataset menu in the header switches between them. The menu has four items: **Overview**, **Prompt lab**, **Run** and **Results**. Results holds four pages: Findings (it opens there), Summary, Review and Benchmarks.
 
 | View | Menu | Address |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated i
 | [Model costs](#model-costs) | Overview, then Model costs | `#about-prices` |
 | [Prompt lab](#prompt-lab) | Prompt lab | `#lab` |
 | [Run the loop](#run-the-loop) | Run | `#loop` |
+| [Findings](#findings) | Results, then Findings (also **What we found** on Overview) | `#findings` |
 | [Run summary](#run-summary) | Results, then Summary | `#summary` |
 | [Adjudicate](#adjudicate) | Results, then Review | `#adjudicate` |
 | [Benchmarks](#benchmarks) | Results, then Benchmarks | `#benchmarks` |
@@ -70,6 +71,12 @@ More in this repository: the [Prompt lab review guide](prompt-lab.md) has step b
 Set up and start a policy experiment, and follow past runs. Use **Edit panel** to see every judge, and filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, the drafter, the gate and the benchmark before starting. **Allow paid calls** starts unchecked, and a live run can incur charges. Below the form, **Run history** shows each run's path on missed (1 − recall) against false positives, lower left being better, with the key rule each step learned (**One metric** shows the older learning curve), why edits were kept or dropped, how each judge did, and each iteration's edit with the gate's decision.
 
 More in this repository: [What the loop learns](../README.md#what-the-loop-learns) in the README, the [experiment design](RESEARCH.md), and [one mini-batch, end to end](DESIGN-minibatch-gradient-descent.md).
+
+## Findings
+
+**Menu:** Results, then **Findings**, or **What we found** on Overview. **Address:** `#findings`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#findings)
+
+What round one of the tree versus knowledge graph study found (18 to 20 December 2026): four headline numbers, a chart of right answers on the 200 benchmark images, each experiment grouped by what held up, what did not work yet and what is still running, and what comes next. Each experiment links to its run on the site (`?run=<id>#run-history` opens a graph run on the Run page, `?tree=<id>#policy-tree` a tree run or set of trees in the Prompt lab) and says whether it is traceable on the site. Findings from one-off tests with no run record are marked as not yet traceable. The numbers come from [FINDINGS-round-one.md](FINDINGS-round-one.md) (PR 14).
 
 ## Run summary
 

@@ -76,7 +76,7 @@
   // The Prompt lab ('lab') has no section of its own. It shows the policy block
   // of the Run section, which the Run view hides (lab.css), so the block keeps
   // every style and script hook it has as a child of #experiment.
-  const VIEWS = ['loop', 'lab', 'summary', 'adjudicate', 'benchmarks', 'about'];
+  const VIEWS = ['loop', 'lab', 'findings', 'summary', 'adjudicate', 'benchmarks', 'about'];
 
   // Anchors that belong to the Prompt lab. lab.js picks the part to show.
   function isLabAnchor(anchor) {
@@ -634,6 +634,9 @@
   };
   window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
 
+  let askedRun = (() => {
+    try { return new URLSearchParams(window.location.search).get('run'); } catch (err) { return null; }
+  })();
   async function loadList(preserveSelection = true) {
     let payload;
     try {
@@ -655,6 +658,11 @@
       : '<option value="">No runs yet. Start run #1 above</option>';
     if (previous && state.list.some((e) => e.experiment_id === previous)) {
       select.value = previous;
+    }
+    // A link with ?run=<id> (from the Findings section) opens that run once, on the first load.
+    if (askedRun !== null) {
+      if (state.list.some((e) => e.experiment_id === askedRun)) select.value = askedRun;
+      askedRun = null;
     }
     // A run the SME just started wins the selection the moment it appears.
     if (state.pendingRunNumber !== null) {
