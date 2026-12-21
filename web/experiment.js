@@ -117,6 +117,7 @@
     function route() {
       const anchor = location.hash.slice(1);
       const view = !anchor || anchor.startsWith('about-') ? 'about' :
+        anchor === 'rule-study' ? 'findings' :
         (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
       applyView(view);
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });

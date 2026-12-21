@@ -413,6 +413,13 @@ async function testScreen(browser, width, height) {
       assert.deepEqual(await at('.fx-direct details p b').allTextContents(), names);
       assert.deepEqual((await at('.fx-models tbody th').allTextContents()).slice(0, 4), names);
     };
+    await go('/web/?demo=genai#rule-study');
+    await at('#rule-study .rs-chart').waitFor();
+    await at('#repeatability .rp-writer').waitFor();
+    await at('#apo-run').waitFor();
+    await fit('direct rule study link after the other reports load');
+    const position = await at('.fx-direct + #rule-study').boundingBox();
+    assert.ok(position && position.y >= 0 && position.y < height / 2, 'direct link still on screen');
     await go('/web/?demo=genai#findings');
     await at('#findings-versus').waitFor();
     assert.match(await at('#findings-title').textContent(), /GenAI/);
