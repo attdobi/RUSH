@@ -455,8 +455,8 @@ class RunRegistry:
         local_reasoning = dict(request.get("local_reasoning") or {})
         if local_reasoning:
             local_reasoning_arg = ",".join(
-                f"{model_id}={'on' if enabled else 'off'}"
-                for model_id, enabled in local_reasoning.items()
+                f"{model_id}={level if isinstance(level, str) else ('on' if level else 'off')}"
+                for model_id, level in local_reasoning.items()
             )
             argv.extend(["--local-reasoning", local_reasoning_arg])
         if request.get("compressed_models"):

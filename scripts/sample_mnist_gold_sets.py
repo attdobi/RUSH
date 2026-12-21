@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sample deterministic MNIST digit-classification train/val label manifests.
+"""Sample deterministic MNIST digit-classification development / locked benchmark label manifests (MNIST source splits train / val).
 
 Mirrors scripts/sample_genai_gold_sets.py conventions (stdlib-only, argparse,
 deterministic seed, sha256, ASSUMPTION notes, sampling_summary.json) but adapts
@@ -13,8 +13,8 @@ The real payload for a given row is always ``<source>/data/f{index}.png``, keyed
 by the CSV row index. We trust the ``index`` and ``label`` columns only.
 
 ASSUMPTION: the canonical MNIST split boundary is index-based and verified —
-index 0..59999 are training samples and index 60000..69999 are validation
-samples. We do not reshuffle across that boundary.
+index 0..59999 are MNIST's train samples (the development pool's source) and index 60000..69999 are MNIST's val
+samples (the locked benchmark's source, not the validation gate). We do not reshuffle across that boundary.
 
 This script copies the sampled PNG payloads into the ignored RUSH image store
 and writes ignored manifest files. It does not write image bytes/base64 into
@@ -226,9 +226,9 @@ def verify_disjoint(train: list[Candidate], val: list[Candidate]) -> None:
     idx_overlap = train_idx & val_idx
     hash_overlap = train_hash & val_hash
     if idx_overlap:
-        raise ValueError(f"Train/val source_index overlap: {sorted(idx_overlap)[:5]}")
+        raise ValueError(f"MNIST train/val source_index overlap (development pool vs locked benchmark pool): {sorted(idx_overlap)[:5]}")
     if hash_overlap:
-        raise ValueError(f"Train/val sha256 overlap: {sorted(hash_overlap)[:5]}")
+        raise ValueError(f"MNIST train/val sha256 overlap (development pool vs locked benchmark pool): {sorted(hash_overlap)[:5]}")
 
 
 def copy_payload(candidate: Candidate, repo_root: Path, dest_root: Path) -> str:
@@ -318,8 +318,8 @@ def write_combined_jsonl(path: Path, rows: list[dict[str, object]]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--n-train", type=int, default=2000, help="train sample size (stratified across digits)")
-    parser.add_argument("--n-val", type=int, default=500, help="val sample size (stratified across digits)")
+    parser.add_argument("--n-train", type=int, default=2000, help="development pool (dev_golden) size, from MNIST's train split (stratified across digits)")
+    parser.add_argument("--n-val", type=int, default=500, help="locked benchmark pool size (MNIST source split val, stored as holdout; stratified across digits)")
     parser.add_argument("--seed", type=int, default=20260703, help="deterministic sampling seed")
     parser.add_argument("--repo-root", type=Path, default=repo_root_from_script())
     parser.add_argument(

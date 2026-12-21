@@ -227,7 +227,7 @@ def handle_area_stats(
 ) -> tuple[int, dict[str, Any]]:
     """Split sizes of the active area's manifest, for demo-aware form sizing.
 
-    The run form uses this to size Test/Train defaults to the dev_golden pool
+    The run form uses this to size validation (gate) / training defaults to the dev_golden pool
     and to enable the benchmark readout only when a fixed ``validation`` split
     actually exists (the GenAI area ships without one until it is minted with
     ``scripts/sample_genai_gold_sets.py --n-validation ...``). Counts reflect

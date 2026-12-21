@@ -510,6 +510,33 @@ class TestPlanOnlyCli(unittest.TestCase):
             },
         )
 
+    def test_local_reasoning_arg_takes_an_explicit_effort(self):
+        from scripts.run_bulk_labeling import (
+            _local_reasoning_runtime_params,
+            _parse_local_reasoning_arg,
+        )
+
+        parsed = _parse_local_reasoning_arg(
+            "local/qwen3.8-27b=off,local/inkling-2-mini=Minimal"
+        )
+        self.assertEqual(
+            parsed, {"local/qwen3.8-27b": False, "local/inkling-2-mini": "minimal"}
+        )
+        self.assertEqual(
+            _local_reasoning_runtime_params("local/inkling-2-mini", "minimal"),
+            {"reasoning_effort": "minimal", "max_completion_tokens": 4000},
+        )
+        self.assertEqual(
+            _local_reasoning_runtime_params("local/inkling-2-mini", "low"),
+            {"reasoning_effort": "low", "max_completion_tokens": 6000},
+        )
+        self.assertEqual(
+            _local_reasoning_runtime_params("local/qwen3.8-27b", True),
+            {"reasoning_effort": "low", "max_completion_tokens": 6000},
+        )
+        with self.assertRaises(ValueError):
+            _parse_local_reasoning_arg("local/inkling-2-mini=maximum")
+
     def test_plan_only_exits_clean(self):
         from scripts.run_bulk_labeling import main
 

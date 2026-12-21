@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -42,7 +43,9 @@ from pipeline.providers.base import (
     ProviderRateLimitError,
     abstain_response,
     coerce_label_fields,
+    is_billing_refusal,
     parse_label_json,
+    provider_error_text,
     strip_image_bytes,
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
@@ -54,6 +57,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_SYSTEM_PROMPT = LABELING_SYSTEM_PROMPT
 DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
 USER_INSTRUCTIONS = DEFAULT_USER_PROMPT
+# Upper bound on a batched call's output cap (the per-image cap times the
+# number of images in the batch, see batch_label).
+BATCH_OUTPUT_CEILING = 32_000
 
 
 @dataclass(frozen=True)
@@ -97,6 +103,8 @@ class OpenAIClient(LabelClient):
         super().__init__(config=config)
         self.config: OpenAIClientConfig = config  # narrow type for IDEs
         self._client = client
+        # Built once even when worker threads make their first calls together.
+        self._client_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -105,25 +113,44 @@ class OpenAIClient(LabelClient):
     def _ensure_client(self) -> Any:
         if self._client is not None:
             return self._client
+        with self._client_lock:
+            if self._client is not None:
+                return self._client
+            return self._build_client()
+
+    def _build_client(self) -> Any:
         try:
             from openai import OpenAI  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover - env-dependent
             raise ProviderError("openai SDK not installed") from exc
         if self.config.base_url is not None:
-            # Local / self-hosted OpenAI-compatible endpoint. Do not hard-fail
-            # when the API key is absent; LM Studio and friends ignore it.
+            # Local / self-hosted OpenAI-compatible endpoint. The hosted
+            # OpenAI key is NEVER sent here: this request goes to another
+            # address (RUSH_LOCAL_BASE_URL), often over plain http. Only a
+            # token configured for the local server is used, else a
+            # placeholder; LM Studio ignores auth unless a token is set.
+            key_var = self.config.api_key_env_var
+            if key_var == auth.OPENAI_API_KEY_VAR:
+                key_var = auth.LOCAL_API_KEY_VAR
             api_key = (
-                auth.get_secret(self.config.api_key_env_var, required=False)
-                or "local-no-key"
+                auth.get_secret(key_var, required=False)
+                or auth.LOCAL_API_KEY_PLACEHOLDER
             )
             self._client = OpenAI(
                 api_key=api_key,
                 base_url=self.config.base_url,
                 timeout=self.config.request_timeout_s,
+                # RUSH's own retry policy decides; the SDK's two silent
+                # retries would triple a slow local call.
+                max_retries=0,
             )
             return self._client
         api_key = auth.get_secret(self.config.api_key_env_var)
-        self._client = OpenAI(api_key=api_key, timeout=self.config.request_timeout_s)
+        # RUSH's retry loop (retry_call) is the only one: with the SDK's two
+        # silent retries under it, a call that kept timing out held a worker
+        # for 18 requests of 120 s (about 36 minutes).
+        self._client = OpenAI(api_key=api_key, timeout=self.config.request_timeout_s,
+                              max_retries=0)
         return self._client
 
     def _build_messages(
@@ -213,8 +240,10 @@ class OpenAIClient(LabelClient):
             params.setdefault(k, v)
         return params
 
-    @staticmethod
-    def _is_retryable(exc: BaseException) -> bool:
+    def _is_retryable(self, exc: BaseException) -> bool:
+        # Out of credit arrives as a 429 (code insufficient_quota): never retry it.
+        if is_billing_refusal(exc):
+            return False
         # Lazy-import the SDK error types to keep this module light.
         try:
             from openai import (  # type: ignore[import-not-found]
@@ -226,6 +255,12 @@ class OpenAIClient(LabelClient):
         except ImportError:  # pragma: no cover - SDK absent
             APIConnectionError = APITimeoutError = InternalServerError = RateLimitError = ()  # type: ignore[assignment]
 
+        # A local server that runs past the timeout is slow, not overloaded:
+        # the same request would time out again, so it is not retried. Only
+        # this check comes before the general one, because the SDK's timeout
+        # error is a subclass of its connection error.
+        if self.config.base_url is not None and APITimeoutError and isinstance(exc, APITimeoutError):
+            return False
         if isinstance(exc, ProviderRateLimitError):
             return True
         if isinstance(exc, (RateLimitError, APIConnectionError, APITimeoutError, InternalServerError)):
@@ -298,7 +333,7 @@ class OpenAIClient(LabelClient):
             return abstain_response(
                 image_id=request.image_id,
                 model_id=request.model_id,
-                error=f"provider_error:{type(exc).__name__}",
+                error=provider_error_text(exc),
                 latency_ms=elapsed,
                 attempts=attempts_holder["n"],
                 prepared=prepared,
@@ -346,6 +381,11 @@ class OpenAIClient(LabelClient):
                     "OpenAI returned non-JSON content; abstaining to keep the "
                     "vote out of consensus until the prompt is fixed."
                 ),
+                usage={
+                    "input_tokens": input_tokens, "output_tokens": output_tokens,
+                    "cached_input_tokens": cached_tokens,
+                    "cache_creation_input_tokens": written_tokens, "cost_usd": cost_usd,
+                },
             )
 
         fields = coerce_label_fields(parsed, ontology)
@@ -449,6 +489,15 @@ class OpenAIClient(LabelClient):
         api_params = self._build_api_params(
             messages=messages, prompt_cache_key=self._prompt_cache_key(requests[0])
         )
+        # The registry cap is sized for ONE image (reasoning plus one JSON
+        # object). A batch shares the reasoning budget and returns one item
+        # per image, so the same cap cut replies off: on 2026-12-20 six of
+        # 24 Luna batches of 10 spent all 2,000 tokens on reasoning and
+        # returned nothing. Scale the ceiling with the batch; only tokens
+        # actually generated are billed.
+        cap = api_params.get("max_completion_tokens")
+        if isinstance(cap, int) and cap > 0:
+            api_params["max_completion_tokens"] = min(cap * len(requests), BATCH_OUTPUT_CEILING)
 
         attempts_holder = {"n": 0}
 
@@ -471,7 +520,7 @@ class OpenAIClient(LabelClient):
                 abstain_response(
                     image_id=request.image_id,
                     model_id=request.model_id,
-                    error=f"provider_error:{type(exc).__name__}",
+                    error=provider_error_text(exc),
                     latency_ms=elapsed,
                     attempts=attempts_holder["n"],
                     prepared=prepared,
@@ -534,8 +583,20 @@ class OpenAIClient(LabelClient):
                         "OpenAI returned non-JSON batch content; abstaining "
                         "to keep the vote out of consensus until the prompt is fixed."
                     ),
+                    # The call was billed (often a reply cut off by the output
+                    # cap): each image carries its share, like a parsed batch.
+                    usage={
+                        "input_tokens": allocate(input_tokens, idx),
+                        "output_tokens": allocate(output_tokens, idx),
+                        "cached_input_tokens": allocate(cached_tokens, idx),
+                        "cache_creation_input_tokens": allocate(written_tokens, idx),
+                        "request_input_tokens": input_tokens,
+                        "cost_usd": per_image_cost,
+                    },
                 )
-                for request, prepared in zip(requests, prepared_images, strict=True)
+                for idx, (request, prepared) in enumerate(
+                    zip(requests, prepared_images, strict=True)
+                )
             ]
 
         by_id = {

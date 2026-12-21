@@ -245,7 +245,7 @@
         </div>
       </div>
       <details class="hardware doc-fold" data-reveal><summary><span>Local model setup for two RTX 3090s</span><small>Benchmark candidates to compare before switching</small></summary>
-        <p>Try <a href="https://lmstudio.ai/models/qwen3.8">Qwen3.8 27B</a> on one card and keep Gemma 4 26B A4B QAT on the other. Compare against Qwen2.5 VL 7B with identical policy text. Try <a href="https://lmstudio.ai/models/qwen4">Qwen4 35B A3B</a> separately across both cards. Check peak memory, latency, invalid replies, recall and false positives before switching. These are benchmark candidates.</p>
+        <p>Try <a href="https://lmstudio.ai/models/qwen3.8">Qwen3.8 27B</a> on one card and keep Gemma 4 26B A4B QAT on the other, or put <a href="https://lmstudio.ai/models/thinkingmachines/inkling-2-mini">Inkling 2 Mini</a> there for a third model family. Compare against Qwen2.5 VL 7B with identical policy text. Try <a href="https://lmstudio.ai/models/qwen4">Qwen4 35B A3B</a> separately across both cards. Check peak memory, latency, invalid replies, recall and false positives before switching. These are benchmark candidates.</p>
       </details>
     </section>
     <section class="topic" id="about-details">

@@ -1,0 +1,694 @@
+#!/usr/bin/env python3
+"""Grow a decision-tree policy (the tree arm of the tree-vs-graph comparison).
+
+The policy is a binary decision tree. Router models answer one yes/no
+question per node and code turns the answers into the label, so the decision
+is deterministic given the answers. Growth follows the knowledge-graph loop's
+rules (``scripts/run_experiment.py``): seeded training batches, one drafter call
+and at most one accepted change per cycle, and the same gate (system macro-F1
+on the gate items must improve by more than epsilon).
+
+    k = 0   score the starting tree on the gate items
+    k >= 1  route a new training batch -> pick the leaf with the most training errors
+            -> drafter proposes candidate questions -> routers answer them on
+            the training items at that leaf -> best split by impurity decrease ->
+            gate -> accept or skip
+    end     (--validation-final) score start and final trees on the locked
+            benchmark (test) items; (--flip-repeats N) re-ask the frozen tree N
+            times with no cache and report how often outcomes change;
+            (--document-final) also hand the final tree to the ordinary judge
+            panel as a Markdown policy document and score that on the benchmark (test)
+
+SAFE BY DEFAULT. Without ``--live --allow-spend`` nothing leaves the machine:
+routers and the drafter are offline fakes. ``--estimate`` prints worst-case
+call counts and a cost bound and exits. A live run also needs
+``--max-cost-usd``. The cap is checked before each chunk of router calls
+(concurrency x 8) and before each drafter exchange, so a run can pass it by up
+to one chunk; answers already paid for stay in ``answers.jsonl``.
+
+Dry run (no spend, proves the plumbing; no split is expected to pass):
+
+    python scripts/build_split_plan.py --area Generative_AI --seed 42
+    python scripts/run_tree_experiment.py --area Generative_AI \
+        --models openai/gpt-6-luna-low,anthropic/claude-haiku-5-5-low,google/gemini-3.5-flash-lite \
+        --split-plan data/split-plans/Generative_AI.seed42.fit100.gate100.val200.json \
+        --validation-final
+
+Dry run with a planted synthetic signal (still no spend; the numbers describe
+the simulator, not a model):
+
+        ... --simulate-accuracy 0.9
+
+Live (only after the spend is approved):
+
+        ... --live --allow-spend --max-cost-usd 5 --validation-final
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _public_path(path: Path | str | None) -> str | None:
+    """A path fit for a run record that may be published: relative to the
+    repository when inside it, ``~``-relative when under the home folder,
+    else the file name alone. Never an absolute path (public repo rule)."""
+    if path is None:
+        return None
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        return str(path)
+    for base, prefix in ((ROOT, ""), (Path.home(), "~/")):
+        try:
+            return prefix + str(p.resolve().relative_to(base.resolve()))
+        except ValueError:
+            continue
+    return p.name
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pipeline import experiment as exp  # noqa: E402
+from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
+from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
+from pipeline.manifest import load_records  # noqa: E402
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
+from pipeline.tree.answers import (  # noqa: E402
+    DECISIONS_MODELS,
+    DECISIONS_PREFIX,
+    ROUTER_SYSTEM_PROMPT,
+    ROUTER_USER_INSTRUCTIONS,
+    FakeRouter,
+    ImageRef,
+    build_router,
+    known_router_ids,
+)
+from pipeline.tree.crank import (  # noqa: E402
+    ASK_SCOPES,
+    GATE_MODES,
+    TreeConfig,
+    TreeCrank,
+    mint_tree_experiment_id,
+    tree_experiments_root,
+)
+from pipeline.tree.drafter import MAX_CANDIDATES_HARD_CAP, fake_question_drafter  # noqa: E402
+from pipeline.tree.growth import CRITERIA, DEFAULT_PERMUTATIONS  # noqa: E402
+from pipeline.tree.model import DecisionTree  # noqa: E402
+from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
+
+# Assumptions behind --estimate (stated in its output; none is a measurement).
+EST_IMAGE_TOKENS = {"MNIST_Digits": 300, "default": 1500}
+EST_QUESTION_TOKENS = 60
+EST_DRAFTER_INPUT_TOKENS = 6000
+EST_DRAFTER_OUTPUT_TOKENS = 2500
+DRAFTER_PARSE_ATTEMPTS = 3
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("--area", default=MNIST_POLICY_AREA)
+    ap.add_argument("--models", required=True,
+                    help="Router panel, comma-separated: registry ids and/or "
+                         "decisions/gpt-6-luna (OpenAI Decisions API).")
+    ap.add_argument("--split-plan", type=Path, required=True,
+                    help="Frozen training / validation (gate) / benchmark (test) plan from scripts/build_split_plan.py.")
+    ap.add_argument("--seed", type=int, default=None,
+                    help="Run seed (default: the split plan's seed).")
+    ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
+    ap.add_argument("--batch-n", type=int, default=20, help="New training items per cycle.")
+    ap.add_argument("--init-tree", type=Path, default=None,
+                    help="Starting tree JSON (for example a seed tree compiled from the "
+                         "v0.1 bundle). Default: a one-leaf stump grown from labels alone.")
+    ap.add_argument("--stump-label", default=None,
+                    help="Label of the starting stump (default: the first class).")
+    ap.add_argument("--candidates", type=int, default=3,
+                    help=f"Candidate questions per drafter call (1-{MAX_CANDIDATES_HARD_CAP}).")
+    ap.add_argument("--refine-rounds", type=int, default=0,
+                    help="Extra drafter calls per split attempt that see measured results "
+                         "of the earlier candidates (0 = one drafter call per cycle, "
+                         "matching the knowledge-graph loop).")
+    ap.add_argument("--carry-over", type=int, default=1,
+                    help="Best rejected questions per leaf that are asked again, on more "
+                         "training items, the next time that leaf is tried (default 1; 0 = off). "
+                         "They join that attempt's chance-test family and the gate still "
+                         "decides.")
+    ap.add_argument("--splits-per-cycle", type=int, default=1)
+    ap.add_argument("--criterion", choices=list(CRITERIA), default="gini")
+    ap.add_argument("--min-gain", type=float, default=0.01)
+    ap.add_argument("--min-leaf", type=int, default=3,
+                    help="Minimum images each child of a split must keep.")
+    ap.add_argument("--max-depth", type=int, default=4)
+    ap.add_argument("--max-leaves", type=int, default=16)
+    ap.add_argument("--chance-alpha", type=float, default=0.05,
+                    help="Permutation-test level for a split (Bonferroni over the "
+                         "candidates tested at the leaf). 0 turns the guard off.")
+    ap.add_argument("--permutations", type=int, default=DEFAULT_PERMUTATIONS)
+    ap.add_argument("--epsilon", type=float, default=0.0,
+                    help="--gate-objective macro_f1 only: gate system macro-F1 must improve "
+                         "by more than this.")
+    ap.add_argument("--gate-objective", choices=list(exp.GATE_OBJECTIVES),
+                    default=exp.DEFAULT_GATE_OBJECTIVE,
+                    help="recall_fpr (default): recall and false positive rate are the two "
+                         "gates, each with a tolerance, and one must improve. macro_f1: the "
+                         "old single-number rule.")
+    ap.add_argument("--gate-recall-tol", type=float, default=exp.DEFAULT_GATE_RECALL_TOL,
+                    help="recall_fpr: how far recall may fall in one step (and against the "
+                         "run's start) while FPR improves (default 0.03).")
+    ap.add_argument("--gate-fpr-tol", type=float, default=exp.DEFAULT_GATE_FPR_TOL,
+                    help="recall_fpr: how far FPR may rise in one step (and against the "
+                         "run's start) while recall improves (default 0.03).")
+    ap.add_argument("--gate-rel-tol", type=float, default=exp.DEFAULT_GATE_REL_TOL,
+                    help="recall_fpr: optional extra allowance as a share of the value "
+                         "before (default 0, off).")
+    ap.add_argument("--gate-abs-tol", type=float, default=exp.DEFAULT_GATE_ABS_TOL,
+                    help="recall_fpr: absolute floor of that allowance (default 0).")
+    ap.add_argument("--gate-min-items", type=int, default=exp.DEFAULT_GATE_MIN_ITEMS,
+                    help="recall_fpr: the allowance is at least this many images' worth of "
+                         "each rate on the compared items (default 1; 0 turns it off).")
+    ap.add_argument("--gate-flip-alpha", type=float, default=exp.DEFAULT_GATE_FLIP_ALPHA,
+                    help="recall_fpr: the gate images an edit changed must lean right: "
+                         "good flips (wrong to right) outnumber bad flips (right to wrong) "
+                         "with a one-sided sign test p at or below this (default 0.10; "
+                         "4 good and 0 bad pass, 3 and 0 do not). 1 turns it off.")
+    ap.add_argument("--gate-reask", type=int, default=exp.DEFAULT_GATE_REASK,
+                    help="recall_fpr: re-ask the gate images a split flipped this many more "
+                         "times (fresh answers for every question on their paths) and count "
+                         "each router's majority over all readings (default 2; 0 turns it "
+                         "off).")
+    ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
+                    default=exp.DEFAULT_GATE_BASIS,
+                    help="recall_fpr: all (default) counts every gate item, undecided as "
+                         "not flagged; common counts only items both versions decided.")
+    ap.add_argument("--gate-mode", choices=list(GATE_MODES), default="metric")
+    ap.add_argument("--ask-scope", choices=list(ASK_SCOPES), default="path",
+                    help="path = one question per call, only along the item's path; "
+                         "tree = every question in the tree in one call per item.")
+    ap.add_argument("--drafter-model", default=exp.DEFAULT_DRAFTER_MODEL)
+    ap.add_argument("--drafter-context", choices=["text_only", "text_and_images"],
+                    default=None,
+                    help="text_and_images (default since 2026-12-20; text_only for a "
+                         "Gemini drafter): the drafter sees example images from the leaf "
+                         "as well as the question text.")
+    ap.add_argument("--allow-label-questions", action="store_true",
+                    help="Keep questions that ask for the label itself (off by default: "
+                         "such a tree is a zero-shot classifier, not a policy).")
+    ap.add_argument("--validation-final", action="store_true",
+                    help="Score start and final trees on the locked benchmark (test) items.")
+    ap.add_argument("--flip-repeats", type=int, default=0,
+                    help="Uncached re-asks of the frozen tree for the flip rate.")
+    ap.add_argument("--document-final", action="store_true",
+                    help="After growth, also score the final tree in document mode: the "
+                         "judge panel reads the rendered tree as its policy and walks it "
+                         "itself (one call per item and model). Needs --validation-final.")
+    ap.add_argument("--flip-n", type=int, default=None,
+                    help="Items re-asked per flip repeat (seeded subset; default: all).")
+    ap.add_argument("--concurrency", type=int, default=4)
+    ap.add_argument("--max-cost-usd", type=float, default=None,
+                    help="Hard spend cap. Required with --live.")
+    ap.add_argument("--live", action="store_true")
+    ap.add_argument("--allow-spend", action="store_true")
+    ap.add_argument("--estimate", action="store_true",
+                    help="Print worst-case call counts and a cost bound, then exit.")
+    ap.add_argument("--simulate-accuracy", type=float, default=None,
+                    help="Dry runs only: plant a synthetic signal (routers answer a "
+                         "made-up rule correctly with this probability).")
+    ap.add_argument("--manifest", type=Path, default=None)
+    ap.add_argument("--out-root", type=Path, default=None,
+                    help="Where run folders go (default: data/tree-experiments).")
+    ap.add_argument("--experiment-id", default=None)
+    return ap.parse_args(argv)
+
+
+def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
+                 live: bool) -> TreeConfig:
+    return TreeConfig(
+        area=args.area, models=models, seed=seed, drafter_model=args.drafter_model,
+        k_max=args.k_max, batch_n=args.batch_n, candidates=args.candidates,
+        refine_rounds=args.refine_rounds, carry_over=args.carry_over,
+        splits_per_cycle=args.splits_per_cycle,
+        criterion=args.criterion, min_gain=args.min_gain, min_leaf=args.min_leaf,
+        max_depth=args.max_depth, max_leaves=args.max_leaves,
+        chance_alpha=args.chance_alpha, permutations=args.permutations,
+        epsilon=args.epsilon, gate_objective=args.gate_objective,
+        gate_rel_tol=args.gate_rel_tol, gate_abs_tol=args.gate_abs_tol,
+        gate_recall_tol=args.gate_recall_tol, gate_fpr_tol=args.gate_fpr_tol,
+        gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
+        gate_flip_alpha=args.gate_flip_alpha, gate_reask=args.gate_reask,
+        gate_mode=args.gate_mode, ask_scope=args.ask_scope,
+        drafter_context=(args.drafter_context
+                         or exp.default_drafter_context(args.drafter_model)),
+        allow_label_questions=args.allow_label_questions,
+        validation_final=args.validation_final, flip_repeats=args.flip_repeats,
+        flip_n=args.flip_n, concurrency=args.concurrency, max_cost_usd=args.max_cost_usd, dry_run=not live,
+    )
+
+
+# ---------------------------------------------------------------------------
+# --estimate: worst-case call counts and a cost bound (no call is made)
+
+
+def _router_call_cost(model_id: str, *, input_tokens: int) -> dict[str, float | None]:
+    """Assumed cost of one router call, and the bound of one full judge call."""
+    from pipeline.providers.pricing import (
+        compute_call_cost,
+        estimate_input_tokens_for,
+        estimate_output_tokens_for,
+        estimate_per_thousand_labels,
+    )
+
+    if model_id.startswith(DECISIONS_PREFIX):
+        spec = DECISIONS_MODELS.get(model_id)
+        if spec is None:
+            return {"assumed": None, "bound": None}
+        rate = float(spec["input_per_mtok"]) / 1_000_000
+        return {"assumed": rate * input_tokens,
+                "bound": rate * estimate_input_tokens_for(model_id)}
+    per_thousand = estimate_per_thousand_labels(model_id)
+    assumed = compute_call_cost(
+        model_id, input_tokens, estimate_output_tokens_for(model_id), image_count=1
+    )
+    return {"assumed": assumed, "bound": None if per_thousand is None else per_thousand / 1000}
+
+
+def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTree, *,
+                 document_final: bool = False) -> dict[str, Any]:
+    """Worst-case router/drafter calls for a run, with a priced bound.
+
+    Call counts are true upper bounds for ``path`` scope (every item is taken
+    to walk the deepest possible path and every split to be attempted). The
+    dollar figures rest on token assumptions and are NOT measurements.
+    """
+    from pipeline.providers.pricing import compute_call_cost
+
+    m = len(config.models)
+    fit_n, gate_n, val_n = (len(plan[f"{r}_ids"]) for r in ("fit", "gate", "validation"))
+    d0 = init_tree.max_depth
+    growth_steps = config.k_max * config.splits_per_cycle
+    d_final = max(d0, min(config.max_depth, d0 + growth_steps))
+    tree_scope = config.ask_scope == "tree"
+    # Calls per (item, router) to decide under the start / the final tree.
+    per_item_start = (1 if d0 else 0) if tree_scope else d0
+    per_item_final = (
+        (1 if d0 else 0) + (1 if growth_steps else 0) if tree_scope else d_final
+    )
+    per_item_repeat = 1 if tree_scope else d_final
+    flip_items = min(config.flip_n or 10**9, val_n if config.validation_final else gate_n)
+
+    fit_seen = 0
+    fit_calls = candidate_calls = gate_calls = 0
+    for k in range(1, config.k_max + 1):
+        batch = min(config.batch_n, fit_n - fit_seen)
+        fit_seen += batch
+        depth_k = max(d0, min(config.max_depth, d0 + (k - 1) * config.splits_per_cycle))
+        if tree_scope:
+            # One call for the new batch, then one more per seen item whenever
+            # an accepted split adds a question it has not been asked yet.
+            fit_calls += (batch * m if depth_k else 0) + fit_seen * m * config.splits_per_cycle
+        else:
+            fit_calls += batch * m * depth_k
+        per_attempt = config.candidates * (1 + config.refine_rounds) + (
+            config.carry_over if k > 1 else 0)
+        candidate_calls += fit_seen * m * per_attempt * config.splits_per_cycle
+        gate_calls += gate_n * m * config.splits_per_cycle
+    calls = {
+        "gate_baseline": gate_n * m * per_item_start,
+        "fit": fit_calls,
+        "candidates": candidate_calls,
+        "gate": gate_calls,
+        "validation": val_n * m * per_item_final if config.validation_final else 0,
+        "repeat": config.flip_repeats * m * per_item_repeat * flip_items,
+    }
+    router_calls = sum(calls.values())
+    document_models = [mid for mid in config.models if not mid.startswith(DECISIONS_PREFIX)]
+    document_calls = val_n * len(document_models) if document_final else 0
+    drafter_exchanges = growth_steps * (1 + config.refine_rounds)
+    drafter_calls = drafter_exchanges * DRAFTER_PARSE_ATTEMPTS
+
+    image_tokens = EST_IMAGE_TOKENS.get(config.area, EST_IMAGE_TOKENS["default"])
+    prompt_tokens = (len(ROUTER_SYSTEM_PROMPT) + len(ROUTER_USER_INSTRUCTIONS)) // 4
+    questions_per_call = (
+        min(config.max_leaves - 1, init_tree.n_questions + growth_steps) if tree_scope else 1
+    )
+    input_tokens = prompt_tokens + EST_QUESTION_TOKENS * max(1, questions_per_call) + image_tokens
+    per_model = {mid: _router_call_cost(mid, input_tokens=input_tokens) for mid in config.models}
+    calls_per_model = router_calls / max(1, m)
+
+    def _total(key: str) -> float | None:
+        if any(per_model[mid][key] is None for mid in config.models):
+            return None
+        return round(sum(per_model[mid][key] * calls_per_model for mid in config.models), 4)
+
+    # The drafter sees example images of the leaf it splits by default since
+    # 2026-12-20 (drafter_context text_and_images): up to examples_per_class
+    # images for each of up to max_example_classes classes per call.
+    if config.drafter_context == "text_and_images":
+        drafter_images = (min(config.max_example_classes, len(init_tree.classes))
+                          * config.examples_per_class)
+    else:
+        drafter_images = 0
+    drafter_input_tokens = EST_DRAFTER_INPUT_TOKENS + drafter_images * image_tokens
+    drafter_unit = compute_call_cost(
+        config.drafter_model, drafter_input_tokens, EST_DRAFTER_OUTPUT_TOKENS,
+        image_count=drafter_images,
+    )
+    drafter_cost = None if drafter_unit is None else round(drafter_unit * drafter_calls, 4)
+    assumed, bound = _total("assumed"), _total("bound")
+    # A document-mode call IS a full judge call, so the repo's own per-label
+    # estimate applies to it directly.
+    document_cost = 0.0
+    for mid in document_models if document_final else []:
+        unit = per_model[mid]["bound"]
+        document_cost = None if unit is None or document_cost is None else (
+            document_cost + unit * val_n
+        )
+    if document_cost is not None:
+        document_cost = round(document_cost, 4)
+
+    def _sum(*parts: float | None) -> float | None:
+        return None if any(p is None for p in parts) else round(sum(parts), 4)  # type: ignore[arg-type]
+    return {
+        "kind": "estimate (no call was made)",
+        "area": config.area,
+        "models": list(config.models),
+        "ask_scope": config.ask_scope,
+        "items": {"fit": fit_n, "gate": gate_n, "validation": val_n},
+        "worst_case_router_calls": {**calls, "total": router_calls},
+        "worst_case_drafter_calls": drafter_calls,
+        "document_readout_judge_calls": document_calls,
+        "deepest_path_assumed": d_final,
+        "router_cost_usd": {
+            "assumed": assumed,
+            "upper_bound": bound,
+            "per_call_by_model": {
+                mid: {k: (None if v is None else round(v, 6)) for k, v in row.items()}
+                for mid, row in per_model.items()
+            },
+        },
+        "drafter_cost_usd_assumed": drafter_cost,
+        "document_readout_cost_usd_assumed": document_cost,
+        "total_cost_usd_assumed": _sum(assumed, drafter_cost, document_cost),
+        "total_cost_usd_upper_bound": _sum(bound, drafter_cost, document_cost),
+        "assumptions": {
+            "router_input_tokens_per_call": input_tokens,
+            "image_tokens": image_tokens,
+            "router_output_tokens": "pricing.estimate_output_tokens_for(model)",
+            "upper_bound": "every router call priced as one full knowledge-graph judge "
+                           "call (pricing.estimate_per_thousand_labels)",
+            "drafter_tokens_per_call": [drafter_input_tokens, EST_DRAFTER_OUTPUT_TOKENS],
+            "drafter_images_per_call": drafter_images,
+            "drafter_calls": f"{drafter_exchanges} exchange(s) x {DRAFTER_PARSE_ATTEMPTS} "
+                             "parse attempts",
+            "caching": "no prompt-cache discount assumed",
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# --document-final: the same tree, executed by the ordinary judge panel
+
+
+def document_readout(
+    *, crank: TreeCrank, plan: dict[str, Any], manifest: Path, task: Any, live: bool,
+    concurrency: int, max_cost_usd: float | None,
+) -> dict[str, Any]:
+    """Score the final tree in document mode on the locked benchmark (test) items.
+
+    The rendered tree (``<run>/policy``) is handed to
+    ``scripts/run_bulk_labeling.py --policy-dir`` exactly the way the
+    knowledge-graph driver hands over a candidate bundle, so the judges, the
+    prompt, the image prep and the scoring are the knowledge-graph arm's own.
+    Only the policy text differs. Run artifacts stay inside the tree run's
+    folder (``<run>/document-runs``).
+    """
+    from pipeline.io_paths import mint_run_id
+    from pipeline.providers.pricing import estimate_per_thousand_labels
+
+    tree = crank.tree
+    ids = sorted(plan["validation_ids"])
+    judges = [m for m in crank.config.models if not m.startswith(DECISIONS_PREFIX)]
+    block: dict[str, Any] = {
+        "mode": "document", "version": tree.version, "fingerprint": tree.fingerprint(),
+        "models": judges, "n": len(ids),
+    }
+    if not judges:
+        block["skipped"] = "no model in the panel can read a policy document"
+        return block
+    if live and max_cost_usd is not None:
+        bound = sum((estimate_per_thousand_labels(m) or 0.0) / 1000 * len(ids) for m in judges)
+        left = max_cost_usd - crank.cost_total
+        if bound > left:
+            block["skipped"] = (f"estimated ${bound:.2f} for the document readout exceeds "
+                                f"the ${max(left, 0.0):.2f} left under the cap")
+            return block
+    runs_root = crank.out_dir / "document-runs"
+    run_id = mint_run_id()
+    argv = [
+        sys.executable, "-u", str(ROOT / "scripts" / "run_bulk_labeling.py"),
+        "--area", crank.config.area, "--models", ",".join(judges),
+        "--manifest", str(manifest), "--policy-dir", str(crank.out_dir / "policy"),
+        "--policy-graph-version-label", f"tree.{crank.experiment_id}.{tree.version}",
+        "--sample-ids", ",".join(ids), "--allow-holdout",
+        "--concurrency", str(concurrency), "--runs-root", str(runs_root), "--run-id", run_id,
+    ]
+    if live:
+        argv += ["--live", "--allow-spend"]
+    proc = subprocess.run(argv, cwd=str(ROOT), capture_output=True, text=True, check=False)
+    run_dir = runs_root / run_id
+    block.update({"run_id": run_id, "run_dir": str(run_dir), "returncode": proc.returncode})
+    if not (run_dir / "label_votes.jsonl").is_file():
+        block["error"] = ((proc.stderr or "") + (proc.stdout or ""))[-600:]
+        return block
+    block["metrics"] = exp.load_run_panel_metrics(run_dir, manifest, task=task, restrict_ids=ids)
+    cost, calls, errored = 0.0, len(ids) * len(judges), 0
+    manifest_path = run_dir / "run_manifest.json"
+    if manifest_path.is_file():
+        run_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        total = (run_manifest.get("per_model_timing") or {}).get("total") or {}
+        cost = round(float(total.get("total_cost_usd") or 0.0), 6)
+        totals = run_manifest.get("totals") or {}
+        errored = int(totals.get("errored_calls") or 0)
+        calls = int(totals.get("completed_calls") or 0) + errored
+    block.update({
+        "cost_usd": cost, "calls": calls, "errored_calls": errored,
+        "cost_per_1k_decisions_usd": round(cost / max(1, len(ids)) * 1000, 4),
+    })
+    return block
+
+
+# ---------------------------------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    tag = "[tree]"
+    live = bool(args.live and args.allow_spend)
+    if args.live and not args.allow_spend:
+        print(f"{tag} refusing --live without --allow-spend", file=sys.stderr)
+        return 2
+    if live and args.max_cost_usd is None:
+        print(f"{tag} a live run needs --max-cost-usd (a hard spend cap)", file=sys.stderr)
+        return 2
+    if args.document_final and not args.validation_final:
+        print(f"{tag} --document-final needs --validation-final", file=sys.stderr)
+        return 2
+    if live and args.simulate_accuracy is not None:
+        print(f"{tag} --simulate-accuracy is for dry runs only", file=sys.stderr)
+        return 2
+    if args.gate_mode == "off" and not live and args.simulate_accuracy is None:
+        print(f"{tag} --gate-mode off on a plain dry run would accept splits made of "
+              "hash noise; use --simulate-accuracy or a live run", file=sys.stderr)
+        return 2
+
+    area = args.area
+    task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
+    models = [m.strip() for m in args.models.split(",") if m.strip()]
+    if not models:
+        print(f"{tag} --models is empty", file=sys.stderr)
+        return 2
+    unknown = [m for m in models if m not in set(known_router_ids())]
+    if unknown:
+        print(f"{tag} unknown router id(s): {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    if args.drafter_context is None:
+        args.drafter_context = exp.default_drafter_context(args.drafter_model)
+    if (args.drafter_model.startswith("google/")
+            and args.drafter_context == "text_and_images"):
+        print(f"{tag} gemini drafters support --drafter-context text_only", file=sys.stderr)
+        return 2
+
+    manifest = args.manifest or (
+        MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default()
+    )
+    records = load_records(manifest)
+    try:
+        plan = load_split_plan(args.split_plan, records)
+    except (OSError, ValueError) as exc:
+        print(f"{tag} bad --split-plan: {exc}", file=sys.stderr)
+        return 2
+    if plan.get("area") != area:
+        print(f"{tag} the split plan is for area {plan.get('area')!r}, not {area!r}",
+              file=sys.stderr)
+        return 2
+    seed = args.seed if args.seed is not None else int(plan["seed"])
+
+    try:
+        config = build_config(args, seed=seed, models=models, live=live)
+        config.validate()
+    except ValueError as exc:
+        print(f"{tag} {exc}", file=sys.stderr)
+        return 2
+
+    init_tree: DecisionTree | None = None
+    if args.init_tree is not None:
+        try:
+            init_tree = DecisionTree.load(args.init_tree)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"{tag} bad --init-tree: {exc}", file=sys.stderr)
+            return 2
+        if init_tree.area != area or tuple(init_tree.classes) != tuple(task.classes):
+            print(f"{tag} --init-tree is for {init_tree.area} with classes "
+                  f"{list(init_tree.classes)}; expected {area} / {list(task.classes)}",
+                  file=sys.stderr)
+            return 2
+    else:
+        label = args.stump_label if args.stump_label is not None else task.classes[0]
+        if label not in task.classes:
+            print(f"{tag} --stump-label must be one of {list(task.classes)}", file=sys.stderr)
+            return 2
+        init_tree = DecisionTree.stump(
+            area=area, classes=task.classes, label=label, version="t0", meta={"init": "stump"}
+        )
+
+    if args.estimate:
+        print(json.dumps(
+            estimate_run(config, plan, init_tree, document_final=args.document_final), indent=1
+        ))
+        return 0
+
+    planned = [*plan["fit_ids"], *plan["gate_ids"], *plan["validation_ids"]]
+    truth = exp.load_truth_labels(manifest, task=task, restrict_ids=planned)
+    by_id = {r.sample_id: r for r in records}
+    from pipeline.providers.ontology import get_ontology
+
+    max_image_size = get_ontology(area).max_image_size
+    images = {
+        i: ImageRef(image_id=i, path=ROOT / by_id[i].repo_rel_path,
+                    sha256=by_id[i].sha256, max_image_size=max_image_size)
+        for i in planned
+    }
+
+    usage: list[dict[str, Any]] = []
+    notes: dict[str, Any] = {"manifest": _public_path(manifest),
+                             "split_plan_file": _public_path(args.split_plan)}
+    drafter_provider = "openai"
+    if live:
+        missing = [i for i in planned if not images[i].path.is_file()]  # type: ignore[union-attr]
+        if missing:
+            print(f"{tag} {len(missing)} planned image(s) missing on disk "
+                  f"(first: {missing[0]}); nothing was called", file=sys.stderr)
+            return 2
+        from pipeline.providers.registry import MODEL_REGISTRY, get_chat_callable
+
+        if args.drafter_model not in MODEL_REGISTRY:
+            print(f"{tag} unknown --drafter-model {args.drafter_model}", file=sys.stderr)
+            return 2
+        drafter_provider = MODEL_REGISTRY[args.drafter_model].provider
+        routers = [build_router(m) for m in models]
+        drafter_chat = get_chat_callable(args.drafter_model, usage_sink=usage)
+    else:
+        strategy = None
+        if args.simulate_accuracy is not None:
+            from pipeline.tree.simulate import simulated_strategy
+
+            try:
+                strategy = simulated_strategy(
+                    truth, task.classes, accuracy=args.simulate_accuracy, seed=seed
+                )
+            except ValueError as exc:
+                print(f"{tag} --simulate-accuracy: {exc}", file=sys.stderr)
+                return 2
+            notes["simulation"] = {
+                "accuracy": args.simulate_accuracy,
+                "warning": "answers were synthesized from the gold labels by "
+                           "pipeline.tree.simulate; every number in this run describes "
+                           "the simulator, not a model or a policy",
+            }
+        routers = [FakeRouter(m, strategy=strategy) for m in models]
+        drafter_chat = fake_question_drafter()
+
+    def _image_loader(image_id: str) -> dict[str, Any] | None:
+        from pipeline.labeling.image_prep import prepare_image
+
+        prepared = prepare_image(ROOT / by_id[image_id].repo_rel_path)
+        return {"mime_type": prepared.mime_type, "b64": prepared.to_base64()}
+
+    experiment_id = args.experiment_id or mint_tree_experiment_id()
+    out_root = args.out_root or tree_experiments_root(ROOT)
+    out_dir = out_root / experiment_id
+    if out_dir.exists() and any(out_dir.iterdir()):
+        print(f"{tag} {out_dir} already holds a run; pick another --experiment-id",
+              file=sys.stderr)
+        return 2
+
+    mode = "LIVE" if live else ("dry-run (simulated signal)" if "simulation" in notes else "dry-run")
+    print(
+        f"{tag} {experiment_id} (seed {seed}): routers {', '.join(models)} | "
+        f"{init_tree.version} ({init_tree.n_leaves} leaf/leaves) -> k_max {args.k_max} | "
+        f"training {len(plan['fit_ids'])} / validation (gate) {len(plan['gate_ids'])} / "
+        f"benchmark (test) {len(plan['validation_ids'])} | {mode}",
+        flush=True,
+    )
+    crank = TreeCrank(
+        config=config, plan=plan, truth=truth, images=images, task=task, routers=routers,
+        drafter_chat=drafter_chat, out_dir=out_dir, experiment_id=experiment_id,
+        init_tree=init_tree, image_loader=_image_loader, drafter_usage=usage,
+        drafter_provider=drafter_provider, notes=notes,
+    )
+    state = crank.run()
+    if args.document_final and state["status"] == "completed":
+        print(f"{tag} document readout: {crank.tree.version} read as a policy document on "
+              f"the {len(plan['validation_ids'])} benchmark (test) items (locked split {plan['validation_split']})", flush=True)
+        crank.record_document_readout(document_readout(
+            crank=crank, plan=plan, manifest=manifest, task=task, live=live,
+            concurrency=args.concurrency, max_cost_usd=args.max_cost_usd,
+        ))
+        state = crank.state
+
+    summary = state.get("summary") or {}
+    print(f"{tag} {state['phase']}")
+    print(f"{tag} gate system macro-F1 {summary.get('gate_macro_f1_start')} -> "
+          f"{summary.get('gate_macro_f1_final')} | spend ${state.get('cost_usd_total', 0):.4f} | "
+          f"router calls {summary.get('ledger', {}).get('router_calls')} | "
+          f"drafter calls {summary.get('ledger', {}).get('drafter_calls')}")
+    benchmark = state.get("benchmark") or {}
+    if benchmark.get("final"):
+        start = (benchmark["start"]["metrics"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
+        final = (benchmark["final"]["metrics"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
+        print(f"{tag} benchmark system macro-F1 {start} -> {final} "
+              f"({benchmark['n']} benchmark (test) items, locked split {benchmark['split']})")
+    document = benchmark.get("document") or {}
+    if document.get("metrics"):
+        doc_f1 = (document["metrics"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
+        print(f"{tag} same tree read as a document by the judges: system macro-F1 {doc_f1}")
+    elif document:
+        print(f"{tag} document readout not scored: "
+              f"{document.get('skipped') or document.get('error')}")
+    print(f"{tag} state: {out_dir / 'experiment.json'}")
+    print(f"{tag} final tree: {out_dir / 'tree.final.json'} "
+          f"(readable: {out_dir / 'policy' / (area + '.tree.md')})")
+    if "simulation" in notes:
+        print(f"{tag} NOTE: simulated signal. These numbers are not measurements.")
+    if state["status"] == "completed":
+        return 0
+    return 3 if state["status"] == "stopped_budget" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
