@@ -2,15 +2,15 @@
 
 A summary of what the first round of the tree versus knowledge graph study measured, for whoever works on RUSH next, Claude or Codex. Start at [HANDOFF.md](../HANDOFF.md) for where the code is and how to run it, and read [ARCHITECTURE-apo.md](ARCHITECTURE-apo.md) for how the prompt optimization loop works.
 
-Every number is on the Generative_AI golden set (real photos against AI-generated images) unless it says MNIST. Paid numbers come from run folders on the RUSH machine, priced from API-reported usage at list rates. The full records, with every run id and commit, are in `docs/runbook-tree-vs-graph.md` (section 5) and `docs/ai-handoff/HANDOFF-decision-trees.md` on PR 7's branch, and in `docs/DESIGN-impurity-guided-growth.md` (sections 7, 8 and 13) on PR 10's branch.
+Every number is on the Generative_AI golden set (real photos against AI-generated images) unless it says MNIST. Paid numbers come from run folders on the RUSH machine, priced from API-reported usage at list rates. The full records, with every run id and commit, are in `docs/runbook-tree-vs-graph.md` (section 5) and `docs/ai-handoff/HANDOFF-decision-trees.md` (on `main` since PR 7 merged on 21 December), and in `docs/DESIGN-impurity-guided-growth.md` (sections 7, 8 and 13) on PR 10's branch.
 
-**Traceability.** The owner's rule is that every experiment and finding goes through the web UI and is traceable and auditable on the site. The main graph and tree runs below are published there; the one-off checks (images per call, third judge, call shape, Luna reasoning off, Decisions readouts, routed sub-graph) and the MNIST forest exist only as run folders on the RUSH machine and in these notes, so treat them as provisional until they are on the site.
+**Traceability.** The owner's rule is that every experiment and finding goes through the web UI and is traceable and auditable on the site. The main graph and tree runs of 20 December and the MNIST forest are published there. The one-off checks (images per call, third judge, call shape, Luna reasoning off, routed sub-graph, cascade) and 21 December's read-outs (plain question, chat judges with no policy, Decisions API walks) exist only as run folders on the RUSH machine and in these notes, so treat them as provisional until they are on the site. [EXPERIMENTS-AND-LEARNINGS.md](../EXPERIMENTS-AND-LEARNINGS.md) lists every run and whether the site shows it.
 
 ## The short version
 
-1. **The hand-written policy graph, read whole by Gemini 3.1 Flash-Lite, is still the best arm.** 173 of 200 benchmark images right (83% of AI images found, 9% of real photos flagged) at $1.31 per 1,000 images. No tree beat it: the 4-question seed tree got 158 and the grown tree 152. The graph's lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).
+1. **Among the policies, the hand-written graph read whole by Gemini 3.1 Flash-Lite is best, but one plain question with no policy does as well** (see "21 December: the plain-question bar" below). 173 of 200 benchmark images right (83% of AI images found, 9% of real photos flagged) at $1.31 per 1,000 images. No tree beat it: the 4-question seed tree got 158 and the grown tree 152. The graph's lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).
 2. **The gate is now strict and statistically aware, and it changed what we learn.** Recall and false positive rate (FPR) are two separate gates with a fixed 0.03 tolerance, only one may regress per step, every gate image counts, flipped images are re-read twice, and a sign test must show that more images flipped right than wrong beyond chance. Under the old F1 gate a tree was accepted that tripled its false alarms; under the new gate it is refused.
-3. **Since the gate was fixed, nothing has been kept, and the bottleneck moved to the proposals.** The last tree run kept 0 of 5 splits and the last graph run 0 of 5 edits. The graph edits were no longer bad (each held or raised recall with FPR flat), but they were too small: a net 0 to 5 images of 200, inside the reading noise.
+3. **Since the gate was fixed, no edit to a good policy has been kept, and the bottleneck moved to the proposals.** The last tree run kept 0 of 5 splits and the last graph run 0 of 5 edits. The graph edits were no longer bad (each held or raised recall with FPR flat), but they were too small: a net 0 to 5 images of 200, inside the reading noise.
 4. **Reading noise is as large as the edits.** Re-reading the flipped gate images removed 69 of 115 first-reading flips. Four of five edits would have passed on first readings alone.
 5. **A two-judge panel holds recall down.** A disagreement is a tie and a tie counts as not flagged, so the panel flags an AI image only when both judges do: 46 of 100 AI images found on development images. A third judge lifts that to 60 to 63 with no real photo flagged.
 6. **Batching is a per-judge setting.** Gemini is best at one image per call, Luna at ten (at a quarter of the cost).
@@ -18,7 +18,8 @@ Every number is on the Generative_AI golden set (real photos against AI-generate
 8. **Data shortcuts are real.** 249 of 250 AI images in the gate200 plan are square against 171 of 250 real ones. A tree question "are width and height equal?" passed every training check and was refused only by the gate. Images are never cropped; a shortcut check now decides instead.
 9. **MNIST is near the ceiling for these judges.** On the v0.1 graph, Luna gets 194 of 200 benchmark digits and Gemini 185. It is useful for convergence studies, not for showing gains.
 10. **Merging small trees works; convergence is not shown yet.** Five MNIST trees of 1 to 4 splits each score at best 0.43 on the benchmark; a model merge of them scores 0.72 and passed the gate against the best single tree. They share few rules (Jaccard 0.095) because they are unfinished.
-11. **Spend for the round: about $39 in paid calls**, about $20 of it from the first smoke test (19 December, 23:11 UTC) to 20:00 UTC on 20 December, $18.80 for the three evening runs approved together (stacked GenAI $3.87, stacked MNIST $2.22, the five-tree forest $2.87 stopped and $9.85 rerun), and small checks under the daily budget.
+11. **Spend for the round: about $43 in paid calls**, about $20 of it from the first smoke test (19 December, 23:11 UTC) to 20:00 UTC on 20 December, $18.80 for the three evening runs approved together (stacked GenAI $3.87, stacked MNIST $2.22, the five-tree forest $2.87 stopped and $9.85 rerun), small checks under the daily budget, and $4.40 on 21 December.
+12. **A written policy helps one reader and hurts another** (21 December). With the policy replaced by the plain question, Gemini gets 162 and Luna 167 on GenAI; the v0.1 graph lifts Gemini to 173 to 174 and drops Luna to 131 to 150. On MNIST it changes nothing.
 
 ## Setup
 
@@ -138,8 +139,6 @@ Approved by the project owner, up to $25 together, run one at a time on the RUSH
 2. Five MNIST trees and the merges (`scripts/run_tree_forest.py`, PR 10 at `d6a6487` or later), cap $15. Results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md`.
 3. Stacked MNIST graph run, `--batch-n 100 --k-max 4 --stack-size 2`, cap $4.
 
-Add their results below when they land, with run ids, spend, gate outcomes and benchmark numbers.
-
 ### Results of the in-flight runs
 
 "Both" means both judges give the right answer; a disagreement counts as not flagged (GenAI) or wrong (MNIST).
@@ -170,8 +169,30 @@ Add their results below when they land, with run ids, spend, gate outcomes and b
 - Accuracy on ten digits (chance about 0.10), validation then benchmark: best single tree t4 (4 splits) 0.415 and 0.4325; fitted merge (6 leaves) 0.52 and 0.555; model merge (11 leaves) 0.635 and 0.7175. Gate against t4 on validation: fitted merge passes (recall 0.40 to 0.49, FPR 0.048 to 0.022, flips 11 good and 2 bad, p 0.011); model merge passes (recall 0.40 to 0.50, FPR 0.048 to 0.011, flips 24 good and 14 bad, p 0.072). Spend per tree $1.59 to $1.92 (t4 stopped on its cap); 11,688 calls. Convergence: recurring-question share 0.42, decision agreement 0.16, path agreement 0, 1 of 10 tree pairs share a root; split halves agree more (decision agreement 0.445, Jaccard 0.14). Full record: design note 13.2 on PR 10 (`4fe826b`).
 - **Reading.** Merging several small trees is the strongest tree result so far, but the trees were too shallow to test convergence. Before a convergence claim, grow each tree to completion: more iterations, a bigger training pool or smaller batches.
 
+## 21 December: the plain-question bar
+
+The owner asked whether the tree or the graph actually helps. These checks answer it on the same 200 benchmark images. Run ids are in [EXPERIMENTS-AND-LEARNINGS.md](../EXPERIMENTS-AND-LEARNINGS.md); the full argument, the paired tests and the figures are in `docs/tree-vs-graph-story.md` and `docs/zero-shot-baseline.md` (PR 16).
+
+| Right of 200 | GenAI | MNIST |
+| --- | --- | --- |
+| Plain question, Gemini Decision 2 | 172 | 185 |
+| Plain question, OpenAI Decisions (`gpt-6-luna`) | 174 (186 at a cut picked on validation) | 169 |
+| Plain question in the chat judge's prompt: Gemini 3.1 Flash-Lite / Luna low | 162 / 167 | 187 / 194 |
+| Graph v0.1: Gemini / Luna | 173 to 174 / 131 to 150 | 185 / 192 to 194 |
+| Best tree, chat judge | 157 to 158 | 153 (model merge) |
+| Best tree, Decisions API | 152 (seed tree, both APIs) | 120 (model merge, Gemini Decision 2; OpenAI 34) |
+| Plain question as nine yes/no steps, then 15 growth iterations (Gemini Decision 2) | | 177, no split accepted |
+
+- **The plain question beats every tree and ties the graph** (paired tests in the story). Through a Decisions API it is also the cheapest: $0.02 to $0.13 per 1,000 images.
+- **The graph's effect depends on the reader.** On GenAI it helps Gemini (20 images gained, 8 or 9 lost, p 0.036 to 0.061; false positives 25% to 9%) and hurts Luna (p 0.008 or less). On MNIST no difference. Caveat: with the policy removed, the chat prompt still carries about 4,600 (GenAI) and 3,800 (MNIST) characters of labeling instructions.
+- **Readers differ on trees.** Gemini Decision 2 walks the MNIST trees far better than OpenAI's Decisions API, which answers their compound shape questions worse than always saying "no" (326 against 340 right of 500) while naming the digit from one direct question (80 of 100).
+- **Labeling cost is a tie.** A Decisions API walks a tree for $0.14 to $0.16 per 1,000 images; Luna reads the whole MNIST graph, ten images a call, for $0.14 (194 right). Chat judges walking a tree cost $1.0 to $1.7 per 1,000.
+- **Growing from the plain question found nothing to add** (`texp-20261221T043529-a24860`, $3.07, 9.5 minutes, 500 training and 1,000 validation images). Leaves held only 2 to 12 wrong images; 9 candidates reached the gate and none passed. The best fixed 5 images and broke 1 (p 0.109 against the 0.10 bar).
+
 ## Where else to read
 
-- Google Drive (owner access): ["RUSH round one: analysis and next steps"](https://docs.google.com/document/d/1YTHoB2objmxZZgk0juiKLD9VyM9fKEV_1hcUSa6cJSw/edit) (this round as a Google Doc, with the summary and next steps up top), "RUSH tree versus graph learnings and next steps" (charts, 20 December, the latest copy), and the two KDD 2027 research plans. Links in [HANDOFF.md](../HANDOFF.md).
-- PR 7 (`claude/project-thread-8i5h30`): `docs/runbook-tree-vs-graph.md`, `docs/ai-handoff/HANDOFF-decision-trees.md`, `docs/drafter-acceptance-review.md`.
+- [EXPERIMENTS-AND-LEARNINGS.md](../EXPERIMENTS-AND-LEARNINGS.md): every run in one table, with cost, result and whether the site shows it.
+- Google Drive (owner access): "RUSH round one: analysis and next steps" (this round as a Google Doc, with the quality, cost and time figures) and "RUSH tree versus graph: the story so far", plus the earlier learnings doc and the two KDD 2027 research plans. Links in [HANDOFF.md](../HANDOFF.md).
+- On `main` (PR 7): `docs/runbook-tree-vs-graph.md`, `docs/ai-handoff/HANDOFF-decision-trees.md`, `docs/drafter-acceptance-review.md`, `docs/speed-tree-vs-graph.md`.
 - PR 10 (`claude/project-thread-e3gvoa`): `docs/DESIGN-impurity-guided-growth.md`, `docs/ai-handoff/HANDOFF-impurity-growth.md`.
+- PR 16 (`claude/project-thread-8i5h30`): `docs/tree-vs-graph-story.md`, `docs/zero-shot-baseline.md`.

@@ -4,7 +4,13 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 **Start with the [hosted About page](https://rush.attiladobi.com/?demo=genai#about) or [run this checkout locally](#quickstart).** The running service serves files from its own checkout. After an authorized update, restart the service to pick up backend changes and compare the public build ID with the server’s `/api/build-id` response. To see this revision, start the server below and open `http://127.0.0.1:8876/web/?demo=genai#about`.
 
-[Shared working notes](HANDOFF.md) · [Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
+[Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
+
+## Round one: tree versus graph (18 to 21 December 2026)
+
+- **Result so far.** One plain question per image, with no policy, scores as well as the hand-written policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 157 to 158 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy.
+- **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md). The Google Docs write-ups are linked from HANDOFF.md.
+- **Gap.** The site's Run page still starts the July runner with the F1 gate, so these experiments ran from the command line. Every experiment should start from the site and stay traceable there. That is the next step.
 
 ## Website and demos
 

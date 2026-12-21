@@ -1,8 +1,8 @@
 # RUSH prompt optimization (APO): architecture
 
-How RUSH learns a labeling policy from labeled images, as of 20 December 2026. It is written for an agent who will change the loop, Claude or Codex. For where the code is and how to run it, see [HANDOFF.md](../HANDOFF.md); for what the runs measured, [FINDINGS-round-one.md](FINDINGS-round-one.md). The math of one graph step is in [DESIGN-minibatch-gradient-descent.md](DESIGN-minibatch-gradient-descent.md); growth by purity and the boosted and forest arms are in `docs/DESIGN-impurity-guided-growth.md` on PR 10's branch.
+How RUSH learns a labeling policy from labeled images, as of 21 December 2026. It is written for an agent who will change the loop, Claude or Codex. For where the code is and how to run it, see [HANDOFF.md](../HANDOFF.md); for what the runs measured, [FINDINGS-round-one.md](FINDINGS-round-one.md). The math of one graph step is in [DESIGN-minibatch-gradient-descent.md](DESIGN-minibatch-gradient-descent.md); growth by purity and the boosted and forest arms are in `docs/DESIGN-impurity-guided-growth.md` on PR 10's branch.
 
-Most of the code named below is on PR 7's branch (`claude/project-thread-8i5h30`) and PR 10's branch (`claude/project-thread-e3gvoa`, which contains PR 7). Neither is merged into `main` yet.
+PR 7 merged into `main` on 21 December, so the graph arm, the tree arm and the gate below are on `main`. Code marked PR 10 is on PR 10's branch (`claude/project-thread-e3gvoa`) and the plain-question control on PR 16's (`claude/project-thread-8i5h30`); neither is merged yet.
 
 ## In one paragraph
 
@@ -44,7 +44,7 @@ flowchart TD
 | Judges (panel) | GPT-6 Luna low, Gemini 3.1 Flash-Lite | Label images under the policy (graph arm) or answer yes/no questions (tree arms), with a confidence and cited nodes | Decide whether a change is kept |
 | Drafter | GPT-6.3 Astra medium | Proposes graph edits or tree questions from errors, examples and the gate's feedback | Score anything |
 | Gate | Code (`exp.recall_fpr_rule`); an optional gate agent can only veto | Keeps or rejects a change from validation numbers | Read the benchmark |
-| Router (tree arms) | The judges, or the OpenAI Decisions API | Answers one or all questions on an item's path | Choose the label: code does, from the answers |
+| Router (tree arms) | The judges, or a Decisions API (OpenAI's, or Google's Gemini Decision 2 on PR 10) | Answers one or all questions on an item's path | Choose the label: code does, from the answers |
 | SME | People | Golden labels and adjudication | |
 
 The judges' identity is part of every record: the gate counts the baseline's judges for the whole run, and a model id includes its reasoning effort.
@@ -73,7 +73,7 @@ Split plans live in `data/split-plans/` (`pipeline/experiment/split_plan.py`, wr
 - Growth is CART with language questions: pick a leaf (most errors, or best-first by impurity mass with `--leaf-priority impurity`), the drafter proposes candidate questions, the routers answer them on the training items at the leaf, and the candidate with the largest impurity decrease (Gini by default) wins if it passes the guards: minimum images per child, minimum gain, different child labels, and a permutation chance test with a Bonferroni correction over the candidates. The permutations are stratified by which routers saw each image, and a carried-over question (`--carry-over 1`) is retested only on new samples. Then the split faces the same gate as a graph edit.
 - Splitting keeps node ids path-shaped (`r`, `r.y`, `r.n.y`), so each accepted tree is a prefix of the next and earlier versions can be scored from the same answers for free.
 - Call shape matters: Luna answers a question differently when it shares a call with 7 others than when it is asked alone (19% against 46% yes on the same MNIST candidates). `--gate-shape shared` (PR 10) makes the gate, its re-asks and routing ask each question with the companions it was screened with.
-- Serving modes: router mode (one question per call along the path, or the whole tree in one call), document mode (the tree rendered to Markdown for the ordinary judges), and the OpenAI Decisions API (`decisions/gpt-6-luna`, yes/no with probabilities, no reasons). `scripts/tree_cascade_report.py` prices "tree first, full prompt when unsure".
+- Serving modes: router mode (one question per call along the path, or the whole tree in one call), document mode (the tree rendered to Markdown for the ordinary judges), and a Decisions API: OpenAI's (`decisions/gpt-6-luna`) or Google's Gemini Decision 2 (`decisions/gemini-decision-2`, PR 10), yes/no with probabilities and no reasons. Pick the reader by its answers to the tree's own questions: on MNIST, OpenAI's answers the shape questions worse than always saying no. `scripts/tree_cascade_report.py` prices "tree first, full prompt when unsure".
 
 ### 3. Boosted question trees (`--mode boost`, PR 10)
 
@@ -82,7 +82,11 @@ Split plans live in `data/split-plans/` (`pipeline/experiment/split_plan.py`, wr
 
 ### 4. Many trees, merged (`scripts/run_tree_forest.py`, PR 10)
 
-- N seeded trees with different batch orders under one cap, one shared readout, rules matched by their answers, convergence measures (decision and path agreement), and three merges (deterministic fit, split-half, and a high-reasoning model) each gated against the best single tree on validation. The question it answers: do independent runs settle on the same rules and paths regardless of inputs and order? First run (five MNIST trees) in flight.
+- N seeded trees with different batch orders under one cap, one shared readout, rules matched by their answers, convergence measures (decision and path agreement), and three merges (deterministic fit, split-half, and a high-reasoning model) each gated against the best single tree on validation. The question it answers: do independent runs settle on the same rules and paths regardless of inputs and order? First run (five MNIST trees, finished 21 December): merging works, convergence is not shown yet; see the findings.
+
+### 5. Control: one plain question (PR 16)
+
+- Every arm is compared with the same reader asked one direct question per image, with no policy (`scripts/run_zero_shot_baseline.py`, `docs/zero-shot-baseline.md`). On 21 December this control beat every tree and tied the graph, so it is the bar a policy has to clear.
 
 ## The drafter packet and the proposal funnel
 
