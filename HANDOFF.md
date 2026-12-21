@@ -14,6 +14,14 @@ The repository is public. Keep personal names, home folders, host names and mach
 6. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm, `HANDOFF-ui-design-system.md` for the site, and `HANDOFF-impurity-growth.md` (on PR 10) for purity growth, boosting and forests.
 
+## Three judges and images per request · 21 December 2026
+
+**Experiments paused.** Run 11 stopped during starting-policy validation, before any training. No benchmark was requested. The [run ledger](EXPERIMENTS-AND-LEARNINGS.md) reports $0.4458 from the child logs, including two rejected Haiku replies. The interrupted parent had no completed pass to total. Exclude this attempt from quality comparisons.
+
+**Run → Custom settings → Images per API request** sets independent limits for OpenAI, Google Gemini and Anthropic Claude. The KG default and both fixed GenAI schedules use 10. The three judges are GPT-6 Luna low, Gemini 3.1 Flash-Lite and Claude Haiku 5.5 low. Each judge processes the full pass. A provider can reuse the policy prefix, but batched judges never reuse saved answers. Open the request section in new run histories to see observed request sizes, cache usage and costs. Old records retain their original settings.
+
+**Next after the pause.** [Compare 10 and 20](docs/experiment-plan.md#compare-10-and-20-images-per-request) on development data with the policy fixed before resuming KG edits. Separately compare training schedules of 4 × 20 and 2 × 40. [Anchor selection](docs/drafter-and-gate.md) still sends the writer up to 10 challenging images and 5 correct controls. No tree, Decisions or protected-set trials were started as part of the change.
+
 ## MNIST digit errors · 21 December 2026
 
 **Live at 16:46:23 UTC.** Build `20261221-1646-8cf5` adds a confusion matrix below the two-axis plot in **Run** and **Prompt lab → Audit**. The [web guide](docs/web-app-guide.md#see-which-mnist-digits-were-confused) explains rows, columns and undecided votes. Select a reader and a scored iteration to see its initial validation counts. A rejected proposal can have a reading without becoming the final policy.
@@ -42,7 +50,7 @@ GenAI run 6 had zero panel FPR at every plotted point. The old collision handlin
 
 **Development only.** The repeatedly read pilot sets are exploratory. The fresh protected evaluation stays closed until policies and comparisons are frozen. Run 8 completed all five training cycles and was stopped before the scheduled benchmark read. No benchmark job launched for it. Four proposals reached validation and the numerical check rejected all four. GPT-5.5 agreed each time. No reviewer veto, no threshold change. The paired tree pilots kept zero splits. Estimated total across all three runs was $4.44. Keep raw transcripts, images, split lists and private document links local.
 
-**Next comparison, offline checks only so far.** The archived roles across 23 runs reveal crossovers. The replacement GenAI development plan, fingerprint `a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9`, excludes them. It uses 80 training images and 200 validation images, with four groups of 20 or two of 40 in matching order. The KG and tree drivers refuse benchmark scoring on this plan. The 20/40 comparison has no paid outcome yet. Check near duplicates and group by source before any confirmatory study. The later 16:12 release replaced that hosted F1 worker.
+**Next training comparison, paused.** The archived roles across 23 runs reveal crossovers. The replacement GenAI development plan, fingerprint `a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9`, excludes them. It uses 80 training images and 200 validation images, with four groups of 20 or two of 40 in matching order. The KG and tree drivers refuse benchmark scoring on this plan. The 20/40 comparison has no paid outcome yet. Check near duplicates and group by source before any confirmatory study. The later 16:12 release replaced that hosted F1 worker.
 
 ## Decisions follow-up · 21 December 2026
 
@@ -95,27 +103,10 @@ Start new work from the latest `main`. Preserve other branches. A merge and a si
 - Set up as in the [README](README.md) Quickstart. Tests: `python -m pytest -q tests`; site unit tests: `node --test tests/*.test.cjs`.
 - Every experiment script is a dry run unless it gets `--live --allow-spend`. Tree arms take `--estimate`. Fake judges (`pipeline/tree/simulate.py`, the graph loop's dry judges) are rehearsals, not measurements.
 - With the full source images on disk, set `RUSH_PORTABLE=1`, or the committed GenAI split plan fails to load. Point `RUSH_DB_URL` at a scratch database for test runs.
-- Commands are in `docs/runbook-tree-vs-graph.md` (graph and tree arms, Decisions read-outs), `docs/ai-handoff/HANDOFF-impurity-growth.md` (boost and forest, PR 10) and `docs/zero-shot-baseline.md` (plain question, PR 16). The standard panel and drafter:
-
-```sh
-M=openai/gpt-6-luna-low,google/gemini-3.1-flash-lite
-D=openai/gpt-6.3-astra-medium
-PLAN=data/split-plans/Generative_AI.seed42.fit100.gate200.val200.json
-
-# Graph arm, dry by default
-python scripts/run_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
-    --drafter-model $D --k-max 6 --batch-n 20 --gate-mode metric_only --validation-final \
-    --batch-size 10 --batch-size-for google/gemini-3.1-flash-lite=1 --stack-size 3
-
-# Tree arm with the drafter fixes, estimate only
-python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-plan $PLAN \
-    --drafter-model $D --k-max 5 --batch-n 20 --validation-final \
-    --drafter-feedback on --examples-mode contrast --candidate-batching per_image \
-    --screen-min-yes 10 --screen-min-agreement 0.7 --candidates 8 --shortcut-check on --estimate
-```
+- Commands are in `docs/runbook-tree-vs-graph.md` (graph and tree arms, Decisions read-outs), `docs/ai-handoff/HANDOFF-impurity-growth.md` (boost and forest, PR 10) and `docs/zero-shot-baseline.md` (plain question, PR 16). For an offline check of the three-judge settings, run `python -m pytest -q tests/test_study_schedule.py tests/test_experiment_batching.py tests/test_provider_image_batches.py`. The hosted GenAI study menu owns the fixed panel, frozen split and launch settings. Avoid the old benchmark commands during development.
 
 - The GenAI seed tree (`data/seed-trees/Generative_AI.v0.1.tree.json`) is not committed. Build it from the v0.1 bundle with `scripts/compile_policy_tree.py`. The MNIST plain-question seed tree and its 500/1,000/200 split plan are on PR 16.
-- **Paid runs need the owner's approval.** A standing $10 a day covers experiment steps; anything larger needs the owner's go for that run. Use only the OpenAI and Gemini keys (Anthropic is paused for budget), read from the environment, never written to a file.
+- **Paid experiments are paused.** Do not restart an interrupted job automatically. When experiments resume, use the approved budget and the web launcher. Keep keys in the environment.
 
 ## Standing decisions (set by the project owner)
 
@@ -124,7 +115,7 @@ python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-p
 - **Plots:** keep the one-dimensional plots and the 2D plot of missed positives (1 − recall) against FPR. Each step on the 2D path names the key rule that drove it (the primary driver).
 - **Growth pace:** grow one or two rules per iteration, run 10 to 20 iterations per cycle, and allow several cycles in a row. In the code an iteration is a cycle (`k`) and a cycle is a run; see [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md).
 - **Names:** training; validation (the gate set, part of development); benchmark, or test (locked and read once at the end). Never call the benchmark "validation".
-- **Judges:** Gemini 3.1 Flash-Lite and GPT-6 Luna at low reasoning. No Gemini 3.5 Flash-Lite unless the owner asks. Terra costs about ten times Luna and is not a default. Drafter: GPT-6.3 Astra at medium. Image labels use reasoning off or the lowest setting, but trees keep Luna at low (see the findings).
+- **Judges.** The standard KG panel includes Gemini 3.1 Flash-Lite, GPT-6 Luna low and Claude Haiku 5.5 low. No Gemini 3.5 Flash-Lite unless the owner asks. Terra costs about ten times Luna and is not a default. Drafter: GPT-6.3 Astra at medium. Image labels use reasoning off or the lowest setting, but trees keep Luna at low (see the findings).
 - **No image cropping** unless an attention layer is added. A size or shape rule stays only if it really helps to classify; the shortcut check decides.
 - **Data:** validation of 100 to 200 images now, strictly separate from training, and 500 to 1,000 next. The final benchmark `test200` stays unread until the end.
 - **Trees:** depth, maximum leaves and split purity matter. Growing several trees and merging them is the planned convergence test for a paper.
@@ -141,7 +132,7 @@ The analysis and research plan include plots of both datasets, routing costs and
 1. **Use the plain question as the control.** Compare every policy and tree with the plain question asked of the same reader. On these areas the model's own judgment is the bar (GenAI 172 to 174, MNIST 169 to 194).
 2. **Test where a written policy should matter:** an area whose label is a local rule (adult or racy content) rather than a fact about the image. Then the priors 2x2 in PR 12 (rich or poor priors, tree or graph).
 3. **Grow from the prior.** Split off only the few images the plain question gets wrong (untried: count the minimum leaf size on the wrong images). Whether to loosen the flip check from p 0.10 is the owner's call: a split that fixed 5 images and broke 1 missed it at 0.109.
-4. **Check third votes.** Haiku 5.5 is an optional third voter on disagreements. Compare its gain and cost with leaving the case unresolved.
+4. **Separate the comparison.** All three judges vote on every image in the KG study. Calling Haiku only to settle disagreements is a different, historical routing experiment.
 5. **Better proposals:** the cue bank for the graph arm, and a drafter that reasons (`--drafter-effort high`).
 6. **Iterations and cycles as the owner described them:** 10 to 20 iterations of one or two rules each, chained into cycles. Build the anchor across cycles, credit for each rule in a stack, and the primary driver per step on the site.
 7. **Solidify the logic:** the three accounting fixes (benchmark runs recorded as development, system score and gate counting different judges, one judge's failed call letting the other decide alone); a proposal funnel for the tree arms; Luna on the Responses API with cache breakpoints. Add an offline test for each fix.
@@ -165,3 +156,5 @@ Newest last. One entry per working session: date, who (Claude thread or Codex se
 - **2026-12-21 · Codex, `codex/tree-scroll-axis-controls` from `b38728d`, UI `b693f91`.** Updated the tree viewer and styles, both audit charts, the Run table, rate helpers, asset list, web guide and tests. Read-only Chromium and WebKit checks covered GenAI and MNIST taps, panning, limits, precision, a hidden point warning, changing readers and resetting. Passed 23 Node tests, four public hygiene tests, sampler and foundation validators, layout, smoke, Prompt lab, graph and run switch checks. The public build matched all 69 assets. No paid calls or protected evaluation. Next, make digit confusions easier to inspect alongside the MNIST rates.
 
 - **2026-12-21 · Codex, `codex/mnist-iteration-matrix` from `594cbf0`, UI `a73e4d8`.** Updated `web/digit-matrix.js`, Audit, Run, styles, asset list, guide, data tests and browser checks. Matched the reader and child validation run exactly. The 18 available summaries contained 78 reader matrices. The 24 missing summaries were all from July 6–7. Show an unavailable message for missing data. Verification passed in Chromium and WebKit on both datasets. The browser checks isolate each page to avoid cancelling earlier network reads during WebKit navigation. Passed 28 Node tests, four public hygiene checks, foundation and sampler validation, smoke, layout, Prompt lab, graph and run switch checks. No model call or protected scoring. Review the UI before starting the development study.
+
+- **2026-12-21 · Codex, `codex/three-judge-study` from `69891c7`, implementation `8a241f9`.** Updated the three provider clients and shared response validation, runner, KG worker, web settings, expense audit, controls, experiment notes, tests and study plan. The release candidate passed 546 targeted Python tests, 30 JavaScript tests, four public hygiene checks, both static validators and read-only mobile and desktop previews. The installed worker also passed the provider and launcher tests offline. No new paid batch results. Deployment is tracked separately from the code merge. The preceding verified build was `20261221-1646-8cf5`.
