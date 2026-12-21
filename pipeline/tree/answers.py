@@ -31,11 +31,12 @@ import hashlib
 import json
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
 
@@ -779,22 +780,57 @@ def router_lane(router: Router) -> str | None:
     return None
 
 
-def ask_many(
+def lane_limit(router: Router, concurrency: int) -> int:
+    """Calls one router may have in flight: ``concurrency`` for a hosted
+    judge, ``LOCAL_ROUTER_MAX_CONCURRENCY`` for a local model."""
+    if router_lane(router) is not None:
+        return LOCAL_ROUTER_MAX_CONCURRENCY
+    return max(1, int(concurrency))
+
+
+def ask_stream(
     jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
     *,
     concurrency: int = 4,
-) -> list[RouterCall]:
-    """Run router jobs in per-lane thread pools; results come back in job order.
+    before_submit: Callable[[], None] | None = None,
+) -> Iterator[tuple[int, RouterCall]]:
+    """Run router jobs in a rolling pool and yield ``(job index, call)`` as
+    each call comes back.
 
-    Hosted routers share ``concurrency`` workers. Every local model gets its
-    own lane of ``LOCAL_ROUTER_MAX_CONCURRENCY`` workers, and the lanes run
-    side by side.
+    Every judge has its own lane: a hosted model keeps up to ``concurrency``
+    calls in flight and a local model ``LOCAL_ROUTER_MAX_CONCURRENCY``, so a
+    fast judge never waits behind a slow one. A lane submits its next job as
+    soon as one of its calls returns; nothing waits for a whole block.
+
+    ``jobs`` may be a list the caller appends to while it handles a yielded
+    call (the next question on an image's path, say); new jobs are picked up
+    before the next submit.
+
+    ``before_submit`` runs before every submit (a budget check): when it
+    raises, nothing more is submitted, the calls already in flight are still
+    yielded (they may be billed), and then the exception is raised. The
+    caller records each yielded call before the next submit, so the check
+    sees the spend so far. A router that raises is handled the same way.
     """
-    if not jobs:
-        return []
+    queues: dict[str, deque[int]] = {}
+    limits: dict[str, int] = {}
+    inflight: dict[str, int] = {}
+    cursor = 0
 
-    def _run(index_job: tuple[int, tuple[Router, ImageRef, Sequence[Question]]]) -> RouterCall:
-        index, (router, image, questions) = index_job
+    def _take_new() -> None:
+        nonlocal cursor
+        while cursor < len(jobs):
+            router = jobs[cursor][0]
+            lane = str(router.model_id)
+            if lane not in queues:
+                queues[lane] = deque()
+                limits[lane] = lane_limit(router, concurrency)
+                inflight[lane] = 0
+            queues[lane].append(cursor)
+            cursor += 1
+
+    def _run(index: int) -> RouterCall:
+        router, image, questions = jobs[index]
         call = router.ask(image, list(questions))
         call.call_id = call.call_id or hashlib.sha256(
             f"{router.model_id}|{image.key}|{'|'.join(q.question_id for q in questions)}|"
@@ -802,30 +838,70 @@ def ask_many(
         ).hexdigest()[:16]
         return call
 
-    lanes: dict[str | None, list[tuple[int, tuple[Router, ImageRef, Sequence[Question]]]]] = {}
-    for item in enumerate(jobs):
-        lanes.setdefault(router_lane(item[1][0]), []).append(item)
+    _take_new()
+    if not queues:
+        return
+    futures: dict[Future[RouterCall], tuple[str, int]] = {}
+    failure: BaseException | None = None
+    # Threads are started only as needed; the lane limits decide what is in
+    # flight. Room for the judges known now (at least four).
+    workers = max(1, int(concurrency)) * max(4, len(queues)) + len(queues)
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tree-router") as pool:
+
+        def _fill() -> None:
+            nonlocal failure
+            _take_new()
+            # Round-robin over the lanes, one submit at a time, so a budget
+            # stop leaves every judge with about the same share of the work.
+            while failure is None:
+                moved = False
+                for lane, queue in queues.items():
+                    if not queue or inflight[lane] >= limits[lane]:
+                        continue
+                    if before_submit is not None:
+                        try:
+                            before_submit()
+                        except BaseException as exc:  # noqa: BLE001 - re-raised below
+                            failure = exc
+                            return
+                    index = queue.popleft()
+                    inflight[lane] += 1
+                    futures[pool.submit(_run, index)] = (lane, index)
+                    moved = True
+                if not moved:
+                    return
+
+        _fill()
+        while futures:
+            done, _ = wait(list(futures), return_when=FIRST_COMPLETED)
+            for future in done:
+                lane, index = futures.pop(future)
+                inflight[lane] -= 1
+                try:
+                    call = future.result()
+                except BaseException as exc:  # noqa: BLE001 - re-raised below
+                    if failure is None:
+                        failure = exc
+                    continue
+                yield index, call
+            _fill()
+    if failure is not None:
+        raise failure
+
+
+def ask_many(
+    jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
+    *,
+    concurrency: int = 4,
+) -> list[RouterCall]:
+    """Run router jobs (see ``ask_stream``); results come back in job order.
+
+    Each hosted judge keeps up to ``concurrency`` calls in flight, each local
+    model ``LOCAL_ROUTER_MAX_CONCURRENCY``, all lanes side by side.
+    """
     results: list[RouterCall | None] = [None] * len(jobs)
-
-    def _run_lane(lane: str | None) -> None:
-        items = lanes[lane]
-        limit = int(concurrency) if lane is None else LOCAL_ROUTER_MAX_CONCURRENCY
-        workers = max(1, min(limit, len(items)))
-        if workers == 1:
-            calls = [_run(item) for item in items]
-        else:
-            with ThreadPoolExecutor(max_workers=workers,
-                                    thread_name_prefix="tree-router") as pool:
-                calls = list(pool.map(_run, items))
-        for (index, _job), call in zip(items, calls):
-            results[index] = call
-
-    if len(lanes) == 1:
-        _run_lane(next(iter(lanes)))
-    else:
-        with ThreadPoolExecutor(max_workers=len(lanes),
-                                thread_name_prefix="tree-lane") as lane_pool:
-            list(lane_pool.map(_run_lane, list(lanes)))
+    for index, call in ask_stream(jobs, concurrency=concurrency):
+        results[index] = call
     return [call for call in results if call is not None]
 
 
@@ -861,10 +937,12 @@ __all__ = [
     "ROUTER_USER_INSTRUCTIONS",
     "answers_by_pair",
     "ask_many",
+    "ask_stream",
     "build_router",
     "known_router_ids",
     "parse_router_answers",
     "render_questions_block",
+    "lane_limit",
     "router_lane",
     "router_ontology",
 ]

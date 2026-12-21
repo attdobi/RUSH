@@ -269,6 +269,18 @@ Attila: "maybe we should grow multiple trees and combine them at the end like gr
 
 
 
+### 13.1a Speed (2026-12-21)
+
+Attila (00:46 UTC): runs are far too slow. The Mac mini timed the running forest: 4 judge calls in flight shared by both judges, Luna 5.3 s a call (about 730 output tokens, mostly reasoning), Gemini 1.6 s, about 1,900 judge calls and 32 minutes per tree. Changes in `pipeline/tree/answers.py` (`ask_stream`) and `pipeline/tree/crank.py`, with identical answers and decisions (checked on a simulated run, old against new):
+
+- Each judge has its own lane: `--concurrency` is now calls in flight per hosted judge, so Gemini never waits behind Luna (a local model still 1).
+- A rolling pool: a lane sends its next call as soon as one returns; the old dispatch sent blocks of `concurrency x 8` calls, each waiting for its slowest. The cap is checked before every call is sent, so a run passes it only by the calls in flight.
+- Each image's path moves on by itself: the next question on an (image, judge) path goes out when that path's answer is back, not when every image's answer at that depth is back.
+- The gate's re-ask readings (2 and 3) are asked side by side, not one after the other.
+- The forest readout and `scripts/call_shape_check.py` use the same rolling pool.
+
+On a simulated 3-cycle MNIST tree with the mini's latencies scaled down 100 times, judge waiting fell from 9.4 s (old, 4 shared) to 6.5 s at 4 per judge, 2.4 s at 16 and 1.7 s at 32; scaled back, about 16 minutes of waiting becomes 4 at 16 per judge. What is left is throughput per judge (Luna's 5.3 s a call), so a higher `--concurrency` within the providers' rate limits, or several images per call (a different call shape, which would need a check like 13.2's first), are the next levers.
+
 ### 13.2 Results
 
 **First attempt, `fexp-mnist5-20261220T212354` (stopped, $2.87).** Started 21:23:54 UTC at `2c95850`, stopped 22:16:54 UTC during tree 3 because of the stump flaw above. 4,755 router responses, 0 errors. Not merged and not read out; kept as evidence.

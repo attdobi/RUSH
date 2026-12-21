@@ -402,3 +402,74 @@ def test_decisions_router_through_the_real_sdk_on_loopback(image: ans.ImageRef) 
     assert call.probabilities == {Q1.question_id: 0.91}
     assert call.input_tokens == 1400 and call.cache_creation_input_tokens == 1200
     assert call.cost_usd == pytest.approx((200 + 1200 * 1.25) * 0.10 / 1_000_000)
+
+
+def test_each_hosted_judge_has_its_own_lane_and_the_pool_rolls(image: ans.ImageRef) -> None:
+    """A slow judge does not hold back a fast one, and a lane submits its next
+    job as soon as one of its calls returns, not after a whole block."""
+    lock = threading.Lock()
+    inflight: dict[str, int] = {}
+    peak: dict[str, int] = {}
+    done_at: dict[str, list[float]] = {}
+
+    class _Timed(ans.FakeRouter):
+        def __init__(self, model_id: str, delay: float) -> None:
+            super().__init__(model_id)
+            self.delay = delay
+
+        def ask(self, image: ans.ImageRef, questions: Any) -> ans.RouterCall:
+            with lock:
+                inflight[self.model_id] = inflight.get(self.model_id, 0) + 1
+                peak[self.model_id] = max(peak.get(self.model_id, 0), inflight[self.model_id])
+            time.sleep(self.delay)
+            try:
+                return super().ask(image, questions)
+            finally:
+                with lock:
+                    inflight[self.model_id] -= 1
+                    done_at.setdefault(self.model_id, []).append(time.monotonic())
+
+    slow, fast = _Timed("openai/slow", 0.05), _Timed("google/fast", 0.005)
+    jobs = [(router, image, [Q1]) for _ in range(12) for router in (slow, fast)]
+    start = time.monotonic()
+    calls = ans.ask_many(jobs, concurrency=3)
+    assert [c.model_id for c in calls] == [r.model_id for r, _, _ in jobs]
+    assert peak == {"openai/slow": 3, "google/fast": 3}
+    # The fast judge finished its 12 calls long before the slow one's 4 rounds.
+    assert max(done_at["google/fast"]) - start < 0.6 * (max(done_at["openai/slow"]) - start)
+
+
+def test_ask_stream_stops_submitting_when_the_check_raises(image: ans.ImageRef) -> None:
+    class Stop(Exception):
+        pass
+
+    routers = [ans.FakeRouter("openai/a"), ans.FakeRouter("google/b")]
+    jobs = [(router, image, [Q1]) for _ in range(10) for router in routers]
+    seen: list[int] = []
+    budget = {"left": 5}
+
+    def before() -> None:
+        if budget["left"] <= 0:
+            raise Stop
+        budget["left"] -= 1
+
+    with pytest.raises(Stop):
+        for index, call in ans.ask_stream(jobs, concurrency=2, before_submit=before):
+            seen.append(index)
+    # Every submitted call was still handed back before the stop was raised.
+    assert len(seen) == 5 and len(set(seen)) == 5
+
+
+def test_ask_stream_keeps_a_lane_busy_while_one_call_is_slow(image: ans.ImageRef) -> None:
+    order: list[int] = []
+
+    class _Slow(ans.FakeRouter):
+        def ask(self, image: ans.ImageRef, questions: Any) -> ans.RouterCall:
+            time.sleep(0.2 if questions[0] is Q2 else 0.005)
+            return super().ask(image, questions)
+
+    router = _Slow("openai/a")
+    jobs = [(router, image, [Q2])] + [(router, image, [Q1]) for _ in range(9)]
+    for index, _call in ans.ask_stream(jobs, concurrency=2):
+        order.append(index)
+    assert order[-1] == 0 and sorted(order) == list(range(10))

@@ -48,7 +48,7 @@ from pipeline.tree.answers import (
     Router,
     RouterCall,
     answers_by_pair,
-    ask_many,
+    ask_stream,
 )
 from pipeline.tree.drafter import (
     MAX_CANDIDATES_HARD_CAP,
@@ -517,45 +517,55 @@ class TreeCrank:
 
     def _dispatch(
         self,
-        jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
+        jobs: list[tuple[Router, ImageRef, Sequence[Question]]],
         *,
         phase: str,
         k: int | None,
-        store: AnswerStore,
+        store: AnswerStore | list[AnswerStore],
+        on_call: Callable[[int, RouterCall], None] | None = None,
     ) -> list[RouterCall]:
-        """Run router jobs in budget-checked chunks and log every answer."""
-        calls: list[RouterCall] = []
-        chunk = max(1, self.config.concurrency) * 8
-        for start in range(0, len(jobs), chunk):
+        """Run router jobs in a rolling pool (one lane per judge) and log
+        every answer as it comes back. The budget and router health are
+        checked before every submit, so the cap can be passed only by the
+        calls already in flight. ``store`` is one store or one per job.
+        ``on_call`` runs after each call is logged and may append jobs (and
+        their stores). Calls come back in job order."""
+        results: dict[int, RouterCall] = {}
+
+        def _before_submit() -> None:
             self._check_budget()
             self._check_routers_alive()
-            for call in ask_many(jobs[start : start + chunk],
-                                 concurrency=self.config.concurrency):
-                store.put_call(call, phase=phase, k=k)
-                row = self.ledger[phase]
-                row["calls"] += 1
-                row["questions"] += len(call.question_ids)
-                row["errors"] += 1 if call.error else 0
-                row["input_tokens"] += int(call.input_tokens or 0)
-                row["output_tokens"] += int(call.output_tokens or 0)
-                row["cost_usd"] = round(row["cost_usd"] + float(call.cost_usd or 0.0), 6)
-                if call.source == "live":
-                    health = self._router_health.setdefault(call.model_id, [0, 0])
-                    health[0] += 1
-                    health[1] += 1 if (call.error and call.cost_usd is None) else 0
-                self._append_jsonl("calls.jsonl", {
-                    "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
-                    "model_id": call.model_id, "image_id": call.image_id,
-                    "image_key": call.image_key, "question_ids": call.question_ids,
-                    "input_tokens": call.input_tokens, "output_tokens": call.output_tokens,
-                    "cached_input_tokens": call.cached_input_tokens,
-                    "cache_creation_input_tokens": call.cache_creation_input_tokens,
-                    "cost_usd": call.cost_usd, "latency_ms": call.latency_ms,
-                    "attempts": call.attempts, "error": call.error,
-                    "source": call.source, "recorded_at": _utcnow_iso(),
-                })
-                calls.append(call)
-        return calls
+
+        for index, call in ask_stream(jobs, concurrency=self.config.concurrency,
+                                      before_submit=_before_submit):
+            target = store[index] if isinstance(store, list) else store
+            target.put_call(call, phase=phase, k=k)
+            row = self.ledger[phase]
+            row["calls"] += 1
+            row["questions"] += len(call.question_ids)
+            row["errors"] += 1 if call.error else 0
+            row["input_tokens"] += int(call.input_tokens or 0)
+            row["output_tokens"] += int(call.output_tokens or 0)
+            row["cost_usd"] = round(row["cost_usd"] + float(call.cost_usd or 0.0), 6)
+            if call.source == "live":
+                health = self._router_health.setdefault(call.model_id, [0, 0])
+                health[0] += 1
+                health[1] += 1 if (call.error and call.cost_usd is None) else 0
+            self._append_jsonl("calls.jsonl", {
+                "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
+                "model_id": call.model_id, "image_id": call.image_id,
+                "image_key": call.image_key, "question_ids": call.question_ids,
+                "input_tokens": call.input_tokens, "output_tokens": call.output_tokens,
+                "cached_input_tokens": call.cached_input_tokens,
+                "cache_creation_input_tokens": call.cache_creation_input_tokens,
+                "cost_usd": call.cost_usd, "latency_ms": call.latency_ms,
+                "attempts": call.attempts, "error": call.error,
+                "source": call.source, "recorded_at": _utcnow_iso(),
+            })
+            results[index] = call
+            if on_call is not None:
+                on_call(index, call)
+        return [results[i] for i in sorted(results)]
 
     def _ensure_routed(
         self,
@@ -565,6 +575,7 @@ class TreeCrank:
         phase: str,
         k: int | None,
         store: AnswerStore | None = None,
+        stores: Sequence[AnswerStore] | None = None,
     ) -> None:
         """Ask whatever is still needed to decide ``image_ids`` under ``tree``.
 
@@ -573,6 +584,10 @@ class TreeCrank:
         ``tree`` scope asks every unanswered question in the tree in one call
         per (image, router). Cached answers are never asked again.
 
+        Each (store, image, router) path moves on as soon as its own answer is
+        back, without waiting for the other images, and several ``stores``
+        (independent readings) are routed side by side.
+
         With the shared gate shape, a tree question goes out with the
         questions it was screened and gated with (its node's ``asked_with``)
         that the (image, router) has not answered yet, so it is read in the
@@ -580,39 +595,52 @@ class TreeCrank:
         images and any later readout.
         """
         self._guard_roles(image_ids, phase)
-        store = store if store is not None else self.store
+        targets = list(stores) if stores else [store if store is not None else self.store]
         question_nodes = tree.question_nodes()
         if not question_nodes:
             return
-        while True:
-            jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
+        jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
+        job_stores: list[AnswerStore] = []
+
+        def _queue_next(target: AnswerStore, image: ImageRef, router: Router) -> None:
+            known = target.answers_for(image.key, router.model_id)
+            companions: list[Question] = []
+            if self.config.ask_scope == "tree":
+                need = [n for n in question_nodes if str(n.question_id) not in known]
+            else:
+                nxt = tree.next_question(known)
+                need = [nxt] if nxt is not None else []
+                if nxt is not None:
+                    companions = self._asked_with(nxt)
+            if not need:
+                return
+            seen: set[str] = set()
+            questions = []
+            for node in need:
+                if node.question_id not in seen:
+                    seen.add(str(node.question_id))
+                    questions.append(Question(str(node.question_id), str(node.question)))
+            for q in companions:
+                if q.question_id not in seen and q.question_id not in known:
+                    seen.add(q.question_id)
+                    questions.append(q)
+            jobs.append((router, image, questions))
+            job_stores.append(target)
+
+        for target in targets:
             for image_id in image_ids:
                 image = self.images[image_id]
                 for router in self.routers:
-                    known = store.answers_for(image.key, router.model_id)
-                    companions: list[Question] = []
-                    if self.config.ask_scope == "tree":
-                        need = [n for n in question_nodes if str(n.question_id) not in known]
-                    else:
-                        nxt = tree.next_question(known)
-                        need = [nxt] if nxt is not None else []
-                        if nxt is not None:
-                            companions = self._asked_with(nxt)
-                    if need:
-                        seen: set[str] = set()
-                        questions = []
-                        for node in need:
-                            if node.question_id not in seen:
-                                seen.add(str(node.question_id))
-                                questions.append(Question(str(node.question_id), str(node.question)))
-                        for q in companions:
-                            if q.question_id not in seen and q.question_id not in known:
-                                seen.add(q.question_id)
-                                questions.append(q)
-                        jobs.append((router, image, questions))
-            if not jobs:
-                return
-            self._dispatch(jobs, phase=phase, k=k, store=store)
+                    _queue_next(target, image, router)
+        if not jobs:
+            return
+        by_model = {router.model_id: router for router in self.routers}
+
+        def _after(index: int, call: RouterCall) -> None:
+            # The same path's next question, from the answer just logged.
+            _queue_next(job_stores[index], jobs[index][1], by_model[call.model_id])
+
+        self._dispatch(jobs, phase=phase, k=k, store=job_stores, on_call=_after)
 
     def _asked_with(self, node: Any) -> list[Question]:
         """The questions ``node``'s question was gated with (shared shape only)."""
@@ -1256,12 +1284,17 @@ class TreeCrank:
             first_flips = comparison.get("flips") or {}
             again_before: list[list[dict[str, Any]]] = []
             again_after: list[list[dict[str, Any]]] = []
-            for r in range(1, cfg.gate_reask + 1):
-                self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
-                            f"images, reading {r + 1}")
-                store = AnswerStore(self.out_dir / f"answers.gate-reask.k{k}.s{j}.r{r + 1}.jsonl")
-                self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k, store=store)
-                self._ensure_routed(tree, reask_ids, phase="gate", k=k, store=store)
+            self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
+                        f"images, readings 2 to {cfg.gate_reask + 1} side by side")
+            reask_stores = [
+                AnswerStore(self.out_dir / f"answers.gate-reask.k{k}.s{j}.r{r + 1}.jsonl")
+                for r in range(1, cfg.gate_reask + 1)
+            ]
+            # The readings are independent, so they are asked together.
+            self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k,
+                                stores=reask_stores)
+            self._ensure_routed(tree, reask_ids, phase="gate", k=k, stores=reask_stores)
+            for store in reask_stores:
                 _, b = self._decide(tree, reask_ids, store)
                 _, a = self._decide(candidate_tree, reask_ids, store)
                 again_before.append(growth.votes_from_decisions(b))

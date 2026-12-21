@@ -22,9 +22,10 @@ on the gate items must improve by more than epsilon).
 SAFE BY DEFAULT. Without ``--live --allow-spend`` nothing leaves the machine:
 routers and the drafter are offline fakes. ``--estimate`` prints worst-case
 call counts and a cost bound and exits. A live run also needs
-``--max-cost-usd``. The cap is checked before each chunk of router calls
-(concurrency x 8) and before each drafter exchange, so a run can pass it by up
-to one chunk; answers already paid for stay in ``answers.jsonl``.
+``--max-cost-usd``. The cap is checked before every router call is sent and
+before each drafter exchange, so a run can pass it only by the calls already
+in flight (``--concurrency`` per judge); answers already paid for stay in
+``answers.jsonl``.
 
 Dry run (no spend, proves the plumbing; no split is expected to pass):
 
@@ -281,7 +282,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "itself (one call per item and model). Needs --validation-final.")
     ap.add_argument("--flip-n", type=int, default=None,
                     help="Items re-asked per flip repeat (seeded subset; default: all).")
-    ap.add_argument("--concurrency", type=int, default=4)
+    ap.add_argument("--concurrency", type=int, default=4,
+                    help="Router calls in flight per hosted judge (each judge has its "
+                         "own lane; a local model always 1).")
     ap.add_argument("--max-cost-usd", type=float, default=None,
                     help="Hard spend cap. Required with --live.")
     ap.add_argument("--live", action="store_true")

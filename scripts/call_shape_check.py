@@ -48,7 +48,7 @@ for _p in (ROOT, ROOT / "scripts"):
 import run_tree_experiment as rte  # noqa: E402
 import run_tree_forest as rtf  # noqa: E402
 
-from pipeline.tree.answers import AnswerStore, FakeRouter, Question, ask_many  # noqa: E402
+from pipeline.tree.answers import AnswerStore, FakeRouter, Question, ask_stream  # noqa: E402
 from pipeline.tree.drafter_quality import candidate_quality  # noqa: E402
 
 TAG = "[shape]"
@@ -207,17 +207,24 @@ def main(argv: list[str] | None = None) -> int:
     stores = {s: AnswerStore(out / f"answers.{s}.jsonl") for s in ("alone", "shared")}
     jobs = _jobs(routers, images, ids, questions, models, k)
     spent, n_calls, n_errors, stopped = 0.0, 0, 0, None
-    for start in range(0, len(jobs), 40):
+    class _Cap(Exception):
+        pass
+
+    def _before_submit() -> None:
         if args.max_cost_usd is not None and spent >= float(args.max_cost_usd):
-            stopped = f"stopped at ${spent:.2f}, the cap"
-            break
-        block = jobs[start:start + 40]
-        calls = ask_many([job for _, job in block], concurrency=int(targs.concurrency))
-        for (shape, _), call in zip(block, calls):
+            raise _Cap
+
+    try:
+        for index, call in ask_stream([job for _, job in jobs],
+                                      concurrency=int(targs.concurrency),
+                                      before_submit=_before_submit):
+            shape = jobs[index][0]
             stores[shape].put_call(call, phase=f"shape_check_{shape}")
             spent += float(call.cost_usd or 0.0)
             n_calls += 1
             n_errors += 1 if call.error else 0
+    except _Cap:
+        stopped = f"stopped at ${spent:.2f}, the cap"
     report = analyse(stores, ids, images, questions, models, truth)
     record = {"schema": "rush.call_shape_check.v1", "live": live, "area": setup["area"],
               "split_plan": Path(targs.split_plan).name, "image_ids": ids,

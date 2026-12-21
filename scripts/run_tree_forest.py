@@ -63,7 +63,7 @@ from pipeline.tree.answers import (  # noqa: E402
     ImageRef,
     Question,
     answers_by_pair,
-    ask_many,
+    ask_stream,
 )
 from pipeline.tree.model import DecisionTree  # noqa: E402
 from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
@@ -442,20 +442,36 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
     stopped = None
     if not ask:
         jobs = []
-    for start in range(0, len(jobs), 40):
+    class _ReadoutCap(Exception):
+        pass
+
+    def _before_submit() -> None:
         if budget is not None and spent >= budget:
-            stopped = f"readout stopped at ${spent:.2f}, the cap left for it"
-            break
-        block = 0.0
-        for call in ask_many(jobs[start:start + 40], concurrency=int(targs.concurrency)):
+            raise _ReadoutCap
+
+    unbooked, n_unbooked = 0.0, 0
+    try:
+        # A rolling pool, one lane per judge: the cap is checked before every
+        # submit, so only the calls already in flight can pass it.
+        for _index, call in ask_stream(jobs, concurrency=int(targs.concurrency),
+                                       before_submit=_before_submit):
             store.put_call(call, phase="forest_readout")
-            block += float(call.cost_usd or 0.0)
+            cost = float(call.cost_usd or 0.0)
+            spent += cost
+            unbooked += cost
+            n_unbooked += 1
             n_calls += 1
             n_errors += 1 if call.error else 0
-        spent += block
-        if live:
-            # Booked block by block, so an abnormal stop leaves the books right.
-            _ledger_add(forest_dir, "readout_usd", block)
+            if live and n_unbooked >= 40:
+                # Booked every 40 calls, so an abnormal stop leaves the books
+                # right to within one block.
+                _ledger_add(forest_dir, "readout_usd", unbooked)
+                unbooked, n_unbooked = 0.0, 0
+    except _ReadoutCap:
+        stopped = f"readout stopped at ${spent:.2f}, the cap left for it"
+    finally:
+        if live and n_unbooked:
+            _ledger_add(forest_dir, "readout_usd", unbooked)
     return store, {"seeded_answers": seeded, "seeded_from": seed_from,
                    "questions_per_call": chunk, "chunks": "balanced",
                    "calls": n_calls, "errors": n_errors,
