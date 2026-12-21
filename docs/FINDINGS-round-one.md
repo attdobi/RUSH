@@ -1,4 +1,4 @@
-# RUSH round one: findings (18 to 20 December 2026)
+# RUSH round one: findings (18 to 21 December 2026)
 
 A summary of what the first round of the tree versus knowledge graph study measured, for whoever works on RUSH next, Claude or Codex. Start at [HANDOFF.md](../HANDOFF.md) for where the code is and how to run it, and read [ARCHITECTURE-apo.md](ARCHITECTURE-apo.md) for how the prompt optimization loop works.
 
@@ -17,7 +17,8 @@ Every number is on the Generative_AI golden set (real photos against AI-generate
 7. **Trees starve.** With 100 training images, a leaf three or four questions down sees a handful of images, and one wrong yes or no from a judge sends an image down the wrong branch for good. The graph lets the judge weigh every cue at once.
 8. **Data shortcuts are real.** 249 of 250 AI images in the gate200 plan are square against 171 of 250 real ones. A tree question "are width and height equal?" passed every training check and was refused only by the gate. Images are never cropped; a shortcut check now decides instead.
 9. **MNIST is near the ceiling for these judges.** On the v0.1 graph, Luna gets 194 of 200 benchmark digits and Gemini 185. It is useful for convergence studies, not for showing gains.
-10. **Spend for the round: about $20 in paid calls** from the first smoke test (19 December, 23:11 UTC) to 20:00 UTC on 20 December. Three more runs, capped at $25 together, started at about 20:30 UTC on 20 December (see "In flight" below).
+10. **Merging small trees works; convergence is not shown yet.** Five MNIST trees of 1 to 4 splits each score at best 0.43 on the benchmark; a model merge of them scores 0.72 and passed the gate against the best single tree. They share few rules (Jaccard 0.095) because they are unfinished.
+11. **Spend for the round: about $39 in paid calls**, about $20 of it from the first smoke test (19 December, 23:11 UTC) to 20:00 UTC on 20 December, $18.80 for the three evening runs approved together (stacked GenAI $3.87, stacked MNIST $2.22, the five-tree forest $2.87 stopped and $9.85 rerun), and small checks under the daily budget.
 
 ## Setup
 
@@ -129,7 +130,7 @@ Qwen3.8 27B (reasoning off) and Inkling 2 Mini (low) on two RTX 3090 cards throu
 - Runs before commit `f6c3076` (PR 7) used the F1 gate; their records have no `gate.objective`.
 - Three accounting issues are known and not fixed: the graph's benchmark runs record their split as development; the benchmark's system score and the gate can count different judges; and a judge's failed call lets the other judge decide alone.
 
-## In flight (started about 20:30 UTC on 20 December, results pending)
+## The evening runs of 20 December (all three done)
 
 Approved by the project owner, up to $25 together, run one at a time on the RUSH machine:
 
@@ -159,16 +160,17 @@ Add their results below when they land, with run ids, spend, gate outcomes and b
 
 **Reading:** stacking made the graph arm cheaper and the gate's reasons clearer, but it did not make the edits big enough to pass. With 100 to 200 validation images the gate cannot confirm edits this small, and on MNIST the two-judge tie rule costs more than any edit gains (both right 179 against Luna alone 192).
 
-**2. Five MNIST trees and the merges: in progress.**
+**2. Five MNIST trees and the merges: done, $9.85.**
 
 - The first attempt (`fexp-mnist5-20261220T212354`, PR 10 at `2c95850`) was stopped at $2.87 during tree 3, because a rule kept a tree with no split from ever taking its first split. It was not merged or read out and is kept as evidence. Tree 1 grew three questions (closed oval: 0; single straight stroke: 1; closed loop: 8; else 3), validation accuracy 0.10 to 0.41. Tree 2 drafted good questions but stayed a single leaf, because the flip check refused every first split.
 - **On digits the drafter does far better than on generated images:** a hit rate of 0.34 to 0.45 and a median separation near 0.6, against 3 hits in 18 and 0.16 on the Generative_AI tree run. On MNIST the bottleneck was the gate at the first split, not the drafter.
 - **The call shape changes Luna's answers.** Candidate questions are screened 8 or 9 to a call; the gate used to ask one per call. On the same root candidates Luna said yes 19% of the time in shared calls and 46% alone; Gemini barely moved (19% and 20%). A question that looks clean at screening could therefore split the judges at the gate. The gate now asks in the screen's shape (`--gate-shape shared`, PR 10 at `075411d`).
 - **100 training images are used up by iteration 5** with `--batch-n 20`, so later iterations of a 10-iteration run mostly do nothing. A 10 to 20 iteration cycle needs a bigger training pool or smaller batches.
-- The rerun of five trees with these fixes (`fexp-mnist5-20261220T234013`, seeds 102 to 106, eight iterations each, cap $13, hard stop $14) started at 23:40 UTC and should end around 02:45 UTC on 21 December. Its results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md` on PR 10, and a summary here.
+- The rerun with both fixes (`fexp-mnist5-20261220T234013`, PR 10 at `a1d2f33`, five trees of eight iterations at $1.90 a tree, every call in one shared shape) completed with no errors in 3 h 32 min for $9.85 (trees $8.87, readout $0.88, model merge $0.09). Each tree took only 1 to 4 accepted splits, so single trees score 0.18 to 0.43 on the 200-image benchmark (best 0.4325). The fitted merge scores 0.555; the model merge (Astra high, 11 leaves covering all ten digits) 0.7175, recall 0.56 at FPR 0.008. Both merges passed the validation gate against the best single tree. Convergence is low because the trees are unfinished: 12 questions form 9 rules, one shared by three trees, one by two, none by all (rule Jaccard 0.095). For scale, the hand-written v0.1 graph reads the same benchmark at 0.925 (Gemini) to 0.97 (Luna). The three approved runs together cost $18.80 of the $25. Details: `docs/runbook-tree-vs-graph.md` section 5 on PR 7 (`8fee0d5`) and section 13.2 of `docs/DESIGN-impurity-guided-growth.md` on PR 10.
+- **Reading.** Merging several small trees is the strongest tree result so far, but the trees were too shallow to test convergence. Before a convergence claim, grow each tree to completion: more iterations, a bigger training pool or smaller batches.
 
 ## Where else to read
 
-- Google Drive (owner access): "RUSH tree versus graph learnings and next steps" (charts, 20 December, the latest copy), and the two KDD 2027 research plans. Links in [HANDOFF.md](../HANDOFF.md).
+- Google Drive (owner access): ["RUSH round one: analysis and next steps"](https://docs.google.com/document/d/1YTHoB2objmxZZgk0juiKLD9VyM9fKEV_1hcUSa6cJSw/edit) (this round as a Google Doc, with the summary and next steps up top), "RUSH tree versus graph learnings and next steps" (charts, 20 December, the latest copy), and the two KDD 2027 research plans. Links in [HANDOFF.md](../HANDOFF.md).
 - PR 7 (`claude/project-thread-8i5h30`): `docs/runbook-tree-vs-graph.md`, `docs/ai-handoff/HANDOFF-decision-trees.md`, `docs/drafter-acceptance-review.md`.
 - PR 10 (`claude/project-thread-e3gvoa`): `docs/DESIGN-impurity-guided-growth.md`, `docs/ai-handoff/HANDOFF-impurity-growth.md`.
