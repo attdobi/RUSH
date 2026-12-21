@@ -25,11 +25,12 @@
   const models = {
     'decisions/gpt-6-luna': 'GPT-6 Luna',
     'decisions/gemini-decision-2': 'Gemini Decision 2',
-    'openai/gpt-6-luna-low': 'GPT-6 Luna',
+    'openai/gpt-6-luna-low': 'GPT-6 Luna (low)',
     'google/gemini-3.1-flash-lite': 'Gemini 3.1 Flash-Lite',
-    'two_judges': 'Luna and Gemini',
+    'two_judges': 'GPT-6 Luna (low) and Gemini 3.1 Flash-Lite',
     'anthropic/claude-haiku-5-5-low': 'Claude Haiku 5.5'
   };
+  const modelLabel = id => `${models[id]} · ${id.startsWith('decisions/') ? 'Decisions API' : 'standard API'}`;
   const methods = {
     direct: 'Direct question', tuned: 'Direct question, tuned cutoff', tree: 'Fixed tree',
     tree_tuned: 'Tree probability, tuned cutoff', full: 'Full graph', subgraph: 'Routed graph',
@@ -44,7 +45,7 @@
       const mode = pairs.length === 1 ? '' : ` <span>${left === 'direct' ? '50% cutoff' : 'Cutoff tuned'}</span>`;
       return `<tr><th scope="row">${esc(models[model])}${mode}</th><td>${score(left)}</td><td>${score(right)}</td></tr>`;
     }).join('')).join('');
-    const columns = graph ? ['Chat judge', 'Full KG', 'Routed KG'] : ['Decisions API', 'Direct', 'Tree'];
+    const columns = graph ? ['Standard API', 'Full KG', 'Routed KG'] : ['Decisions API', 'Direct', 'Tree'];
     return `<table><caption>${graph ? 'Knowledge graph (KG)' : 'Direct question or fixed tree'}</caption>
       <thead><tr>${columns.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${lines}</tbody></table>`;
   }
@@ -70,8 +71,8 @@
     return `<div class="da-panes">
       <div>${direct}<p><b>Cutoff tuned</b> means we picked a score threshold on 100 validation images. The prompts and rules stayed fixed. Policy or prompt optimization (APO) changes the instructions themselves.</p><p>Lowering Luna’s direct cutoff from 50% to 12% caught ${tuned.tp - base.tp} more AI images and wrongly flagged ${tuned.fp - base.fp} more real photos.</p></div>
       <div>${comparison(rows, true)}
-        <p>Chat judges read either all the rules or a subset that Gemini selected for each image. Together the judges cost ${money(graph.full_pair_cost_usd)} for the full graph and ${money(graph.subgraph_pair_cost_usd)} with routing included.</p>
-        <p>Gemini missed one answer in each run. The judges and prompts differ from the tree test, so compare each model across its own row.</p>
+        <p>The standard API judges read either all the rules or a subset that Gemini Decision 2 selected for each image. Together the judges cost ${money(graph.full_pair_cost_usd)} for the full graph and ${money(graph.subgraph_pair_cost_usd)} with routing included.</p>
+        <p>Gemini 3.1 Flash-Lite missed one answer in each graph test. The APIs and prompts differ from the tree test, so compare each model across its own row.</p>
       </div></div>
       <div class="da-vote"><h4>Haiku broke ties on the full graph</h4>
         <p>The judges agreed on ${before.answered} images. Asking Haiku on ${ties.ties} disagreements raised the score from <b>${before.right} to ${after.right} of ${after.n}</b>. The team caught ${after.tp} of ${after.positives} AI images and wrongly flagged ${after.fp} real photo. Unresolved cases counted as real photos in both scores, including ${after.unanswered} left after Haiku.</p>
@@ -81,12 +82,12 @@
 
   function errors(rows) {
     if (digits) return '';
-    const nameOf = r => r.method === 'consensus' ? 'Two judges' : r.method === 'tie_break' ? 'With Haiku' : models[r.model];
+    const nameOf = r => r.method === 'consensus' ? 'Two judges' : r.method === 'tie_break' ? 'With Haiku' : modelLabel(r.model);
     return `<details class="da-errors"><summary>Compare AI images caught and real photos wrongly flagged</summary>
       <p>Each column counts images out of 100. Higher recall catches more AI images. A lower false positive rate protects more real photos.</p>
       <table><thead><tr><th scope="col">Model and method</th><th scope="col">AI caught</th><th scope="col">False alarms</th></tr></thead>
       <tbody>${rows.map(r => `<tr><th scope="row">${esc(nameOf(r))}<br><span>${methods[r.method]}</span></th><td>${r.benchmark.tp}</td><td>${r.benchmark.fp}</td></tr>`).join('')}</tbody></table>
-      <p>Gemini left one photo unanswered in each graph test. A missing answer earns no credit for an individual judge. Both voting rules leave unresolved images unflagged.</p>
+      <p>Gemini 3.1 Flash-Lite left one photo unanswered in each graph test. A missing answer earns no credit for an individual judge. Both voting rules leave unresolved images unflagged.</p>
     </details>`;
   }
 
@@ -95,7 +96,7 @@
       <p>Each Decisions API received one image per call. It answered ${digits ? 'one ten-way digit question' : 'one yes or no question'} directly or answered all ${tree.questions_per_image} questions in a fixed tree. We followed the yes branch at 50% or higher. A missing answer stopped a path only if it reached that question.</p>
       ${digits ? `<p>For the direct question we used the digit the provider chose, including on ties. Precision, recall and false positive rates below average the ten digits equally.</p>` :
         `<p>We flag an image when its probability of being AI-generated reaches the cutoff. At 20% probability, a 50% cutoff leaves it unflagged and a 12% cutoff flags it. Confidence in the preferred answer can be 80% for “real” in both cases.</p><p>The 50% cutoff applies to the direct score or to each branch of the fixed tree. For the tuned tree cutoff we combined probabilities across all paths into one score for “AI”. For each model and method, we tried every distinct score on ${split.validation_n} validation images. We kept the cutoff with the most correct answers. For ties, we took the upper middle of the first longest stretch of equally good cutoffs. We froze it before scoring the ${split.benchmark_n} benchmark images. Rescoring used the original calls.</p>
-         <p>The full graph gave each chat judge every rule. For the routed graph, Gemini Decision 2 picked relevant rules and kept required context. For the vote, both full-graph judges had to agree to flag an image. Haiku voted only when two valid answers differed.</p>
+         <p>The standard API judges generated a label and a short reason for each image. Luna used low reasoning effort. The full graph supplied every rule. For the routed graph, Gemini Decision 2 picked relevant rules and kept required context. For the vote, both full-graph judges had to agree to flag an image. Haiku voted only when two valid answers differed.</p>
          <p>Recall measures the share of AI images caught. Precision measures how many flagged images were AI. The false positive rate measures the share of real photos flagged.</p>`}
       <p>Coverage counts images with an answer. Missing answers count as wrong${digits ? '' : ', except in the two voting scores where unresolved cases count as real photos'}. The runs below show scores for all images and for answered images alone.</p>
       <p>Split fingerprint for ${split.validation_n} validation and ${split.benchmark_n} test images</p>${code(split.fingerprint)}
@@ -107,7 +108,7 @@
     const v = row.validation;
     const cut = row.threshold == null ? '' : ` · ${row.method === 'subgraph' ? 'Routing cutoff' : 'Cutoff'} ${pct(row.threshold, 5)}`;
     return `<div class="da-score">
-      <h5>${methods[row.method]} · ${esc(models[row.model])}${cut}</h5>
+      <h5>${methods[row.method]} · ${esc(modelLabel(row.model))}${cut}</h5>
       <p><b>${b.right}/${b.n} correct (${pct(b.accuracy)})</b> · ${b.answered}/${b.n} answered (${pct(b.coverage)}) · ${b.valid_right}/${b.answered} correct among answers</p>
       <p>Precision ${pct(b.precision)} · Recall ${pct(b.recall)} · False positive rate ${pct(b.fpr)}</p>
       <p>Test cost ${money(b.cost_usd)} · ${money(b.usd_per_1000)} per 1,000 images</p>
@@ -117,7 +118,8 @@
 
   function runDetails(run, rows) {
     const s = run.settings;
-    const title = {direct: `Direct question · ${models[s.model]}`, tree: 'Fixed decision tree',
+    const title = run.kind === 'direct' ? `Direct question · ${modelLabel(s.model)}` : {
+      tree: 'Fixed decision tree',
       graph: 'Full and routed knowledge graph', tie_break: 'Haiku on disagreements'}[run.kind];
     const settings = [];
     if (s.model) settings.push(['Model', code(s.model)]);

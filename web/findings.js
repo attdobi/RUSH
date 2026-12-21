@@ -35,26 +35,26 @@
   ];
   // Who answers: the exact model behind each row, with its provider page (checked 21 December 2026).
   const READERS = {
-    gdec: { name: 'Google Decisions API', id: 'gemini-decision-2', plain: 'Google returns a yes probability or a distribution over possible digits.' },
-    odec: { name: 'OpenAI Decisions API', id: 'gpt-6-luna', plain: 'OpenAI returns a yes probability or a digit choice. Reported confidence can differ from the highest digit probability.' },
-    gem: { name: 'Gemini chat judge', id: 'gemini-3.1-flash-lite', plain: 'Google’s low-cost chat model, Gemini 3.1 Flash-Lite. It reads the image and writes its answer.' },
-    luna: { name: 'Luna chat judge', id: 'gpt-6-luna, reasoning low', plain: 'OpenAI’s low-cost chat model, GPT-6 Luna, with low reasoning.' }
+    gdec: { name: 'Gemini Decision 2 · Decisions API', id: 'gemini-decision-2', plain: 'Google returns a yes probability or a probability for each possible digit.' },
+    odec: { name: 'GPT-6 Luna · Decisions API', id: 'gpt-6-luna', plain: 'OpenAI returns a yes probability or a digit choice. Confidence can differ from the highest digit probability.' },
+    gem: { name: 'Gemini 3.1 Flash-Lite · standard API', id: 'gemini-3.1-flash-lite', plain: 'Google’s model reads the image and generates a label with a short explanation.' },
+    luna: { name: 'GPT-6 Luna · standard API (low)', id: 'gpt-6-luna, reasoning low', plain: 'OpenAI’s model generates a label and a reason. We set its reasoning effort to low.' }
   };
   const TERMS = [
     ['Test images', 'The 200 images used to compare finished runs. Repeated comparisons make these results exploratory.'],
     ['Validation images', 'Separate labeled images a learning run uses to decide whether to keep a change.'],
     ['Iteration', 'One step of a learning run: draft a change, try it on training images, then let the gate keep or refuse it.'],
     ['The gate', 'The research gate checks recall and false alarms separately on validation images. It limits how far either can slip and checks whether the changes helped more often than they hurt.'],
-    ['Judges', 'The models that label each image during a learning run: Gemini and Luna. When they disagree, the image counts as not flagged.'],
+    ['Judges', 'The standard API judges are Gemini 3.1 Flash-Lite and GPT-6 Luna with low reasoning effort. When they disagree, the image counts as not flagged.'],
     AREA === 'genai'
       ? ['Threshold', 'A direct answer counts as yes when its probability reaches 50%. We also test thresholds chosen on validation images and then held fixed.']
       : ['Digit choice', 'The direct question has ten options. Round one used the digit with the highest stored probability. A tree asks a series of yes or no questions.']
   ];
   const MODELS = [
-    ['Google Decisions API', 'gemini-decision-2', [['https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/', 'launch post'], ['https://aistudio.google.com/docs/decisions-api', 'API docs']], 'Newest; no model card published'],
-    ['OpenAI Decisions API', 'gpt-6-luna, through the Decisions API', [['https://developers.openai.com/api/docs/guides/decisions', 'Decisions guide'], ['https://developers.openai.com/api/docs/models/gpt-6-luna', 'model page']], 'The only model that API accepts'],
-    ['Gemini, chat judge', 'gemini-3.1-flash-lite', [['https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/', 'model card']], 'Chosen over the newer 3.5 Flash-Lite'],
-    ['Luna, chat judge', 'gpt-6-luna, reasoning low', [['https://developers.openai.com/api/docs/models/gpt-6-luna', 'model page']], 'Newest'],
+    [READERS.gdec.name, 'gemini-decision-2', [['https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/', 'launch post'], ['https://aistudio.google.com/docs/decisions-api', 'API docs']], 'Newest; no model card published'],
+    [READERS.odec.name, 'gpt-6-luna, through the Decisions API', [['https://developers.openai.com/api/docs/guides/decisions', 'Decisions guide'], ['https://developers.openai.com/api/docs/models/gpt-6-luna', 'model page']], 'The only model that API accepts'],
+    [READERS.gem.name, 'gemini-3.1-flash-lite', [['https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/', 'model card']], 'Chosen over the newer 3.5 Flash-Lite'],
+    [READERS.luna.name, 'gpt-6-luna, reasoning low', [['https://developers.openai.com/api/docs/models/gpt-6-luna', 'model page']], 'Newest'],
     ['Drafter (writes tree questions and graph edits)', 'gpt-6.3-astra, reasoning medium', [['https://developers.openai.com/api/docs/models/gpt-6.3-astra', 'model page']], 'Newest']
   ];
 
@@ -63,7 +63,7 @@
     'Asking directly, with no rules, did as well as our hand-written knowledge graph and better than every decision tree grown from labeled examples. The models already know what a digit is and roughly what an AI image looks like.',
     'With the same model answering, the knowledge graph helped Gemini on GenAI images (174 against 162 right), hurt Luna (144 against 167) and changed nothing on digits.',
     'Starting from a good policy, learning barely changed it: the knowledge graph kept 1 edit in 26 iterations, and the tree that starts from asking directly kept none in 15. Trees grown from nothing do grow, but stay well below asking directly.',
-    'A decision tree is not cheaper to use. Walked by a chat model it is the slowest and dearest way to label; walked by a Decisions API it costs about what Luna reading the whole knowledge graph does.',
+    'Following a tree through the standard APIs was the slowest, most expensive way to label images. Using a Decisions API for the tree cost about as much as Luna reading the full graph through the standard API.',
     'The Decisions APIs are the cheapest and fastest way to ask: $0.02 to $0.16 per 1,000 images, and seconds for 200.'
   ];
 
@@ -95,9 +95,9 @@
     mnist: [
       ['Knowledge graph against decision tree', 'Luna reading our graph got 194 of 200 digits right and Gemini 185. The best decision tree grown from labeled digits, five trees merged into one, got 153.'],
       ['Can either one learn?', 'The graph is near the ceiling: three runs kept no edit in 10 iterations. Five trees grew 1 to 4 questions each in 39 iterations ($9.85, 3.5 hours); merging them lifted the test score from 43% to 72% of answers right.'],
-      ['Asking directly', 'With no rules, Luna got 194, Gemini 187, Google’s Decisions API 185 and OpenAI’s 169. We saw no gain from adding the graph in this comparison.'],
+      ['Asking directly', 'With no rules, the standard APIs scored 194 for Luna and 187 for Gemini Flash-Lite. The Decisions APIs scored 185 for Gemini Decision 2 and 169 for Luna. We saw no gain from adding the graph in this comparison.'],
       ['Grow from asking directly', 'A tree that starts from the direct question, as nine yes or no steps, accepted no new question in 15 iterations on 1,000 validation digits: 177 against 185 for asking once. Splitting the question into steps costs 8 digits, and the errors left were too scattered for a narrow rule to fix.'],
-      ['Speed', 'Google’s Decisions API ran those 15 iterations in under 10 minutes for $3.07; with the chat models one tree took about 32 minutes.']
+      ['Speed', 'Gemini Decision 2 ran those 15 iterations in under 10 minutes for $3.07. With the standard APIs, one tree took about 32 minutes.']
     ]
   };
 
@@ -107,14 +107,14 @@
     { area: 'genai', group: 'held', title: 'Asking directly, with no rules', result: 'The Decisions APIs got 172 and 174 of 200 right with no rules: as good as the knowledge graph and better than every decision tree, for about $0.11 per 1,000 images.',
       body: [
         'The control we should have run first. A written policy has to beat the model’s own judgment, not only the other policy.',
-        'The fair test of the graph keeps the model fixed: the same two chat judges, asked the same way, with the rules replaced by the one question. The graph helps Gemini (174 against 162, mostly fewer false alarms) and hurts Luna (144 against 167, it calls far fewer images AI).',
+        'We compared each standard API judge with and without the graph. Gemini 3.1 Flash-Lite got 174 right with the graph and 162 without, mostly due to fewer false alarms. GPT-6 Luna got 144 and 167, respectively, because it flagged fewer AI images.',
         'The rest of the labeling instructions stayed in the prompt, so this isolates the rules, not the whole prompt.'
-      ], untracked: 'the runs zs-20261221T040654-7acf94 and zs-20261221T040705-f5a1b6 (Decisions APIs) and 20261221T042653-41a64db9 (chat judges) are not shown on the site yet.' },
+      ], untracked: 'the runs zs-20261221T040654-7acf94 and zs-20261221T040705-f5a1b6 (Decisions APIs) and 20261221T042653-41a64db9 (standard API judges) are not shown on the site yet.' },
     { area: 'genai', group: 'held', title: 'Knowledge graph against decision tree', result: 'The graph read by Gemini got 174 of 200 test images right, the starting tree 157 and the grown tree 151.',
       body: [
         'The graph’s lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).',
         'Trees starve: with 100 training images, a leaf three or four questions down sees a handful of images, and one wrong yes or no sends an image down the wrong branch for good. The graph lets the judge weigh every cue at once.',
-        'Chat judges made one call per question on a path. Decisions models answered a batch of questions in one image call. The software then followed the branches.'
+        'Standard API judges made one call per question on a path. Each Decisions API answered a batch of questions in one call per image. The software then followed the branches.'
       ], runs: [['tree', 'texp-20261220T043111-6391ea', GENAI]] },
     { area: 'genai', group: 'held', title: 'Two gates, catches and false alarms, instead of F1', result: 'The old F1 score let in a tree that raised false alarms on real photos from 3% to 36%. The new gates refuse it.',
       body: [
@@ -156,12 +156,12 @@
         'OpenAI got 105 on the starting tree with the default branch rule. Its soft score gave 152 with the original threshold search and 154 with the same search as the direct question.'
       ], untracked: 'the part-of-the-graph router and the cascade were one-off tests with no run record, and the Decisions API read-out (texp-20261220T051030-63c5f0) has no iteration, which the site does not show yet.' },
 
-    { area: 'mnist', group: 'held', title: 'Asking directly, with no rules', result: 'Luna got 194 of 200 digits right with no rules, Gemini 187 and Google’s Decisions API 185: the knowledge graph adds nothing, and every grown tree is below.',
+    { area: 'mnist', group: 'held', title: 'Asking directly, with no rules', result: 'On the standard APIs, Luna got 194 of 200 digits right and Gemini Flash-Lite got 187. Gemini Decision 2 got 185. The knowledge graph gave no gain, and every grown tree scored lower.',
       body: [
         'The control we should have run first. The model already knows what a digit is, so a written policy has to beat its own judgment.',
         'With the same model answering, the graph changes nothing: Gemini 185 against 187, Luna 192 to 194 against 194.',
         'The rest of the labeling instructions, including hints on strokes, stayed in the prompt, so this isolates the rules, not the whole prompt.'
-      ], untracked: 'the runs zs-20261221T040719-308bcf and zs-20261221T040725-519bbf (Decisions APIs) and 20261221T042849-2a14a703 (chat judges) are not shown on the site yet.' },
+      ], untracked: 'the runs zs-20261221T040719-308bcf and zs-20261221T040725-519bbf (Decisions APIs) and 20261221T042849-2a14a703 (standard API judges) are not shown on the site yet.' },
     { area: 'mnist', group: 'held', title: 'Five decision trees and their merge', result: 'GPT-6.3 Astra’s merge of five trees got 71.8% of the test answers right (200 digits, each sent down the tree by both judges), against 43.3% for the best single tree.',
       body: [
         'Five trees grew 1 to 4 questions each. Two merges passed the validation gate against the best single tree: Astra’s merge (11 leaves covering all ten digits, 63.5% on validation) and a merge fitted to the training digits (52.0%). Cost $9.85.',
@@ -356,15 +356,19 @@
       <p class="eyebrow">Findings · 18 to 21 December 2026</p>
       <h2 id="findings-title">What we found on <em>${AREA_NAME[AREA]}</em></h2>
       <p>${AREA_ASK[AREA]} On the same 200 images, we compared a direct question, a rulebook (knowledge graph) and a sequence of yes or no questions (decision tree).</p>
+      <p><b>What did the edits add?</b> ${AREA === 'genai'
+        ? 'In run 8, four edits helped on training images. None cleared validation. The protected test remains reserved for the end.'
+        : 'Run 13 kept the starting policy. The scores below describe the original rules and the direct question.'}</p>
       <p class="fx-area-switch"><a href="?demo=${OTHER}#findings">See the findings for ${AREA_NAME[OTHER]} ${right}</a></p>
       <p class="fx-trace-note">These are exploratory results on a reused benchmark. Follow a run link to inspect its steps. One-off results are marked when their records are unavailable here.</p>
     </div>
     <section class="fx-direct" aria-labelledby="direct-title">
       <h3 id="direct-title">One question, no policy</h3>
-      <p>Round one · Correct answers out of 200 ${AREA_NAME[AREA]}. ${AREA === 'genai' ? 'Both Decisions APIs used a 50% cutoff.' : 'Each model picked one digit from 0 to 9.'}</p>
+      <p>Round one · Correct answers out of 200 ${AREA_NAME[AREA]}. ${AREA === 'genai' ? 'Both Decisions APIs used a 50% cutoff.' : 'For the Decisions APIs, we used the digit with the highest stored probability.'}</p>
+      <p>With the <b>standard API</b>, each judge writes a label and a short reason. The <b>Decisions API</b> returns the probability of “yes” or a digit choice with scores. We tested GPT-6 Luna through both APIs.</p>
       <ul>${controlRows.map(r => `<li><span>${READERS[r.reader].name}</span><span class="fx-direct-track" aria-hidden="true"><i style="width:${r.right/2}%"></i></span><b>${r.right}</b></li>`).join('')}</ul>
       <details><summary>See models and run IDs</summary>
-        <p>Two Decisions APIs return scores. Two chat judges write labels. The chat judges shared a run. Their calls used the same batch sizes as their round-one graph comparisons.</p>
+        <p>The standard API judges shared a run and used the same batch sizes as in their graph comparisons. Luna used low reasoning effort. The two Gemini rows use different models.</p>
         ${controlRows.map(r => `<p><b>${READERS[r.reader].name}</b> · ${READERS[r.reader].id}<br><code>${controlRuns[r.reader]}</code></p>`).join('')}
       </details>
     </section>
@@ -402,12 +406,12 @@
         <summary>How this was measured</summary>
         <div>
           <p><b>Same images.</b> Every row is scored on the same 200 test images from frozen split plans; training and validation images never overlap them, and the spare test set was not read.</p>
-          <p><b>The ways.</b> Ask directly: each image asked once, with no rules, through a Decisions API or of a chat judge. For the chat judges the rules were replaced by the one question, asked the same way as their graph readings; the rest of the labeling instructions stayed in the prompt. Knowledge graph: the hand-written graph, version 0.1, sent whole with each image to a chat judge, Gemini (1 image a call) or Luna (10 a call). Decision tree: yes or no questions asked one per call down each image’s path by a chat judge, or all at once per image by a Decisions API.</p>
+          <p><b>How we asked.</b> For the direct test we asked one question per image. For the standard API judges we replaced the rules with that question and kept the other labeling instructions. The graph test supplied the full hand-written graph (version 0.1) with one image per call for Gemini 3.1 Flash-Lite and ten for GPT-6 Luna. For a tree the standard APIs answered one question per call along each path. The Decisions APIs answered the tree questions together in one call per image.</p>
           <div class="fx-table-wrap"><table class="fx-table fx-models"><caption>The exact models, checked on 21 December 2026</caption><thead><tr><th scope="col">Role</th><th>Model</th><th>Provider pages</th><th>Newest of its kind?</th></tr></thead>
           <tbody>${MODELS.map(([role, id, links, note]) => `<tr><th scope="row">${role}</th><td><code>${id}</code></td><td>${links.map(([href, text]) => `<a href="${href}" target="_blank" rel="noopener">${text} ${external}</a>`).join(' ')}</td><td>${note}</td></tr>`).join('')}</tbody></table></div>
           <p><b>Right of 200.</b> An unanswered image counts as wrong.${AREA === 'genai' ? ' AI images caught is recall on the 100 AI-made images; real photos wrongly flagged is the false-positive rate on the 100 real photos.' : ''} Choosing the better tree on these images favors trees.</p>
           ${AREA === 'genai' ? `<p><b>Matched replay.</b> We selected the accuracy-maximizing threshold on 100 separate validation images, then froze it for the 200-image comparison. The direct score is the probability of yes. The tree score sums the probabilities of paths ending in an AI label. The original grid search scored both seed trees at 152. Using the same threshold search as the direct question gives Google 156 and OpenAI 154. Hard branches use a 50% threshold at each question.</p>` : `<p><b>Choice and confidence.</b> The original digit runs recorded the highest-scoring digit. OpenAI’s confidence differed from the largest class probability on 196 of 200 digits. One item tied for first place and both options were wrong.</p>`}
-          <p><b>Cost</b> is list price times the tokens each API returned, per 1,000 images; the providers’ billing pages are the invoice. Gemini’s graph cost relies on cache reads. <b>Time</b> is first request to last answer for the 200 images, as run; the Decisions API runs of 21 December${AREA === 'genai' ? ' (every Decisions API row but OpenAI’s tree walk)' : ''} read 100 validation and 200 test images in one go, so their time is that whole run’s, scaled to 200. Calls in flight: 4 for the chat judges and 16 for the Decisions APIs${AREA === 'genai' ? ' (4 for OpenAI’s tree walk)' : ''}, so compare times within the same setting. ≈ marks an estimate: the five trees were read together, so one tree’s own walk was never timed or priced.</p>
+          <p><b>Cost</b> is list price times the tokens each API returned, per 1,000 images; the providers’ billing pages are the invoice. Gemini’s graph cost relies on cache reads. <b>Time</b> is first request to last answer for the 200 images, as run; the Decisions API runs of 21 December${AREA === 'genai' ? ' (every Decisions API row but OpenAI’s tree walk)' : ''} read 100 validation and 200 test images in one go, so their time is that whole run’s, scaled to 200. We ran 4 calls in parallel for the standard API judges and 16 for the Decisions APIs${AREA === 'genai' ? ' (4 for OpenAI’s tree walk)' : ''}, so compare times within the same setting. ≈ marks an estimate: the five trees were read together, so one tree’s own walk was never timed or priced.</p>
           <p><b>Learning runs.</b> Whole runs as recorded, the reading of the test images included. Runs differ in iterations and set size${AREA === 'mnist' ? '; the five trees grew one after another' : ''}.</p>
           <p>Tables and every run id: <a href="https://github.com/attdobi/RUSH/pull/16" target="_blank" rel="noopener">the comparison and its write-up on GitHub ${external}</a></p>
         </div>

@@ -802,7 +802,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     records = load_records(manifest)
     try:
-        plan = load_split_plan(args.split_plan, records)
+        plan = load_split_plan(args.split_plan, records, score_benchmark=args.validation_final)
     except (OSError, ValueError) as exc:
         print(f"{tag} bad --split-plan: {exc}", file=sys.stderr)
         return 2

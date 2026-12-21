@@ -10,8 +10,7 @@ the two arms can be compared cycle for cycle:
             -> routers answer each candidate on the fit samples at that leaf
             -> the best split by impurity decrease (with min-leaf, min-gain,
                label-change and chance guards) becomes the candidate tree
-            -> gate: accept iff system macro-F1 on the GATE items improves by
-               more than epsilon (the knowledge-graph loop's own rule + code)
+            -> gate: compare recall and FPR on the validation items by default
     end     score the start and final trees on the locked BENCHMARK (test) items
 
 Roles come from a frozen split plan (:mod:`pipeline.experiment.split_plan`).
@@ -1085,17 +1084,29 @@ class TreeCrank:
         )
 
     def _example_images(self, examples: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        if self.image_loader is None or self.config.drafter_context != "text_and_images":
+        if self.config.drafter_context != "text_and_images":
             return []
+        if self.image_loader is None:
+            if self.config.dry_run:
+                return []
+            raise ValueError("Missing training image loader for visual drafting")
         out: list[dict[str, Any]] = []
         for example in examples:
+            image_id = str(example["image_id"])
+            if image_id not in self.fit_pool:
+                raise ValueError("Tree drafter examples must come from training")
             try:
-                loaded = self.image_loader(str(example["image_id"]))
-            except Exception as exc:  # noqa: BLE001 - optional evidence
-                self._log(f"example image skipped ({example['image_id']}): {exc}")
-                continue
-            if loaded:
-                out.append({**example, **loaded})
+                loaded = self.image_loader(image_id)
+            except Exception:
+                if self.config.dry_run:
+                    continue
+                raise ValueError("Could not prepare a training image for the tree drafter") from None
+            if not loaded or not loaded.get("b64"):
+                if self.config.dry_run:
+                    continue
+                raise ValueError("Missing training image for visual tree drafting")
+            out.append({**example, "b64": loaded["b64"],
+                        "mime_type": loaded.get("mime_type") or "image/jpeg"})
         return out
 
     def _draft(self, messages: list[dict[str, Any]], parse: Callable[[str], Any], *,
@@ -1207,6 +1218,28 @@ class TreeCrank:
             examples = self._examples(members, k=k, leaf_id=leaf_id)
         feedback = cfg.drafter_feedback == "on"
         gate_context = self._gate_context(tree) if feedback else None
+        if gate_context is not None:
+            # A split is scored over image-router pairs, even when both
+            # readers see the same image. Describe support in those units.
+            gate_context["training_split"] = {
+                "unique_images": len({s.image_id for s in members}),
+                "router_answers": len(members),
+                "min_answers_per_branch": cfg.min_leaf * len(cfg.models),
+                "min_yes_answers": max(cfg.screen_min_yes, cfg.min_leaf * len(cfg.models)),
+                "min_router_agreement": cfg.screen_min_agreement,
+                "criterion": cfg.criterion,
+                "min_gain": cfg.min_gain,
+                "chance_alpha_before_correction": cfg.chance_alpha,
+                "guidance": (
+                    "Before proposing each question, check that the cue recurs across "
+                    "different training examples and has a clear counterexample. A cue "
+                    "visible on only one image is unlikely to fill both branches. "
+                    "Prefer an observable mechanism that should hold across subjects "
+                    "and framing. The two branches must predict different labels. "
+                    "If fewer questions are defensible, return fewer. Count each "
+                    "reader's answer separately for branch size."
+                ),
+            }
         per_image = cfg.candidate_batching == "per_image"
         record["example_ids"] = [e["image_id"] for e in examples]
         images = self._example_images(examples)

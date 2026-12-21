@@ -1141,7 +1141,7 @@
     const oldNote = isOldRun(exp)
       ? `<p class="hx-old-note"><b>An older run.</b> It ran on ${esc(started.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))} with ${esc(judgeNames(exp.judge_models))} as judges. The models on offer have changed since; start a run above for results with today’s judges.</p>`
       : '';
-    const sees = exp.drafter_context === 'text_and_images' ? 'sees the images' : exp.drafter_context === 'text_only' ? 'text only' : '';
+    const sees = exp.drafter_context === 'text_and_images' ? 'images requested' : exp.drafter_context === 'text_only' ? 'text only' : '';
     summary.innerHTML = `${oldNote}
       <p class="hx-headline"><b>Run #${esc(exp.run_number)} ${esc(ran)}.</b> ${kept} ${scored}${cost}${exp.dry_run ? ' <em class="ui-chip">dry run</em>' : ''}</p>
       ${leftOut.length ? `<p class="hx-panel-note"><b>The panel changed.</b> ${leftOut.map(esc).join(' ')}</p>` : ''}
@@ -2362,7 +2362,13 @@
     if (cycle.anchors && cycle.anchors.length) {
       return cycle.anchors.map((a) => {
         const full = fullByImage.get(String(a.image_id));
-        return full ? { ...a, ...fromRecord(full) } : a;
+        if (!full) return a;
+        const detail = fromRecord(full);
+        // Enrich just the selected votes. Excluded judges must stay excluded.
+        const votes = (a.votes || detail.votes).map(v => ({
+          ...detail.votes.find(row => row.model === v.model), ...v
+        }));
+        return { ...detail, ...a, votes };
       });
     }
     const wanted = new Set(cycle.anchor_ids || []);
@@ -2513,7 +2519,7 @@
     host.innerHTML = `
       <table class="experiment-ledger-table hx-ledger">
         <thead><tr>
-          <th scope="col">Iteration</th><th scope="col">Decision</th><th scope="col" title="Training images the panel got wrong this iteration, and how many went to the drafter">Wrong in training</th>
+          <th scope="col">Iteration</th><th scope="col">Decision</th><th scope="col" title="Training cases with an error or disagreement, and how many were selected">Errors or splits</th>
           <th scope="col" title="At most ${esc(exp.max_changes)} changes per edit">Edit</th>
           <th scope="col" title="What the gate measured on the validation images: the policy in force, then the edit">${runObjective(exp) === 'recall_fpr' ? 'On validation' : 'Validation F1'}</th>
           <th scope="col" title="What this iteration spent: training batch + candidate eval on the validation set + optimizer (drafter) + gate agent">Cost</th>
@@ -2592,12 +2598,21 @@
       fetchAnchors(cycle),
       fetchProposalDiffs(cycle.proposal_id)
     ]);
+    const controls = cycle.aligned_anchors?.length || cycle.aligned_anchor_ids?.length
+      ? await fetchAnchors({ ...cycle, anchors: cycle.aligned_anchors, anchor_ids: cycle.aligned_anchor_ids })
+      : [];
+    const evidence = cycle.drafter_evidence;
+    const checked = evidence ? (evidence.mode === 'text_only' ? 'Text only' :
+      `Images checked before sending · ${Number(evidence.misaligned_images)} errors or splits · ${Number(evidence.aligned_images)} correct`) : '';
     detailHost.dataset.loaded = '1';
     detailHost.innerHTML = `
       <div class="experiment-cycle-detail">
         <div>
-          <h4>Anchor misalignments <span class="hint">the images that drove this edit</span></h4>
+          <h4>Errors and split votes <span class="hint">selected for the draft</span></h4>
+          ${checked ? `<p class="hint">${esc(checked)}</p>` : ''}
           ${renderAnchorCards(anchors)}
+          ${controls.length ? `<details><summary>Correct examples to protect (${controls.length})</summary>
+            ${renderAnchorCards(controls)}</details>` : ''}
         </div>
         <div>
           <h4>Proposed edit <span class="hint">${esc(cycle.n_changes_applied ?? 0)} change(s)${cycle.edit_clipped ? `, clipped from ${esc(cycle.n_changes_proposed)}` : ''}</span></h4>
