@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Turn the RUSH crank: one seeded, numbered, PPO-gated policy-iteration run.
 
-The experiment is the demo-as-instrument (Attila 2026-07-06): pick the judge
-panel, initialize the generator (the policy prompt at k=0), then run k_max
-cycles of
+Choose the judge panel, initialize the generator (the policy prompt at
+k=0), then run k_max cycles of
 
     label N seeded train images  ->  S1 random misalignment anchors
     ->  ONE clipped policy edit (1..max_changes node files)
@@ -492,8 +491,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "is DEWEIGHTED: its votes leave the system majority vote "
                          "and the drafter's anchor/blame signal (per-judge rows "
                          "still reported). off: votes count everywhere regardless.")
-    # Attila (2026-12-20): the drafter sees the images by default, up to 10
-    # misaligned and 5 to 10 correct examples; the mix is a hyperparameter.
+    # The drafter's image mix defaults to up to 10 misaligned and 5 aligned
+    # examples. Both limits are configurable.
     ap.add_argument("--max-anchors", type=int, default=exp.DEFAULT_MAX_MISALIGNED_ANCHORS,
                     help="Max MISALIGNED anchors per edit (the panel's errors; default 10).")
     ap.add_argument("--aligned-mode", choices=list(exp.ALIGNED_MODES),
@@ -628,8 +627,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "label/confidence/justification text only (cheaper). Gemini "
                          "drafters default to text_only (images not wired there).")
     ap.add_argument("--strategy", choices=list(exp.STRATEGIES), default=exp.DEFAULT_STRATEGY,
-                    help="Anchor selection: random_misalignment (S1, unbiased) or "
-                         "top_gradient (most-important-first: panel avg |g| desc).")
+                    help="Anchor selection: random_misalignment (S1, unbiased), "
+                         "top_gradient (most-important-first: panel avg |g| desc), "
+                         "top_importance, or impurity_focus (grow at the policy node "
+                         "with the largest weighted error mass across judges: its "
+                         "errors and correct calls become the anchors and the "
+                         "drafter is told to split, narrow or broaden that node; see "
+                         "docs/DESIGN-impurity-guided-growth.md).")
+    ap.add_argument("--fp-cost", type=float, default=1.0,
+                    help="Weight of a negative (a possible false positive) in the "
+                         "per-node purity table and the impurity_focus target, "
+                         "relative to a positive. 1 = neutral; 2 makes nodes whose "
+                         "errors are false alarms rank first. The gate is unchanged.")
     ap.add_argument("--corrupt-labels", type=float, default=0.0,
                     help="Protocol A (sim/label-noise): flip this fraction of "
                          f"golden labels [0..{exp.CORRUPT_LABELS_MAX}] IN MEMORY "
@@ -645,7 +654,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "in the k=0 baseline (tier-1/2 style targets) — flips "
                          "necessarily apply AFTER the baseline pass, so k=0 "
                          "metrics are pre-corruption (noted in the record).")
-    ap.add_argument("--concurrency", type=int, default=4)
+    # Calls in flight per provider in each child labeling run. 8 since
+    # 21 December 2026: the account's Gemini 3.1 Flash-Lite limits are 4,000
+    # requests and 4 million input tokens a minute, and a graph read sends
+    # about 6,700 tokens per image, so 16 at once would near the token line.
+    ap.add_argument("--concurrency", type=int, default=8,
+                    help="Calls in flight per provider in each labeling run (default 8).")
     ap.add_argument("--batch-size", type=int, default=10,
                     help="Images per provider batch inside child runs.")
     ap.add_argument("--batch-size-for", default="",
@@ -913,6 +927,7 @@ def main(argv: list[str] | None = None) -> int:
         "batch_size_for": batch_size_for,
         "gate_basis": args.gate_basis,
         "strategy": args.strategy,
+        "fp_cost": args.fp_cost,
         "aligned_mode": args.aligned_mode,
         "drafter_feedback": args.drafter_feedback,
         "draft_screen": args.draft_screen,
@@ -1274,15 +1289,41 @@ def main(argv: list[str] | None = None) -> int:
             blame = [r for r in cycle["policy_blame"]
                      if r["n_models_wrong"] >= 2][:8]
             blamed_node_ids = frozenset(r["node"] for r in blame)
+            # Record each node's label mix and the votes citing that node
+            # on every training batch. With impurity_focus, the node with
+            # the largest weighted error mass across judges becomes the
+            # growth target for this cycle.
+            from pipeline.experiment import purity as _purity
+
+            purity_table = _purity.graph_node_purity(
+                opt_records, classes=task.classes, positive_class=task.positive_class,
+                fp_cost=args.fp_cost, abstain=task.abstain, image_ids=train_ids,
+            )
+            cycle["node_purity"] = _purity.compact_purity_table(purity_table)
+            growth_target = None
+            focus_nodes: frozenset[str] | None = None
+            if args.strategy == "impurity_focus":
+                growth_target = _purity.graph_growth_target(purity_table)
+                if growth_target:
+                    growth_target["fp_cost"] = args.fp_cost
+                    focus_nodes = frozenset({growth_target["node"]})
+                cycle["growth_target"] = growth_target
             anchors = exp.select_anchors(
                 opt_records, seed=seed, k=k, max_anchors=args.max_anchors,
                 train_ids=train_ids, strategy=args.strategy,
-                blamed_nodes=blamed_node_ids or None,
+                blamed_nodes=blamed_node_ids or None, focus_nodes=focus_nodes,
             )
-            # Aligned anchors: a sample of the panel's CORRECT calls, fed
-            # alongside the errors so the drafter learns from correct
-            # classifications and does not regress them (Attila 2026-07-07).
-            if args.aligned_mode == "contrast":
+            # Include correct calls alongside errors so the drafter can
+            # preserve cases the policy already handles.
+            if focus_nodes:
+                # --strategy impurity_focus: the growth target's correct calls
+                # first (the other side of its boundary), whatever the
+                # aligned mode.
+                aligned_anchors = exp.select_aligned_anchors(
+                    opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
+                    train_ids=train_ids, focus_nodes=focus_nodes,
+                )
+            elif args.aligned_mode == "contrast":
                 aligned_anchors = exp.select_contrast_aligned_anchors(
                     opt_records, anchors, seed=seed, k=k,
                     max_aligned=args.max_aligned_anchors, train_ids=train_ids,
@@ -1432,6 +1473,7 @@ def main(argv: list[str] | None = None) -> int:
                 policy_blame=blame or None,
                 judge_health=cycle["judge_health"] or None,
                 **feedback,
+                growth_target=growth_target,
             )
             chat = drafter_chat or exp.fake_drafter_callable(draft_base)
             n_drafter_calls = len(usage_drafter)
@@ -2031,9 +2073,8 @@ def main(argv: list[str] | None = None) -> int:
                     # stale-base guard would otherwise abort run #2's first
                     # accept once run #1 minted a newer version.
                     allow_branch=True,
-                    # v<run>.<k>: the version name says which run accepted it
-                    # and at which cycle (Attila 2026-07-07). Falls back to
-                    # the global mint on a name collision.
+                    # v<run>.<k> identifies the accepting run and cycle.
+                    # Use the global version sequence on a name collision.
                     new_version=f"v{state['run_number']}.{k}",
                 )
                 state["current_version"] = accepted["new_version"]

@@ -1,7 +1,7 @@
 """RUSH experiment crank — the seeded PPO-style policy-iteration loop.
 
-One **experiment** is a numbered, seeded demo run (Attila 2026-07-06): from a
-base policy version (the generator at k=0), turn the crank ``k_max`` times.
+Each **experiment** is a numbered, seeded run. Starting from a base
+policy version (the generator at k=0), run up to ``k_max`` cycles.
 Each cycle labels a fresh seeded mini-batch of N train images with the fixed
 judge panel, proposes ONE clipped policy edit (1..max_changes node files) from
 S1 randomly-sampled misalignment anchors, evaluates the candidate on the
@@ -64,12 +64,9 @@ SYSTEM_SCORER = "system"  # the majority-vote "system of judges" row
 DEFAULT_GATE_MODEL = "openai/gpt-5.5"
 DEFAULT_DRAFTER_MODEL = "openai/gpt-5.5"
 DEFAULT_MAX_CHANGES = 5
-MAX_CHANGES_HARD_CAP = 5  # Attila: "limit to 1, max 5 changes at a time"
-# What the drafter sees (Attila, 2026-12-20): "By default the drafter agent
-# should also see the images (anchor points / misalignments and a few correct
-# examples) ... up to 10 misalignment and 5-10 correct for the learning". The
-# mix is a hyperparameter to test. Gemini drafters stay text only (the image
-# attachments are not wired for that transport).
+MAX_CHANGES_HARD_CAP = 5  # Upper bound on the number of edits in one step.
+# By default, the drafter sees images of misaligned and correct examples.
+# Their counts are configurable. Gemini drafters use text only.
 DEFAULT_MAX_MISALIGNED_ANCHORS = 10
 DEFAULT_MAX_ALIGNED_ANCHORS = 5
 DEFAULT_DRAFTER_CONTEXT = "text_and_images"
@@ -85,23 +82,23 @@ DEFAULT_STRATEGY = "random_misalignment"  # S1; S2-S4 are the next experiments
 # Anchor-selection strategies the driver accepts. top_gradient ranks by avg
 # |g| (confidence x error) descending; top_importance ranks by the full
 # four-tier importance score (misalignment x LLM-consensus x confidence x
-# boundary) — "leverage all information to stack-rank the anchors" (Attila).
-STRATEGIES = ("random_misalignment", "top_gradient", "top_importance")
+# boundary).
+STRATEGIES = ("random_misalignment", "top_gradient", "top_importance",
+              "impurity_focus")
+# impurity_focus selects anchors from the policy node with the largest
+# weighted error mass across judges (pipeline.experiment.purity). The
+# drafter targets that node for growth.
 GATE_METRIC = "test_system_macro_f1"
-# The gate's objective (Attila, 2026-12-20): recall and false positive rate
-# are the two gates, each with a small tolerance, instead of macro F1. F1 can
-# rise while FPR slips (or while only recall climbs), which for trust and
-# safety work is the failure that matters. "macro_f1" keeps the old rule.
+# The default gate tracks recall and false positive rate separately because
+# macro F1 can improve even when false positives increase. The macro_f1
+# option retains the earlier rule.
 GATE_OBJECTIVES = ("recall_fpr", "macro_f1")
 DEFAULT_GATE_OBJECTIVE = "recall_fpr"
-# Allowed regression per step. Attila (2026-12-20 05:56 UTC): "a fixed FPR
-# and recall amount is ideal. Like 0.03 regression in FPR is ok as long as a
-# gain in recall is observed". So each rate has a fixed tolerance (0.03), and
-# the 5% relative start (04:40 UTC, "We'll have to test it") is off by
-# default: on 50 negative gate items one false positive is 0.02 FPR, so 5% of
-# a small FPR tolerated no extra false positive at all. The slack is the
-# largest of the rate's fixed tolerance, rel_tol x the value before, abs_tol
-# (a floor for both rates) and min_items images' worth.
+# Each rate has a fixed tolerance of 0.03. Relative tolerance defaults to
+# zero. With 50 negatives, one false positive changes FPR by 0.02, which
+# can exceed a 5% relative allowance on a small starting FPR. The rule
+# uses the largest of the fixed tolerance, rel_tol times the prior rate,
+# abs_tol and the change corresponding to min_items images.
 DEFAULT_GATE_RECALL_TOL = 0.03
 DEFAULT_GATE_FPR_TOL = 0.03
 DEFAULT_GATE_REL_TOL = 0.0
@@ -120,12 +117,10 @@ DEFAULT_GATE_MIN_ITEMS = 1
 GATE_BASES = ("all", "common")
 DEFAULT_GATE_BASIS = "all"
 UNDECIDED = "__undecided__"
-# Paired flip check (2026-12-20, after Attila asked whether the gate is
-# "highly unstable per batch"): rates on 100 gate images move in steps of 2 to
-# 3 points, so a "gain" can be two or three images that flipped by chance. The
-# check counts only the gate images an edit changed: good flips (wrong to
-# right) against bad flips (right to wrong), and passes when a one-sided sign
-# test says the good ones outnumber the bad by more than chance, p <= alpha.
+# With 100 gate images, a few changed decisions can shift the rates by
+# several percentage points. The paired flip check counts only those
+# changes. A one-sided sign test compares corrections (wrong to right)
+# with new errors (right to wrong) and passes at p <= alpha.
 # 1.0 turns it off. At 0.10, four good flips and no bad one pass (p 0.0625),
 # three and none do not (p 0.125).
 DEFAULT_GATE_FLIP_ALPHA = 0.10
@@ -345,6 +340,25 @@ def corrupt_misalignment_records(
     return out
 
 
+def _record_cites(record: dict[str, Any], nodes: set[str] | frozenset[str], *,
+                  wrong_only: bool = False) -> bool:
+    """Whether any decisive vote on ``record`` cites one of ``nodes``
+    (``wrong_only``: only votes that disagree with the SME truth count)."""
+    truth = record.get("sme_truth")
+    for vote in record.get("votes") or []:
+        label = vote.get("label")
+        if label in (None, "", "abstain"):
+            continue
+        if wrong_only and label == truth:
+            continue
+        cited = {str(c) for c in (vote.get("policy_citations") or []) if c}
+        if vote.get("l2_label"):
+            cited.add(str(vote["l2_label"]))
+        if cited & set(nodes):
+            return True
+    return False
+
+
 def select_anchors(
     misalignment_records: list[dict[str, Any]],
     *,
@@ -354,6 +368,7 @@ def select_anchors(
     train_ids: Iterable[str] | None = None,
     strategy: str = "random_misalignment",
     blamed_nodes: set[str] | frozenset[str] | None = None,
+    focus_nodes: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Pick the misalignments that drive this cycle's policy edit.
 
@@ -363,11 +378,15 @@ def select_anchors(
     Strategies:
       * ``random_misalignment`` (S1) — uniform seeded sample of up to
         ``max_anchors``: unbiased coverage of the error surface.
-      * ``top_gradient`` (S5-flavored, Attila 2026-07-07: "the most important
-        misalignments for the gradient descent") — deterministic top
+      * ``top_gradient`` — deterministic top
         ``max_anchors`` by panel avg gradient magnitude |g| = 1-p
         (confident-wrong panels first; no-signal panels rank above
         confident-correct-adjacent noise via the None-first tie).
+      * ``impurity_focus`` — misalignments with a vote citing one of
+        ``focus_nodes`` (the cycle's growth target) first, ranked like
+        ``top_gradient``; the rest of the budget is filled the same way
+        from the other misalignments. Without ``focus_nodes`` it is
+        ``top_gradient``.
     """
     if strategy not in STRATEGIES:
         raise ValueError(f"unknown anchor strategy: {strategy!r}")
@@ -379,6 +398,16 @@ def select_anchors(
         and (allowed is None or str(r.get("image_id")) in allowed)
     ]
     eligible.sort(key=lambda r: str(r.get("image_id")))
+    if strategy == "impurity_focus":
+        def _focus_grad_key(record: dict[str, Any]) -> tuple[float, str]:
+            magnitude = (panel_signal(record).get("gradient") or {}).get("avg_magnitude")
+            return (-(magnitude if magnitude is not None else 2.0),
+                    str(record.get("image_id")))
+        focus = set(focus_nodes or ())
+        at_focus = [r for r in eligible if focus and _record_cites(r, focus, wrong_only=True)]
+        rest = [r for r in eligible if r not in at_focus]
+        return (sorted(at_focus, key=_focus_grad_key)
+                + sorted(rest, key=_focus_grad_key))[:max_anchors]
     if strategy == "top_gradient":
         def _grad_key(record: dict[str, Any]) -> tuple[float, str]:
             magnitude = (panel_signal(record).get("gradient") or {}).get("avg_magnitude")
@@ -415,14 +444,13 @@ def select_aligned_anchors(
     k: int,
     max_aligned: int,
     train_ids: Iterable[str] | None = None,
+    focus_nodes: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Pick correctly-classified anchors to accompany the misaligned ones.
 
-    Attila 2026-07-07: "not only do an SVM [the misaligned/boundary errors]
-    but the system is also learning from correct classifications." Where
-    :func:`select_anchors` returns the panel's *errors*, this returns a
-    seeded sample of up to ``max_aligned`` of its *successes* — this cycle's
-    train images the whole panel labeled in agreement with the golden label
+    This complements :func:`select_anchors` with a seeded sample of up to
+    ``max_aligned`` training images from this cycle on which the entire
+    panel agreed with the golden label
     (``misalignment_type == 'all_agree'``). Feeding both lets the drafter
     sharpen the boundary without regressing what the policy already gets
     right. ``max_aligned == 0`` disables aligned anchors (empty list).
@@ -445,6 +473,17 @@ def select_aligned_anchors(
     if len(eligible) <= max_aligned:
         return eligible
     rng = random.Random(f"{seed}:aligned:{k}")
+    if focus_nodes:
+        # impurity_focus: the correct calls AT the growth target first (the
+        # other side of the boundary the edit must not move), then a seeded
+        # sample of the rest.
+        at_focus = [r for r in eligible if _record_cites(r, set(focus_nodes))]
+        if len(at_focus) >= max_aligned:
+            picked = rng.sample(at_focus, max_aligned)
+        else:
+            rest = [r for r in eligible if r not in at_focus]
+            picked = at_focus + rng.sample(rest, max_aligned - len(at_focus))
+        return sorted(picked, key=lambda r: str(r.get("image_id")))
     return sorted(
         rng.sample(eligible, max_aligned), key=lambda r: str(r.get("image_id"))
     )
@@ -530,12 +569,10 @@ def policy_blame(
 
     Every judge cites the node it applied (l2_label + policy_citations) —
     so when a vote disagrees with the SME truth, its citations name the
-    policy text that led it there. Aggregated across the batch, a node that
-    misleads MULTIPLE different judges is evidence the POLICY TEXT is at
-    fault, not any one model (Attila 2026-07-10: a failure observed in one
-    judge should improve the guideline for all of them — measured case: the
-    v0.1 "benign illustration"/insufficient-evidence defaults routing
-    stylized AI art to not_gen_ai, cited by every judge that missed).
+    policy text that led it there. When several judges cite the same node
+    in errors across the batch, the wording may need revision. For example,
+    every judge that missed stylized AI art cited the v0.1 defaults for
+    benign illustrations or insufficient evidence.
 
     Model-agnostic by construction: nodes implicated by fewer than
     ``min_models`` DISTINCT judges are dropped, so one model's quirks never
@@ -579,8 +616,7 @@ def policy_blame(
         confs = s["wrong_confidences"]
         total = s["n_wrong_votes"] + s["n_right_votes"]
         wrong_share = s["n_wrong_votes"] / total if total else 0.0
-        # Advisory edit-type heuristic (Attila 2026-07-10: use the per-node
-        # breakdown to guide WHEN to split, remove, or update a node):
+        # Suggest an edit type from the share of incorrect votes for this node.
         #   mostly wrong  -> the clause misleads: narrow or remove it;
         #   mixed at volume -> the node conflates patterns: split/tighten;
         #   mostly right  -> occasional misleads: clarify wording/examples.
@@ -636,12 +672,9 @@ def judge_health(
     ``policy_blame`` still ignores single-judge quirks; this flags the judge
     itself, never a policy node.
 
-    Attila's framing (2026-07-10): this is a COMPLIANCE flag — the judge is
-    not complying with the labeling task (not listening to the input/policy).
-    The response is to DEWEIGHT its vote (see the driver's
-    ``--compliance-deweight``), not to chase it with edits: "if the goal is
-    classification we can compress more, but if our goal is policy
-    development it's best to deweight."
+    This flag identifies judges that may be ignoring the input or policy.
+    The driver's ``--compliance-deweight`` option can reduce their influence
+    on the panel vote and on the examples used for policy edits.
 
     Returns one row per judge: ``{"model", "n_votes", "label_counts",
     "top_label", "top_share", "accuracy", "compliant"}``, sorted by model.
@@ -1226,8 +1259,7 @@ def recall_fpr_rule(
       of the start against the candidate), neither has drifted past the same
       slack, and the two are not both worse than at the start: small
       regressions may not add up over the cycles, and only one of the two
-      rates may sit below the start at a time (Attila, 2026-12-20: "Hard gate
-      for sure. Only allow regression in one dimension"), and
+      rates may worsen relative to the starting policy at a time, and
     * the images the edit changed are more than a coin flip: good flips
       (wrong to right) outnumber bad flips (right to wrong) with a one-sided
       sign test p <= ``flip_alpha`` (1.0 turns this off; a comparison with
@@ -1456,12 +1488,9 @@ GATE_AGENT_ONLY_SYSTEM_PROMPT = (
     "\"rationale\": \"<=80 words\", \"risk_flags\": [\"...\"]}."
 )
 
-# Gate-agent persona: how strict the critic is about shipping (Attila
-# 2026-07-09: the default gate read as too strict — skipping metric-flat
-# edits with sound structure). The stance paragraph is appended to whichever
-# gate system prompt is in force. In `agent` (veto) mode it shifts how
-# eagerly the agent vetoes a metric-passing edit; in `agent_only` mode it
-# shifts the accept/skip threshold itself.
+# The gate persona sets the critic's strictness. Its instructions are appended
+# to the active gate prompt. In `agent` mode the persona affects vetoes of
+# edits that passed the metrics. In `agent_only` mode it affects acceptance.
 DEFAULT_GATE_PERSONA = "lenient"
 GATE_PERSONAS: dict[str, str] = {
     "lenient": (
@@ -1998,6 +2027,29 @@ def drafter_error_mix(
     }
 
 
+# Appended to the drafter's system prompt ONLY when the packet carries a
+# growth_target (--strategy impurity_focus), so runs without it keep the
+# exact prompt (and prompt cache) they had.
+GROWTH_TARGET_GUIDANCE = (
+    "GROWTH TARGET: this packet names one policy node, growth_target, chosen "
+    "by measured impurity: across the judges, the votes that cite it carry "
+    "the largest weighted error mass in this batch (false positives weigh "
+    "fp_cost each). Its purity record gives the truth mix of the images "
+    "whose votes cite it (class_counts, gini, entropy) and the decisions "
+    "made there (tp, fp, tn, fn, recall, fpr, precision, f1, accuracy). "
+    "Grow the policy AT THIS NODE, the way a decision tree splits its most "
+    "impure leaf: hint 'split' means the node fires for both classes, so "
+    "add a child node or an exception with a sharper, observable condition "
+    "that separates them (or tighten the node so it no longer covers both); "
+    "'narrow' means its errors are mostly false positives, so exclude what "
+    "misleads judges; 'broaden' means its errors are mostly misses, so "
+    "extend it to cover them. The misaligned samples are the node's errors "
+    "first; the aligned samples are its correct calls first, the other "
+    "side of the boundary your edit must not move. Edit another node only "
+    "if the target's evidence clearly points there, and say why."
+)
+
+
 # Draft screen (drafter review 2026-12-20, fix C): before the validation gate,
 # the judges read the cycle's own training batch under the drafted edit. An
 # edit that cannot fix the images it was drafted from will not pass the gate,
@@ -2155,6 +2207,7 @@ def build_drafter_messages(
     gate_context: dict[str, Any] | None = None,
     edit_history: list[dict[str, Any]] | None = None,
     error_mix: dict[str, Any] | None = None,
+    growth_target: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Assemble the drafter packet: current bundle + both anchor sets + budget.
 
@@ -2162,10 +2215,15 @@ def build_drafter_messages(
     on``, the default since 2026-12-20) tell the drafter how its edit is
     judged, what this run's earlier edits did at the gate, and which class
     its errors are; when any is given the system prompt gains
-    :data:`DRAFTER_FEEDBACK_GUIDANCE`. Without them the packet and the prompt
-    are exactly what they were before.
+    :data:`DRAFTER_FEEDBACK_GUIDANCE`.
 
-    Two anchor sets (Attila 2026-07-07: "aligned and misaligned anchors"):
+    ``growth_target`` (``--strategy impurity_focus``): the node chosen by
+    measured impurity, with its purity record; when given, the system prompt
+    gains :data:`GROWTH_TARGET_GUIDANCE` (after the feedback guidance).
+    Without any of them the packet and the prompt are exactly what they
+    were before.
+
+    The drafter receives two sets of examples.
     ``anchors`` are the panel's misalignments (the SVM/boundary errors to
     fix); ``aligned_anchors`` are a sample of correctly-classified images
     (the successes to protect). Both go to the drafter as text (compact vote
@@ -2218,6 +2276,9 @@ def build_drafter_messages(
         volatile_payload["error_mix"] = error_mix
     if gate_context or edit_history or error_mix:
         system_text = f"{system_text}\n\n{drafter_feedback_guidance(area)}"
+    if growth_target:
+        volatile_payload["growth_target"] = growth_target
+        system_text = f"{system_text}\n\n{GROWTH_TARGET_GUIDANCE}"
     system = {
         "role": "system",
         "content": system_text,
@@ -2261,13 +2322,10 @@ def build_drafter_messages(
 # Dry-run fakes (no network): exercise the full loop shape offline
 
 
-# Stacked drafts (Attila 2026-12-20, "let several screened edits go to the
-# gate together, so small gains can add up"): with --stack-size K > 1, an edit
-# that passes its training screen joins a working candidate instead of going
-# to the gate alone. The next cycles read and draft against that candidate,
-# and the gate judges the whole stack against the accepted version once K
-# edits have joined (or at the last cycle). One gate, one decision: the stack
-# is kept or rejected as a unit.
+# With --stack-size K > 1, each edit that passes the training screen joins
+# a working candidate. Later cycles use that candidate until it contains
+# K edits or the last cycle ends. The gate then compares the whole stack
+# with the accepted version and keeps or rejects the stack as a unit.
 DEFAULT_STACK_SIZE = 1
 MAX_STACK_SIZE = 5
 
@@ -2456,7 +2514,7 @@ def drafter_funnel(cycles: Iterable[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
-    """End-of-run analysis record (Attila 2026-07-06).
+    """End-of-run analysis record.
 
     Per-scorer test metrics at k=0 and at the final cycle plus their deltas,
     with the run metadata needed to write a cross-run analysis later without
@@ -2538,13 +2596,11 @@ def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# SME re-adjudication queue (Attila 2026-07-06): "the remaining training and
-# testing (+ validation) images that still have misalignments should be
-# flagged for re-adjudication by a human SME", stack-ranked by consensus /
-# confidence / difficulty averaged across judges — and by the per-sample
-# gradient formalism (rush.sample_gradient: p = c if correct else 1-c,
-# |g| = 1-p, loss = -ln p; confident-wrong panels are the strongest signal
-# that either the policy or the golden label itself needs a human look).
+# The SME review queue collects unresolved disagreements across training,
+# validation and test images. It ranks them using panel consensus,
+# confidence, difficulty and the per-sample gradient (rush.sample_gradient).
+# For confidence c, p = c on correct votes and 1-c otherwise, |g| = 1-p,
+# and loss = -ln p. Confident errors can warrant a policy or label review.
 
 
 DIFFICULTY_SCORE = {"low": 0.0, "medium": 0.5, "high": 1.0}
@@ -2571,7 +2627,7 @@ def _avg(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 6) if values else None
 
 
-# --- The importance formalism (Attila 2026-07-07) --------------------------
+# --- The importance formalism ----------------------------------------------
 # A multi-LLM judge over item i produces TWO alignment signals the single-vote
 # gradient (p, |g|) cannot express:
 #
@@ -2627,10 +2683,9 @@ def importance_scores(*, sme_fraction, consensus_fraction, majority_aligned,
     confidence (mean |g|: confident-wrong errors teach more), boundary rate
     (documented confusion cases teach more), and, when a blamed-node set is
     in play, ``blame_share`` — the fraction of this image's wrong votes that
-    cited an indicted policy clause. A high blame share means the error is
-    POLICY-ATTRIBUTABLE: fixing the clause fixes the image (and every judge
-    it misleads), so it outranks idiosyncratic one-off errors (Attila
-    2026-07-10). Default 0 keeps historical numbers identical.
+    cited a policy clause associated with errors. A higher share increases
+    the priority of errors that may reflect a shared policy issue. The
+    default of 0 preserves historical scores.
     """
     a = sme_fraction if sme_fraction is not None else 0.0   # all-abstain -> 0
     k = consensus_fraction if consensus_fraction is not None else 0.0
@@ -2866,7 +2921,7 @@ def build_readjudication(
     }
 
 
-# --- SME re-adjudication actions (Attila 2026-07-07) -----------------------
+# --- SME re-adjudication actions -------------------------------------------
 # The queue is not read-only: an SME can CONFIRM the golden label (the LLMs
 # were wrong — raises human confidence, fades the item), OVERTURN it to a new
 # label (the golden set was wrong — the item is re-scored against the new
@@ -3339,7 +3394,7 @@ def list_experiments(repo_root: Path | str) -> list[dict[str, Any]]:
 
 def next_run_number(repo_root: Path | str, area: str, *,
                     also_count: Iterable[Path | str] = ()) -> int:
-    """Human-friendly sequential run number per area (Attila's 'run numbers').
+    """Assign the next sequential run number for this area.
 
     ``also_count`` names other checkouts whose runs the number must pass
     (``--count-runs-in``): a runs checkout whose finished runs are copied to

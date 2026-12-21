@@ -28,10 +28,8 @@ from ._safety import APIError
 
 # A run whose record still says running can be one that stopped without
 # finishing: its job died with the server, or a command-line run was killed.
-# (Attila, 2026-12-20, on MNIST run #10 from July: "It says running".) A run is
-# called stalled when the job that started it is no longer alive, or, for a
-# run no job of this server knows (started from the command line), when its
-# record has not changed for STALL_AFTER_S seconds.
+# Mark a run stalled if its server job is no longer alive. For runs without
+# a known server job, use STALL_AFTER_S seconds without a record update.
 LIVE_STATUSES = ("running", "open")
 STALL_AFTER_S = 2 * 3600
 
@@ -272,6 +270,8 @@ def handle_area_stats(
         "area": area,
         "manifest": _public_manifest_path(manifest, REPO_ROOT),
         "splits": splits,
+        # The web launcher uses the installed experiment driver's default.
+        "default_gate_objective": getattr(exp, "DEFAULT_GATE_OBJECTIVE", "macro_f1"),
         "total": sum(splits.values()),
         "sampling_seed": sampling_seed,
         "mint_running": (area != MNIST_POLICY_AREA) and _mint_status() is not None,

@@ -74,4 +74,41 @@ def simulated_strategy(
     return _answer
 
 
-__all__ = ["simulated_strategy", "yes_classes"]
+def weak_signal_strategy(
+    truth: Mapping[str, str],
+    positive_class: str,
+    *,
+    max_strength: float = 0.3,
+    router_noise: float = 0.1,
+    seed: int | str = 0,
+) -> Callable[[str, ImageRef, Question], float]:
+    """A harder planted world for growth rules: every question is a WEAK cue.
+
+    Each question gets a seeded strength ``s`` in ``[0, max_strength)`` and a
+    direction. An image answers yes with probability ``0.5 + s/2`` when the
+    cue points to its class and ``0.5 - s/2`` otherwise (fixed per image and
+    question, like a visible trait), and each router flips that answer with
+    probability ``router_noise``. No single question separates the classes;
+    only many of them together do. That is the regime where a single deep
+    tree starves its leaves and a sum of small trees should not. A
+    simulation, NOT a measurement.
+    """
+    if not 0 <= max_strength <= 1 or not 0 <= router_noise < 0.5:
+        raise ValueError("max_strength in [0, 1] and router_noise in [0, 0.5) required")
+
+    def _answer(model_id: str, image: ImageRef, question: Question) -> float:
+        strength = max_strength * _unit(seed, "strength", question.question_id)
+        points_positive = _unit(seed, "direction", question.question_id) < 0.5
+        is_pos = truth.get(image.image_id) == positive_class
+        p_yes = 0.5 + (strength / 2 if is_pos == points_positive else -strength / 2)
+        says_yes = _unit(seed, "trait", image.key, question.question_id) < p_yes
+        if _unit(seed, "noise", model_id, image.key, question.question_id) < router_noise:
+            says_yes = not says_yes
+        confidence = 0.55 + 0.4 * _unit(seed, "confidence", model_id, image.key,
+                                         question.question_id)
+        return confidence if says_yes else 1.0 - confidence
+
+    return _answer
+
+
+__all__ = ["simulated_strategy", "weak_signal_strategy", "yes_classes"]
