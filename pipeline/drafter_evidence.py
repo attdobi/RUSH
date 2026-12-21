@@ -46,6 +46,9 @@ def validate_packet(messages: list[dict[str, Any]], *, require_images: bool,
         else:
             if parts[0]["type"] != "text" or parts[1]["type"] != "text":
                 raise ValueError
+            stable = json.loads(parts[0]["text"])
+            if not isinstance(stable, dict) or not stable.get("policy_markdown"):
+                raise ValueError
             packet = json.loads(parts[1]["text"])
         groups = [(key, packet[key + "_samples"]) for key in ("misaligned", "aligned")]
         if any(not isinstance(rows, list) for _, rows in groups) or not groups[0][1]:
@@ -68,6 +71,8 @@ def validate_packet(messages: list[dict[str, Any]], *, require_images: bool,
                 raise ValueError("Missing or misplaced drafter image group")
             pos += 1
         for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("Malformed training example")
             item, truth = row.get("image_id"), row.get("sme_truth")
             if not item or not truth or item in seen or (allowed is not None and item not in allowed):
                 raise ValueError("Duplicate, unlabelled or non-training drafter example")
@@ -77,6 +82,8 @@ def validate_packet(messages: list[dict[str, Any]], *, require_images: bool,
             right = labels.count(truth)
             kind = ("no_vote" if not labels else "all_wrong" if not right else
                     "all_correct" if right == len(labels) else "split_votes")
+            if kind != "no_vote" and (kind == "all_correct") != (key == "aligned"):
+                raise ValueError("Drafter votes in wrong example group")
             out[kind] += 1
             if not require_images:
                 continue

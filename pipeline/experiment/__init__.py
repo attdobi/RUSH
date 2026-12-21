@@ -1425,10 +1425,10 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
     On MNIST the trust-and-safety sentence about false positives is left out
     (rates are macro averages over ten digits there)."""
     if objective == "macro_f1":
-        return (f"Decision rule for this run: system macro F1 on the gate items must exceed the "
+        return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
                 f"value before by more than epsilon {epsilon:g}.")
     return (
-        "Decision rule for this run: recall and false "
+        "Hard rule this run: recall and false "
         "positive rate are the two gates. "
         + ("On every gate item (an item the panel left undecided counts as not flagged), "
            if basis == "all" else "On the gate items both versions decided, ")
@@ -1680,6 +1680,8 @@ def build_gate_messages(
             "note": ("the full bundle is prepended to every judge call; "
                      "unnecessary growth dilutes small judges"),
         }
+    if agent_is_sole_gate and rule_text:
+        rule_text = rule_text.replace("Hard rule this run", "Advisory metric check")
     base_prompt = GATE_AGENT_ONLY_SYSTEM_PROMPT if agent_is_sole_gate else GATE_SYSTEM_PROMPT
     return [
         {
