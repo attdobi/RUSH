@@ -76,7 +76,7 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
   #policyEvolution .policy-mode button {padding:0 3px;font-size:14px}
 }
 @media(max-width:350px) {
-  #policyEvolution .policy-mode button {padding:0 1px;font-size:13px;letter-spacing:-.01em}
+  #policyEvolution .policy-mode button {padding:0 1px;font-size:14.5px;letter-spacing:-.01em}
 }
 
 /* The graph card's header is one line on wide screens: title, the Graph and Records switch
@@ -87,7 +87,7 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
 #policyEvolution .policy-graph-version-controls {display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 14px}
 #policyEvolution .policy-graph-version-controls > label,
 #policyEvolution #policyGraphNextNote .policy-graph-next-hint {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#policyEvolution #policyGraphNextNote {order:-1;white-space:nowrap;font:500 12px/1.4 var(--mono);letter-spacing:.02em}
+#policyEvolution #policyGraphNextNote {order:-1;white-space:nowrap;font:500 13.5px/1.4 var(--mono);letter-spacing:.02em}
 @media(min-width:901px) {
   #policyEvolution #policyGraphBlurb {display:none}
 }
@@ -126,12 +126,12 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
 html[data-theme] main #experiment #labRunSelect {flex:1 1 auto;width:100%;min-width:0;text-overflow:ellipsis}
 #policyEvolution .lab-run-note {
   display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;flex:1 1 280px;min-width:0;margin:0;
-  font-size:13.5px;line-height:1.5;color:var(--muted);
+  font-size:15px;line-height:1.5;color:var(--muted);
 }
 #policyEvolution .lab-run-note strong {font-weight:620;color:var(--text);font-variant-numeric:tabular-nums}
 #policyEvolution .lab-run-fact + .lab-run-fact::before {content:'';display:inline-block;width:3px;height:3px;margin:0 12px 3px 0;border-radius:50%;background:var(--edge)}
 #policyEvolution .lab-run-link {
-  flex:none;display:inline-flex;align-items:center;gap:5px;min-height:32px;font-size:13.5px;font-weight:560;color:var(--nav-ink);text-decoration:none;
+  flex:none;display:inline-flex;align-items:center;gap:5px;min-height:32px;font-size:15px;font-weight:560;color:var(--nav-ink);text-decoration:none;
 }
 #policyEvolution .lab-run-link:hover {text-decoration:underline;text-underline-offset:3px}
 #policyEvolution .lab-run-link:focus-visible {outline:none;border-radius:var(--r-xs);box-shadow:var(--ring)}
@@ -179,19 +179,19 @@ html[data-theme] main #experiment #labPromptVersion {min-width:112px}
 #lab-prompt .lab-prompt-stat {min-width:0;padding:14px 24px;border-left:1px solid var(--line);box-shadow:inset 0 2px 0 transparent}
 #lab-prompt .lab-prompt-stat:first-child {border-left:0}
 #lab-prompt .lab-prompt-stat.is-shown {box-shadow:inset 0 2px 0 var(--nav-ink)}
-#lab-prompt .lab-prompt-stat dt {margin:0 0 5px;font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+#lab-prompt .lab-prompt-stat dt {margin:0 0 5px;font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
 #lab-prompt .lab-prompt-stat.is-shown dt {color:var(--nav-ink)}
 #lab-prompt .lab-prompt-stat dd {margin:0;font-size:14px;line-height:1.45;color:var(--muted)}
 #lab-prompt .lab-prompt-stat dd strong {margin-right:5px;font-size:20px;font-weight:630;letter-spacing:-.02em;color:var(--text);font-variant-numeric:tabular-nums}
-#lab-prompt .lab-prompt-stat dd span {display:block;font-size:13px}
+#lab-prompt .lab-prompt-stat dd span {display:block;font-size:14.5px}
 
 #lab-prompt .lab-prompt-bar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;padding:14px 24px 12px}
-#lab-prompt .lab-prompt-note {flex:1 1 300px;min-width:0;margin:0;font-size:13.5px;line-height:1.5;color:var(--muted)}
+#lab-prompt .lab-prompt-note {flex:1 1 300px;min-width:0;margin:0;font-size:15px;line-height:1.5;color:var(--muted)}
 #lab-prompt .lab-prompt-actions {display:flex;flex-wrap:wrap;gap:6px}
 #lab-prompt .lab-prompt-actions .ui-btn .glyph {flex:none;width:15px;height:15px}
 #lab-prompt .lab-prompt-actions a.ui-btn {
   width:auto;max-width:100%;padding:0 12px;border:1px solid var(--edge);border-radius:var(--r-sm);background:var(--panel-2);
-  color:var(--text);font-size:13px;font-weight:560;line-height:1.2;text-decoration:none;box-shadow:var(--shadow-1);
+  color:var(--text);font-size:14.5px;font-weight:560;line-height:1.2;text-decoration:none;box-shadow:var(--shadow-1);
 }
 #lab-prompt .lab-prompt-actions a.ui-btn:hover {background:var(--hover);border-color:color-mix(in srgb,var(--nav-ink) 55%,var(--edge))}
 #lab-prompt .lab-prompt-actions a.ui-btn[hidden] {display:none}
@@ -203,7 +203,7 @@ html[data-theme] main #experiment #labPromptVersion {min-width:112px}
 #lab-prompt #labPromptText[hidden] {display:none}
 #lab-prompt #labPromptText:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
 #lab-prompt #labPromptText code {
-  padding:0;border:0;background:none;color:inherit;font:450 12.5px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;
+  padding:0;border:0;background:none;color:inherit;font:450 14px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;
 }
 #lab-prompt .lab-prompt-empty {margin:0 24px 24px}
 #lab-prompt .lab-prompt-empty[hidden] {display:none}

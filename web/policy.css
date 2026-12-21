@@ -32,7 +32,7 @@
 }
 .policy-graph-spotlight .policy-graph-heading {flex:1 1 360px;min-width:0}
 /* Where the shown version came from: learned by a run, the hand-written start, or no record. */
-.policy-graph-origin {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0 0;max-width:62ch;font-size:13.5px;line-height:1.45;color:var(--muted)}
+.policy-graph-origin {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0 0;max-width:62ch;font-size:15px;line-height:1.45;color:var(--muted)}
 .policy-graph-origin[hidden] {display:none}
 .policy-graph-origin .ui-chip {flex:none}
 .policy-graph-spotlight #policyGraphTitle {
@@ -50,7 +50,7 @@
 .policy-graph-spotlight .policy-graph-version-stepper button .glyph {width:17px;height:17px}
 .policy-graph-spotlight #policyGraphPrevVersion {padding-left:8px}
 .policy-graph-spotlight #policyGraphNextVersion {padding-right:8px}
-.policy-graph-spotlight #policyGraphNextNote {font-size:12.5px;line-height:1.45;color:var(--muted);text-align:left;font-variant-numeric:tabular-nums}
+.policy-graph-spotlight #policyGraphNextNote {font-size:14px;line-height:1.45;color:var(--muted);text-align:left;font-variant-numeric:tabular-nums}
 
 /* 3. Stage: the guideline picker and zoom controls, the canvas, the legend */
 #policyEvolution #policyGraphSvgWrap {
@@ -70,7 +70,7 @@ html[data-theme] main #experiment #policyGraphSearch {width:100%;min-width:0;pad
 #policyGraphSvgWrap .policy-graph-zoom button:not([data-scale=reset]) {width:var(--control-h);padding:0}
 #policyGraphSvgWrap .policy-graph-zoom button[data-scale=reset] {padding-inline:11px 14px;gap:7px}
 #policyGraphSvgWrap #policyGraphExpand[aria-pressed=true] {color:var(--nav-ink)}
-#policyGraphSvgWrap .policy-graph-search-count {margin:-4px 0 0;font:500 12px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted)}
+#policyGraphSvgWrap .policy-graph-search-count {margin:-4px 0 0;font:500 13.5px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted)}
 #policyGraphSvgWrap .policy-graph-search-count[hidden] {display:none}
 .policy-graph-spotlight #policyGraphPlay {padding-inline:9px 13px;gap:5px;color:var(--nav-ink)}
 .policy-graph-spotlight #policyGraphPlay:disabled {color:var(--muted)}
@@ -92,7 +92,7 @@ html[data-theme] main #experiment #policyGraphSearch {width:100%;min-width:0;pad
 #policyGraphSvgWrap .policy-graph-keys {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 #policyGraphSvgWrap .policy-graph-key {display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 24px;min-width:0}
-#policyGraphSvgWrap .policy-graph-legend {display:flex;flex-wrap:wrap;align-items:center;gap:8px 26px;margin:0;font-size:12.5px;line-height:1.4;color:var(--muted)}
+#policyGraphSvgWrap .policy-graph-legend {display:flex;flex-wrap:wrap;align-items:center;gap:8px 26px;margin:0;font-size:14px;line-height:1.4;color:var(--muted)}
 #policyGraphSvgWrap .policy-legend-group {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
 #policyGraphSvgWrap .policy-legend-group > .ui-kicker {margin-right:2px}
 #policyGraphSvgWrap .policy-legend-item {display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--muted)}
@@ -117,7 +117,7 @@ html[data-theme] main #experiment #policyGraphSearch {width:100%;min-width:0;pad
   display:block;flex:none;width:8px;height:8px;margin:0 4px;border-radius:50%;background:var(--good-ink);
   box-shadow:0 0 0 3px color-mix(in srgb,var(--good-ink) 26%,transparent);
 }
-#policyGraphSvgWrap .policy-graph-hint {margin:0;font:500 11px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted);white-space:nowrap}
+#policyGraphSvgWrap .policy-graph-hint {margin:0;font:500 12.5px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted);white-space:nowrap}
 #policyGraphSvgWrap .policy-graph-hint .for-touch {display:none}
 @media (pointer:coarse) {
   #policyGraphSvgWrap .policy-graph-hint .for-mouse {display:none}
@@ -164,7 +164,7 @@ html[data-theme] main #experiment #policyGraphSearch {width:100%;min-width:0;pad
 #policyGraphSvgWrap .policy-legend-item.is-grown-removed i {border-color:var(--risk-ink);border-style:dotted}
 html[data-theme] #policyGraphSvgWrap button.policy-legend-trace {
   min-height:30px;padding:0 10px;border:1px solid var(--selected);border-radius:var(--r-sm);background:var(--panel);
-  color:var(--nav-ink);font-size:13px;font-weight:600;box-shadow:none;cursor:pointer;white-space:nowrap;
+  color:var(--nav-ink);font-size:14.5px;font-weight:600;box-shadow:none;cursor:pointer;white-space:nowrap;
 }
 html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:hover {background:var(--active)}
 html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
@@ -175,16 +175,16 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 @keyframes pg-grow {0%,100% {stroke-opacity:1} 50% {stroke-opacity:.35}}
 #policyGraphSvg .policy-node text {pointer-events:none;opacity:1;transition:none;stroke-linejoin:round}
 #policyGraphSvg .policy-node .policy-map-id {display:block;font:700 14px/1 var(--font-sans);fill:var(--text);stroke:none;font-variant-numeric:tabular-nums}
-#policyGraphSvg.is-compact .policy-node .policy-map-id {font-size:13px}
+#policyGraphSvg.is-compact .policy-node .policy-map-id {font-size:14.5px}
 #policyGraphSvg .policy-node.kind-root .policy-map-id {font-size:15px}
 #policyGraphSvg .policy-node .policy-map-title {
-  font:560 12.5px/1 var(--font-sans);fill:var(--text);paint-order:stroke;stroke:var(--pg-canvas);stroke-width:4px;letter-spacing:0;
+  font:560 14px/1 var(--font-sans);fill:var(--text);paint-order:stroke;stroke:var(--pg-canvas);stroke-width:4px;letter-spacing:0;
 }
 #policyGraphSvg .policy-node .policy-label-plate {fill:color-mix(in srgb,var(--panel) 90%,transparent);stroke:var(--line);stroke-width:1}
 #policyGraphSvg .policy-node.has-plate .policy-map-title {stroke:none;font-weight:620}
 
-#policyGraphSvg .policy-node.dimmed {opacity:.36}
-#policyGraphSvg .policy-node.is-faded {opacity:.24}
+#policyGraphSvg .policy-node.dimmed {opacity:.5}
+#policyGraphSvg .policy-node.is-faded {opacity:.42}
 #policyGraphSvgWrap #policyGraphSvg .policy-node.is-filtered {opacity:.07;pointer-events:none}
 #policyGraphSvg.has-search .policy-node.search-hit {opacity:1}
 #policyGraphSvg.has-search .policy-node.search-hit .policy-node-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--node-color) 36%,var(--panel))}
@@ -194,7 +194,7 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 #policyGraphSvg .policy-node.selected .policy-node-halo {opacity:.3;filter:blur(5px)}
 #policyGraphSvg .policy-node.selected .policy-map-title {font-weight:720}
 #policyGraphSvg .policy-node.pulse-new .policy-node-halo {opacity:.34;filter:blur(5px)}
-#policyGraphSvg.has-hover .policy-node.hover-dim {opacity:.28}
+#policyGraphSvg.has-hover .policy-node.hover-dim {opacity:.42}
 #policyGraphSvg.has-hover .policy-node.hover-trace {opacity:1}
 #policyGraphSvg .policy-node.is-lit .policy-node-halo {opacity:.2;filter:blur(4px)}
 #policyGraphSvg .policy-node.is-lit .policy-node-shape {fill:color-mix(in srgb,var(--node-color) 30%,var(--panel))}
@@ -202,8 +202,8 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 
 #policyGraphSvg .policy-callout {pointer-events:none}
 #policyGraphSvg .policy-callout rect {fill:var(--panel-2);stroke:color-mix(in srgb,var(--node-color) 55%,var(--edge));stroke-width:1}
-#policyGraphSvg .policy-callout .policy-callout-title {font:620 13px/1 var(--font-sans);fill:var(--text)}
-#policyGraphSvg .policy-callout .policy-callout-id {font:500 11px/1 var(--mono);fill:var(--muted)}
+#policyGraphSvg .policy-callout .policy-callout-title {font:620 14.5px/1 var(--font-sans);fill:var(--text)}
+#policyGraphSvg .policy-callout .policy-callout-id {font:500 12.5px/1 var(--mono);fill:var(--muted)}
 
 /* 5. Guideline details */
 #policyGraphSvgWrap .policy-graph-side {position:relative;min-width:0;min-height:0}
@@ -224,17 +224,17 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 #policyGraphPanel .policy-panel-topline {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px}
 #policyGraphPanel .policy-node-kicker {
   display:inline-flex;align-items:center;gap:8px;min-width:0;padding:0;border:0;
-  font:500 11.5px/1.35 var(--mono);letter-spacing:.03em;color:var(--muted);word-break:normal;overflow-wrap:anywhere;
+  font:500 13px/1.35 var(--mono);letter-spacing:.03em;color:var(--muted);word-break:normal;overflow-wrap:anywhere;
 }
 #policyGraphPanel .policy-node-kicker::before {content:'';flex:none;width:8px;height:8px;border-radius:50%;background:var(--node-color)}
 #policyGraphPanel #policyGraphClear {
   flex:none;min-height:34px;min-width:34px;margin:0;padding:0 10px 0 7px;gap:5px;border-radius:var(--r-sm);
-  background:none;border-color:var(--line);box-shadow:none;color:var(--muted);font-size:13px;
+  background:none;border-color:var(--line);box-shadow:none;color:var(--muted);font-size:14.5px;
 }
 #policyGraphPanel #policyGraphClear:hover {color:var(--text);border-color:var(--edge);background:var(--hover)}
 #policyGraphPanel #policyGraphClear .glyph {width:15px;height:15px}
 #policyGraphPanel .policy-panel-head h3 {margin:8px 0 6px;font-size:19px;font-weight:630;line-height:1.25;letter-spacing:-.018em;color:var(--text);text-wrap:balance}
-#policyGraphPanel .policy-crumbs {display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;margin:0;font-size:12.5px;line-height:1.4;color:var(--muted)}
+#policyGraphPanel .policy-crumbs {display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;margin:0;font-size:14px;line-height:1.4;color:var(--muted)}
 #policyGraphPanel .policy-crumb,
 #policyGraphPanel .policy-inline-link {
   display:inline;min-height:0;min-width:0;padding:0;border:0;border-radius:3px;background:none;box-shadow:none;
@@ -254,23 +254,23 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 #policyGraphPanel .policy-node-meta > div {display:grid;gap:6px;align-content:start;min-width:0;padding:0;border:0;border-radius:0;background:none}
 #policyGraphPanel .policy-node-meta > .wide {grid-column:1/-1}
 #policyGraphPanel .policy-node-meta dt {
-  display:flex;align-items:center;gap:8px;font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  display:flex;align-items:center;gap:8px;font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
 }
 #policyGraphPanel .policy-node-meta dd {
-  display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;font-size:13.5px;line-height:1.5;color:var(--text);overflow-wrap:anywhere;
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;font-size:15px;line-height:1.5;color:var(--text);overflow-wrap:anywhere;
 }
 #policyGraphPanel .policy-link-key {flex:none;width:20px;height:0;border-top:2px solid color-mix(in srgb,var(--link-color) 78%,transparent)}
 #policyGraphPanel .policy-link-key:is(.cross-family,.confused-with) {border-top-style:dashed}
 #policyGraphPanel .policy-link-key.confused-with {border-top-style:dotted}
 #policyGraphPanel .policy-kind-chip {
   display:inline-flex;align-items:center;gap:6px;padding:2px 9px 2px 6px;border-radius:var(--r-xs);
-  background:color-mix(in srgb,var(--node-color) 14%,transparent);color:var(--text);font:560 12px/1.55 var(--font-sans);
+  background:color-mix(in srgb,var(--node-color) 14%,transparent);color:var(--text);font:560 13.5px/1.55 var(--font-sans);
 }
 #policyGraphPanel .policy-kind-chip svg {flex:none;width:15px;height:15px;overflow:visible}
 #policyGraphPanel .policy-node-chip {
   display:inline-flex;align-items:center;gap:7px;min-height:30px;min-width:0;max-width:100%;padding:3px 11px 3px 9px;
   border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);box-shadow:none;color:var(--text);
-  font:540 13px/1.35 var(--font-sans);letter-spacing:0;white-space:normal;text-align:left;cursor:pointer;
+  font:540 14.5px/1.35 var(--font-sans);letter-spacing:0;white-space:normal;text-align:left;cursor:pointer;
 }
 #policyGraphPanel .policy-node-chip i {flex:none;width:7px;height:7px;border-radius:50%;background:var(--node-color)}
 #policyGraphPanel .policy-node-chip:hover {background:var(--hover);border-color:color-mix(in srgb,var(--node-color) 70%,var(--edge));color:var(--text)}
@@ -278,7 +278,7 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 #policyGraphPanel .policy-node-markdown {margin-top:16px;font-size:14.5px;line-height:1.65;color:var(--text)}
 #policyGraphPanel .policy-node-markdown > :first-child {margin-top:0}
 #policyGraphPanel .policy-node-markdown :is(h3,h4,h5) {
-  margin:20px 0 8px;font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--nav-ink);
+  margin:20px 0 8px;font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--nav-ink);
 }
 #policyGraphPanel .policy-node-markdown p {margin:0 0 12px;text-wrap:pretty}
 #policyGraphPanel .policy-node-markdown :is(ul,ol) {margin:0 0 14px;padding-left:20px}
@@ -291,7 +291,7 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
   font:500 .86em/1.5 var(--mono);white-space:normal;overflow-wrap:anywhere;
 }
 #policyGraphPanel .muted {color:var(--muted)}
-#policyGraphPanel .policy-node-file {margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13px;line-height:1.6;color:var(--muted)}
+#policyGraphPanel .policy-node-file {margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:14.5px;line-height:1.6;color:var(--muted)}
 #policyGraphPanel .policy-node-file a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
 #policyGraphPanel .policy-node-file a code {color:var(--nav-ink)}
 
@@ -302,7 +302,7 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 }
 .policy-graph-spotlight .policy-graph-foot #policyGraphStatus {
   display:inline-flex;align-items:center;gap:9px;margin:0;min-height:0;text-align:left;
-  font:500 12px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted);
+  font:500 13.5px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted);
 }
 .policy-graph-spotlight .policy-graph-foot #policyGraphStatus::before {
   content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--good-ink);box-shadow:0 0 0 3px var(--good-fill);
@@ -310,7 +310,7 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 .policy-graph-spotlight .policy-graph-foot #policyGraphStatus.error {color:var(--risk-ink)}
 .policy-graph-spotlight .policy-graph-foot #policyGraphStatus.error::before {background:var(--risk-ink);box-shadow:0 0 0 3px var(--risk-fill)}
 .policy-graph-spotlight .policy-graph-foot #policyGraphStatus:empty {display:none}
-.policy-graph-spotlight .policy-graph-foot .fineprint {margin:0;max-width:none;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.policy-graph-spotlight .policy-graph-foot .fineprint {margin:0;max-width:none;font-size:14px;line-height:1.5;color:var(--muted)}
 #policyEvolution .policy-graph-foot .fineprint code,
 #policyGraphSvgWrap .empty-state code {
   padding:1px 5px;border:1px solid var(--line);border-radius:5px;background:var(--well);color:var(--text);font:500 .9em/1.5 var(--mono);
@@ -353,7 +353,7 @@ main > #provenance.provenance-section {
 #provenance .provenance-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px}
 #provenance .provenance-subsection {min-width:0;padding:16px 18px 18px;background:var(--well);border:1px solid var(--line);border-radius:var(--r-md)}
 /* styles.css gives these headings a fixed light colour and size: restate the kicker values. */
-#provenance .provenance-subsection h4 {margin:0 0 9px;font-size:11px;line-height:1.3;letter-spacing:.09em;color:var(--muted)}
+#provenance .provenance-subsection h4 {margin:0 0 9px;font-size:12.5px;line-height:1.3;letter-spacing:.09em;color:var(--muted)}
 #provenance .provenance-subsection p {margin:0;max-width:72ch;font-size:14.5px;line-height:1.62;color:var(--muted);text-wrap:pretty}
 #provenance .provenance-subsection strong {font-weight:620;color:var(--text)}
 #provenance .provenance-subsection-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 12px}
@@ -363,7 +363,7 @@ main > #provenance.provenance-section {
 #provenance .provenance-reference-block h4 {margin:0}
 #provenance .provenance-subsection a.ui-btn {
   width:auto;max-width:100%;padding:0 12px;border:1px solid var(--edge);border-radius:var(--r-sm);background:var(--panel-2);
-  color:var(--nav-ink);font-size:13px;font-weight:560;line-height:1.2;text-decoration:none;
+  color:var(--nav-ink);font-size:14.5px;font-weight:560;line-height:1.2;text-decoration:none;
 }
 #provenance .provenance-subsection a.ui-btn:hover {background:var(--hover);border-color:color-mix(in srgb,var(--nav-ink) 55%,var(--edge))}
 #provenance .provenance-copy {color:var(--text)}
@@ -374,7 +374,7 @@ main > #provenance.provenance-section {
 }
 #provenance .provenance-prompt-block pre:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
 #provenance .provenance-prompt-block pre code {
-  padding:0;border:0;background:none;color:inherit;font:450 12.5px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;
+  padding:0;border:0;background:none;color:inherit;font:450 14px/1.7 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;
 }
 
 /* 8. Motion. Decoration only: without it the graph simply shows its settled state. */
