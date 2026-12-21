@@ -724,7 +724,7 @@
       return `${version.name} of ${singleCount()}, grown on its own${version.seed != null ? ` with seed ${version.seed}` : ''}${version === best ? '; the best single tree on the validation items' : ''}. ${size}.`;
     }
     const how = version.kind === 'merge-fit'
-      ? `Fitted over the questions of all ${singleCount()} trees, on the training answers they already had`
+      ? `Fitted over the questions of all ${singleCount()} trees, from a fresh read of the training images`
       : `Written by ${version.key === 'llm' && state.forest.merge_model ? modelLabel(state.forest.merge_model) : 'a model'} from the ${singleCount()} trees, using only their questions`;
     const gate = version.gateVsBest
       ? (version.gateVsBest.pass ? `; it passed the gate against ${best ? best.name : 'the best single tree'}` : `; it did not pass the gate against ${best ? best.name : 'the best single tree'}`)
