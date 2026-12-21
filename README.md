@@ -12,7 +12,7 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 Open **Results → Findings** and choose a dataset. **Inspect runs** shows model settings, split fingerprints, coverage, error rates and estimated costs. The browser reads an aggregate report. Individual answers, source images, local notes and keys stay outside the report.
 
-Both Decisions APIs answered one direct question more accurately than they followed the fixed tree. On GenAI images, tuning Luna increased recall from 74% to 99% and false positives from 0% to 13%. A cutoff selected for accuracy can therefore fail a safety requirement. On MNIST, Gemini identified 185 digits directly and 120 through the tree. Both benchmarks have been reused. Treat these as exploratory results.
+Both Decisions APIs answered one direct question more accurately than they followed the fixed tree. On GenAI images, lowering Luna’s direct cutoff from 50% to 12% increased recall from 74% to 99% and false positives from 0% to 13%. A cutoff selected for accuracy can therefore fail a safety requirement. On MNIST, Gemini identified 185 digits directly and 120 through the tree. Both benchmarks have been reused. Treat these as exploratory results.
 
 ## Round one: tree versus graph (18 to 21 December 2026)
 

@@ -93,6 +93,7 @@ def test_graph_report_counts_shared_router_once_and_excludes_private_inputs(tmp_
     routes = [dict(image_id=i, cost_usd=0.01, probabilities=dict.fromkeys(range(10), 0.1),
                    router=audit.APIS[1], prompt="secret") for i in truth]
     labels = [dict(image_id=i, arm=arm, judge=j, truth=t, cost_usd=1.0, error=None,
+                   latency_ms=42 if arm == "full" else 500,
                    label=audit.NEG if j == audit.JUDGES[0] else t, url="https://private")
               for i, t in truth.items() for j in audit.JUDGES for arm in ("full", "subgraph")]
     files = {
@@ -102,7 +103,7 @@ def test_graph_report_counts_shared_router_once_and_excludes_private_inputs(tmp_
                                      max_cost_usd=2.5, run_id=audit.GRAPH,
                                      policy_version="v0.1", split_plan_fingerprint=split,
                                      threshold=0.2, spend_usd=12.03),
-        tie / "calls.jsonl": [dict(image_id="private-1", label=audit.POS, cost_usd=0.01)],
+        tie / "calls.jsonl": [dict(image_id="private-1", label=audit.POS, cost_usd=0.01, latency_ms=123)],
         tie / "summary.json": dict(source=audit.GRAPH, split_plan_fingerprint=split,
                                    max_cost_usd=0.25,
                                    judges=audit.JUDGES, tiebreaker=audit.THIRD, stop=None,
@@ -113,6 +114,8 @@ def test_graph_report_counts_shared_router_once_and_excludes_private_inputs(tmp_
     runs, rows = [], []
     audit.graph_rows(tmp_path, split, truth, runs, rows)
     assert runs[0]["settings"]["subgraph_pair_cost_usd"] == 6.03
+    assert runs[-1]["settings"]["median_call_ms"] == {
+        audit.JUDGES[0]: 42, audit.JUDGES[1]: 42, audit.THIRD: 123}
     assert sum(r["calls"] for r in runs) == 16
     assert sum(r["cost_usd"] for r in runs) == pytest.approx(12.04)
     assert rows[-1]["benchmark"]["cost_usd"] == 6.01

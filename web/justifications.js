@@ -1,7 +1,7 @@
 // Per-image evidence drawer: the full LLM response per judge (justification,
 // l2_label / sub-category, boundary flag + pair, difficulty, confidence,
 // citations, verbatim policy quotes, tokens, cost). Loaded from index.html
-// after policy-graph.js. Remounted r53 (Attila 2026-07-09): thumbnails on the
+// after policy-graph.js. Remounted r53: thumbnails on the
 // Adjudicate queue and the gate-ledger anchor evidence open it via
 // window.rushShowEvidence(record).
 (() => {

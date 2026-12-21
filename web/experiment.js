@@ -557,7 +557,7 @@
   const runObjective = (exp) => exp?.gate_objective
     || (exp?.cycles || []).map((c) => c?.gate?.objective).find(Boolean) || 'macro_f1';
 
-  // Who the panel's vote counted, cycle by cycle (the Mac mini's preview, 2026-12-20: a judge that left
+  // Who the panel's vote counted, cycle by cycle (an earlier preview, 2026-12-20: a judge that left
   // the vote mid-run read as a recall gain). A judge that answers nearly every training image the
   // same way is flagged in that cycle's judge_health and stays flagged (exp.noncompliant_judges).
   // Gate records since PR 7's 54a525d name the judges the gate left out (gate.system_exclude, fixed

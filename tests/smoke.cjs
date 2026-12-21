@@ -390,6 +390,10 @@ async function testScreen(browser, width, height) {
     await go('/web/?demo=genai#findings');
     await at('#findings-versus').waitFor();
     assert.match(await at('#findings-title').textContent(), /GenAI/);
+    assert.deepEqual((await at('.fx-direct li b').allTextContents()).map(Number), [172, 174, 162, 167]);
+    await at('.fx-direct summary').click();
+    assert.match(await at('.fx-direct details').textContent(), /Luna chat judge/);
+    await fit('GenAI four direct baselines');
     await at('#decisions-audit .da-runs > summary').click();
     assert.equal(await at('#decisions-audit .da-run').count(), 5);
     assert.match(await at('#da-title').textContent(), /GenAI/);
@@ -398,6 +402,9 @@ async function testScreen(browser, width, height) {
     await at('#decisions-audit .da-errors > summary').click();
     assert.equal(await at('#decisions-audit .da-errors tbody tr').count(), 14);
     assert.doesNotMatch(await at('#decisions-audit .da-errors').textContent(), /undefined/);
+    assert.match(await at('#decisions-audit .da-panes').textContent(), /Cutoff tuned/);
+    assert.match(await at('#decisions-audit .da-panes').textContent(), /prompts and rules stayed fixed/);
+    assert.match(await at('#decisions-audit .da-vote').textContent(), /64 usable votes in 66 calls.*3.7 seconds/);
     await fit('GenAI run audit');
     await at('#decisions-audit .da-runs > summary').click();
     assert.match(await at('.fx-vs').textContent(), /25 more AI images/);
@@ -406,6 +413,10 @@ async function testScreen(browser, width, height) {
     await at('.fx-area-switch a').click();
     await at('body[data-rush-demo="mnist"] #findings-versus').waitFor();
     assert.match(await at('#findings-title').textContent(), /MNIST/);
+    assert.deepEqual((await at('.fx-direct li b').allTextContents()).map(Number), [185, 169, 187, 194]);
+    await at('.fx-direct summary').click();
+    assert.match(await at('.fx-direct details').textContent(), /Luna chat judge/);
+    await fit('MNIST four direct baselines');
     await at('#decisions-audit .da-runs > summary').click();
     assert.equal(await at('#decisions-audit .da-run').count(), 3);
     assert.match(await at('#da-title').textContent(), /MNIST/);

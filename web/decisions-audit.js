@@ -31,8 +31,8 @@
     'anthropic/claude-haiku-5-5-low': 'Claude Haiku 5.5'
   };
   const methods = {
-    direct: 'Direct question', tuned: 'Direct question, tuned', tree: 'Fixed tree',
-    tree_tuned: 'Tree probability, tuned', full: 'Full graph', subgraph: 'Routed graph',
+    direct: 'Direct question', tuned: 'Direct question, tuned cutoff', tree: 'Fixed tree',
+    tree_tuned: 'Tree probability, tuned cutoff', full: 'Full graph', subgraph: 'Routed graph',
     consensus: 'Agreement on the full graph', tie_break: 'Full graph with a third vote'
   };
 
@@ -41,7 +41,7 @@
     if (!graph && !digits) pairs.push(['tuned', 'tree_tuned']);
     const lines = rows.filter(r => r.method === pairs[0][0]).map(({model}) => pairs.map(([left, right]) => {
       const score = method => rows.find(r => r.method === method && r.model === model).benchmark.right;
-      const mode = pairs.length === 1 ? '' : ` <span>${left === 'direct' ? 'Default' : 'Tuned'}</span>`;
+      const mode = pairs.length === 1 ? '' : ` <span>${left === 'direct' ? '50% cutoff' : 'Cutoff tuned'}</span>`;
       return `<tr><th scope="row">${esc(models[model])}${mode}</th><td>${score(left)}</td><td>${score(right)}</td></tr>`;
     }).join('')).join('');
     const columns = graph ? ['Chat judge', 'Full KG', 'Routed KG'] : ['Decisions API', 'Direct', 'Tree'];
@@ -60,19 +60,22 @@
         </div></div>`;
     }
     const graph = runs.find(r => r.kind === 'graph').settings;
-    const ties = runs.find(r => r.kind === 'tie_break').settings;
+    const third = runs.find(r => r.kind === 'tie_break');
+    const ties = third.settings;
+    const median = ties.median_call_ms?.[ties.tiebreaker];
     const before = rows.find(r => r.method === 'consensus').benchmark;
     const after = rows.find(r => r.method === 'tie_break').benchmark;
     const base = rows.find(r => r.model === 'decisions/gpt-6-luna' && r.method === 'direct').benchmark;
     const tuned = rows.find(r => r.model === 'decisions/gpt-6-luna' && r.method === 'tuned').benchmark;
     return `<div class="da-panes">
-      <div>${direct}<p>We tuned each cutoff on separate validation images. Tuning Luna’s direct answer caught ${tuned.tp - base.tp} more AI images and wrongly flagged ${tuned.fp - base.fp} more real photos.</p></div>
+      <div>${direct}<p><b>Cutoff tuned</b> means we picked a score threshold on 100 validation images. The prompts and rules stayed fixed. Policy or prompt optimization (APO) changes the instructions themselves.</p><p>Lowering Luna’s direct cutoff from 50% to 12% caught ${tuned.tp - base.tp} more AI images and wrongly flagged ${tuned.fp - base.fp} more real photos.</p></div>
       <div>${comparison(rows, true)}
         <p>Chat judges read either all the rules or a subset that Gemini selected for each image. Together the judges cost ${money(graph.full_pair_cost_usd)} for the full graph and ${money(graph.subgraph_pair_cost_usd)} with routing included.</p>
         <p>Gemini missed one answer in each run. The judges and prompts differ from the tree test, so compare each model across its own row.</p>
       </div></div>
       <div class="da-vote"><h4>Haiku broke ties on the full graph</h4>
         <p>The judges agreed on ${before.answered} images. Asking Haiku on ${ties.ties} disagreements raised the score from <b>${before.right} to ${after.right} of ${after.n}</b>. The team caught ${after.tp} of ${after.positives} AI images and wrongly flagged ${after.fp} real photo. Unresolved cases counted as real photos in both scores, including ${after.unanswered} left after Haiku.</p>
+        <p>Haiku returned ${ties.ties - ties.unresolved_ties} usable votes in ${third.calls} calls for ${money(third.cost_usd)} extra.${median == null ? '' : ` Median response time was ${(median / 1000).toFixed(1)} seconds per call.`} The two primary judges ran on every image.</p>
       </div>`;
   }
 
@@ -91,7 +94,7 @@
     return `<details><summary>How we tested and counted answers</summary>
       <p>Each Decisions API received one image per call. It answered ${digits ? 'one ten-way digit question' : 'one yes or no question'} directly or answered all ${tree.questions_per_image} questions in a fixed tree. We followed the yes branch at 50% or higher. A missing answer stopped a path only if it reached that question.</p>
       ${digits ? `<p>For the direct question we used the digit the provider chose, including on ties. Precision, recall and false positive rates below average the ten digits equally.</p>` :
-        `<p>By default we flagged a direct answer at 50%. To tune the tree we combined probabilities across its paths into one score for “AI”. We chose each tuned cutoff for accuracy on ${split.validation_n} validation images and held it fixed for the test. Rescoring used the original calls.</p>
+        `<p>We flag an image when its probability of being AI-generated reaches the cutoff. At 20% probability, a 50% cutoff leaves it unflagged and a 12% cutoff flags it. Confidence in the preferred answer can be 80% for “real” in both cases.</p><p>The 50% cutoff applies to the direct score or to each branch of the fixed tree. For the tuned tree cutoff we combined probabilities across all paths into one score for “AI”. For each model and method, we tried every distinct score on ${split.validation_n} validation images. We kept the cutoff with the most correct answers. For ties, we took the upper middle of the first longest stretch of equally good cutoffs. We froze it before scoring the ${split.benchmark_n} benchmark images. Rescoring used the original calls.</p>
          <p>The full graph gave each chat judge every rule. For the routed graph, Gemini Decision 2 picked relevant rules and kept required context. For the vote, both full-graph judges had to agree to flag an image. Haiku voted only when two valid answers differed.</p>
          <p>Recall measures the share of AI images caught. Precision measures how many flagged images were AI. The false positive rate measures the share of real photos flagged.</p>`}
       <p>Coverage counts images with an answer. Missing answers count as wrong${digits ? '' : ', except in the two voting scores where unresolved cases count as real photos'}. The runs below show scores for all images and for answered images alone.</p>
@@ -154,7 +157,7 @@
       ${errors(rows)}
       ${explanation(split, tree)}
       <details class="da-runs"><summary>Inspect ${runs.length} runs <span>${count(total('calls'))} calls · ${money(total('cost_usd'))}</span></summary>
-        <p>Run totals count each call once, including validation. ${digits ? 'The tree run includes both models. Each score shows its test cost separately.' : 'Row costs overlap. Tuned scores reuse answers. Each routed score includes the router, shared across judges. The Haiku run adds only the third votes. Its score includes both original judges.'}</p>
+        <p>Run totals count each call once, including validation. ${digits ? 'The tree run includes both models. Each score shows its test cost separately.' : 'Row costs overlap. Changing the cutoff reuses the same answers. Each routed score includes the router, shared across judges. The Haiku run adds only the third votes. Its score includes both original judges.'}</p>
         ${runs.map(r => runDetails(r, rows)).join('')}
       </details>`;
   }

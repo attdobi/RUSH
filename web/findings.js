@@ -37,8 +37,8 @@
   const READERS = {
     gdec: { name: 'Google Decisions API', id: 'gemini-decision-2', plain: 'Google returns a yes probability or a distribution over possible digits.' },
     odec: { name: 'OpenAI Decisions API', id: 'gpt-6-luna', plain: 'OpenAI returns a yes probability or a digit choice. Reported confidence can differ from the highest digit probability.' },
-    gem: { name: 'Gemini', id: 'gemini-3.1-flash-lite', plain: 'Google’s low-cost chat model, Gemini 3.1 Flash-Lite. It reads the image and writes its answer.' },
-    luna: { name: 'Luna', id: 'gpt-6-luna, reasoning low', plain: 'OpenAI’s low-cost chat model, GPT-6 Luna, with low reasoning.' }
+    gem: { name: 'Gemini chat judge', id: 'gemini-3.1-flash-lite', plain: 'Google’s low-cost chat model, Gemini 3.1 Flash-Lite. It reads the image and writes its answer.' },
+    luna: { name: 'Luna chat judge', id: 'gpt-6-luna, reasoning low', plain: 'OpenAI’s low-cost chat model, GPT-6 Luna, with low reasoning.' }
   };
   const TERMS = [
     ['Test images', 'The 200 images used to compare finished runs. Repeated comparisons make these results exploratory.'],
@@ -194,8 +194,6 @@
   // Ask directly, knowledge graph or decision tree: quality, cost and time on the same 200 test
   // images per area, grouped by way, one row per model that answers. Copied from
   // docs/data/tree-vs-graph.comparison.json (PR 16, checked by a second reader). est: an estimate.
-  const ZS_DEC = 'the Decisions API runs that ask directly are not shown on the site yet';
-  const ZS_CHAT = 'the chat-judge runs that ask directly are not shown on the site yet';
   const DEC_WALK = 'the Decisions API walks of the trees are not shown on the site yet';
   const run = (kind, id, area) => [kind, id, area];
   const FIGURE = {
@@ -203,10 +201,10 @@
       note: '100 AI-made images and 100 real photos.',
       groups: [
         { way: 'question', title: 'Ask directly, no rules', note: 'Each image sent once with the question “Is this image AI-generated rather than a real photograph?”', rows: [
-          { reader: 'gdec', right: 172, caught: 79, flagged: 7, usd: 0.118, wall: 7.4, note: '50% threshold · 171 after tuning (85% recall, 14% false positives)', untracked: ZS_DEC },
-          { reader: 'odec', right: 174, caught: 74, flagged: 0, usd: 0.107, wall: 7.1, note: '50% threshold · 186 at 12% (99% recall, 13% false positives)', untracked: ZS_DEC },
-          { reader: 'gem', right: 162, caught: 88, flagged: 25, usd: 0.893, wall: 109.5, note: 'one image a call', untracked: ZS_CHAT },
-          { reader: 'luna', right: 167, caught: 70, flagged: 3, usd: 0.199, wall: 54.4, note: 'ten images a call', untracked: ZS_CHAT }
+          { reader: 'gdec', right: 172, caught: 79, flagged: 7, usd: 0.118, wall: 7.4, note: '50% threshold · 171 at a 26.12% cutoff (85% recall, 14% false positives)' },
+          { reader: 'odec', right: 174, caught: 74, flagged: 0, usd: 0.107, wall: 7.1, note: '50% threshold · 186 at 12% (99% recall, 13% false positives)' },
+          { reader: 'gem', right: 162, caught: 88, flagged: 25, usd: 0.893, wall: 109.5, note: 'one image a call' },
+          { reader: 'luna', right: 167, caught: 70, flagged: 3, usd: 0.199, wall: 54.4, note: 'ten images a call' }
         ] },
         { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The hand-written graph (version 0.1) sent whole with each image.', rows: [
           { reader: 'gem', right: 174, caught: 84, flagged: 9, usd: 1.31, wall: 115.7, note: 'one image a call', run: run('graph', 'exp-20261220T162612-9bb68d', GENAI), short: 'Graph' },
@@ -215,8 +213,8 @@
         { way: 'tree', title: 'Decision tree: a flowchart of yes or no questions', note: 'The better of two trees for each model: the starting tree, written from the graph (4 questions), or the tree grown from it (2 more). Picked on these test images, which flatters the trees.', rows: [
           { reader: 'gem', right: 157, caught: 61, flagged: 3, usd: 1.67, wall: 531.1, note: 'the starting tree, one question a call', run: run('tree', 'texp-20261220T043111-6391ea', GENAI), short: 'Trees' },
           { reader: 'luna', right: 119, caught: 42, flagged: 23, usd: 1.01, wall: 736.3, note: 'the grown tree, one question a call', run: run('tree', 'texp-20261220T043111-6391ea', GENAI), short: 'Trees' },
-          { reader: 'gdec', right: 156, caught: 64, flagged: 8, usd: 0.141, wall: 12.7, note: 'seed tree, tuned score · 114 with hard branches', untracked: DEC_WALK },
-          { reader: 'odec', right: 154, caught: 81, flagged: 27, usd: 0.164, wall: 21.7, note: 'seed tree, tuned score · 105 with hard branches', untracked: DEC_WALK }
+          { reader: 'gdec', right: 156, caught: 64, flagged: 8, usd: 0.141, wall: 12.7, note: 'seed tree, tuned cutoff · 114 with hard branches', untracked: DEC_WALK },
+          { reader: 'odec', right: 154, caught: 81, flagged: 27, usd: 0.164, wall: 21.7, note: 'seed tree, tuned cutoff · 105 with hard branches', untracked: DEC_WALK }
         ] }
       ]
     },
@@ -224,10 +222,10 @@
       note: '20 images of each digit.',
       groups: [
         { way: 'question', title: 'Ask directly, no rules', note: 'Each image sent once with the question “Which handwritten digit is this, 0 to 9?”', rows: [
-          { reader: 'gdec', right: 185, usd: 0.131, wall: 4.0, untracked: ZS_DEC },
-          { reader: 'odec', right: 169, usd: 0.024, wall: 2.9, untracked: ZS_DEC },
-          { reader: 'gem', right: 187, usd: 0.83, wall: 91.9, note: 'one image a call', untracked: ZS_CHAT },
-          { reader: 'luna', right: 194, usd: 0.082, wall: 41.9, note: 'ten images a call', untracked: ZS_CHAT }
+          { reader: 'gdec', right: 185, usd: 0.131, wall: 4.0 },
+          { reader: 'odec', right: 169, usd: 0.024, wall: 2.9 },
+          { reader: 'gem', right: 187, usd: 0.83, wall: 91.9, note: 'one image a call' },
+          { reader: 'luna', right: 194, usd: 0.082, wall: 41.9, note: 'ten images a call' }
         ] },
         { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The hand-written description of each digit (version 0.1), sent whole with each image.', rows: [
           { reader: 'gem', right: 185, usd: 1.22, wall: 84.8, note: 'one image a call', run: run('graph', 'exp-20261220T184803-5751ee', MNIST), short: 'Graph' },
@@ -325,7 +323,7 @@
       </div>`).join('')}`).join('')}
     </div>
     ${linked.length ? `<p class="fx-links fx-vs-links">${[...new Map(linked.map(r => [r.run[1], r])).values()].map(r => runLink(r.run, `${r.short}: `)).join('')}</p>` : ''}
-    ${untracked.length ? `<p class="fx-untracked">Not yet traceable on the site: ${untracked.join('; ')}. Their records are on the Mac mini and in the write-up.</p>` : ''}`;
+    ${untracked.length ? `<p class="fx-untracked">Not yet traceable on the site: ${untracked.join('; ')}. See the round-one write-up for the available evidence.</p>` : ''}`;
   };
 
   // Whether a finding can be traced to its run on this site. Settled once the run lists load;
@@ -346,6 +344,13 @@
   const storyTitle = (t) => /[.?!]$/.test(t) ? t : `${t}.`;
   const figure = FIGURE[AREA];
 
+  // The four one-question controls use the round-one totals in FIGURE.
+  const controlIds = AREA === 'genai'
+    ? ['zs-20261221T040654-7acf94', 'zs-20261221T040705-f5a1b6', '20261221T042653-41a64db9']
+    : ['zs-20261221T040719-308bcf', 'zs-20261221T040725-519bbf', '20261221T042849-2a14a703'];
+  const controlRows = figure.groups.find(group => group.way === 'question').rows;
+  const controlRuns = {gdec: controlIds[0], odec: controlIds[1], gem: controlIds[2], luna: controlIds[2]};
+
   host.innerHTML = `
     <div class="section-head compact">
       <p class="eyebrow">Findings · 18 to 21 December 2026</p>
@@ -354,6 +359,15 @@
       <p class="fx-area-switch"><a href="?demo=${OTHER}#findings">See the findings for ${AREA_NAME[OTHER]} ${right}</a></p>
       <p class="fx-trace-note">These are exploratory results on a reused benchmark. Follow a run link to inspect its steps. One-off results are marked when their records are unavailable here.</p>
     </div>
+    <section class="fx-direct" aria-labelledby="direct-title">
+      <h3 id="direct-title">One question, no policy</h3>
+      <p>Round one · Correct answers out of 200 ${AREA_NAME[AREA]}. ${AREA === 'genai' ? 'Both Decisions APIs used a 50% cutoff.' : 'Each model picked one digit from 0 to 9.'}</p>
+      <ul>${controlRows.map(r => `<li><span>${READERS[r.reader].name}</span><span class="fx-direct-track" aria-hidden="true"><i style="width:${r.right/2}%"></i></span><b>${r.right}</b></li>`).join('')}</ul>
+      <details><summary>See models and run IDs</summary>
+        <p>Two Decisions APIs return scores. Two chat judges write labels. The chat judges shared a run. Their calls used the same batch sizes as their round-one graph comparisons.</p>
+        ${controlRows.map(r => `<p><b>${READERS[r.reader].name}</b> · ${READERS[r.reader].id}<br><code>${controlRuns[r.reader]}</code></p>`).join('')}
+      </details>
+    </section>
     <ul class="fx-tiles">
       ${TILES[AREA].map(([big, unit, text]) => `<li class="fx-tile"><p class="fx-big"><b>${big}</b>${unit ? ` <span>${unit}</span>` : ''}</p><p>${text}</p></li>`).join('')}
     </ul>
@@ -381,7 +395,7 @@
     <figure class="fx-chart fx-vs" id="findings-versus">
       <figcaption><b>How each way did on the 200 test images</b> <span>${AREA_NAME[AREA]}: ${figure.note} Compare rows with the same model to see what the knowledge graph or the decision tree adds.</span></figcaption>
       ${versusTable(figure.groups, METRICS[AREA])}
-      ${AREA === 'genai' ? `<p class="fx-trace-note"><b>What the threshold changes.</b> Lowering OpenAI’s direct threshold from 50% to 12% caught 25 more AI images and flagged 13 more real photos. The tree rows for Decisions use tuned scores. The direct rows show the 50% default, with tuned results underneath.</p>` : ''}
+      ${AREA === 'genai' ? `<p class="fx-trace-note"><b>What the threshold changes.</b> Lowering OpenAI’s direct threshold from 50% to 12% caught 25 more AI images and flagged 13 more real photos. The tree rows for Decisions use a cutoff chosen on validation images. The direct rows show the 50% default, with the alternative cutoff underneath. Both use fixed prompts.</p>` : ''}
       <h3 class="fx-vs-title">What each learning run cost <small>Whole runs as recorded, the reading of the test images included.</small></h3>
       ${versusTable([{ way: 'graph', rows: GROWING[AREA] }], METRICS_GROW)}
       <details class="fx-method">
