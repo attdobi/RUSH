@@ -660,8 +660,12 @@
       select.value = previous;
     }
     // A link with ?run=<id> (from the Findings section) opens that run once, on the first load.
+    let landOnRun = false;
     if (askedRun !== null) {
-      if (state.list.some((e) => e.experiment_id === askedRun)) select.value = askedRun;
+      if (state.list.some((e) => e.experiment_id === askedRun)) {
+        select.value = askedRun;
+        landOnRun = location.hash === '#run-history';
+      }
       askedRun = null;
     }
     // A run the SME just started wins the selection the moment it appears.
@@ -683,6 +687,9 @@
     renderPanelSummary();
     if (select.value) {
       await loadDetail(select.value);
+      // The blocks above the run history fill in after the page has scrolled to it, which pushes
+      // the picked run down the screen (on a phone, off it). Land on it again once it is drawn.
+      if (landOnRun) document.getElementById('run-history')?.scrollIntoView({ block: 'start' });
     } else {
       state.current = null;
       renderDetail();

@@ -47,7 +47,9 @@ em.ui-chip {font-style:normal}
 }
 #experiment[data-run-busy] :is(#experimentSummary,[data-run-block],#experimentPolicyChanges) {opacity:.55}
 
-/* 3. Run picker and stat strip */
+/* 3. Run picker and stat strip. A link to a run (?run=<id>#run-history) lands on the heading,
+      below the sticky top bar. */
+#experiment #run-history {scroll-margin-top:calc(var(--topbar-h) + 12px)}
 #experiment #run-history + .run-controls {
   display:grid;grid-template-columns:minmax(0,460px) auto minmax(0,1fr);align-items:end;gap:10px 12px;margin:0 0 16px;
 }

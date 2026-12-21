@@ -88,7 +88,7 @@
         'Sending each image only the relevant part of the graph got 177 of 200, within noise of the whole graph, but the router cost more than it saved.',
         'A cascade (tree first, unsure images to Gemini with the whole graph) kept quality at $1.00 instead of $1.30 per 1,000, on 80 images.',
         'The Decisions API on the seed tree got 152 at $0.15 per 1,000 once its cut was tuned, and 105 with the default cut.'
-      ], runs: [['tree', 'texp-20261220T051030-63c5f0', GENAI]], untracked: 'The sub-graph router and the cascade were one-off tests with no run record.' },
+      ], untracked: 'The sub-graph router and the cascade were one-off tests with no run record, and the Decisions API read-out (texp-20261220T051030-63c5f0) has no iteration, which the site does not show yet.' },
 
     { group: 'running', id: 'forest', title: 'Five MNIST trees and their merge', result: 'Rerun started 3:40 PM Pacific on 20 December. Its trees open in Prompt lab when it finishes.',
       body: [
