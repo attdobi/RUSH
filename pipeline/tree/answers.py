@@ -821,7 +821,9 @@ def provider_error_text(exc: BaseException) -> str:
     full = str(exc)
     tags = [str(v) for v in (getattr(exc, attr, None) for attr in ("code", "type", "status"))
             if v not in (None, "")]
-    if _BILLING_TEXT.search(full):
+    from pipeline.providers.base import is_billing_refusal  # the graph arm's reading
+
+    if is_billing_refusal(exc) or _BILLING_TEXT.search(full):
         tags.append("billing_refusal")
     head = f"[{','.join(tags)}]" if tags else ""
     return f"provider_error:{type(exc).__name__}:{head}{full[:160]}"
