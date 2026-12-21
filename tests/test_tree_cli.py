@@ -505,3 +505,43 @@ def test_run_notes_carry_no_absolute_path(tmp_path: Path) -> None:
     assert rte._public_path("data/split-plans/p.json") == "data/split-plans/p.json"
     outside = rte._public_path(Path("/opt/elsewhere/m.csv"))
     assert outside == "m.csv"
+
+
+def test_a_loaded_tree_starts_as_t0_and_a_repeated_question_is_paid_once(
+    tmp_path: Path, manifest: Path, plan: Path, capsys
+) -> None:
+    """A forest merge or another run's tree keeps its own name in meta, the
+    run calls it t0 (the site reads trees/t<n>.json), and a question that sits
+    at two nodes counts once in the cost per 1,000 decisions."""
+    repeated = "Is any visible text garbled?"
+    nested = tmp_path / "nested.json"
+    nested.write_text(json.dumps({"tree": {
+        "question": "Are the hands drawn with the wrong number of fingers?",
+        "yes": {"question": repeated, "yes": {"label": "gen_ai"}, "no": {"label": "gen_ai"}},
+        "no": {"question": repeated, "yes": {"label": "gen_ai"}, "no": {"label": "not_gen_ai"}},
+    }}))
+    seed = tmp_path / "seed.tree.json"
+    assert cpt.main(["--area", "Generative_AI", "--from-json", str(nested),
+                     "--out", str(seed)]) == 0
+    payload = json.loads(seed.read_text())
+    payload["version"] = "m-llm"
+    seed.write_text(json.dumps(payload))
+    capsys.readouterr()
+
+    args = _tree_args(plan, manifest, tmp_path, "--init-tree", str(seed),
+                      "--experiment-id", "walk", "--ask-scope", "tree", "--validation-final")
+    args[args.index("--k-max") + 1] = "0"
+    code = rte.main(args)
+    assert code == 0
+    run = tmp_path / "runs" / "walk"
+    state = json.loads((run / "experiment.json").read_text())
+    assert state["base_tree"]["version"] == "t0" and state["current_tree"]["version"] == "t0"
+    assert (run / "trees" / "t0.json").is_file() and not (run / "trees" / "m-llm.json").exists()
+    start = json.loads((run / "trees" / "t0.json").read_text())
+    assert start["meta"]["init_version"] == "m-llm"
+    from pipeline.tree.model import DecisionTree
+    assert DecisionTree.from_dict(start).fingerprint() == DecisionTree.load(seed).fingerprint()
+    bench = state["benchmark"]
+    assert bench["set"] == "benchmark (test)"
+    cost = bench["final"]["decision_cost"]
+    assert cost["answers_per_decision"] == 2.0   # two distinct questions, three nodes

@@ -477,6 +477,15 @@ class TreeCrank:
             )
         if tuple(init_tree.classes) != tuple(task.classes):
             raise ValueError("the starting tree's classes do not match the task")
+        if init_tree.version != "t0":
+            # A run's start is always t0 and its accepted splits t1, t2, ...
+            # (the site reads trees/t<n>.json). A loaded tree keeps the name
+            # it had where it came from (a forest merge "m-llm", another
+            # run's "t4") in meta, and its fingerprint is unchanged.
+            original = init_tree.version
+            init_tree = init_tree.copy()
+            init_tree.version = "t0"
+            init_tree.meta.setdefault("init_version", original)
         self.base_tree = init_tree
         self.tree = init_tree
         # Every accepted version, oldest first. Splits only ever extend a
@@ -1552,12 +1561,14 @@ class TreeCrank:
         the logged cost of every answer the decision needs (path scope: the
         answers on the path; tree scope: every question in the tree)."""
         _, decisions = self._decide(tree, image_ids, store)
-        all_questions = [str(n.question_id) for n in tree.question_nodes()]
+        # Each distinct question once: a question at two nodes is one answer
+        # (and one share of a call's cost), as in the traces.
+        all_questions = list(tree.questions())
         per_model = {m: 0.0 for m in self.config.models}
         n_answers = 0
         for (image_id, model_id), decision in decisions.items():
             needed = (all_questions if self.config.ask_scope == "tree"
-                      else [step.question_id for step in decision.path])
+                      else list(dict.fromkeys(str(step.question_id) for step in decision.path)))
             for qid in needed:
                 row = store.get(self.images[image_id].key, qid, model_id)
                 if row is not None:
@@ -1579,7 +1590,11 @@ class TreeCrank:
     def _validation_readout(self) -> None:
         self._validation_open = True
         ids = self.validation_ids
-        block: dict[str, Any] = {"n": len(ids), "split": self.plan["validation_split"]}
+        # ``split`` is the data set's own name for the locked images
+        # (MNIST's is called "validation", Generative_AI's "holdout"); in this
+        # project they are the benchmark (test), never validation.
+        block: dict[str, Any] = {"n": len(ids), "split": self.plan["validation_split"],
+                                 "set": "benchmark (test)"}
         self.state["benchmark"] = block
         for tag, tree in (("start", self.base_tree), ("final", self.tree)):
             if tag == "final" and tree.fingerprint() == self.base_tree.fingerprint():
