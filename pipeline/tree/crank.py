@@ -1218,6 +1218,28 @@ class TreeCrank:
             examples = self._examples(members, k=k, leaf_id=leaf_id)
         feedback = cfg.drafter_feedback == "on"
         gate_context = self._gate_context(tree) if feedback else None
+        if gate_context is not None:
+            # A split is scored over image-router pairs, even when both
+            # readers see the same image. Describe support in those units.
+            gate_context["training_split"] = {
+                "unique_images": len({s.image_id for s in members}),
+                "router_answers": len(members),
+                "min_answers_per_branch": cfg.min_leaf * len(cfg.models),
+                "min_yes_answers": max(cfg.screen_min_yes, cfg.min_leaf * len(cfg.models)),
+                "min_router_agreement": cfg.screen_min_agreement,
+                "criterion": cfg.criterion,
+                "min_gain": cfg.min_gain,
+                "chance_alpha_before_correction": cfg.chance_alpha,
+                "guidance": (
+                    "Before proposing each question, check that the cue recurs across "
+                    "different training examples and has a clear counterexample. A cue "
+                    "visible on only one image is unlikely to fill both branches. "
+                    "Prefer an observable mechanism that should hold across subjects "
+                    "and framing. The two branches must predict different labels. "
+                    "If fewer questions are defensible, return fewer. Count each "
+                    "reader's answer separately for branch size."
+                ),
+            }
         per_image = cfg.candidate_batching == "per_image"
         record["example_ids"] = [e["image_id"] for e in examples]
         images = self._example_images(examples)

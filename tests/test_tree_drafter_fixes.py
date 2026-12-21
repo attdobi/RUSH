@@ -372,6 +372,10 @@ def test_feedback_tells_the_drafter_the_gate_and_what_was_tried(tmp_path: Path) 
     gate = first_payload["gate_context"]
     assert gate["validation_images"] == len(crank.gate_ids) == 20
     assert gate["rule"].startswith("Hard rule this run")
+    limits = gate["training_split"]
+    assert limits["min_answers_per_branch"] == len(crank.config.models) * crank.config.min_leaf
+    assert limits["min_gain"] == crank.config.min_gain
+    assert limits["router_answers"] >= limits["unique_images"] > 0
     assert gate["recall_tolerance"] == crank.config.gate_recall_tol
     assert gate["fpr_tolerance"] == crank.config.gate_fpr_tol
     # The stump calls everything gen_ai: every positive caught, every negative flagged.
