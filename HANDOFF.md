@@ -26,7 +26,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 **Built, not live or not merged:**
 - PR 13: publish step and follow-ups from the live check (site; needs a release).
-- PR 7: tree arm, split plans, recall/FPR gate with flip check and re-ask, per-judge images per call, drafter fixes, stacked drafts, MNIST graph arm, Decisions API readout and cascade, routed sub-graph, Luna with reasoning off (`openai/gpt-6-luna-none`).
+- PR 7: speed note `docs/speed-tree-vs-graph.md`, tree arm, split plans, recall/FPR gate with flip check and re-ask, per-judge images per call, drafter fixes, stacked drafts, MNIST graph arm, Decisions API readout and cascade, routed sub-graph, Luna with reasoning off (`openai/gpt-6-luna-none`).
 - PR 10: node purity, impurity-guided growth, boosted question trees, tree drafter fixes, cue bank, shortcut check, many trees merged, one call shape from screen to gate (`--gate-shape shared`), per-judge call lanes for speed.
 - PR 12: the priors and fundamental rules design note (docs only).
 - Runs started from the site itself still use the older F1 gate; only the scripts on PR 7 and PR 10 use the recall/FPR gate.
@@ -91,7 +91,7 @@ python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-p
 - **Plots:** keep the one-dimensional plots and the 2D recall against FPR plot with annotations of the rules learned at each step. Next to the 2D path, each step should name the key rule that drove its recall or FPR change (the primary driver).
 - **Growth pace:** grow the policy one or two rules per iteration, 10 to 20 iterations per full cycle, and allow several cycles in a row. In the code an iteration is a "cycle" (`k`) and a full cycle is a run; see "Iterations, cycles and the rule behind each step" in [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) for the flags and what is not built yet.
 - **Names:** training, validation (the gate set, part of development), benchmark (test) (locked, read once at the end). Top-level split: development and benchmark. Never call the benchmark "validation".
-- **Judges:** Gemini 3.1 Flash-Lite and GPT-6 Luna at low reasoning. No Gemini 3.5 Flash-Lite in experiments or tests unless the owner asks. Terra is about ten times Luna's price and is not a default. Drafter: GPT-6.3 Astra at medium. For image classification, judges run with reasoning off or at the lowest setting the model allows (21 December); for Luna that waits on the comparison of `openai/gpt-6-luna-none` with Luna low.
+- **Judges:** Gemini 3.1 Flash-Lite and GPT-6 Luna at low reasoning. No Gemini 3.5 Flash-Lite in experiments or tests unless the owner asks. Terra is about ten times Luna's price and is not a default. Drafter: GPT-6.3 Astra at medium. For image classification, judges run with reasoning off or at the lowest setting the model allows (21 December); Luna with reasoning off (`openai/gpt-6-luna-none`) matches Luna low on whole-image labels but answers no to nearly everything on half the tree questions, so trees keep Luna low.
 - **No image cropping,** unless an attention layer is added. A size or shape rule is kept only if it really helps to classify (the shortcut check decides, not a word list).
 - **Data:** validation of 100 to 200 images now, strictly separate from training; 500 to 1,000 next. The final benchmark `test200` stays unread until the whole job ends.
 - **Trees:** depth, maximum leaves and split purity matter. Growing several trees and merging them is wanted as a convergence test for a paper (same rules and paths regardless of inputs and order).
@@ -114,7 +114,7 @@ Two earlier copies of the learnings doc exist (13:08 and 13:30 UTC on 20 Decembe
 Approved by the owner on 20 December (up to $25 for the three together), run on the RUSH machine:
 
 1. Stacked GenAI graph run (`exp-20261220T203715-1b5796`): done, $3.87, no edit kept.
-2. Five MNIST trees and the merges, `scripts/run_tree_forest.py` on PR 10: **in progress**. The first attempt (`fexp-mnist5-20261220T212354`) was stopped at $2.87 by a flaw that kept a tree from taking its first split; it showed that Luna answers differently in shared and single-question calls. The rerun with both fixes (five trees of eight iterations, cap $13, hard stop $14) started at 23:40 UTC on 20 December and should end around 02:45 UTC on 21 December. Results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md`.
+2. Five MNIST trees and the merges, `scripts/run_tree_forest.py` on PR 10: **in progress**. The first attempt (`fexp-mnist5-20261220T212354`) was stopped at $2.87 by a flaw that kept a tree from taking its first split; it showed that Luna answers differently in shared and single-question calls. The rerun with both fixes (`fexp-mnist5-20261220T234013`, five trees of eight iterations, cap $13, hard stop $14) started at 23:40 UTC on 20 December and should end around 02:45 UTC on 21 December. Results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md`.
 3. Stacked MNIST graph run (`exp-20261220T210144-9cc0f1`): done, $2.22, no edit kept.
 
 Numbers for 1 and 3 are in [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) ("Results of the in-flight runs"). When the forest lands, add it there and a line to the notes log.
