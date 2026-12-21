@@ -1,6 +1,4 @@
-// Run summary view — Attila 2026-07-06: "select a run number and the mini
-// batch k within the run … include the insights view where all of the LLM
-// responses per image" are shown. Pick a run, a cycle, and which evaluation
+// Pick a run, a cycle, and which evaluation
 // (train mini-batch / candidate test / baseline test); every image of that
 // child run renders with each judge's full response — label, confidence,
 // difficulty, justification, policy citations — ranked misaligned-first.
@@ -223,7 +221,7 @@
     return top[0][0];
   }
 
-  // Which run this is and how old (Attila, 2026-12-20: an August-looking run read as current).
+  // Which run this is and how old.
   // Shown for a run older than 30 days or one that stopped without finishing.
   function runNote(exp) {
     const rp = window.rushRunPicker;

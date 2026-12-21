@@ -64,7 +64,7 @@
     return typeof value === 'number' ? value : null;
   };
 
-  // Recall and false positive rate are what the gate is moving to (Attila, 2026-12-20): F1 can hide a
+  // Recall and false positive rate are what the gate is moving to: F1 can hide a
   // rising false positive rate behind a climbing recall. On a two-class set the rates are the positive
   // class's (gen_ai: how many generated images were caught, how many real ones were flagged); the
   // macro rates of a two-class set are equal by construction and would hide that. Otherwise macro.
@@ -221,7 +221,7 @@
   }
 
   // The gate's re-ask (PR 7 fbf2d58): the images the edit changed were labeled again, and the counts
-  // above are after that. The first reading can tell another story (Mac mini preview, 2026-12-20: four of
+  // above are after that. The first reading can tell another story (earlier preview, 2026-12-20: four of
   // five edits passed the sign test on the first reading and failed it after the re-ask).
   function reaskKv(c, esc = String) {
     const r = c?.gate_reask;
@@ -543,7 +543,7 @@
   }
 
   // ---- missed against false positives ---------------------------------------------------
-  // Attila, 2026-12-20 22:04 UTC: plot recall as its miss rate (1 − recall, the false negative
+  // Plot recall as its miss rate (1 − recall, the false negative
   // rate) so that both axes are lower-is-better and the bottom left is better; bigger, with cleaner
   // arrows and an interactive summary of what led to each change. One point per policy in force
   // (the start, then each kept edit), joined by solid arrows; each candidate the run dropped is a
@@ -567,8 +567,7 @@
   const CHANGE_MARK = { added: '+', modified: '~', removed: MINUS };
 
   // ---- the key rule of a step: its own words, from the policy files -------------
-  // Attila (2026-12-20 22:47 UTC): beside the plot, "a summary of the key rule that was learned for
-  // the improvement… The primary driver." The run records which guidelines changed; their text
+  // Show the key rule beside the plot. The run records which guidelines changed; their text
   // comes from the full render of the version, one section per file ("<!-- id.md -->").
   function policyNodes(area, version) {
     const key = `${area}/${version}`;
@@ -808,7 +807,7 @@
     const width = svg.clientWidth || svg.parentElement.clientWidth;
     if (!width || !steps.length) { svg.innerHTML = ''; renderStory(ctx); return; }
     const narrow = width < 560;
-    // Bigger than before (Attila: "it needs to be bigger"): about two thirds as tall as it is wide.
+    // Bigger than before: about two thirds as tall as it is wide.
     const height = Math.round(narrow ? Math.max(300, Math.min(420, width * 0.95)) : Math.max(360, Math.min(620, width * 0.72)));
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('height', String(height));
@@ -958,7 +957,7 @@
     const active = document.activeElement;
     const keep = active instanceof Element && svg.contains(active) && active.dataset.tradeK !== undefined
       ? { k: active.dataset.tradeK, kind: active.dataset.tradeKind } : ctx.st.focusPoint;
-    // Dashed lines through the start, as a baseline at the origin on Attila's slide (22:47 UTC):
+    // Dashed lines through the start, using the initial rates as a baseline:
     // a point below and left of both is better than the start on both rates.
     const start = steps[0];
     const base = start && start.c.k === 0 && missOf(start) !== null
@@ -1643,8 +1642,7 @@
     state.resize.observe(host);
   }
   // The plot in another part of the page: the Run page's learning curve shows it by default
-  // (Attila, 2026-12-20: "multi objective gradient descent (here it's 2D … fpr and recall… or only
-  // f1 if the user chooses. But by default 2d)"). Clicking a point picks that cycle everywhere
+  // Clicking a point picks that cycle everywhere
   // (Prompt lab graph, Audit); the story's "Open" button calls onPick, so the Run page can open its row.
   function mountTrade(root, { onPick, opens = 'its iteration' } = {}) {
     const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, previewK: null }, idp: root.id || 'trade', opens };

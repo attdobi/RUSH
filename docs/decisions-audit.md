@@ -1,8 +1,34 @@
 # Decisions audit · 21 December 2026
 
-On both datasets, **asking directly beat following a fixed tree** for each Decisions model. The best GenAI score came with a tradeoff. Tuning Luna caught 25 more AI images and wrongly flagged 13 more real photos. On MNIST, Gemini named 185 digits correctly but reached only 120 correct leaves in the tree.
+On both datasets, **asking directly beat following a fixed tree** for each Decisions model. The best GenAI score came with a tradeoff. Lowering the cutoff on Luna’s direct score from 50% to 12% caught 25 more AI images and wrongly flagged 13 more real photos. On MNIST, Gemini named 185 digits correctly but reached only 120 correct leaves in the tree.
 
 Each dataset used 100 validation images and 200 separate benchmark images, balanced by class. The same images and reference labels were checked across methods within each dataset. These are repeated comparisons on a working benchmark. Small differences need confirmation on fresh data.
+
+## Zero-shot questions used in the four direct runs
+
+Each [Decisions request](../pipeline/providers/decisions.py) sent one image and the shared text “Look at the image and answer the question.” It supplied one typed question, with no policy, examples, tree, router or graph.
+
+| Dataset | Exact question | How the default answer was scored |
+| --- | --- | --- |
+| GenAI images | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Count as 1 for yes when the yes probability is at least 0.50, otherwise 0. The API returned a probability. |
+| MNIST digits | Which handwritten digit, 0 to 9, does the image show? | Choose one of the ten digit options, each described by its numeral and name. Score the chosen digit. |
+
+The separate direct **chat** comparisons from round one replaced policy text with a single question inside the usual labeling instructions. They are distinct controls for the graph runs. Gemini 3.1 Flash-Lite and GPT-6 Luna low scored 162 and 167 on GenAI images (`20261221T042653-41a64db9`) and 187 and 194 on MNIST (`20261221T042849-2a14a703`). Their costs sit outside this follow-up.
+
+## Cutoff tuning and policy optimization
+
+**Cutoff tuned** means we reused the model answers and picked the score threshold on 100 separate validation images. For the tree, we also switched from taking one path to combining probabilities across paths. Both replays held the prompt, tree questions and rules fixed. [Policy or prompt optimization (APO)](ARCHITECTURE-apo.md) changes the instructions or questions themselves. Neither comparison measures a gain from APO.
+
+A direct score of 0.20 means the estimated probability of AI generation is 20%. With the rule `score >= cutoff`, a 50% cutoff leaves that image unflagged and a 12% cutoff flags it. Confidence in the preferred answer can be 80% for “real” in either case. Cutoffs apply to any comparable binary score. Choose them separately by model, prompt and question batch. For safety decisions, compare recall at a prespecified false positive limit. These exploratory cutoffs maximize accuracy.
+
+## Decisions models and question types
+
+| Provider | Model in these runs | Yes or no | Digit |
+| --- | --- | --- | --- |
+| [OpenAI](https://developers.openai.com/api/docs/guides/decisions) | `gpt-6-luna` | `predicate` | `choice` |
+| [Google](https://aistudio.google.com/docs/decisions-api) | `gemini-decision-2` | `noul` | `choice` |
+
+As of 21 December 2026, OpenAI lists one supported Decisions model. Google lists Decision 1 and Decision 2. We used the newer [Decision 2](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/) and did not measure Decision 1. Both providers also support ordered rubric scoring, which we did not use. The chat judges in the graph comparison are separate from these Decisions calls.
 
 ## GenAI images
 
@@ -11,13 +37,13 @@ The benchmark contained 100 AI images and 100 real photos. Recall counts AI imag
 | Decisions model | Method | Cutoff | Right of 200 | Recall | False positive rate | USD per 1,000 |
 |---|---|---|---|---|---|---|
 | GPT-6 Luna | Direct | 0.5 | 174 | 74% | 0% | 0.1082 |
-| GPT-6 Luna | Direct, tuned | 0.12 | 186 | 99% | 13% | 0.1082 |
+| GPT-6 Luna | Direct, tuned cutoff | 0.12 | 186 | 99% | 13% | 0.1082 |
 | GPT-6 Luna | Tree path | 0.5 | 105 | 5% | 0% | 0.1643 |
-| GPT-6 Luna | Tree probability, tuned | 0.0397 | 154 | 81% | 27% | 0.1643 |
+| GPT-6 Luna | Tree probability, tuned cutoff | 0.0397 | 154 | 81% | 27% | 0.1643 |
 | Gemini Decision 2 | Direct | 0.5 | 172 | 79% | 7% | 0.1180 |
-| Gemini Decision 2 | Direct, tuned | 0.261240… | 171 | 85% | 14% | 0.1180 |
+| Gemini Decision 2 | Direct, tuned cutoff | 0.261240… | 171 | 85% | 14% | 0.1180 |
 | Gemini Decision 2 | Tree path | 0.5 | 114 | 16% | 2% | 0.1407 |
-| Gemini Decision 2 | Tree probability, tuned | 0.134121 | 156 | 64% | 8% | 0.1407 |
+| Gemini Decision 2 | Tree probability, tuned cutoff | 0.134121 | 156 | 64% | 8% | 0.1407 |
 
 All eight readings covered 200 images. A direct call asked one question. A tree call asked all four questions together. The path followed yes at 0.5 or higher. The tuned tree combined the probabilities of paths leading to AI leaves. For each tuned row, the cutoff maximized validation accuracy over observed scores, breaking ties at the upper midpoint of the first longest stretch of maxima. The benchmark reused that exact cutoff and the original replies.
 
@@ -36,7 +62,7 @@ The chat judges used different API calls and prompts from the Decisions comparis
 
 Flash Lite returned an unreadable answer on the same photo in both arms. Missing answers counted as wrong for individual judges. The two voting policies left unresolved cases unflagged, so an unresolved real photo counted as correct. Among resolved cases alone the scores were 116/133 and 155/197.
 
-Haiku voted on 66 disagreements between valid full-policy answers. It added 29 correct flags and one false flag. Two third votes and one primary vote remained invalid. Each routed judge’s standalone cost includes the router. The router kept an average of 12.2 of 17 nodes per image and cut judge input tokens by about 21%. Sharing it once across both judges reduced the pair’s cost for 200 images from $0.49016025 to $0.47332920, a 3.43% saving.
+Haiku voted on 66 disagreements between valid full-policy answers. Median response times were 3.68 seconds per Haiku call, 2.97 for Luna and 2.01 for Gemini. The latter two each read all 200 full-policy inputs. Haiku read only disagreements. These timings include invalid answers and do not measure end-to-end throughput. It added 29 correct flags and one false flag. Two third votes and one primary vote remained invalid. Each routed judge’s standalone cost includes the router. The router kept an average of 12.2 of 17 nodes per image and cut judge input tokens by about 21%. Sharing it once across both judges reduced the pair’s cost for 200 images from $0.49016025 to $0.47332920, a 3.43% saving.
 
 ## MNIST digits
 

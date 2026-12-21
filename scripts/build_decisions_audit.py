@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import re
+from statistics import median
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -314,7 +315,15 @@ def graph_rows(data, split, truth, runs, rows):
         check(metrics["right"] == saved["right"], "graph policy replay mismatch")
         rows.append(dict(run_id=run_id, area=GEN, method=method, model=model,
                          threshold=None, validation=None, benchmark=metrics))
+    # Include invalid replies in elapsed times. Compare only full-policy calls,
+    # since these produced the disagreements on which the third votes were cast.
+    latency = {}
+    for model, records in [(j, [r for r in full if r["judge"] == j]) for j in JUDGES] + [(THIRD, calls)]:
+        times = [r.get("latency_ms") for r in records]
+        if times and all(isinstance(t, (int, float)) and math.isfinite(t) and t >= 0 for t in times):
+            latency[model] = median(times)
     runs.append(run(tie_id, GEN, "tie_break", calls, tie["known_cost_usd"],
+                    median_call_ms=latency,
                     source=GRAPH, judges=JUDGES, tiebreaker=THIRD, max_cost_usd=0.25,
                     ties=len(ties), invalid_primary=sum(not a[i] or not b[i] for i in truth),
                     unresolved_ties=sum(after[i] is None for i in ties),

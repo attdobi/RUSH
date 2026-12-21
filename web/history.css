@@ -477,7 +477,7 @@ main #experimentKgCycles .kgg-card .kgg-name b {font:640 14.5px/1.3 var(--font-s
 main #experimentKgCycles .kgg-card .kgg-name em {font:600 13.5px/1.3 var(--mono);font-style:normal;color:var(--nav-ink)}
 main #experimentKgCycles .kgg-card small {min-height:0;font-size:13px;line-height:1.35;font-weight:500;color:var(--muted)}
 main #experimentKgCycles .kgg-card .kgg-tag {font-weight:600}
-/* The two rates on their own lines, a label and its value (Attila, 21 December: the FPR numbers felt squeezed). */
+/* The two rates on their own lines, a label and its value. */
 main #experimentKgCycles .kgg-card .kgg-rates {display:grid;gap:1px;width:100%}
 main #experimentKgCycles .kgg-card .kgg-rates > span {display:flex;justify-content:space-between;align-items:baseline;gap:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
 main #experimentKgCycles .kgg-card .kgg-rates i {font-style:normal}

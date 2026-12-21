@@ -123,7 +123,7 @@
       .map(window.rushRunPicker?.settle || ((e) => e))
       .filter(window.rushRunPicker?.shown || (() => true));
     // Only runs that scored the benchmark have numbers to compare; when none did, the score
-    // columns go and one sentence says why (Attila, 2026-12-20: rows of dashes read as broken).
+    // columns go and one sentence says why.
     const scored = runs.filter((e) => hasScore(e.benchmark) || hasScore(e.holdout)).length;
     if (statusLine) {
       statusLine.textContent = runs.length
