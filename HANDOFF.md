@@ -71,12 +71,12 @@ python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-p
 - **Plots:** keep the one-dimensional plots and the 2D recall against FPR plot with annotations of the rules learned at each step. Next to the 2D path, each step should name the key rule that drove its recall or FPR change (the primary driver).
 - **Growth pace:** grow the policy one or two rules per iteration, 10 to 20 iterations per full cycle, and allow several cycles in a row. In the code an iteration is a "cycle" (`k`) and a full cycle is a run; see "Iterations, cycles and the rule behind each step" in [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) for the flags and what is not built yet.
 - **Names:** training, validation (the gate set, part of development), benchmark (test) (locked, read once at the end). Top-level split: development and benchmark. Never call the benchmark "validation".
-- **Judges:** Gemini 3.1 Flash-Lite and GPT-6 Luna at low reasoning. No Gemini 3.5 Flash-Lite in experiments or tests unless the owner asks. Terra is about ten times Luna's price and is not a default. Drafter: GPT-6.3 Astra at medium.
+- **Judges:** Gemini 3.1 Flash-Lite and GPT-6 Luna at low reasoning. No Gemini 3.5 Flash-Lite in experiments or tests unless the owner asks. Terra is about ten times Luna's price and is not a default. Drafter: GPT-6.3 Astra at medium. For image classification, judges run with reasoning off or at the lowest setting the model allows (21 December); for Luna that waits on the comparison of `openai/gpt-6-luna-none` with Luna low.
 - **No image cropping,** unless an attention layer is added. A size or shape rule is kept only if it really helps to classify (the shortcut check decides, not a word list).
 - **Data:** validation of 100 to 200 images now, strictly separate from training; 500 to 1,000 next. The final benchmark `test200` stays unread until the whole job ends.
 - **Trees:** depth, maximum leaves and split purity matter. Growing several trees and merging them is wanted as a convergence test for a paper (same rules and paths regardless of inputs and order).
 - **Write-ups** go to Google Docs in the owner's Drive; working notes go in this file and the per-area handoffs.
-- **Pace:** few, bundled updates; design first, then runs.
+- **Pace:** few, bundled updates; design first, then runs. Keep write-ups short; token use matters.
 
 ## Google Drive (the owner's Drive; open to the owner, not public)
 

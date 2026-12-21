@@ -46,6 +46,7 @@ Set names, used everywhere since 20 December: **training** (the drafter learns f
 | Seed tree, Decisions API, cut 0.5 | `texp-20261220T051030-63c5f0` | 105 | | | $0.15 to $0.18 |
 | Seed tree, Decisions API, cut 0.03 picked on gate | same run | 152 | 81% | 29% | $0.15 to $0.18 |
 
+- **Building or walking a tree takes more calls than reading a graph.** A tree asks one question per call along each image's path, the gate re-reads whole paths, and walking a tree through the Decisions API also takes several calls per image, where the graph is one call per image (or one per ten for Luna).
 - **Routing a sub-graph** (step 4 of the plan): a router kept about 13 of 17 nodes per image and cut judge input by 17%. Accuracy was the same within noise, but the router cost more than it saved, and a prompt that changes per image loses Gemini's prompt cache.
 - **Cascade** (tree first through the Decisions API, unsure images escalated to Gemini reading the full graph), on the small 80-image plan: 64% escalated, 0.850 accuracy at $1.00 per 1,000 against Gemini alone at 0.863 and $1.30. A cost lever, not yet a quality lever.
 - **Decisions API probabilities** sit near 0 for real photos and about 0.05 for AI images, so the plain 0.5 rule calls almost everything real. Any cut must be picked on validation under an FPR limit.
@@ -71,6 +72,9 @@ Set names, used everywhere since 20 December: **training** (the drafter learns f
 - Gemini at 10 per call is worse than at 1 beyond chance (26 images right only single, 12 only batched, p 0.034).
 - **Batch order matters.** Image ids sort by source and class, so the first batched test put mostly one class in each call and flattered almost every batched result. RUSH now mixes images across calls by default (`--batch-order mixed`).
 - **Noise floor:** Gemini at one image per call read 100 gate images twice with identical labels. Luna at 10 per call, with different batch-mates, kept 90 of 100.
+- **Measured noise floor (free recount of four runs' records, 20 December evening):** two v0.1 reads of the same 200 GenAI images in identical calls differ on 23 Luna labels and 0 Gemini labels (MNIST: 2 of 100 for Luna). So a first-reading flip count near 23 of 200 is what no change at all looks like. Under one policy text, Luna's three readings of a re-asked image differed on 50 of 98 image and text sets, Gemini's on 1. The re-asks do not lean one way; keep them.
+- **Luna reasons a lot for a yes or no.** On low it writes about 730 output tokens a call, mostly hidden reasoning, against Gemini's about 70, which makes it the slow judge. The owner's direction (21 December): image classification judges run with reasoning off or at the lowest setting. `openai/gpt-6-luna-none` was added on PR 7 (`9edb45b`) and is being compared with Luna low on the same images before any switch, since changing how Luna is asked has moved its answers before.
+- **Speed:** PR 10 (`5eefd1d`) gives each judge its own lane of calls and removes the waits for the slowest call in a batch; in a simulated tree, judge waiting fell about 4 times at 16 calls in flight per judge. Not yet used in a live run.
 - **Luna pays to write its whole prompt to the cache and never reads it back** (GPT-6 on Chat Completions). Explicit cache breakpoints exist only on the Responses API. Not fixed.
 
 ## What we learned about the drafter (the proposals)
