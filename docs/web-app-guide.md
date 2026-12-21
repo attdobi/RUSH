@@ -62,6 +62,18 @@ The Prompt lab shows the policy the judges read, how it was learned and why each
 | Audit | `#lab-history` | How each iteration changed the policy and why: the path on missed against false positives with the key rule of each step, what each accepted edit changed, the images behind it, and the net change since the first iteration. |
 | Prompt | `#lab-prompt` | The compiled policy: every guideline file of one version joined into the single document a judge labels from, in full or compressed form. |
 
+On a phone, tap a tree node to highlight its path. The page and diagram stay where you left them. Scroll down past the legend to read the details. On wide screens they appear beside the tree.
+
+### Inspect small changes in error rates
+
+**Run** and **Prompt lab → Audit** plot the false positive rate (FPR) horizontally and the missed rate (1 − recall) vertically. Lower is better on both. **Auto** fits each axis to the selected run and reader, including repeat measurements. Check the tick labels when comparing readers. The axes can start above zero. A numbered label may sit beside a crowded point with a line back to the measurement.
+
+Open **Axis ranges** to enter a minimum and maximum in percent for either axis, then choose **Apply ranges**. To see FPR from zero to five thousandths of a percent, enter `0` and `0.005` in the FPR row. Leave both fields in the other row blank to keep it automatic.
+
+- **Auto** restores one axis. **Reset** restores both. Changing the run or reader also restores Auto.
+- **Show 0–100%** gives both axes the same fixed scale.
+- If a range hides points, the chart tells you how many. The table still lists all iterations for the selected reader. Axis changes affect only the display. The saved measurements and gate limits stay the same.
+
 More in this repository: the [Prompt lab review guide](prompt-lab.md) has step by step exercises for the sandbox and the graph, and the policy files themselves are in [`policy-graph/`](../policy-graph/).
 
 ## Run the loop

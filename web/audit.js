@@ -106,8 +106,7 @@
   // and after on the images both versions decided, the slack each may move the wrong way, and the
   // same check against the run's starting policy. Older runs have no objective: the F1 rule.
   const rateGate = (g) => (g && g.objective === 'recall_fpr' ? g : null);
-  // Rates under 1% (MNIST's false positives) get two decimals, or a move of a quarter point hides.
-  const rateDigits = (...values) => (values.some((v) => typeof v === 'number' && v !== 0) && values.every((v) => typeof v !== 'number' || Math.abs(v) < 0.01) ? 2 : 1);
+  const rateDigits = RushRateAxes.digits;
   // Since PR 7's 54a525d the gate counts every test image by default (gate.basis "all"; an image the
   // panel leaves undecided counts as not flagged). Older records have no basis: "common", the images
   // both versions decided.
@@ -636,6 +635,96 @@
   }
   const missOf = (p) => (p && typeof p.recall === 'number' ? 1 - p.recall : null);
 
+  function axisControls() {
+    const fields = (id, name) => {
+      const input = (side, label) => `<label><span>${side === 'min' ? 'Min' : 'Max'} %</span>
+        <input type="text" inputmode="decimal" autocomplete="off" maxlength="14"
+        data-limit="${id}-${side}" aria-label="${name} ${label} in percent" placeholder="Auto"></label>`;
+      return `<div class="audit-range-row"><b>${name}</b>
+        ${input('min', 'minimum')}${input('max', 'maximum')}
+        <button type="button" data-axis-auto="${id}" aria-label="Auto scale ${name}">Auto</button></div>`;
+    };
+    return `<div class="audit-scale">
+      <details class="audit-ranges">
+        <summary>Axis ranges <span data-scale-mode>Auto</span></summary>
+        <div class="audit-range-row audit-range-head" aria-hidden="true"><span></span><span>Min %</span><span>Max %</span></div>
+        ${fields('x', 'FPR')}${fields('y', 'Missed')}
+        <div class="audit-range-buttons">
+          <button type="button" data-scale-full>Show 0–100%</button>
+          <button type="button" data-scale-apply>Apply ranges</button>
+        </div>
+        <p data-scale-error role="alert" hidden></p>
+      </details>
+      <button type="button" data-scale-reset aria-label="Reset both axes to automatic ranges">Reset</button>
+      <p data-scale-note role="status" hidden></p>
+    </div>`;
+  }
+
+  function syncAxes(ctx, exp, xa, ya, outside, constants) {
+    const controls = ctx.root.querySelector('.audit-scale');
+    const st = ctx.st;
+    const ranges = st.ranges;
+    const field = (axis, side) => controls.querySelector(`[data-limit="${axis}-${side}"]`);
+    const error = controls.querySelector('[data-scale-error]');
+    const details = controls.querySelector('details');
+    const selector = `${exp.experiment_id}/${st.tradeWho}`;
+    const fresh = controls.dataset.series !== selector;
+    if (fresh) {
+      controls.dataset.series = selector;
+      details.open = !!st.axesOpen;
+      details.ontoggle = () => { st.axesOpen = details.open; };
+    }
+    function setFields(id) {
+      for (const side of ['min', 'max']) {
+        const value = ranges[id]?.[side];
+        field(id, side).value = value == null ? '' : RushRateAxes.percent(value);
+      }
+    }
+    for (const [id, axis] of [['x', xa], ['y', ya]]) {
+      if (fresh) setFields(id);
+      for (const side of ['min', 'max']) {
+        field(id, side).placeholder = RushRateAxes.percent(axis[side]);
+      }
+    }
+    if (fresh) error.hidden = true;
+    controls.querySelector('[data-scale-mode]').textContent = ranges.x || ranges.y
+      ? ranges.x && ranges.y ? 'Manual' : ranges.x ? 'Manual FPR' : 'Manual missed' : 'Auto';
+    const note = controls.querySelector('[data-scale-note]');
+    note.textContent = outside ? `${plural(outside, 'point')} outside the displayed range. Reset to see all points.` : constants;
+    note.hidden = !note.textContent;
+    // Update the controls in place so a redraw cannot interrupt numeric input.
+    const apply = () => {
+      const next = {};
+      for (const id of ['x', 'y']) {
+        try {
+          next[id] = RushRateAxes.parse(field(id, 'min').value, field(id, 'max').value);
+        } catch (err) {
+          error.textContent = (id === 'x' ? 'FPR. ' : 'Missed. ') + err.message;
+          error.hidden = false;
+          return;
+        }
+      }
+      Object.assign(ranges, next);
+      error.hidden = true;
+      drawTrade(ctx);
+    };
+    controls.onkeydown = e => {
+      if (e.key === 'Enter' && e.target.matches('[data-limit]')) { e.preventDefault(); apply(); }
+    };
+    controls.onclick = e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      if (button.hasAttribute('data-scale-apply')) { apply(); return; }
+      const id = button.dataset.axisAuto;
+      for (const key of id ? [id] : ['x', 'y']) {
+        ranges[key] = button.hasAttribute('data-scale-full') ? { min: 0, max: 1 } : null;
+        setFields(key);
+      }
+      error.hidden = true;
+      drawTrade(ctx);
+    };
+  }
+
   function tradeHtml(a, exp, cycles, ctx = MAIN) {
     const { esc } = a;
     const st = ctx.st;
@@ -657,7 +746,7 @@
         <div class="audit-trade-head">
           <div>
             <h4 id="${ctx.idp}TradeTitle">Missed against false positives</h4>
-            <p>Each point is a version of the policy on the validation set: ${esc(what)} up, its false positive rate along. Lower is better on both, so the bottom left is best. Hover or tap a point to read what led to it.</p>
+            <p>The vertical axis shows ${esc(what)}. The horizontal axis shows the false positive rate (FPR). Lower is better on both. Tap a point to see what changed.</p>
           </div>
           <div class="audit-trade-controls">
             <div class="audit-segs" role="group" aria-label="Whose rates to plot">${who}</div>
@@ -666,6 +755,7 @@
         </div>
         <div class="audit-trade-body">
           <div class="audit-trade-plot">
+            ${axisControls()}
             <svg class="audit-trade-svg" role="group" aria-label="Missed against false positive rate for each iteration"></svg>
           </div>
           <aside class="audit-story" aria-live="polite" aria-label="What led to the picked iteration"></aside>
@@ -811,7 +901,6 @@
     const height = Math.round(narrow ? Math.max(300, Math.min(420, width * 0.95)) : Math.max(360, Math.min(620, width * 0.72)));
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('height', String(height));
-    const m = { l: 56, r: 16, t: 14, b: 48 };
     const selectedK = a.selectedK() ?? cycles[cycles.length - 1].k;
     const picked = cycles.find((c) => c.k === selectedK);
     const pickedPoint = picked ? [...steps, ...tries].find((p) => p.c.k === picked.k && p.from) : null;
@@ -819,73 +908,93 @@
       ? pickedPoint?.from || [...steps].reverse().find((s0) => s0.c.k < picked.k) || steps[0] : null;
     const slack = picked && pickedFrom ? slackFor(picked, pickedFrom, ctx) : null;
     const known = [...steps, ...tries.filter((t) => t.recall !== null)];
-    const fprs = known.map((p) => p.fpr);
-    const misses = known.map(missOf);
-    // The shaded area widens the axes only up to half again the data's own reach; past that it is
-    // cut at the edge (MNIST's false positives sit under 1%, where a 3-point room would squash
-    // every point into a corner).
-    // The reach is taken over every cycle's area, not only the picked one's, so the axes stay put
-    // when another point is picked (the mini's preview: the recall axis moved on each press).
-    {
-      const fx = Math.max(...fprs, 1e-4), my = Math.max(...misses, 1e-4);
-      cycles.filter((c) => c.k > 0).forEach((c) => {
-        const own = [...steps, ...tries].find((p) => p.c.k === c.k && p.from);
-        const from = own?.from || [...steps].reverse().find((s0) => s0.c.k < c.k) || steps[0];
-        const sl = from ? slackFor(c, from, ctx) : null;
-        if (!sl) return;
-        fprs.push(Math.min(from.fpr + sl.fpr, fx * 1.5));
-        misses.push(Math.min(missOf(from) + sl.recall, my * 1.5));
-      });
+    // Use every measured point, including a re-read of an incumbent. Gate slack
+    // is a shaded overlay, never a measurement that widens the data range.
+    const observations = known.concat(known.map(p => p.from).filter(Boolean));
+    const fprs = observations.map(p => p.fpr);
+    const misses = observations.map(missOf);
+    const st = ctx.st;
+    const series = `${exp.experiment_id}/${st.tradeWho}`;
+    if (st.rangeSeries !== series) {
+      st.rangeSeries = series;
+      st.ranges = {};
     }
-    // Both axes start at 0, the perfect corner, and end a round step above the data.
-    const STEPS = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.25];
-    const axis = (hi, n) => {
-      const top = Math.max(hi * 1.1, 0.004);
-      const step = STEPS.find((v) => top / v <= n) || 0.25;
-      return { max: Math.min(1, Math.ceil(top / step - 1e-9) * step), step };
-    };
-    const xa = axis(Math.max(...fprs), narrow ? 4 : 6);
-    const ya = axis(Math.max(...misses), narrow ? 5 : 6);
-    const inset = 14;
-    const x = (v) => m.l + inset + (v / xa.max) * (width - m.l - m.r - inset);
-    const y = (v) => height - m.b - inset - (v / ya.max) * (height - m.t - m.b - inset);
-    const f = (n) => Math.round(n * 10) / 10;
-    const pct = (v) => `${(v * 100).toFixed(1)}%`;
-    const ticks = (max, step) => { const out = []; for (let v = 0; v <= max + 1e-9; v += step) out.push(+v.toFixed(5)); return out; };
-    const tickText = (v, step) => `${(v * 100).toFixed(step < 0.01 ? 1 : 0)}%`;
-    const grid = ticks(xa.max, xa.step).map((v) => `<line class="audit-tg${v === 0 ? ' is-zero' : ''}" x1="${f(x(v))}" x2="${f(x(v))}" y1="${f(y(ya.max))}" y2="${f(y(0))}"/><text class="audit-tt" x="${f(x(v))}" y="${f(y(0) + 20)}" text-anchor="middle">${tickText(v, xa.step)}</text>`).join('')
-      + ticks(ya.max, ya.step).map((v) => `<line class="audit-tg${v === 0 ? ' is-zero' : ''}" x1="${f(x(0))}" x2="${f(x(xa.max))}" y1="${f(y(v))}" y2="${f(y(v))}"/><text class="audit-tt" x="${f(x(0) - 10)}" y="${f(y(v) + 4)}" text-anchor="end">${tickText(v, ya.step)}</text>`).join('')
-      + `<text class="audit-ta" x="${f((x(0) + x(xa.max)) / 2)}" y="${height - 6}" text-anchor="middle">False positive rate · lower is better</text>`
-      + `<text class="audit-ta" transform="translate(13 ${f((y(0) + y(ya.max)) / 2)}) rotate(-90)" text-anchor="middle">Missed (1 − recall) · lower is better</text>`;
-    // Where the gate could keep a candidate, around the step the picked cycle started from.
+    const ya = RushRateAxes.scale(misses, st.ranges.y, narrow ? 5 : 6);
+    const labelWidth = axis => Math.max(...axis.labels.map(v => v.length)) * 8;
+    const m = { l: Math.max(54, 44 + labelWidth(ya)), t: 20, b: 58 };
+    let count = narrow ? 4 : 6;
+    let xa;
+    // Leave room for percent signs and fractional ticks even on narrow phones.
+    for (; count > 0; count--) {
+      xa = RushRateAxes.scale(fprs, st.ranges.x, count);
+      m.r = Math.max(19, 3 + labelWidth(xa) / 2);
+      if ((width - m.l - m.r) / (xa.ticks.length - 1) >= labelWidth(xa) + 6 || count === 1) break;
+    }
+    const stagger = width - m.l - m.r < labelWidth(xa) + 6;
+    if (stagger) m.b += 16;
+    const left = m.l, right = width - m.r, top = m.t, bottom = height - m.b;
+    const x = v => left + xa.fraction(v) * (right - left);
+    const y = v => bottom - ya.fraction(v) * (bottom - top);
+    const inside = p => xa.contains(p.fpr) && ya.contains(missOf(p));
+    const f = n => Math.round(n * 10) / 10;
+    const pct = v => `${RushRateAxes.percent(v)}%`;
+    const constant = (values, title) => known.length > 1 && values.every(v => Math.abs(v - values[0]) < 1e-12)
+      ? `${title} stayed at ${pct(values[0])}.` : '';
+    syncAxes(ctx, exp, xa, ya, known.filter(p => !inside(p)).length,
+      [constant(fprs, 'FPR'), constant(misses, 'Missed')].filter(Boolean).join(' '));
+    const xTitle = width < 340 ? 'False positive rate' : 'False positive rate · lower is better';
+    const yTitle = narrow ? 'Missed (1 − recall)' : 'Missed (1 − recall) · lower is better';
+    const grid = xa.ticks.map((v, i) => `<line class="audit-tg${v === 0 ? ' is-zero' : ''}" x1="${f(x(v))}" x2="${f(x(v))}" y1="${top}" y2="${bottom}"/><text class="audit-tt" x="${f(x(v))}" y="${bottom + 31 + (stagger && i ? 16 : 0)}" text-anchor="middle">${xa.labels[i]}</text>`).join('')
+      + ya.ticks.map((v, i) => `<line class="audit-tg${v === 0 ? ' is-zero' : ''}" x1="${left}" x2="${right}" y1="${f(y(v))}" y2="${f(y(v))}"/><text class="audit-tt" x="${left - 21}" y="${f(y(v) + 4)}" text-anchor="end">${ya.labels[i]}</text>`).join('')
+      + `<text class="audit-ta" x="${f(width / 2)}" y="${height - 4}" text-anchor="middle">${xTitle}</text>`
+      + `<text class="audit-ta" transform="translate(10 ${f((bottom + top) / 2)}) rotate(-90)" text-anchor="middle">${yTitle}</text>`;
+    // Intersect the tolerance overlay with the visible part of the rate plane.
     let band = '';
     if (slack && pickedFrom) {
       const x1 = x(Math.min(xa.max, pickedFrom.fpr + slack.fpr));
       const y1 = y(Math.min(ya.max, missOf(pickedFrom) + slack.recall));
-      band = `<rect class="audit-band${slack.recorded ? ' is-recorded' : ''}" x="${f(x(0))}" y="${f(y1)}" width="${f(Math.max(2, x1 - x(0)))}" height="${f(Math.max(2, y(0) - y1))}"><title>${slack.recorded ? "The gate's room" : 'What-if tolerance'} for iteration ${picked.k}: missed may rise ${pct(slack.recall)} or false positives ${pct(slack.fpr)} from the step it started from, if the other rate improves</title></rect>`;
+      if (x1 > left && y1 < bottom) {
+        band = `<rect class="audit-band${slack.recorded ? ' is-recorded' : ''}" x="${left}" y="${f(y1)}" width="${f(x1 - left)}" height="${f(bottom - y1)}"><title>${slack.recorded ? "The gate's room" : 'What-if tolerance'} for iteration ${picked.k}. Missed may rise ${pct(slack.recall)} or false positives ${pct(slack.fpr)} if the other rate improves.</title></rect>`;
+      }
     }
-    // Points with the same scores would hide each other: spread each such group sideways so every
-    // point can be seen and picked. The arrows keep the true positions.
+
     const R = { base: 8, kept: 11, try: 10 };
     const plotted = [...steps.map((p) => ({ p, kind: 'step', r: p.c.k === 0 ? R.base : R.kept })),
-      ...tries.filter((t) => t.recall !== null).map((p) => ({ p, kind: 'try', r: R.try }))];
-    const groups = [];
-    plotted.forEach((item) => {
-      const tx = x(item.p.fpr);
-      const ty = y(missOf(item.p));
-      const near = groups.find((list) => list.some((o) => Math.hypot(x(o.p.fpr) - tx, y(missOf(o.p)) - ty) < 14));
-      if (near) near.push(item); else groups.push([item]);
+      ...tries.filter(t => t.recall !== null).map(p => ({ p, kind: 'try', r: R.try }))]
+      .filter(item => inside(item.p));
+    // Never move a measurement. If the numbered tags collide, only move the tag
+    // and connect it to a dot at the actual reading. Arrows use the dot.
+    const anchors = plotted.map(({ p }) => ({ px: x(p.fpr), py: y(missOf(p)) }));
+    const placed = [];
+    const pointers = [];
+    plotted.forEach((item, index) => {
+      const home = anchors[index];
+      Object.assign(item, home);
+      const clear = (pt, taken) => taken.every(o => Math.hypot(pt.px - o.px, pt.py - o.py) >= 25);
+      if (!clear(home, placed)) {
+        search: for (let distance = 29; distance < Math.hypot(width, height); distance += 26) {
+          for (let k = 0; k < 12; k++) {
+            const theta = k * Math.PI / 6;
+            const pt = { px: home.px + distance * Math.cos(theta), py: home.py + distance * Math.sin(theta) };
+            if (pt.px < left || pt.px > right || pt.py < top || pt.py > bottom) continue;
+            if (!clear(pt, placed) || !clear(pt, anchors)) continue;
+            Object.assign(item, pt);
+            item.offset = true;
+            pointers.push(`<line class="audit-leader" x1="${f(home.px)}" y1="${f(home.py)}" x2="${f(pt.px)}" y2="${f(pt.py)}"/><circle class="audit-reading" cx="${f(home.px)}" cy="${f(home.py)}" r="3"/>`);
+            break search;
+          }
+        }
+      }
+      placed.push(item);
     });
-    groups.forEach((list) => list.forEach((item, i) => {
-      item.px = x(item.p.fpr) + (i - (list.length - 1) / 2) * 23;
-      item.py = y(missOf(item.p));
-      item.shared = list.length > 1;
-    }));
     plotted.forEach((item) => {
       const gap = Math.min(...plotted.filter((o) => o !== item).map((o) => Math.hypot(o.px - item.px, o.py - item.py)), 40);
       item.hitR = Math.max(item.r + 2, Math.min(20, gap / 2));
     });
-    const at = (p) => plotted.find((item) => item.p === p) || { px: x(p.fpr), py: y(missOf(p)), r: 3 };
+    const at = p => {
+      const tag = plotted.find(item => item.p === p);
+      return { px: x(p.fpr), py: y(missOf(p)), r: tag && !tag.offset ? tag.r : 3 };
+    };
     // Arrows end at the edge of the point they reach, with a head; a short one keeps its head only.
     const arrow = (p0, p1, cls, head) => {
       const s0 = at(p0), s1 = at(p1);
@@ -898,6 +1007,7 @@
     };
     const idp = String(ctx.idp || 'trade').replace(/[^A-Za-z0-9_-]/g, '');
     const defs = `<defs>
+        <clipPath id="${idp}-plot"><rect x="${left}" y="${top}" width="${Math.max(0, right-left)}" height="${bottom-top}"/></clipPath>
         <marker id="${idp}-ah-kept" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="audit-ah is-kept" d="M0,0.8L9.5,5L0,9.2z"/></marker>
         <marker id="${idp}-ah-try" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="audit-ah is-try" d="M0,0.8L9.5,5L0,9.2z"/></marker>
       </defs>`;
@@ -917,16 +1027,16 @@
         ? `${ring}<circle class="audit-step-pt is-kept" cx="${f(px)}" cy="${f(py)}" r="${r}"/>${num}`
         : `${ring}<circle class="audit-try-pt" cx="${f(px)}" cy="${f(py)}" r="${r}"/>${num}`;
     }).join('');
-    const hits = plotted.map(({ p, kind, px, py, hitR, shared }) => {
+    const hits = plotted.map(({ p, kind, px, py, hitR, offset }) => {
       const k = p.c.k;
       const label = k === 0 ? `Start, ${p.version}` : `Iteration ${k}, ${kind === 'step' ? `kept as ${p.version}` : 'not kept'}`;
-      return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}: missed ${pct(missOf(p))}, false positive rate ${pct(p.fpr)}${shared ? ', the same as a neighbouring point' : ''}. Shows what led to it.`)}"/>`;
+      return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}: missed ${pct(missOf(p))}, false positive rate ${pct(p.fpr)}${offset ? ', label connected to the measured point' : ''}. Shows what led to it.`)}"/>`;
     }).join('');
     // Text only where it helps: the start's name and each kept version, placed off the points and arrows.
     const boxes = plotted.map((item) => ({ x: item.px - item.r - 2, y: item.py - item.r - 2, w: 2 * item.r + 4, h: 2 * item.r + 4 }));
     const lineBoxes = [];
     const reserveLine = (x0, y0, x1, y1) => {
-      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 5));
+      const n = Math.min(250, Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 5)));
       for (let i = 0; i <= n; i += 1) lineBoxes.push({ x: x0 + (x1 - x0) * i / n - 2, y: y0 + (y1 - y0) * i / n - 2, w: 4, h: 4 });
     };
     [...steps.slice(1), ...tries.filter((t) => t.recall !== null && t.from)].forEach((p) => { const s0 = at(p.from), s1 = at(p); reserveLine(s0.px, s0.py, s1.px, s1.py); });
@@ -939,7 +1049,7 @@
           const cx = item.px + sx * (item.r + 6);
           const cy = item.py + sy * (item.r + 12);
           const bx = { x: sx > 0 ? cx : sx < 0 ? cx - w : cx - w / 2, y: cy - 10, w, h: 15 };
-          if (bx.x < m.l || bx.x + bx.w > width - m.r || bx.y < m.t - 6 || bx.y + bx.h > y(0) + 4) continue;
+          if (bx.x < m.l || bx.x + bx.w > width - m.r || bx.y < m.t - 6 || bx.y + bx.h > bottom + 4) continue;
           if (overlaps(boxes, bx) || (!loose && overlaps(lineBoxes, bx))) continue;
           boxes.push(bx);
           return `<text class="${cls}" x="${f(sx > 0 ? bx.x : sx < 0 ? bx.x + w : cx)}" y="${f(cy + 4)}" text-anchor="${sx > 0 ? 'start' : sx < 0 ? 'end' : 'middle'}">${a.esc(text)}</text>`;
@@ -950,7 +1060,7 @@
     const labels = plotted.filter((item) => item.kind === 'step')
       .map((item) => labelAt(item.p.c.k === 0 ? `Start · ${item.p.version}` : item.p.version, item, item.p.c.k === 0 ? 'audit-tl is-base' : 'audit-tl')).join('');
     // "Better" points to the bottom left from the first free corner.
-    const betterSpots = [[x(0) + 4, y(0) - 6, 'start'], [x(xa.max), y(ya.max) + 12, 'end'], [x(0) + 4, y(ya.max) + 12, 'start'], [x(xa.max), y(0) - 6, 'end']];
+    const betterSpots = [[left + 4, bottom - 6, 'start'], [right, top + 12, 'end'], [left + 4, top + 12, 'start'], [right, bottom - 6, 'end']];
     const betterAt = betterSpots.find(([bx, by, anchor]) => !overlaps(boxes, { x: anchor === 'start' ? bx : bx - 70, y: by - 12, w: 70, h: 16 }) && !overlaps(lineBoxes, { x: anchor === 'start' ? bx : bx - 70, y: by - 12, w: 70, h: 16 }));
     const better = betterAt ? `<text class="audit-better" x="${f(betterAt[0])}" y="${f(betterAt[1])}" text-anchor="${betterAt[2]}">↙ better</text>` : '';
     // A re-draw (after Enter or Space, a resize, a new render) keeps the keyboard on its point.
@@ -960,10 +1070,10 @@
     // Dashed lines through the start, using the initial rates as a baseline:
     // a point below and left of both is better than the start on both rates.
     const start = steps[0];
-    const base = start && start.c.k === 0 && missOf(start) !== null
-      ? `<line class="audit-base" x1="${f(x(start.fpr))}" x2="${f(x(start.fpr))}" y1="${f(y(ya.max))}" y2="${f(y(0))}"/><line class="audit-base" x1="${f(x(0))}" x2="${f(x(xa.max))}" y1="${f(y(missOf(start)))}" y2="${f(y(missOf(start)))}"/>`
+    const base = start && start.c.k === 0 && inside(start)
+      ? `<line class="audit-base" x1="${f(x(start.fpr))}" x2="${f(x(start.fpr))}" y1="${f(top)}" y2="${f(bottom)}"/><line class="audit-base" x1="${f(left)}" x2="${f(right)}" y1="${f(y(missOf(start)))}" y2="${f(y(missOf(start)))}"/>`
       : '';
-    svg.innerHTML = `${defs}${grid}${band}${base}${rebases}${legs}${path}${pointMarks}${labels}${better}${hits}`;
+    svg.innerHTML = `${defs}${grid}${band}${base}<g clip-path="url(#${idp}-plot)">${rebases}${legs}${path}</g>${pointers.join('')}${pointMarks}${labels}${better}${hits}`;
     if (keep) {
       const el = svg.querySelector(`[data-trade-k="${keep.k}"][data-trade-kind="${keep.kind}"]`);
       if (el) { el.focus({ preventScroll: true }); ctx.st.focusPoint = null; }
@@ -976,6 +1086,7 @@
         band ? `<span><i class="audit-key-band${slack.recorded ? ' is-recorded' : ''}"></i>${slack.recorded ? `where the gate could keep iteration ${a.esc(picked.k)}’s candidate` : 'where a what-if gate would keep it'}</span>` : '',
         rebased.length ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-rebase" d="M1,5H29"/></svg>measured again by the gate</span>' : '',
         base ? '<span><i class="audit-key-base"></i>the start: below and left of both lines is better on both</span>' : '',
+        pointers.length ? '<span>Lines connect crowded labels to their measured positions</span>' : '',
         '<span>Numbers are iterations</span>'
       ].filter(Boolean).join('');
     }
@@ -1647,7 +1758,7 @@
   // The plot in another part of the page: the Run page's learning curve shows it by default
   // Clicking a point picks that cycle everywhere
   // (Prompt lab graph, Audit); the story's "Open" button calls onPick, so the Run page can open its row.
-  function mountTrade(root, { onPick, opens = 'its iteration' } = {}) {
+  function mountTrade(root, { onPick, onSeriesChange, opens = 'its iteration' } = {}) {
     const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, previewK: null }, idp: root.id || 'trade', opens };
     const pick = (k) => { ctx.st.previewK = null; api()?.select(k); };
     const pointOf = (event) => (event.target instanceof Element ? event.target.closest('[data-trade-k]') : null);
@@ -1662,7 +1773,12 @@
       const openBtn = target.closest('[data-story-open]');
       if (openBtn) { pick(Number(openBtn.dataset.storyOpen)); onPick?.(Number(openBtn.dataset.storyOpen)); return; }
       const seg = target.closest('[data-trade-who]');
-      if (seg) { ctx.st.tradeWho = seg.dataset.tradeWho; root.querySelectorAll('[data-trade-who]').forEach((b) => b.setAttribute('aria-pressed', String(b === seg))); drawTrade(ctx); }
+      if (seg) {
+        ctx.st.tradeWho = seg.dataset.tradeWho;
+        root.querySelectorAll('[data-trade-who]').forEach((b) => b.setAttribute('aria-pressed', String(b === seg)));
+        drawTrade(ctx);
+        onSeriesChange?.();
+      }
     });
     root.addEventListener('change', (event) => {
       const select = event.target instanceof Element ? event.target.closest('[data-trade-tol]') : null;
