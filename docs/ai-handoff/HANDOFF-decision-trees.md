@@ -279,3 +279,8 @@ Attila (16:11 UTC) is switching this work to an Opus 5.5 session once the techni
 - The repository is public: no home paths, user names, host names or service labels in tracked files (`tests/test_public_hygiene.py`). Machine notes go in `local-notes/`.
 - On the RUSH machine: pass only the OpenAI and Gemini keys, in memory, point `RUSH_DB_URL` away from the shared database, set `RUSH_PORTABLE=1`, and work in the separate experiment checkout, not the service checkout.
 
+## Update, 21 December 2026 (evening): zero-shot Decisions baseline
+
+- Asked for by the project owner after the Decisions API tree walks: one question per image to each Decisions API, no policy and no tree, on both areas, documented and measured as a run. Built on branch `claude/project-thread-8i5h30` (PR 16): `pipeline/providers/decisions.py` (one-question client for both APIs, `predicate`/`noul` and `choice`), `scripts/run_zero_shot_baseline.py` (records in `data/zero-shot/<run id>/`), tests in `tests/test_zero_shot_baseline.py`, write-up `docs/zero-shot-baseline.md`.
+- Checked first: OpenAI still has only `gpt-6-luna` for Decisions (no newer version), and our request matches its guide and sends the image. MNIST digits go out at 28 px, a suspect for OpenAI's weak MNIST tree walks; the zero-shot run tests it.
+- Left: fill the Results section of `docs/zero-shot-baseline.md` from the run records, and add the rows to the tree versus graph comparison.

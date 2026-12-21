@@ -95,6 +95,10 @@ Each run summary has `drafter_funnel`, which counts where each cycle stopped: no
 
 Why a tree run is slower than a graph run, call by call, what changed (`--concurrency` is calls in flight per judge on the tree runner since PR 10 `5eefd1d`), and what turning Luna's reasoning off does: [docs/speed-tree-vs-graph.md](docs/speed-tree-vs-graph.md).
 
+### Zero-shot baseline: one question to a Decisions API (21 December 2026)
+
+The out-of-the-box test the tree and the graph have to beat: each image sent once to OpenAI's or Google's Decisions API with one question and nothing else ("Is this image AI-generated ...?" as P(yes), or a choice over the digits 0 to 9 with probabilities), scored on the same validation and benchmark images as the tree walks and graph reads. Method, commands and results: [docs/zero-shot-baseline.md](docs/zero-shot-baseline.md); runner `scripts/run_zero_shot_baseline.py`, records in `data/zero-shot/`.
+
 ### Iterations, cycles and the size of each step (Attila, 20 December 2026)
 
 Attila (22:47 UTC): "only grow the policy as one or two rules at a time, per iteration of the 10 or 20 in the full cycle", and "we can have multiple cycles". The names used from here on:
