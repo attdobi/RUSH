@@ -70,7 +70,7 @@ Since 2026-12-20 the drafter sees the images by default (`--drafter-context text
 
 ### Images per call
 
-`--batch-size` sets how many images share one judge call (graph loop default 10), `--batch-size-for model=N` overrides it per judge, and `--batch-order mixed` (default) keeps a call from holding one class from one source. Measured on 200 development images in mixed batches (2026-12-20), right of 200: Gemini 3.1 Flash-Lite 168 at one image per call, 154 at 10, 140 at 25, 125 at 50; GPT-6 Luna low 118 at one, 153 at 10, 155 at 25, 144 at 50. Batching cuts cost per 1,000 images about 2.5 to 6 times, but it hurts Gemini and helps Luna, so use `--batch-size 10 --batch-size-for google/gemini-3.1-flash-lite=1`.
+**Images per API request.** The KG loop uses 10 per judge. In **Run → Custom settings → Images per API request**, choose a different limit for each provider. The CLI equivalents are `--batch-size 10` and overrides such as `--batch-size-for google/gemini-3.1-flash-lite=20`. Keep the order mixed. The [200-image pilot](docs/FINDINGS-round-one.md#what-we-learned-about-batching-cost-and-noise) found that Gemini lost accuracy as requests got larger. Luna did best at 25 in that pilot. Neither 20 nor batched Haiku has a paired quality result yet. The [new study plan](docs/experiment-plan.md#compare-10-and-20-images-per-request) separates this test from policy optimization.
 
 ### The gate: recall and FPR, not F1
 
@@ -178,7 +178,7 @@ The UI uses the RUSH HTTP server for run history, evaluation and labeling. The A
 
 The [model note](docs/model-check.md) records the official sources, the recommended defaults and the benchmark design. The catalog was checked against the provider pages on 18 December 2026. It holds the current OpenAI tiers (GPT 6 Luna, 6.1 Terra, 6.2 Sol and 6.3 Astra), the current Claude tiers (Haiku, Sonnet and Opus 5.5, and Fable 5.2) and the current Gemini tiers (3.5 Flash Lite, 3.8 Flash, Helium, 4 Neon and 4 Carbon) as hosted judges, drafters and critics. Gemini drafting accepts text only. Qwen3.8 27B and Qwen4 35B A3B are local judge candidates.
 
-The website starts with `openai/gpt-6-luna-low` and `google/gemini-3.1-flash-lite`. Haiku 5.5 remains selectable. The separate [third-vote experiment](scripts/score_graph_ties.py) calls it only on disagreements between two valid full-graph votes. Selecting a third judge on the regular panel runs that judge on every image. Local models are optional.
+The website starts with `openai/gpt-6-luna-low`, `google/gemini-3.1-flash-lite` and `anthropic/claude-haiku-5-5-low`. All three judge every image. The separate [third-vote experiment](scripts/score_graph_ties.py) calls it only on disagreements between two valid full-graph votes. Selecting a third judge on the regular panel runs that judge on every image. Local models are optional.
 
 For **two RTX 3090s**, test Qwen3.8 27B in place of Qwen2.5 VL 7B with Gemma 4 26B A4B QAT as the common second judge. Try Qwen4 separately across both cards. Confirm exact model IDs, vision projectors, device placement, JSON parsing and peak memory. Start at one request per model. Evaluate full and compressed prompts separately.
 
@@ -246,11 +246,13 @@ Use an LM Studio OpenAI compatible server. Set `RUSH_LOCAL_BASE_URL` when it dif
 
 ### Token costs and batching
 
-The OpenAI bulk provider can send several images in one request. Evaluate any batching change on paired examples. The ledger prices the whole request at its context tier and allocates the cost across images. Local image judges use one image per request. Provider caches bill according to reported usage. Claude reports cache counts separately, while OpenAI and Google include their cached reads in prompt counts. See [model costs](docs/model-check.md) for applicable discounts, cache writes and context thresholds.
+OpenAI, Gemini and Anthropic standard KG judges each send one policy followed by image blocks with temporary IDs. The model returns one JSON item per image. A missing, duplicate or invalid answer is recorded as an error for the affected image. A failed batch never fans out into individual retries. A short final group may be smaller than the limit. A one-item recheck can still require one image. The ledger prices each request once at its full context tier and allocates usage across the images, including paid failures. Keep unanswered counts beside quality metrics. See [the image selection and gate logic](docs/drafter-and-gate.md).
+
+[OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) and [Gemini](https://ai.google.dev/gemini-api/docs/caching) can cache a matching prefix automatically. The [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) judge requests a cache breakpoint on the shared instructions and policy by default. Set `--anthropic-prompt-cache off` to omit it. Cache hits depend on provider eligibility. No asynchronous provider batch job or discount is assumed. Inspect reported usage and actual request counts under **Run history → Judge requests, prompt caching and cost**. The [price notes](docs/model-check.md) explain context tiers.
 
 ### Label cache
 
-The label cache in Postgres is separate from token caching. It identifies a vote by image hash, prompt hash and model ID. The prompt hash includes the policy render, instructions, schema and runtime settings. Pin the exact model revision when collecting paper results. A provider alias can move between runs.
+Saved answers are off by default in the web launcher. Batched judges bypass the label cache for both reads and writes, including a one-image tail. For single-image judges, the label cache in Postgres is separate from token caching. It identifies a vote by image hash, prompt hash and model ID. The prompt hash includes the policy render, instructions, schema and runtime settings. Pin the exact model revision when collecting paper results. A provider alias can move between runs.
 
 At temperature zero the cache can serve a single recorded vote. Other settings require three samples and use a majority vote. Inspect the cache marker and self disagreement rate in `label_votes.jsonl`. A cache hit creates no new billed call. If Postgres is unavailable a live run can still issue paid requests. Dry runs leave the database untouched. See [the cache implementation](pipeline/label_cache.py) and [schema](pipeline/labelstore/schema.sql).
 

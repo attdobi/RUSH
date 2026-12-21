@@ -33,6 +33,7 @@ from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
 )
+from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -387,6 +388,7 @@ class GeminiClient(LabelClient):
         if len(requests) == 1:
             return [self.label(requests[0])]
 
+        validate_group(requests)
         prepared_images = [
             prepare_image_for_labeling(
                 request.image_path,
@@ -396,32 +398,20 @@ class GeminiClient(LabelClient):
             for request in requests
         ]
         ontology = get_ontology(requests[0].area)
-        system_prompt = ontology.system_prompt.replace(
-            "classify a single image",
-            "classify each supplied image independently",
-        ).replace(
-            "Return EXACTLY one JSON object. No prose, no markdown fences.",
-            "Return EXACTLY one JSON object with an items array. No prose, no markdown fences.",
-        )
-        text = (
-            f"{system_prompt}\n\n"
-            f"{ontology.user_instructions}\n\n"
-            "BATCH MODE. Classify each image below independently against the "
-            "same policy document. Return one JSON object {\"items\": [...]} with "
-            "one item per image, in input order, each echoing its image_id "
-            "exactly.\n\n"
-            f"[POLICY DOCUMENT]\n{requests[0].policy_markdown}\n"
-        )
+        system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown)
+        text = f"{system_prompt}\n\n{user_text}"
         parts: list[dict[str, Any]] = [{"text": text}]
-        for idx, (request, prepared) in enumerate(zip(requests, prepared_images, strict=True),
-                                                  start=1):
-            parts.append({"text": f"IMAGE {idx} image_id={request.image_id}"})
+        for idx, prepared in enumerate(prepared_images, start=1):
+            parts.append({"text": batch_caption(idx)})
             parts.append({"inline_data": {"mime_type": prepared.mime_type,
                                           "data": prepared.to_base64()}})
         contents = [{"role": "user", "parts": parts}]
         api_params = self._build_api_params(contents=contents, ontology=ontology)
         item_schema = ontology.schema_copy()
         item_schema.setdefault("properties", {})["image_id"] = {"type": "string"}
+        item_schema["properties"]["label"]["enum"] = list(ontology.l1_classes)
+        if "property_ordering" in item_schema:
+            item_schema["property_ordering"] = ["image_id", *item_schema["property_ordering"]]
         required = list(item_schema.get("required") or [])
         if "image_id" not in required:
             item_schema["required"] = ["image_id", *required]
@@ -465,8 +455,7 @@ class GeminiClient(LabelClient):
                     prepared=prepared,
                     raw_payload={
                         "request_model": api_params.get("model"),
-                        "batch_size": len(requests),
-                        "contents": strip_image_bytes(api_params.get("contents")),
+                        "request_image_count": len(requests),
                     },
                     justification=(
                         "Gemini batch provider error; abstaining without label "
@@ -484,21 +473,6 @@ class GeminiClient(LabelClient):
         if input_tokens is None and output_tokens is None:
             logger.info("usage_unknown for %s batch_size=%s", requests[0].model_id,
                         len(requests))
-        total_cost = compute_call_cost(
-            requests[0].model_id,
-            input_tokens,
-            output_tokens,
-            image_count=len(requests),
-            cached_input_tokens=cached_tokens,
-        )
-        per_image_cost = None if total_cost is None else total_cost / len(requests)
-
-        def allocate(count: int | None, index: int) -> int | None:
-            if count is None:
-                return None
-            share, remainder = divmod(count, len(requests))
-            return share + int(index < remainder)
-
         parsed = self._extract_parsed_json(response)
         if parsed is None:
             try:
@@ -506,77 +480,9 @@ class GeminiClient(LabelClient):
             except (ValueError, TypeError):
                 parsed = None
         items = parsed.get("items") if isinstance(parsed, dict) else None
-        if not isinstance(items, list):
-            return [
-                abstain_response(
-                    image_id=request.image_id,
-                    model_id=request.model_id,
-                    error="parse_failed",
-                    latency_ms=elapsed,
-                    attempts=attempts_holder["n"],
-                    prepared=prepared,
-                    raw_payload=raw_payload,
-                    justification=(
-                        "Gemini returned no items array for the batch; abstaining "
-                        "to keep the vote out of consensus."
-                    ),
-                    usage={
-                        "input_tokens": allocate(input_tokens, idx),
-                        "output_tokens": allocate(output_tokens, idx),
-                        "cached_input_tokens": allocate(cached_tokens, idx),
-                        "request_input_tokens": input_tokens,
-                        "cost_usd": per_image_cost,
-                    },
-                )
-                for idx, (request, prepared) in enumerate(
-                    zip(requests, prepared_images, strict=True)
-                )
-            ]
-
-        by_id = {
-            str(item.get("image_id")): item
-            for item in items
-            if isinstance(item, dict) and item.get("image_id") is not None
-        }
-        responses: list[LabelResponse] = []
-        for idx, (request, prepared) in enumerate(zip(requests, prepared_images, strict=True)):
-            item = by_id.get(request.image_id)
-            if item is None and idx < len(items) and isinstance(items[idx], dict):
-                item = items[idx]
-            if item is None:
-                item = {}
-            fields = coerce_label_fields(item, ontology)
-            responses.append(
-                LabelResponse(
-                    image_id=request.image_id,
-                    model_id=request.model_id,
-                    label=fields["label"],
-                    l2_label=fields["l2_label"],
-                    justification=fields["justification"] or "no justification provided",
-                    confidence=fields["confidence"],
-                    difficulty=fields["difficulty"],
-                    is_boundary=fields["is_boundary"],
-                    raw_provider_payload=raw_payload,
-                    error=None,
-                    latency_ms=elapsed,
-                    attempts=attempts_holder["n"],
-                    prepared_image_sha256=prepared.sha256,
-                    prepared_image_width=prepared.width,
-                    prepared_image_height=prepared.height,
-                    prepared_image_mime_type=prepared.mime_type,
-                    prepared_image_byte_size=prepared.byte_size,
-                    input_tokens=allocate(input_tokens, idx),
-                    output_tokens=allocate(output_tokens, idx),
-                    cached_input_tokens=allocate(cached_tokens, idx),
-                    request_input_tokens=input_tokens,
-                    cost_usd=per_image_cost,
-                    is_boundary_between=fields["is_boundary_between"],
-                    policy_citations=fields["policy_citations"],
-                    policy_quotes=fields["policy_quotes"],
-                    justification_too_long=fields["justification_too_long"],
-                )
-            )
-        return responses
+        return batch_results(requests, prepared_images, ontology, items, raw_payload,
+                             elapsed=elapsed, attempts=attempts_holder["n"],
+                             inputs=input_tokens, outputs=output_tokens, cached=cached_tokens)
 
     # ------------------------------------------------------------------
     # Response helpers

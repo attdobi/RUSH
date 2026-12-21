@@ -1467,7 +1467,8 @@ def test_luna_keeps_context_tier_and_cache_writes_in_batch(label_request):
     from dataclasses import replace
 
     model_id = "openai/gpt-6-luna-low"
-    answer = _fake_openai_response('{"items":[' + VALID_JSON_RESPONSE + ',' + VALID_JSON_RESPONSE + ']}')
+    items = [{**json.loads(VALID_JSON_RESPONSE), "image_id": key} for key in ("img001", "img002")]
+    answer = _fake_openai_response(json.dumps({"items": items}))
     answer.usage.prompt_tokens = 300001
     answer.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=5000, cache_write_tokens=1001)
     fake = _RecordingOpenAIClient(answer)
@@ -1475,6 +1476,7 @@ def test_luna_keeps_context_tier_and_cache_writes_in_batch(label_request):
     result = build_client(model_id, client=fake).batch_label(batch)
     assert fake.calls[0]["model"] == "gpt-6-luna"
     assert fake.calls[0]["reasoning_effort"] == "low"
+    assert [r.image_id for r in result] == ["0", "1"] and all(r.error is None for r in result)
     assert all(item.request_input_tokens == 300001 for item in result)
     assert sum(item.cache_creation_input_tokens for item in result) == 1001
     assert sum(item.input_tokens for item in result) == 300001
@@ -1562,7 +1564,7 @@ def test_gemini_batch_is_one_call_with_an_items_array(label_request):
 
     model_id = "google/gemini-3.1-flash-lite"
     one = json.loads(VALID_JSON_RESPONSE)
-    items = [{**one, "image_id": "b"}, {**one, "image_id": "a"}]  # out of order on purpose
+    items = [{**one, "image_id": "img002", "label": "not_gen_ai"}, {**one, "image_id": "img001"}]
     answer = _fake_gemini_response(json.dumps({"items": items}))
     answer.usage_metadata.cached_content_token_count = 100
     fake = _RecordingGeminiClient(answer)
@@ -1571,10 +1573,11 @@ def test_gemini_batch_is_one_call_with_an_items_array(label_request):
     assert len(fake.calls) == 1
     parts = fake.calls[0]["contents"][0]["parts"]
     assert "BATCH MODE" in parts[0]["text"] and "[POLICY DOCUMENT]" in parts[0]["text"]
-    assert [p.get("text") for p in parts[1::2]] == ["IMAGE 1 image_id=a", "IMAGE 2 image_id=b"]
+    assert [p.get("text") for p in parts[1::2]] == ["IMAGE 1 image_id=img001", "IMAGE 2 image_id=img002"]
     schema = fake.calls[0]["config"]["response_schema"]
     assert schema["properties"]["items"]["items"]["required"][0] == "image_id"
     assert [r.image_id for r in result] == ["a", "b"] and {r.error for r in result} == {None}
+    assert [r.label for r in result] == ["gen_ai", "not_gen_ai"]
     assert sum(r.input_tokens for r in result) == 250
     assert all(r.request_input_tokens == 250 for r in result)
     assert sum(r.cost_usd for r in result) > 0

@@ -20,7 +20,9 @@ from pipeline.io_paths import RUN_ID_PATTERN
 from pipeline.scoring import run_scoring
 from pipeline.scoring.cost_ledger import build_model_speed_summary
 
-from ._safety import APIError, apply_study_schedule, experiment_launch_settings, utcnow_iso
+from ._safety import (
+    APIError, EXPERIMENT_IMAGES_PER_CALL, apply_study_schedule, experiment_launch_settings, utcnow_iso,
+)
 from .demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA
 
 _ARCHIVE_PREFIX = "_"
@@ -639,6 +641,19 @@ class RunRegistry:
             from . import study
 
             argv.extend(study.arguments())
+        else:
+            # Only selected hosted judges receive per-model overrides. Local
+            # models retain the runner's single-image dispatch.
+            sizes = request["images_per_call"]
+            overrides = []
+            for model in request["models"]:
+                size = sizes.get(model.split("/", 1)[0])
+                if size is not None and size != EXPERIMENT_IMAGES_PER_CALL:
+                    overrides.append(f"{model}={size}")
+            argv.extend(["--batch-size", str(EXPERIMENT_IMAGES_PER_CALL),
+                         "--anthropic-prompt-cache", "on" if request["anthropic_prompt_cache"] else "off"])
+            if overrides:
+                argv.extend(["--batch-size-for", ",".join(overrides)])
         if request.get("seed") is not None:
             argv.extend(["--seed", str(request["seed"])])
         if request.get("compressed_models"):
@@ -690,6 +705,7 @@ class RunRegistry:
                 key: request.get(key)
                 for key in (
                     "seed", "k_max", "batch_n", "study_batch_n", "test_n", "max_changes",
+                    "images_per_call", "anthropic_prompt_cache",
                     "max_anchors", "max_aligned_anchors", "epsilon",
                     "gate_objective", "gate_recall_tol", "gate_fpr_tol",
                     "gate_model", "gate_mode", "gate_persona", "drafter_model",

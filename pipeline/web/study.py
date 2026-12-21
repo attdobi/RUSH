@@ -11,7 +11,9 @@ PLAN = REPO_ROOT / "data/split-plans/local/GenAI-development-80-200.json"
 FINGERPRINT = "a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9"
 MANIFEST_HASH = "876e4a9c2cdea869b5066b3d9557f33184c736424e14a4ba53a85982d5352584"
 SCHEDULES = (20, 40)
+LUNA = "openai/gpt-6-luna-low"
 GEMINI = "google/gemini-3.1-flash-lite"
+HAIKU = "anthropic/claude-haiku-5-5-low"
 
 
 def available(area: str) -> bool:
@@ -32,7 +34,7 @@ def settings(area: str, n: int) -> dict:
         raise ValueError("Choose an available GenAI development schedule (20 or 40).")
     return {
         "study_batch_n": n, "seed": 42, "policy_version": "v0.1",
-        "models": ["openai/gpt-6-luna-low", GEMINI],
+        "models": [LUNA, GEMINI, HAIKU],
         "drafter_model": "openai/gpt-6.3-astra-medium", "drafter_context": "text_and_images",
         "strategy": "impurity_focus", "max_changes": 1, "max_anchors": 10,
         "max_aligned_anchors": 5, "label_cache": False, "compressed_models": [],
@@ -45,4 +47,4 @@ def settings(area: str, n: int) -> dict:
 
 def arguments() -> list[str]:
     return ["--manifest", str(GENAI_PORTABLE_MANIFEST), "--split-plan", str(PLAN),
-            "--draft-attempts", "1", "--batch-size", "10", "--batch-size-for", f"{GEMINI}=1"]
+            "--draft-attempts", "1", "--batch-size", "10", "--anthropic-prompt-cache", "on"]

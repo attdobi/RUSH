@@ -532,3 +532,19 @@ main #experiment .experiment-live-card .experiment-live-table .experiment-live-r
   main #experiment .preset-actions button {min-height:44px}
   main #experiment .experiment-live-card .experiment-live-cancel {min-height:44px}
 }
+
+/* Keep provider request limits distinct from the number of training examples. */
+#experiment .judge-batches {margin-top:16px;border-top:1px solid var(--line);padding:14px 0 0}
+#experiment .judge-batches summary {cursor:pointer;font-size:16px;font-weight:650;line-height:1.6}
+#experiment #requestPreview {display:inline-block;margin-inline-start:.3em;color:var(--muted);font-size:15px;font-weight:500}
+#experiment .judge-batches .config-note {margin:10px 0;line-height:1.5;max-width:75ch}
+#experiment .request-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:16px;padding:10px 0}
+#experiment .request-fields label {display:grid;gap:6px;min-width:0;font:600 15px/1.4 var(--font-sans)}
+#experiment .request-fields select {width:100%;margin:0;max-width:none;min-height:44px;font-size:16px}
+#experiment .request-fields small {font:450 14px/1.4 var(--font-sans);color:var(--muted)}
+#experiment #requestTotals {font-weight:600;color:var(--text)}
+#experiment .judge-batches .checkbox-label {display:flex;align-items:center;gap:.65em;padding:8px 0;font-size:15px}
+#experiment .request-ledger {margin:14px 0;overflow-wrap:anywhere}
+#experiment .request-ledger summary {font-weight:600;cursor:pointer}
+#experiment .request-ledger article {padding:12px 0;border-top:1px solid var(--line)}
+#experiment .request-ledger p {font:450 15px/1.55 var(--font-sans);margin:6px 0}

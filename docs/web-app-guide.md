@@ -90,6 +90,10 @@ More in this repository: the [Prompt lab review guide](prompt-lab.md) has step b
 
 Choose a knowledge graph experiment. In **Custom settings**, open **Evaluation and label noise** for the recall and false positive rate limits. The default metric rule uses three percentage points per rate, with at least one image of slack. Legacy macro F1 uses a single minimum gain instead. **Edit panel** lists every judge, including checked judges hidden by a filter. The panel estimate excludes drafting, screening and repeated calls. **Allow paid calls** starts unchecked.
 
+Open **Images per API request** to choose 2, 5, 10 or 20 independently for OpenAI, Google Gemini and Anthropic Claude. The default is 10. **Validation set size** counts all images in one pass. **Training batch** counts the examples for one learning step. The estimate updates as you change the panel, validation size or request limits. A warning appears if the development pool cannot supply that validation set and leave room for training.
+
+For new runs, open **Judge requests, prompt caching and cost** to compare requested limits with actual request sizes, reported cache tokens and recorded spend per judge and pass. Provider caching can save work on the repeated instructions. Batched judges always produce new decisions. Historical records without request telemetry stay unlabeled.
+
 When the frozen GenAI development plan is installed, two study schedules appear. Each uses the same ordered 80 training images and 200 separate validation images. Choose four batches of 20 or two of 40. Each selection is a separate experiment. The benchmark stays closed.
 
 **Run history** shows each proposal, its effect by reader, and why it was kept or dropped. Open **Prompt lab → Graph** to see the policy the selected run retained. For instance, MNIST v9.2 was accepted in run 9 at iteration 2. A larger number does not rank policy quality. Run 13 retained its handwritten starting policy v0.1. Browse an older version, then use **Back to Run** to restore the selected run’s final policy. **Audit** downloads the run or an iteration with its recorded settings.

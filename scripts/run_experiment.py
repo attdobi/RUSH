@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -87,6 +88,7 @@ _STOP_REQUESTED = False
 # set once in main() and appended to every child argv (see _run_child).
 _COMPRESSED_MODELS_ARG: str = ""
 _BATCH_SIZE_FOR_ARG: str = ""
+_ANTHROPIC_PROMPT_CACHE = "on"
 # Cross-run label cache for ordinary live reads. Rechecking a changed
 # decision requires fresh votes on both sides of the comparison.
 _LABEL_CACHE_ARG: bool = False
@@ -133,17 +135,37 @@ def _run_dir(run_id: str) -> Path:
     return ROOT / "data" / "runs" / run_id
 
 
+def _run_manifest(run_id: str) -> dict:
+    path = _run_dir(run_id) / "run_manifest.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
 def _run_cost(run_id: str) -> float:
-    manifest = _run_dir(run_id) / "run_manifest.json"
-    if not manifest.exists():
-        return 0.0
-    total = (
-        json.loads(manifest.read_text(encoding="utf-8"))
-        .get("per_model_timing", {})
-        .get("total", {})
-        or {}
-    )
-    return round(float(total.get("total_cost_usd") or 0.0), 6)
+    """Include paid failures and preserve recorded spend if a child was interrupted."""
+    manifest = _run_manifest(run_id)
+    amount = (manifest.get("cost") or {}).get("total_cost_usd")
+    if amount is None:
+        amount = ((manifest.get("per_model_timing") or {}).get("total") or {}).get("total_cost_usd")
+    if amount is None or not manifest.get("finished_at"):
+        amount = max(amount or 0, _sum_jsonl_cost(_run_dir(run_id) / "costs.jsonl"))
+    return round(float(amount), 6)
+
+
+def _request_record(run_id: str, label: str) -> dict | None:
+    """Only aggregate provider evidence, scoped to one pass. No per-image records."""
+    cost = _run_manifest(run_id).get("cost") or {}
+    keys = ("physical_requests", "request_size_histogram", "unverified_request_groups",
+            "total_cached_input_tokens", "total_cache_write_tokens", "total_cost_usd",
+            "priced_images", "images")
+    models = {m: {k: row.get(k) for k in keys}
+              for m, row in (cost.get("per_model") or {}).items()
+              if "request_size_histogram" in row}
+    if models:
+        return {"run_id": run_id, "label": label, "models": models}
+    return None
 
 
 class ExperimentStopped(Exception):
@@ -151,6 +173,14 @@ class ExperimentStopped(Exception):
 
     def __init__(self, label: str, run_id: str | None = None):
         super().__init__(label)
+        self.run_id = run_id
+
+
+class LabelPassFailed(RuntimeError):
+    """A failed pass may still contain chargeable usage."""
+
+    def __init__(self, message: str, run_id: str):
+        super().__init__(message)
         self.run_id = run_id
 
 
@@ -179,7 +209,7 @@ def _billing_refusals(votes_path: Path) -> list[str]:
                     row = json.loads(line)
                 except ValueError:
                     continue
-                error = str(row.get("error") or "")
+                error = str(row.get("error") or row.get("reason") or "")
                 if BILLING_REFUSAL_MARK in error:
                     found.append(f"{row.get('model_id')}: {error}"[:200])
     except OSError:
@@ -327,7 +357,8 @@ def _run_child(
     global _CURRENT_CHILD
     t0 = time.monotonic()
     proc = subprocess.Popen(
-        argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**os.environ, "RUSH_ANTHROPIC_PROMPT_CACHE": _ANTHROPIC_PROMPT_CACHE},
     )
     _CURRENT_CHILD = proc
     # Reader threads keep the pipes drained (a chatty child must never block
@@ -369,21 +400,23 @@ def _run_child(
         # Surface the terminated child's run id so its partial spend still
         # lands in the experiment's cost total.
         partial = _last_json_object(stdout) or {}
-        raise ExperimentStopped(label, run_id=partial.get("run_id"))
+        raise ExperimentStopped(label, run_id=partial.get("run_id") or child_run_id)
+    refusals = _billing_refusals(votes_path) + _billing_refusals(votes_path.with_name("errors.jsonl"))
+    if refusals:
+        raise BillingRefused(label, f"{len(refusals)} refusal(s), first {refusals[0]}",
+                             run_id=child_run_id)
     payload = _last_json_object(stdout)
     if payload is None or not payload.get("run_id"):
         sys.stderr.write(stdout[-1500:] + "\n" + stderr[-1500:] + "\n")
-        raise RuntimeError(
-            f"[experiment] child '{label}' produced no run payload (exit {proc.returncode})"
+        raise LabelPassFailed(
+            f"[experiment] child '{label}' produced no run payload (exit {proc.returncode})",
+            child_run_id,
         )
     if payload.get("fatal_error"):
-        raise RuntimeError(
-            f"[experiment] child '{label}' failed fatally: {payload['fatal_error']}"
+        raise LabelPassFailed(
+            f"[experiment] child '{label}' failed fatally: {payload['fatal_error']}",
+            child_run_id,
         )
-    refusals = _billing_refusals(votes_path)
-    if refusals:
-        raise BillingRefused(label, f"{len(refusals)} call(s), first {refusals[0]}",
-                             run_id=payload.get("run_id"))
     payload["_wall_s"] = round(time.monotonic() - t0, 1)
     return payload
 
@@ -682,6 +715,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Calls in flight per provider in each labeling run (default 8).")
     ap.add_argument("--batch-size", type=int, default=10,
                     help="Images per provider batch inside child runs.")
+    ap.add_argument("--anthropic-prompt-cache", choices=("on", "off"), default="on",
+                    help="Cache the shared Anthropic instructions and policy prefix for judge requests.")
     ap.add_argument("--batch-size-for", default="",
                     help="Images per call for named judges, overriding --batch-size: "
                          "model=N[,model=N]. Measured 2026-12-20 on 200 development images "
@@ -810,7 +845,8 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --batch-size-for names judges outside --models: "
               + ", ".join(unknown_batch), file=sys.stderr)
         return 2
-    global _BATCH_SIZE_FOR_ARG
+    global _BATCH_SIZE_FOR_ARG, _ANTHROPIC_PROMPT_CACHE
+    _ANTHROPIC_PROMPT_CACHE = args.anthropic_prompt_cache
     _BATCH_SIZE_FOR_ARG = ",".join(f"{m}={n}" for m, n in sorted(batch_size_for.items()))
     global _LABEL_CACHE_ARG
     _LABEL_CACHE_ARG = bool(args.label_cache)
@@ -967,6 +1003,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_reask": args.gate_reask,
         "batch_size": args.batch_size,
         "batch_size_for": batch_size_for,
+        "anthropic_prompt_cache": args.anthropic_prompt_cache,
         "gate_basis": args.gate_basis if args.gate_objective == "recall_fpr" else "common",
         "strategy": args.strategy,
         "fp_cost": args.fp_cost,
@@ -1044,9 +1081,9 @@ def main(argv: list[str] | None = None) -> int:
         state["cost_usd_total"] = round(state["cost_usd_total"] + (amount or 0.0), 6)
 
     def _progress_phase(base: str) -> Callable[[int, int, float], None]:
-        # Live sub-phase while a child labels: "<base> · 137/500 calls · $0.42".
+        # Live sub-phase while a child labels: "<base> · 137/500 judgments · $0.42".
         def _cb(done: int, total: int, cost: float) -> None:
-            note = f"{base} · {done}/{total} calls"
+            note = f"{base} · {done}/{total} judgments"
             if live and cost > 0:
                 note += f" · ${cost:.2f}"
             _phase(note)
@@ -1058,6 +1095,22 @@ def main(argv: list[str] | None = None) -> int:
         exp.merge_disk_reviews(ROOT, state)
         state["store_synced"] = exp_store.try_sync_state(state) if live else False
         exp.write_state(ROOT, state)
+
+    def _label_pass(**kwargs) -> dict:
+        try:
+            result = _run_child(**kwargs)
+        except (LabelPassFailed, ExperimentStopped) as exc:
+            if exc.run_id:
+                record = _request_record(exc.run_id, kwargs["label"] + " (interrupted)")
+                if record:
+                    state.setdefault("judge_requests", []).append(record)
+                if isinstance(exc, LabelPassFailed):
+                    _add_cost(_run_cost(exc.run_id))  # stop handler accounts for ExperimentStopped
+            raise
+        record = _request_record(result["run_id"], kwargs["label"])
+        if record:
+            state.setdefault("judge_requests", []).append(record)
+        return result
 
     def _ingest(run_id: str) -> None:
         if live:
@@ -1131,7 +1184,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # ---- k=0 baseline: score the starting generator on the test partition
         _phase(f"cycle 0/{args.k_max}: baseline eval of {base_version} on the validation (gate) set ({len(test_ids)})")
-        baseline = _run_child(
+        baseline = _label_pass(
             models=models, area=area, sample_ids=test_ids, manifest=manifest,
             concurrency=args.concurrency, batch_size=args.batch_size, live=live,
             policy_version=base_version, label="baseline validation (gate) eval",
@@ -1268,7 +1321,7 @@ def main(argv: list[str] | None = None) -> int:
             cycle["train_ids"] = train_ids
             _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
                    f"under {under}")
-            train_run = _run_child(
+            train_run = _label_pass(
                 models=models, area=area, sample_ids=train_ids, manifest=manifest,
                 concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                 policy_version=state["current_version"], label=f"k{k} train batch",
@@ -1568,7 +1621,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = (f"cycle {k}/{args.k_max}: screening draft {attempt}/{draft_attempts} "
                         f"on the training batch ({len(train_ids)})")
                 _phase(note)
-                run = _run_child(
+                run = _label_pass(
                     models=models, area=area, sample_ids=train_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"], policy_dir=screen_dir,
@@ -1814,7 +1867,7 @@ def main(argv: list[str] | None = None) -> int:
                             f"{state['current_version']} on fresh validation (gate) images "
                             f"({len(gate_test_ids)})"
                         )
-                        incumbent_run = _run_child(
+                        incumbent_run = _label_pass(
                             models=models, area=area, sample_ids=gate_test_ids,
                             manifest=manifest, concurrency=args.concurrency,
                             batch_size=args.batch_size, live=live,
@@ -1849,7 +1902,7 @@ def main(argv: list[str] | None = None) -> int:
                     removed=gate_removed,
                 )
                 _phase(f"cycle {k}/{args.k_max}: evaluating candidate on the validation (gate) set ({len(gate_test_ids)})")
-                cand_run = _run_child(
+                cand_run = _label_pass(
                     models=models, area=area, sample_ids=gate_test_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"],
@@ -1898,7 +1951,7 @@ def main(argv: list[str] | None = None) -> int:
                         note = (f"cycle {k}/{args.k_max}: re-asking {len(reask_ids)} "
                                 f"flipped gate images, {side} version, reading {reading}")
                         _phase(note)
-                        rerun = _run_child(
+                        rerun = _label_pass(
                             models=models, area=area, sample_ids=reask_ids,
                             manifest=manifest, concurrency=args.concurrency,
                             batch_size=args.batch_size, live=live,
@@ -2198,7 +2251,7 @@ def main(argv: list[str] | None = None) -> int:
                 plan.append(("final", state["current_version"]))
             for tag, version in plan:
                 _phase(f"locked benchmark readout: {version} on the holdout pool ({len(holdout_ids)})")
-                run = _run_child(
+                run = _label_pass(
                     models=models, area=area, sample_ids=holdout_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=version, allow_holdout=True,
@@ -2233,7 +2286,7 @@ def main(argv: list[str] | None = None) -> int:
             for tag, version in plan:
                 _phase(f"benchmark readout: {version} on the fixed benchmark set "
                        f"({len(validation_ids)})")
-                run = _run_child(
+                run = _label_pass(
                     models=models, area=area, sample_ids=validation_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=version, allow_holdout=True,

@@ -529,6 +529,38 @@ def _experiment_strategy(value: object) -> str:
     return strategy
 
 
+EXPERIMENT_IMAGES_PER_CALL = 10
+_JUDGE_PROVIDERS = ("openai", "google", "anthropic")
+
+
+def _experiment_provider_settings(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate provider grouping both at the API boundary and before dispatch."""
+    if "study_batch_n" in payload:
+        # The fixed study owns its own CLI options, including request sizes.
+        for key in ("images_per_call", "anthropic_prompt_cache"):
+            if key in payload:
+                raise APIError(400, "validation_error", f"The study fixes {key}.",
+                               details={"field": key})
+        return {}
+
+    sizes = payload.get("images_per_call", {})
+    if not isinstance(sizes, dict) or any(p not in _JUDGE_PROVIDERS for p in sizes):
+        raise APIError(400, "validation_error",
+                       "images_per_call must be an object keyed by openai, google or anthropic.",
+                       details={"field": "images_per_call"})
+    if any(type(n) is not int or not 2 <= n <= 20 for n in sizes.values()):
+        raise APIError(400, "validation_error", "Images per call must be integers from 2 to 20.",
+                       details={"field": "images_per_call"})
+    cache = payload.get("anthropic_prompt_cache", True)
+    if not isinstance(cache, bool):
+        raise APIError(400, "validation_error", "anthropic_prompt_cache must be a boolean.",
+                       details={"field": "anthropic_prompt_cache"})
+    return {
+        "images_per_call": {p: sizes.get(p, EXPERIMENT_IMAGES_PER_CALL) for p in _JUDGE_PROVIDERS},
+        "anthropic_prompt_cache": cache,
+    }
+
+
 def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
     """Apply the driver defaults and keep web experiments on development data."""
     from pipeline import experiment as exp
@@ -574,6 +606,7 @@ def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
         return float(value)
 
     return {
+        **_experiment_provider_settings(payload),
         "gate_objective": objective,
         "gate_recall_tol": tolerance("gate_recall_tol", exp.DEFAULT_GATE_RECALL_TOL),
         "gate_fpr_tol": tolerance("gate_fpr_tol", exp.DEFAULT_GATE_FPR_TOL),

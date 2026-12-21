@@ -29,7 +29,9 @@
       {"label": "Early small tree evaluation", "ids": ["texp-20261220T040957-619515"]},
       {"label": "Early Gemini test with part of the graph", "ids": ["kgs-20261220T051836"]}
     ],
-    "stopped": [],
+    "stopped": [
+      {"label": "Knowledge graph 11 · Stopped before training to align judge request sizes · $0.45 recorded", "ids": ["exp-20261221T173128-8a8406"]}
+    ],
     "one_offs": ["Images per call", "Third judge comparison", "Replay of gate decisions", "Model cascade", "Luna with reasoning off"]
   },
   "MNIST_Digits": {
