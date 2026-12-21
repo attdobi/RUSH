@@ -133,8 +133,11 @@
     } else if (c.screen_passed === false) {
       details.push('The draft did not pass the training screen, so it skipped validation.');
     }
+    const readers = (gate?.judges || []).map(j =>
+      `<p class="apo-individual"><b>${esc(judge(j.model))}</b> · AI caught ${num(j.before.tp)} → ${num(j.after.tp)} of 50 · Real photos falsely flagged ${num(j.before.fp)} → ${num(j.after.fp)} of 50</p>`
+    ).join('');
     return `<li><b>Iteration ${num(c.k)} · ${outcome}</b>${joint}${later}
-      <p>${parts.join(' · ')}</p>${trainingScreen(c)}${details.length ? `<p>${details.join(' · ')}</p>` : ''}</li>`;
+      <p>${parts.join(' · ')}</p>${trainingScreen(c)}${details.length ? `<p>${details.join(' · ')}</p>` : ''}${readers}</li>`;
   }
 
   function development(records) {
@@ -154,6 +157,7 @@
     return `<details class="apo-development">
       <summary>Development results · Run ${num(r.run_number)} · ${num(passed)} of ${num(cycles.length)} passed training · ${result}</summary>
       ${review}
+      <p><b>Why check each reader?</b> At iteration 5, panel recall stayed at 44%. Luna caught two more AI images. Gemini caught two fewer and falsely flagged two more real photos. Each comparison includes repeat readings on cases where the panel changed.</p>
       <p><b>Training and validation only.</b> The run stopped before benchmark scoring. The earlier benchmark now serves as development data. The protected test is reserved for the final evaluation.</p>
       <p><b>${esc(r.base_version)} → ${esc(r.final_version)}</b> · ${num(r.training_n)} training images · ${num(r.gate_n)} validation images${cost}</p>
       ${overlap}

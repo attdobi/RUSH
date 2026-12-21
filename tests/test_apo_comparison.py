@@ -141,3 +141,28 @@ def test_tree_counts_hits_separately_from_kept_splits(tmp_path):
     assert row["drafter_quality"]["n_hits"] == 1
     assert row["cycles"][0]["reasons"] == {"kept": 1, "chance": 1}
     assert "private" not in json.dumps(row)
+
+
+def test_flat_panel_can_hide_opposite_reader_changes():
+    a, b = report.JUDGES
+    truth = {"x": "gen_ai", "y": "not_gen_ai"}
+    before = {a: {"x": "not_gen_ai", "y": "not_gen_ai"}, b: truth}
+    after = {a: truth, b: {"x": "not_gen_ai", "y": "gen_ai"}}
+    rows = report.judge_changes(before, after, truth)
+    assert [r["changes"]["delta"] for r in rows] == [1, -2]
+    assert rows[1]["after"]["fp"] == 1
+    assert '"x"' not in json.dumps(rows)
+
+
+def test_rechecks_with_only_positive_examples_can_still_return_negative(tmp_path):
+    run = "20260101T000000-12345678"
+    path = tmp_path / "runs" / run
+    meta = dict(area=report.GEN, policy_version="v0.1", run_id=run, dry_run=False,
+                status="completed", sample_ids=["i"], prompt_version="p",
+                policy_graph_version="g", batch_size=1)
+    save(path / "run_manifest.json", meta)
+    votes = [dict(meta, image_id="i", label="not_gen_ai", model_id=j,
+                  prepared_image_sha256="a"*64) for j in report.JUDGES]
+    (path / "label_votes.jsonl").write_text("".join(json.dumps(v)+"\n" for v in votes))
+    result, _, _ = report.labels(tmp_path, run, report.GEN, "v0.1", {"i": "gen_ai"}, {})
+    assert all(row["i"] == "not_gen_ai" for row in result.values())

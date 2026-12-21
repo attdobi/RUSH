@@ -91,6 +91,8 @@ def labels(data, run_id, area, policy, truth, hashes):
     out = {j: {} for j in JUDGES}
     errors = folder / "errors.jsonl"
     failed = {(r["model_id"], r["image_id"]) for r in lines(errors)} if errors.exists() else set()
+    # A recheck may contain only positives. Both possible answers still count.
+    valid_classes = {"gen_ai", "not_gen_ai"} if area == GEN else set("0123456789")
     for r in lines(folder / "label_votes.jsonl"):
         j, i = r["model_id"], r["image_id"]
         check(all(r[key] == m[key] for key in ("run_id", "prompt_version", "policy_graph_version")),
@@ -99,7 +101,7 @@ def labels(data, run_id, area, policy, truth, hashes):
         sha = r["prepared_image_sha256"]
         check(re.fullmatch("[a-f0-9]{64}", sha) and hashes.setdefault(i, sha) == sha,
               "image content differs")
-        out[j][i] = r["label"] if r["label"] in truth.values() else None
+        out[j][i] = r["label"] if r["label"] in valid_classes else None
     for j in JUDGES:
         for i in truth.keys() - out[j].keys():
             check((j, i) in failed, "missing vote without a recorded error")
@@ -371,6 +373,52 @@ def tree_memo(data, tree_id=TREE):
                 after=tree_scores(state["benchmark"]["final"]))
 
 
+def judge_changes(before, after, truth):
+    """Keep unlike changes visible even when the combined decision is unchanged."""
+    return [dict(model=j, before=measures(before[j], truth), after=measures(after[j], truth),
+                 changes=paired(before[j], after[j], truth)) for j in JUDGES]
+
+
+def validation_readers(data, state, plan, cycles):
+    """Reproduce the two-reader development comparisons, including selective rechecks."""
+    gate = set(plan["gate_ids"])
+    classes = {"ai_generated": "gen_ai", "not_ai_generated": "not_gen_ai"}
+    truth = {r["sample_id"]: classes[r["label"]] for r in lines(
+        data / "images/genai-classification/manifests/combined_labels.portable.jsonl")
+        if r["sample_id"] in gate}
+    check(Counter(truth.values()) == {"gen_ai": 50, "not_gen_ai": 50}, "wrong gate mix")
+    hashes = {}
+
+    def read_labels(run_id, ids):
+        return labels(data, run_id, GEN, "v0.1", {i: truth[i] for i in ids}, hashes)[0]
+
+    for cycle, row in zip(state["cycles"][1:], cycles):
+        if not row["gate"]:
+            continue
+        check(not cycle["gate"].get("system_exclude"), "different development panel")
+        repeat = cycle["gate_reask"]
+        sides = []
+        for side, run_id in (("current", state["cycles"][0]["test_run_id"]),
+                             ("candidate", cycle["candidate_run_id"])):
+            result = read_labels(run_id, gate)
+            again = [read_labels(r["run_id"], repeat["ids"]) for r in repeat["runs"]
+                     if r["side"] == side]
+            check(len(again) == 2, "expected two additional readings")
+            for model in JUDGES:
+                for i in repeat["ids"]:
+                    a, b = (votes[model][i] for votes in again)
+                    if a is not None and a == b:
+                        result[model][i] = a
+            panel = {i: "gen_ai" if all(result[j][i] == "gen_ai" for j in JUDGES)
+                     else "not_gen_ai" for i in gate}
+            summary = measures(panel, truth)
+            prefix = "before" if side == "current" else "after"
+            check(all(summary[k] == row["gate"][prefix + "_" + k] for k in ("recall", "fpr")),
+                  "validation reconstruction disagrees with recorded decision")
+            sides.append(result)
+        row["gate"]["judges"] = judge_changes(*sides, truth)
+
+
 def development(data, legacy, archives):
     """Run 8 stopped intentionally after the fifth verdict. No benchmark leg."""
     folder = data / "experiments" / FRESH
@@ -383,6 +431,7 @@ def development(data, legacy, archives):
     plan = read(legacy / "split-plans" / f"{GEN}.seed42.fit100.gate100.val200.json")
     fit, bench = verify_plan(plan, state)
     cycles = history(folder, state, fit)
+    validation_readers(data, state, plan, cycles)
     check(len(cycles) == 5 and all(c["outcome"] in ("rejected", "screen_failed") for c in cycles)
           and {i for c in state["cycles"][1:] for i in c["train_ids"]} == fit,
           "incomplete development run")

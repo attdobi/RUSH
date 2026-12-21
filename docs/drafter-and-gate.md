@@ -68,6 +68,18 @@ The current research default measures recall and false positive rate (FPR). For 
 
 The older hosted launcher still uses its earlier F1 worker. The experiment records identify the mode used for each run. A configuration stating that images were requested is weaker evidence than a verified packet.
 
+## Why the panel can hide a change
+
+Run 8, iteration 5, had 50 generated images and 50 real photos on validation. The recorded comparison includes two additional readings on cases where the panel changed. Both original and proposed prompts were scored on the same items. The two judges sometimes disagreed, which left the image unflagged by the panel.
+
+| Reader | AI images caught out of 50 | Real photos flagged out of 50 |
+| --- | ---: | ---: |
+| GPT-6 Luna low | 26 → 28 | 1 → 1 |
+| Gemini 3.1 Flash-Lite | 40 → 38 | 7 → 9 |
+| Combined decision | 22 → 22 | 0 → 0 |
+
+The candidate helped Luna on these examples while Gemini lost ground. The panel result concealed both changes. The optional reviewer agreed with the numerical rejection. The four validations tell us nothing about how often the reviewer would veto a **passing** proposal. Per-reader results describe development behavior. The rule still gates on the combined decision, and no human judgments were collected in this run.
+
 ## How to measure prompt optimization
 
 Compare the same reader on the same prepared images with a direct question, the starting policy and the retained policy. Only the difference between retained and starting policies measures the observed effect of edits. Changing a confidence cutoff is a separate intervention. Reusing the exact starting predictions when no edit survived is one measurement. It supplies no independent evidence about noise.

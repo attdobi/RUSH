@@ -2,6 +2,12 @@
 
 **The pilot has not established a repeatable gain.** The next experiment asks whether a policy edited from labeled examples helps the same reader catch more errors on unseen cases while keeping false alarms under control. The protected test stays closed until the comparison is frozen.
 
+## Why a clearer policy might transfer
+
+A policy can define a missing boundary, resolve two conflicting instructions or cover a case reviewers were left to guess. State which problem an edit addresses, the visual relationship that matters, a counterexample and the expected decision change. A rule that merely fits one reader’s habits may not transfer.
+
+Pair the starting and edited policies on the same examples for each AI reader. Test transfer to a model excluded from drafting and selection. In a separate human evaluation, randomize policy versions across blinded reviewers and balance example difficulty. Use independent reference labels. Report agreement, errors, time and uncertainty separately for each group. Agreement alone can rise while accuracy falls. A claim that every reader benefits requires reader-level evidence, including uncertainty about any regression. Human transfer is untested here.
+
 ## Keep the comparisons separate
 
 | Question | What changes | What stays fixed |

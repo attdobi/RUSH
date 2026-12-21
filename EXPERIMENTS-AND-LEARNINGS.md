@@ -14,6 +14,8 @@ The [experiment plan](docs/experiment-plan.md) defines the primary comparison. T
 | `texp-20261221T152028-e25a84` | What if the writer knows the branch limits? | 31 candidate evaluations, eight with too little support. Zero reached validation. | $0.7984 |
 | `exp-20261221T151534-722bba` | Do visual, single-edit KG proposals survive rechecks? | 62 images across five drafts. Four passed training, zero passed validation. Stopped before the benchmark. | $2.8028 |
 
+**Why score each reader?** The last KG edit left the panel at 22/50 catches and 0/50 false alarms. Luna caught two more at the same false-alarm count. Gemini caught two fewer and raised two more false alarms. [Reader-level audit](docs/drafter-and-gate.md#why-the-panel-can-hide-a-change).
+
 The two tree runs each scored 105/200 for Luna and 114/200 for Gemini Decision 2 on the reused pilot set. The number of candidate evaluations satisfying both the separation and agreement targets fell from 3/34 to 1/31. Fewer undersized branches alone did not produce a better tree.
 
 The 23-run role audit found 12 of run 8’s 100 validation examples and 29 of the old expanded set’s 200 had previously been training examples. Two training examples had previously been used for validation. A replacement development plan removes the crossovers and locks out benchmark scoring in the KG and tree drivers. No earlier pilot is reclassified as a clean test.

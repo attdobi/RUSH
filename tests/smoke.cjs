@@ -429,6 +429,8 @@ async function testScreen(browser, width, height) {
     assert.match(await at('.apo-development').textContent(), /12 earlier training images/);
     assert.match(await at('.apo-development').textContent(), /protected test/);
     assert.doesNotMatch(await card.textContent(), /undefined|NaN/);
+    assert.equal(await at('.apo-individual').count(), 8);
+    assert.match(await at('.apo-individual').last().textContent(), /40 → 38 of 50.*7 → 9 of 50/);
     await fit('GenAI development results');
     await at('#decisions-audit .da-runs > summary').click();
     assert.equal(await at('#decisions-audit .da-run').count(), 5);

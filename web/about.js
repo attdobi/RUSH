@@ -155,6 +155,7 @@
     </nav>
     <section class="topic" id="about-rules" aria-labelledby="rules-title">
       ${head('The core idea', 'How a rule <em>generalizes</em>', '', 'rules-title')}
+      <p class="topic-lede" data-reveal>Can a clearer policy help different people and AI models make better decisions? A useful edit defines a boundary, resolves an ambiguity or covers a case the policy missed. We test each reader separately because a group score can hide who improved and who lost ground.</p>
       <p class="topic-lede" data-reveal>Imagine feeling pain near a blue gas flame. Was the blue ring the clue? Knowing that a flame transfers heat lets you predict what happens at a neighbor’s stove or a campfire. Try the five scenarios below and compare the two explanations.</p>
       <div class="stove" data-reveal>
         <div class="stove-cases" role="group" aria-label="Where the hand goes">

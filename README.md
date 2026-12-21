@@ -6,7 +6,9 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 [Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
 
-## Did the policy improve?
+## Can a clearer policy help every reader?
+
+A better policy should define a boundary, remove ambiguity or fill a gap. Test that hypothesis for each human reviewer and each model. A panel can be unchanged even when one reader improves and another regresses. No new human outcomes were collected in this pilot.
 
 Start with the [experiment plan](docs/experiment-plan.md) and [drafter and gate review](docs/drafter-and-gate.md). In **Results → Findings**, choose GenAI or MNIST. Compare the retained policy with its starting version to measure learning. The direct question tests whether a policy adds value. The standard APIs and Decisions have distinct controls.
 
