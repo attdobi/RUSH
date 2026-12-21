@@ -140,6 +140,7 @@
         <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
         <div class="intro-actions">
           <a class="ui-btn ui-btn--primary intro-main" href="#lab">Open Prompt lab ${right}</a>
+          <a class="ui-btn intro-findings" href="#findings">What we found ${right}</a>
           <a class="demo-action ui-btn" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer" aria-label="Watch a Judge Learn, interactive demo on ChatGPT, opens a new tab">
             <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15"><path d="M4 2.8a1 1 0 0 1 1.5-.9l12 7.2a1 1 0 0 1 0 1.8l-12 7.2a1 1 0 0 1-1.5-.9z" fill="currentColor"/></svg>
             Watch a Judge Learn ${external}
@@ -244,7 +245,7 @@
         </div>
       </div>
       <details class="hardware doc-fold" data-reveal><summary><span>Local model setup for two RTX 3090s</span><small>Benchmark candidates to compare before switching</small></summary>
-        <p>Try <a href="https://lmstudio.ai/models/qwen3.8">Qwen3.8 27B</a> on one card and keep Gemma 4 26B A4B QAT on the other. Compare against Qwen2.5 VL 7B with identical policy text. Try <a href="https://lmstudio.ai/models/qwen4">Qwen4 35B A3B</a> separately across both cards. Check peak memory, latency, invalid replies, recall and false positives before switching. These are benchmark candidates.</p>
+        <p>Try <a href="https://lmstudio.ai/models/qwen3.8">Qwen3.8 27B</a> on one card and keep Gemma 4 26B A4B QAT on the other, or put <a href="https://lmstudio.ai/models/thinkingmachines/inkling-2-mini">Inkling 2 Mini</a> there for a third model family. Compare against Qwen2.5 VL 7B with identical policy text. Try <a href="https://lmstudio.ai/models/qwen4">Qwen4 35B A3B</a> separately across both cards. Check peak memory, latency, invalid replies, recall and false positives before switching. These are benchmark candidates.</p>
       </details>
     </section>
     <section class="topic" id="about-details">

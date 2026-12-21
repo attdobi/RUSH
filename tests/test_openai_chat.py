@@ -82,5 +82,45 @@ def test_openai_usage_sink_carries_cached_tokens(monkeypatch: Any) -> None:
             "input_tokens": 123,
             "output_tokens": 45,
             "cached_input_tokens": 100,
+            "reasoning_effort": "high",
+            "reasoning_tokens": None,
+            "finish_reason": None,
         }
     ]
+
+
+class _ReasoningCompletions(_FakeCompletions):
+    def create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="{}"),
+                                     finish_reason="stop")],
+            usage=SimpleNamespace(
+                prompt_tokens=900, completion_tokens=700,
+                prompt_tokens_details=SimpleNamespace(cached_tokens=0),
+                completion_tokens_details=SimpleNamespace(reasoning_tokens=512),
+            ),
+        )
+
+
+def test_openai_usage_records_reasoning_tokens_and_effort_override(monkeypatch: Any) -> None:
+    """Drafter review fix F: the ledger shows whether the drafter reasoned,
+    and --drafter-effort can override the effort an id's suffix pins."""
+    _FakeOpenAI.instances.clear()
+    auth.reset_for_tests()
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(openai, "OpenAI", _FakeOpenAI)
+    monkeypatch.setattr(_FakeChat, "__init__",
+                        lambda self: setattr(self, "completions", _ReasoningCompletions()))
+
+    sink: list[dict[str, Any]] = []
+    model = "openai/gpt-6.3-astra-medium"
+    chat = policy_chat_callable(model, usage_sink=sink)
+    chat([{"role": "user", "content": "draft"}], model_id=model, reasoning_effort="high")
+    chat([{"role": "user", "content": "draft"}], model_id=model, reasoning_effort="high",
+         reasoning_effort_override="xhigh")
+
+    calls = _FakeOpenAI.instances[0].chat.completions.calls
+    assert [c["reasoning_effort"] for c in calls] == ["medium", "xhigh"]
+    assert [row["reasoning_effort"] for row in sink] == ["medium", "xhigh"]
+    assert sink[0]["reasoning_tokens"] == 512 and sink[0]["finish_reason"] == "stop"

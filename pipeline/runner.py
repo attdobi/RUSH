@@ -471,6 +471,18 @@ def _model_runtime_config(
     return out
 
 
+# How images are grouped into multi-image calls (2026-12-20). Manifest ids
+# sort by source and class, so batches cut from id order were mostly one class
+# from one source (15 of 20 batches of ten on a 200-image benchmark run), and a
+# judge reading ten AI images side by side is not reading production traffic.
+# "mixed" (default) orders the images by a fixed hash of their id before
+# cutting batches: the same images always land in the same batches, with no
+# grouping by source or class. "id" keeps the old order.
+BATCH_ORDERS = ("mixed", "id")
+DEFAULT_BATCH_ORDER = "mixed"
+_BATCH_ORDER_SALT = "rush-batch-order-v1:"
+
+
 def _initial_manifest(
     *,
     run_id: str,
@@ -487,6 +499,8 @@ def _initial_manifest(
     expected_calls: int,
     dry_run: bool,
     batch_size: int = 20,
+    batch_order: str = DEFAULT_BATCH_ORDER,
+    batch_size_overrides: dict[str, int] | None = None,
     effective_batches: int = 0,
     reasoning_effort: str | None = None,
     area: str = "Generative_AI",
@@ -529,6 +543,8 @@ def _initial_manifest(
         "sampling_version": sampling_version,
         "concurrency": concurrency,
         "batch_size": batch_size,
+        "batch_order": batch_order,
+        **({"batch_size_overrides": dict(batch_size_overrides)} if batch_size_overrides else {}),
         "effective_batches": effective_batches,
         "image_prep": {
             "longest_edge_px": IMAGE_PREP_LONGEST_EDGE_PX,
@@ -577,27 +593,69 @@ def _chunked(
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
+
+
+def parse_batch_size_for(text: str | None) -> dict[str, int]:
+    """``"model=N,model=N"`` -> ``{model: N}`` (images per call for those
+    judges only; 2026-12-20: Gemini 3.1 Flash-Lite lost 14 of 200 images
+    at 10 per call in mixed batches, while Luna gained)."""
+    out: dict[str, int] = {}
+    for part in (text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        model, sep, size = part.rpartition("=")
+        if not sep or not model.strip():
+            raise ValueError(f"expected model=N, got {part!r}")
+        try:
+            n = int(size)
+        except ValueError as exc:
+            raise ValueError(f"images per call must be a whole number, got {part!r}") from exc
+        if n < 1:
+            raise ValueError(f"images per call must be >= 1, got {part!r}")
+        out[model.strip()] = n
+    return out
+
+
+def _mixed_order(selected: list[SampleRecord]) -> list[SampleRecord]:
+    return sorted(selected, key=lambda r: hashlib.sha256(
+        (_BATCH_ORDER_SALT + r.sample_id).encode("utf-8")).hexdigest())
+
+
 def _build_work_batches(
     selected: list[SampleRecord],
     model_specs: list[ModelSpec],
     *,
     batch_size: int,
+    batch_order: str = DEFAULT_BATCH_ORDER,
+    batch_size_overrides: dict[str, int] | None = None,
 ) -> list[list[tuple[SampleRecord, ModelSpec]]]:
     """Build deterministic logical provider batches.
 
-    ``batch_size=1`` intentionally preserves the historical sample-major
-    dispatch order byte-for-byte. Larger batches group by model because one
-    provider batch call can only target one concrete model. Local models keep
-    singleton dispatch even when API models are batched.
+    One image per call for every judge intentionally preserves the
+    historical sample-major dispatch order byte-for-byte. Larger batches
+    group by model because one provider batch call can only target one
+    concrete model. Local models keep singleton dispatch even when API models
+    are batched. ``batch_size_overrides`` sets images per call for named
+    judges. ``batch_order`` (:data:`BATCH_ORDERS`) says which images share a
+    call.
     """
-    if batch_size == 1:
+    if batch_order not in BATCH_ORDERS:
+        raise ValueError(f"batch_order must be one of {BATCH_ORDERS}")
+    overrides = dict(batch_size_overrides or {})
+    sizes = {
+        spec.model_id: 1 if spec.model_id.startswith("local/")
+        else overrides.get(spec.model_id, batch_size)
+        for spec in model_specs
+    }
+    if all(n == 1 for n in sizes.values()):
         return [[(s, m)] for s in selected for m in model_specs]
 
+    ordered = _mixed_order(selected) if batch_order == "mixed" else selected
     batches: list[list[tuple[SampleRecord, ModelSpec]]] = []
     for spec in model_specs:
-        model_pairs = [(sample, spec) for sample in selected]
-        spec_batch_size = 1 if spec.model_id.startswith("local/") else batch_size
-        batches.extend(_chunked(model_pairs, spec_batch_size))
+        model_pairs = [(sample, spec) for sample in ordered]
+        batches.extend(_chunked(model_pairs, sizes[spec.model_id]))
     return batches
 
 
@@ -676,6 +734,8 @@ def run_labeling(
     policy_version: str | None = None,
     compressed_models: frozenset[str] | set[str] | None = None,
     label_cache: bool = False,
+    batch_order: str = DEFAULT_BATCH_ORDER,
+    batch_size_overrides: dict[str, int] | None = None,
 ) -> RunSummary:
     """Execute one labeling run.
 
@@ -719,7 +779,7 @@ def run_labeling(
     selected_holdout_splits = sorted({r.split for r in selected if r.split in HOLDOUT_SPLITS})
     if selected_holdout_splits and not allow_holdout:
         raise PermissionError(
-            "refusing to run against holdout split(s) "
+            "refusing to run against locked benchmark (test) split(s) "
             f"{', '.join(selected_holdout_splits)!r} without allow_holdout=True"
         )
 
@@ -793,7 +853,16 @@ def run_labeling(
 
     sample_ids_sorted = [r.sample_id for r in selected]
     expected = len(sample_ids_sorted) * len(model_specs)
-    batches = _build_work_batches(selected, model_specs, batch_size=batch_size)
+    overrides = dict(batch_size_overrides or {})
+    unknown_overrides = set(overrides) - {s.model_id for s in model_specs}
+    if unknown_overrides:
+        raise ValueError("batch_size_overrides not in this run's panel: "
+                         + ", ".join(sorted(unknown_overrides)))
+    if any(n < 1 for n in overrides.values()):
+        raise ValueError("batch_size_overrides must be >= 1")
+    batches = _build_work_batches(selected, model_specs, batch_size=batch_size,
+                                  batch_order=batch_order,
+                                  batch_size_overrides=overrides)
     effective_batches = len(batches)
     started_at = _utcnow_iso()
 
@@ -813,6 +882,8 @@ def run_labeling(
         limit=limit,
         concurrency=concurrency,
         batch_size=batch_size,
+        batch_order=batch_order,
+        batch_size_overrides=overrides,
         effective_batches=effective_batches,
         expected_calls=expected,
         dry_run=dry_run,
@@ -893,6 +964,7 @@ def run_labeling(
                     reason=response.error,
                     attempts=max(1, response.attempts),
                 )
+            _book_billed_failure(response, batch_index)
             return False
 
         try:
@@ -946,6 +1018,43 @@ def run_labeling(
         except persistence.PersistenceError:
             return False
 
+    def _book_billed_failure(response: LabelResponse, batch_index: int) -> float:
+        """Put a call that reached the provider but produced no vote (for
+        example a reply cut off by the output cap) into the cost ledger.
+        Returns its cost (0.0 when the provider reported no usage)."""
+        if response.cost_usd is None:
+            response.cost_usd = compute_call_cost(
+                response.model_id,
+                response.input_tokens,
+                response.output_tokens,
+                image_count=1,
+                cached_input_tokens=response.cached_input_tokens,
+                cache_creation_input_tokens=response.cache_creation_input_tokens,
+                request_input_tokens=response.request_input_tokens,
+            )
+        if response.input_tokens is None and response.output_tokens is None:
+            return 0.0
+        cost_row = build_cost_row(
+            run_id=rid,
+            batch_index=batch_index,
+            image_id=response.image_id,
+            model_id=response.model_id,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            latency_ms=response.latency_ms,
+            recorded_at=_utcnow_iso(),
+            cached_input_tokens=response.cached_input_tokens,
+            cache_creation_input_tokens=response.cache_creation_input_tokens,
+            request_input_tokens=response.request_input_tokens,
+            cost_usd=response.cost_usd if response.request_input_tokens is not None else None,
+        )
+        cost_row["error"] = response.error or "discarded"
+        with write_lock:
+            persistence.append_cost_row(paths, cost_row)
+            cost_rows.append(cost_row)
+        # Same source as a vote's share of its batch total.
+        return float(response.cost_usd or 0.0)
+
     def _record_batch_cost(
         batch_index: int,
         model_id: str,
@@ -967,9 +1076,14 @@ def run_labeling(
         client: LabelClient,
         requests: list[LabelRequest],
         responses: list[LabelResponse],
-    ) -> list[LabelResponse]:
-        """Give JSON-format flakes one extra single-image attempt."""
+    ) -> tuple[list[LabelResponse], list[LabelResponse]]:
+        """Give JSON-format flakes one extra single-image attempt.
+
+        Returns the responses to persist and the replaced originals. Those
+        calls were billed too, so the caller books them in the cost ledger.
+        """
         retried = list(responses)
+        replaced: list[LabelResponse] = []
         for idx, response in enumerate(responses):
             if response.error != "parse_failed":
                 continue
@@ -981,7 +1095,8 @@ def run_labeling(
                 continue
             retry.attempts = original_attempts + max(1, retry.attempts)
             retried[idx] = retry
-        return retried
+            replaced.append(response)
+        return retried, replaced
 
     def _process_batch(
         batch_index: int,
@@ -1096,9 +1211,13 @@ def run_labeling(
             _record_batch_cost(batch_index, spec.model_id, len(batch), None)
             return spec.model_id, completed, errored + len(live_pairs)
 
-        responses = _retry_parse_failed_responses(client, requests, responses)
+        responses, replaced = _retry_parse_failed_responses(client, requests, responses)
 
         batch_cost: float | None = None
+        for failed in replaced:
+            billed = _book_billed_failure(failed, batch_index)
+            if billed:
+                batch_cost = (batch_cost or 0.0) + billed
         for pos, response in zip(live_positions, responses):
             if _persist_response(response, batch_index=batch_index):
                 completed += 1
@@ -1131,10 +1250,20 @@ def run_labeling(
                         )
             else:
                 errored += 1
+                if response.cost_usd:
+                    batch_cost = (batch_cost or 0.0) + float(response.cost_usd)
         _record_batch_cost(batch_index, spec.model_id, len(batch), batch_cost)
         return spec.model_id, completed, errored
 
-    if concurrency == 1:
+    # One lane at concurrency 1 runs inline. With more than one lane (two
+    # local models on their own cards, or two providers) the lanes still run
+    # side by side: ``--concurrency`` is a per-provider (per-card) limit, so
+    # its default of 1 must not make a second GPU wait for the first.
+    n_lanes = len({
+        _sem_key_and_size(batch[0][1].provider, batch[0][1].model_id, concurrency)[0]
+        for batch in batches if batch
+    })
+    if concurrency == 1 and n_lanes <= 1:
         for batch_index, batch in enumerate(batches):
             model_id, completed, errored = _process_batch(batch_index, batch)
             summary.completed_calls += completed

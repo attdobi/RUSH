@@ -95,17 +95,35 @@ def test_never_overwrites_a_different_folder_and_skips_an_identical_one(tmp_path
     assert (dst / "policy-graph/Generative_AI/v4.1/root.md").read_text() == "# another run's v4.1\n"
 
 
-def test_stops_a_run_whose_files_name_a_home_folder_or_a_local_pattern(tmp_path: Path) -> None:
+def test_writes_a_home_folder_as_tilde_and_stops_on_a_local_pattern(tmp_path: Path) -> None:
     src = _source(tmp_path)
     home = "/" + "Users" + "/" + "alice" + "/work/x.png"  # built so this file names no home folder
     _write(src / "data/runs" / RUN_B / "votes.jsonl", json.dumps({"path": home}) + "\n")
     dst = tmp_path / "dst"
     dst.mkdir()
     [plan] = pub.plan_runs(src, dst)
-    assert any("votes.jsonl:1: a home folder" in p for p in plan.problems)
-    assert "alice" not in " ".join(plan.problems)
+    assert not plan.problems
+    assert any("home folder path(s) written as ~" in n for n in plan.notes)
+    assert "alice" not in " ".join(plan.notes)
+    manifest = pub.apply_plans(src, dst, [plan], dst / "local-notes/publish")
+    assert manifest is not None
+    copied = (dst / "data/runs" / RUN_B / "votes.jsonl").read_text()
+    assert "alice" not in copied and json.loads(copied)["path"] == "~/work/x.png"
+    assert "alice" in (src / "data/runs" / RUN_B / "votes.jsonl").read_text()  # the source is left as it is
+    # A patterns file may hold the home folder itself: it is checked on the text as published.
+    home_dir = "/" + "Users" + "/" + "alice"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    [plan2] = pub.plan_runs(src, elsewhere, extra_patterns=[home_dir])
+    assert not plan2.problems
+    # Published again later, the copy counts as the same folder, not as other content.
+    [again] = pub.plan_runs(src, dst)
+    assert again.skipped == "already on the site"
+    assert pub.rollback(dst, manifest, apply=False)[0].endswith("would be removed")
     _write(src / "data/runs" / RUN_B / "votes.jsonl", json.dumps({"host": "box-7"}) + "\n")
-    [plan] = pub.plan_runs(src, dst, extra_patterns=["box-7"])
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    [plan] = pub.plan_runs(src, fresh, extra_patterns=["box-7"])
     assert any("pattern 1 of the patterns file" in p for p in plan.problems)
     assert "box-7" not in " ".join(plan.problems)
 

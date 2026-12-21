@@ -7,19 +7,19 @@ cycles of
 
     label N seeded train images  ->  S1 random misalignment anchors
     ->  ONE clipped policy edit (1..max_changes node files)
-    ->  evaluate candidate on the FIXED seeded test partition
-    ->  PPO gate: auto-accept iff test system macro-F1 improves
+    ->  evaluate candidate on the FIXED seeded validation (gate) partition
+    ->  PPO gate: auto-accept iff validation (gate) system macro-F1 improves
         (gate agent gpt-5.5 reviews and may veto; it can never force)
     ->  accept: the candidate becomes the next policy-graph version
         skip:   the proposal is archived, the version stays
 
 while recording accuracy / F1 / precision / recall / FPR / FNR — per judge
-AND for the system of judges, on train and test — at every cycle, plus every
+AND for the system of judges, on training and validation (gate) — at every cycle, plus every
 gate decision (for later SME review = RLHF data for the critic agent).
 
-Split discipline: the test partition is carved once per experiment from
-dev_golden with the master seed (formally a validation set — the gate adapts
-to it); the 500-image holdout stays locked and is only scored under the start
+Split discipline: the validation (gate) partition is carved once per experiment from
+dev_golden with the master seed (the gate adapts
+to it); the 500-image benchmark (the holdout pool) stays locked and is only scored under the start
 and final versions with --holdout-final.
 
 Everything a fresh clone needs lives in data/experiments/<id>/; the Postgres
@@ -87,6 +87,7 @@ _STOP_REQUESTED = False
 # Comma-separated judge ids labeling under the compressed policy render;
 # set once in main() and appended to every child argv (see _run_child).
 _COMPRESSED_MODELS_ARG: str = ""
+_BATCH_SIZE_FOR_ARG: str = ""
 # Cross-run label cache flag; set once in main() and appended to every child
 # argv. In practice only the fixed benchmark/baseline legs ever hit — every
 # candidate policy has fresh bytes, so its fingerprint never matches.
@@ -155,6 +156,47 @@ class ExperimentStopped(Exception):
         self.run_id = run_id
 
 
+class BillingRefused(ExperimentStopped):
+    """A provider refused for money or access (out of credit, billing off, bad
+    key). Stops the whole run at once, like an operator stop, so no further
+    paid call is made; the run ends ``stopped`` with ``stop_reason``
+    ``billing_refusal`` and exit code 4."""
+
+    def __init__(self, label: str, detail: str, run_id: str | None = None):
+        super().__init__(label, run_id=run_id)
+        self.detail = detail
+
+
+def _billing_refusals(votes_path: Path) -> list[str]:
+    """``model_id: error`` for every stored vote marked as a billing refusal."""
+    from pipeline.providers.base import BILLING_REFUSAL_MARK
+
+    found: list[str] = []
+    try:
+        with votes_path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                if BILLING_REFUSAL_MARK not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                error = str(row.get("error") or "")
+                if BILLING_REFUSAL_MARK in error:
+                    found.append(f"{row.get('model_id')}: {error}"[:200])
+    except OSError:
+        return []
+    return found
+
+
+def _raise_if_billing(exc: BaseException, label: str) -> None:
+    """Turn an agent call's billing refusal into a run stop."""
+    from pipeline.providers.base import is_billing_refusal
+
+    if is_billing_refusal(exc):
+        raise BillingRefused(label, f"{type(exc).__name__}: {exc}"[:300]) from exc
+
+
 def _count_jsonl_lines(path: Path) -> int:
     try:
         with path.open("rb") as fh:
@@ -177,6 +219,49 @@ def _sum_jsonl_cost(path: Path) -> float:
     return total
 
 
+def reask_flipped_gate(
+    comparison: dict[str, Any],
+    reask_ids: list[str],
+    *,
+    repeats: int,
+    votes_before: list[dict[str, Any]],
+    votes_after: list[dict[str, Any]],
+    read: Callable[[str, int], dict[str, Any]],
+    compare: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]],
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Re-read the flipped gate images ``repeats`` more times under the current
+    (``read("current", n)``) and candidate (``read("candidate", n)``) versions,
+    take each judge's majority over all readings, and compare again.
+
+    ``read`` returns ``{run_id, votes, cost_usd, errored_calls}``. Returns the
+    new comparison, both smoothed vote lists and the cycle's ``gate_reask``
+    record.
+    """
+    first_flips = comparison.get("flips") or {}
+    again: dict[str, list[list[dict[str, Any]]]] = {"current": [], "candidate": []}
+    runs: list[dict[str, Any]] = []
+    for r in range(1, repeats + 1):
+        for side in ("current", "candidate"):
+            got = read(side, r + 1)
+            again[side].append(got["votes"])
+            runs.append({"side": side, "reading": r + 1, "run_id": got["run_id"],
+                         "errored_calls": got.get("errored_calls") or 0,
+                         "cost_usd": round(float(got.get("cost_usd") or 0.0), 6)})
+    votes_before = exp.majority_over_readings(votes_before, again["current"], reask_ids)
+    votes_after = exp.majority_over_readings(votes_after, again["candidate"], reask_ids)
+    new = compare(votes_before, votes_after)
+    after_flips = new.get("flips") or {}
+    record = {
+        "repeats": repeats,
+        "ids": list(reask_ids),
+        "first_reading": {key: first_flips.get(key) for key in ("good", "bad", "sign_p")},
+        "after_reask": {key: after_flips.get(key) for key in ("good", "bad", "sign_p")},
+        "runs": runs,
+        "cost_usd": round(sum(run["cost_usd"] for run in runs), 6),
+    }
+    return new, votes_before, votes_after, record
+
+
 def _run_child(
     *,
     models: list[str],
@@ -193,7 +278,7 @@ def _run_child(
     label: str,
     on_progress: Callable[[int, int, float], None] | None = None,
 ) -> dict:
-    """One scoped labeling run (a mini-batch or a test/holdout eval).
+    """One scoped labeling run (a training mini-batch or a gate/benchmark eval).
 
     The child's run id is pre-minted here so its ``label_votes.jsonl`` can be
     watched WHILE it labels; ``on_progress(done, expected, cost_usd)`` fires
@@ -220,6 +305,10 @@ def _run_child(
         argv += ["--live", "--allow-spend"]
     if allow_holdout:
         argv += ["--allow-holdout"]
+    if _BATCH_SIZE_FOR_ARG:
+        # Images per call per judge (2026-12-20): Gemini 3.1 Flash-Lite reads
+        # worse with more images in a call, Luna better.
+        argv += ["--batch-size-for", _BATCH_SIZE_FOR_ARG]
     if _COMPRESSED_MODELS_ARG:
         # Per-judge policy render (policy-rendering × judge-scale axis): the
         # flagged judges label under the deterministic digest in EVERY child
@@ -292,6 +381,10 @@ def _run_child(
         raise RuntimeError(
             f"[experiment] child '{label}' failed fatally: {payload['fatal_error']}"
         )
+    refusals = _billing_refusals(votes_path)
+    if refusals:
+        raise BillingRefused(label, f"{len(refusals)} call(s), first {refusals[0]}",
+                             run_id=payload.get("run_id"))
     payload["_wall_s"] = round(time.monotonic() - t0, 1)
     return payload
 
@@ -383,14 +476,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
     ap.add_argument("--batch-n", type=int, default=20, help="Train images per cycle.")
     ap.add_argument("--test-n", type=int, default=100,
-                    help="Fixed seeded test partition size (the gate set).")
+                    help="Fixed seeded validation (gate) set size.")
     ap.add_argument("--test-mode", choices=["fixed", "resample"], default="fixed",
-                    help="fixed (default): one seeded test partition for the whole "
+                    help="fixed (default): one seeded validation (gate) partition for the whole "
                          "run — the stable gate yardstick. resample: re-draw the "
                          "gate partition every cycle from the not-yet-trained-on "
                          "pool and RE-EVALUATE the incumbent on it before the "
                          "candidate (paired eval on the same fresh images) — "
-                         "removes fixed-partition overfitting at ~+1 test eval "
+                         "removes fixed-partition overfitting at ~+1 gate eval "
                          "per cycle; the cross-run benchmark stays the honest "
                          "comparison.")
     ap.add_argument("--compliance-deweight", choices=["on", "off"], default="on",
@@ -399,17 +492,100 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "is DEWEIGHTED: its votes leave the system majority vote "
                          "and the drafter's anchor/blame signal (per-judge rows "
                          "still reported). off: votes count everywhere regardless.")
-    ap.add_argument("--max-anchors", type=int, default=15,
-                    help="Max MISALIGNED anchors per edit (the panel's errors / SVM side).")
-    ap.add_argument("--max-aligned-anchors", type=int, default=5,
+    # Attila (2026-12-20): the drafter sees the images by default, up to 10
+    # misaligned and 5 to 10 correct examples; the mix is a hyperparameter.
+    ap.add_argument("--max-anchors", type=int, default=exp.DEFAULT_MAX_MISALIGNED_ANCHORS,
+                    help="Max MISALIGNED anchors per edit (the panel's errors; default 10).")
+    ap.add_argument("--aligned-mode", choices=list(exp.ALIGNED_MODES),
+                    default=exp.DEFAULT_ALIGNED_MODE,
+                    help="How the aligned anchors are picked: contrast (default since "
+                         "2026-12-20: favour correct calls of the other class than most "
+                         "errors, citing the nodes the wrong votes cited) or random (the "
+                         "earlier seeded sample). See docs/drafter-acceptance-review.md.")
+    ap.add_argument("--drafter-feedback", choices=["on", "off"], default="on",
+                    help="on (default since 2026-12-20): the drafter packet carries the "
+                         "gate rule and the current gate recall and FPR, this run's "
+                         "earlier edits with their gate results, and the error mix by "
+                         "class. off: the earlier packet and prompt exactly.")
+    ap.add_argument("--drafter-effort", choices=["low", "medium", "high", "xhigh"],
+                    default=None,
+                    help="Reasoning effort for an OpenAI drafter, overriding the effort its "
+                         "id pins (gpt-6.3-astra-medium sends medium). Default: the id's. "
+                         "Each cycle records the drafter's reasoning tokens, so a run shows "
+                         "whether the drafter reasoned at all.")
+    ap.add_argument("--draft-screen", choices=list(exp.DRAFT_SCREEN_MODES),
+                    default=exp.DEFAULT_DRAFT_SCREEN,
+                    help="on (default since 2026-12-20): before the validation gate the "
+                         "judges read the cycle's training batch under each draft; a "
+                         "draft that does not fix more of those images than it breaks, "
+                         "within the rate tolerances, goes back to the drafter with the "
+                         "numbers (--draft-attempts drafts per cycle), and a cycle whose "
+                         "last draft still fails skips the gate. off: one draft straight "
+                         "to the gate, as before.")
+    ap.add_argument("--draft-attempts", type=int, default=exp.DEFAULT_DRAFT_ATTEMPTS,
+                    help="Drafts per cycle with --draft-screen on (default 2: the draft "
+                         "and one redraft). Each extra draft costs one drafter call and "
+                         "one read of the training batch.")
+    ap.add_argument("--count-runs-in", type=Path, action="append", default=[],
+                    metavar="CHECKOUT",
+                    help="Another RUSH checkout whose runs this run's number must pass "
+                         "(repeatable). Its experiment records and its policy version "
+                         "folders named v<run>.<cycle> count, so a run copied to that "
+                         "checkout never reuses a version name it holds. The path is not "
+                         "written into the run record.")
+    ap.add_argument("--stack-size", type=int, default=exp.DEFAULT_STACK_SIZE,
+                    help="Screened drafts the gate judges together (default 1: every "
+                         "draft goes to the gate alone). With K > 1, a draft that passes "
+                         "its training screen joins a working candidate; later cycles "
+                         "read and draft against it, and the gate judges the K edits "
+                         "together (or what is waiting at the last cycle). Needs "
+                         f"--draft-screen on; 1-{exp.MAX_STACK_SIZE}.")
+    ap.add_argument("--max-aligned-anchors", type=int,
+                    default=exp.DEFAULT_MAX_ALIGNED_ANCHORS,
                     help="Max ALIGNED anchors per edit — a sample of correctly-classified "
-                         "images so the drafter also learns from correct calls (0 disables). "
-                         "The mis/aligned split is a hyperparameter.")
+                         "images so the drafter also learns from correct calls (default 5; "
+                         "0 disables). The misaligned to aligned mix is a hyperparameter.")
     ap.add_argument("--max-changes", type=int, default=3,
                     help=f"Clip: max node-file changes per policy update "
                          f"(1-{exp.MAX_CHANGES_HARD_CAP}).")
     ap.add_argument("--epsilon", type=float, default=0.0,
-                    help="Accept iff test system macro-F1 > before + epsilon.")
+                    help="--gate-objective macro_f1 only: accept iff validation (gate) system macro-F1 "
+                         "> before + epsilon.")
+    ap.add_argument("--gate-objective", choices=list(exp.GATE_OBJECTIVES),
+                    default=exp.DEFAULT_GATE_OBJECTIVE,
+                    help="recall_fpr (default): recall and false positive rate are the two "
+                         "gates, each with a tolerance, and one must improve. macro_f1: the "
+                         "old single-number rule.")
+    ap.add_argument("--gate-recall-tol", type=float, default=exp.DEFAULT_GATE_RECALL_TOL,
+                    help="recall_fpr: how far recall may fall in one step (and against the "
+                         "run's start) while FPR improves (default 0.03).")
+    ap.add_argument("--gate-fpr-tol", type=float, default=exp.DEFAULT_GATE_FPR_TOL,
+                    help="recall_fpr: how far FPR may rise in one step (and against the "
+                         "run's start) while recall improves (default 0.03).")
+    ap.add_argument("--gate-rel-tol", type=float, default=exp.DEFAULT_GATE_REL_TOL,
+                    help="recall_fpr: optional extra allowance as a share of the value "
+                         "before (default 0, off).")
+    ap.add_argument("--gate-abs-tol", type=float, default=exp.DEFAULT_GATE_ABS_TOL,
+                    help="recall_fpr: absolute floor of that allowance (default 0; 0.02 is "
+                         "one image among 50 negatives).")
+    ap.add_argument("--gate-min-items", type=int, default=exp.DEFAULT_GATE_MIN_ITEMS,
+                    help="recall_fpr: the allowance is at least this many images' worth of "
+                         "each rate on the compared items (default 1; 0 turns it off).")
+    ap.add_argument("--gate-flip-alpha", type=float, default=exp.DEFAULT_GATE_FLIP_ALPHA,
+                    help="recall_fpr: the gate images an edit changed must lean right: "
+                         "good flips (wrong to right) outnumber bad flips (right to wrong) "
+                         "with a one-sided sign test p at or below this (default 0.10; "
+                         "4 good and 0 bad pass, 3 and 0 do not). 1 turns it off.")
+    ap.add_argument("--gate-reask", type=int, default=exp.DEFAULT_GATE_REASK,
+                    help="recall_fpr: re-ask the gate images an edit flipped this many more "
+                         "times under both versions, and count each judge's majority over "
+                         "all readings before the rule decides (default 2; 0 turns it off). "
+                         "Only flipped images are re-read, so the extra cost is small.")
+    ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
+                    default=exp.DEFAULT_GATE_BASIS,
+                    help="recall_fpr: all (default) counts every gate item, undecided as "
+                         "not flagged; common counts only items both versions decided. "
+                         "The judges the gate counts are fixed at the baseline either way.")
     ap.add_argument("--policy-version", default="v0.1",
                     help="Starting generator (k=0). FIXED at v0.1 by default so every "
                          "run number starts from the same baseline; accepted versions "
@@ -418,7 +594,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--gate-persona", choices=sorted(exp.GATE_PERSONAS),
                     default=exp.DEFAULT_GATE_PERSONA,
                     help="Gate-agent stance appended to its system prompt: lenient "
-                         "(default — a flat metric on a small test set is noise, skip "
+                         "(default — a flat metric on a small validation set is noise, skip "
                          "only clear defects), moderate, or strict (any regression or "
                          "unmeasured value skips).")
     ap.add_argument("--gate-mode", choices=["agent", "agent_only", "metric_only", "off"],
@@ -444,22 +620,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "baseline/benchmark legs; candidates always run live.")
     ap.add_argument("--drafter-model", default=exp.DEFAULT_DRAFTER_MODEL)
     ap.add_argument("--drafter-context", choices=["text_and_images", "text_only"],
-                    default="text_only",
-                    help="What the drafter (optimizer) receives per anchor: "
-                         "text_only (default) = the judges' full text output "
-                         "(label/confidence/difficulty/boundary/justification) "
-                         "— cheap, and the justifications usually carry the "
-                         "signal | text_and_images = additionally attach the "
-                         "anchor image bytes so the drafter sees the pixels "
-                         "(visual boundary cases, extra input tokens).")
+                    default=None,
+                    help="What the drafter (optimizer) receives per anchor. "
+                         "text_and_images (default since 2026-12-20) = the judges' text "
+                         "output plus the anchor images, so the drafter sees the pixels "
+                         "the judges got wrong and right | text_only = the judges' "
+                         "label/confidence/justification text only (cheaper). Gemini "
+                         "drafters default to text_only (images not wired there).")
     ap.add_argument("--strategy", choices=list(exp.STRATEGIES), default=exp.DEFAULT_STRATEGY,
                     help="Anchor selection: random_misalignment (S1, unbiased) or "
                          "top_gradient (most-important-first: panel avg |g| desc).")
     ap.add_argument("--corrupt-labels", type=float, default=0.0,
                     help="Protocol A (sim/label-noise): flip this fraction of "
                          f"golden labels [0..{exp.CORRUPT_LABELS_MAX}] IN MEMORY "
-                         "for the run's train + test partitions — the label "
-                         "store, adjudication log, holdout, and fixed benchmark "
+                         "for the run's training + validation (gate) partitions — the label "
+                         "store, adjudication log, locked benchmark (holdout) and cross-run benchmark "
                          "never see a flipped label. Seed-derived, recorded "
                          "(corrupt_seed, n_flipped, flipped_ids) for the "
                          "corrupted-vs-clean twin analysis.")
@@ -473,15 +648,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--batch-size", type=int, default=10,
                     help="Images per provider batch inside child runs.")
+    ap.add_argument("--batch-size-for", default="",
+                    help="Images per call for named judges, overriding --batch-size: "
+                         "model=N[,model=N]. Measured 2026-12-20 on 200 development images "
+                         "in mixed batches: Gemini 3.1 Flash-Lite 168 right at 1 per call, "
+                         "154 at 10; Luna 118 at 1, 153 at 10. So "
+                         "google/gemini-3.1-flash-lite=1 with --batch-size 10.")
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--allow-spend", action="store_true")
     ap.add_argument("--holdout-final", action="store_true",
-                    help="Score the LOCKED holdout under start + final versions at the end.")
+                    help="Score the LOCKED benchmark (the holdout pool) under start + final versions at the end.")
     ap.add_argument("--validation-final", action="store_true",
-                    help="Score the FIXED cross-run validation split (split='validation', "
+                    help="Score the FIXED cross-run benchmark (test) set (split='validation', "
                          "same images every run) under start + final versions — the "
                          "benchmark numbers for comparing run numbers/strategies.")
     ap.add_argument("--manifest", type=Path, default=None)
+    ap.add_argument("--split-plan", type=Path, default=None,
+                    help="Frozen training / validation (gate) / benchmark (test) plan (scripts/build_split_plan.py). "
+                         "The plan's gate_ids become the validation (gate) set, its fit_ids the "
+                         "training pool and its validation_ids (the benchmark items) the --validation-final "
+                         "readout, so this run and a tree run "
+                         "(scripts/run_tree_experiment.py) see the same items in the "
+                         "same roles. Overrides --test-n; the seed defaults to the "
+                         "plan's seed.")
     return ap.parse_args(argv)
 
 
@@ -507,6 +696,31 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     import math
 
+    tols = (args.gate_rel_tol, args.gate_abs_tol, args.gate_recall_tol, args.gate_fpr_tol)
+    if not (all(math.isfinite(t) and t >= 0 for t in tols)
+            and args.gate_min_items >= 0):
+        print("[experiment] the --gate-*-tol options and --gate-min-items must be "
+              "finite and >= 0",
+              file=sys.stderr)
+        return 2
+    if not (math.isfinite(args.gate_flip_alpha) and 0 < args.gate_flip_alpha <= 1):
+        print("[experiment] --gate-flip-alpha must be in (0, 1]", file=sys.stderr)
+        return 2
+    if not 0 <= args.gate_reask <= 5:
+        print("[experiment] --gate-reask must be 0..5", file=sys.stderr)
+        return 2
+    missing = [str(path) for path in args.count_runs_in if not path.is_dir()]
+    if missing:
+        print("[experiment] --count-runs-in: not a folder: " + ", ".join(missing),
+              file=sys.stderr)
+        return 2
+    if not 1 <= args.stack_size <= exp.MAX_STACK_SIZE:
+        print(f"[experiment] --stack-size must be 1..{exp.MAX_STACK_SIZE}", file=sys.stderr)
+        return 2
+    if args.stack_size > 1 and args.draft_screen != "on":
+        print("[experiment] --stack-size above 1 needs --draft-screen on (only screened "
+              "drafts join a stack)", file=sys.stderr)
+        return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
         # equal-or-worse candidates — including dry-run no-op edits.
@@ -537,8 +751,24 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     global _COMPRESSED_MODELS_ARG
     _COMPRESSED_MODELS_ARG = ",".join(compressed_models)
+    from pipeline.runner import parse_batch_size_for
+
+    try:
+        batch_size_for = parse_batch_size_for(args.batch_size_for)
+    except ValueError as exc:
+        print(f"[experiment] --batch-size-for: {exc}", file=sys.stderr)
+        return 2
+    unknown_batch = sorted(set(batch_size_for) - set(models))
+    if unknown_batch:
+        print("[experiment] --batch-size-for names judges outside --models: "
+              + ", ".join(unknown_batch), file=sys.stderr)
+        return 2
+    global _BATCH_SIZE_FOR_ARG
+    _BATCH_SIZE_FOR_ARG = ",".join(f"{m}={n}" for m, n in sorted(batch_size_for.items()))
     global _LABEL_CACHE_ARG
     _LABEL_CACHE_ARG = bool(args.label_cache)
+    if args.drafter_context is None:
+        args.drafter_context = exp.default_drafter_context(args.drafter_model)
     if (args.drafter_model.startswith("google/")
             and args.drafter_context == "text_and_images"):
         # Mirror of the web validator: the gemini text transport would
@@ -556,30 +786,72 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[experiment] no such policy version: {area}/{base_version}", file=sys.stderr)
         return 2
 
+    # ---- optional frozen split plan (tree-vs-graph comparisons). Validated
+    # BEFORE any state is written so a bad plan never leaves a run record.
+    split_plan: dict[str, Any] | None = None
+    if args.split_plan is not None:
+        from pipeline.experiment.split_plan import load_split_plan
+
+        if args.test_mode == "resample":
+            print("[experiment] --split-plan fixes the gate items; it cannot be "
+                  "combined with --test-mode resample", file=sys.stderr)
+            return 2
+        if args.holdout_final:
+            print("[experiment] --split-plan: use --validation-final (the plan's locked "
+                  "benchmark ids); --holdout-final would also score the reserve",
+                  file=sys.stderr)
+            return 2
+        try:
+            split_plan = load_split_plan(args.split_plan, load_records(manifest))
+        except (OSError, ValueError) as exc:
+            print(f"[experiment] bad --split-plan: {exc}", file=sys.stderr)
+            return 2
+        if split_plan.get("area") != area:
+            print(f"[experiment] the split plan is for area {split_plan.get('area')!r}, "
+                  f"not {area!r}", file=sys.stderr)
+            return 2
+        args.test_n = len(split_plan["gate_ids"])
+
     import secrets as _secrets
 
-    seed = args.seed if args.seed is not None else _secrets.randbits(32)
+    if args.seed is not None:
+        seed = args.seed
+    elif split_plan is not None:
+        seed = int(split_plan["seed"])
+    else:
+        seed = _secrets.randbits(32)
     experiment_id = exp.mint_experiment_id()
     exp_dir = exp.experiment_dir(ROOT, experiment_id)
     exp_dir.mkdir(parents=True, exist_ok=True)
 
     records = load_records(manifest)
-    try:
-        test_ids, train_pool = exp.partition_test_train(
-            records, seed=seed, test_n=args.test_n
-        )
-    except ValueError as exc:
-        # E.g. --test-n 100 against the 40-image GenAI dev_golden pool. Exit
-        # cleanly BEFORE any state/spend so a UI launch surfaces a real error
-        # instead of a driver traceback with no experiment record.
-        print(f"[experiment] invalid --test-n for area {area}: {exc}", file=sys.stderr)
-        return 2
+    if split_plan is not None:
+        # Same items, same roles as the tree arm: gate -> test, fit -> train pool.
+        test_ids = sorted(split_plan["gate_ids"])
+        train_pool = sorted(split_plan["fit_ids"])
+    else:
+        try:
+            test_ids, train_pool = exp.partition_test_train(
+                records, seed=seed, test_n=args.test_n
+            )
+        except ValueError as exc:
+            # E.g. --test-n 100 against the 40-image GenAI dev_golden pool. Exit
+            # cleanly BEFORE any state/spend so a UI launch surfaces a real error
+            # instead of a driver traceback with no experiment record.
+            print(f"[experiment] invalid --test-n for area {area}: {exc}", file=sys.stderr)
+            return 2
     holdout_ids = sorted(r.sample_id for r in records if r.split == "holdout")
-    validation_records = [r for r in records if r.split == "validation"]
+    if split_plan is not None:
+        planned_validation = set(split_plan["validation_ids"])
+        validation_records = [r for r in records if r.sample_id in planned_validation]
+        validation_split_name = str(split_plan["validation_split"])
+    else:
+        validation_records = [r for r in records if r.split == "validation"]
+        validation_split_name = "validation"
     validation_ids = sorted(r.sample_id for r in validation_records)
     if args.validation_final:
         if not validation_ids:
-            print("[experiment] --validation-final: manifest has no validation split; "
+            print("[experiment] --validation-final: manifest has no benchmark (test) split (split='validation'); "
                   "mint it once with scripts/build_mnist_validation_split.py", file=sys.stderr)
             return 2
         # Fail fast BEFORE any spend if the benchmark images aren't on disk
@@ -587,7 +859,7 @@ def main(argv: list[str] | None = None) -> int:
         missing = [r.sample_id for r in validation_records
                    if not (ROOT / r.repo_rel_path).exists()]
         if missing:
-            print(f"[experiment] --validation-final: {len(missing)} validation images "
+            print(f"[experiment] --validation-final: {len(missing)} benchmark images "
                   f"missing on disk (first: {missing[0]}); re-run "
                   "scripts/build_mnist_validation_split.py or unpack_mnist.py",
                   file=sys.stderr)
@@ -619,7 +891,7 @@ def main(argv: list[str] | None = None) -> int:
 
     state: dict[str, Any] = {
         "experiment_id": experiment_id,
-        "run_number": exp.next_run_number(ROOT, area),
+        "run_number": exp.next_run_number(ROOT, area, also_count=args.count_runs_in),
         "area": area,
         "seed": seed,
         "k_max": args.k_max,
@@ -629,7 +901,24 @@ def main(argv: list[str] | None = None) -> int:
         "max_aligned_anchors": args.max_aligned_anchors,
         "max_changes": args.max_changes,
         "epsilon": args.epsilon,
+        "gate_objective": args.gate_objective,
+        "gate_rel_tol": args.gate_rel_tol,
+        "gate_abs_tol": args.gate_abs_tol,
+        "gate_recall_tol": args.gate_recall_tol,
+        "gate_fpr_tol": args.gate_fpr_tol,
+        "gate_min_items": args.gate_min_items,
+        "gate_flip_alpha": args.gate_flip_alpha,
+        "gate_reask": args.gate_reask,
+        "batch_size": args.batch_size,
+        "batch_size_for": batch_size_for,
+        "gate_basis": args.gate_basis,
         "strategy": args.strategy,
+        "aligned_mode": args.aligned_mode,
+        "drafter_feedback": args.drafter_feedback,
+        "draft_screen": args.draft_screen,
+        "draft_attempts": args.draft_attempts,
+        "drafter_effort": args.drafter_effort,
+        "stack_size": args.stack_size,
         "judge_models": models,
         "gate_model": args.gate_model,
         "gate_mode": args.gate_mode,
@@ -660,6 +949,7 @@ def main(argv: list[str] | None = None) -> int:
             "holdout_n": len(holdout_ids),
             "holdout_locked": True,
         },
+        "split_plan": None,
         "status": "running",
         "phase": "initializing",
         "started_at": exp.utcnow_iso(),
@@ -670,11 +960,17 @@ def main(argv: list[str] | None = None) -> int:
         "benchmark": None,
         "readjudication": None,
     }
+    if split_plan is not None:
+        from pipeline.experiment.split_plan import plan_summary
+
+        state["split_plan"] = plan_summary(split_plan)
+        state["splits"]["validation_split"] = validation_split_name
+        state["splits"]["validation_n"] = len(validation_ids)
     exp.write_state(ROOT, state)
     print(
         f"[experiment] {experiment_id} (run #{state['run_number']}, seed {seed}): "
         f"panel {', '.join(models)} | {base_version} -> k_max {args.k_max} | "
-        f"test {len(test_ids)} / train pool {len(train_pool)} | "
+        f"validation (gate) {len(test_ids)} / training pool {len(train_pool)} | "
         f"{'LIVE' if live else 'dry-run'}",
         flush=True,
     )
@@ -750,7 +1046,7 @@ def main(argv: list[str] | None = None) -> int:
     def _corrupted(truth: dict[str, str]) -> dict[str, str]:
         """The run's operative truth view: golden labels + planted flips.
 
-        Train/test legs only — the holdout and benchmark readouts keep
+        Training/gate legs only — the locked (holdout) and cross-run benchmark readouts keep
         scoring against the clean manifest truth directly.
         """
         if not corrupt_overrides:
@@ -761,7 +1057,7 @@ def main(argv: list[str] | None = None) -> int:
         run_dir: Path, restrict_ids: list[str],
         system_exclude: frozenset[str] = frozenset(),
     ) -> dict[str, dict[str, Any]]:
-        """load_run_panel_metrics for train/test legs, under the run's ruler."""
+        """load_run_panel_metrics for training/gate legs, under the run's ruler."""
         truth = _corrupted(
             exp.load_truth_labels(manifest, task=task, restrict_ids=restrict_ids)
         )
@@ -777,13 +1073,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         # ---- k=0 baseline: score the starting generator on the test partition
-        _phase(f"cycle 0/{args.k_max}: baseline eval of {base_version} on test ({len(test_ids)})")
+        _phase(f"cycle 0/{args.k_max}: baseline eval of {base_version} on the validation (gate) set ({len(test_ids)})")
         baseline = _run_child(
             models=models, area=area, sample_ids=test_ids, manifest=manifest,
             concurrency=args.concurrency, batch_size=args.batch_size, live=live,
-            policy_version=base_version, label="baseline test eval",
+            policy_version=base_version, label="baseline validation (gate) eval",
             on_progress=_progress_phase(
-                f"cycle 0/{args.k_max}: baseline eval of {base_version} on test"
+                f"cycle 0/{args.k_max}: baseline eval of {base_version} on the validation (gate) set"
             ),
         )
         last_run_id = baseline["run_id"]
@@ -801,6 +1097,14 @@ def main(argv: list[str] | None = None) -> int:
         def _sys_excl() -> frozenset[str]:
             return frozenset(noncompliant) if deweight else frozenset()
 
+        # The gate counts the same judges all run long: those flagged on the
+        # baseline (100 gate items) are left out, later flags from a small
+        # training batch are not. A judge dropped mid-run changed the gate's
+        # basis from both judges to one (exp-20261220T053027-ae3254, where a
+        # 20-image batch with 12 real images flagged Luna at 18 of 20).
+        gate_exclude = frozenset(noncompliant) if deweight else frozenset()
+        gate_basis = args.gate_basis if args.gate_objective == "recall_fpr" else "common"
+
         for h in baseline_health:
             if not h["compliant"]:
                 _phase(
@@ -811,9 +1115,12 @@ def main(argv: list[str] | None = None) -> int:
                 )
         state["noncompliant_judges"] = sorted(noncompliant)
         current_test_metrics = _dev_panel_metrics(
-            _run_dir(baseline["run_id"]), test_ids, _sys_excl()
+            _run_dir(baseline["run_id"]), test_ids, gate_exclude
         )
         current_test_run_id = baseline["run_id"]
+        # The run's starting policy on the gate items: the 2D gate checks that
+        # small allowed regressions do not add up over the cycles.
+        anchor_test_run_id = baseline["run_id"]
         _ingest(baseline["run_id"])
         state["cycles"].append(
             {
@@ -855,6 +1162,13 @@ def main(argv: list[str] | None = None) -> int:
         _sync()
 
         # ---- the crank
+        # Stacked drafts (--stack-size): screened edits waiting for the gate,
+        # the working candidate that holds them, and their anchors for the
+        # gate agent.
+        stack_size = int(args.stack_size)
+        stack: list[dict[str, Any]] = []
+        stack_anchors: list[dict[str, Any]] = []
+        work_dir: Path | None = None
         for k in range(1, args.k_max + 1):
             if _STOP_REQUESTED:
                 raise ExperimentStopped(f"before cycle {k}")
@@ -868,6 +1182,14 @@ def main(argv: list[str] | None = None) -> int:
             }
             state["cycles"].append(cycle)
             base_dir = _version_dir(ROOT, state["current_version"], area)
+            # With a stack open, the cycle reads and drafts against the working
+            # candidate (accepted version + the waiting edits), not base_dir.
+            draft_base = work_dir if (stack and work_dir is not None) else base_dir
+            under = state["current_version"]
+            if draft_base != base_dir:
+                cycle["stack_open"] = [entry["k"] for entry in stack]
+                under = (f"{state['current_version']} + {len(stack)} stacked "
+                         f"edit{'s' if len(stack) != 1 else ''}")
 
             # 1. seeded train mini-batch under the current policy
             train_ids = exp.sample_train_batch(
@@ -876,15 +1198,17 @@ def main(argv: list[str] | None = None) -> int:
             used_train_ids.update(train_ids)
             cycle["train_ids"] = train_ids
             _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
-                   f"under {state['current_version']}")
+                   f"under {under}")
             train_run = _run_child(
                 models=models, area=area, sample_ids=train_ids, manifest=manifest,
                 concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                 policy_version=state["current_version"], label=f"k{k} train batch",
                 on_progress=_progress_phase(
-                    f"cycle {k}/{args.k_max}: labeling train batch "
-                    f"under {state['current_version']}"
+                    f"cycle {k}/{args.k_max}: labeling train batch under {under}"
                 ),
+                **({"policy_dir": draft_base,
+                    "policy_label": f"{area}.{experiment_id}.k{k}.stack"}
+                   if draft_base != base_dir else {}),
             )
             last_run_id = cycle["train_run_id"] = train_run["run_id"]
             _add_cost(_run_cost(train_run["run_id"]))
@@ -958,10 +1282,16 @@ def main(argv: list[str] | None = None) -> int:
             # Aligned anchors: a sample of the panel's CORRECT calls, fed
             # alongside the errors so the drafter learns from correct
             # classifications and does not regress them (Attila 2026-07-07).
-            aligned_anchors = exp.select_aligned_anchors(
-                opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
-                train_ids=train_ids,
-            )
+            if args.aligned_mode == "contrast":
+                aligned_anchors = exp.select_contrast_aligned_anchors(
+                    opt_records, anchors, seed=seed, k=k,
+                    max_aligned=args.max_aligned_anchors, train_ids=train_ids,
+                )
+            else:
+                aligned_anchors = exp.select_aligned_anchors(
+                    opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
+                    train_ids=train_ids,
+                )
             eligible = [
                 r for r in opt_records
                 if r.get("misalignment_type") != "all_agree"
@@ -991,7 +1321,11 @@ def main(argv: list[str] | None = None) -> int:
                 }
             cycle["anchors"] = [_compact(a) for a in anchors]
             cycle["aligned_anchors"] = [_compact(a) for a in aligned_anchors]
-            if not anchors:
+            # With a stack open, a batch the working candidate reads without a
+            # mistake is the moment to judge the stack: it goes to the gate
+            # now instead of waiting for a draft that has nothing to fix.
+            gate_stack_now = not anchors and bool(stack)
+            if not anchors and not stack:
                 cycle["status"] = "no_misalignments"
                 cycle["metrics"]["test"] = current_test_metrics
                 cycle["generator_after"] = cycle["generator_before"]
@@ -1001,8 +1335,10 @@ def main(argv: list[str] | None = None) -> int:
                 continue
 
             # 3. drafter: one clipped edit from the anchors
-            _phase(f"cycle {k}/{args.k_max}: drafting edit from {len(anchors)} misaligned "
-                   f"+ {len(aligned_anchors)} aligned anchors (max {args.max_changes} changes)")
+            if not gate_stack_now:
+                _phase(f"cycle {k}/{args.k_max}: drafting edit from {len(anchors)} misaligned "
+                       f"+ {len(aligned_anchors)} aligned anchors "
+                       f"(max {args.max_changes} changes)")
             from pipeline.policy_iterator import load_policy_markdown
 
             # Attach the anchor images themselves (downsampled like judge
@@ -1032,6 +1368,48 @@ def main(argv: list[str] | None = None) -> int:
                     })
                 return out
 
+            # Drafter feedback (docs/drafter-acceptance-review.md): the gate
+            # rule and the current gate rates, this run's earlier edits and
+            # what the gate measured, and the error mix by class.
+            feedback: dict[str, Any] = {}
+            if args.drafter_feedback == "on":
+                decided = [c for c in state["cycles"]
+                           if int(c.get("k") or 0) > 0
+                           and c.get("status") in ("accepted", "skipped", "stacked")]
+                gate_context: dict[str, Any] = {
+                    "rule": exp.gate_rule_text(
+                        args.gate_objective, rel_tol=args.gate_rel_tol,
+                        abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
+                        recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
+                        min_items=args.gate_min_items, basis=gate_basis,
+                        flip_alpha=args.gate_flip_alpha, area=area,
+                    ),
+                    "validation_images": len(test_ids),
+                }
+                waiting = exp.stack_context(stack, stack_size=stack_size)
+                if waiting:
+                    gate_context["stack"] = waiting
+                gated = [c for c in decided if c.get("gate")]
+                if gated:
+                    last_gate = gated[-1].get("gate") or {}
+                    kept = gated[-1].get("status") == "accepted"
+                    gate_context["current_recall"] = last_gate.get(
+                        "recall_after" if kept else "recall_before")
+                    gate_context["current_fpr"] = last_gate.get(
+                        "fpr_after" if kept else "fpr_before")
+                feedback = {
+                    "gate_context": gate_context,
+                    "edit_history": exp.drafter_edit_history(decided) or None,
+                    "error_mix": exp.drafter_error_mix(anchors, opt_records,
+                                                       train_ids=train_ids),
+                }
+                cycle["drafter_feedback"] = {
+                    "edit_history_rows": len(feedback["edit_history"] or []),
+                    "error_mix": feedback["error_mix"],
+                    "current_recall": gate_context.get("current_recall"),
+                    "current_fpr": gate_context.get("current_fpr"),
+                }
+            cycle["aligned_mode"] = args.aligned_mode
             with_images = args.drafter_context == "text_and_images"
             anchor_images = (
                 _load_anchor_images(anchors, "misaligned") if live and with_images else []
@@ -1040,7 +1418,7 @@ def main(argv: list[str] | None = None) -> int:
                 _load_anchor_images(aligned_anchors, "aligned") if live and with_images else []
             )
             messages = exp.build_drafter_messages(
-                policy_markdown=load_policy_markdown(base_dir),
+                policy_markdown=load_policy_markdown(draft_base),
                 base_version=state["current_version"],
                 area=area,
                 anchors=anchors,
@@ -1053,8 +1431,9 @@ def main(argv: list[str] | None = None) -> int:
                 else "openai",
                 policy_blame=blame or None,
                 judge_health=cycle["judge_health"] or None,
+                **feedback,
             )
-            chat = drafter_chat or exp.fake_drafter_callable(base_dir)
+            chat = drafter_chat or exp.fake_drafter_callable(draft_base)
             n_drafter_calls = len(usage_drafter)
 
             def _close_drafter_cost(cycle: dict[str, Any], n_before: int) -> float:
@@ -1077,62 +1456,228 @@ def main(argv: list[str] | None = None) -> int:
                     "input_tokens": _sum_usage_field(rows, "input_tokens"),
                     "output_tokens": _sum_usage_field(rows, "output_tokens"),
                     "cached_input_tokens": _sum_usage_field(rows, "cached_input_tokens"),
+                    "reasoning_tokens": _sum_usage_field(rows, "reasoning_tokens"),
+                    "reasoning_effort": sorted({str(r["reasoning_effort"]) for r in rows
+                                                if r.get("reasoning_effort")}) or None,
+                    "finish_reasons": [r.get("finish_reason") for r in rows],
                 }
                 return cost
 
-            try:
-                # Transport errors retry inside _call_chat_with_retries; a
-                # syntactically bad completion (empty / prose / broken JSON)
-                # gets re-asked with the parse error echoed back instead of
-                # skipping the cycle — the train batch is already paid for.
-                raw, (proposed_files, removed), messages = call_and_parse_with_reask(
-                    chat, messages,
-                    parse=_proposal_from_llm_json,
-                    parse_attempts=3,
-                    on_parse_retry=lambda attempt, exc: _phase(
-                        f"cycle {k}/{args.k_max}: drafter reply unparseable "
-                        f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
-                    ),
-                    model_id=args.drafter_model,
-                    reasoning_effort="high", timeout_s=300.0, retries=2, backoff_s=2.0,
-                    # OpenAI cache routing: the drafter prefix (system + policy
-                    # bundle) repeats across cycles while the policy is unchanged.
-                    prompt_cache_key=(
-                        f"rush:drafter:{args.area}:{state['current_version']}"
-                        if args.drafter_model.startswith("openai/") else None
-                    ),
-                )
-            except Exception as draft_exc:  # noqa: BLE001 - a bad draft skips the cycle
-                drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
-                cycle["status"] = "skipped"
-                cycle["error"] = f"drafter_error: {type(draft_exc).__name__}: {draft_exc}"[:400]
-                cycle["metrics"]["test"] = current_test_metrics
-                cycle["generator_after"] = cycle["generator_before"]
-                cycle["cost_usd"] = round(_run_cost(train_run["run_id"]) + drafter_cost, 6)
-                cycle["closed_at"] = exp.utcnow_iso()
-                _phase(f"cycle {k}/{args.k_max}: drafter failed — cycle skipped")
-                _sync()
-                continue
-            _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages, raw=raw)
-            drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
+            # 3b. draft screen (docs/drafter-acceptance-review.md, fix C): the
+            # judges read this cycle's training batch under each draft; a draft
+            # that does not fix more of its own images than it breaks goes back
+            # to the drafter with the numbers, up to --draft-attempts drafts.
+            screen_on = args.draft_screen == "on"
+            draft_attempts = max(1, int(args.draft_attempts)) if screen_on else 1
+            screens: list[dict[str, Any]] = []
+            screen_cost = 0.0
+            train_truth = _corrupted(
+                exp.load_truth_labels(manifest, task=task, restrict_ids=train_ids)
+            ) if screen_on else {}
 
-            clip = exp.clip_changes(
-                proposed_files, removed, base_dir=base_dir, max_changes=args.max_changes
-            )
-            cycle["n_changes_proposed"] = clip["n_proposed"]
-            cycle["n_changes_applied"] = clip["n_applied"]
-            cycle["edit_summary"] = clip["changes"]
-            cycle["edit_clipped"] = clip["clipped"]
-            if clip["n_applied"] == 0:
+            def _screen_draft(clip: dict[str, Any], attempt: int) -> dict[str, Any]:
+                screen_dir = exp.materialize_candidate(
+                    base_dir=draft_base,
+                    out_dir=exp_dir / "candidates" / f"k{k}-screen{attempt}",
+                    files=clip["files"], removed=clip["removed"],
+                )
+                note = (f"cycle {k}/{args.k_max}: screening draft {attempt}/{draft_attempts} "
+                        f"on the training batch ({len(train_ids)})")
+                _phase(note)
+                run = _run_child(
+                    models=models, area=area, sample_ids=train_ids, manifest=manifest,
+                    concurrency=args.concurrency, batch_size=args.batch_size, live=live,
+                    policy_version=state["current_version"], policy_dir=screen_dir,
+                    policy_label=f"{area}.{experiment_id}.k{k}.screen{attempt}",
+                    label=f"k{k} draft screen {attempt}",
+                    on_progress=_progress_phase(note),
+                )
+                run_cost = _run_cost(run["run_id"])
+                _add_cost(run_cost)
+                comparison = exp.gate_comparison(
+                    exp.load_votes(_run_dir(train_run["run_id"])),
+                    exp.load_votes(_run_dir(run["run_id"])),
+                    train_truth, task=task, system_exclude=gate_exclude, basis=gate_basis,
+                )
+                rule = exp.screen_draft_rule(
+                    comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
+                    min_items=args.gate_min_items, recall_tol=args.gate_recall_tol,
+                    fpr_tol=args.gate_fpr_tol,
+                )
+                return {"attempt": attempt, "run_id": run["run_id"],
+                        "cost_usd": round(run_cost, 6),
+                        "errored_calls": run.get("errored_calls") or 0,
+                        "n_changes": clip["n_applied"], "edit_summary": clip["changes"],
+                        "learned": exp.learned_from_edit(clip, accepted=False), **rule}
+
+            clip: dict[str, Any] | None = None
+            draft_exc: Exception | None = None
+            for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
+                try:
+                    # Transport errors retry inside _call_chat_with_retries; a
+                    # syntactically bad completion (empty / prose / broken JSON)
+                    # gets re-asked with the parse error echoed back instead of
+                    # skipping the cycle — the train batch is already paid for.
+                    raw, (proposed_files, removed), messages = call_and_parse_with_reask(
+                        chat, messages,
+                        parse=_proposal_from_llm_json,
+                        parse_attempts=3,
+                        on_parse_retry=lambda attempt, exc: _phase(
+                            f"cycle {k}/{args.k_max}: drafter reply unparseable "
+                            f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
+                        ),
+                        model_id=args.drafter_model,
+                        reasoning_effort="high", timeout_s=300.0, retries=2, backoff_s=2.0,
+                        **({"reasoning_effort_override": args.drafter_effort}
+                           if args.drafter_effort else {}),
+                        # OpenAI cache routing: the drafter prefix (system + policy
+                        # bundle) repeats across cycles while the policy is unchanged.
+                        prompt_cache_key=(
+                            f"rush:drafter:{args.area}:{state['current_version']}"
+                            if args.drafter_model.startswith("openai/") else None
+                        ),
+                    )
+                except Exception as exc:  # noqa: BLE001 - a bad draft skips the cycle
+                    _raise_if_billing(exc, f"k{k} drafter")
+                    draft_exc = exc
+                    break
+                _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages,
+                                        raw=raw)
+                clip = exp.clip_changes(
+                    proposed_files, removed, base_dir=draft_base, max_changes=args.max_changes
+                )
+                if not screen_on or clip["n_applied"] == 0:
+                    break
+                screen = _screen_draft(clip, attempt)
+                screen_cost += screen["cost_usd"]
+                screens.append(screen)
+                _phase(f"cycle {k}/{args.k_max}: draft {attempt} screen "
+                       f"{'passed' if screen['pass'] else 'failed'} ({screen['reason']})")
+                if screen["pass"] or attempt == draft_attempts:
+                    break
+                messages = messages + [
+                    {"role": "assistant", "content": (raw or "")[:12000]},
+                    {"role": "user", "content": exp.drafter_screen_message(
+                        screen, k=k, attempt=attempt, attempts=draft_attempts)},
+                ]
+            drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
+            if screen_on and not gate_stack_now:
+                cycle["draft_screen"] = {
+                    "attempts": draft_attempts, "n_drafts": len(screens),
+                    "passed": bool(screens and screens[-1]["pass"]),
+                    "cost_usd": round(screen_cost, 6), "screens": screens,
+                }
+            screen_failed = bool(screens) and not screens[-1]["pass"]
+            own_error: str | None = None
+            if gate_stack_now:
+                own_error = ("nothing misaligned in the training batch under the "
+                             "stacked edits")
+            elif draft_exc is not None:
+                own_error = (f"drafter_error: {type(draft_exc).__name__}: "
+                             f"{draft_exc}")[:400]
+            else:
+                assert clip is not None
+                cycle["n_changes_proposed"] = clip["n_proposed"]
+                cycle["n_changes_applied"] = clip["n_applied"]
+                cycle["edit_summary"] = clip["changes"]
+                cycle["edit_clipped"] = clip["clipped"]
+                if clip["n_applied"] == 0 or screen_failed:
+                    own_error = (
+                        "drafter proposed no effective changes" if clip["n_applied"] == 0
+                        else f"no draft passed the training screen in {len(screens)} "
+                             f"attempt(s): {screens[-1]['reason']}"
+                    )[:400]
+            own_learned = (screens[-1]["learned"]
+                           if screen_failed and draft_exc is None else None)
+            # The last cycle still takes a waiting stack to the gate when its
+            # own draft does not join it.
+            flush_stack = own_error is not None and bool(stack) and (
+                k == args.k_max or gate_stack_now)
+            if own_error is not None and not flush_stack:
                 cycle["status"] = "skipped"
-                cycle["error"] = "drafter proposed no effective changes"
+                cycle["error"] = own_error
+                if own_learned is not None:
+                    cycle["learned"] = own_learned
                 cycle["metrics"]["test"] = current_test_metrics
                 cycle["generator_after"] = cycle["generator_before"]
-                cycle["cost_usd"] = round(_run_cost(train_run["run_id"]) + drafter_cost, 6)
+                cycle["cost_usd"] = round(
+                    _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
                 cycle["closed_at"] = exp.utcnow_iso()
-                _phase(f"cycle {k}/{args.k_max}: no effective changes — cycle skipped")
+                _phase(f"cycle {k}/{args.k_max}: "
+                       + ("drafter failed" if draft_exc is not None
+                          else "no effective changes" if clip and clip["n_applied"] == 0
+                          else "no draft passed the training screen") + " — cycle skipped")
                 _sync()
                 continue
+            if flush_stack:
+                cycle["own_draft"] = {"error": own_error, "learned": own_learned or []}
+                _phase(f"cycle {k}/{args.k_max}: "
+                       + ("nothing misaligned under the stacked edits"
+                          if gate_stack_now else
+                          f"this cycle's draft did not join the stack ({str(own_error)[:80]})")
+                       + f"; taking the {len(stack)} waiting "
+                       f"edit{'s' if len(stack) != 1 else ''} to the gate")
+
+            # 3c. stacked drafts (--stack-size): a screened edit joins the
+            # working candidate; the gate judges the stack once it is full or
+            # at the last cycle.
+            if stack_size > 1 and own_error is None:
+                assert clip is not None
+                work_dir = exp_dir / "candidates" / f"k{k}-screen{screens[-1]['attempt']}"
+                stack.append({"k": k, "changes": clip["changes"]})
+                stack_anchors.extend(anchors)
+                cycle["learned"] = exp.learned_from_edit(clip, accepted=False)
+                cycle["stack"] = {"size": stack_size, "position": len(stack),
+                                  "cycles": [entry["k"] for entry in stack]}
+                if len(stack) < stack_size and k < args.k_max:
+                    cycle["status"] = "stacked"
+                    cycle["metrics"]["test"] = current_test_metrics
+                    cycle["generator_after"] = cycle["generator_before"]
+                    cycle["cost_usd"] = round(
+                        _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
+                    cycle["closed_at"] = exp.utcnow_iso()
+                    _phase(f"cycle {k}/{args.k_max}: draft passed its screen and joined the "
+                           f"stack ({len(stack)}/{stack_size} waiting for the gate)")
+                    _sync()
+                    continue
+            stack_ks: list[int] = []
+            if stack_size > 1:
+                assert work_dir is not None
+                stack_ks = [entry["k"] for entry in stack]
+                gate_files, gate_removed = exp.policy_dir_changes(base_dir, work_dir)
+                gate_changes = (
+                    [{"change": "modified" if (base_dir / name).exists() else "added",
+                      "path": name} for name in gate_files]
+                    + [{"change": "removed", "path": name} for name in gate_removed]
+                )
+                gate_anchors = list(stack_anchors)
+                cycle["stack_gate"] = {"cycles": stack_ks, "n_changes": len(gate_changes),
+                                       "changes": gate_changes}
+                if not gate_changes:
+                    exp.resolve_stack(state["cycles"], stack_ks, outcome="cancelled out",
+                                      gated_at=k)
+                    stack.clear()
+                    stack_anchors.clear()
+                    work_dir = None
+                    cycle["status"] = "skipped"
+                    cycle["error"] = "the stacked edits cancel out: nothing to gate"
+                    cycle["metrics"]["test"] = current_test_metrics
+                    cycle["generator_after"] = cycle["generator_before"]
+                    cycle["cost_usd"] = round(
+                        _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
+                    cycle["closed_at"] = exp.utcnow_iso()
+                    _phase(f"cycle {k}/{args.k_max}: the stacked edits cancel out — "
+                           "cycle skipped")
+                    _sync()
+                    continue
+                _phase(f"cycle {k}/{args.k_max}: taking the stack of cycles "
+                       f"{', '.join(str(x) for x in stack_ks)} ({len(gate_changes)} "
+                       f"file change{'s' if len(gate_changes) != 1 else ''}) to the gate")
+            else:
+                assert clip is not None
+                gate_files, gate_removed = clip["files"], clip["removed"]
+                gate_changes = clip["changes"]
+                gate_anchors = anchors
 
             # 4-6. stage -> candidate eval -> gate rule. Contained per cycle:
             # a failure here archives the pending proposal, marks the CYCLE
@@ -1150,8 +1695,8 @@ def main(argv: list[str] | None = None) -> int:
                         if args.drafter_model in ALLOWED_POLICY_MODELS
                         else None
                     ),
-                    proposed_files=clip["files"],
-                    files_removed=clip["removed"],
+                    proposed_files=gate_files,
+                    files_removed=gate_removed,
                 )
                 cycle["proposal_id"] = inflight_proposal["id"] = proposal["proposal_id"]
 
@@ -1182,7 +1727,7 @@ def main(argv: list[str] | None = None) -> int:
                         cycle["test_ids"] = gate_test_ids
                         _phase(
                             f"cycle {k}/{args.k_max}: re-evaluating incumbent "
-                            f"{state['current_version']} on fresh test "
+                            f"{state['current_version']} on fresh validation (gate) images "
                             f"({len(gate_test_ids)})"
                         )
                         incumbent_run = _run_child(
@@ -1190,10 +1735,10 @@ def main(argv: list[str] | None = None) -> int:
                             manifest=manifest, concurrency=args.concurrency,
                             batch_size=args.batch_size, live=live,
                             policy_version=state["current_version"],
-                            label=f"k{k} incumbent test eval",
+                            label=f"k{k} incumbent validation (gate) eval",
                             on_progress=_progress_phase(
                                 f"cycle {k}/{args.k_max}: re-evaluating incumbent "
-                                "on fresh test"
+                                "on fresh validation (gate) images"
                             ),
                         )
                         last_run_id = cycle["test_run_id"] = incumbent_run["run_id"]
@@ -1202,13 +1747,13 @@ def main(argv: list[str] | None = None) -> int:
                         _ingest(incumbent_run["run_id"])
                         current_test_metrics = _dev_panel_metrics(
                             _run_dir(incumbent_run["run_id"]), gate_test_ids,
-                            _sys_excl(),
+                            gate_exclude,
                         )
                         current_test_run_id = incumbent_run["run_id"]
                     else:
                         _phase(
                             f"cycle {k}/{args.k_max}: resample pool too small "
-                            f"({len(eligible_test)} <= test_n) — falling back to "
+                            f"({len(eligible_test)} <= test_n, the validation (gate) size) — falling back to "
                             "the fixed partition"
                         )
                 candidate_gen = f"{area}.{experiment_id}.k{k}"
@@ -1216,18 +1761,18 @@ def main(argv: list[str] | None = None) -> int:
                 candidate_dir = exp.materialize_candidate(
                     base_dir=base_dir,
                     out_dir=exp_dir / "candidates" / f"k{k}",
-                    files=clip["files"],
-                    removed=clip["removed"],
+                    files=gate_files,
+                    removed=gate_removed,
                 )
-                _phase(f"cycle {k}/{args.k_max}: evaluating candidate on test ({len(gate_test_ids)})")
+                _phase(f"cycle {k}/{args.k_max}: evaluating candidate on the validation (gate) set ({len(gate_test_ids)})")
                 cand_run = _run_child(
                     models=models, area=area, sample_ids=gate_test_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"],
                     policy_dir=candidate_dir, policy_label=candidate_gen,
-                    label=f"k{k} candidate test eval",
+                    label=f"k{k} candidate validation (gate) eval",
                     on_progress=_progress_phase(
-                        f"cycle {k}/{args.k_max}: evaluating candidate on test"
+                        f"cycle {k}/{args.k_max}: evaluating candidate on the validation (gate) set"
                     ),
                 )
                 last_run_id = cycle["candidate_run_id"] = cand_run["run_id"]
@@ -1236,7 +1781,7 @@ def main(argv: list[str] | None = None) -> int:
                 if cand_run.get("errored_calls"):
                     cycle["candidate_errored_calls"] = cand_run["errored_calls"]
                 candidate_metrics = _dev_panel_metrics(
-                    _run_dir(cand_run["run_id"]), gate_test_ids, _sys_excl()
+                    _run_dir(cand_run["run_id"]), gate_test_ids, gate_exclude
                 )
                 cycle["metrics"]["test_candidate"] = candidate_metrics
 
@@ -1245,18 +1790,77 @@ def main(argv: list[str] | None = None) -> int:
                 # errored calls or majority ties can't flip the gate on
                 # coverage alone. Non-compliant judges are deweighted from
                 # BOTH sides' system verdicts (same rule, fair comparison).
+                gate_votes_before = exp.load_votes(_run_dir(current_test_run_id))
+                gate_votes_after = exp.load_votes(_run_dir(cand_run["run_id"]))
                 comparison = exp.gate_comparison(
-                    exp.load_votes(_run_dir(current_test_run_id)),
-                    exp.load_votes(_run_dir(cand_run["run_id"])),
+                    gate_votes_before,
+                    gate_votes_after,
                     gate_truth,
                     task=task,
-                    system_exclude=_sys_excl(),
+                    system_exclude=gate_exclude,
+                    basis=gate_basis,
                 )
+                # Re-ask only the gate images the edit flipped (2026-12-20):
+                # a flip that is the judge's own noise rarely survives a
+                # majority over three readings.
+                reask_ids = (
+                    exp.flipped_ids(comparison)
+                    if args.gate_objective == "recall_fpr" and args.gate_reask else []
+                )
+                if reask_ids:
+                    def _read(side: str, reading: int) -> dict[str, Any]:
+                        extra = ({"policy_dir": candidate_dir, "policy_label": candidate_gen}
+                                 if side == "candidate" else {})
+                        note = (f"cycle {k}/{args.k_max}: re-asking {len(reask_ids)} "
+                                f"flipped gate images, {side} version, reading {reading}")
+                        _phase(note)
+                        rerun = _run_child(
+                            models=models, area=area, sample_ids=reask_ids,
+                            manifest=manifest, concurrency=args.concurrency,
+                            batch_size=args.batch_size, live=live,
+                            policy_version=state["current_version"],
+                            label=f"k{k} gate re-ask {side} r{reading}",
+                            on_progress=_progress_phase(note), **extra,
+                        )
+                        run_cost = _run_cost(rerun["run_id"])
+                        _add_cost(run_cost)
+                        return {"run_id": rerun["run_id"], "cost_usd": run_cost,
+                                "errored_calls": rerun.get("errored_calls") or 0,
+                                "votes": exp.load_votes(_run_dir(rerun["run_id"]))}
+
+                    comparison, gate_votes_before, gate_votes_after, cycle["gate_reask"] = (
+                        reask_flipped_gate(
+                            comparison, reask_ids, repeats=args.gate_reask,
+                            votes_before=gate_votes_before, votes_after=gate_votes_after,
+                            read=_read,
+                            compare=lambda b, a: exp.gate_comparison(
+                                b, a, gate_truth, task=task, system_exclude=gate_exclude,
+                                basis=gate_basis),
+                        )
+                    )
+                    last_run_id = cycle["gate_reask"]["runs"][-1]["run_id"]
+                anchor_comparison = None
+                if args.gate_objective == "recall_fpr":
+                    anchor_comparison = (
+                        comparison if current_test_run_id == anchor_test_run_id
+                        else exp.gate_comparison(
+                            exp.load_votes(_run_dir(anchor_test_run_id)),
+                            gate_votes_after,
+                            gate_truth, task=task, system_exclude=gate_exclude,
+                            basis=gate_basis,
+                        )
+                    )
             except ExperimentStopped:
                 _archive_inflight_proposal("experiment stopped")
                 raise
             except Exception as cycle_exc:  # noqa: BLE001 - contain to this cycle
                 _archive_inflight_proposal("cycle failed")
+                if stack_ks:
+                    exp.resolve_stack(state["cycles"], stack_ks, outcome="failed",
+                                      gated_at=k)
+                    stack.clear()
+                    stack_anchors.clear()
+                    work_dir = None
                 cycle["status"] = "failed"
                 cycle["error"] = f"{type(cycle_exc).__name__}: {cycle_exc}"[:400]
                 cycle["metrics"]["test"] = current_test_metrics
@@ -1266,7 +1870,8 @@ def main(argv: list[str] | None = None) -> int:
                     if cycle.get("candidate_run_id") else 0.0
                 )
                 cycle["cost_usd"] = round(
-                    _run_cost(train_run["run_id"]) + drafter_cost + cand_cost, 6
+                    _run_cost(train_run["run_id"]) + drafter_cost + cand_cost + screen_cost
+                    + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
                 )
                 cycle["closed_at"] = exp.utcnow_iso()
                 _phase(f"cycle {k}/{args.k_max}: FAILED ({cycle['error']}) — continuing")
@@ -1275,7 +1880,21 @@ def main(argv: list[str] | None = None) -> int:
 
             value_before = comparison["value_before"]
             value_after = comparison["value_after"]
-            metric_pass = exp.metric_passes(value_before, value_after, epsilon=args.epsilon)
+            gate_rule = None
+            if args.gate_objective == "recall_fpr":
+                gate_rule = exp.recall_fpr_rule(
+                    comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
+                    recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
+                    min_items=args.gate_min_items, anchor=anchor_comparison,
+                    flip_alpha=args.gate_flip_alpha,
+                )
+                metric_pass = gate_rule["pass"]
+            else:
+                metric_pass = exp.metric_passes(value_before, value_after, epsilon=args.epsilon)
+            rates_text = (
+                f"recall {comparison.get('recall_before')} -> {comparison.get('recall_after')}, "
+                f"FPR {comparison.get('fpr_before')} -> {comparison.get('fpr_after')}"
+            )
             # Measured prompt mass — the bundle is every judge's context (a
             # 7B collapses under a bloated one; 2026-07-09 probe). Recorded on
             # every cycle (policy size over k = the parameter-count analog)
@@ -1295,8 +1914,9 @@ def main(argv: list[str] | None = None) -> int:
             gate_cost = 0.0
             if gate_chat is not None:
                 _phase(f"cycle {k}/{args.k_max}: gate review "
-                       f"(F1 {value_before} -> {value_after} on {comparison['n_common']} "
-                       f"common, rule {'pass' if metric_pass else 'fail'})")
+                       f"({rates_text}, F1 {value_before} -> {value_after} on "
+                       f"{comparison['n_common']} common, rule "
+                       f"{'pass' if metric_pass else 'fail'})")
                 gate_messages = exp.build_gate_messages(
                     metric=exp.GATE_METRIC, value_before=value_before,
                     value_after=value_after, epsilon=args.epsilon,
@@ -1304,12 +1924,19 @@ def main(argv: list[str] | None = None) -> int:
                     metrics_after=candidate_metrics,
                     diffs=get_proposal(repo_root=ROOT, proposal_id=proposal["proposal_id"])
                     .get("diffs", []),
-                    anchors=anchors, k=k, comparison=comparison,
+                    anchors=gate_anchors, k=k, comparison=comparison,
                     agent_is_sole_gate=args.gate_mode == "agent_only",
                     persona=args.gate_persona,
                     bundle_chars_before=bundle_before,
                     bundle_chars_after=bundle_after,
                     policy_blame=blame or None,
+                    rule_text=exp.gate_rule_text(
+                        args.gate_objective, rel_tol=args.gate_rel_tol,
+                        abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
+                        recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
+                        min_items=args.gate_min_items, basis=gate_basis,
+                        flip_alpha=args.gate_flip_alpha, area=area,
+                    ),
                 )
                 n_gate_calls = len(usage_gate)
                 try:
@@ -1328,6 +1955,7 @@ def main(argv: list[str] | None = None) -> int:
                         exp_dir, k=k, role="gate", messages=gate_messages, raw=gate_raw
                     )
                 except Exception as gate_exc:  # noqa: BLE001 - rule carries the decision
+                    _raise_if_billing(gate_exc, f"k{k} gate agent")
                     gate_error = f"{type(gate_exc).__name__}: {gate_exc}"[:400]
                 if usage_gate[n_gate_calls:]:
                     gate_cost = _text_call_cost(args.gate_model, usage_gate[n_gate_calls:])
@@ -1345,7 +1973,7 @@ def main(argv: list[str] | None = None) -> int:
                     "decision": "skip",
                     "decided_by": "metric_rule",
                     "rationale": f"gate mode {args.gate_mode}, but the candidate "
-                                 "produced no decided system verdicts on test — an "
+                                 "produced no decided system verdicts on validation (gate) — an "
                                  "unmeasurable edit is never applied",
                     "risk_flags": [],
                 }
@@ -1354,9 +1982,28 @@ def main(argv: list[str] | None = None) -> int:
                     metric_pass=metric_pass, agent=agent_verdict,
                     gate_off=args.gate_mode == "off",
                     agent_only=args.gate_mode == "agent_only",
+                    rule_reason=(gate_rule or {}).get("reason"),
                 )
             cycle["gate"] = {
-                "metric": exp.GATE_METRIC,
+                "metric": (exp.GATE_METRIC if args.gate_objective == "macro_f1"
+                           else "test_system_recall_fpr"),
+                "objective": args.gate_objective,
+                "scorer": exp.SYSTEM_SCORER,
+                "rule": gate_rule,
+                "rel_tol": args.gate_rel_tol,
+                "abs_tol": args.gate_abs_tol,
+                "recall_tol": args.gate_recall_tol,
+                "fpr_tol": args.gate_fpr_tol,
+                "min_items": args.gate_min_items,
+                "flip_alpha": args.gate_flip_alpha,
+                "flips": comparison.get("flips"),
+                "reask": args.gate_reask,
+                "basis": gate_basis,
+                "system_exclude": sorted(gate_exclude),
+                "recall_before": comparison.get("recall_before"),
+                "recall_after": comparison.get("recall_after"),
+                "fpr_before": comparison.get("fpr_before"),
+                "fpr_after": comparison.get("fpr_after"),
                 "value_before": value_before,
                 "value_after": value_after,
                 "comparison": comparison,
@@ -1397,8 +2044,8 @@ def main(argv: list[str] | None = None) -> int:
                 current_test_run_id = cand_run["run_id"]
                 _phase(
                     f"cycle {k}/{args.k_max}: ACCEPTED -> {accepted['new_version']} "
-                    f"(system F1 {value_before} -> {value_after}, "
-                    f"{clip['n_applied']} change{'s' if clip['n_applied'] != 1 else ''})"
+                    f"({rates_text}, system F1 {value_before} -> {value_after}, "
+                    f"{len(gate_changes)} change{'s' if len(gate_changes) != 1 else ''})"
                 )
             else:
                 try:
@@ -1410,14 +2057,41 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["status"] = "skipped"
                 _phase(
                     f"cycle {k}/{args.k_max}: skipped ({outcome['decided_by']}; "
-                    f"system F1 {value_before} -> {value_after})"
+                    f"{rates_text}, system F1 {value_before} -> {value_after})"
                 )
+            if own_error is None:
+                assert clip is not None
+                cycle["learned"] = exp.learned_from_edit(
+                    clip, accepted=outcome["decision"] == "accept"
+                )
+            if stack_ks:
+                exp.resolve_stack(
+                    state["cycles"], stack_ks,
+                    outcome="kept" if outcome["decision"] == "accept" else "rejected",
+                    gated_at=k,
+                )
+                stack.clear()
+                stack_anchors.clear()
+                work_dir = None
             cycle["metrics"]["test"] = current_test_metrics
             cycle["cost_usd"] = round(
                 _run_cost(train_run["run_id"]) + _run_cost(cand_run["run_id"])
-                + incumbent_cost + drafter_cost + gate_cost, 6
+                + incumbent_cost + drafter_cost + gate_cost + screen_cost
+                + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
             )
             cycle["closed_at"] = exp.utcnow_iso()
+            _sync()
+
+        if stack:
+            # A stack the gate never judged (the last cycle stopped before its
+            # draft: scoring failed or nothing was misaligned).
+            left = [entry["k"] for entry in stack]
+            exp.resolve_stack(state["cycles"], left, outcome="not gated", gated_at=None)
+            state["stack_not_gated"] = left
+            _phase(f"the run ended with {len(left)} stacked edit"
+                   f"{'s' if len(left) != 1 else ''} the gate never judged "
+                   f"(cycles {', '.join(str(x) for x in left)})")
+            stack.clear()
             _sync()
 
         # ---- optional locked-holdout before/after readout
@@ -1430,13 +2104,13 @@ def main(argv: list[str] | None = None) -> int:
             if state["current_version"] != base_version:
                 plan.append(("final", state["current_version"]))
             for tag, version in plan:
-                _phase(f"holdout readout: {version} on locked holdout ({len(holdout_ids)})")
+                _phase(f"locked benchmark readout: {version} on the holdout pool ({len(holdout_ids)})")
                 run = _run_child(
                     models=models, area=area, sample_ids=holdout_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=version, allow_holdout=True,
-                    label=f"holdout eval {version}",
-                    on_progress=_progress_phase(f"holdout readout: {version}"),
+                    label=f"locked benchmark (holdout) eval {version}",
+                    on_progress=_progress_phase(f"locked benchmark readout: {version}"),
                 )
                 last_run_id = run["run_id"]
                 _add_cost(_run_cost(run["run_id"]))
@@ -1456,14 +2130,15 @@ def main(argv: list[str] | None = None) -> int:
         # ---- optional FIXED cross-run benchmark readout (same images every
         # run; the numbers that compare run numbers / strategies fairly).
         if args.validation_final and validation_ids:
-            benchmark: dict[str, Any] = {"n": len(validation_ids), "split": "validation"}
+            benchmark: dict[str, Any] = {"n": len(validation_ids),
+                                         "split": validation_split_name}
             # Same partial-persistence contract as the holdout block above.
             state["benchmark"] = benchmark
             plan = [("start", base_version)]
             if state["current_version"] != base_version:
                 plan.append(("final", state["current_version"]))
             for tag, version in plan:
-                _phase(f"benchmark readout: {version} on fixed validation "
+                _phase(f"benchmark readout: {version} on the fixed benchmark set "
                        f"({len(validation_ids)})")
                 run = _run_child(
                     models=models, area=area, sample_ids=validation_ids, manifest=manifest,
@@ -1489,6 +2164,13 @@ def main(argv: list[str] | None = None) -> int:
         state["status"] = "completed"
     except ExperimentStopped as stop_exc:
         state["status"] = "stopped"
+        if isinstance(stop_exc, BillingRefused):
+            # The store's status list has no billing value, so the reason
+            # rides beside "stopped".
+            state["stop_reason"] = "billing_refusal"
+            state["error"] = f"billing refusal at {stop_exc}: {stop_exc.detail}"[:600]
+            print(f"[experiment] STOPPED, provider billing or access refused: "
+                  f"{state['error']}", file=sys.stderr, flush=True)
         _archive_inflight_proposal("experiment stopped")
         # Best-effort spend capture for a child terminated mid-flight.
         if getattr(stop_exc, "run_id", None):
@@ -1496,7 +2178,7 @@ def main(argv: list[str] | None = None) -> int:
         if state["cycles"] and state["cycles"][-1].get("status") == "open":
             state["cycles"][-1]["status"] = "stopped"
             state["cycles"][-1]["closed_at"] = exp.utcnow_iso()
-        exit_status = 130
+        exit_status = 4 if isinstance(stop_exc, BillingRefused) else 130
     except Exception as exc:  # noqa: BLE001 - finalize state, then re-raise info
         state["status"] = "failed"
         state["error"] = f"{type(exc).__name__}: {exc}"[:600]
@@ -1550,12 +2232,16 @@ def main(argv: list[str] | None = None) -> int:
     for cycle in state["cycles"]:
         if cycle.get("k") == 0:
             f1 = (cycle["metrics"]["test"].get(exp.SYSTEM_SCORER) or {}).get("macro_f1")
-            print(f"  k=0 baseline: test system F1 {f1}")
+            print(f"  k=0 baseline: validation (gate) system F1 {f1}")
             continue
         gate = cycle.get("gate") or {}
+        rates = ""
+        if gate.get("recall_before") is not None:
+            rates = (f"recall {gate.get('recall_before')} -> {gate.get('recall_after')}, "
+                     f"FPR {gate.get('fpr_before')} -> {gate.get('fpr_after')}, ")
         print(
             f"  k={cycle['k']}: {cycle.get('status')} "
-            f"(F1 {gate.get('value_before')} -> {gate.get('value_after')}, "
+            f"({rates}F1 {gate.get('value_before')} -> {gate.get('value_after')}, "
             f"{cycle.get('n_changes_applied', 0)} changes, "
             f"{cycle.get('n_misaligned', 0)} misaligned)"
         )

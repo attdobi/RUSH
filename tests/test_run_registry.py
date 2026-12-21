@@ -752,6 +752,7 @@ def test_start_job_threads_local_reasoning_arg_and_state(monkeypatch, tmp_path: 
             "local_reasoning": {
                 "local/qwen3.6-27b": True,
                 "local/gemma-4-26b-a4b-qat": False,
+                "local/inkling-2-mini": "minimal",
             },
             "allow_spend": True,
             "allow_holdout": False,
@@ -761,11 +762,12 @@ def test_start_job_threads_local_reasoning_arg_and_state(monkeypatch, tmp_path: 
 
     argv = created[0].argv
     assert argv[argv.index("--local-reasoning") + 1] == (
-        "local/qwen3.6-27b=on,local/gemma-4-26b-a4b-qat=off"
+        "local/qwen3.6-27b=on,local/gemma-4-26b-a4b-qat=off,local/inkling-2-mini=minimal"
     )
     assert state["local_reasoning"] == {
         "local/qwen3.6-27b": True,
         "local/gemma-4-26b-a4b-qat": False,
+        "local/inkling-2-mini": "minimal",
     }
 
 

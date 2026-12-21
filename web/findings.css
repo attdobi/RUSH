@@ -1,0 +1,133 @@
+/* Findings: the first page under Results (web/findings.js). Headline numbers, one bar chart,
+   the experiments grouped by what held up, and what comes next. Colors come from the shared
+   tokens, so light and dark follow the theme. */
+#findings {scroll-margin-top:calc(var(--topbar-h) + 14px)}
+#findingsContent {display:grid;gap:22px;min-width:0;padding-bottom:12px}
+#findingsContent .section-head.compact {margin-bottom:0}
+#findingsContent .section-head.compact p:not(.eyebrow) {max-width:78ch}
+
+.fx-tiles {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
+.fx-tile {
+  display:grid;align-content:start;gap:8px;min-width:0;padding:16px 18px;
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-2);
+}
+.fx-tile p {margin:0;font-size:14px;line-height:1.5;color:var(--muted);text-wrap:pretty}
+.fx-tile .fx-big {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;color:var(--text)}
+.fx-big b {
+  font-family:var(--font-display);font-size:clamp(26px,2.7vw,38px);font-weight:var(--display-weight);
+  letter-spacing:var(--display-tracking);line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.fx-big span {font-size:14px;font-weight:560;color:var(--muted)}
+
+.fx-chart {
+  margin:0;padding:clamp(16px,2.4vw,26px);min-width:0;
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-2);
+}
+.fx-chart figcaption {display:grid;gap:4px;margin-bottom:12px}
+.fx-chart figcaption b {font-size:clamp(16px,1.4vw,19px);font-weight:640;letter-spacing:-.01em;color:var(--text)}
+.fx-chart figcaption span {font-size:14px;line-height:1.5;color:var(--muted)}
+.fx-legend {display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 14px;font-size:13px;color:var(--muted)}
+.fx-legend span {display:inline-flex;align-items:center;gap:7px}
+.fx-legend span::before {content:'';width:14px;height:8px;border-radius:4px;background:var(--tone)}
+.fx-legend .is-graph,.fx-bar.is-graph {--tone:var(--nav-ink)}
+.fx-legend .is-tree,.fx-bar.is-tree {--tone:var(--warm-ink)}
+.fx-bars {display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.fx-bar {
+  display:grid;grid-template-columns:minmax(0,23rem) minmax(0,1fr) 5.6rem;align-items:center;gap:4px 16px;min-width:0;
+}
+.fx-bar-name {display:grid;gap:2px;margin:0;font-size:14.5px;font-weight:600;line-height:1.35;color:var(--text)}
+.fx-bar-name small {font-size:12.5px;font-weight:450;line-height:1.4;color:var(--muted)}
+.fx-bar-track {position:relative;height:12px;border-radius:6px;background:var(--well);box-shadow:inset 0 0 0 1px var(--hairline,var(--line))}
+.fx-bar-track i {display:block;height:100%;border-radius:6px;background:var(--tone)}
+/* 100 of 200: what calling every image real would score. */
+.fx-bar-track::after {
+  content:'';position:absolute;left:var(--chance,50%);top:-5px;bottom:-5px;width:0;
+  border-left:1.5px dashed color-mix(in srgb,var(--text) 45%,transparent);
+}
+.fx-bar-value {margin:0;font-variant-numeric:tabular-nums;color:var(--text);white-space:nowrap}
+.fx-bar-value b {font-size:16px;font-weight:650}
+
+.fx-groups {display:grid;gap:22px}
+.fx-group {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px 12px;min-width:0}
+.fx-group.is-good {--tone:var(--good-ink);--tone-fill:var(--good-fill)}
+.fx-group.is-risk {--tone:var(--risk-ink);--tone-fill:var(--risk-fill)}
+.fx-group.is-cool {--tone:var(--cool-ink);--tone-fill:var(--cool-fill)}
+.fx-group-title {
+  grid-column:1/-1;display:flex;align-items:center;gap:9px;margin:4px 0 2px;
+  font-size:clamp(17px,1.5vw,20px);font-weight:650;letter-spacing:-.01em;color:var(--text);
+}
+.fx-group-title::before {content:'';width:10px;height:10px;border-radius:50%;background:var(--tone);box-shadow:0 0 0 4px var(--tone-fill)}
+.fx-exp {
+  min-width:0;border:1px solid var(--line);border-left:3px solid var(--tone);border-radius:var(--r-md);background:var(--panel);
+}
+.fx-exp summary {
+  position:relative;display:grid;gap:4px;padding:14px 44px 14px 16px;cursor:pointer;list-style:none;
+}
+.fx-exp summary::-webkit-details-marker {display:none}
+.fx-exp summary::after {
+  content:'';position:absolute;right:16px;top:18px;width:16px;height:16px;background:var(--chevron) center/16px no-repeat;
+  transition:transform var(--fast) var(--ease);
+}
+.fx-exp[open] summary::after {transform:rotate(180deg)}
+.fx-exp summary:hover .fx-exp-title {text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.fx-exp summary:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px;border-radius:var(--r-md)}
+.fx-exp-title {font-size:15.5px;font-weight:640;line-height:1.35;color:var(--text)}
+.fx-exp-result {font-size:14px;line-height:1.5;color:var(--muted);text-wrap:pretty}
+.fx-exp-body {display:grid;gap:10px;padding:0 16px 16px;font-size:14px;line-height:1.55;color:var(--muted)}
+.fx-exp-body p {margin:0;text-wrap:pretty}
+.fx-links {display:flex;flex-wrap:wrap;gap:8px}
+.fx-run {
+  display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 13px;
+  border:1px solid var(--line);border-radius:var(--r-pill);background:var(--well);
+  font-size:13.5px;font-weight:600;color:var(--text);text-decoration:none;
+}
+.fx-run:hover {border-color:color-mix(in srgb,var(--text) 30%,var(--line))}
+.fx-run .glyph {width:15px;height:15px}
+.fx-missing {display:inline-flex;align-items:center;min-height:36px;font-size:13px;font-style:italic;color:var(--muted)}
+.fx-table-wrap {overflow-x:auto;margin:0 -2px}
+.fx-table {width:100%;min-width:300px;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.fx-table th,.fx-table td {padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.fx-table th:first-child {text-align:left;font-weight:560;color:var(--text)}
+.fx-table thead th {font-size:12px;font-weight:600;color:var(--muted)}
+.fx-table td {color:var(--text)}
+
+.fx-next {
+  padding:clamp(16px,2.4vw,26px);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel-2);
+}
+.fx-next h3 {margin:0 0 10px;font-size:clamp(17px,1.5vw,20px);font-weight:650;letter-spacing:-.01em;color:var(--text)}
+.fx-next ol {display:grid;gap:6px;margin:0;padding-left:22px;font-size:14.5px;line-height:1.55;color:var(--text)}
+.fx-next li::marker {color:var(--muted);font-variant-numeric:tabular-nums}
+.fx-foot {margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:13.5px;line-height:1.55;color:var(--muted)}
+.fx-foot a {display:inline-flex;align-items:center;gap:4px;color:var(--nav-ink);font-weight:600}
+.fx-foot a .glyph {width:14px;height:14px}
+
+@media (max-width:1000px) {
+  .fx-tiles {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fx-group {grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:720px) {
+  #findingsContent {gap:16px}
+  .fx-bar {grid-template-columns:minmax(0,1fr) auto;gap:5px 12px}
+  .fx-bar-name {grid-column:1/-1}
+  .fx-tile {padding:14px}
+  .fx-tile p {font-size:13.5px}
+}
+@media (max-width:380px) {
+  .fx-tiles {grid-template-columns:minmax(0,1fr)}
+}
+
+/* Traceability: whether a finding's run is on this site (Attila, 20 December: every finding
+   should be traceable and auditable through the site). */
+.fx-trace {justify-self:start;margin-top:4px;padding:2px 9px;border-radius:var(--r-pill);font-size:12px;font-weight:600;line-height:1.5}
+.fx-trace:empty {display:none}
+.fx-trace.is-ok {background:var(--good-fill);color:var(--good-ink)}
+.fx-trace.is-part,.fx-trace.is-wait {background:var(--cool-fill);color:var(--cool-ink)}
+.fx-trace.is-none {background:var(--warm-fill);color:var(--warm-ink)}
+.fx-untracked {font-size:13px;font-style:italic}
+.fx-exp-body > * {min-width:0}
+.fx-table {min-width:0}
+@media (max-width:380px) {
+  .results-nav button {flex:1 1 auto;padding:0 5px;font-size:12.5px;letter-spacing:-.01em}
+  .fx-table {font-size:12px}
+  .fx-table th,.fx-table td {padding:5px 3px}
+}

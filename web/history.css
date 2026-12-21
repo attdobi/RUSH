@@ -648,6 +648,8 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   main #experimentKgCycles .experiment-kg-step {width:44px;min-width:44px;min-height:44px}
   main #experimentKgCycles .experiment-kg-chip {min-width:62px}
   main #experimentKgCycles .experiment-kg-chip.kgg-card {width:136px;min-width:136px}
+  /* Room at both ends of the strip, so the first and last cards clear the fade at the edges. */
+  #experiment .experiment-kg-chip-row:has(.kgg-card) {padding:4px 14px 6px}
   #experiment #experimentKgCycles .experiment-kg-artifact a {min-height:44px}
 
   #experiment .experiment-node-card-head {padding:12px 14px}

@@ -26,8 +26,90 @@ Each link below opens a section of the [web app guide](docs/web-app-guide.md), w
 
 1. Two to five judges label a seeded batch. Each records a decision and confidence. The system compares agreement with the reference and consensus among models separately.
 2. A drafter reads selected examples and proposes one patch to the Markdown nodes in `policy-graph/`. The default limit is three files, with a maximum of five. The full and compressed renders can differ. Pin the exact render when comparing models.
-3. The default gate requires higher panel macro F1 on the run’s selection partition, labeled “test” in the UI. The optional critic can veto a passing edit. Critic only and gate off are experimental alternatives. A selection win gives no guarantee of improvement on unseen data.
+3. The default gate treats recall and false positive rate (FPR) as two separate gates on the run’s validation set (see [Names for the image sets](#names-for-the-image-sets) and [The gate](#the-gate-recall-and-fpr-not-f1)). The optional critic can veto a passing edit. Critic only and gate off are experimental alternatives. A selection win gives no guarantee of improvement on unseen data.
 4. A reviewer can inspect the new version, examine residual disagreements and review the gate. Shared citations and near constant votes are diagnostic signals. Inspect prompt length and class balance before blaming a rule.
+
+### Names for the image sets
+
+RUSH splits labeled images into two pools, development and benchmark (test) (names since 2026-12-20; older docs, data keys and flags still use the old ones):
+
+| Pool | Set | What it does | Older names you will still see |
+| --- | --- | --- | --- |
+| Development | Training set | The images the drafter learns from, a batch per cycle. | “fit”, “train pool”, `fit_ids`, `--batch-n` |
+| Development | Validation set (the gate) | Scores every proposed edit and decides keep or reject. The same images every cycle; they never reach the drafter. | “gate”, “test”, “selection partition”, `gate_ids`, `--test-n` |
+| Benchmark (test) | Benchmark (test) set | Locked away from development and never seen until the end of the whole job, after all iterations. Read once per frozen policy to report a result; it never decides anything. | “held-out test”, “holdout”, “locked validation”, “validation” (no longer used for this set), `validation_ids`, `--validation-final`, `--holdout-final` |
+
+“Validation” always means the development pool’s gate set, never the benchmark. The validation set is read by every decision, so a policy slowly fits it; only the benchmark (test) set gives an unbiased number. A benchmark set that has been read many times becomes a second validation set, so keep a fresh one for the final claim. In the data files `dev_golden` is the development pool. A graph run without a split plan can read two benchmarks: the cross-run benchmark (the data’s `validation` split, the same images every run, `--validation-final`) and the locked benchmark (the `holdout` pool, `--holdout-final`). With a split plan, `--validation-final` reads the plan’s locked benchmark ids, drawn from `holdout`; the tree arm has one benchmark. The GenAI sampler’s separate `benchmark` split is a benchmark set too.
+
+### What the drafter sees
+
+Since 2026-12-20 the drafter sees the images by default (`--drafter-context text_and_images`): up to 10 images the panel got wrong (`--max-anchors 10`) and 5 it got right (`--max-aligned-anchors 5`), each with the judges’ labels and reasons. The mix is a hyperparameter to test (for example 10 and 0, 10 and 5, 10 and 10, 5 and 5). `--drafter-context text_only` sends only the judges’ text; a Gemini drafter defaults to it because its transport does not carry the images. The tree arm’s drafter also sees example images from the leaf by default.
+
+### Images per call
+
+`--batch-size` sets how many images share one judge call (graph loop default 10), `--batch-size-for model=N` overrides it per judge, and `--batch-order mixed` (default) keeps a call from holding one class from one source. Measured on 200 development images in mixed batches (2026-12-20), right of 200: Gemini 3.1 Flash-Lite 168 at one image per call, 154 at 10, 140 at 25, 125 at 50; GPT-6 Luna low 118 at one, 153 at 10, 155 at 25, 144 at 50. Batching cuts cost per 1,000 images about 2.5 to 6 times, but it hurts Gemini and helps Luna, so use `--batch-size 10 --batch-size-for google/gemini-3.1-flash-lite=1`.
+
+### The gate: recall and FPR, not F1
+
+Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and the decision tree loop (`scripts/run_tree_experiment.py`) accept an edit with a two-dimensional rule. The aim is to raise recall and lower FPR, while keeping time and cost down. A single F1 score can hide a trade: recall climbs while FPR slips, and the score still rises. In trust and safety work a rising FPR is the costly error, so F1 is no longer the gate.
+
+The rule counts every validation (gate) item, with gen_ai as the positive class for a binary task and macro averages for a multiclass task. An item the panel leaves undecided (the judges tie) counts as not flagged: a miss if it is positive, no false alarm if it is negative. The judges the gate counts are fixed at the run’s baseline, so a judge flagged as one-sided on a later training batch still counts at the gate.
+
+- FPR may rise by at most a fixed amount (`--gate-fpr-tol`, 0.03) as long as recall improves, and recall may fall by at most a fixed amount (`--gate-recall-tol`, 0.03) as long as FPR improves.
+- At least one of the two must strictly improve.
+- The same tolerance holds against the run’s starting policy, so small allowed regressions cannot add up over many cycles. Against the start, too, only one of the two may be worse at a time: a candidate below the start on recall and above it on FPR is refused (Attila, 20 December 2026: "Only allow regression in one dimension").
+- The slack is never less than one image’s worth of the rate (`--gate-min-items 1`), and `--gate-rel-tol` can add a share of the value before (off by default).
+- The images the edit changed must lean right (paired flip check, `--gate-flip-alpha 0.10`). Rates on 100 gate images move in steps of 2 to 3 points, so a “gain” can be two or three images flipping by chance. The check counts only the gate images whose answer changed from wrong to right (good flips) or right to wrong (bad flips), and passes when a one-sided sign test gives p ≤ 0.10. Four good flips and no bad one pass (p 0.0625); three and none do not (p 0.125); five good and one bad do not (p 0.109). `1` turns it off.
+- Before that check, the flipped images are read twice more under both versions (`--gate-reask 2`), and each judge’s answer on them is its majority over the three readings. A flip that is the judge’s own noise rarely survives that. Only flipped images are re-read, so the extra cost is a few dozen calls per edit. `0` turns it off.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--gate-objective` | `recall_fpr` | `macro_f1` brings back the old rule (F1 must rise by more than `--epsilon`). |
+| `--gate-fpr-tol` | `0.03` | How far FPR may rise per step, and over the run, while recall improves. |
+| `--gate-recall-tol` | `0.03` | How far recall may fall per step, and over the run, while FPR improves. |
+| `--gate-rel-tol` | `0.0` | Optional extra allowance as a share of the value before. The first setting was 0.05. |
+| `--gate-abs-tol` | `0.0` | Optional floor for both rates at once. |
+| `--gate-basis` | `all` | `common` counts only the items both versions decided, as the F1 rule does. That basis cannot see an edit that makes the judges agree on more positives. |
+| `--gate-min-items` | `1` | The tolerance is at least this many images’ worth of each rate on the compared items: 1 / positives for recall, 1 / negatives for FPR. `0` turns it off. |
+| `--gate-flip-alpha` | `0.10` | The paired flip check: good flips must outnumber bad flips with a one-sided sign test p at or below this. `1` turns it off. |
+| `--gate-reask` | `2` | Extra readings of the flipped gate images under both versions; the rule then uses each judge’s majority. `0` turns it off. |
+
+Why fixed amounts: the first setting, 5% relative, was very strict on a small gate set. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. A fixed 0.03 means the same thing on every set: on 50 negatives it allows one extra false alarm, on 100 it allows three. On the first two runs (50 positives and 50 negatives on the gate) it made exactly the decisions the one-image rule made. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks, the anchor check, and `flips_good`, `flips_bad`, `flip_p`, `flip_ok`), `gate.flips` (the image ids each way and the counts by true class), `gate_reask` (the re-read ids, the flips before and after, the extra runs and their cost), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
+
+### The graph drafter (since 20 December 2026)
+
+Few drafted edits passed the gate on 20 December, so the graph loop's drafter changed ([review and plan](docs/drafter-acceptance-review.md)). Each change is on by default and has an off switch that brings back the old behaviour.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--drafter-feedback` | `on` | The drafter's packet carries the gate rule, the current gate recall and FPR, this run's earlier edits with their outcomes, and the error mix by class. `off` sends the old packet. |
+| `--aligned-mode` | `contrast` | The correct calls shown next to the errors are, first, images of the other class that cite the same nodes. `random` is the old sample. |
+| `--draft-screen` | `on` | Before the gate, the judges read the cycle's training batch under the draft. A draft must fix more of those images than it breaks, within the rate tolerances. Otherwise it goes back to the drafter with the numbers, and a cycle whose last draft still fails skips the gate. `off` sends one draft straight to the gate. |
+| `--draft-attempts` | `2` | Drafts per cycle with the screen on: the draft and one redraft. |
+| `--drafter-effort` | the model id's | Reasoning effort for an OpenAI drafter. Each cycle records the drafter's reasoning tokens. |
+| `--stack-size` | `1` | Screened drafts the gate judges together. With K above 1 (needs the screen on), a draft that passes its screen joins a working candidate instead of going to the gate alone. The next cycles read their training batch and draft against that candidate, and their drafter is told which edits are waiting. Once K edits wait, or at the last cycle, the gate judges the whole stack against the accepted version and keeps or rejects it as one. Waiting cycles have status `stacked`; the gating cycle has `stack_gate` (the cycles and the net file changes), and every member gets `stack_outcome` and `stack_gated_at`. If the last cycle's own draft fails, the waiting stack still goes to the gate, and a training batch the working candidate reads without a single mistake sends the stack to the gate at once. Added 20 December 2026 so small gains can add up before the sign test. |
+
+Each run summary has `drafter_funnel`, which counts where each cycle stopped: no edit, failed the screen, stacked, moved no gate image, broke a rate limit, chance, or kept.
+
+### Speed: calls per iteration, tree versus graph (21 December 2026)
+
+Why a tree run is slower than a graph run, call by call, what changed (`--concurrency` is calls in flight per judge on the tree runner since PR 10 `5eefd1d`), and what turning Luna's reasoning off does: [docs/speed-tree-vs-graph.md](docs/speed-tree-vs-graph.md).
+
+### Iterations, cycles and the size of each step (Attila, 20 December 2026)
+
+Attila (22:47 UTC): "only grow the policy as one or two rules at a time, per iteration of the 10 or 20 in the full cycle", and "we can have multiple cycles". The names used from here on:
+
+| Name | What it is | How to set it |
+| --- | --- | --- |
+| Iteration | One draft, screen and gate step. The run records call it a cycle `k`. | One per `k`. |
+| Cycle (full cycle) | One run of 10 or 20 iterations. | `--k-max 10` or `--k-max 20`. |
+| Multiple cycles | Runs chained one after another, each starting from the previous run's final version. | Graph arm: `--policy-version v<run>.<k>` of the previous run's last accepted version. Tree arm: `--init-tree` with the previous run's final tree. |
+
+How big a step should be. Each iteration should add one or two rules, so that every accepted step has one primary driver that explains its change in recall and FPR. In the graph arm, use `--max-changes 1` or `2` (the default 3 allows three node files per edit), and keep `--stack-size` at 1 or 2: the first stacked run of 20 December gated four file changes from three iterations at once, and when the gate rejected it nothing said which edit cost the images. The tree arm already adds one split per iteration.
+
+What each accepted step must show. Next to the 2D recall and FPR path (the gradient descent view), the site should show for every step the key rule learned (`cycle.learned` in the graph arm, the accepted question in the tree arm) and what it did: recall and FPR before and after on the validation set (`cycle.gate`), and the images it fixed and broke (`gate.flips`). Attila pointed to a recall versus FPR chart with the single-human baseline at the origin and the low-FPR, high-recall corner marked as the goal as a model for the view.
+
+Known gaps for 10 or 20 iterations: the training pool has 100 images, so at `--batch-n 20` every image has been used by iteration 5 and later batches repeat them (`sample_train_batch` tops up from used images; the tree arm stops proposing at a leaf once its images are used). The start check (`anchor`) compares with the start of the current run only, so chained cycles can drift by one tolerance per cycle unless the next run's anchor is set to the first run's start (not built).
 
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 
@@ -102,7 +184,7 @@ Expand the full 70k MNIST set locally from the committed archive, then resample 
   --n-train 2000 --n-val 500 --seed 20260703 --source-root ~/Downloads/mnist_png --force
 ```
 
-Use the same underlying source tree and seed to reproduce the full GenAI manifest. The default sizes are 2,000 development items, 1,000 holdout items and 200 benchmark items with seed 20260510.
+Use the same underlying source tree and seed to reproduce the full GenAI manifest. The default sizes are 2,000 development items (training and validation), 1,000 holdout items (benchmark) and 200 more benchmark items with seed 20260510.
 ```bash
 rsync -avh /path/to/genai/source-datasets/ \
   data/images/genai-classification/source-datasets/
@@ -164,7 +246,7 @@ Initial labels: `gen_ai` means likely fully/materially AI-generated or synthetic
 
 Expandable positives cover impossible hands/fingers/limbs, garbled text/logos/symbols, plastic skin, inconsistent perspective/reflections/shadows/geometry, and synthetic disclosure metadata/watermark/context. Boundary nodes cover photo editing, CGI/game/3D assets, and low-quality uncertain cases.
 
-Subject matter experts can correct any reference through independent review. Consensus helps prioritize cases. Keep legacy labels, model votes, arbiter decisions, SME canonical labels, tiers, and exports separate. Use reviewable Markdown/JSON graph diffs. Metrics must be split-aware, denominator-explicit, confidence-interval-aware, and based on gold/platinum labels. Validation/holdout/boundary/sentinel examples must not leak into prompts, policy tuning, or adaptive discovery. Adaptive batches improve coverage; sentinel/random batches measure prevalence. Seed metrics report `not_enough_data` until real media, truth, and paired predictions exist.
+Subject matter experts can correct any reference through independent review. Consensus helps prioritize cases. Keep legacy labels, model votes, arbiter decisions, SME canonical labels, tiers, and exports separate. Use reviewable Markdown/JSON graph diffs. Metrics must be split-aware, denominator-explicit, confidence-interval-aware, and based on gold/platinum labels. Benchmark, boundary and sentinel examples must not leak into prompts, policy tuning, or adaptive discovery. Adaptive batches improve coverage; sentinel/random batches measure prevalence. Seed metrics report `not_enough_data` until real media, truth, and paired predictions exist.
 
 ## Validate
 
@@ -179,7 +261,10 @@ Foundation validation checks graph IDs, single `GA.root`, parent chains, edges, 
 
 - [Current handoff: the Mac mini's live build](docs/ai-handoff/HANDOFF-mini-live-build.md)
 - [Repository map and historical handoff](docs/ai-handoff/HANDOFF.md)
+- [Decision-tree policies and the tree vs graph comparison](docs/ai-handoff/HANDOFF-decision-trees.md)
 - [Bulk labeling runbook](docs/runbook-bulk-labeling.md)
+- [Tree versus knowledge graph runbook](docs/runbook-tree-vs-graph.md)
+- [Why drafted rules fail the gate (review and plan)](docs/drafter-acceptance-review.md)
 - [Original demo walkthrough](docs/DEMO-FLOW.md)
 - [Technical report](docs/TECHNICAL-REPORT.md)
 - [Specialist ownership and verification](AGENTS.md)

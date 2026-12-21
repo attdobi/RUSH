@@ -394,6 +394,7 @@ def _call_chat_with_retries(
     backoff_s: float = DEFAULT_LLM_BACKOFF_S,
     progress_callback: ProgressCallable | None = None,
     prompt_cache_key: str | None = None,
+    reasoning_effort_override: str | None = None,
 ) -> str:
     """Call the policy LLM with a per-attempt timeout and bounded retries."""
     attempts = max(1, int(retries) + 1)
@@ -416,7 +417,11 @@ def _call_chat_with_retries(
         # OpenAI cache-shard routing hint; the Anthropic transport ignores it
         # (its caching is the cache_control breakpoints). Forwarded only when
         # set so key-less calls keep working with strict-signature fakes.
-        extra_kwargs = {"prompt_cache_key": prompt_cache_key} if prompt_cache_key else {}
+        extra_kwargs: dict[str, Any] = (
+            {"prompt_cache_key": prompt_cache_key} if prompt_cache_key else {})
+        if reasoning_effort_override:
+            # Overrides the effort an id's suffix pins (OpenAI transport only).
+            extra_kwargs["reasoning_effort_override"] = reasoning_effort_override
         future = executor.submit(
             chat_callable,
             messages,

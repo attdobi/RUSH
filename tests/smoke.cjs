@@ -67,12 +67,12 @@ async function testScreen(browser, width, height) {
     await checkTheme(theme);
     await fit(theme);
   };
-  // The menu has four items. Summary, Review and Benchmarks are the three pages under Results,
-  // and the row that switches between them shows on those pages only.
-  const RESULTS = ['summary','adjudicate','benchmarks'];
+  // The menu has four items. Findings, Summary, Review and Benchmarks are the four pages under
+  // Results (it opens on Findings), and the row that switches between them shows on those pages only.
+  const RESULTS = ['findings','summary','adjudicate','benchmarks'];
   const view = async name => {
     const under = RESULTS.includes(name);
-    const top = at('#viewSwitcher [data-view="' + (under ? 'summary' : name) + '"]');
+    const top = at('#viewSwitcher [data-view="' + (under ? 'findings' : name) + '"]');
     if (!under || !(await at('#resultsNav').isVisible())) await top.click();
     const choice = under ? at('#resultsNav [data-view-link="' + name + '"]') : top;
     if (under) {
@@ -83,7 +83,7 @@ async function testScreen(browser, width, height) {
     await at(name === 'lab' ? 'body.view-lab #policyEvolution' : 'body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
     assert.equal(await at('#resultsNav').isVisible(), under, 'The results row shows on the results pages only');
-    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
+    const target = {findings:'#findingsContent .fx-exp', summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
     await at(target).first().waitFor();
     await fit(name);
   };
@@ -371,7 +371,7 @@ async function testScreen(browser, width, height) {
     assert.ok(await at('.policy-graph-block').isVisible());
     assert.equal(await at('#provenance').isVisible(), false);
     console.log(width, 'prompt lab passed: graph search, full window, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
-    for (const name of ['summary','adjudicate','benchmarks','about']) {
+    for (const name of ['findings','summary','adjudicate','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);
     }

@@ -361,7 +361,7 @@
       `<span class="audit-fact"><i>Kept</i><b>${kept}</b><small>of ${edits.length}</small></span>`,
       dropped ? `<span class="audit-fact"><i>Not kept</i><b>${dropped}</b></span>` : '',
       waiting ? `<span class="audit-fact" title="Drafts that passed their training check and wait for the gate with the next drafts"><i>In a stack</i><b>${waiting}</b></span>` : '',
-      early ? `<span class="audit-fact" title="Cycles that stopped or failed before any gate judged their draft"><i>Ended early</i><b>${early}</b></span>` : '',
+      early ? `<span class="audit-fact" title="Iterations that stopped or failed before any gate judged their draft"><i>Ended early</i><b>${early}</b></span>` : '',
       flow('Recall', rStart.recall, rEnd.recall, false, `${names.recall} of the panel (majority vote) on the validation set${byGate}: higher is better`),
       flow('False positives', rStart.fpr, rEnd.fpr, true, `${names.fpr} of the panel (majority vote) on the validation set${byGate}: lower is better`),
       spreadFact(a, exp, grew),
@@ -444,7 +444,7 @@
           <span class="audit-col-chart"><b>Panel F1</b><small>validation set</small><i class="audit-axis-hi"></i><i class="audit-axis-lo"></i></span>
           ${labels}
         </div>
-        <div class="audit-track" role="group" aria-label="Cycles of run ${a.esc(exp.run_number ?? '')}. Pick one to read its trail.">
+        <div class="audit-track" role="group" aria-label="Iterations of run ${a.esc(exp.run_number ?? '')}. Pick one to read its trail.">
           <svg class="audit-chart" aria-hidden="true" focusable="false"></svg>
           ${cycles.map((c, i) => columnHtml(a, exp, cycles, c, i, selectedK)).join('')}
         </div>
@@ -1009,18 +1009,29 @@
     // The key rule first: what this step learned, in the policy's own words (filled in below).
     const members = stackKs ? stackKs.map((sk) => cycles.find((x) => x.k === sk)).filter(Boolean) : [c];
     const rules = c.k > 0 ? members.flatMap((mc) => learned(mc).map((r) => ({ ...r, k: mc.k }))) : [];
-    const key = keyRuleOf(rules);
+    // One guideline edited in several stacked iterations is one change (the mini's check of run #6).
+    const byId = new Map();
+    rules.forEach((r) => {
+      const at = byId.get(r.id);
+      if (at) { at.ks.push(r.k); if (r.change === 'added') at.change = 'added'; } else byId.set(r.id, { ...r, ks: [r.k] });
+    });
+    const groups = [...byId.values()];
+    const key = keyRuleOf(groups);
+    // No draft passed the training check, or the run stopped first: no rule reached a gate.
+    const noGate = c.k > 0 && !kept && c.status !== 'stacked' && !Object.keys(c.gate || {}).length;
+    const screenFailed = noGate && c.draft_screen?.screens && !c.draft_screen?.passed;
     if (key) {
-      const others = rules.filter((r) => r !== key);
+      const others = groups.filter((r) => r !== key);
       const before = at > 0 ? a.versionInForceAfter(prevC.k) : '';
-      const head = kept ? 'Key rule learned' : c.status === 'stacked' ? 'Rule waiting in a stack' : 'Rule it tried';
+      const head = kept ? 'Key rule learned' : c.status === 'stacked' ? 'Rule waiting in a stack'
+        : screenFailed ? 'Draft that failed the training check' : noGate ? 'Draft that never reached the gate' : 'Rule it tried';
       const kindWord = key.change === 'added' ? 'new rule' : key.change === 'modified' ? 'edited rule' : key.change === 'removed' ? 'removed' : '';
       const together = others.length
         ? `With ${plural(others.length, 'more change')}: ${others.slice(0, 3).map((r) => r.title).join('; ')}${others.length > 3 ? '…' : ''}. They were ${kept ? 'kept' : 'tried'} together, so the change in the rates belongs to ${others.length === 1 ? 'both' : 'all of them'}.`
         : (kept ? 'The only change in this step, so it drove the change in the rates.' : '');
       parts.push(`<div class="audit-story-key${kept ? ' is-kept' : ''}"${kept && p?.version && key.change !== 'removed' ? ` data-key-id="${esc(String(key.id).split('/').pop())}" data-key-after="${esc(p.version)}" data-key-before="${esc(before)}" data-key-change="${esc(key.change || '')}"` : ''}>
           <h5>${head}</h5>
-          <p class="audit-story-key-title"><i>${esc(CHANGE_MARK[key.change] || '·')}</i><b>${esc(key.title)}</b>${kindWord ? `<small>${kindWord}${stackKs ? ` · iteration ${esc(key.k)}` : ''}</small>` : ''}</p>
+          <p class="audit-story-key-title"><i>${esc(CHANGE_MARK[key.change] || '·')}</i><b>${esc(key.title)}</b>${kindWord ? `<small>${kindWord}${stackKs ? ` · ${key.ks.length > 1 ? `iterations ${esc(key.ks.join(', '))}` : `iteration ${esc(key.k)}`}` : ''}</small>` : ''}</p>
           ${kept && key.change !== 'removed' ? '<div class="audit-story-quote"><small>Reading the rule…</small></div>' : ''}
           ${together ? `<p class="audit-story-small">${esc(together)}</p>` : ''}
         </div>`);
@@ -1048,8 +1059,8 @@
       if (cause.length) parts.push(`<div class="audit-story-sec"><h5>What led to it</h5><p>${esc(cause.join(' '))}</p></div>`);
       // Every change, when there is more than the key rule; a stacked gate judged the drafts of
       // several cycles together.
-      if (rules.length > 1) {
-        parts.push(`<div class="audit-story-sec"><h5>All ${rules.length} changes${stackKs ? ` · drafts of iterations ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${rules.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>iteration ${esc(r.k)}</small>` : ''}</span></li>`).join('')}${rules.length > 6 ? `<li><i>·</i><span>${rules.length - 6} more</span></li>` : ''}</ul></div>`);
+      if (groups.length > 1) {
+        parts.push(`<div class="audit-story-sec"><h5>All ${groups.length} changes${stackKs ? ` · drafts of iterations ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${groups.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>${r.ks.length > 1 ? 'iterations' : 'iteration'} ${esc(r.ks.join(', '))}</small>` : ''}</span></li>`).join('')}${groups.length > 6 ? `<li><i>·</i><span>${groups.length - 6} more</span></li>` : ''}</ul></div>`);
       }
       // Why the gate decided.
       const why = c.status === 'stacked'
