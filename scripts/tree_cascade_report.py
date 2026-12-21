@@ -166,6 +166,104 @@ def probability_cut_report(
     }
 
 
+def _rates_at_cut(traces: Sequence[Mapping[str, Any]], positive: str, cut: float) -> dict[str, Any]:
+    """Right of n, recall and false-positive rate on ``positive`` when the tree
+    labels it at soft P(positive) > cut. A trace without a complete soft
+    distribution counts as not labelled (wrong)."""
+    n = len(traces)
+    right = tp = fp = pos = neg = 0
+    for t in traces:
+        p = trace._positive_probability(t, positive)  # noqa: SLF001
+        is_pos = t["truth"] == positive
+        pos += is_pos
+        neg += not is_pos
+        if p is None:
+            continue
+        said_pos = p > cut
+        right += said_pos == is_pos
+        tp += said_pos and is_pos
+        fp += said_pos and not is_pos
+    return {"n": n, "right": right, "accuracy": round(right / n, 4) if n else None,
+            "recall": round(tp / pos, 4) if pos else None,
+            "fpr": round(fp / neg, 4) if neg else None}
+
+
+def build_cut_report(*, tree_run: Path, model: str | None,
+                     positive: str | None = None) -> dict[str, Any]:
+    """The tree alone, read through its soft P(positive) with the cut picked on
+    the validation (gate) items and applied unchanged to the benchmark items.
+    Written into the run folder so the number is traceable from the record.
+
+    Names: the tree run's own files call the gate items ``gate`` and the
+    benchmark items ``validation`` (names from before 20 December); this
+    report uses validation and benchmark."""
+    tree = DecisionTree.load(tree_run / "tree.final.json")
+    version = tree.version
+    traces_dir = tree_run / "traces"
+    bench_traces = trace.load_traces(traces_dir / f"validation-{version}.jsonl")
+    gate_path = traces_dir / f"gate-{version}.jsonl"
+    gate_traces = trace.load_traces(gate_path) if gate_path.is_file() else []
+    models = sorted({t["model_id"] for t in bench_traces})
+    chosen = model or (models[0] if len(models) == 1 else None)
+    if chosen not in models:
+        raise ValueError(f"pick --model from {models}")
+    bench_traces = [t for t in bench_traces if t["model_id"] == chosen]
+    gate_traces = [t for t in gate_traces if t["model_id"] == chosen]
+    classes = list(tree.classes)
+    cut_report = probability_cut_report(gate_traces, bench_traces, classes, positive=positive)
+    if cut_report is None:
+        raise ValueError("no probability cut: the task is not binary or the traces have no "
+                         "complete soft distribution (ask scope tree is needed)")
+    if cut_report["picked"] is None:
+        raise ValueError("no validation (gate) traces to pick the cut on")
+    pos = cut_report["positive"]
+    cut = float(cut_report["picked"]["cut"])
+    state = load_state(tree_run)
+    return {
+        "schema": "rush.tree_probability_cut/1",
+        "tree_run": state.get("experiment_id") or tree_run.name,
+        "model": chosen,
+        "tree_version": version,
+        "positive": pos,
+        "rule": (f"label {pos} when the tree's soft P({pos}) is above the cut; the cut is "
+                 "picked on the validation (gate) items by best accuracy (the middle of a "
+                 "tied run) and applied unchanged to the benchmark items"),
+        "cut": cut,
+        "picked_on": f"validation (gate) items ({len(gate_traces)})",
+        "validation_at_cut": _rates_at_cut(gate_traces, pos, cut),
+        "benchmark_at_cut": _rates_at_cut(bench_traces, pos, cut),
+        "benchmark_at_half": _rates_at_cut(bench_traces, pos, 0.5),
+        "auc": {"validation": cut_report["auc"]["gate"],
+                "benchmark": cut_report["auc"]["validation"]},
+        "validation_curve": cut_report["gate_curve"],
+        "benchmark_curve": cut_report["validation_curve"],
+        "note": "Read from the stored traces at no cost. The run's own scores use the plain "
+                "0.5 rule at every step; this file records the cut and the scores at it.",
+    }
+
+
+def render_cut_markdown(report: Mapping[str, Any]) -> str:
+    b, v, h = report["benchmark_at_cut"], report["validation_at_cut"], report["benchmark_at_half"]
+    return "\n".join([
+        f"# Probability cut: {report['model']} on tree {report['tree_version']} "
+        f"({report['tree_run']})",
+        "",
+        report["rule"] + ".",
+        "",
+        "| Items | Rule | Right | Recall | FPR |",
+        "| --- | --- | --- | --- | --- |",
+        f"| Validation | cut {report['cut']} | {v['right']} of {v['n']} | {_num(v['recall'])} | "
+        f"{_num(v['fpr'])} |",
+        f"| Benchmark | cut {report['cut']} | {b['right']} of {b['n']} | {_num(b['recall'])} | "
+        f"{_num(b['fpr'])} |",
+        f"| Benchmark | 0.5 | {h['right']} of {h['n']} | {_num(h['recall'])} | {_num(h['fpr'])} |",
+        "",
+        f"AUC: validation {_num(report['auc']['validation'])}, benchmark "
+        f"{_num(report['auc']['benchmark'])}.",
+        "",
+    ])
+
+
 def _repo_relative(path: Path) -> str:
     """A path inside the checkout as ``<repo>``-relative text (the repo is
     public, so no absolute path is written)."""
@@ -327,9 +425,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default=None,
                     help="The router whose traces decide first (needed when the run "
                          "has several).")
-    ap.add_argument("--escalate", required=True,
+    ap.add_argument("--escalate", default=None,
                     help="graph:<graph experiment id or folder> | document:<tree run "
-                         "with --document-final> | runs:<benchmark (test) run dir>[,<validation (gate) run dir>]")
+                         "with --document-final> | runs:<benchmark (test) run dir>[,<validation (gate) run dir>]. "
+                         "Without it, only the probability cut is written "
+                         "(<tree-run>/probability_cut.json and .md; binary tasks, ask scope tree).")
     ap.add_argument("--escalate-model", default="system",
                     help="Take the second source's panel majority (system, default) or "
                          "one judge's label (its model id).")
@@ -346,6 +446,20 @@ def main(argv: list[str] | None = None) -> int:
     tree_run = args.tree_run
     if not tree_run.exists():
         tree_run = resolve_state_path(str(args.tree_run), repo_root=ROOT, kind="tree").parent
+    if args.escalate is None:
+        try:
+            cut = build_cut_report(tree_run=tree_run, model=args.model, positive=args.positive)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"[cascade] {exc}", file=sys.stderr)
+            return 2
+        out = args.out or tree_run / "probability_cut.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(cut, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        markdown = render_cut_markdown(cut)
+        out.with_suffix(".md").write_text(markdown, encoding="utf-8")
+        print(markdown)
+        print(f"[cascade] wrote {_repo_relative(out)} and {_repo_relative(out.with_suffix('.md'))}")
+        return 0
     try:
         escalation = resolve_escalation(args.escalate, runs_root=args.runs_root)
         report = build_report(tree_run=tree_run, model=args.model, escalation=escalation,

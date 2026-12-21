@@ -316,3 +316,23 @@ def test_cascade_report_carries_the_probability_cut(tmp_path: Path) -> None:
     assert cut["positive"] == "gen_ai" and cut["picked"] is not None
     assert cut["validation_at_half"]["cut"] == 0.5
     assert "cut-off picked on the validation (gate) set" in out.with_suffix(".md").read_text()
+
+
+def test_cut_only_report_is_written_into_the_run_folder(tmp_path: Path) -> None:
+    """Without --escalate the report records the probability cut picked on the
+    validation (gate) items and the scores at it, next to the run's record,
+    so a number read off the cut is traceable from the run."""
+    sys.path.insert(0, str(ROOT))
+    from scripts import tree_cascade_report as report_mod
+
+    run = _write_run(tmp_path)
+    assert report_mod.main(["--tree-run", str(run)]) == 0
+    cut = json.loads((run / "probability_cut.json").read_text())
+    assert cut["schema"] == "rush.tree_probability_cut/1" and cut["tree_run"] == "texp-test"
+    assert cut["model"] == "decisions/gpt-6-luna" and cut["positive"] == "gen_ai"
+    assert cut["picked_on"].startswith("validation (gate) items")
+    for block in ("validation_at_cut", "benchmark_at_cut", "benchmark_at_half"):
+        assert set(cut[block]) == {"n", "right", "accuracy", "recall", "fpr"}
+        assert cut[block]["n"] == len(SPEC)
+    assert cut["benchmark_at_cut"]["right"] >= cut["benchmark_at_half"]["right"]
+    assert (run / "probability_cut.md").read_text().startswith("# Probability cut")

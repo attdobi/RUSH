@@ -40,6 +40,40 @@ python scripts/run_zero_shot_baseline.py --area MNIST_Digits \
 - Zero-shot Decisions against **a judge reading the knowledge graph** (graph v0.1): does the policy help, or would one direct question do as well?
 - Checks of the OpenAI Decisions call on 21 December: `gpt-6-luna` is still the only Decisions model (OpenAI changelog and guide, checked 21 December 2026; the last Decisions change was general availability on 22 October); the request matches the guide (the image as an `input_image` base64 data URL inside a user message on every call, `predicate` questions with a unique `name`). One open suspect for its weak MNIST tree walks (34 of 200 against Google's 120): the digits go out at their native 28 px, as everywhere in RUSH. The zero-shot MNIST run shows whether OpenAI's Decisions can read a 28 px digit at all.
 
-## Results
+## Results (21 December 2026, 04:06 to 04:07 UTC)
 
-To be filled in from the run records.
+Branch `claude/project-thread-8i5h30` at `94f373c`. Four runs, 300 calls each (100 validation + 200 benchmark images), 16 in flight, 0 errors, 0 retries. Spend $0.113 for the four (plus $0.0008 for a two-image smoke test per API and area), list rates on the returned usage. Every right count, rate, AUC and cut was recounted from `calls.jsonl` by a second reader and the image ids checked against the plan.
+
+**Generative_AI**, one yes/no question, benchmark 200 (100 AI, 100 real):
+
+| Run | API | Plain rule 0.5: right (recall / FPR) | Cut picked on validation | Benchmark at that cut (recall / FPR) | AUC validation / benchmark | $ per 1,000 images | Mean input tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `zs-20261221T040654-7acf94` | Google `gemini-decision-2` | 172 (0.79 / 0.07) | 0.2612 | 171 (0.85 / 0.14) | 0.974 / 0.944 | 0.118 | 1,180 |
+| `zs-20261221T040705-f5a1b6` | OpenAI `gpt-6-luna` | 174 (0.74 / 0.00) | 0.12 | 186 (0.99 / 0.13) | 0.985 / 0.991 | 0.106 | about 900 |
+
+For OpenAI four validation cuts from 0.11 to 0.21 tie at 94 of 100; the rule takes 0.12, and the tied cuts give 186 to 189 on the benchmark, so 186 is the low end. OpenAI returns probabilities rounded to two decimals.
+
+**MNIST_Digits**, one choice question over 0 to 9, benchmark 200 (20 per digit):
+
+| Run | API | Right (macro recall / macro FPR) | Validation right of 100 | Mean confidence | Right by confidence: 0.9 and up, 0.7 to 0.9, under 0.7 | $ per 1,000 images | Input tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `zs-20261221T040719-308bcf` | Google `gemini-decision-2` | 185 (0.925 / 0.008) | 91 | 0.91 | 160 of 162, 19 of 24, 6 of 14 | 0.131 | 1,307 |
+| `zs-20261221T040725-519bbf` | OpenAI `gpt-6-luna` | 169 (0.845 / 0.017) | 80 | 0.54 | 22 of 22, 36 of 36, 111 of 142 | 0.024 | 239 |
+
+**Against the tree and the graph, same 200 benchmark images (right of 200):**
+
+| Method | GenAI | MNIST |
+| --- | --- | --- |
+| One question, Google Decisions | 172 | 185 |
+| One question, OpenAI Decisions | 174 (186 at the validation cut) | 169 |
+| Graph v0.1 read by Gemini 3.1 Flash-Lite | 173 to 174 | 185 |
+| Graph v0.1 read by Luna low | 137 to 150 | 192 to 194 |
+| Best tree walked by the chat judges | 158 | 153 |
+| Best tree walked by a Decisions API | 152 (validation cut) | 120 |
+
+What it says:
+
+- **The trees built so far do not help.** One direct question beats every tree walk, by 14 to 65 images, in both areas and with both APIs. The trees are shallow (1 to 4 splits) and their yes/no questions lose information a direct question keeps.
+- **The graph does not beat the direct question on GenAI** (173 to 174 against 172 to 174, within the noise of 200 images). On MNIST Luna reading the graph is ahead (192 to 194 against 185), but that compares different readers; the fair test (the same chat judges asked the one question with no policy) is the next step.
+- **OpenAI's Decisions call works.** Asked directly, the same endpoint on the same images gets 174 (AUC 0.99) and 169, so the image arrives and is read. Its weak tree walks (34, 48 and 12 of 200 on the MNIST trees) come from how it answers the tree's questions, not from the call. Its MNIST confidence is flat (mean 0.54) and its MNIST calls bill 239 input tokens with the image, against 1,307 at Google, so the 28 px digit is still a suspect.
+- **Cost:** $0.02 to $0.13 per 1,000 images for the direct question, against $0.14 (Luna, 10 images a call) to $1.31 (Gemini) per 1,000 for the graph.
