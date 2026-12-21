@@ -157,6 +157,7 @@ The rule behind each step:
 
 ## Invariants
 
+- Every experiment and every finding is started from the web UI and leaves a run record the site shows with its audit trail (the owner's first rule, 21 December). Command-line runs and one-off checks that the site cannot show yet are gaps to close, not findings.
 - Decisions are deterministic given the answers; randomness is seeded from `(seed, role, k)`, so any piece of a run can be rebuilt from its record.
 - The benchmark is never read until a policy is frozen, and nothing is chosen on it, including cut-offs and the best tree of a forest.
 - Measured values, simulations and estimates are kept apart and labeled.

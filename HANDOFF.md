@@ -24,6 +24,11 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 **Live on the site** (PR 9, merged into `main` at `d787cdc`, live since 20 December 23:06 UTC): the new look; the Prompt lab (knowledge graph with its growth strip, decision tree, a view of many trees and their merged tree, learning sandbox, audit trail, judge prompt); the 2D plot of missed against false positives with a key-rule panel per step and "Iteration N" labels; the stove example on About; unfinished runs hidden; the December runs. Finished runs are being set up to publish to the site every 15 minutes.
 
+**First gap: everything through the site.** The owner's first rule is that every experiment and finding is started from the web UI and traceable and auditable there. Today a run started from the site's Run page uses the July runner with the older F1 gate, and the tree, boosted and forest arms and the one-off checks run only from the command line on the RUSH machine. To close the gap:
+- The Run page starts graph, tree, boosted and forest runs on the current code (PR 7 and PR 10: recall/FPR gate, flip check and re-ask, drafter fixes, stacked drafts, call shape, per-judge pools), with the same budget and consent checks as today.
+- Every test leaves a run record the site lists and opens with its audit trail, including one-off checks: the images-per-call grid, the third-judge test, the call-shape check, the Luna reasoning-off comparison, the Decisions API readouts and cascades, and the routed sub-graph. Today these exist only as command-line run folders and notes, so they count as gaps until they are on the site.
+- The main graph and tree runs of 20 December are already published on the site; the first forest attempt and its rerun are not yet.
+
 **Built, not live or not merged:**
 - PR 13: publish step and follow-ups from the live check (site; needs a release).
 - PR 7: speed note `docs/speed-tree-vs-graph.md`, tree arm, split plans, recall/FPR gate with flip check and re-ask, per-judge images per call, drafter fixes, stacked drafts, MNIST graph arm, Decisions API readout and cascade, routed sub-graph, Luna with reasoning off (`openai/gpt-6-luna-none`).
@@ -54,7 +59,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 | 1 | `codex/labeling-workspace` | `main` | open since November | An earlier Codex branch: labeling workspace with versioned gold and policy graph traces. Not reviewed in round one | its PR description |
 | 2, 4, 6, 8 | | `main` | merged | December model catalog and Gemini default, the site redesign and Prompt lab, small site fixes | `docs/ai-handoff/HANDOFF.md`, `docs/model-check.md` |
 
-**Which branch to start from.** For experiment work, branch from PR 10's branch (it has everything) and merge PR 7's branch into yours if you need its last docs commits. For site work, branch from `main` (or PR 13's branch for its open follow-ups). Merge, do not rebase or force-push branches other agents use, and tell the owner of a branch when you touch its files (ownership in [AGENTS.md](AGENTS.md) and in each handoff).
+**Which branch to start from.** For experiment work, branch from PR 10's branch (it contains all of PR 7) and merge PR 7's branch in again if it moves. For site work, branch from `main` (or PR 13's branch for its open follow-ups). Merge, do not rebase or force-push branches other agents use, and tell the owner of a branch when you touch its files (ownership in [AGENTS.md](AGENTS.md) and in each handoff).
 
 **Merge order, when the owner says go:** PR 7 into `main` (it is behind `main` and merged cleanly with `main` as of `d4fafb8`; check again), then retarget PR 10 to `main` and merge it, then close PR 3. Merging does not change the live site.
 
@@ -87,6 +92,7 @@ python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-p
 
 ## Standing decisions (set by the project owner)
 
+- **Everything through the site, traceable and auditable (first rule, 21 December).** Every experiment and every finding, one-off checks included, is started from the web UI and leaves a run record that the site shows with its audit trail. A result that exists only in a command-line run folder or a chat message does not count as a finding yet.
 - **Gate:** recall and FPR are two separate gates with a fixed tolerance of 0.03 each; one must improve and only one may get worse, per step and against the run's start. Hard gate in every arm (tree, boosted, graph); the soft gate is an opt-in for the boosted arm only. F1 stays only for the one-dimensional plots. Aim: maximize recall, minimize FPR, and keep time and cost down. In trust and safety work a rising FPR is the costly error.
 - **Plots:** keep the one-dimensional plots and the 2D recall against FPR plot with annotations of the rules learned at each step. Next to the 2D path, each step should name the key rule that drove its recall or FPR change (the primary driver).
 - **Growth pace:** grow the policy one or two rules per iteration, 10 to 20 iterations per full cycle, and allow several cycles in a row. In the code an iteration is a "cycle" (`k`) and a full cycle is a run; see "Iterations, cycles and the rule behind each step" in [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) for the flags and what is not built yet.
@@ -121,16 +127,17 @@ Numbers for 1 and 3 are in [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.
 
 ## Next steps (round two: more tests, solidify the logic)
 
-0. **Test the priors hypothesis** in `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): its experiments E0 to E5, starting with the 2x2 of rich or poor priors by tree or graph format. It frames most of the steps below.
-1. **Read the three in-flight runs.** Does stacking let small graph gains pass the flip check? Do the five MNIST trees converge on the same questions, and does any merge beat the best single tree on validation?
-2. **Fix the panel's vote.** Two judges tie on every disagreement, so the panel flags only what both flag. Choose a third judge (Haiku 5.5 low found 62 to 63 of 100 AI images in a three-judge majority, against 46 for two) or a confidence-weighted tie-break; fix Haiku's "violative" label first. The owner has not chosen yet.
-3. **Better proposals before the gate.** Bring PR 10's cue bank to the graph arm: the drafter proposes 15 to 20 yes/no cues, the judges answer them in one call per training image, and only cues that clearly separate the classes (and survive the shortcut check) become nodes or questions. Try a drafter that reasons (`--drafter-effort high`, or GPT-6.2 Sol) on one run.
-4. **Run the tree arm with the fixes on, then the boosted arm,** on gate200.val200 (estimates about $6.8 to $11.3 and $4.5 to $10.8; not both on one $10 day).
-5. **Iterations and cycles as the owner described them.** Runs of 10 to 20 iterations with one or two rules each (`--max-changes 2`, `--stack-size` 1 or 2), chained into several cycles from the last accepted version. Build what is missing: the first cycle's start as the anchor across a chain, per-rule attribution inside a stack, and the primary driver named per step on the site.
-6. **Solidify the logic.** Fix the three known accounting issues (the graph's benchmark runs record their split as development; the benchmark's system score and the gate can count different judges; a judge's failed call lets the other judge decide alone). Add a proposal funnel to the tree and boosted arms like the graph arm's `drafter_funnel`. Move Luna to the Responses API with cache breakpoints. Keep the tests offline and add one for each fix.
-7. **More data.** Grow the GenAI validation set toward its 344-image ceiling; 500 to 1,000 images need newly labeled ones (about 19,000 unused source images exist; reading them needs the owner's OK). MNIST has 1,000 validation images ready.
-8. **Merge PR 7 and PR 10** when the owner says go, then bring the site's own runner up to the recall/FPR gate (runs started from the site still use the older F1 gate). Stronger protection for starting paid runs from the public site is also on the list.
-9. Keep `test200` locked until the end.
+0. **Put every experiment on the site first** (see "First gap" above): the Run page starts every arm on the current code, and every one-off check leaves a run record with its audit trail. New experiments start from the site once this is in place.
+1. **Test the priors hypothesis** in `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): its experiments E0 to E5, starting with the 2x2 of rich or poor priors by tree or graph format. It frames most of the steps below.
+2. **Read the MNIST forest rerun.** Do the five trees converge on the same questions, and does any merge beat the best single tree on validation? (The two stacked runs are read: stacking did not make edits big enough to pass.)
+3. **Fix the panel's vote.** Two judges tie on every disagreement, so the panel flags only what both flag. Choose a third judge (Haiku 5.5 low found 62 to 63 of 100 AI images in a three-judge majority, against 46 for two) or a confidence-weighted tie-break; fix Haiku's "violative" label first. The owner has not chosen yet.
+4. **Better proposals before the gate.** Bring PR 10's cue bank to the graph arm: the drafter proposes 15 to 20 yes/no cues, the judges answer them in one call per training image, and only cues that clearly separate the classes (and survive the shortcut check) become nodes or questions. Try a drafter that reasons (`--drafter-effort high`, or GPT-6.2 Sol) on one run.
+5. **Run the tree arm with the fixes on, then the boosted arm,** on gate200.val200 (estimates about $6.8 to $11.3 and $4.5 to $10.8; not both on one $10 day).
+6. **Iterations and cycles as the owner described them.** Runs of 10 to 20 iterations with one or two rules each (`--max-changes 2`, `--stack-size` 1 or 2), chained into several cycles from the last accepted version. Build what is missing: the first cycle's start as the anchor across a chain, per-rule attribution inside a stack, and the primary driver named per step on the site.
+7. **Solidify the logic.** Fix the three known accounting issues (the graph's benchmark runs record their split as development; the benchmark's system score and the gate can count different judges; a judge's failed call lets the other judge decide alone). Add a proposal funnel to the tree and boosted arms like the graph arm's `drafter_funnel`. Move Luna to the Responses API with cache breakpoints. Keep the tests offline and add one for each fix.
+8. **More data.** Grow the GenAI validation set toward its 344-image ceiling; 500 to 1,000 images need newly labeled ones (about 19,000 unused source images exist; reading them needs the owner's OK). MNIST has 1,000 validation images ready.
+9. **Merge PR 7 and PR 10** when the owner says go (step 0 needs their code on `main`). Stronger protection for starting paid runs from the public site is also on the list, and matters more once every experiment starts there.
+10. Keep `test200` locked until the end.
 
 ## Notes log
 

@@ -4,6 +4,8 @@ A summary of what the first round of the tree versus knowledge graph study measu
 
 Every number is on the Generative_AI golden set (real photos against AI-generated images) unless it says MNIST. Paid numbers come from run folders on the RUSH machine, priced from API-reported usage at list rates. The full records, with every run id and commit, are in `docs/runbook-tree-vs-graph.md` (section 5) and `docs/ai-handoff/HANDOFF-decision-trees.md` on PR 7's branch, and in `docs/DESIGN-impurity-guided-growth.md` (sections 7, 8 and 13) on PR 10's branch.
 
+**Traceability.** The owner's rule is that every experiment and finding goes through the web UI and is traceable and auditable on the site. The main graph and tree runs below are published there; the one-off checks (images per call, third judge, call shape, Luna reasoning off, Decisions readouts, routed sub-graph) and the MNIST forest exist only as run folders on the RUSH machine and in these notes, so treat them as provisional until they are on the site.
+
 ## The short version
 
 1. **The hand-written policy graph, read whole by Gemini 3.1 Flash-Lite, is still the best arm.** 173 of 200 benchmark images right (83% of AI images found, 9% of real photos flagged) at $1.31 per 1,000 images. No tree beat it: the 4-question seed tree got 158 and the grown tree 152. The graph's lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).
