@@ -18,10 +18,11 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 **Live on the site.** Build `20261221-0147-f17f` (PR 13 at `054f241`), live since 01:47 UTC. Rollback: `20261220-2306-c8d9`. It has the new look; the Prompt lab (graph with its growth strip, decision tree, many trees and their merge, learning sandbox, audit trail, judge prompt); the Findings page, with each finding linked to its run; the plot of missed against false positives with the key rule behind each step; and the stove example on About. Runs on the site: the 20 December graph and tree runs, and the five-tree MNIST forest since 03:25 UTC. Finished runs publish every 15 minutes. A new build goes live only with the owner's word.
 
-**On `main`, but not used by the site's Run page.** PR 7 (which carried PR 3) merged at 03:32 UTC on 21 December, so `main` is at `0df7157`. It brought the tree arm, the split plans, the recall and FPR gate with the flip check and re-asks, the drafter fixes, stacked drafts, the MNIST graph arm, the Decisions API read-outs and cascade, the routed sub-graph and the speed note. The Run page still starts the July runner with the F1 gate.
+**On `main`, not live.** PR 15 (site) merged at 05:51 UTC on 21 December and goes live with the next release, on the owner's go. It adds a Findings figure comparing tree, graph and one plain question on quality, cost and time, plus the story, a models table, the chat judges with no policy and the deeper MNIST tree, and run links that open the run. These notes (PR 14) merged at the same time.
+
+**On `main`, not used by the site's Run page.** PR 7 (which carried PR 3) merged at 03:32 UTC on 21 December. It brought the tree arm, the split plans, the recall and FPR gate with the flip check and re-asks, the drafter fixes, stacked drafts, the MNIST graph arm, the Decisions API read-outs and cascade, the routed sub-graph and the speed note. The Run page still starts the July runner with the F1 gate.
 
 **Built, not live** (open PRs):
-- PR 15 (site): a Findings figure comparing tree, graph and one plain question on quality, cost and time, plus the story, a models table, the chat judges with no policy and the deeper MNIST tree. Run links open the run. It waits for the owner's go to release.
 - PR 16: the plain-question baseline (`scripts/run_zero_shot_baseline.py`, `pipeline/providers/decisions.py`, `docs/zero-shot-baseline.md`); the story and its figures (`docs/tree-vs-graph-story.md`, `scripts/plot_tree_vs_graph.py`, `docs/data/tree-vs-graph.comparison.json`); and the graph arm at 8 calls in flight.
 - PR 10: purity-guided growth, boosted question trees, forests and merges, the cue bank, the shortcut check, one call shape from screen to gate, a lane per judge (4.8 times faster), stops on provider errors, the Gemini Decision 2 reader, and Astra as the default tree drafter.
 - PR 12: the priors note (docs only).
@@ -38,7 +39,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 | 7, 3 | `claude/project-thread-8i5h30`, `claude/project-thread-3uzc1s` | merged 21 Dec 03:32 UTC | Tree arm, recall and FPR gate, drafter fixes, stacked drafts, MNIST graph arm, Decisions read-outs; runbook `docs/runbook-tree-vs-graph.md` |
 | 16 | `claude/project-thread-8i5h30` | open, tip `cdef3d3` | Plain-question baseline, story and figures, graph arm concurrency |
 | 10 | `claude/project-thread-e3gvoa` | open, tip `c889e57` | Purity growth, boosting, forests, cue bank, shortcut check, lanes per judge, Gemini Decision 2 reader |
-| 15 | `claude/project-thread-q6v8xe` | open, waits for release | Site: tree against graph against the plain question, story, models table |
+| 15 | `claude/project-thread-q6v8xe` | merged 21 Dec 05:51 UTC, not released | Site: tree against graph against the plain question, story, models table |
 | 12 | `claude/project-thread-753lba` | open | Priors and fundamental rules note |
 | 5 | `claude/project-thread-sm1qim` | open | Research plan note |
 | 1 | `codex/labeling-workspace` | draft since November | Earlier Codex labeling workspace, not reviewed |
@@ -111,7 +112,7 @@ Files named "Superseded draft..." in the same folder are older copies and safe t
 6. **Iterations and cycles as the owner described them:** 10 to 20 iterations of one or two rules each, chained into cycles. Build the anchor across cycles, credit for each rule in a stack, and the primary driver per step on the site.
 7. **Solidify the logic:** the three accounting fixes (benchmark runs recorded as development, system score and gate counting different judges, one judge's failed call letting the other decide alone); a proposal funnel for the tree arms; Luna on the Responses API with cache breakpoints. Add an offline test for each fix.
 8. **More data:** 500 to 1,000 validation images need new images (about 19,000 unused GenAI source images; the owner's OK first). MNIST has 1,000 ready.
-9. **Merge PRs 10, 12 and 16, and release PR 15,** when the owner says go.
+9. **Merge PRs 10, 12 and 16, and release `main` with PR 15,** when the owner says go.
 10. Keep `test200` locked until the end.
 
 ## Notes log
@@ -119,4 +120,4 @@ Files named "Superseded draft..." in the same folder are older copies and safe t
 Newest last. One entry per working session: date, who (Claude thread or Codex session, no personal names), branch, what changed, what is left.
 
 - **2026-12-20 to 21, Claude (cloud thread "Write round one handoff and findings"), branch `claude/project-thread-9sqwn2`, docs only.** Wrote this file, the findings and the architecture note, and pointed AGENTS.md and the README here. Made the Google Docs (analysis, story) and kept them current, in place since the Google Docs connector was connected. Lesson: Drive's HTML import turns text between two dollar signs into an equation when the second sign follows a character, so write ", at $x" rather than "($x". No code changed and no paid call.
-- **2026-12-21 06:00 UTC, Claude (same thread and branch), docs only.** Added EXPERIMENTS-AND-LEARNINGS.md, rewrote this file shorter with the status after PR 7 merged, merged `main` into the branch, and added 21 December's tests to the findings and the analysis Doc. Merged PR 14 into `main` on the owner's request ("document and push to main"). Left: everything under next steps.
+- **2026-12-21 06:00 UTC, Claude (same thread and branch), docs only.** Added EXPERIMENTS-AND-LEARNINGS.md, rewrote this file shorter with the status after PR 7 merged, merged `main` into the branch, and added 21 December's tests to the findings and the analysis Doc. Merged PR 14 into `main` on the owner's request ("document and push to main"); the site thread merged PR 15 at the same time, not live yet. Left: everything under next steps.
