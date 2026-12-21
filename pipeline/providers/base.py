@@ -65,8 +65,12 @@ _BILLING_CODES: Final = frozenset({
     "insufficient_quota", "billing_not_active", "billing_hard_limit_reached",
     "invalid_api_key", "account_deactivated",
 })
+# Gemini prepaid accounts send running out of credit as a 429
+# RESOURCE_EXHAUSTED with this text, so it is checked on the 429 branch too.
+_PREPAID_DEPLETED: Final = "prepayment credits are depleted"
 _BILLING_TEXT: Final = (
     "insufficient_quota", "billing_not_active", "billing_hard_limit_reached",
+    _PREPAID_DEPLETED,
     "credit balance is too low", "billing account", "billing is disabled",
     "billing has not been enabled", "api key not valid", "invalid_api_key",
     "incorrect api key",
@@ -88,6 +92,8 @@ def is_billing_refusal(exc: BaseException) -> bool:
         if isinstance(value, str):
             codes.append(value.lower())
     body = getattr(exc, "body", None)
+    if body is None:
+        body = getattr(exc, "details", None)  # google-genai keeps the JSON here
     if isinstance(body, dict):
         err = body.get("error") if isinstance(body.get("error"), dict) else body
         for key in ("code", "type", "status"):
@@ -104,7 +110,7 @@ def is_billing_refusal(exc: BaseException) -> bool:
         return True
     text = str(exc).lower()
     if isinstance(status, int) and status == 429:
-        return "insufficient_quota" in text
+        return "insufficient_quota" in text or _PREPAID_DEPLETED in text
     return any(t in text for t in _BILLING_TEXT)
 
 

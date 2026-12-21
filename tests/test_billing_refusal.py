@@ -38,6 +38,9 @@ def _openai_error(status: int, code: str, message: str):
     _err("400 INVALID_ARGUMENT. API key not valid. Please pass a valid API key.", code=400,
          status="INVALID_ARGUMENT"),
     _err("Your credit balance is too low to access the Anthropic API.", status_code=400),
+    # Gemini prepaid credit used up arrives as a 429 RESOURCE_EXHAUSTED.
+    _err("429 RESOURCE_EXHAUSTED. Your prepayment credits are depleted. Please go to AI "
+         "Studio to manage your project and billing.", code=429, status="RESOURCE_EXHAUSTED"),
 ])
 def test_billing_refusals_are_recognised(exc):
     assert is_billing_refusal(exc)
@@ -90,3 +93,15 @@ def test_agent_billing_refusal_becomes_a_run_stop():
         driver._raise_if_billing(_openai_error(429, "insufficient_quota", "quota"), "k1 drafter")  # noqa: SLF001
     assert isinstance(caught.value, driver.ExperimentStopped)
     driver._raise_if_billing(ValueError("bad draft"), "k1 drafter")  # noqa: SLF001 - no raise
+
+
+def test_gemini_retry_delay_is_read_from_the_error_body():
+    from google.genai import errors
+
+    exc = errors.ClientError(429, {"error": {
+        "code": 429, "message": "Resource exhausted", "status": "RESOURCE_EXHAUSTED",
+        "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "37s"}],
+    }})
+    assert GeminiClient._retry_after(exc) == 37.0  # noqa: SLF001
+    assert GeminiClient._is_retryable(exc)  # noqa: SLF001
+    assert not is_billing_refusal(exc)

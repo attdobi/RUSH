@@ -70,6 +70,24 @@ class GeminiClientConfig(ClientConfig):
     max_output_tokens: int | None = LABELING_VISIBLE_OUTPUT_TOKENS
 
 
+def _retry_delay_from_details(details: Any) -> float | None:
+    """Seconds from a google.rpc.RetryInfo ``retryDelay`` such as ``"37s"``."""
+    stack = [details]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            value = node.get("retryDelay")
+            if isinstance(value, str) and value.endswith("s"):
+                try:
+                    return max(0.0, float(value[:-1]))
+                except ValueError:
+                    pass
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return None
+
+
 class GeminiClient(LabelClient):
     """Vision-capable Gemini client.
 
@@ -216,6 +234,10 @@ class GeminiClient(LabelClient):
                     return float(val)
                 except (TypeError, ValueError):
                     continue
+        # Gemini states its wait in the error body: RetryInfo.retryDelay, "37s".
+        delay = _retry_delay_from_details(getattr(exc, "details", None))
+        if delay is not None:
+            return delay
         response = getattr(exc, "response", None)
         if response is not None:
             headers = getattr(response, "headers", None)
