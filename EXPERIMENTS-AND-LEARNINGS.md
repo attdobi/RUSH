@@ -23,19 +23,26 @@ Times are UTC. GenAI: AI-generated images against real photos. MNIST: handwritte
 
 | When | Run | What | Cost | Result | On the site |
 | --- | --- | --- | --- | --- | --- |
-| 19 Dec | several | First small runs on the 80-image plan: graph, seed tree, Decisions API | | Accuracy: graph 0.86 (Gemini), 0.68 (Luna); seed tree 0.76; Decisions API on the seed tree 0.51 | No |
-| 20 Dec 04:31 | `texp-20261220T043111-6391ea` | GenAI tree arm under the old F1 gate | | Seed tree 158, grown tree 152 (real photos flagged 3% to 36%) | Yes |
-| 20 Dec 05:10 | `texp-20261220T051030-63c5f0`, `texp-20261220T051113-6eec67` | OpenAI Decisions API walks the seed and grown trees | $0.15 to $0.18 per 1,000 | Seed tree 105 at cut 0.5, 152 at a tuned cut; grown tree 119 | No (read-outs) |
-| 20 Dec 05:18 | `kgs-20261220T051836` | Routed sub-graph, Gemini | more than the whole graph | 177, within noise of the whole graph | No |
-| 20 Dec 06:34 | `texp-20261220T063458-d47958` | GenAI tree arm, 200-image gate | | 0 of 5 splits kept; caught the square-image shortcut | Yes |
-| 20 Dec | none | One-off checks: images per call, third judge, call shape, Luna with reasoning off, gate replay, cascade | under the $10 day | Points 7 to 9 above; the cascade kept quality at $1.00 instead of $1.30 per 1,000 (80 images) | No |
+| 19 Dec 23:11 | smoke test | Two images per judge, one seed tree compile | $0.10 | Passed, no errors | No |
+| 20 Dec 03:44 | `…-bb5c9b` (GenAI graph run #1) | Graph arm, small plan (40 training, 40 validation, 80 benchmark) | $0.74 | Stayed at v0.1; Gemini 0.86, Luna 0.68 | Yes |
+| 20 Dec 03:53 | `texp-20261220T035330-3801b1`, `texp-20261220T040007-19172d`, `texp-20261220T041240-865e4a` | Tree arm, small plan: from one leaf, from the seed tree, regrown at depth 6 | $1.13 | No split in any; seed tree 0.76 (Gemini) | Yes for the first two; the third not checked |
+| 20 Dec 04:09 | `texp-20261220T040957-619515` | Decisions API reads the seed tree, small plan | $0.03 | 0.51 at the 0.5 cut | No (read-out) |
+| 20 Dec 04:31 | `texp-20261220T043111-6391ea` | GenAI tree arm under the old F1 gate | $2.04 | Seed tree 158, grown tree 152 (real photos flagged 3% to 36%) | Yes |
+| 20 Dec 05:10 | `texp-20261220T051030-63c5f0`, `texp-20261220T051113-6eec67` | OpenAI Decisions API walks the seed and grown trees | $0.09 | Seed tree 105 at cut 0.5, 152 at a tuned cut; grown tree 119 | No (read-outs) |
+| 20 Dec 05:18 | `kgs-20261220T051836` | Routed sub-graph, Gemini | $0.98 | 177 against 173 for the whole graph; not cheaper with the router | No |
+| 20 Dec 05:30 | `exp-20261220T053027-ae3254` (GenAI graph run #2) | Graph arm, first run under the recall and FPR gate | $2.53 | 1 of 5 edits kept; benchmark unchanged within noise | Yes |
+| 20 Dec 06:00 | none | Images per call: 1, 10, 25 or 50 | $1.40 | Gemini best at 1 (168), Luna at 10 (153) | No |
+| 20 Dec 06:34 | `texp-20261220T063458-d47958` | GenAI tree arm, 200-image gate | $2.80 | 0 of 5 splits kept; the square-image shortcut refused at the gate | Yes |
 | 20 Dec 16:26 | `exp-20261220T162612-9bb68d` | GenAI graph arm with the drafter fixes | $5.01 | 0 of 5 edits kept | Yes |
+| 20 Dec, afternoon | none | Third judge: Haiku 5.5 low or Terra low | $0.70 | AI images found rise from 46 to 62 or 63 (Haiku), 60 (Terra); no real photo flagged | No |
 | 20 Dec 18:20 | `exp-20261220T182042-03c0a1` | MNIST graph arm | $0.79 | No edit drafted | Yes |
 | 20 Dec 18:48 | `exp-20261220T184803-5751ee` | MNIST graph arm | $1.55 | 2 edits drafted, none kept | Yes |
 | 20 Dec 20:37 | `exp-20261220T203715-1b5796` | GenAI graph, drafts gated together in stacks | $3.87 | Nothing kept | Yes |
 | 20 Dec 21:01 | `exp-20261220T210144-9cc0f1` | MNIST graph, drafts gated together in stacks | $2.22 | Nothing kept | Yes |
 | 20 Dec 21:23 | `fexp-mnist5-20261220T212354` | Five MNIST trees, first attempt | $2.87 | Stopped by a flaw, since fixed | No (stopped) |
+| 20 Dec 23:05 | none | Call shape: the same questions alone and shared | $0.41 | Luna says yes 19% shared, 46% alone; Gemini 19% and 20% | No |
 | 20 Dec 23:40 | `fexp-mnist5-20261220T234013` | Five MNIST trees and their merges | $9.85 | Best tree 0.43, model merge 0.72 | Yes, since 21 Dec 03:25 |
+| 20 Dec | none | Other checks: gate replay and cascade (from stored answers), Luna with reasoning off | small | Points 7 and 9 above; the cascade kept quality at $1.00 instead of $1.30 per 1,000 (80 images) | No |
 | 21 Dec 03:44 | 8 read-outs (ids below) | Gemini Decision 2 against OpenAI Decisions, walking GenAI and MNIST trees | $0.31 | GenAI seed tree 152 for both; grown tree 139 against 119; MNIST merged tree 120 against 34 | No (read-outs) |
 | 21 Dec 04:06 | 4 runs (ids below) | One plain question, no policy, both Decisions APIs | $0.11 | GenAI 172 (Google), 174 (OpenAI); MNIST 185, 169 | No |
 | 21 Dec 04:26 | `20261221T042653-41a64db9`, `20261221T042849-2a14a703` | Chat judges with the plain question in place of the policy | $0.40 | GenAI: Gemini 162, Luna 167. MNIST: 187, 194 | No |
@@ -47,9 +54,9 @@ Run ids for the grouped rows:
 - Decisions read-outs, Gemini Decision 2: `texp-20261221T034921-18ecd8` (GenAI seed), `texp-20261221T034942-4aba0c` (GenAI grown), `texp-20261221T035010-a52a2b` (MNIST model merge), `texp-20261221T035026-a80a38` (fitted merge), `texp-20261221T035036-acd8d8` (best single tree). OpenAI Decisions on the same MNIST trees: `texp-20261221T034445-2b8461`, `texp-20261221T034503-451951`, `texp-20261221T034524-ccf339`.
 - Plain question: `zs-20261221T040654-7acf94` (GenAI, Google), `zs-20261221T040705-f5a1b6` (GenAI, OpenAI), `zs-20261221T040719-308bcf` (MNIST, Google), `zs-20261221T040725-519bbf` (MNIST, OpenAI).
 
-**On the site.** "Yes" means the run opens on the live site with its audit trail, and the live Findings page links the 20 December runs. Read-outs, one-off checks and the plain-question and chat-judge records are not carried to the site yet; that is not built. PR 15 (merged into `main`, not live until the next release) shows 21 December's numbers on the Findings page as a figure.
+**On the site.** "Yes" means the run opens on the live site with its audit trail, and the live Findings page links the 20 December runs. "Not checked" means a finished run the site's copier should carry, not yet confirmed there. Read-outs, one-off checks and the plain-question and chat-judge records are not carried to the site yet; that is not built. PR 15 (merged into `main`, not live until the next release) shows 21 December's numbers on the Findings page as a figure.
 
-**Spend for the round: about $43** in paid calls. That is about $20 for the first runs (19 December 23:11 UTC to 20 December 20:00 UTC), $18.80 for the three evening runs approved together, and $4.40 on 21 December.
+**Spend for the round: about $43.50** in paid calls: $39.10 through 20 December (the $18.80 of the three evening runs approved together is part of it) and $4.40 on 21 December.
 
 ## Still open
 
