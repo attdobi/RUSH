@@ -529,6 +529,76 @@ def _experiment_strategy(value: object) -> str:
     return strategy
 
 
+def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply the driver defaults and keep web experiments on development data."""
+    from pipeline import experiment as exp
+
+    objective = payload.get("gate_objective", exp.DEFAULT_GATE_OBJECTIVE)
+    if not isinstance(objective, str) or objective not in exp.GATE_OBJECTIVES:
+        raise APIError(
+            400, "validation_error",
+            "gate_objective must be one of " + ", ".join(exp.GATE_OBJECTIVES),
+            details={"field": "gate_objective"},
+        )
+
+    test_mode = _test_mode(payload.get("test_mode"))
+    if objective == "recall_fpr" and test_mode != "fixed":
+        raise APIError(
+            400, "validation_error",
+            "Recall and FPR require fixed validation images to compare against the starting policy.",
+            details={"field": "test_mode"},
+        )
+    for field in ("holdout_final", "validation_final"):
+        requested = payload.get(field, False)
+        if not isinstance(requested, bool):
+            raise APIError(400, "validation_error", f"{field} must be a boolean",
+                           details={"field": field})
+        if requested:
+            raise APIError(
+                400, "validation_error",
+                "The benchmark is closed during development. Launch with training and validation only.",
+                details={"field": field},
+            )
+
+    def tolerance(field: str, default: float) -> float:
+        value = payload.get(field, default)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value <= 1
+        ):
+            raise APIError(
+                400, "validation_error", f"{field} must be a number in [0, 1]",
+                details={"field": field},
+            )
+        return float(value)
+
+    return {
+        "gate_objective": objective,
+        "gate_recall_tol": tolerance("gate_recall_tol", exp.DEFAULT_GATE_RECALL_TOL),
+        "gate_fpr_tol": tolerance("gate_fpr_tol", exp.DEFAULT_GATE_FPR_TOL),
+        "test_mode": test_mode,
+        "holdout_final": False,
+        "validation_final": False,
+    }
+
+
+def apply_study_schedule(payload: dict[str, Any], area: str) -> dict[str, Any]:
+    if "study_batch_n" not in payload:
+        return payload
+    from . import study
+
+    try:
+        preset = study.settings(area, payload["study_batch_n"])
+    except ValueError as exc:
+        raise APIError(400, "validation_error", str(exc), details={"field": "study_batch_n"}) from exc
+    for key, value in preset.items():
+        if key in payload and (payload[key] != value or isinstance(payload[key], bool) != isinstance(value, bool)):
+            raise APIError(400, "validation_error", f"The study fixes {key}.",
+                           details={"field": key})
+    return {**payload, **preset}
+
+
 def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate ``POST /api/experiments/start`` JSON (the crank launcher).
 
@@ -545,6 +615,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise APIError(400, "validation_error", str(exc), details={"field": "area"}) from exc
 
+    payload = apply_study_schedule(payload, area)
     raw_models = payload.get("models")
     if not isinstance(raw_models, list) or not raw_models:
         raise APIError(400, "validation_error", "models must be a non-empty list")
@@ -627,6 +698,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
                        "corrupt_labels must be a number in [0, 0.6]",
                        details={"field": "corrupt_labels"})
 
+    launch_settings = experiment_launch_settings(payload)
     gate_mode = payload.get("gate_mode") or "agent"
     if gate_mode not in {"agent", "agent_only", "metric_only", "off"}:
         raise APIError(400, "validation_error",
@@ -695,6 +767,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "area": area,
+        **({"study_batch_n": payload["study_batch_n"]} if "study_batch_n" in payload else {}),
         "demo": payload.get("demo"),
         "models": models,
         "seed": seed,
@@ -708,6 +781,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "max_aligned_anchors": _int_field("max_aligned_anchors", 5, 0, 20),
         "concurrency": _int_field("concurrency", 4, 1, 4),
         "epsilon": float(epsilon),
+        **launch_settings,
         "gate_mode": gate_mode,
         "gate_model": _agent_model("gate_model", "openai/gpt-5.5"),
         "gate_persona": _gate_persona(payload.get("gate_persona")),
@@ -717,14 +791,11 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
             payload.get("compressed_models"), models
         ),
         "label_cache": payload.get("label_cache") is True,
-        "test_mode": _test_mode(payload.get("test_mode")),
         "corrupt_labels": float(corrupt_labels),
         "corrupt_mode": _corrupt_mode(payload.get("corrupt_mode")),
         "compliance_deweight": payload.get("compliance_deweight") is not False,
         "strategy": _experiment_strategy(payload.get("strategy")),
         "policy_version": _experiment_policy_version(payload.get("policy_version")),
-        "holdout_final": bool(payload.get("holdout_final")),
-        "validation_final": bool(payload.get("validation_final")),
         "live": live,
         "allow_spend": bool(payload.get("allow_spend")),
     }

@@ -30,6 +30,20 @@ A direct question through Decisions and one through a standard model API are sep
 5. **Probe transfer separately.** For example, a shared shadow direction can be evidence of a consistent light source. A square frame can merely identify how a dataset was assembled. Ask where the proposed relationship could fail on a correctly labeled counterexample. Compare across sources and compositions using full frames. Keep the writer and gate fixed while testing this hypothesis.
 6. **Freeze before the final test.** Pre-register the final readers, policies, prompts, cutoffs, image grouping, treatment of missing responses, allowed false-alarm margin and analysis. Score the direct, starting and final policies together once. Report paired corrections and regressions with uncertainty. After a test result informs new development, reserve a different fresh set for any new confirmatory claim.
 
+## Preflight for the two schedules
+
+The GenAI study menu in Run appears only with the frozen development plan and matching portable manifest. Both presets use the numerical gate alone. The API rejects conflicting settings and any request to score a benchmark. The experiment records the split fingerprint, training order, number of drafting attempts and the images per call for each reader. The two dry rehearsals used the same ordered training IDs and no provider calls. Their scores have no evidentiary value.
+
+The [overlap check](../scripts/check_development_overlap.py) verified 280 development image hashes. Among 16,000 training–validation pairs there were zero exact matches and zero pairs within five bits of a 64-bit horizontal difference hash. One pair differed by eight bits. This screen can miss near duplicates. The three source families appear in both groups, so an unseen-source claim still requires a separate split.
+
+| Source | Training, generated / real | Validation, generated / real |
+| --- | ---: | ---: |
+| Midjourney | 13 / 14 | 36 / 36 |
+| sdv1_4 | 13 / 13 | 33 / 33 |
+| wfir | 14 / 13 | 31 / 31 |
+
+Before interpreting any gain, verify call grouping in the saved provider logs and measure repeatability with an unchanged prompt. The two schedules change both examples per update and the number of opportunities to edit. Report results as a schedule comparison.
+
 ## Read the evidence by dataset
 
 **GenAI images.** Report AI images caught out of all generated images and false alarms out of all real images. Inspect the paired changes behind both. In KG run 8, four of five edits passed training and zero passed numerical validation. The reviewer agreed each time. One candidate went from 22 to 23 catches out of 50 with zero false alarms on 50 photos. It did not clear the paired check. No benchmark call was made for that run.

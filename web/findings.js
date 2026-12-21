@@ -109,25 +109,25 @@
         'The control we should have run first. A written policy has to beat the model’s own judgment, not only the other policy.',
         'We compared each standard API judge with and without the graph. Gemini 3.1 Flash-Lite got 174 right with the graph and 162 without, mostly due to fewer false alarms. GPT-6 Luna got 144 and 167, respectively, because it flagged fewer AI images.',
         'The rest of the labeling instructions stayed in the prompt, so this isolates the rules, not the whole prompt.'
-      ], untracked: 'the runs zs-20261221T040654-7acf94 and zs-20261221T040705-f5a1b6 (Decisions APIs) and 20261221T042653-41a64db9 (standard API judges) are not shown on the site yet.' },
+      ], summaryOnly: true, untracked: 'Open December records to see the zero-shot scores and the standard API summaries.' },
     { area: 'genai', group: 'held', title: 'Knowledge graph against decision tree', result: 'The graph read by Gemini got 174 of 200 test images right, the starting tree 157 and the grown tree 151.',
       body: [
         'The graph’s lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).',
         'Trees starve: with 100 training images, a leaf three or four questions down sees a handful of images, and one wrong yes or no sends an image down the wrong branch for good. The graph lets the judge weigh every cue at once.',
         'Standard API judges made one call per question on a path. Each Decisions API answered a batch of questions in one call per image. The software then followed the branches.'
       ], runs: [['tree', 'texp-20261220T043111-6391ea', GENAI]] },
-    { area: 'genai', group: 'held', title: 'Two gates, catches and false alarms, instead of F1', result: 'The old F1 score let in a tree that raised false alarms on real photos from 3% to 36%. The new gates refuse it.',
+    { area: 'genai', group: 'held', title: 'Why we track catches and false alarms separately', result: 'The old F1 score let in a tree that raised false alarms on real photos from 3% to 36%. The new gates refuse it.',
       body: [
-        'Catching AI images (recall) and wrongly flagging real photos (false-positive rate) are two separate gates. One may slip by at most 3 points while the other improves, never both.',
+        'F1 can rise even while more real photos get flagged. That can be costly in trust and safety. The default gate requires higher recall or a lower false positive rate. The other rate can slip by three percentage points or one image, whichever is larger.',
         'Every validation image counts, flipped images are read again twice, and a sign test must show more images flipped right than wrong beyond chance.'
-      ], runs: [['tree', 'texp-20261220T043111-6391ea', GENAI]], untracked: 'the replay under the new gate was a one-off check with no run record.',
+      ], runs: [['tree', 'texp-20261220T043111-6391ea', GENAI]], untracked: 'The replay under the new gate was a one-off check with no separate run ID.',
       more: ['#about-gate', 'How the gate works'] },
     { area: 'genai', group: 'held', title: 'A third judge', result: 'Gemini, Luna and Haiku 5.5 voting by majority caught 62 to 63 of 100 AI images, against 46 for two judges, with no real photo flagged.',
       body: [
         'With two judges a disagreement is a tie, and a tie counts as not flagged, so two judges flag an AI image only when both do.',
         'Terra as the third judge caught 60 but costs four times as much as Haiku ($2.65 against $0.66 per 1,000 images).',
         'Not yet read on validation images.'
-      ], untracked: 'a one-off test on 200 development images, with no run record.' },
+      ], untracked: 'This one-off check used 200 development images. There is no separate run ID.' },
     { area: 'genai', group: 'held', title: 'Images per call', result: 'Gemini is best at one image per call. Luna is best at ten, at a quarter of the cost.',
       table: {
         head: ['Images per call', '1', '10', '25', '50'],
@@ -135,7 +135,7 @@
           ['Gemini, $ per 1,000', '1.31', '0.55', '0.46', '0.57'], ['Luna, $ per 1,000', '1.14', '0.29', '0.22', '0.19']]
       },
       body: ['Batches now mix AI images and real photos in every call. Batches sorted by class had flattered almost every batched result.'],
-      untracked: 'one-off tests on 200 development images, with no run record.' },
+      untracked: 'These one-off checks used 200 development images. There are no separate run IDs.' },
     { area: 'genai', group: 'held', title: 'A shortcut in the data, caught', result: '249 of 250 AI images are square, against 171 of 250 real photos. A tree question “are width and height equal?” passed every training check; only the gate refused it.',
       body: ['Images are never cropped. A shortcut check now decides whether a rule like this really helps to tell AI images from photos.'],
       runs: [['tree', 'texp-20261220T063458-d47958', GENAI]] },
@@ -154,20 +154,20 @@
         'Sending each image only the relevant part of the graph got 177 of 200, within noise of the whole graph, but choosing the part cost more than it saved.',
         'A cascade (the tree first, unsure images to Gemini with the whole graph) kept quality at $1.00 instead of $1.30 per 1,000, on 80 images.',
         'OpenAI got 105 on the starting tree with the default branch rule. Its soft score gave 152 with the original threshold search and 154 with the same search as the direct question.'
-      ], untracked: 'the part-of-the-graph router and the cascade were one-off tests with no run record, and the Decisions API read-out (texp-20261220T051030-63c5f0) has no iteration, which the site does not show yet.' },
+      ], untracked: 'The study log covers the original router and cascade checks. Open December records to see the fixed-tree scores and the later routing results.' },
 
     { area: 'mnist', group: 'held', title: 'Asking directly, with no rules', result: 'On the standard APIs, Luna got 194 of 200 digits right and Gemini Flash-Lite got 187. Gemini Decision 2 got 185. The knowledge graph gave no gain, and every grown tree scored lower.',
       body: [
         'The control we should have run first. The model already knows what a digit is, so a written policy has to beat its own judgment.',
         'With the same model answering, the graph changes nothing: Gemini 185 against 187, Luna 192 to 194 against 194.',
         'The rest of the labeling instructions, including hints on strokes, stayed in the prompt, so this isolates the rules, not the whole prompt.'
-      ], untracked: 'the runs zs-20261221T040719-308bcf and zs-20261221T040725-519bbf (Decisions APIs) and 20261221T042849-2a14a703 (standard API judges) are not shown on the site yet.' },
+      ], summaryOnly: true, untracked: 'Open December records to see the zero-shot scores and the standard API summaries.' },
     { area: 'mnist', group: 'held', title: 'Five decision trees and their merge', result: 'GPT-6.3 Astra’s merge of five trees got 71.8% of the test answers right (200 digits, each sent down the tree by both judges), against 43.3% for the best single tree.',
       body: [
         'Five trees grew 1 to 4 questions each. Two merges passed the validation gate against the best single tree: Astra’s merge (11 leaves covering all ten digits, 63.5% on validation) and a merge fitted to the training digits (52.0%). Cost $9.85.',
         'Only two of the nine distinct questions appeared in multiple trees. Better accuracy after merging leaves open whether independent trees converge on the same rules.',
         'Still below the knowledge graph on the same 200 digits: Luna reading the graph gets 194 right (97%) and Gemini 185 (92.5%).',
-        'A first attempt stopped at $2.87 on a rule that kept a one-leaf tree from taking its first question; it is not shown.'
+        'A first attempt stopped at $2.87 because a rule blocked the first split. It is excluded from the results.'
       ], runs: [['forest', 'fexp-mnist5-20261220T234013', MNIST]] },
     { area: 'mnist', group: 'not', title: 'Growing a tree from asking directly', result: 'A tree that starts from asking directly, as nine yes or no digit steps, accepted no new question in 15 iterations on 1,000 validation digits. It got 177 of 200 test digits; asking once gets 185.',
       body: [
@@ -194,7 +194,9 @@
   // Ask directly, knowledge graph or decision tree: quality, cost and time on the same 200 test
   // images per area, grouped by way, one row per model that answers. Copied from
   // docs/data/tree-vs-graph.comparison.json (PR 16, checked by a second reader). est: an estimate.
-  const DEC_WALK = 'the Decisions API walks of the trees are not shown on the site yet';
+  const DEC_WALK = AREA === 'genai'
+    ? 'See December records for the fixed-tree scores and the zero-shot comparison.'
+    : 'The study log lists the earlier Decisions API evaluations of the merged trees.';
   const run = (kind, id, area) => [kind, id, area];
   const FIGURE = {
     genai: {
@@ -323,13 +325,14 @@
       </div>`).join('')}`).join('')}
     </div>
     ${linked.length ? `<p class="fx-links fx-vs-links">${[...new Map(linked.map(r => [r.run[1], r])).values()].map(r => runLink(r.run, `${r.short}: `)).join('')}</p>` : ''}
-    ${untracked.length ? `<p class="fx-untracked">Not yet traceable on the site: ${untracked.join('; ')}. See the round-one write-up for the available evidence.</p>` : ''}`;
+    ${untracked.length ? `<p class="fx-untracked">${untracked.join(' ')}</p>` : ''}`;
   };
 
   // Whether a finding can be traced to its run on this site. Settled once the run lists load;
   // a finding with no run at all says so from the start.
   const traceChip = (e) => e.runs ? '<span class="fx-trace" data-trace></span>'
-      : '<span class="fx-trace is-none">Not yet traceable on the site</span>';
+      : e.summaryOnly ? '<span class="fx-trace is-part">Summary only</span>'
+      : '<span class="fx-trace is-none">Study notes only</span>';
   const experiment = (e) => `
     <details class="fx-exp"${e.untracked ? ' data-untracked' : ''}>
       <summary><span class="fx-exp-title">${e.title}</span><span class="fx-exp-result">${e.result}</span>${traceChip(e)}</summary>
@@ -337,7 +340,7 @@
         ${e.table ? `<div class="fx-table-wrap"><table class="fx-table"><thead><tr>${e.table.head.map((h, i) => `<th${i ? '' : ' scope="col"'}>${h}</th>`).join('')}</tr></thead>
           <tbody>${e.table.rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
         ${(e.body || []).map(p => `<p>${p}</p>`).join('')}
-        ${e.untracked ? `<p class="fx-untracked">Not yet traceable on the site: ${e.untracked}</p>` : ''}
+        ${e.untracked ? `<p class="fx-untracked">${e.untracked}</p>` : ''}
         ${e.runs || e.more ? `<p class="fx-links">${(e.runs || []).map((r) => runLink(r)).join('')}${e.more ? `<a class="fx-run" href="${e.more[0]}">${e.more[1]} ${right}</a>` : ''}</p>` : ''}
       </div>
     </details>`;
@@ -360,7 +363,7 @@
         ? 'In run 8, four edits helped on training images. None cleared validation. The protected test remains reserved for the end.'
         : 'Run 13 kept the starting policy. The scores below describe the original rules and the direct question.'}</p>
       <p class="fx-area-switch"><a href="?demo=${OTHER}#findings">See the findings for ${AREA_NAME[OTHER]} ${right}</a></p>
-      <p class="fx-trace-note">These are exploratory results on a reused benchmark. Follow a run link to inspect its steps. One-off results are marked when their records are unavailable here.</p>
+      <p class="fx-trace-note">These exploratory results use a working benchmark reviewed across runs. Open December records below to find full runs, summaries and gaps in the study log.</p>
     </div>
     <section class="fx-direct" aria-labelledby="direct-title">
       <h3 id="direct-title">One question, no policy</h3>

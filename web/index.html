@@ -8,35 +8,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r127"></script>
+  <script src="theme.js?v=rush-ui-r128"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="findings.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r127" />
-  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r127" />
-  <script src="demos.js?v=rush-ui-r127"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="findings.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r128" />
+  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r128" />
+  <script src="demos.js?v=rush-ui-r128"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -92,10 +92,21 @@
             <span class="run-step-num" aria-hidden="true">1</span>
             <div class="run-step-title">
               <h2>Judge panel</h2>
-              <p class="config-note">Choose two to five judges. Start from a preset or edit the panel.</p>
+              <p class="config-note" data-study-custom>Choose two to five judges. Start from a preset or edit the panel.</p>
             </div>
           </div>
-          <fieldset class="model-picker compact-model-picker" aria-label="Judge panel">
+          <div id="studySchedule" class="run-controls experiment-config-row" hidden>
+            <label><span class="field-label">GenAI experiment</span>
+              <select id="experimentStudyBatch" aria-describedby="studyScheduleHint" autocomplete="off">
+                <option value="custom" selected>Custom settings</option>
+                <option value="20">Study · 4 batches of 20</option>
+                <option value="40">Study · 2 batches of 40</option>
+              </select>
+            </label>
+            <p id="studyScheduleHint" class="gate-note">Each study runs one schedule on the same 80 training images in the same order. Choose custom settings to edit the panel and gate.</p>
+          </div>
+          <p class="gate-note" data-study-fixed hidden><strong>Fixed panel.</strong> GPT-6 Luna (low) reads up to 10 images per call. Gemini 3.1 Flash-Lite reads one. Both use the full policy with caching off.</p>
+          <fieldset class="model-picker compact-model-picker" aria-label="Judge panel" data-study-custom>
             <legend>Choose judges</legend>
             <div class="panel-presets">
               <span class="ui-kicker">Preset</span>
@@ -136,16 +147,17 @@
             <span class="run-step-num" aria-hidden="true">2</span>
             <div class="run-step-title">
               <h2>Loop settings</h2>
-              <p class="config-note">Set the number of iterations, the sample sizes and the seed.</p>
+              <p class="config-note" data-study-custom>Set the number of iterations, the sample sizes and the seed.</p>
             </div>
           </div>
-          <div class="run-controls experiment-config-row" role="group" aria-label="Loop parameters">
+          <p class="gate-note" data-study-fixed hidden role="status"><strong id="studyLoopSummary"></strong> Both schedules start from knowledge graph v0.1 with seed 42 and use the same 200 validation images. The benchmark stays closed.</p>
+          <div class="run-controls experiment-config-row" role="group" aria-label="Loop parameters" data-study-custom>
             <span class="experiment-group-label">Loop</span>
             <div class="run-fields">
               <div class="run-field"><label for="experimentKMax">Iterations</label><input id="experimentKMax" type="number" value="5" min="1" max="50" aria-describedby="hintKMax"><small id="hintKMax">Each iteration proposes at most one policy edit.</small></div>
               <div class="run-field"><label for="experimentBatchN">Training batch</label><input id="experimentBatchN" type="number" value="20" min="2" max="200" aria-describedby="hintBatchN"><small id="hintBatchN">New training examples labeled every iteration.</small></div>
-              <div class="run-field"><label for="experimentTestN">Validation set size</label><input id="experimentTestN" type="number" value="100" min="10" max="1000" aria-describedby="hintTestN"><small id="hintTestN">The fixed examples the gate scores each edit on.</small></div>
-              <div class="run-field"><label for="experimentSeed">Seed</label><input id="experimentSeed" type="number" value="13" placeholder="random" aria-describedby="hintSeed"><small id="hintSeed">Fixes the validation set and every batch draw.</small></div>
+              <div class="run-field"><label for="experimentTestN">Validation set size</label><input id="experimentTestN" type="number" value="100" min="10" max="1000" aria-describedby="hintTestN"><small id="hintTestN">Development examples used to compare edits.</small></div>
+              <div class="run-field"><label for="experimentSeed">Seed</label><input id="experimentSeed" type="number" value="13" placeholder="random" aria-describedby="hintSeed"><small id="hintSeed">Makes validation and training draws repeatable.</small></div>
             </div>
           </div>
         </div>
@@ -155,10 +167,15 @@
             <span class="run-step-num" aria-hidden="true">3</span>
             <div class="run-step-title">
               <h2>Advanced settings</h2>
-              <p class="config-note">Optional. The defaults are already set. <a class="inline-link" href="#about-knobs">What each setting does</a></p>
+              <p class="config-note" data-study-custom>Optional. The defaults are already set. <a class="inline-link" href="#about-knobs">What each setting does</a></p>
             </div>
           </div>
-          <div class="run-folds">
+          <div class="gate-notes" data-study-fixed hidden>
+            <p class="gate-note"><strong>Drafter.</strong> GPT-6.3 Astra (medium) reviews images and text at a difficult decision boundary. It sees up to 10 mistakes or disagreements and 5 correct examples, then proposes one edit to a single file.</p>
+            <p class="gate-note"><strong>Recall and false positive rate (FPR).</strong> One rate must improve. Each allows 3 percentage points of regression or one image, whichever is larger. The rule checks the current and starting policies and rechecks changed answers. No critic can override it.</p>
+            <p class="gate-note">An F1 gain can hide a rising FPR and lead to wrongful removals in trust and safety. Cost and latency are reported separately. <a href="#about-gate">How the gate works</a></p>
+          </div>
+          <div class="run-folds" data-study-custom>
             <details class="run-fold run-fold--draft" id="draftSettings">
               <summary><span>Drafting and examples</span><small id="drafterLabel">GPT-6.2 Sol · medium</small></summary>
               <div class="run-fold-body">
@@ -231,13 +248,16 @@
               </div>
             </details>
             <details class="run-fold run-fold--gate" id="gateSettings">
-              <summary><span>Evaluation and label noise</span><small><span id="gateDefaultSummary">Metric rule</span> · caching and benchmark</small></summary>
+              <summary><span>Evaluation and label noise</span><small><span id="gateDefaultSummary">Recall and FPR</span> · development only</small></summary>
               <div class="run-fold-body">
-                <div class="run-controls experiment-config-row" role="group" aria-label="Gate">
-                  <span class="experiment-group-label">Gate</span>
+                <div class="run-controls experiment-config-row" id="gateControls" role="group" aria-label="Gate">
+                  <div class="gate-heading">
+                    <span class="experiment-group-label">Gate</span>
+                    <button type="button" class="ui-btn--sm" id="resetGate">Reset gate</button>
+                  </div>
                   <div class="run-fields">
                     <label><span class="field-label">Mode</span>
-                      <select id="experimentGateModel">
+                      <select id="experimentGateModel" aria-describedby="gateModeHint">
                         <option value="metric_only" selected>Metric rule only (default)</option>
                         <optgroup label="Metric rule with critic veto">
                         <option value="openai/gpt-6.2-sol-medium">GPT-6.2 Sol · medium</option>
@@ -283,26 +303,49 @@
                         <option value="agent_only:anthropic/claude-opus-4-7">Claude Opus 4.7</option>
                         <option value="agent_only:openai/gpt-5.4-mini-medium">GPT-5.4 mini · medium</option>
                         </optgroup>
-                        <option value="off">Gate off — accept every edit</option>
+                        <option value="off">Gate off</option>
                       </select>
                     </label>
-                    <label title="How strict the gate agent is. Lenient: a flat metric on a small validation set is sampling noise — skip only clear defects or large regressions. Strict: any regression or unmeasured value skips. Applies to both agent modes; ignored by metric-only/OFF."><span class="field-label">Persona</span>
-                      <select id="experimentGatePersona">
+                    <label title="How strict the gate agent is. Lenient: a flat metric on a small validation set is sampling noise — skip only clear defects or large regressions. Strict: any regression or unmeasured value skips. Applies to both critic modes."><span class="field-label">Critic persona</span>
+                      <select id="experimentGatePersona" disabled>
                         <option value="lenient" selected>lenient (default)</option>
                         <option value="moderate">moderate</option>
                         <option value="strict">strict</option>
                       </select>
                     </label>
                   </div>
+                  <p class="gate-note" id="gateModeHint" role="status"></p>
+                  <div class="run-fields" id="gateMetrics">
+                    <label><span class="field-label">Gate objective</span>
+                      <select id="experimentGateObjective" aria-describedby="gateRuleHint">
+                        <option value="recall_fpr" selected>Recall and FPR</option>
+                        <option value="macro_f1">Macro F1 (legacy)</option>
+                      </select>
+                    </label>
+                    <label><span class="field-label">Allowed recall drop</span>
+                      <input id="experimentGateRecallTol" type="number" value="3" min="0" max="100" step="any" required aria-describedby="gateUnits gateRateHint">
+                    </label>
+                    <label><span class="field-label">Allowed FPR rise</span>
+                      <input id="experimentGateFprTol" type="number" value="3" min="0" max="100" step="any" required aria-describedby="gateUnits gateRateHint">
+                    </label>
+                    <label hidden><span class="field-label">F1 gain must exceed</span>
+                      <input id="experimentEpsilon" type="number" value="0" min="0" max="100" step="any" required disabled aria-describedby="gateUnits gateRuleHint">
+                    </label>
+                  </div>
+                  <div class="gate-notes" id="gateNotes">
+                    <p class="gate-note"><strong id="gateUnits">Enter percentage points.</strong> <span id="gateRuleHint"></span></p>
+                    <p class="gate-note" id="gateRateHint">Both limits apply against the current and starting policies. Each allows at least one image’s worth of change, even at zero. Judges recheck changed answers twice. Corrections must outweigh new errors in a paired test.</p>
+                    <p class="gate-note"><strong>Why separate the rates?</strong> F1 can rise while the false positive rate (FPR) gets worse. In trust and safety, that can mean removing more legitimate content. Cost and latency are reported separately and do not decide which edits pass.</p>
+                  </div>
                 </div>
                 <div class="run-controls experiment-config-row experiment-config-row--checks" role="group" aria-label="Evaluation options">
                   <span class="experiment-group-label">Options</span>
                   <div class="run-fields">
-                    <label class="checkbox-label" title="Serve (image, prompt, model) verdicts already sampled 3× in earlier live runs (1× at temp=0) from the local Postgres label cache instead of re-calling the judge. Only byte-identical prompts hit — in practice the v0 baseline/benchmark legs; candidate policies always run live. Served votes carry the majority label + intra-rater flip rate and are marked in the run record. Fail-open: no Postgres, no cache, the run proceeds fully live."><input id="experimentLabelCache" type="checkbox" checked /> Label cache</label>
-                    <label class="checkbox-label" title="Score the cross-run benchmark (test), the same held-out images every run (the data files call it the validation split), under the start + final policy — the numbers for comparing runs. Adds two full panel passes of cost."><input id="experimentValidationFinal" type="checkbox" checked /> Benchmark readout</label>
+                    <label class="checkbox-label" title="Serve (image, prompt, model) verdicts already sampled 3× in earlier live runs (1× at temp=0) from the local Postgres label cache instead of re-calling the judge. Only byte-identical prompts hit — in practice the starting policy; candidate policies always run live. Served votes carry the majority label + intra-rater flip rate and are marked in the run record. Fail-open: no Postgres, no cache, the run proceeds fully live."><input id="experimentLabelCache" type="checkbox" checked /> Label cache</label>
+                    <label class="checkbox-label"><input id="experimentValidationFinal" type="checkbox" disabled aria-describedby="experimentBenchmarkNote" /> Benchmark readout</label>
                     <label class="checkbox-label" title="A judge flagged non-compliant (near constant output, which can also reflect class imbalance) is DEWEIGHTED: its votes leave the system majority vote and the optimizer's anchor/blame signal. Its own row stays on the chart for transparency. Goal is policy development, so deweight rather than chase (compression is the classification-goal alternative)."><input id="experimentComplianceDeweight" type="checkbox" checked /> Deweight non-compliant</label>
-                    <label class="checkbox-label" title="Randomize = re-draw the gate's validation set every iteration instead of keeping one fixed validation set for the whole run. OFF (default): one seeded validation set all run — the stable gate yardstick. ON: each iteration draws a fresh validation set from images never used for training and re-evaluates the incumbent on it before the candidate (paired eval on the same fresh images) — changes the validation sample at ~+1 validation pass per iteration. The benchmark, held out, stays the honest comparison either way."><input id="experimentTestResample" type="checkbox" /> Randomize validation / iteration</label>
-                    <span id="experimentBenchmarkNote" class="hint experiment-benchmark-note"></span>
+                    <label class="checkbox-label" title="With legacy macro F1, draw fresh development images and evaluate both versions on them each iteration. This adds one panel pass."><input id="experimentTestResample" type="checkbox" disabled aria-describedby="experimentBenchmarkNote" /> Resample validation each iteration</label>
+                    <span id="experimentBenchmarkNote" class="hint experiment-benchmark-note">Recall and FPR use the same validation images throughout a run. The benchmark is reserved for a separate final evaluation.</span>
                   </div>
                 </div>
                 <div class="run-controls experiment-config-row" role="group" aria-label="Label noise">
@@ -325,10 +368,10 @@
                 <ol class="run-help-steps">
                   <li>Judges label a batch.</li>
                   <li>A drafter studies selected examples and proposes an edit.</li>
-                  <li><span id="gateDefaultHelp">The metric rule compares both policies on validation images.</span> <a href="#about-gate">How the research gate works</a></li>
-                  <li>The critic can veto a passing edit. Critic only and gate off are separate experiments.</li>
+                  <li><span id="gateDefaultHelp">The metric rule compares both policies on validation images.</span> <a href="#about-gate">How the gate works</a></li>
+                  <li>A kept edit becomes the policy for the next iteration.</li>
                 </ol>
-                <p>Each iteration can incur charges for training examples, evaluation, drafting and a critic. A benchmark adds two panel passes. A metric win creates an experimental version. Production use requires independent evaluation and approval.</p>
+                <p>Each iteration can incur charges for training examples, evaluation, drafting and a critic. A kept edit creates an experimental version. Production use requires independent evaluation and approval.</p>
               </div>
             </details>
           </div>
@@ -477,7 +520,7 @@
         </section>
         <section id="lab-history" class="lab-pane" aria-labelledby="labAuditTitle labHistoryTitle" hidden>
           <div id="labAudit" class="audit"></div>
-          <h3 class="experiment-block-title" id="labHistoryTitle">Net change since the first iteration</h3>
+          <h3 class="experiment-block-title" id="labHistoryTitle">Kept changes from the starting policy</h3>
           <div class="ui-empty hx-empty hx-empty--inline lab-history-empty" id="labHistoryEmpty">
             <strong>No run to compare yet</strong>
             <p>Version history lists what each accepted edit changed in a run, with the images behind it. It fills in once a run is selected above.</p>
@@ -584,31 +627,31 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r127"></script>
-  <script src="genai-sampler.js?v=rush-ui-r127"></script>
-  <script src="app.js?v=rush-ui-r127"></script>
-  <script src="run-trigger.js?v=rush-ui-r127"></script>
-  <script src="experiment.js?v=rush-ui-r127"></script>
-  <script src="summary.js?v=rush-ui-r127"></script>
-  <script src="adjudicate.js?v=rush-ui-r127"></script>
-  <script src="benchmarks.js?v=rush-ui-r127"></script>
-  <script src="findings.js?v=rush-ui-r127"></script>
-  <script src="decisions-audit.js?v=rush-ui-r127"></script>
-  <script src="apo-comparison.js?v=rush-ui-r127"></script>
-  <script src="reference.js?v=rush-ui-r127"></script>
-  <script src="loop-hero.js?v=rush-ui-r127"></script>
-  <script src="about.js?v=rush-ui-r127"></script>
-  <script src="provenance.js?v=rush-ui-r127"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r127"></script>
-  <script src="graph-path.js?v=rush-ui-r127"></script>
-  <script src="policy-graph.js?v=rush-ui-r127"></script>
-  <script src="graph-explorer.js?v=rush-ui-r127"></script>
-  <script src="tree-view.js?v=rush-ui-r127"></script>
-  <script src="tree-audit.js?v=rush-ui-r127"></script>
-  <script src="lab.js?v=rush-ui-r127"></script>
-  <script src="audit.js?v=rush-ui-r127"></script>
-  <script src="decision-tree.js?v=rush-ui-r127"></script>
-  <script src="prompt-lab.js?v=rush-ui-r127"></script>
-  <script src="justifications.js?v=rush-ui-r127"></script>
+  <script src="shell.js?v=rush-ui-r128"></script>
+  <script src="genai-sampler.js?v=rush-ui-r128"></script>
+  <script src="app.js?v=rush-ui-r128"></script>
+  <script src="run-trigger.js?v=rush-ui-r128"></script>
+  <script src="experiment.js?v=rush-ui-r128"></script>
+  <script src="summary.js?v=rush-ui-r128"></script>
+  <script src="adjudicate.js?v=rush-ui-r128"></script>
+  <script src="benchmarks.js?v=rush-ui-r128"></script>
+  <script src="findings.js?v=rush-ui-r128"></script>
+  <script src="decisions-audit.js?v=rush-ui-r128"></script>
+  <script src="apo-comparison.js?v=rush-ui-r128"></script>
+  <script src="reference.js?v=rush-ui-r128"></script>
+  <script src="loop-hero.js?v=rush-ui-r128"></script>
+  <script src="about.js?v=rush-ui-r128"></script>
+  <script src="provenance.js?v=rush-ui-r128"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r128"></script>
+  <script src="graph-path.js?v=rush-ui-r128"></script>
+  <script src="policy-graph.js?v=rush-ui-r128"></script>
+  <script src="graph-explorer.js?v=rush-ui-r128"></script>
+  <script src="tree-view.js?v=rush-ui-r128"></script>
+  <script src="tree-audit.js?v=rush-ui-r128"></script>
+  <script src="lab.js?v=rush-ui-r128"></script>
+  <script src="audit.js?v=rush-ui-r128"></script>
+  <script src="decision-tree.js?v=rush-ui-r128"></script>
+  <script src="prompt-lab.js?v=rush-ui-r128"></script>
+  <script src="justifications.js?v=rush-ui-r128"></script>
 </body>
 </html>

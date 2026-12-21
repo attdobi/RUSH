@@ -52,3 +52,14 @@
   #apo-comparison td::before {content:attr(data-col);color:var(--muted);font-size:14px;font-weight:490}
   #apo-comparison details {border-top:1px solid var(--line)}
 }
+
+#apo-comparison .apo-coverage {margin-top:8px;border-top:1px solid var(--line);padding-top:5px}
+#apo-comparison .apo-coverage > summary {color:var(--nav-ink)}
+#apo-comparison .apo-coverage details {margin:8px 0;padding:6px 12px;background:var(--well);border:0;border-radius:8px}
+#apo-comparison .apo-coverage details > a {display:inline-block;margin-top:12px;font-weight:600}
+#apo-comparison .apo-coverage ul {list-style:none;padding:0;margin:8px 0}
+#apo-comparison .apo-coverage li {display:flex;align-items:baseline;justify-content:space-between;gap:4px 16px;flex-wrap:wrap}
+#apo-comparison .apo-coverage code {display:block;color:var(--muted)}
+@media(max-width:640px) {
+  #apo-comparison .apo-coverage li {display:grid;grid-template-columns:minmax(0,1fr)}
+}

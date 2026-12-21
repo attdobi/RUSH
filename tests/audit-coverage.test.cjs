@@ -1,0 +1,67 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {runInNewContext} = require('node:vm');
+
+const read = file => readFileSync(join(__dirname, '..', file), 'utf8');
+const index = JSON.parse(read('web/audit-coverage.json'));
+const apo = JSON.parse(read('web/apo-comparison.json'));
+const decisions = JSON.parse(read('web/decisions-audit.json'));
+const baseline = read('docs/zero-shot-baseline.md');
+const log = read('EXPERIMENTS-AND-LEARNINGS.md');
+const areas = {Generative_AI: 'genai', MNIST_Digits: 'mnist'};
+const ids = section => [
+  ...section.full.map(r => r.id),
+  ...[...section.summaries, ...section.notes, ...section.stopped].flatMap(r => r.ids)
+];
+
+test('December inventory accounts for each documented run once', () => {
+  const all = Object.keys(areas).flatMap(area => ids(index[area]));
+  assert.equal(all.length, new Set(all).size);
+  const logged = log.match(/\b(?:[a-z-]+(?:mnist5-)?-?)?2026122[01]T\d{6}(?:-[a-f0-9]{6,8})?\b/g);
+  // The first graph run appears as an abbreviated ID in the original table.
+  assert.ok(log.includes('bb5c9b'));
+  assert.deepEqual(new Set(all), new Set([...logged, 'exp-20261220T034401-bb5c9b',
+    ...decisions.runs.map(r => r.run_id)]));
+});
+
+for (const [area, demo] of Object.entries(areas)) {
+  const section = index[area];
+  test(demo + ' summaries have matching sources', () => {
+    const bySource = key => section.summaries.filter(r => r.source === key).flatMap(r => r.ids);
+    const controls = apo.runs.filter(r => r.area === area).map(r => r.plain_run_id);
+    const pilots = [...apo.development, apo.tree, apo.tree_with_feedback]
+      .filter(r => r.area === area).map(r => r.experiment_id);
+    assert.deepEqual(new Set(bySource('apo')), new Set([...controls, ...pilots]));
+    assert.deepEqual(new Set(bySource('decisions')),
+      new Set(decisions.runs.filter(r => r.area === area).map(r => r.run_id)));
+    for (const id of bySource('baseline')) assert.ok(baseline.includes(id));
+  });
+
+  test(demo + ' renders dataset-specific links and keeps historical gaps separate', async () => {
+    let html;
+    const card = {
+      setAttribute() {}, querySelector() {}, insertAdjacentHTML(position, content) { html = content; }
+    };
+    const document = {
+      currentScript: {src: 'https://example.org/web/apo-comparison.js?v=test'},
+      getElementById() {}, querySelector: () => ({after() {}}), createElement: () => card
+    };
+    const fetch = async url => ({ok: true, json: () => JSON.parse(read(new URL(url).pathname.slice(1)))});
+    await runInNewContext(read('web/apo-comparison.js'), {
+      window: {rushActiveDemo: () => ({id: demo})}, document, URL, fetch
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(html, /Checks with incomplete records/);
+    assert.equal((html.match(/<code>/g) || []).length, ids(section).length);
+    for (const id of ids(section)) assert.ok(html.includes('<code>' + id + '</code>'));
+    for (const {id} of section.full) {
+      const graph = id.startsWith('exp-');
+      const query = graph ? 'run=' + id + '#run-history' : 'tree=' + id + '#policy-tree';
+      assert.ok(html.includes('?demo=' + demo + '&amp;' + query));
+    }
+    assert.equal((html.match(/\?demo=/g) || []).length, section.full.length);
+    assert.doesNotMatch(html, /undefined|NaN|data:image|sample_id|train_ids/);
+  });
+}

@@ -87,9 +87,8 @@ _STOP_REQUESTED = False
 # set once in main() and appended to every child argv (see _run_child).
 _COMPRESSED_MODELS_ARG: str = ""
 _BATCH_SIZE_FOR_ARG: str = ""
-# Cross-run label cache flag; set once in main() and appended to every child
-# argv. In practice only the fixed benchmark/baseline legs ever hit — every
-# candidate policy has fresh bytes, so its fingerprint never matches.
+# Cross-run label cache for ordinary live reads. Rechecking a changed
+# decision requires fresh votes on both sides of the comparison.
 _LABEL_CACHE_ARG: bool = False
 
 
@@ -274,6 +273,7 @@ def _run_child(
     policy_dir: Path | None = None,
     policy_label: str | None = None,
     allow_holdout: bool = False,
+    bypass_label_cache: bool = False,
     label: str,
     on_progress: Callable[[int, int, float], None] | None = None,
 ) -> dict:
@@ -314,7 +314,7 @@ def _run_child(
         # pass — train, candidate eval, holdout, benchmark — so a run's
         # render assignment is constant end to end.
         argv += ["--compressed-models", _COMPRESSED_MODELS_ARG]
-    if _LABEL_CACHE_ARG and live:
+    if _LABEL_CACHE_ARG and live and not bypass_label_cache:
         # Live-only by contract: dry children must never touch Postgres.
         argv += ["--label-cache"]
 
@@ -500,7 +500,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Fixed seeded validation (gate) set size.")
     ap.add_argument("--test-mode", choices=["fixed", "resample"], default="fixed",
                     help="fixed (default): one seeded validation (gate) partition for the whole "
-                         "run — the stable gate yardstick. resample: re-draw the "
+                         "run (required for recall_fpr). resample (macro_f1 only): re-draw the "
                          "gate partition every cycle from the not-yet-trained-on "
                          "pool and RE-EVALUATE the incumbent on it before the "
                          "candidate (paired eval on the same fresh images) — "
@@ -634,11 +634,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "collapse under the full bundle; see "
                          "pipeline/policy_render.py). Subset of --models.")
     ap.add_argument("--label-cache", action="store_true",
-                    help="Serve already-sampled (image, prompt, model) keys "
-                         "from the Postgres label cache in every live child "
-                         "pass (see pipeline/label_cache.py). Only "
-                         "byte-identical prompts hit — in practice the v0 "
-                         "baseline/benchmark legs; candidates always run live.")
+                    help="Reuse matching image, prompt and model votes from the "
+                         "Postgres label cache on live runs. Gate rechecks always "
+                         "request fresh votes for both policies.")
     ap.add_argument("--drafter-model", default=exp.DEFAULT_DRAFTER_MODEL)
     ap.add_argument("--drafter-context", choices=["text_and_images", "text_only"],
                     default=None,
@@ -719,6 +717,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.live and not args.allow_spend:
         print("[experiment] refusing --live without --allow-spend", file=sys.stderr)
         return 2
+    if args.gate_objective == "recall_fpr" and args.test_mode == "resample":
+        # The starting policy was scored once. On a fresh sample its missing
+        # predictions would count as undecided in the cumulative drift check.
+        print("[experiment] --gate-objective recall_fpr requires --test-mode fixed "
+              "to compare with the starting policy on the same images. "
+              "Only macro_f1 supports resample.", file=sys.stderr)
+        return 2
     if args.gate_mode == "off" and not live:
         # A dry run with the gate off would mint REAL policy-graph versions
         # out of fake-label no-op edits every single cycle.
@@ -787,13 +792,19 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     global _COMPRESSED_MODELS_ARG
     _COMPRESSED_MODELS_ARG = ",".join(compressed_models)
-    from pipeline.runner import parse_batch_size_for
+    batch_size_for: dict[str, int] = {}
+    if args.batch_size_for.strip():
+        # A hosted runner with a single batch size can still use the gate.
+        from pipeline import runner
 
-    try:
-        batch_size_for = parse_batch_size_for(args.batch_size_for)
-    except ValueError as exc:
-        print(f"[experiment] --batch-size-for: {exc}", file=sys.stderr)
-        return 2
+        if not hasattr(runner, "parse_batch_size_for"):
+            print("[experiment] this runner does not support --batch-size-for", file=sys.stderr)
+            return 2
+        try:
+            batch_size_for = runner.parse_batch_size_for(args.batch_size_for)
+        except ValueError as exc:
+            print(f"[experiment] --batch-size-for: {exc}", file=sys.stderr)
+            return 2
     unknown_batch = sorted(set(batch_size_for) - set(models))
     if unknown_batch:
         print("[experiment] --batch-size-for names judges outside --models: "
@@ -956,7 +967,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_reask": args.gate_reask,
         "batch_size": args.batch_size,
         "batch_size_for": batch_size_for,
-        "gate_basis": args.gate_basis,
+        "gate_basis": args.gate_basis if args.gate_objective == "recall_fpr" else "common",
         "strategy": args.strategy,
         "fp_cost": args.fp_cost,
         "aligned_mode": args.aligned_mode,
@@ -1149,7 +1160,7 @@ def main(argv: list[str] | None = None) -> int:
         # basis from both judges to one (exp-20261220T053027-ae3254, where a
         # 20-image batch with 12 real images flagged Luna at 18 of 20).
         gate_exclude = frozenset(noncompliant) if deweight else frozenset()
-        gate_basis = args.gate_basis if args.gate_objective == "recall_fpr" else "common"
+        gate_basis = state["gate_basis"]
 
         for h in baseline_health:
             if not h["compliant"]:
@@ -1891,6 +1902,7 @@ def main(argv: list[str] | None = None) -> int:
                             models=models, area=area, sample_ids=reask_ids,
                             manifest=manifest, concurrency=args.concurrency,
                             batch_size=args.batch_size, live=live,
+                            bypass_label_cache=True,
                             policy_version=state["current_version"],
                             label=f"k{k} gate re-ask {side} r{reading}",
                             on_progress=_progress_phase(note), **extra,
@@ -1911,6 +1923,7 @@ def main(argv: list[str] | None = None) -> int:
                                 basis=gate_basis),
                         )
                     )
+                    cycle["gate_reask"]["label_cache"] = False
                     last_run_id = cycle["gate_reask"]["runs"][-1]["run_id"]
                 anchor_comparison = None
                 if args.gate_objective == "recall_fpr":

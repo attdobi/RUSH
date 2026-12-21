@@ -138,6 +138,15 @@
     if (!runSelect || !runMirror) return;
     const hasRuns = [...runSelect.options].some(option => option.value);
     runMirror.innerHTML = hasRuns ? runSelect.innerHTML : '<option value="">No runs yet</option>';
+    // The full timestamp and status live in Run. Keep the identifying
+    // number and day legible on a phone even when several runs share a day.
+    for (const option of runMirror.options) {
+      const [name, date] = option.textContent.split(' · ');
+      if (!option.value || !date) continue;
+      option.title = option.textContent;
+      option.textContent = name + ' · ' + date.split(',')[0] +
+        (option.title.endsWith(' · dry run') ? ' · dry run' : '');
+    }
     runMirror.value = runSelect.value;
     runMirror.disabled = !hasRuns;
   }

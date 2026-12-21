@@ -101,6 +101,17 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
   #policyEvolution #policyGraphNextNote {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)}
 }
 
+#policyEvolution .policy-graph-version-controls #graphReturnToRun {
+  flex:1 0 100%;min-height:36px;justify-content:center;white-space:normal;
+  border:1px solid var(--line);background:var(--panel);color:var(--nav-ink);font-size:15px;
+}
+#policyEvolution #graphReturnToRun[hidden] {display:none}
+@media(max-width:600px) {
+  #policyEvolution .policy-graph-origin {font-size:14px;line-height:1.45;gap:5px 8px}
+  #policyEvolution .policy-graph-heading #policyGraphBlurb {font-size:15px;line-height:1.45}
+  #policyEvolution .policy-graph-version-controls {row-gap:8px}
+}
+
 /* 3. The run the graph and the history follow */
 #policyEvolution .lab-run {
   display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:0 0 12px;padding:12px 16px;

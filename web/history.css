@@ -653,9 +653,20 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   }
   main #experimentKgCycles .experiment-kg-step {width:44px;min-width:44px;min-height:44px}
   main #experimentKgCycles .experiment-kg-chip {min-width:62px}
-  main #experimentKgCycles .experiment-kg-chip.kgg-card {width:158px;min-width:158px}
-  /* Room at both ends of the strip, so the first and last cards clear the fade at the edges. */
-  #experiment .experiment-kg-chip-row:has(.kgg-card) {padding:4px 14px 6px}
+  /* One complete card between the arrows, even on a small phone. */
+  #experiment .experiment-kg-chip-row:has(.kgg-card) {
+    padding:4px;gap:10px;scroll-snap-type:x mandatory;-webkit-mask-image:none;mask-image:none;
+  }
+  main #experimentKgCycles .experiment-kg-chip.kgg-card {
+    flex:0 0 100%;width:100%;min-width:0;box-sizing:border-box;scroll-snap-align:center;
+    grid-template-columns:minmax(0,1fr);align-content:center;padding:10px 12px;row-gap:4px;
+  }
+  main #experimentKgCycles .kgg-card .kgg-glyph {height:44px;margin:0}
+  main #experimentKgCycles .kgg-card .kgg-name {flex-wrap:wrap}
+  main #experimentKgCycles .kgg-card small {font-size:14px}
+  main #experimentKgCycles .kgg-card .kgg-rates > span {flex-wrap:wrap;gap:0 4px}
+  #experiment #experimentKgCycles .hx-stepper-meta {font-size:15px;line-height:1.45}
+  #experiment #experimentKgCycles .experiment-kg-artifact {gap:0 12px}
   #experiment #experimentKgCycles .experiment-kg-artifact a {min-height:44px}
 
   #experiment .experiment-node-card-head {padding:12px 14px}

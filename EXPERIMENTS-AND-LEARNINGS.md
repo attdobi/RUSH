@@ -83,7 +83,7 @@ Run ids for the grouped rows:
 
 ## Still open
 
-- **Not built:** the site's Run page starting graph, tree, boosted and forest runs on the current code, and one-off checks saved as site records. This is the first gap.
-- **On `main`, not live:** PR 15 adds 21 December's results to the Findings page. It goes live with the next release, on the owner's go.
+- **Run page.** Knowledge graph experiments now use recall and FPR by default with legacy F1 available. A higher F1 can hide rising false alarms, a critical risk for trust and safety. Development excludes benchmark scoring. Tree, boosted tree and forest launches and automatically saved one-off checks remain open work.
+- **Historical evidence.** [December coverage](web/audit-coverage.json) lists 45 distinct IDs from the study log. Fourteen have full site records, 21 have aggregate summaries, eight are log entries only and two were stopped. Some other checks lack IDs. See each dataset in Results → Findings. The inventory is dated and excludes dry rehearsals.
 - **Built, not merged:** PR 10 (purity growth, forests, the Gemini Decision 2 reader), PR 16 (plain-question baseline and the story), PR 12 (priors note).
 - **Next tests:** compare every policy with the plain question asked of the same reader, and try an area where the label is a local rule (adult or racy content), where a written policy should matter. Then the priors 2x2 in PR 12, more validation images (needs the owner's OK to use about 19,000 unused source images), and a third judge or a tie-break.
