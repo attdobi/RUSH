@@ -25,7 +25,9 @@ A direct question through Decisions and one through a standard model API are sep
 
 [Runs 12 and 13](kg-schedules.md) produced six edits. Two passed training and neither passed validation. The [controlled rechecks and paired drafter study](repeatability.md) found substantial variation with unchanged rules. Keeping the same groups of ten did not give enough evidence to keep either edit. Preserve the existing gates.
 
-**Next proposal.** Before another growth run, reject malformed policy files and keep judge-specific metadata out of every proposed edit. Freeze a set of paired training packets. Compare text alone with a small, explicitly labeled selection of majority errors and contrasting correct images, and with the current broader selection. Honor the same feedback, group size, starting policy and judge settings in each arm. Repeat each arm with independent drafts and an unchanged-policy control. Separate the image-selection question from tests of a new writer model or looser tolerances. No benchmark scores enter this choice.
+**[Focused image comparison completed](anchor-study.md).** The three conditions used matched text and changed only the attached evidence. Seven of 18 drafts changed a header and were excluded before scoring. Three comparable steps remained. Four images per draft looked promising. The separate body-only format check succeeded six times.
+
+**Next proposal.** Repeat the same training packets under the new editing format with independent drafts of each condition. Include both larger batches. Keep the original selection as the default. Hold the three judges, original groups, validation roles and both rate tolerances constant. Evaluate each reader against a repeated unchanged control and keep the protected benchmark closed.
 
 ### Protocol for the completed schedules and the final evaluation
 

@@ -420,6 +420,17 @@ async function testScreen(browser, width, height) {
       }
       await fit('GenAI KG history ' + index);
     }
+    const study = at('#anchor-study');
+    await study.locator('.as-lead').waitFor();
+    assert.equal(await study.locator('.as-arm').count(), 3);
+    assert.equal(await study.locator('.as-step').count(), 6);
+    assert.ok(await study.locator('.as-records li').count() >= 2);
+    assert.doesNotMatch(await study.textContent(), /undefined|NaN|dev_golden_|sample_id/);
+    await study.evaluate(node => node.scrollIntoView({block:'start'}));
+    await page.waitForTimeout(400);
+    await page.screenshot({path:prefix+'-'+width+'-anchor.png'});
+    for (const summary of await study.locator('summary').all()) await summary.click();
+    await fit('GenAI visual drafting controls and rejection audit');
     const rp = at('#repeatability');
     await rp.locator('.rp-writer').waitFor();
     assert.equal(await rp.locator('.rp-step').count(), 2);
@@ -505,6 +516,7 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.apo-tree').count(), 0);
     assert.equal(await at('.apo-development').count(), 0);
     assert.equal(await at('#image-batching').count(), 0);
+    assert.equal(await at('#anchor-study').count(), 0);
     assert.equal(await at('#repeatability').count(), 0);
     assert.equal(await at('#kg-schedules').count(), 0);
     await fit('MNIST KG history');

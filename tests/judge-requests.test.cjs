@@ -112,3 +112,15 @@ test('audit separates re-scored images from context and leaves historical groups
   assert.doesNotMatch(view.idsHtml(scope, {}, {}), /original image groups/);
   assert.doesNotMatch(view.reaskKv({gate_reask: {first_reading: {good: 1, bad: 2}}}), /context|undefined|NaN/);
 });
+
+test('the audit separates structural rejections, retries and combined edits', () => {
+  const audit = readFileSync(join(__dirname, '..', 'web/audit.js'), 'utf8');
+  const view = {};
+  runInNewContext(audit.slice(audit.indexOf('  function structureCheck'), audit.indexOf('  // The recall and FPR gate')), view);
+  const cycle = {draft_validation: [{passed:false, errors:['metadata_changed']}, {passed:true}]};
+  assert.match(view.structureCheck(cycle), /rejected before scoring.*changed node metadata.*Draft 2 passed/);
+  assert.equal(view.structureCheck({}), '');
+  assert.match(view.structureCheck({stack_gate:{validation_errors:['dangling_link']}}), /Combined edit rejected.*missing node/);
+  assert.doesNotMatch(view.structureCheck({draft_validation:[{passed:false,errors:['<secret>']}]}), /secret/);
+  assert.equal(view.failure({error:'Draft failed structural validation (duplicate_key)'}).short, 'invalid structure');
+});

@@ -9,6 +9,7 @@ const index = JSON.parse(read('web/audit-coverage.json'));
 const apo = JSON.parse(read('web/apo-comparison.json'));
 const decisions = JSON.parse(read('web/decisions-audit.json'));
 const batching = JSON.parse(read('web/image-batching.json'));
+const anchors = JSON.parse(read('web/anchor-study.json'));
 const repeatability = JSON.parse(read('web/repeatability.json'));
 const schedules = JSON.parse(read('web/kg-schedules.json'));
 const baseline = read('docs/zero-shot-baseline.md');
@@ -39,6 +40,8 @@ for (const [area, demo] of Object.entries(areas)) {
     assert.deepEqual(new Set(bySource('apo')), new Set([...controls, ...pilots]));
     assert.deepEqual(new Set(bySource('decisions')),
       new Set(decisions.runs.filter(r => r.area === area).map(r => r.run_id)));
+    const focused = anchors.passes.map(p => p.id);
+    assert.deepEqual(new Set(bySource('anchors')), new Set(anchors.area === area ? focused : []));
     const checked = [...repeatability.passes, ...repeatability.excluded].map(p => p.id);
     assert.deepEqual(new Set(bySource('repeatability')), new Set(repeatability.area === area ? checked : []));
     const study = [schedules.haiku.run_id, ...schedules.runs.map(r => r.experiment_id)];

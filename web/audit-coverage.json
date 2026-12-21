@@ -15,6 +15,8 @@
       {"id": "texp-20261220T063458-d47958", "label": "Decision tree · 200 validation images"}
     ],
     "summaries": [
+      {"source": "anchors", "label": "Drafter images · Unchanged starting policy", "ids": ["20261221T210832-0719366a", "20261221T211641-e7585a67"]},
+      {"source": "anchors", "label": "Drafter images · Validated drafts", "ids": ["20261221T210941-5ca85d71", "20261221T210943-dfb15e12", "20261221T210945-82fc3e26", "20261221T211113-3a2f5540", "20261221T211111-f78088eb", "20261221T211242-0a2a34c3", "20261221T211115-bddb57f4", "20261221T211244-4bc9fd1b", "20261221T211417-4a640f68", "20261221T211246-9ed86483", "20261221T211415-aa692330"]},
       {"source": "repeatability", "label": "Run 12 · Repeated readings of three policies", "ids": ["20261221T202524-cd998b59", "20261221T202706-a9d9871a", "20261221T202526-68288db7", "20261221T202704-df35e89b", "20261221T202528-8c21ba85", "20261221T202702-1fc1e57a"]},
       {"source": "repeatability", "label": "Runs 12 and 13 · Text-only drafts", "ids": ["20261221T202842-7b0c5a0b", "20261221T203009-27523bba", "20261221T203242-1a8c76aa", "20261221T203415-32b0af1d", "20261221T203419-87597d26", "20261221T203549-acd0f0e1"]},
       {"source": "repeatability", "label": "Runs 12 and 13 · Drafts with images", "ids": ["20261221T203306-d37d4d14", "20261221T202848-71aef255", "20261221T203245-488949c1", "20261221T203248-24a602de", "20261221T203422-db919815", "20261221T203543-7ac435cc"]},

@@ -338,7 +338,10 @@
     schedules.search = report.search;
     const repeatability = new URL('repeatability.json', current);
     repeatability.search = report.search;
+    const anchors = new URL('anchor-study.json', current);
+    anchors.search = report.search;
     const ledgers = {
+      ...(!digits && {anchors: ['GenAI drafter image selection and structural checks (JSON)', anchors.href]}),
       ...(!digits && {repeatability: ['Rechecks and drafter images (JSON)', repeatability.href]}),
       ...(!digits && {schedules: ['KG training schedules and Haiku check (JSON)', schedules.href]}),
       apo: ['Policy edits and direct questions (JSON)', report.href],

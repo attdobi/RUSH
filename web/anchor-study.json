@@ -1,0 +1,856 @@
+{
+  "schema": "rush.anchor-study/1",
+  "area": "Generative_AI",
+  "plan": "a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9",
+  "summary": "Four images per draft gave the highest average recall and fewest false alarms in three comparable steps. One step drove the lead over the full selection. The sample is too small to establish a winner.",
+  "detail": "We reused six training packets from runs 12 and 13. The same 100 AI images and 100 real photos were used for development validation. Seven of 18 drafts changed a protected header field. Both steps from the larger training batches were excluded. The benchmark remained closed.",
+  "writer": "openai/gpt-6.3-astra-medium",
+  "matched": 3,
+  "arms": [
+    {
+      "key": "text",
+      "label": "Text only",
+      "total": 6,
+      "valid": 4,
+      "images_mean": 0,
+      "cost_mean": 0.1342067,
+      "recorded_mean": 0.1480737,
+      "caught": 73,
+      "false_alarms": 2.3333333
+    },
+    {
+      "key": "focused",
+      "label": "Focused images",
+      "total": 6,
+      "valid": 3,
+      "images_mean": 4,
+      "cost_mean": 0.1668093,
+      "recorded_mean": 0.1859879,
+      "caught": 74.6666667,
+      "false_alarms": 1
+    },
+    {
+      "key": "all",
+      "label": "All selected images",
+      "total": 6,
+      "valid": 4,
+      "images_mean": 11.5,
+      "cost_mean": 0.2215467,
+      "recorded_mean": 0.2543446,
+      "caught": 73.3333333,
+      "false_alarms": 1.3333333
+    }
+  ],
+  "rows": [
+    {
+      "run": 12,
+      "step": 1,
+      "arms": [
+        {
+          "key": "text",
+          "label": "Text only",
+          "images": 0,
+          "correct": 0,
+          "majority_errors": 0,
+          "valid": true,
+          "issues": [],
+          "caught": 75,
+          "false_alarms": 1,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 143,
+              "caught": 44,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 154,
+              "caught": 79,
+              "false_alarms": 25,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 176,
+              "caught": 78,
+              "false_alarms": 2,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T210941-5ca85d71",
+          "input_tokens": 13304,
+          "output_tokens": 523,
+          "cached_tokens": 0,
+          "written_tokens": 13301,
+          "cost_usd": 0.153954,
+          "uncached_usd": 0.127352
+        },
+        {
+          "key": "focused",
+          "label": "Focused images",
+          "images": 4,
+          "correct": 2,
+          "majority_errors": 1,
+          "valid": false,
+          "issues": [
+            "changed_header"
+          ],
+          "caught": null,
+          "false_alarms": null,
+          "input_tokens": 18332,
+          "output_tokens": 523,
+          "cached_tokens": 1814,
+          "written_tokens": 16515,
+          "cost_usd": 0.1868196,
+          "uncached_usd": 0.167576
+        },
+        {
+          "key": "all",
+          "label": "All selected images",
+          "images": 9,
+          "correct": 5,
+          "majority_errors": 1,
+          "valid": true,
+          "issues": [],
+          "caught": 72,
+          "false_alarms": 1,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 135,
+              "caught": 37,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 154,
+              "caught": 76,
+              "false_alarms": 22,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 180,
+              "caught": 82,
+              "false_alarms": 2,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T210943-dfb15e12",
+          "input_tokens": 22621,
+          "output_tokens": 516,
+          "cached_tokens": 1814,
+          "written_tokens": 20804,
+          "cost_usd": 0.2294296,
+          "uncached_usd": 0.201608
+        }
+      ]
+    },
+    {
+      "run": 12,
+      "step": 2,
+      "arms": [
+        {
+          "key": "text",
+          "label": "Text only",
+          "images": 0,
+          "correct": 0,
+          "majority_errors": 0,
+          "valid": true,
+          "issues": [],
+          "caught": 67,
+          "false_alarms": 3,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 133,
+              "caught": 34,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 153,
+              "caught": 76,
+              "false_alarms": 23,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 174,
+              "caught": 78,
+              "false_alarms": 4,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T210945-82fc3e26",
+          "input_tokens": 13696,
+          "output_tokens": 538,
+          "cached_tokens": 1814,
+          "written_tokens": 11879,
+          "cost_usd": 0.1410596,
+          "uncached_usd": 0.131088
+        },
+        {
+          "key": "focused",
+          "label": "Focused images",
+          "images": 4,
+          "correct": 2,
+          "majority_errors": 2,
+          "valid": true,
+          "issues": [],
+          "caught": 73,
+          "false_alarms": 1,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 140,
+              "caught": 41,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 159,
+              "caught": 75,
+              "false_alarms": 16,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 178,
+              "caught": 81,
+              "false_alarms": 3,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T211113-3a2f5540",
+          "input_tokens": 16882,
+          "output_tokens": 535,
+          "cached_tokens": 1814,
+          "written_tokens": 15065,
+          "cost_usd": 0.1727996,
+          "uncached_usd": 0.156456
+        },
+        {
+          "key": "all",
+          "label": "All selected images",
+          "images": 13,
+          "correct": 5,
+          "majority_errors": 5,
+          "valid": true,
+          "issues": [],
+          "caught": 74,
+          "false_alarms": 1,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 144,
+              "caught": 46,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 158,
+              "caught": 78,
+              "false_alarms": 20,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 175,
+              "caught": 78,
+              "false_alarms": 3,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T211111-f78088eb",
+          "input_tokens": 27135,
+          "output_tokens": 530,
+          "cached_tokens": 1814,
+          "written_tokens": 25318,
+          "cost_usd": 0.2751296,
+          "uncached_usd": 0.23828
+        }
+      ]
+    },
+    {
+      "run": 12,
+      "step": 3,
+      "arms": [
+        {
+          "key": "text",
+          "label": "Text only",
+          "images": 0,
+          "correct": 0,
+          "majority_errors": 0,
+          "valid": true,
+          "issues": [],
+          "caught": 76,
+          "false_alarms": 2,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 142,
+              "caught": 44,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 156,
+              "caught": 79,
+              "false_alarms": 23,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 179,
+              "caught": 84,
+              "false_alarms": 5,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T211242-0a2a34c3",
+          "input_tokens": 12049,
+          "output_tokens": 401,
+          "cached_tokens": 1814,
+          "written_tokens": 10232,
+          "cost_usd": 0.1191096,
+          "uncached_usd": 0.112432
+        },
+        {
+          "key": "focused",
+          "label": "Focused images",
+          "images": 4,
+          "correct": 2,
+          "majority_errors": 2,
+          "valid": true,
+          "issues": [],
+          "caught": 74,
+          "false_alarms": 1,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 142,
+              "caught": 43,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 152,
+              "caught": 76,
+              "false_alarms": 24,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 182,
+              "caught": 86,
+              "false_alarms": 4,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T211115-bddb57f4",
+          "input_tokens": 17077,
+          "output_tokens": 411,
+          "cached_tokens": 1814,
+          "written_tokens": 15260,
+          "cost_usd": 0.1697896,
+          "uncached_usd": 0.153056
+        },
+        {
+          "key": "all",
+          "label": "All selected images",
+          "images": 8,
+          "correct": 5,
+          "majority_errors": 2,
+          "valid": true,
+          "issues": [],
+          "caught": 76,
+          "false_alarms": 1,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 141,
+              "caught": 42,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 157,
+              "caught": 77,
+              "false_alarms": 20,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 180,
+              "caught": 83,
+              "false_alarms": 3,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T211244-4bc9fd1b",
+          "input_tokens": 19184,
+          "output_tokens": 415,
+          "cached_tokens": 1814,
+          "written_tokens": 17367,
+          "cost_usd": 0.1910196,
+          "uncached_usd": 0.170072
+        }
+      ]
+    },
+    {
+      "run": 12,
+      "step": 4,
+      "arms": [
+        {
+          "key": "text",
+          "label": "Text only",
+          "images": 0,
+          "correct": 0,
+          "majority_errors": 0,
+          "valid": true,
+          "issues": [],
+          "caught": 76,
+          "false_alarms": 2,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 141,
+              "caught": 41,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 160,
+              "caught": 79,
+              "false_alarms": 19,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 174,
+              "caught": 78,
+              "false_alarms": 4,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T211417-4a640f68",
+          "input_tokens": 12841,
+          "output_tokens": 550,
+          "cached_tokens": 1814,
+          "written_tokens": 11024,
+          "cost_usd": 0.1329896,
+          "uncached_usd": 0.124728
+        },
+        {
+          "key": "focused",
+          "label": "Focused images",
+          "images": 4,
+          "correct": 2,
+          "majority_errors": 1,
+          "valid": true,
+          "issues": [],
+          "caught": 77,
+          "false_alarms": 1,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 148,
+              "caught": 49,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 155,
+              "caught": 76,
+              "false_alarms": 21,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 173,
+              "caught": 74,
+              "false_alarms": 1,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T211246-9ed86483",
+          "input_tokens": 16948,
+          "output_tokens": 532,
+          "cached_tokens": 1814,
+          "written_tokens": 15131,
+          "cost_usd": 0.1733396,
+          "uncached_usd": 0.156864
+        },
+        {
+          "key": "all",
+          "label": "All selected images",
+          "images": 9,
+          "correct": 5,
+          "majority_errors": 1,
+          "valid": true,
+          "issues": [],
+          "caught": 70,
+          "false_alarms": 2,
+          "judges": [
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 139,
+              "caught": 42,
+              "false_alarms": 3,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 153,
+              "caught": 76,
+              "false_alarms": 23,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 174,
+              "caught": 76,
+              "false_alarms": 2,
+              "unanswered": 0
+            }
+          ],
+          "validation_run": "20261221T211415-aa692330",
+          "input_tokens": 21660,
+          "output_tokens": 543,
+          "cached_tokens": 1814,
+          "written_tokens": 19843,
+          "cost_usd": 0.2208996,
+          "uncached_usd": 0.195
+        }
+      ]
+    },
+    {
+      "run": 13,
+      "step": 1,
+      "arms": [
+        {
+          "key": "text",
+          "label": "Text only",
+          "images": 0,
+          "correct": 0,
+          "majority_errors": 0,
+          "valid": false,
+          "issues": [
+            "changed_header"
+          ],
+          "caught": null,
+          "false_alarms": null,
+          "input_tokens": 16613,
+          "output_tokens": 547,
+          "cached_tokens": 1814,
+          "written_tokens": 14796,
+          "cost_usd": 0.1705896,
+          "uncached_usd": 0.154784
+        },
+        {
+          "key": "focused",
+          "label": "Focused images",
+          "images": 4,
+          "correct": 2,
+          "majority_errors": 2,
+          "valid": false,
+          "issues": [
+            "changed_header"
+          ],
+          "caught": null,
+          "false_alarms": null,
+          "input_tokens": 19799,
+          "output_tokens": 545,
+          "cached_tokens": 1814,
+          "written_tokens": 17982,
+          "cost_usd": 0.2023696,
+          "uncached_usd": 0.180192
+        },
+        {
+          "key": "all",
+          "label": "All selected images",
+          "images": 15,
+          "correct": 5,
+          "majority_errors": 3,
+          "valid": false,
+          "issues": [
+            "changed_header"
+          ],
+          "caught": null,
+          "false_alarms": null,
+          "input_tokens": 28713,
+          "output_tokens": 535,
+          "cached_tokens": 1814,
+          "written_tokens": 26896,
+          "cost_usd": 0.2911096,
+          "uncached_usd": 0.251104
+        }
+      ]
+    },
+    {
+      "run": 13,
+      "step": 2,
+      "arms": [
+        {
+          "key": "text",
+          "label": "Text only",
+          "images": 0,
+          "correct": 0,
+          "majority_errors": 0,
+          "valid": false,
+          "issues": [
+            "changed_header"
+          ],
+          "caught": null,
+          "false_alarms": null,
+          "input_tokens": 16652,
+          "output_tokens": 541,
+          "cached_tokens": 1814,
+          "written_tokens": 14835,
+          "cost_usd": 0.1707396,
+          "uncached_usd": 0.154856
+        },
+        {
+          "key": "focused",
+          "label": "Focused images",
+          "images": 4,
+          "correct": 2,
+          "majority_errors": 1,
+          "valid": false,
+          "issues": [
+            "changed_header"
+          ],
+          "caught": null,
+          "false_alarms": null,
+          "input_tokens": 20759,
+          "output_tokens": 516,
+          "cached_tokens": 1814,
+          "written_tokens": 18942,
+          "cost_usd": 0.2108096,
+          "uncached_usd": 0.186712
+        },
+        {
+          "key": "all",
+          "label": "All selected images",
+          "images": 15,
+          "correct": 5,
+          "majority_errors": 1,
+          "valid": false,
+          "issues": [
+            "changed_header"
+          ],
+          "caught": null,
+          "false_alarms": null,
+          "input_tokens": 31342,
+          "output_tokens": 562,
+          "cached_tokens": 1814,
+          "written_tokens": 29525,
+          "cost_usd": 0.3184796,
+          "uncached_usd": 0.273216
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "caught": 72,
+      "false_alarms": 0,
+      "judges": [
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 132,
+          "caught": 33,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 154,
+          "caught": 74,
+          "false_alarms": 20,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 178,
+          "caught": 80,
+          "false_alarms": 2,
+          "unanswered": 0
+        }
+      ],
+      "validation_run": "20261221T210832-0719366a"
+    },
+    {
+      "caught": 73,
+      "false_alarms": 1,
+      "judges": [
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 138,
+          "caught": 39,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 158,
+          "caught": 75,
+          "false_alarms": 17,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 177,
+          "caught": 81,
+          "false_alarms": 4,
+          "unanswered": 0
+        }
+      ],
+      "validation_run": "20261221T211641-e7585a67"
+    }
+  ],
+  "passes": [
+    {
+      "id": "20261221T210832-0719366a",
+      "role": "Starting policy \u00b7 reading 1",
+      "cost_usd": 0.21640286,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211641-e7585a67",
+      "role": "Starting policy \u00b7 reading 2",
+      "cost_usd": 0.21537558,
+      "completed": 600
+    },
+    {
+      "id": "20261221T210941-5ca85d71",
+      "role": "Run 12 step 1 \u00b7 Text only",
+      "cost_usd": 0.215333805,
+      "completed": 600
+    },
+    {
+      "id": "20261221T210943-dfb15e12",
+      "role": "Run 12 step 1 \u00b7 All selected images",
+      "cost_usd": 0.217101195,
+      "completed": 600
+    },
+    {
+      "id": "20261221T210945-82fc3e26",
+      "role": "Run 12 step 2 \u00b7 Text only",
+      "cost_usd": 0.21806113,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211113-3a2f5540",
+      "role": "Run 12 step 2 \u00b7 Focused images",
+      "cost_usd": 0.214245345,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211111-f78088eb",
+      "role": "Run 12 step 2 \u00b7 All selected images",
+      "cost_usd": 0.214257835,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211242-0a2a34c3",
+      "role": "Run 12 step 3 \u00b7 Text only",
+      "cost_usd": 0.22017593,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211115-bddb57f4",
+      "role": "Run 12 step 3 \u00b7 Focused images",
+      "cost_usd": 0.217932835,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211244-4bc9fd1b",
+      "role": "Run 12 step 3 \u00b7 All selected images",
+      "cost_usd": 0.220232775,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211417-4a640f68",
+      "role": "Run 12 step 4 \u00b7 Text only",
+      "cost_usd": 0.215153275,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211246-9ed86483",
+      "role": "Run 12 step 4 \u00b7 Focused images",
+      "cost_usd": 0.21658924,
+      "completed": 600
+    },
+    {
+      "id": "20261221T211415-aa692330",
+      "role": "Run 12 step 4 \u00b7 All selected images",
+      "cost_usd": 0.215778185,
+      "completed": 600
+    }
+  ],
+  "body_check": {
+    "rows": [
+      {
+        "run": 12,
+        "step": 1,
+        "cost_usd": 0.199544,
+        "valid": true,
+        "issues": []
+      },
+      {
+        "run": 12,
+        "step": 2,
+        "cost_usd": 0.1674584,
+        "valid": true,
+        "issues": []
+      },
+      {
+        "run": 12,
+        "step": 3,
+        "cost_usd": 0.1608484,
+        "valid": true,
+        "issues": []
+      },
+      {
+        "run": 12,
+        "step": 4,
+        "cost_usd": 0.1686384,
+        "valid": true,
+        "issues": []
+      },
+      {
+        "run": 13,
+        "step": 1,
+        "cost_usd": 0.1960684,
+        "valid": true,
+        "issues": []
+      },
+      {
+        "run": 13,
+        "step": 2,
+        "cost_usd": 0.2059084,
+        "valid": true,
+        "issues": []
+      }
+    ],
+    "valid": 6,
+    "total": 6,
+    "cost_usd": 1.098466
+  },
+  "cost_usd": 7.4455432,
+  "writer_usd": 3.5304372,
+  "judges_usd": 2.81664
+}
