@@ -105,7 +105,7 @@
             </label>
             <p id="studyScheduleHint" class="gate-note">Each study runs one schedule on the same 80 training images in the same order. Choose custom settings to edit the panel and gate.</p>
           </div>
-          <p class="gate-note" data-study-fixed hidden><strong>Fixed panel.</strong> GPT-6 Luna (low) reads up to 10 images per call. Gemini 3.1 Flash-Lite reads one. Both use the full policy with caching off.</p>
+          <p class="gate-note" data-study-fixed hidden><strong>Three judges.</strong> All three judge every image using the full policy, with label caching off. GPT-6 Luna (low) reads up to 10 images per call. Gemini 3.1 Flash-Lite and Claude Haiku 5.5 (low) each read one image per call.</p>
           <fieldset class="model-picker compact-model-picker" aria-label="Judge panel" data-study-custom>
             <legend>Choose judges</legend>
             <div class="panel-presets">

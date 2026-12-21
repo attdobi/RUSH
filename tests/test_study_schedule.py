@@ -3,6 +3,7 @@ import hashlib
 
 import pytest
 
+from pipeline.runner import parse_batch_size_for
 from pipeline.web import _safety, run_registry, study
 from scripts.run_experiment import parse_args
 
@@ -31,7 +32,11 @@ def test_preset_plan(preset, batch, monkeypatch, tmp_path):
     assert args.policy_version == "v0.1" and args.strategy == "impurity_focus"
     assert args.max_anchors == 10 and args.max_aligned_anchors == 5
     assert args.max_changes == args.draft_attempts == 1
-    assert args.batch_size_for == f"{study.GEMINI}=1" and args.batch_size == 10
+    assert request["models"] == state["models"] == args.models.split(",") == [
+        "openai/gpt-6-luna-low", "google/gemini-3.1-flash-lite", "anthropic/claude-haiku-5-5-low"
+    ]
+    assert args.batch_size == 10
+    assert parse_batch_size_for(args.batch_size_for) == {study.GEMINI: 1, study.HAIKU: 1}
     assert args.gate_mode == "metric_only" and args.gate_objective == "recall_fpr"
     assert args.gate_fpr_tol == args.gate_recall_tol == 0.03
     assert not any((args.live, args.allow_spend, args.validation_final, args.holdout_final, args.label_cache))
@@ -41,6 +46,7 @@ def test_preset_plan(preset, batch, monkeypatch, tmp_path):
     {"area": "MNIST_Digits"}, {"seed": 43}, {"study_batch_n": 20.0}, {"study_batch_n": 10},
     {"gate_mode": "off"}, {"test_mode": "resample"}, {"gate_objective": "macro_f1"},
     {"validation_final": True}, {"label_cache": True}, {"models": []}, {"batch_n": 40},
+    {"models": [study.LUNA, study.GEMINI]},
     {"gate_fpr_tol": 0.05}, {"policy_version": "v9.2"}, {"holdout_final": "false"},
 ])
 def test_mismatched_controls_fail_closed(preset, change):
