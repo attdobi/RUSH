@@ -760,6 +760,21 @@
       }).join('');
       els.versions.innerHTML = `<div class="tvf-strip" role="group" aria-label="Trees and their merges">${cards}</div>
         <p class="tv-version-note">${esc(forestVersionNote(version))}</p>`;
+      // On a phone the strip scrolls sideways and the tree shown first (a merge) sits at its far
+      // end: bring it into view inside the strip, now and when the strip first comes on screen.
+      const strip = els.versions.querySelector('.tvf-strip');
+      const centre = () => {
+        const card = strip?.querySelector('.tvf-card[aria-pressed="true"]');
+        if (!card || strip.scrollWidth <= strip.clientWidth) return;
+        strip.scrollLeft = card.offsetLeft - strip.offsetLeft - (strip.clientWidth - card.offsetWidth) / 2;
+      };
+      centre();
+      if (strip && 'IntersectionObserver' in window) {
+        const seen = new IntersectionObserver((entries) => {
+          if (entries.some(entry => entry.isIntersecting)) { centre(); seen.disconnect(); }
+        });
+        seen.observe(strip);
+      }
       return;
     }
     if (state.example || state.versions.length < 2) {

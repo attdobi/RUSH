@@ -41,6 +41,13 @@
         'Trees starve: with 100 training images, a leaf three or four questions down sees a handful of images, and one wrong yes or no sends an image down the wrong branch for good. The graph lets the judge weigh every cue at once.',
         'A tree takes more calls: one question per call along each image’s path, where the graph is one call per image.'
       ], runs: [['tree', 'texp-20261220T043111-6391ea', GENAI]] },
+    { group: 'held', title: 'Five MNIST trees and their merge', result: 'The model-written merge of five trees got 71.8% of 200 benchmark digits right, against 43.3% for the best single tree.',
+      body: [
+        'Five trees grew 1 to 4 questions each. Two merges passed the validation gate against the best single tree: the model-written merge (11 leaves covering all ten digits, 63.5% on validation) and a fitted merge (52.0%). Cost $9.85.',
+        'Nine distinct rules came up across the five trees, two of them in more than one tree: an early sign of the convergence the merge builds on.',
+        'Still below the knowledge graph on the same digits: Luna reading the graph gets 194 of 200 (97%).',
+        'A first attempt stopped at $2.87 on a rule that kept a one-leaf tree from taking its first split; it is not shown.'
+      ], runs: [['forest', 'fexp-mnist5-20261220T234013', MNIST]] },
     { group: 'held', title: 'Recall and false-positive gates instead of F1', result: 'F1 accepted a tree that raised false alarms from 3% to 36%. The new gate refuses it.',
       body: [
         'Recall and false-positive rate are two separate gates. One may slip by at most 0.03 while the other improves, never both.',
@@ -90,17 +97,11 @@
         'The Decisions API on the seed tree got 152 at $0.15 per 1,000 once its cut was tuned, and 105 with the default cut.'
       ], untracked: 'The sub-graph router and the cascade were one-off tests with no run record, and the Decisions API read-out (texp-20261220T051030-63c5f0) has no iteration, which the site does not show yet.' },
 
-    { group: 'running', id: 'forest', title: 'Five MNIST trees and their merge', result: 'Rerun started 3:40 PM Pacific on 20 December. Its trees open in Prompt lab when it finishes.',
-      body: [
-        'The first attempt stopped at $2.87: a rule kept a one-leaf tree from ever taking its first split. Tree 1 still grew three questions (closed oval: 0; one straight stroke: 1; closed loop: 8), raising validation accuracy from 0.10 to 0.41.',
-        'On digits the drafter does far better than on generated images: 34% to 45% of its questions are useful, against 3 in 18.'
-      ], more: ['?demo=mnist#policy-tree', 'MNIST trees in Prompt lab'] }
   ];
 
   const GROUPS = [
     ['held', 'What held up', 'is-good'],
-    ['not', 'What did not work yet', 'is-risk'],
-    ['running', 'Still running', 'is-cool']
+    ['not', 'What did not work yet', 'is-risk']
   ];
 
   const NEXT = [
@@ -125,14 +126,13 @@
     const demo = area === MNIST ? 'mnist' : 'genai';
     const href = kind === 'graph' ? `?demo=${demo}&run=${encodeURIComponent(id)}#run-history`
       : `?demo=${demo}&tree=${encodeURIComponent(id)}#policy-tree`;
-    const label = kind === 'graph' ? 'Open the run' : 'Open the tree run';
+    const label = kind === 'graph' ? 'Open the run' : kind === 'forest' ? 'Open the trees' : 'Open the tree run';
     return `<a class="fx-run" data-run-kind="${kind}" data-run-id="${id}" href="${href}">${label} ${right}</a>`;
   };
 
   // Whether a finding can be traced to its run on this site. Settled once the run lists load;
   // a finding with no run at all says so from the start.
-  const traceChip = (e) => e.id === 'forest' ? '<span class="fx-trace is-wait">On the site when it finishes</span>'
-    : e.runs ? '<span class="fx-trace" data-trace></span>'
+  const traceChip = (e) => e.runs ? '<span class="fx-trace" data-trace></span>'
       : '<span class="fx-trace is-none">Not yet traceable on the site</span>';
   const experiment = (e) => `
     <details class="fx-exp"${e.id ? ` data-fx="${e.id}"` : ''}${e.untracked ? ' data-untracked' : ''}>
@@ -171,7 +171,7 @@
     <div class="fx-next">
       <h3>What comes next</h3>
       <ol>${NEXT.map(n => `<li>${n}</li>`).join('')}</ol>
-      <p class="fx-foot">Round one cost about $29 in API calls through 20 December, plus up to $14 for the five-tree MNIST rerun. Every run id, commit and caveat is in the <a href="https://github.com/attdobi/RUSH/pull/14" target="_blank" rel="noopener">full write-up on GitHub ${external}</a></p>
+      <p class="fx-foot">Round one cost about $39 in API calls, the five MNIST trees ($9.85) included. Every run id, commit and caveat is in the <a href="https://github.com/attdobi/RUSH/pull/14" target="_blank" rel="noopener">full write-up on GitHub ${external}</a></p>
     </div>`;
 
   // Check each run link against the site's own lists: say so when a run is not on this site,
@@ -185,8 +185,11 @@
     ]);
     const graphList = graphs.status === 'fulfilled' ? (graphs.value?.experiments || []) : null;
     const treeList = trees.status === 'fulfilled' ? (trees.value?.experiments || []) : null;
+    const forestList = forests.status === 'fulfilled'
+      ? (forests.value?.forests || []).map(f => ({ ...f, experiment_id: f.forest_id })) : null;
     host.querySelectorAll('[data-run-id]').forEach((link) => {
-      const list = link.dataset.runKind === 'graph' ? graphList : treeList;
+      const kind = link.dataset.runKind;
+      const list = kind === 'graph' ? graphList : kind === 'forest' ? forestList : treeList;
       if (!list) return;
       const found = list.find(e => e.experiment_id === link.dataset.runId);
       if (!found) {
@@ -198,7 +201,7 @@
       }
       const area = found.area === MNIST ? 'MNIST' : 'GenAI';
       const number = Number.isFinite(Number(found.run_number)) && found.run_number !== null ? ` #${Number(found.run_number)}` : '';
-      link.innerHTML = `${link.dataset.runKind === 'graph' ? `Open ${area} run${number}` : `Open the ${area} tree run`} ${right}`;
+      link.innerHTML = `${kind === 'graph' ? `Open ${area} run${number}` : kind === 'forest' ? `Open the ${area} trees` : `Open the ${area} tree run`} ${right}`;
     });
     host.querySelectorAll('.fx-links').forEach((links) => {
       const notes = links.querySelectorAll('.fx-missing');
@@ -207,7 +210,7 @@
         notes[0].textContent = 'Their records are not on this site';
       }
     });
-    if (graphList && treeList) {
+    if (graphList && treeList && forestList) {
       host.querySelectorAll('.fx-exp').forEach((card) => {
         const chip = card.querySelector('[data-trace]');
         if (!chip) return;
@@ -217,26 +220,6 @@
         chip.textContent = all ? 'Traceable on this site' : found ? 'Partly traceable on this site' : 'Not yet traceable on the site';
         chip.classList.add(all ? 'is-ok' : found ? 'is-part' : 'is-none');
       });
-    }
-    // When the five MNIST trees are on the site, the last experiment points at them.
-    const forestList = forests.status === 'fulfilled' ? (forests.value?.forests || []) : [];
-    const done = forestList.find(f => f.live && (f.status === 'completed' || f.status === 'readout_incomplete') && f.n_trees >= 2);
-    const card = host.querySelector('[data-fx="forest"]');
-    if (done && card) {
-      card.querySelector('.fx-exp-result').textContent = `Finished: ${Number(done.n_trees)} trees and their merge are on the site.`;
-      const chip = card.querySelector('.fx-trace');
-      if (chip) { chip.textContent = 'Traceable on this site'; chip.className = 'fx-trace is-ok'; }
-      const link = card.querySelector('.fx-links a');
-      if (link) {
-        link.href = `?demo=mnist&tree=${encodeURIComponent(done.forest_id)}#policy-tree`;
-        link.innerHTML = `Open the MNIST trees ${right}`;
-      }
-      const group = card.closest('.fx-group');
-      if (group && !group.querySelector('.fx-exp:not([data-fx="forest"])')) {
-        group.querySelector('.fx-group-title').textContent = 'Just finished';
-        group.classList.replace('is-cool', 'is-good');
-        group.setAttribute('aria-label', 'Just finished');
-      }
     }
   }
   checkRuns().catch(() => {});
