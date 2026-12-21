@@ -2812,7 +2812,15 @@
 
   // ---- confusion grid: final policy on this run's test partition ------------
 
-  async function fetchRunWebSummary(runId) {
+  const pendingSummaries = new Map();
+  function fetchRunWebSummary(runId) {
+    if (!pendingSummaries.has(runId)) {
+      pendingSummaries.set(runId, readSummary(runId).finally(() => pendingSummaries.delete(runId)));
+    }
+    return pendingSummaries.get(runId);
+  }
+
+  async function readSummary(runId) {
     if (!runId) return null;
     if (runId in state.runSummaryCache) return state.runSummaryCache[runId];
     try {
@@ -2912,7 +2920,7 @@
     ].map(([k, v]) => `<div><dt>${k}</dt><dd>${fmtPct(v, k === 'FPR' || k === 'FNR' ? 2 : 1)}</dd></div>`).join('');
     const worst = pairs.slice(0, 5).map(([t, p, v]) => `<li style="--cm-share:${(v / maxOff).toFixed(2)}">
         <span><b>${esc(t)}</b> read as <b>${esc(p)}</b></span><strong>${v}</strong><i aria-hidden="true"></i></li>`).join('');
-    host.innerHTML = `
+    const card = `
       <div class="cm-card ui-card">
         <div class="cm-header">
           <h3>${esc(isEnsembleLabeler(labeler) ? 'System (majority vote)' : labeler.labeler_id)} under ${esc(exp.current_version)}
@@ -2935,6 +2943,9 @@
           </div>
         </div>
       </div>`;
+    host.innerHTML = exp.area === 'MNIST_Digits'
+      ? `<details><summary>Final policy · detailed scores by digit</summary>${card}</details>`
+      : card;
   }
 
   // ---- node changes vs k=0: per-node diff + image evidence ------------------
@@ -3534,6 +3545,7 @@
     versionInForceAfter: (k) => versionInForceAfter(
       (state.current?.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open'), k),
     fetchAnchors,
+    fetchRunWebSummary,
     fetchProposalDiffs,
     fetchVersionBundle,
     lineDiff,

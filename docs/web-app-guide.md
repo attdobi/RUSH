@@ -74,6 +74,14 @@ Open **Axis ranges** to enter a minimum and maximum in percent for either axis, 
 - **Show 0–100%** gives both axes the same fixed scale.
 - If a range hides points, the chart tells you how many. The table still lists all iterations for the selected reader. Axis changes affect only the display. The saved measurements and gate limits stay the same.
 
+### See which MNIST digits were confused
+
+Below the two-axis plot, **MNIST confusion matrix** follows the selected iteration and the panel or individual judge. Select **Start** or a scored iteration to change both views. In the grid, find the actual digit in the row and the prediction in the column. A count of 2 in row 8, column 6 means two eights were read as sixes. The green diagonal counts correct answers. Red cells count mistakes. Blank cells mean zero.
+
+**Undecided** counts validation images without a prediction. Those images have no column in the grid. For example, in MNIST run 13 the panel went from 89 correct, 2 wrong and 9 undecided at the start to 90 correct, 2 wrong and 8 undecided for the proposed edit at iteration 3. Both readings had one 1 read as 7 and one 8 read as 6. The gate dropped the proposal.
+
+The matrix uses the first validation reading. Gate rates may include repeat judgments or a different comparison group. The benchmark stays separate. When a step has no score or the detailed counts are unavailable, the matrix says so. **Classification errors** at the bottom of Run still includes an expandable breakdown of the final policy by digit.
+
 More in this repository: the [Prompt lab review guide](prompt-lab.md) has step by step exercises for the sandbox and the graph, and the policy files themselves are in [`policy-graph/`](../policy-graph/).
 
 ## Run the loop
