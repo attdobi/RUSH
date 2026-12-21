@@ -6,6 +6,12 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 [Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
 
+## Round one: tree versus graph (18 to 21 December 2026)
+
+- **Result so far.** One plain question per image, with no policy, scores as well as the hand-written policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 157 to 158 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy.
+- **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md). The Google Docs write-ups are linked from HANDOFF.md.
+- **Gap.** The site's Run page still starts the July runner with the F1 gate, so these experiments ran from the command line. Every experiment should start from the site and stay traceable there. That is the next step.
+
 ## Website and demos
 
 The overview is the default landing page. It opens in light mode, and the header toggle switches to dark mode and remembers the choice. The menu has four items: Overview, Prompt lab, Run and Results, with Summary, Review and Benchmarks under Results. Open [Watch a Judge Learn](https://judge-learning-loop.adobi.chatgpt.site/) for the interactive RUSH demo hosted on ChatGPT. On small screens the Run view starts with selected judges, and the advanced controls expand on demand. The About view walks through a disputed example in both the GenAI image and MNIST digit demos. Switch demos to change the example. The walkthrough is illustrative. It cannot change a label, approve a release or start a paid run.
