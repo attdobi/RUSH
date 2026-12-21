@@ -13,7 +13,7 @@
 
   // Four headline numbers.
   const TILES = [
-    ['174', 'of 200', 'GenAI images right with the hand-written knowledge graph read by Gemini. One plain question with no policy gets 172 to 174; the trees 151 to 157.'],
+    ['174', 'of 200', 'GenAI images right with the hand-written knowledge graph read by Gemini. The same Gemini asked one plain question with no policy gets 162, a Decisions API 172 to 174; the trees 151 to 157.'],
     ['3% to 36%', '', 'False alarms on real photos when the old F1 gate accepted a grown tree. The recall and false-positive gates now refuse it.'],
     ['23', 'of 200', 'Luna answers that change between two identical reads. Edits moved 0 to 5 images, so the gate rightly kept none.'],
     ['46 to 62', 'of 100', 'AI images the panel finds once a third judge (Haiku 5.5) votes, with no real photo flagged.']
@@ -27,8 +27,9 @@
     { group: 'held', title: 'One plain question, no policy', result: 'Asked once per image with no policy, a Decisions API got 172 to 174 of 200 GenAI images and 169 to 185 of 200 digits right: as good as the graph and better than every tree, for $0.02 to $0.13 per 1,000 images.',
       body: [
         'The control we should have run first. The model already knows what a digit is and roughly what an AI image looks like, so a written policy has to beat its own judgment, not only the other policy.',
-        'Only Luna reading the MNIST graph (194) beats it so far, and that compares different readers. Next: the same chat judges asked the plain question, then a tree grown from the plain question that adds rules only where it errs.'
-      ], untracked: 'zero-shot runs zs-20261221T040654-7acf94, zs-20261221T040705-f5a1b6, zs-20261221T040719-308bcf and zs-20261221T040725-519bbf are not shown on the site yet.' },
+        'The fair test of the graph keeps the reader fixed: the same two chat judges, in the same call shapes, with the policy text replaced by the one question. On GenAI the graph helps Gemini (174 against 162, mostly fewer false alarms) and hurts Luna (137 to 150 against 167, it calls far fewer images AI). On MNIST it adds nothing for either (Gemini 185 against 187, Luna 192 to 194 against 194).',
+        'The rest of the labeler instructions stayed in the prompt, so this isolates the policy text, not the whole prompt. Next: a tree grown from the plain question that adds rules only where it errs.'
+      ], untracked: 'zero-shot runs zs-20261221T040654-7acf94, zs-20261221T040705-f5a1b6, zs-20261221T040719-308bcf and zs-20261221T040725-519bbf (Decisions API) and 20261221T042653-41a64db9 and 20261221T042849-2a14a703 (chat judges) are not shown on the site yet.' },
     { group: 'held', title: 'Knowledge graph against decision tree', result: 'The graph read by Gemini got 174 of 200 GenAI benchmark images right, the seed tree 157 and the grown tree 151.',
       body: [
         'The graph’s lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).',
@@ -102,28 +103,47 @@
   // benchmark images per area. Copied from docs/data/tree-vs-graph.comparison.json (PR 16, made
   // 2026-12-21 04:11 UTC from the stored run records and checked by a second reader).
   // group: 'question' (no policy), 'graph' or 'tree'. est: the value is an estimate.
-  const NOT_SHOWN_ZS = 'zero-shot runs are not shown on the site yet';
+  const NOT_SHOWN_ZS = 'Decisions API plain-question runs are not shown on the site yet';
+  const NOT_SHOWN_ZSC = 'chat-judge plain-question runs 20261221T042653-41a64db9 and 20261221T042849-2a14a703 are not shown on the site yet';
+  // The exact model behind each reader, with its provider page (checked 21 December 2026).
+  const M = {
+    gdec: 'gemini-decision-2',
+    odec: 'gpt-6-luna (Decisions API)',
+    gem: 'gemini-3.1-flash-lite',
+    luna: 'gpt-6-luna, reasoning low'
+  };
+  const MODELS = [
+    ['Google Decisions API reader', 'gemini-decision-2', [['https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/', 'launch post'], ['https://aistudio.google.com/docs/decisions-api', 'API docs']], 'Newest; no model card published'],
+    ['OpenAI Decisions API reader', 'gpt-6-luna, through the Decisions API', [['https://developers.openai.com/api/docs/guides/decisions', 'Decisions guide'], ['https://developers.openai.com/api/docs/models/gpt-6-luna', 'model page']], 'The only model that API accepts'],
+    ['Chat judge', 'gemini-3.1-flash-lite', [['https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/', 'model card']], 'Chosen over the newer 3.5 Flash-Lite'],
+    ['Chat judge', 'gpt-6-luna, reasoning low', [['https://developers.openai.com/api/docs/models/gpt-6-luna', 'model page']], 'Newest'],
+    ['Drafter (writes tree questions and graph edits)', 'gpt-6.3-astra, reasoning medium', [['https://developers.openai.com/api/docs/models/gpt-6.3-astra', 'model page']], 'Newest']
+  ];
   const NOT_SHOWN_DEC = 'Decisions API walks are not shown on the site yet';
   const LABELING = [
     { area: 'GenAI images', note: 'Is this image AI-generated? 100 AI-made images and 100 real photos.', rows: [
-      { name: 'One plain question, Google Decisions API', group: 'question', right: 172, rightNote: 'no policy, no tree', usd: 0.118, wall: 7.4, untracked: NOT_SHOWN_ZS },
-      { name: 'One plain question, OpenAI Decisions API', group: 'question', right: 174, rightNote: '186 at a cut picked on validation', usd: 0.107, wall: 7.1, untracked: NOT_SHOWN_ZS },
-      { name: 'Knowledge graph, read by Gemini', group: 'graph', right: 174, rightNote: 'the whole policy, 1 image a call', usd: 1.31, wall: 115.7, run: ['graph', 'exp-20261220T162612-9bb68d', GENAI], short: 'Graph' },
-      { name: 'Knowledge graph, read by Luna', group: 'graph', right: 144, rightNote: '10 images a call', usd: 0.29, wall: 74.2, run: ['graph', 'exp-20261220T162612-9bb68d', GENAI], short: 'Graph' },
-      { name: 'Best tree, walked by Gemini', group: 'tree', right: 157, rightNote: 'seed tree, one question a call', usd: 1.67, wall: 531.1, run: ['tree', 'texp-20261220T043111-6391ea', GENAI], short: 'Tree' },
-      { name: 'Best tree, walked by Luna', group: 'tree', right: 119, rightNote: 'grown tree', usd: 1.01, wall: 736.3, run: ['tree', 'texp-20261220T043111-6391ea', GENAI], short: 'Tree' },
-      { name: 'Best tree, Google Decisions API', group: 'tree', right: 152, rightNote: 'at a cut picked on validation; 114 at 0.5', usd: 0.141, wall: 12.7, untracked: NOT_SHOWN_DEC },
-      { name: 'Best tree, OpenAI Decisions API', group: 'tree', right: 152, rightNote: 'at a cut picked on validation; 105 at 0.5', usd: 0.164, wall: 21.7, untracked: NOT_SHOWN_DEC }
+      { name: 'One plain question, Google Decisions API', model: M.gdec, group: 'question', right: 172, rightNote: 'no policy, no tree', usd: 0.118, wall: 7.4, untracked: NOT_SHOWN_ZS },
+      { name: 'One plain question, OpenAI Decisions API', model: M.odec, group: 'question', right: 174, rightNote: '186 at a cut picked on validation', usd: 0.107, wall: 7.1, untracked: NOT_SHOWN_ZS },
+      { name: 'One plain question, asked of Gemini', model: M.gem, group: 'question', right: 162, rightNote: 'no policy, 1 image a call', usd: 0.893, wall: 109.5, untracked: NOT_SHOWN_ZSC },
+      { name: 'One plain question, asked of Luna', model: M.luna, group: 'question', right: 167, rightNote: 'no policy, 10 images a call', usd: 0.199, wall: 54.4, untracked: NOT_SHOWN_ZSC },
+      { name: 'Knowledge graph, read by Gemini', model: M.gem, group: 'graph', right: 174, rightNote: 'the whole policy, 1 image a call', usd: 1.31, wall: 115.7, run: ['graph', 'exp-20261220T162612-9bb68d', GENAI], short: 'Graph' },
+      { name: 'Knowledge graph, read by Luna', model: M.luna, group: 'graph', right: 144, rightNote: '10 images a call', usd: 0.29, wall: 74.2, run: ['graph', 'exp-20261220T162612-9bb68d', GENAI], short: 'Graph' },
+      { name: 'Best tree, walked by Gemini', model: M.gem, group: 'tree', right: 157, rightNote: 'seed tree, one question a call', usd: 1.67, wall: 531.1, run: ['tree', 'texp-20261220T043111-6391ea', GENAI], short: 'Tree' },
+      { name: 'Best tree, walked by Luna', model: M.luna, group: 'tree', right: 119, rightNote: 'grown tree', usd: 1.01, wall: 736.3, run: ['tree', 'texp-20261220T043111-6391ea', GENAI], short: 'Tree' },
+      { name: 'Best tree, Google Decisions API', model: M.gdec, group: 'tree', right: 152, rightNote: 'at a cut picked on validation; 114 at 0.5', usd: 0.141, wall: 12.7, untracked: NOT_SHOWN_DEC },
+      { name: 'Best tree, OpenAI Decisions API', model: M.odec, group: 'tree', right: 152, rightNote: 'at a cut picked on validation; 105 at 0.5', usd: 0.164, wall: 21.7, untracked: NOT_SHOWN_DEC }
     ] },
     { area: 'MNIST digits', note: 'Which digit, 0 to 9? 20 images of each digit.', rows: [
-      { name: 'One plain question, Google Decisions API', group: 'question', right: 185, rightNote: 'no policy, no tree', usd: 0.131, wall: 4.0, untracked: NOT_SHOWN_ZS },
-      { name: 'One plain question, OpenAI Decisions API', group: 'question', right: 169, usd: 0.024, wall: 2.9, untracked: NOT_SHOWN_ZS },
-      { name: 'Knowledge graph, read by Gemini', group: 'graph', right: 185, rightNote: '1 image a call', usd: 1.22, wall: 84.8, run: ['graph', 'exp-20261220T184803-5751ee', MNIST], short: 'Graph' },
-      { name: 'Knowledge graph, read by Luna', group: 'graph', right: 194, rightNote: '10 images a call', usd: 0.14, wall: 54.8, run: ['graph', 'exp-20261220T184803-5751ee', MNIST], short: 'Graph' },
-      { name: 'Best tree, walked by Gemini', group: 'tree', right: 153, rightNote: 'the model-written merge of five trees', usd: 1.04, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
-      { name: 'Best tree, walked by Luna', group: 'tree', right: 134, rightNote: 'the same merge', usd: 0.50, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
-      { name: 'Best tree, Google Decisions API', group: 'tree', right: 120, rightNote: 'the same merge', usd: 0.161, wall: 9.2, untracked: NOT_SHOWN_DEC },
-      { name: 'Best tree, OpenAI Decisions API', group: 'tree', right: 34, rightNote: 'the same merge', usd: 0.148, wall: 4.1, untracked: NOT_SHOWN_DEC }
+      { name: 'One plain question, Google Decisions API', model: M.gdec, group: 'question', right: 185, rightNote: 'no policy, no tree', usd: 0.131, wall: 4.0, untracked: NOT_SHOWN_ZS },
+      { name: 'One plain question, OpenAI Decisions API', model: M.odec, group: 'question', right: 169, usd: 0.024, wall: 2.9, untracked: NOT_SHOWN_ZS },
+      { name: 'One plain question, asked of Gemini', model: M.gem, group: 'question', right: 187, rightNote: 'no policy, 1 image a call', usd: 0.83, wall: 91.9, untracked: NOT_SHOWN_ZSC },
+      { name: 'One plain question, asked of Luna', model: M.luna, group: 'question', right: 194, rightNote: 'no policy, 10 images a call', usd: 0.082, wall: 41.9, untracked: NOT_SHOWN_ZSC },
+      { name: 'Knowledge graph, read by Gemini', model: M.gem, group: 'graph', right: 185, rightNote: '1 image a call', usd: 1.22, wall: 84.8, run: ['graph', 'exp-20261220T184803-5751ee', MNIST], short: 'Graph' },
+      { name: 'Knowledge graph, read by Luna', model: M.luna, group: 'graph', right: 194, rightNote: '10 images a call', usd: 0.14, wall: 54.8, run: ['graph', 'exp-20261220T184803-5751ee', MNIST], short: 'Graph' },
+      { name: 'Best tree, walked by Gemini', model: M.gem, group: 'tree', right: 153, rightNote: 'the model-written merge of five trees', usd: 1.04, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
+      { name: 'Best tree, walked by Luna', model: M.luna, group: 'tree', right: 134, rightNote: 'the same merge', usd: 0.50, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
+      { name: 'Best tree, Google Decisions API', model: M.gdec, group: 'tree', right: 120, rightNote: 'the same merge', usd: 0.161, wall: 9.2, untracked: NOT_SHOWN_DEC },
+      { name: 'Best tree, OpenAI Decisions API', model: M.odec, group: 'tree', right: 48, rightNote: 'the fitted merge; 34 on the model-written one', usd: 0.084, wall: 12.5, untracked: NOT_SHOWN_DEC }
     ] }
   ];
   const GROWING = [
@@ -152,7 +172,7 @@
     ['Graph against tree', 'The hand-written graph read by Gemini got 174 of 200 GenAI images right; trees got 151 to 157. On MNIST the graph read by Luna got 194, the best tree 153.'],
     ['Can either one learn?', 'Barely: six graph runs kept 1 edit in 26 iterations, two GenAI tree runs 2 splits in 10. With 100 to 200 validation images the gate cannot tell a small gain from reading noise.'],
     ['Cost and speed of labeling', 'A tree is not cheaper to use. Walked by the chat judges it is the slowest and dearest way to label; walked by a Decisions API it costs about what Luna reading the whole graph does.'],
-    ['The control: one plain question', 'Asked once per image with no policy, a Decisions API matches the graph and beats every tree, at the lowest cost and in seconds.'],
+    ['The control: one plain question', 'Asked once per image with no policy, a Decisions API matches the graph and beats every tree, at the lowest cost and in seconds. With the reader held fixed, the graph helps Gemini on GenAI (174 against 162), hurts Luna (137 to 150 against 167) and adds nothing on MNIST.'],
     ['Next: grow from the prior', 'Start a tree from the plain question and let the drafter add only the rules where it errs, with 1,000 validation images so the gate can see a gain of about 1 point.']
   ];
   // A small-multiples table: one row per method, one bar cell per measure, each measure on its own
@@ -167,7 +187,7 @@
       </div>
       ${rows.map(r => `
       <div class="fx-vs-row is-${r.group}" role="row">
-        <span class="fx-vs-name" role="rowheader"><b>${r.name}</b>${r.rightNote ? `<small>${r.rightNote}</small>` : r.kept ? `<small>${r.kept}</small>` : ''}</span>
+        <span class="fx-vs-name" role="rowheader"><b>${r.name}</b>${r.model ? `<code class="fx-vs-model">${r.model}</code>` : ''}${r.rightNote ? `<small>${r.rightNote}</small>` : r.kept ? `<small>${r.kept}</small>` : ''}</span>
         ${metrics.map(([key, title, , format]) => `
         <span class="fx-vs-cell" role="cell"><small class="fx-vs-label">${title}</small>
           <span class="fx-bar-track" aria-hidden="true"><i style="width:${r[key] == null ? 0 : Math.max(1.5, r[key] / max[key] * 100).toFixed(1)}%"></i></span>
@@ -209,7 +229,7 @@
           <tbody>${e.table.rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
         ${(e.body || []).map(p => `<p>${p}</p>`).join('')}
         ${e.untracked ? `<p class="fx-untracked">Not yet traceable on the site: ${e.untracked.charAt(0).toLowerCase() + e.untracked.slice(1)}</p>` : ''}
-        ${e.runs || e.more ? `<p class="fx-links">${(e.runs || []).map(runLink).join('')}${e.more ? `<a class="fx-run" href="${e.more[0]}">${e.more[1]} ${right}</a>` : ''}</p>` : ''}
+        ${e.runs || e.more ? `<p class="fx-links">${(e.runs || []).map((run) => runLink(run)).join('')}${e.more ? `<a class="fx-run" href="${e.more[0]}">${e.more[1]} ${right}</a>` : ''}</p>` : ''}
       </div>
     </details>`;
 
@@ -237,9 +257,11 @@
         <summary>How this was measured</summary>
         <div>
           <p><b>Same images.</b> Every row of an area is scored on the same 200 benchmark images from frozen split plans; training and validation images never overlap them, and the spare test sets were not read.</p>
-          <p><b>Methods.</b> One plain question: each image sent once to a Decisions API with “Is this image AI-generated rather than a real photograph?” or “Which handwritten digit, 0 to 9?”, no policy. Knowledge graph: the hand-written policy v0.1 sent whole with each image to a chat judge, Gemini 3.1 Flash-Lite (1 image a call) or GPT-6 Luna at low reasoning (10 a call). Tree: yes or no questions asked one per call down each image’s path by a chat judge, or all at once per image by a Decisions API (Google Gemini Decision 2 or OpenAI on Luna).</p>
+          <p><b>Methods.</b> One plain question: each image asked once, “Is this image AI-generated rather than a real photograph?” or “Which handwritten digit, 0 to 9?”, with no policy, through a Decisions API or of a chat judge. For the chat judges the policy text was replaced by the one question in the same call shapes as their graph readings; the rest of the labeler instructions stayed in the prompt. Knowledge graph: the hand-written policy v0.1 sent whole with each image to a chat judge, Gemini (1 image a call) or Luna (10 a call). Tree: yes or no questions asked one per call down each image’s path by a chat judge, or all at once per image by a Decisions API.</p>
+          <div class="fx-table-wrap"><table class="fx-table fx-models"><caption>The exact models, checked on 21 December 2026</caption><thead><tr><th scope="col">Role</th><th>Model</th><th>Provider pages</th><th>Newest of its kind?</th></tr></thead>
+          <tbody>${MODELS.map(([role, id, links, note]) => `<tr><th scope="row">${role}</th><td><code>${id}</code></td><td>${links.map(([href, text]) => `<a href="${href}" target="_blank" rel="noopener">${text} ${external}</a>`).join(' ')}</td><td>${note}</td></tr>`).join('')}</tbody></table></div>
           <p><b>Right of 200.</b> An unanswered image counts as wrong. “At a cut picked on validation” applies a probability threshold chosen on the 100 validation images, unchanged, to the benchmark. The best tree for each reader was picked on the benchmark itself, which flatters the trees.</p>
-          <p><b>Cost</b> is list price times the tokens each API returned, per 1,000 images; the providers’ billing pages are the invoice. Gemini’s graph cost relies on cache reads. <b>Time</b> is first request to last answer for the 200 images, as run: 4 calls in flight for the chat judges, 16 for the Decisions API and plain-question runs (4 for OpenAI’s tree walks), so compare times within the same setting. ≈ marks an estimate: the forest read all its questions together, so a single tree’s own walk was never timed or priced.</p>
+          <p><b>Cost</b> is list price times the tokens each API returned, per 1,000 images; the providers’ billing pages are the invoice. Gemini’s graph cost relies on cache reads. <b>Time</b> is first request to last answer for the 200 images, as run: 4 calls in flight for the chat judges, plain question included, and 16 for the Decisions API runs (4 for OpenAI’s GenAI tree walks), so compare times within the same setting. ≈ marks an estimate: the forest read all its questions together, so a single tree’s own walk was never timed or priced.</p>
           <p><b>Growing.</b> Whole learning runs as recorded, benchmark reading included. Runs differ in iterations and set size; the forest grew five trees one after another.</p>
           <p>Tables and every run id: <a href="https://github.com/attdobi/RUSH/pull/16" target="_blank" rel="noopener">the comparison and its write-up on GitHub ${external}</a></p>
         </div>
