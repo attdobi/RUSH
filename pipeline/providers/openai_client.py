@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -102,6 +103,8 @@ class OpenAIClient(LabelClient):
         super().__init__(config=config)
         self.config: OpenAIClientConfig = config  # narrow type for IDEs
         self._client = client
+        # Built once even when worker threads make their first calls together.
+        self._client_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -110,6 +113,12 @@ class OpenAIClient(LabelClient):
     def _ensure_client(self) -> Any:
         if self._client is not None:
             return self._client
+        with self._client_lock:
+            if self._client is not None:
+                return self._client
+            return self._build_client()
+
+    def _build_client(self) -> Any:
         try:
             from openai import OpenAI  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover - env-dependent
@@ -137,7 +146,11 @@ class OpenAIClient(LabelClient):
             )
             return self._client
         api_key = auth.get_secret(self.config.api_key_env_var)
-        self._client = OpenAI(api_key=api_key, timeout=self.config.request_timeout_s)
+        # RUSH's retry loop (retry_call) is the only one: with the SDK's two
+        # silent retries under it, a call that kept timing out held a worker
+        # for 18 requests of 120 s (about 36 minutes).
+        self._client = OpenAI(api_key=api_key, timeout=self.config.request_timeout_s,
+                              max_retries=0)
         return self._client
 
     def _build_messages(

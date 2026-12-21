@@ -13,6 +13,7 @@ client never touches raw on-disk image bytes.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -85,6 +86,8 @@ class AnthropicClient(LabelClient):
         super().__init__(config=config)
         self.config: AnthropicClientConfig = config
         self._client = client
+        # Built once even when worker threads make their first calls together.
+        self._client_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -93,12 +96,20 @@ class AnthropicClient(LabelClient):
     def _ensure_client(self) -> Any:
         if self._client is not None:
             return self._client
+        with self._client_lock:
+            if self._client is not None:
+                return self._client
+            return self._build_client()
+
+    def _build_client(self) -> Any:
         try:
             from anthropic import Anthropic  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover
             raise ProviderError("anthropic SDK not installed") from exc
         api_key = auth.get_secret(self.config.api_key_env_var)
-        self._client = Anthropic(api_key=api_key, timeout=self.config.request_timeout_s)
+        # RUSH's retry loop is the only one (see the OpenAI client).
+        self._client = Anthropic(api_key=api_key, timeout=self.config.request_timeout_s,
+                                 max_retries=0)
         return self._client
 
     def _build_messages(
