@@ -226,6 +226,19 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=2,
         params={"reasoning_effort": "low", "max_completion_tokens": 2000},
     ),
+    # Luna with reasoning off (Attila, 21 December 2026: "for image
+    # classification turn off the reasoning or set to minimum"). The model
+    # page lists none, low, medium (default), high, xhigh and max; there is
+    # no "minimal". At low, Luna wrote about 730 output tokens per tree call,
+    # mostly reasoning, at 5.3 s median. Compare answers against -low before
+    # swapping it into a panel: call shape already moved Luna's answers once.
+    "openai/gpt-6-luna-none": ModelSpec(
+        model_id="openai/gpt-6-luna-none",
+        provider="openai",
+        provider_model_name="gpt-6-luna",
+        phase=2,
+        params={"reasoning_effort": "none", "max_completion_tokens": 2000},
+    ),
     # RUSH appends the configured effort to the persistence ID only.
     "openai/gpt-6.1-terra-low": ModelSpec(
         model_id="openai/gpt-6.1-terra-low",

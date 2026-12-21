@@ -162,6 +162,7 @@
     "openai/gpt-5.5-medium": {"input": 5.0, "output": 30.0},
     "openai/gpt-5.5-xhigh": {"input": 5.0, "output": 30.0},
     "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5},
+    "openai/gpt-6-luna-none": {"input": 0.1, "output": 0.5},
     "openai/gpt-6.1-terra-low": {"input": 1.0, "output": 5.0},
     "openai/gpt-6.2-sol-medium": {"input": 2.0, "output": 10.0},
     "openai/gpt-6.3-astra-medium": {"input": 8.0, "output": 40.0}
@@ -180,6 +181,7 @@
     "openai/gpt-5.5-medium": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-xhigh": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75},
+    "openai/gpt-6-luna-none": {"limit": 272000, "input": 0.2, "output": 0.75},
     "openai/gpt-6.1-terra-low": {"limit": 272000, "input": 2.0, "output": 7.5},
     "openai/gpt-6.2-sol-medium": {"limit": 272000, "input": 4.0, "output": 15.0},
     "openai/gpt-6.3-astra-medium": {"limit": 272000, "input": 16.0, "output": 60.0}
