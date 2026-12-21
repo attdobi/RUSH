@@ -576,8 +576,8 @@
   // Plot recall as its miss rate (1 − recall, the false negative
   // rate) so that both axes are lower-is-better and the bottom left is better; bigger, with cleaner
   // arrows and an interactive summary of what led to each change. One point per policy in force
-  // (the start, then each kept edit), joined by solid arrows; each candidate the run dropped is a
-  // hollow point at the end of a dashed arrow from the step it started from. The panel beside the
+  // (the start, then each kept edit), plus hollow points for dropped candidates.
+  // The dashed path follows time. Arrows show comparisons to the parent. The panel beside the
   // plot tells the picked (or hovered) cycle's story: what moved, what the edit changed, and why the
   // gate decided. Around the step the picked cycle started from, a shaded area shows where the gate
   // could keep a candidate: its own slack where the run recorded one, otherwise a what-if tolerance.
@@ -1141,8 +1141,22 @@
       const s0 = at(p.prev);
       return `<path class="audit-rebase" d="M${f(s0.px)},${f(s0.py)}L${f(x(p.from.fpr))},${f(y(missOf(p.from)))}"/><circle class="audit-rebase-pt" cx="${f(x(p.from.fpr))}" cy="${f(y(missOf(p.from)))}" r="3.5"><title>The gate measured the policy in force here before iteration ${p.c.k}</title></circle>`;
     }).join('');
-    const legs = tries.filter((t) => t.recall !== null && t.from).map((t) => arrow(t.from, t, 'audit-try-leg', `${idp}-ah-try`)).join('');
-    const path = steps.slice(1).map((s1) => arrow(s1.from, s1, 'audit-step-leg', `${idp}-ah-kept`)).join('');
+    // The chronological path includes rejected proposals. Their scores never
+    // become the baseline for the gain calculation. Leave unscored gaps open.
+    const ordered = [...known].sort((a, b) => a.c.k - b.c.k);
+    const pairs = ordered.slice(1).map((p, i) => [ordered[i], p])
+      .filter(([prev, p]) => p.c.k === prev.c.k + 1);
+    const trail = pairs.map(([prev, p]) => {
+      const a = at(prev), b = at(p);
+      return `M${f(a.px)},${f(a.py)}L${f(b.px)},${f(b.py)}`;
+    }).join('');
+    const order = trail ? `<path class="audit-order" d="${trail}" aria-hidden="true"/>` : '';
+    // When the parent and preceding point coincide the line already shows
+    // their connection. Keep only the arrowhead over it.
+    const arrowClass = (p, cls) => p.from.c.k === p.c.k - 1 && !p.from.rebased
+      ? cls + ' audit-head-only' : cls;
+    const legs = tries.filter((t) => t.recall !== null && t.from).map((t) => arrow(t.from, t, arrowClass(t, 'audit-try-leg'), `${idp}-ah-try`)).join('');
+    const path = steps.slice(1).map((s1) => arrow(s1.from, s1, arrowClass(s1, 'audit-step-leg'), `${idp}-ah-kept`)).join('');
     const pointMarks = plotted.map(({ p, kind, px, py, r }) => {
       const k = p.c.k;
       const ring = k === selectedK ? `<circle class="audit-sel${kind === 'try' ? ' is-try' : ''}" cx="${f(px)}" cy="${f(py)}" r="${r + 5}"/>` : '';
@@ -1165,6 +1179,10 @@
       const n = Math.min(250, Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 5)));
       for (let i = 0; i <= n; i += 1) lineBoxes.push({ x: x0 + (x1 - x0) * i / n - 2, y: y0 + (y1 - y0) * i / n - 2, w: 4, h: 4 });
     };
+    pairs.forEach(([prev, p]) => {
+      const a = at(prev), b = at(p);
+      reserveLine(a.px, a.py, b.px, b.py);
+    });
     [...steps.slice(1), ...tries.filter((t) => t.recall !== null && t.from)].forEach((p) => { const s0 = at(p.from), s1 = at(p); reserveLine(s0.px, s0.py, s1.px, s1.py); });
     const overlaps = (list, bx) => list.some((o) => bx.x < o.x + o.w && o.x < bx.x + bx.w && bx.y < o.y + o.h && o.y < bx.y + bx.h);
     const labelAt = (text, item, cls) => {
@@ -1199,7 +1217,7 @@
     const base = start && start.c.k === 0 && inside(start)
       ? `<line class="audit-base" x1="${f(x(start.fpr))}" x2="${f(x(start.fpr))}" y1="${f(top)}" y2="${f(bottom)}"/><line class="audit-base" x1="${f(left)}" x2="${f(right)}" y1="${f(y(missOf(start)))}" y2="${f(y(missOf(start)))}"/>`
       : '';
-    svg.innerHTML = `${defs}${grid}${band}${base}<g clip-path="url(#${idp}-plot)">${rebases}${legs}${path}</g>${pointers.join('')}${pointMarks}${labels}${better}${hits}`;
+    svg.innerHTML = `${defs}${grid}${band}${base}<g clip-path="url(#${idp}-plot)">${order}${rebases}${legs}${path}</g>${pointers.join('')}${pointMarks}${labels}${better}${hits}`;
     if (keep) {
       const el = svg.querySelector(`[data-trade-k="${keep.k}"][data-trade-kind="${keep.kind}"]`);
       if (el) { el.focus({ preventScroll: true }); ctx.st.focusPoint = null; }
@@ -1207,6 +1225,7 @@
     const key = ctx.root.querySelector('.audit-trade-key');
     if (key) {
       key.innerHTML = [
+        order ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-order" d="M1,5H29"/></svg>iteration order, including dropped edits</span>' : '',
         '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-step-leg" d="M1,5H22"/><path class="audit-ah is-kept" d="M21,1L29,5L21,9z"/></svg>kept edit</span>',
         tries.some((t) => t.recall !== null) ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-try-leg" d="M1,5H22"/><path class="audit-ah is-try" d="M21,1.5L28,5L21,8.5z"/></svg>dropped candidate</span>' : '',
         band ? `<span><i class="audit-key-band${slack.recorded ? ' is-recorded' : ''}"></i>${slack.recorded ? `where the gate could keep iteration ${a.esc(picked.k)}’s candidate` : 'where a what-if gate would keep it'}</span>` : '',

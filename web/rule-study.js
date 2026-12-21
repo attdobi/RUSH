@@ -82,6 +82,9 @@
       .concat(y.ticks.map((n, i) => `<path d="M${left} ${Y(n)}H${right}"/><text x="${left - 9}" y="${Y(n) + 4}" text-anchor="end">${y.labels[i]}</text>`)).join('');
     const visible = points.filter(p => x.contains(p.false_alarms / 100) && y.contains(1 - p.caught / 100))
       .map(p => ({p, cx: X(p.false_alarms / 100), cy: Y(1 - p.caught / 100)}));
+    // Connect measurements in display order, before moving labels apart.
+    // Clip the original line when zoomed so off-screen points are never skipped.
+    const trail = points.map(p => X(p.false_alarms / 100) + ',' + Y(1 - p.caught / 100)).join(' ');
     const placed = [], lines = [], tags = [];
     for (const {p, cx, cy} of visible) {
       let tx = cx, ty = cy;
@@ -107,6 +110,8 @@
     chart.innerHTML = `<g class="rs-grid" text-anchor="middle">${grid}
       <text x="${(left + right) / 2}" y="${height - 9}">False positive rate (FPR)</text>
       <text transform="translate(15 ${(top + bottom) / 2}) rotate(-90)">Missed (1 − recall)</text></g>
+      <defs><clipPath id="rs-plot-clip"><rect x="${left}" y="${top}" width="${right-left}" height="${bottom-top}"/></clipPath></defs>
+      <polyline class="rs-order" clip-path="url(#rs-plot-clip)" aria-hidden="true" points="${trail}"/>
       <g class="rs-lines">${lines.join('')}</g>${tags.join('')}`;
     return points.length - visible.length;
   }
@@ -224,7 +229,7 @@
       <div class="rs-body">
         <div>
           <h4>Four images per draft · First reading</h4>
-          <p>B marks the starting policy. Lower and farther left means fewer errors. Select a number to inspect an independent proposal and its repeat.</p>
+          <p>B marks the starting policy. The dashed line follows proposal order. Each edit started from B. Select a number to see the rule and its repeat. Lower left is better.</p>
           ${axes}
           <svg class="rs-chart" role="group" aria-label="Six proposals against the starting policy, missed rate against false positive rate"></svg>
           <p class="rs-outside" role="status"></p>
