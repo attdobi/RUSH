@@ -12,7 +12,7 @@ const [, , base, prefix] = process.argv;
 assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
 const origin = new URL(base).origin;
 assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
 // A fresh clone has no run outputs. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing run file as optional.
 const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/runs\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
 const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
@@ -67,13 +67,23 @@ async function testScreen(browser, width, height) {
     await checkTheme(theme);
     await fit(theme);
   };
+  // The menu has four items. Findings, Summary, Review and Benchmarks are the four pages under
+  // Results (it opens on Findings), and the row that switches between them shows on those pages only.
+  const RESULTS = ['findings','summary','adjudicate','benchmarks'];
   const view = async name => {
-    const choice = at('#viewSwitcher [data-view="' + name + '"]');
-    await choice.click();
+    const under = RESULTS.includes(name);
+    const top = at('#viewSwitcher [data-view="' + (under ? 'findings' : name) + '"]');
+    if (!under || !(await at('#resultsNav').isVisible())) await top.click();
+    const choice = under ? at('#resultsNav [data-view-link="' + name + '"]') : top;
+    if (under) {
+      await choice.click();
+      assert.equal(await top.getAttribute('aria-pressed'), 'true', 'Results stays pressed on ' + name);
+    }
     // The Prompt lab is the policy block of the Run section, shown on its own.
     await at(name === 'lab' ? 'body.view-lab #policyEvolution' : 'body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
-    const target = {summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
+    assert.equal(await at('#resultsNav').isVisible(), under, 'The results row shows on the results pages only');
+    const target = {findings:'#findingsContent .fx-exp', summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
     await at(target).first().waitFor();
     await fit(name);
   };
@@ -82,7 +92,10 @@ async function testScreen(browser, width, height) {
   const spendOff = async () => assert.equal(await at('#experimentAllowSpend').isChecked(), false);
   try {
     await go('/');
-    await checkTheme('dark');
+    // Light is the default. The switch in the header turns on the dark theme and the choice is kept.
+    await checkTheme('light');
+    assert.equal(await at('#viewSwitcher [data-view]').count(), 4, 'The menu has four items');
+    assert.equal(await at('.intro-main').getAttribute('href'), '#lab', 'The main button on the home page opens the Prompt lab');
     await at('body.view-about .demo-action').first().waitFor();
     assert.equal(await at('.demo-action').first().getAttribute('href'), 'https://judge-learning-loop.adobi.chatgpt.site/');
     console.log(width, 'build', await at('meta[name="build-id"]').getAttribute('content'));
@@ -92,12 +105,12 @@ async function testScreen(browser, width, height) {
     assert.ok(await page.evaluate(() => document.activeElement.matches('a, button, select, input, [tabindex]')));
     await at('#themeToggle').focus();
     await page.keyboard.press('Enter');
-    await checkTheme('light');
+    await checkTheme('dark');
     await go('/web/?demo=genai#about');
-    await checkTheme('light');
-    await fit('home light');
-    await shot('home-light');
-    await changeTheme('dark');
+    await checkTheme('dark');
+    await fit('home dark');
+    await shot('home-dark');
+    await changeTheme('light');
     const examples = new Set();
     for (const dataset of ['genai','mnist']) {
       if (dataset === 'mnist') {
@@ -105,7 +118,7 @@ async function testScreen(browser, width, height) {
           at('#demoSelector').selectOption(dataset)]);
       }
       await at('body[data-rush-demo="' + dataset + '"]').waitFor();
-      await checkTheme('dark');
+      await checkTheme('light');
       assert.equal(await at('#demoSelector').inputValue(), dataset);
       await at('a[href="#about-example"]:visible').first().click();
       await page.waitForURL(/#about-example$/);
@@ -170,9 +183,9 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('#judgeFilter').inputValue(), 'selected');
     assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
     await shot('run');
-    await changeTheme('light');
-    await shot('run-light');
     await changeTheme('dark');
+    await shot('run-dark');
+    await changeTheme('light');
     await at('#editJudges').click();
     assert.ok((await checks(true)).length > selected.length);
     for (const group of ['google','anthropic','openai','local']) {
@@ -196,6 +209,10 @@ async function testScreen(browser, width, height) {
     await fit('hosted');
     await shot('hosted');
     await at('#draftSettings summary').first().click();
+    // The drafter sees images by default, with 10 wrong and 5 right examples (PR 7 c6ff90e).
+    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_and_images');
+    assert.equal(await at('#experimentMaxAnchors').inputValue(), '10');
+    assert.equal(await at('#experimentMaxAlignedAnchors').inputValue(), '5');
     await at('#experimentDrafterContext').selectOption('text_and_images');
     await at('#experimentDrafterModel').selectOption('google/gemini-helium-low');
     assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_only');
@@ -205,6 +222,8 @@ async function testScreen(browser, width, height) {
     await at('#experimentDrafterModel').selectOption('openai/gpt-6.2-sol-medium');
     assert.ok(!await at('#fableNote').isVisible());
     assert.ok(!await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
+    // Leaving the text-only drafter gives back the choice made before it.
+    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_and_images');
     await fit('drafter');
     await spendOff();
     assert.deepEqual(await checks(false), hosted);
@@ -227,22 +246,20 @@ async function testScreen(browser, width, height) {
     await fit('graph full window');
     await page.keyboard.press('Escape');
     await at('.policy-graph-block.is-expanded').waitFor({state:'detached'});
-    // The graph has two more views. Explore starts from one guideline and opens outward. Records
-    // lists every guideline with its metadata. A traced path shows in all of them.
+    // The graph has one more view. Records lists every guideline with its metadata. A traced path
+    // shows in both. The address of the retired Explore view opens the graph.
     const guidelines = await at('#policyGraphSvg g.policy-node').count();
-    const explored = count => page.waitForFunction(n => document.querySelectorAll('#policyExploreSvg g.pgx-node').length === n, count);
-    await at('.pgx-modes [data-graph-mode="explore"]').click();
-    await at('#policyExploreSvg g.pgx-node').first().waitFor();
-    assert.equal(await at('#policyGraphSvg').isVisible(), false, 'Explore replaces the map');
-    assert.equal(await page.evaluate(() => location.hash), '#lab-explore');
-    const seeded = await at('#policyExploreSvg g.pgx-node').count();
-    assert.ok(seeded > 1 && seeded < guidelines, 'Explore starts from one guideline and its connections, ' + seeded + ' of ' + guidelines);
-    await at('#pgxExpandAll').click();
-    await explored(guidelines);
-    await fit('graph explore');
-    await shot('explore');
-    await at('#pgxRestart').click();
-    await explored(seeded);
+    assert.equal(await at('.pgx-modes [data-graph-mode]').count(), 2, 'The graph has two views, Graph and Records');
+    assert.equal(await at('.policy-graph-copy .pgx-modes').count(), 1, 'The view switch sits in the header of the graph card');
+    await page.evaluate(() => { location.hash = '#lab-explore'; });
+    await page.waitForTimeout(250);
+    assert.ok(await at('#policyGraphSvg').isVisible(), 'The old Explore address opens the graph');
+    assert.equal(await at('.pgx-modes [data-graph-mode="map"]').getAttribute('aria-pressed'), 'true');
+    // With the graph, the strip of how it grew shows one card per closed cycle, with the final policy links.
+    const growthCards = await at('#experimentKgCycles .kgg-card').count();
+    if (growthCards) assert.ok(await at('#experimentKgCycles .kgg-card').first().isVisible(), 'The graph shows how it grew');
+    const finalLinks = await at('#experimentKgCycles .experiment-kg-artifact a').count();
+    if (finalLinks) assert.ok(await at('#experimentKgCycles .experiment-kg-artifact a').first().isVisible(), 'The final policy links show with the graph');
     await at('.pgx-modes [data-graph-mode="records"]').click();
     assert.equal(await at('.pgx-table tbody tr').count(), guidelines, 'Records has one row for each guideline');
     await at('.pgx-table [data-sort="links"]').click();
@@ -305,6 +322,37 @@ async function testScreen(browser, width, height) {
     await at('#lab-history').waitFor();
     await at('#lab-sandbox').waitFor({state:'hidden'});
     assert.equal(await at('.policy-graph-block').isVisible(), false);
+    assert.equal(await at('#policyMode [data-policy-mode="history"]').textContent(), 'Audit');
+    // Audit: one lane column per closed cycle replaces the cycle timeline. A column picks the cycle
+    // for the whole lab, and the case file below shows its trail. Nothing here is sent anywhere.
+    const chips = await at('#experimentKgCycles .experiment-kg-chip').count();
+    if (chips) {
+      assert.equal(await at('#experimentKgCycles .hx-stepper').isVisible(), false, 'The audit lanes replace the cycle timeline');
+      const cols = at('#labAudit .audit-col');
+      assert.equal(await cols.count(), chips, 'One lane column per closed cycle');
+      await cols.first().click();
+      await at('#labAudit .audit-col[aria-pressed="true"]').first().waitFor();
+      assert.equal(await cols.first().getAttribute('aria-pressed'), 'true');
+      await cols.last().click();
+      await page.waitForFunction(() => document.querySelector('#labAudit .audit-col:last-child')?.getAttribute('aria-pressed') === 'true');
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction(n => document.querySelectorAll('#labAudit .audit-col')[n - 2]?.getAttribute('aria-pressed') === 'true', chips);
+      assert.ok(await at('#labAudit .audit-case .audit-step').count() >= 1, 'The case file shows the trail of the picked cycle');
+      assert.ok(await at('#labAudit .audit-chart .audit-pt').count() >= 1, 'The growth chart has a point per cycle');
+      await fit('audit trail');
+      await shot('audit');
+      // From the graph, "Trace this change" opens the trail of the cycle that made the shown version.
+      await at('#policyMode [data-policy-mode="graph"]').click();
+      await at('#policyGraphSvg').waitFor();
+      if (await at('.policy-legend-trace').count()) {
+        const k = await at('.policy-legend-trace').getAttribute('data-legend-trace');
+        await at('.policy-legend-trace').click();
+        await at('#lab-history').waitFor();
+        await page.waitForFunction(want => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === want, k);
+      } else {
+        await at('#policyMode [data-policy-mode="history"]').click();
+      }
+    }
     await fit('version history');
     await at('#policyMode [data-policy-mode="prompt"]').click();
     await at('#labPromptText, #labPromptEmpty').first().waitFor();
@@ -322,12 +370,12 @@ async function testScreen(browser, width, height) {
     await at('#lab-prompt').waitFor({state:'hidden'});
     assert.ok(await at('.policy-graph-block').isVisible());
     assert.equal(await at('#provenance').isVisible(), false);
-    console.log(width, 'prompt lab passed: graph search, full window, explore, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
-    for (const name of ['summary','adjudicate','benchmarks','about']) {
+    console.log(width, 'prompt lab passed: graph search, full window, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
+    for (const name of ['findings','summary','adjudicate','benchmarks','about']) {
       await view(name);
       if (name !== 'about') await shot(name);
     }
-    await checkTheme('dark');
+    await checkTheme('light');
     console.log(width, 'views passed, optional history files absent', missing.size);
     assert.deepEqual([...problems], []);
   } catch (error) {

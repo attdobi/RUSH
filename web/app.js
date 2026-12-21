@@ -295,8 +295,8 @@ function renderThumb(row) {
 function displaySplitLabel(row) {
   const raw = String(row?.split || row?.sample_set || '').trim();
   const normalized = raw.toLowerCase();
-  if (normalized === 'val' || normalized === 'validation') return 'test';
-  if (normalized === 'dev_golden') return 'dev';
+  if (normalized === 'val' || normalized === 'validation' || normalized === 'holdout') return 'benchmark (test)';
+  if (normalized === 'dev_golden') return 'development';
   return raw || 'unknown';
 }
 
@@ -352,7 +352,7 @@ function renderSummaryStrip() {
   const dev = summary.n_dev_golden ?? summary.bySplit?.dev_golden ?? 0;
   const holdout = summary.n_holdout ?? summary.bySplit?.holdout ?? 0;
   const leakage = demoState.result?.leakageChecks?.ok ? '✓' : 'review';
-  strip.textContent = `${total} records · ${dev} dev / ${holdout} holdout · class ${classRatio(summary)} · seed ${summary.seed || readSamplerOptions().seed} · leakage ${leakage}`;
+  strip.textContent = `${total} records · ${dev} development / ${holdout} benchmark (test) · class ${classRatio(summary)} · seed ${summary.seed || readSamplerOptions().seed} · leakage ${leakage}`;
   strip.hidden = false;
 }
 
@@ -370,7 +370,7 @@ function renderStats() {
     ['Sampled records', summary.total ?? (summary.n_dev_golden + summary.n_holdout), 'default N = 100 per split'],
     ['Label', 'runs in §3', 'Sampling makes no model calls; the panel labels this pool in §3.'],
     ['Source', summary.source || demoState.source, summary.samplingVersion ? `manifest ${summary.samplingVersion}` : 'real manifests if available'],
-    ['Leakage check', demoState.result.leakageChecks?.ok ? 'pass' : 'review', 'dev/holdout path + hash separation']
+    ['Leakage check', demoState.result.leakageChecks?.ok ? 'pass' : 'review', 'development/benchmark path + hash separation']
   ].map(([label, value, note]) => `<article class="stat-card"><span>${esc(label)}</span><strong>${esc(value)}</strong><p>${esc(note)}</p></article>`).join('') +
   `<div class="wide-note"><strong>Class balance:</strong> ${esc(classText || 'n/a')}<br><strong>Dataset balance:</strong> ${esc(sourceText || 'n/a')}</div>`;
 }
@@ -1013,8 +1013,8 @@ function splitKind(value) {
 
 function splitLabel(value) {
   const kind = splitKind(value);
-  if (kind === 'train') return 'training';
-  if (kind === 'test') return 'testing';
+  if (kind === 'train') return 'development';
+  if (kind === 'test') return 'benchmark (test)';
   return value ? String(value) : 'not exported';
 }
 
@@ -1049,9 +1049,9 @@ function scoreSplitValue() {
 }
 
 function scoreSplitPhrase(split) {
-  if (split === 'all') return 'training + testing';
-  if (splitKind(split) === 'train') return 'training only';
-  if (splitKind(split) === 'test') return 'testing only';
+  if (split === 'all') return 'development + benchmark (test)';
+  if (splitKind(split) === 'train') return 'development only';
+  if (splitKind(split) === 'test') return 'benchmark (test) only';
   return split || 'all';
 }
 
@@ -1346,11 +1346,11 @@ function renderResidualMisalignments() {
   target.innerHTML = `
     <div class="residual-misalign-status">${esc(status)}</div>
     <article class="residual-lane train-lane">
-      <header><span>TRAIN residuals</span><strong>${trainRows.length}</strong></header>
+      <header><span>Development residuals</span><strong>${trainRows.length}</strong></header>
       ${residualRowTable(trainRows, 'None — clean split.')}
     </article>
     <article class="residual-lane test-lane">
-      <header><span>TEST residuals</span><strong>${testRows.length}</strong></header>
+      <header><span>Benchmark (test) residuals</span><strong>${testRows.length}</strong></header>
       ${residualRowTable(testRows, 'None — clean split.')}
     </article>
     ${unknownRows.length ? `<article class="residual-lane residual-unknown"><header><span>Unassigned residual rows</span><strong>${unknownRows.length}</strong></header>${residualRowTable(unknownRows, '')}</article>` : ''}

@@ -12,7 +12,7 @@ catch { playwright = require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/nod
 
 const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').origin;
 assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
 const output = process.env.SCREENSHOT_DIR;
 if (output) assert.ok(path.relative(__dirname, output).startsWith('..' + path.sep));
 
@@ -115,9 +115,10 @@ async function checkDataset(page, demo, label, other, source) {
   await page.goBack();
   await at('#lab-sandbox:not([hidden]) #labDiagram .lab-node').first().waitFor();
   await at('#themeToggle').click();
-  await at('html[data-theme="light"]').waitFor();
-  await shot('light');
+  await at('html[data-theme="dark"]').waitFor();
+  await shot('dark');
   await at('#themeToggle').click();
+  await at('html[data-theme="light"]').waitFor();
 
   // A ledger's "View vX" opens the graph on that version with its own cycle selected.
   // Only where the open run has an accepted cycle (a clone has recorded runs for MNIST only).
@@ -134,6 +135,65 @@ async function checkDataset(page, demo, label, other, source) {
     assert.equal(await at('.experiment-kg-chip--active').getAttribute('data-kg-k'), cycle);
     assert.equal(await at('#policyGraphVersion').inputValue(), linked);
     console.log(demo, '"View ' + linked + '" selected cycle', cycle);
+
+    // The graph rings what that cycle changed, and "Trace this change" opens its audit trail.
+    const trace = at('.policy-legend-trace');
+    assert.equal(await trace.getAttribute('data-legend-trace'), cycle, 'The legend names the cycle that made ' + linked);
+    assert.ok(await at('#policyGraphSvg g.policy-node[class*="is-grown-"]').count() >= 1, 'The graph rings the guidelines the cycle changed');
+    await trace.click();
+    await at('#lab-history:not([hidden]) #labAudit .audit-case').waitFor();
+    assert.equal(await at('#labAudit .audit-col[aria-pressed="true"]').getAttribute('data-audit-k'), cycle);
+    assert.equal(await at('#labAudit .audit-col').count(), await at('#experimentKgCycles .experiment-kg-chip').count());
+    for (const step of ['batch', 'evidence', 'edit', 'gate', 'effect', 'record']) {
+      assert.ok(await at('#labAudit .audit-step--' + step).isVisible(), 'The case file has the ' + step + ' step');
+    }
+    // The missed against false positives plot has one point per kept step and per scored candidate,
+    // and a point picks its cycle.
+    await at('#labAudit .audit-trade-svg .audit-hit').first().waitFor();
+    const hits = await at('#labAudit .audit-trade-svg .audit-hit').count();
+    assert.ok(hits >= 2, 'The plot has a point for the start and each kept step');
+    // Centre it first: the sticky top bar covers a point scrolled to the very top.
+    await page.evaluate(() => document.querySelector('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').scrollIntoView({ block: 'center' }));
+    await at('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').click();
+    await page.waitForFunction(() => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === '0');
+    // The story beside the plot tells the picked cycle; hovering another point shows that one.
+    assert.match(await at('#labAudit .audit-story').innerText(), /Start[\s\S]*Missed[\s\S]*False positives/);
+    await at('#labAudit .audit-col[data-audit-k="' + cycle + '"]').click();
+    await page.waitForFunction((k) => document.querySelector('#labAudit .audit-story-head b')?.textContent === 'Iteration ' + k, cycle);
+    await at('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').hover();
+    await page.waitForFunction(() => document.querySelector('#labAudit .audit-story-head b')?.textContent === 'Start');
+    console.log(demo, 'missed against false positives:', hits, 'points, a point picks its cycle and the story follows');
+    await at('#labAudit [data-audit-anchors] .experiment-anchor-card, #labAudit [data-audit-anchors] .hint').first().waitFor();
+    await at('#labAudit [data-audit-diff] > summary').click();
+    await at('#labAudit .audit-diff-body .experiment-diff-block, #labAudit .audit-diff-body .hint:not(:first-child), #labAudit .audit-diff-body code').first().waitFor();
+    // Arrow keys move along the cycles, and the graph follows the picked cycle.
+    await at('#labAudit .audit-col[aria-pressed="true"]').focus();
+    await page.keyboard.press('Home');
+    await page.waitForFunction(() => document.querySelector('#labAudit .audit-col')?.getAttribute('aria-pressed') === 'true');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.auditK), '0');
+    // A guideline the cycle edited lists the run's changes to it in its details, each a way back here.
+    const edited = await page.evaluate(k => {
+      const c = window.rushRunAudit.run().cycles.find(item => String(item.k) === k);
+      return String((c.edit_summary || []).find(e => e.change !== 'removed')?.path || '').replace(/\.md$/, '');
+    }, cycle);
+    await at('#labAudit .audit-col[data-audit-k="' + cycle + '"]').click();
+    await at('#labAudit [data-audit-node="' + edited + '"]').click();
+    await at('body.view-lab .policy-graph-block').waitFor();
+    // Play and the guideline's history follow the run's own versions, not every version of the area.
+    const path = await page.evaluate(() => window.rushPolicyGraph.lineageFor()?.versions || null);
+    if (path) {
+      assert.match(await at('#policyGraphPlay').getAttribute('title'), path.length > 1 ? /^Play how run #\d+ grew the policy: / : /^Run #\d+ kept no edit/);
+      if (!(await at('#policyNodeRecord details[data-fold="history"][open]').count())) await at('#policyNodeRecord details[data-fold="history"] > summary').click();
+      await at('#policyNodeRecord .pgx-along').waitFor();
+      const listed = (await at('#policyNodeRecord .pgx-history .pgx-version').allInnerTexts()).map(v => v.trim());
+      assert.ok(listed.length && listed.every(v => path.includes(v)), "The history lists only the run's versions: " + listed.join(', '));
+      console.log(demo, 'history along the run:', path.join(', '), '| this guideline:', listed.join(', '));
+    }
+    await at('#policyNodeRecord [data-fold="trail"][open] [data-trail-k="' + cycle + '"]').waitFor();
+    await at('#policyNodeRecord [data-trail-k="' + cycle + '"]').click();
+    await page.waitForFunction(k => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === k, cycle);
+    await shot('audit');
+    console.log(demo, 'audit trail: trace from the graph, six steps, diff, keys, guideline trail back to the cycle');
   }
   assert.equal(await at('#experimentAllowSpend').isChecked(), false);
   console.log(demo, 'tree, refit, replay, related guideline, record trail, path and themes passed');

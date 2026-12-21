@@ -63,6 +63,19 @@
   }
 
   const shortModel = (id) => String(id || '').split('/').pop();
+  const judgeName = (id) => (window.rushRunPicker?.modelName ? window.rushRunPicker.modelName(String(id || ''))
+    : window.RushCatalog?.displayName ? window.RushCatalog.displayName(String(id || '')) : shortModel(id));
+  const CYCLE_WORD = { accepted: 'kept', skipped: 'not kept', no_misalignments: 'nothing to fix', failed: 'failed', stopped: 'stopped', open: 'running', stacked: 'waiting for the gate' };
+  // A cycle left open in a run that stopped without finishing did not finish (it is not running).
+  // A stacked draft (PR 7 --stack-size) carries its stack's verdict once a later cycle gated it.
+  const cycleWord = (c) => {
+    const status = c?.status;
+    if (status === 'open' && state.exp?.status === 'unfinished') return 'did not finish';
+    if (status === 'stacked' && c.stack_outcome) return `in a stack, ${c.stack_outcome}`;
+    return CYCLE_WORD[status] || status || '';
+  };
+  const stackKs = (c) => (Array.isArray(c?.stack_gate?.cycles) ? c.stack_gate.cycles.map(Number).filter(Number.isFinite) : []);
+  const listKs = (ks) => (ks.length < 2 ? String(ks[0] ?? '') : `${ks.slice(0, -1).join(', ')} and ${ks[ks.length - 1]}`);
 
   // ---- pickers --------------------------------------------------------------
 
@@ -81,14 +94,16 @@
       return;
     }
     const area = activeArea();
-    state.list = (payload?.experiments || []).filter((e) => e.area === area);
+    const settle = window.rushRunPicker?.settle || ((e) => e);
+    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settle)
+      .filter(window.rushRunPicker?.shown || (() => true));
     const select = $('#summaryRunSelect');
     const previous = preserve ? select.value : '';
     select.innerHTML = state.list.length
-      ? state.list.map((e) => {
-        const label = `Run #${e.run_number ?? '?'} · seed ${e.seed} · ${e.status}${e.dry_run ? ' · dry-run' : ''}`;
+      ? (window.rushRunPicker ? window.rushRunPicker.optionsHtml(state.list, esc) : state.list.map((e) => {
+        const label = `Run #${e.run_number ?? '?'} · ${e.status}${e.dry_run ? ' · dry run' : ''}`;
         return `<option value="${esc(e.experiment_id)}">${esc(label)}</option>`;
-      }).join('')
+      }).join(''))
       : '<option value="">No runs yet</option>';
     if (previous && state.list.some((e) => e.experiment_id === previous)) select.value = previous;
     if (select.value) await loadExperiment(select.value);
@@ -114,11 +129,11 @@
       return;
     }
     if (token !== state.expToken) return; // superseded by a newer selection
-    state.exp = exp;
+    state.exp = window.rushRunPicker?.settle ? window.rushRunPicker.settle(exp) : exp;
     const cycles = (state.exp.cycles || []).filter((c) => typeof c.k === 'number');
     const cycleSelect = $('#summaryCycleSelect');
     cycleSelect.innerHTML = cycles.map((c) => {
-      const label = c.k === 0 ? 'k=0 · baseline' : `k=${c.k} · ${c.status}`;
+      const label = c.k === 0 ? 'Start' : `Iteration ${c.k} · ${cycleWord(c)}`;
       return `<option value="${c.k}">${esc(label)}</option>`;
     }).join('') || '<option value="">—</option>';
     // Default to the last cycle with anything to show.
@@ -138,15 +153,17 @@
     const select = $('#summaryEvalSelect');
     const options = [];
     if (cycle) {
+      // The validation images come first: they decide; the training batch is what the drafter learned from.
+      if (cycle.candidate_run_id) options.push([cycle.candidate_run_id, cycle.status === 'accepted' ? 'Validation images · with the edit (kept)' : 'Validation images · with the edit (not kept)']);
+      if (cycle.test_run_id) options.push([cycle.test_run_id, cycle.k === 0 ? 'Validation images · starting policy' : 'Validation images · policy before the edit']);
       if (cycle.train_run_id) {
-        options.push([cycle.train_run_id, `train mini-batch (${(cycle.train_ids || []).length || 'N'} imgs)`]);
+        const n = (cycle.train_ids || []).length;
+        options.push([cycle.train_run_id, `Training batch${n ? ` · ${n} images` : ''}`]);
       }
-      if (cycle.candidate_run_id) options.push([cycle.candidate_run_id, 'candidate eval on test']);
-      if (cycle.test_run_id) options.push([cycle.test_run_id, 'baseline eval on test']);
     }
     select.innerHTML = options.length
       ? options.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('')
-      : '<option value="">no child runs for this cycle</option>';
+      : '<option value="">Nothing stored for this iteration</option>';
   }
 
   // ---- records --------------------------------------------------------------
@@ -174,7 +191,9 @@
     if (token !== state.loadToken) return;
     state.records = records;
     state.recordsRunId = runId;
-    setStatus(records ? `${records.length} images · ${runId}` : 'No scoring artifact for that child run yet.');
+    setStatus(records ? `${records.length} images` : 'No answers stored for these images.');
+    const statusEl = $('#summaryStatusLine');
+    if (statusEl) statusEl.title = runId;
     renderAll();
   }
 
@@ -204,6 +223,25 @@
     return top[0][0];
   }
 
+  // Which run this is and how old (Attila, 2026-12-20: an August-looking run read as current).
+  // Shown for a run older than 30 days or one that stopped without finishing.
+  function runNote(exp) {
+    const rp = window.rushRunPicker;
+    const t = Date.parse(exp?.started_at || '');
+    if (!rp || !Number.isFinite(t)) return '';
+    const unfinished = exp.status === 'unfinished';
+    if (!unfinished && !rp.isOld(exp)) return '';
+    const last = rp.lastUpdate(exp);
+    const judges = rp.judgeNames ? rp.judgeNames(exp.judge_models || []) : '';
+    const when = rp.longDate(new Date(t));
+    const lead = unfinished
+      ? `<b>Run #${esc(exp.run_number)} stopped without finishing.</b> ${last && rp.longDate(last) !== when
+        ? `It started on ${esc(when)}; its last update was on ${esc(rp.longDate(last))}.` : `It started and stopped on ${esc(when)}.`}`
+      : `<b>An older run.</b> Run #${esc(exp.run_number)} ran on ${esc(when)}.`;
+    return `<p class="hx-old-note summary-run-note">${lead}${judges ? ` Its judges were ${esc(judges)}.` : ''} The newest runs are at the top of the run picker.</p>`;
+  }
+
+  // The picked cycle in one or two sentences (2026-12-20: the tile grid read as a form).
   function renderCycleCard() {
     const host = $('#summaryCycleCard');
     const cycle = selectedCycle();
@@ -211,40 +249,54 @@
     if (!host) return;
     if (!exp || !cycle) { host.innerHTML = ''; return; }
     const gate = cycle.gate || {};
-    // The change in gate F1, in percentage points, shown beside the two recorded values.
-    let gateDelta = '';
-    if (typeof gate.value_before === 'number' && typeof gate.value_after === 'number') {
-      const pp = (gate.value_after - gate.value_before) * 100;
-      const tone = pp > 0.05 ? 'up' : (pp < -0.05 ? 'down' : 'flat');
-      gateDelta = `<span class="experiment-delta experiment-delta--${tone}">${pp > 0 ? '+' : ''}${pp.toFixed(1)}pp</span>`;
+    const ver = (gen) => { const m = /(v\d+(?:\.\d+)*)$/.exec(String(gen || '')); return m ? m[1] : String(gen || ''); };
+    const before = esc(ver(cycle.generator_before) || exp.base_version || '');
+    const after = esc(cycle.new_version || '');
+    const num = (x) => typeof x === 'number';
+    const pts = (a, b) => {
+      if (!num(a) || !num(b)) return '';
+      const d = (b - a) * 100;
+      return Math.abs(d) < 0.05 ? ' (no change)' : ` (${d > 0 ? '+' : '\u2212'}${Math.abs(d).toFixed(1)} points)`;
+    };
+    let head;
+    if (cycle.k === 0) head = `<b>The start of run #${esc(exp.run_number)}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
+    else if (stackKs(cycle).length > 1 && (cycle.status === 'accepted' || cycle.status === 'skipped')) {
+      head = `<b>Iteration ${esc(cycle.k)} took the drafts of iterations ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy stayed ${before}.`}`;
+    } else if (cycle.status === 'stacked') {
+      head = `<b>Iteration ${esc(cycle.k)}’s draft passed its training check and joined a stack.</b> ${cycle.stack_outcome ? `The gate judged the stack${typeof cycle.stack_gated_at === 'number' ? ` in iteration ${esc(cycle.stack_gated_at)}` : ''}: ${esc(cycle.stack_outcome)}.` : 'It waits for the gate with the next drafts.'} The policy stayed ${before} in this iteration.`;
+    } else if (cycle.status === 'accepted') head = `<b>Iteration ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
+    else if (cycle.status === 'skipped' && !Object.keys(cycle.gate || {}).length) {
+      // No gate ran: say why, as the record has it, rather than "did not keep its edit".
+      const why = /^drafter_error:/.test(String(cycle.error || '')) ? 'the drafter’s answer could not be read'
+        : cycle.draft_screen?.screens && !cycle.draft_screen?.passed ? 'no draft passed the check on the training images'
+          : 'the drafter proposed no change';
+      head = `<b>Iteration ${esc(cycle.k)} sent nothing to the gate:</b> ${why}. The policy stayed ${before}.`;
+    } else if (cycle.status === 'skipped') head = `<b>Iteration ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
+    else if (cycle.status === 'open' && exp.status === 'unfinished') head = `<b>Iteration ${esc(cycle.k)} did not finish.</b> The run stopped before this iteration ended; these are the answers stored by then.`;
+    else head = `<b>Iteration ${esc(cycle.k)}: ${esc(cycleWord(cycle))}.</b>`;
+    let scores = '';
+    if (gate.objective === 'recall_fpr' && num(gate.recall_before)) {
+      scores = ` On the validation images recall went from ${fmtPct(gate.recall_before)} to ${fmtPct(gate.recall_after)}${pts(gate.recall_before, gate.recall_after)} and false positives from ${fmtPct(gate.fpr_before)} to ${fmtPct(gate.fpr_after)}${pts(gate.fpr_before, gate.fpr_after)}.`;
+    } else if (num(gate.value_before) && num(gate.value_after)) {
+      scores = ` On the validation images macro F1 went from ${fmtPct(gate.value_before)} to ${fmtPct(gate.value_after)}${pts(gate.value_before, gate.value_after)}.`;
     }
-    const statusTone = { accepted: 'accepted', skipped: 'skipped', failed: 'failed' }[cycle.status] || 'neutral';
-    const items = [
-      ['Run', `#${esc(exp.run_number)}`, `<span class="result-tile-note">seed ${esc(exp.seed)}</span>`],
-      ['Cycle', cycle.k === 0 ? 'k=0' : `k=${cycle.k}`,
-        `<span class="experiment-chip experiment-chip--${cycle.k === 0 ? 'neutral' : statusTone}">${esc(cycle.k === 0 ? 'baseline' : cycle.status)}</span>`],
-      ['Policy', `<span class="result-policy">${esc(cycle.generator_before || exp.base_generator || '')}${cycle.status === 'accepted' ? ` <span class="result-arrow" aria-hidden="true">→</span><span class="results-vh"> to </span> ${esc(cycle.new_version)}` : ''}</span>`, ''],
-      ['Gate F1', gate.value_before !== undefined
-        ? `${fmtPct(gate.value_before)} <span class="result-arrow" aria-hidden="true">→</span><span class="results-vh"> to </span> ${fmtPct(gate.value_after)}`
-        : '<span class="result-none">—</span>', gateDelta],
-      ['Misaligned / anchors', cycle.n_misaligned !== undefined
-        ? `${cycle.n_misaligned} / ${(cycle.anchor_ids || []).length}` : '<span class="result-none">—</span>', ''],
-      ['Cycle cost', typeof cycle.cost_usd === 'number' ? `$${cycle.cost_usd.toFixed(2)}` : '<span class="result-none">—</span>', '']
-    ];
-    host.innerHTML = `<div class="experiment-summary-grid">${items.map(([k, v, note]) =>
-      `<div><span>${esc(k)}</span><strong>${v}</strong>${note}</div>`).join('')}</div>`;
+    const shown = (cycle.anchor_ids || []).length;
+    const wrong = num(cycle.n_misaligned)
+      ? ` ${cycle.n_misaligned} training ${cycle.n_misaligned === 1 ? 'image was' : 'images were'} answered wrong${shown ? `; ${shown} went to the drafter` : ''}.` : '';
+    const cost = num(cycle.cost_usd) ? ` It cost $${cycle.cost_usd.toFixed(2)}.` : '';
+    host.innerHTML = `${runNote(exp)}<p class="summary-cycle-note">${head}${scores}${wrong}${cost}</p>`;
   }
 
   function voteChip(vote, truth) {
     const label = String(vote.label ?? '—');
-    const model = shortModel(vote.model_id || vote.labeler_id);
+    const model = judgeName(vote.model_id || vote.labeler_id);
     let cls = 'summary-vote';
     if (label === 'abstain') cls += ' summary-vote--abstain';
     else cls += String(label) === String(truth) ? ' summary-vote--right' : ' summary-vote--wrong';
-    const conf = (vote.confidence === null || vote.confidence === undefined) ? '' : Number(vote.confidence).toFixed(2);
+    const conf = (vote.confidence === null || vote.confidence === undefined || !Number.isFinite(Number(vote.confidence))) ? '' : `${Math.round(Number(vote.confidence) * 100)}%`;
     const pair = (vote.is_boundary_between || []).map(String).join('↔');
-    const title = `${vote.model_id || vote.labeler_id} · confidence ${vote.confidence ?? '—'} · difficulty ${vote.difficulty ?? '—'}`
-      + (vote.is_boundary ? ` · boundary${pair ? ` ${pair}` : ''}` : '');
+    const title = `${vote.model_id || vote.labeler_id} answered ${label}, ${conf ? `${conf} sure` : 'no confidence given'} · difficulty ${vote.difficulty ?? '—'}`
+      + (vote.is_boundary ? ` · marked borderline${pair ? ` between ${pair}` : ''}` : '');
     return `<span class="${cls}" title="${esc(title)}"><span class="result-vote-model">${esc(model)}</span><span class="results-vh">: </span><strong class="result-vote-label">${esc(label)}</strong>${
       conf ? `<span class="results-vh"> · </span><span class="result-vote-conf">${esc(conf)}</span>` : ''}${
       vote.is_boundary ? `${ICON.boundary}<span class="results-vh"> boundary</span>` : ''}</span>`;
@@ -262,7 +314,7 @@
     if (!d.decisive) return '';
     const dots = Array.from({ length: d.decisive }, (_, i) =>
       `<i class="${i < d.wrong ? 'is-wrong' : ''}"></i>`).join('');
-    return `<span class="summary-degree" title="decisive votes disagreeing with SME truth"><span class="summary-pips" aria-hidden="true">${dots}</span><span class="summary-degree-count">${d.wrong} / ${d.decisive}<span class="results-vh"> decisive votes misaligned</span></span></span>`;
+    return `<span class="summary-degree" title="Judges whose answer differs from the expert label, of those that answered"><span class="summary-pips" aria-hidden="true">${dots}</span><span class="summary-degree-count">${d.wrong} of ${d.decisive} wrong</span></span>`;
   }
 
   // Keys the card lays out explicitly. Anything ELSE the parser kept from the
@@ -335,7 +387,6 @@
       const label = String(vote.label ?? '—');
       const tone = label === 'abstain' ? 'abstain' : (label === String(row.sme_truth) ? 'right' : 'wrong');
       const fullId = String(vote.model_id || vote.labeler_id || 'model');
-      const provider = fullId.includes('/') ? fullId.split('/')[0] : '';
       const citations = (vote.policy_citations || []).map((c) =>
         `<span class="summary-citation"><span>${idText(c)}</span></span>`).join('');
       const quotes = (vote.policy_quotes || []).map((q) =>
@@ -361,7 +412,7 @@
       const extras = extraFields(vote);
       return `<article class="summary-justification-card summary-justification-card--${tone}">
         <header>
-          <h5>${provider ? `<span class="result-provider">${esc(provider)}</span>` : ''}${esc(shortModel(fullId))}</h5>
+          <h5 title="${esc(fullId)}">${esc(judgeName(fullId))}</h5>
           <span class="summary-vote summary-vote--${tone}"><span class="result-vote-model">label</span> <strong class="result-vote-label">${esc(label)}</strong></span>
         </header>
         <dl class="result-facts">${facts}</dl>
@@ -376,8 +427,8 @@
   }
 
   const TYPE_LABEL = {
-    all_agree: 'all agree', model_vs_sme: 'models ≠ SME',
-    model_vs_model: 'LLM split', consensus_wrong: 'majority ≠ SME'
+    all_agree: 'all judges right', model_vs_sme: 'some judges wrong',
+    model_vs_model: 'judges split', consensus_wrong: 'all judges wrong'
   };
   const TYPE_TONE = { all_agree: 'good', model_vs_sme: 'warm', model_vs_model: 'cool', consensus_wrong: 'risk' };
 
@@ -402,6 +453,7 @@
         <div class="result-segbar" aria-hidden="true">${segments}</div>
         <ul class="result-legend" aria-label="Images by agreement type">${legend}</ul>
       </div>
+      <p class="result-howto">Each card shows the expert’s label, the panel’s majority answer and every judge’s answer with how sure it was; red answers differ from the expert. ${ICON.boundary}<span class="results-vh">The square icon</span> marks an answer the judge called borderline. Open Details to read each judge’s reasoning.</p>
     </div>`;
   }
 
@@ -412,15 +464,15 @@
       const toRun = '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>';
       if (!state.list.length) {
         host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
-          'Start a run on the Run page. Each judge’s votes will be listed here for every cycle.', toRun);
+          'Start a run on the Run page. Each judge’s votes will be listed here for every iteration.', toRun);
       } else if (!state.exp) {
         host.innerHTML = emptyState(ICON.pick, 'Select a run', 'Select a run to see its evaluations.');
       } else if (state.recordsRunId) {
         host.innerHTML = emptyState(ICON.file, 'No scoring file for this evaluation',
-          'The run record lists this evaluation, but no scoring artifact for that child run is available yet. Try another cycle or evaluation.');
+          'The run record lists this evaluation, but no scoring artifact for that child run is available yet. Try another iteration or evaluation.');
       } else {
-        host.innerHTML = emptyState(ICON.pick, 'Pick a cycle and evaluation',
-          'Pick a cycle and evaluation above. A cycle with no child runs has nothing to list.');
+        host.innerHTML = emptyState(ICON.pick, 'Pick an iteration and evaluation',
+          'Pick an iteration and evaluation above. An iteration with no child runs has nothing to list.');
       }
       return;
     }
@@ -465,8 +517,8 @@
       const type = r.misalignment_type;
       const row = `<tr class="result-entry ${tone}">
         <td data-field="" data-col="image">${img}<span class="hint result-id">${esc(r.image_id)}</span></td>
-        <td data-field="Reference" data-col="truth">${labelToken(r.sme_truth)}</td>
-        <td data-field="Majority" data-col="majority">${majorityTone === 'none' ? '<span class="result-none">—</span>' : labelToken(majority, majorityTone)}</td>
+        <td data-field="Expert" data-col="truth">${labelToken(r.sme_truth)}</td>
+        <td data-field="Panel" data-col="majority">${majorityTone === 'none' ? '<span class="result-none">—</span>' : labelToken(majority, majorityTone)}</td>
         <td data-field="Judge responses" data-col="votes"><div class="summary-votes">${votes}</div>${cites}</td>
         <td data-field="Agreement" data-col="type">${type ? `<span class="ui-chip ui-chip--dot summary-type ${type === 'all_agree' ? 'summary-type--agree' : `ui-chip--${TYPE_TONE[type] || 'none'}`}">${esc(TYPE_LABEL[type] || type)}</span>` : ''}${degreeMark(d)}${!type && !d.decisive ? '<span class="result-none">—</span>' : ''}</td>
         <td data-field="" data-col="expand"><button type="button" class="experiment-detail-toggle" data-image="${esc(r.image_id)}" aria-label="Judge responses for ${esc(r.image_id)}" aria-expanded="${expanded}">${expanded ? 'Close' : 'Details'}${ICON.chevron}</button></td>
@@ -480,7 +532,7 @@
     host.innerHTML = `${overview}
       <div class="summary-table-wrap"><table class="summary-table" aria-label="Judge responses by image">
         <thead><tr>
-          <th scope="col">Image</th><th scope="col">Reference</th><th scope="col">Majority</th>
+          <th scope="col">Image</th><th scope="col" title="The expert's label">Expert</th><th scope="col" title="The panel's majority answer">Panel</th>
           <th scope="col">Judge responses</th>
           <th scope="col" title="Agreement type, with the count of decisive votes disagreeing with SME truth">Agreement</th><th scope="col"><span class="results-vh">Details</span></th>
         </tr></thead>

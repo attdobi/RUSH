@@ -23,10 +23,27 @@
   unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
+@font-face {
+  font-family:"Bricolage Grotesque";font-style:normal;font-display:swap;font-weight:200 800;font-stretch:100%;
+  src:url(vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family:"Instrument Serif";font-style:italic;font-display:swap;font-weight:400;
+  src:url(vendor/fonts/instrument-serif-latin-400-italic.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
 /* 1. Tokens */
 html[data-theme] {
   --font-sans:"Geist Variable",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --mono:"Geist Mono Variable",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* Page titles only. Body text, controls and tables stay in --font-sans, so no measured
+     width changes with the look. Titles are set in the display face, and a phrase marked
+     with <em> inside a title is set in the accent face. */
+  --font-display:"Bricolage Grotesque","Geist Variable",-apple-system,"Segoe UI",system-ui,sans-serif;
+  --font-accent:"Instrument Serif","Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --display-weight:680; --display-tracking:-.028em; --display-scale:1.1; --display-leading:.98;
 
   --page:1200px;
   --gutter:clamp(18px,5vw,84px);
@@ -97,10 +114,38 @@ main [id] {scroll-margin-top:calc(var(--topbar-h) + 18px)}
 }
 .hero .brand {transition:opacity var(--fast)}
 .hero .brand:hover {opacity:.86}
-.hero .view-switcher-option {font-weight:520;cursor:pointer}
-.hero .view-switcher-option[aria-pressed=true] {font-weight:600}
-.hero .view-switcher-option[aria-pressed=true]::after {
-  height:2px;border-radius:2px 2px 0 0;box-shadow:0 0 14px 1px color-mix(in srgb,var(--nav-ink) 70%,transparent);
+.hero .view-switcher {
+  align-self:center;gap:2px;padding:4px;border:1px solid var(--line);border-radius:var(--r-pill);
+  background:color-mix(in srgb,var(--panel) 72%,transparent);box-shadow:var(--shadow-1);
+}
+.hero .view-switcher-option {
+  min-height:36px;padding:0 16px;border-radius:var(--r-pill);font-weight:540;cursor:pointer;
+  transition:background var(--fast),color var(--fast);
+}
+.hero .view-switcher-option:hover {background:var(--hover)}
+.hero .view-switcher-option[aria-pressed=true] {background:var(--text);color:var(--bg);font-weight:600}
+.hero .view-switcher-option[aria-pressed=true]::after {display:none}
+@media(max-width:760px) {
+  .hero .view-switcher {align-self:auto;gap:2px;min-height:0;margin-bottom:8px}
+  .hero .view-switcher-option {flex:1 1 0;min-height:40px;padding:0 6px;font-size:14px;letter-spacing:-.01em}
+}
+
+/* Results holds four pages. This row picks one. It shows only on those pages. */
+.results-nav {display:none}
+body:is(.view-findings,.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {
+  display:inline-flex;gap:2px;margin:26px 0 0 max(0px,calc((100% - 1200px) / 2));padding:4px;
+  border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);
+}
+.results-nav button {
+  min-height:38px;padding:0 18px;border:0;border-radius:var(--r-sm);background:none;
+  font:540 14px/1 var(--font-sans);color:var(--muted);cursor:pointer;transition:background var(--fast),color var(--fast);
+}
+.results-nav button:hover {color:var(--text)}
+.results-nav button[aria-pressed=true] {background:var(--panel);color:var(--text);font-weight:620;box-shadow:var(--shadow-1)}
+.results-nav button:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+@media(max-width:560px) {
+  body:is(.view-findings,.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {display:flex;margin-top:16px}
+  .results-nav button {flex:1 1 0;padding:0 8px}
 }
 .hero .topbar .demo-menu select {
   background:color-mix(in srgb,var(--panel) 80%,transparent);border-color:var(--edge);border-radius:var(--r-md);
@@ -119,7 +164,11 @@ main [id] {scroll-margin-top:calc(var(--topbar-h) + 18px)}
 }
 .hero .hero-copy .eyebrow::before,.section .section-head.compact .eyebrow::before {content:'';width:26px;height:2px;background:currentColor}
 .hero .hero-copy h1,.section .section-head.compact h2 {
-  font-size:clamp(30px,3.3vw,44px);font-weight:640;line-height:1.08;letter-spacing:-.034em;margin:0 0 14px;text-wrap:balance;
+  font-family:var(--font-display);font-size:calc(clamp(30px,3.3vw,44px) * var(--display-scale));font-weight:var(--display-weight);
+  line-height:1.06;letter-spacing:var(--display-tracking);margin:0 0 14px;text-wrap:balance;
+}
+:is(.intro-spread h1,.topic-head h2,.hero .hero-copy h1,.section .section-head.compact h2) em {
+  font-family:var(--font-accent);font-style:italic;font-weight:400;font-size:1.07em;letter-spacing:-.012em;color:var(--nav-ink);
 }
 .hero .hero-copy .lede,.section .section-head.compact p:not(.eyebrow) {
   font-size:clamp(15px,1.25vw,17px);line-height:1.6;color:var(--muted);max-width:68ch;margin:0;text-wrap:pretty;
@@ -315,7 +364,9 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   .site-footer {grid-template-columns:minmax(0,1fr);margin-top:64px}
 }
 @media(max-width:760px) {
-  html[data-theme] {--control-h:44px;--glass:color-mix(in srgb,var(--bg) 93%,transparent)}
+  /* The menu sits on its own row here, with taller pills, so the part of the bar that stays
+     on screen is about 60 px (measured at 320 to 760 wide). */
+  html[data-theme] {--topbar-h:60px;--control-h:44px;--glass:color-mix(in srgb,var(--bg) 93%,transparent)}
   main :is(#experiment,#summary,#adjudicate,#benchmarks) button.ui-btn--sm,.ui-btn--sm {min-height:44px;min-width:44px}
   .hero .hero-grid,.hero .hero-grid--compact {padding-top:26px}
   .section .section-head.compact {margin:6px 0 18px}
@@ -325,7 +376,7 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   .site-footer nav {gap:2px 28px}
 }
 @media(max-width:620px) {
-  html[data-theme] {--topbar-h:44px}
+  html[data-theme] {--topbar-h:64px}
   .hero .topbar {top:-52px}
 }
 @media(pointer:coarse) {

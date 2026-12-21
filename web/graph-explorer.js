@@ -13,7 +13,10 @@
   if (!G || !window.d3) return;
   const { esc } = G;
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const MODES = ['map', 'explore', 'records'];
+  // The page offers two views: the graph and the records. The Explore view (start from one
+  // guideline and open its connections) was retired from the page on 2026-12-19 because it
+  // looked too much like the graph. Its renderer below is no longer reachable.
+  const MODES = ['map', 'records'];
   // The history reads one compiled policy per version. This many of the newest versions are read.
   const HISTORY_CAP = 60;
   const EDGE_LABELS = {
@@ -77,13 +80,13 @@
     // Records table
     sort: { key: 'key', dir: 1 },
     // Folds of the record that the reader opened. They stay open from one guideline to the next.
-    folds: new Set(),
+    folds: new Set(['trail']), // open folds of the details panel; the run trail starts open
     // The guidelines looked at before the one in the record, newest last.
     trail: [],
     trailAt: '',
     trailBack: false
   };
-  const history = { key: '', status: 'idle', error: '', versions: [], byNode: new Map() };
+  const history = { key: '', status: 'idle', error: '', versions: [], run: null, byNode: new Map() };
   let memo = { model: null, payload: null, value: null };
 
   const count = value => Number(value).toLocaleString('en-US');
@@ -156,8 +159,15 @@
 
   // ---- history: one guideline across the policy versions ----------------------
 
+  // Along the picked run's own versions when the version on show is one of them, so "Last edited"
+  // never names a version from another run. Otherwise the newest versions of the area, in order.
+  function historyPath() {
+    const run = G.lineageFor?.(G.version) || null;
+    return run ? { run: run.run, versions: run.versions } : { run: null, versions: G.versions.slice(-HISTORY_CAP) };
+  }
+
   function historyKey() {
-    return `${G.area()}\n${G.versions.join(',')}`;
+    return `${G.area()}\n${historyPath().versions.join(',')}`;
   }
 
   function historyPossible() {
@@ -184,7 +194,9 @@
     history.key = key;
     history.byNode = new Map();
     history.error = '';
-    history.versions = G.versions.slice(-HISTORY_CAP);
+    const path = historyPath();
+    history.versions = path.versions;
+    history.run = path.run;
     if (!historyPossible()) {
       history.status = 'unavailable';
       return;
@@ -415,8 +427,7 @@
     const bar = document.createElement('div');
     bar.className = 'pgx-bar';
     bar.innerHTML = `<div class="pgx-modes" role="group" aria-label="Graph view">
-        <button type="button" data-graph-mode="map" aria-pressed="true" title="Every guideline in a fixed layout">Map</button>
-        <button type="button" data-graph-mode="explore" aria-pressed="false" title="Start from one guideline and open its connections">Explore</button>
+        <button type="button" data-graph-mode="map" aria-pressed="true" title="Every guideline and how they connect">Graph</button>
         <button type="button" data-graph-mode="records" aria-pressed="false" title="Every guideline as a table with its metadata">Records</button>
       </div>
       <div class="pgx-explore-tools">
@@ -426,7 +437,15 @@
         <button type="button" id="pgxExpandAll" title="Show every guideline">Open all</button>
         <button type="button" id="pgxRestart" title="Go back to one guideline and its connections">Start over</button>
       </div>`;
-    stage.insertBefore(bar, tools);
+    // The switch sits in the card's header, between the title and the version stepper, so the
+    // row above the canvas holds only the search, the picker and the zoom buttons.
+    const head = v.wrap.closest('.policy-graph-block')?.querySelector('.policy-graph-copy');
+    if (head) {
+      head.querySelectorAll('.pgx-bar').forEach(old => old.remove());
+      head.insertBefore(bar, head.querySelector('.policy-graph-version-controls'));
+    } else {
+      stage.insertBefore(bar, tools);
+    }
 
     const pathBar = document.createElement('div');
     pathBar.className = 'pgx-path';
@@ -1449,6 +1468,18 @@
     return rows;
   }
 
+  // The cycles of the selected run that changed this guideline, each a link to its audit trail.
+  function trailFold(id, open) {
+    const list = window.rushAudit?.touches(id) || [];
+    if (!list.length) return '';
+    const run = list[0].run;
+    const words = { added: 'added it', modified: 'edited it', removed: 'removed it' };
+    const items = list.map(item => `<li class="${item.kept ? 'is-kept' : 'is-dropped'}"><button type="button" class="pgx-trail" data-trail-k="${esc(item.k)}">Iteration ${esc(item.k)}</button><span>${esc(words[item.change] || item.change)}, ${item.kept ? `kept as ${esc(item.version)}` : 'not kept'}</span></li>`).join('');
+    const body = `<ol class="pgx-history pgx-trail-list">${items}</ol>
+      <p class="pgx-quiet">Select an iteration to read its trail: the images, the votes, the edit and the gate's decision.</p>`;
+    return fold('trail', run != null ? `In run #${run}` : 'In this run', plural(list.length, 'change'), body, open.has('trail'));
+  }
+
   function historyBody(id) {
     const record = historyFor(id);
     if (!record) return `<p class="pgx-quiet">${esc(historyNote() || 'No history for this guideline.')}</p>`;
@@ -1469,7 +1500,9 @@
       return `<li class="is-${event.type}"><button type="button" class="pgx-version" data-version="${esc(event.version)}"${event.version === G.version ? ' aria-current="true"' : ''}>${esc(event.version)}</button><span><b>${names[event.type]}</b> ${esc(changed)}</span></li>`;
     }).join('');
     const quiet = versions.length - record.events.length;
-    return `<div class="pgx-spark" role="group" aria-label="Length of this guideline in each policy version">${bars}</div>
+    const along = history.run != null ? `run #${history.run}` : '';
+    return `${along ? `<p class="pgx-quiet pgx-along">Along ${esc(along)}: ${versions.map(esc).join(', ')}.</p>` : ''}
+      <div class="pgx-spark" role="group" aria-label="Length of this guideline in each policy version${along ? ` of ${esc(along)}` : ''}">${bars}</div>
       <p class="pgx-quiet">Each bar is one policy version, by the length of this guideline. Select one to show that version.</p>
       <ol class="pgx-history">${events}</ol>
       ${quiet > 0 ? `<p class="pgx-quiet">Unchanged in ${plural(quiet, 'other version')}.</p>` : ''}`;
@@ -1511,8 +1544,13 @@
     const connections = connectionRows(node.id);
     const facts = [
       ['Links', plural(g.degree.get(node.id) || 0, 'guideline')],
-      ['In the policy since', record ? esc(record.first || '—') : waiting],
-      ['Last edited', record ? (record.edits ? esc(record.lastEdit) : 'Never') : waiting],
+      // Along a run, the facts are the run's: it may have started from a version that had a history.
+      history.run != null
+        ? [`In run #${history.run}`, record ? (record.first === history.versions[0] ? `from its start, ${esc(record.first)}` : `added in ${esc(record.first || '—')}`) : waiting]
+        : ['In the policy since', record ? esc(record.first || '—') : waiting],
+      history.run != null
+        ? ['Edited in the run', record ? (record.edits ? esc(record.lastEdit) : 'No') : waiting]
+        : ['Last edited', record ? (record.edits ? esc(record.lastEdit) : 'Never') : waiting],
       ['Length', chars != null ? `${count(chars)} characters` : '…'],
       front?.status ? ['Status', esc(front.status)] : null,
       front?.coverage_weight != null ? ['Coverage weight', esc(front.coverage_weight)] : null
@@ -1543,13 +1581,14 @@
     slot.innerHTML = `<dl class="pgx-facts">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${value}</dd></div>`).join('')}</dl>
       <div class="pgx-actions">
         ${backId ? `<button type="button" id="pgxBack" data-back="${esc(backId)}" title="Back to ${esc(g.byId.get(backId).title)}">\u2190 Back</button>` : ''}
-        <button type="button" id="pgxExploreHere" title="Open the Explore view on this guideline and its connections">Explore from here</button>
+
         <select id="pgxPathTo" aria-label="Trace the shortest path from this guideline to another">
           <option value="">Trace a path to…</option>
           ${others.map(item => `<option value="${esc(item.id)}"${item.id === pathTo ? ' selected' : ''}>${esc(item.key)} · ${esc(item.title)}</option>`).join('')}
         </select>
       </div>
       ${fold('links', 'Connection records', String(connections.length), connectionList, open.has('links'))}
+      ${trailFold(node.id, open)}
       ${fold('history', 'History', record ? (record.edits ? plural(record.edits, 'edit') : 'no edits') : '', historyBody(node.id), open.has('history'))}
       ${fold('file', 'Coverage and sources', '', fileBody, open.has('file'))}`;
   }
@@ -1558,6 +1597,12 @@
     const target = event.target instanceof Element ? event.target : null;
     const slot = target?.closest('#policyNodeRecord');
     if (!slot) return;
+    const trail = target.closest('[data-trail-k]');
+    if (trail) {
+      event.stopPropagation();
+      window.rushAudit?.open(Number(trail.dataset.trailK));
+      return;
+    }
     const version = target.closest('[data-version]');
     if (version) {
       event.stopPropagation();

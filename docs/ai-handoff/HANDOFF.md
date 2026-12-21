@@ -4,6 +4,12 @@
 
 > Newest notes first. Everything below the next horizontal rule is the July handoff and is historical.
 
+**README links (20 December 2026):** the README's "Where to start" table linked the local server (`127.0.0.1:8876`), so every link failed on GitHub. Each row now opens a section of the new [web app guide](../web-app-guide.md), which names the view's menu place and address, links it on the hosted site and points to the deeper docs. A Prompt lab row was added. The "local About" link in the README's opening became plain text. Branch `claude/project-thread-4p19t3`, docs only. Left: when a view is renamed or its address changes, update the guide's table and section with it.
+
+**Also in flight (20 December 2026):** the web UI's ninth round, growth and audit trails in the Prompt lab (the History part is now Audit, the graph rings what each cycle changed, the tree has a split trail; Play and a guideline's history follow the picked run, and the graph opens on the run's own version; a 2D plot of recall against false positives with the guidelines learned at each step, the recall and FPR gate in the case file, and an About section on why the gate left F1; the site now names the image sets development (training and validation) and benchmark), on the same branch and pull request as the eighth. Read "Ninth round" in [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md).
+
+**Earlier (19 December 2026):** the web UI's eighth round, a new look with light as the default, a four-item menu and one graph view in the Prompt lab. Branch `claude/project-thread-q6v8xe`, restarted from `main` at `2f9c677`, in its own pull request, front end only, not released. Read "Eighth round" in [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) before touching `web/`.
+
 **Branch:** `claude/project-thread-g78v7o`, pull request 2. Merged into `main` on 19 December 2026 as `695b00b`, at Attila's word. Not deployed: the site still serves the earlier build with Helium as the default Gemini judge.
 **Base:** `main` at `9adf51a`, merged in on 19 December. That is the Mac mini's dark build (`claude/mini-live-build` at `07486c1`) plus the site redesign, the Prompt lab and the public-repository scrub. Read [HANDOFF-ui-design-system.md](HANDOFF-ui-design-system.md) for the front end and [HANDOFF-mini-live-build.md](HANDOFF-mini-live-build.md) for how the tree relates to the Mac mini.
 **Author:** Claude (Fable 5.2), working in a cloud checkout with no access to the Mac mini and no provider keys. No provider was called.

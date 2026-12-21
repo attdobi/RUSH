@@ -17,16 +17,98 @@ Endpoints (dispatched from handlers_runs.handle_api):
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable, Mapping
 
 from pipeline import experiment as exp
 
 from ._safety import APIError
 
 
-def handle_list_experiments(repo_root: Path | str) -> tuple[int, dict[str, Any]]:
-    return 200, {"experiments": exp.list_experiments(repo_root)}
+# A run whose record still says running can be one that stopped without
+# finishing: its job died with the server, or a command-line run was killed.
+# (Attila, 2026-12-20, on MNIST run #10 from July: "It says running".) A run is
+# called stalled when the job that started it is no longer alive, or, for a
+# run no job of this server knows (started from the command line), when its
+# record has not changed for STALL_AFTER_S seconds.
+LIVE_STATUSES = ("running", "open")
+STALL_AFTER_S = 2 * 3600
+
+
+def _parse_utc(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def last_activity_at(state: Mapping[str, Any]) -> str | None:
+    """The newest time stamp in a run record (run level and every cycle)."""
+    stamps: list[Any] = [state.get("updated_at"), state.get("started_at")]
+    for cycle in state.get("cycles") or []:
+        if isinstance(cycle, Mapping):
+            stamps += [cycle.get("closed_at"), cycle.get("started_at")]
+    parsed = [(when, raw) for raw in stamps if (when := _parse_utc(raw)) is not None]
+    return max(parsed)[1] if parsed else None
+
+
+def annotate_liveness(
+    entry: dict[str, Any],
+    state: Mapping[str, Any],
+    jobs: Iterable[Mapping[str, Any]] | None,
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Add ``last_activity_at`` and ``stalled`` to a run that says it is running."""
+    if entry.get("status") not in LIVE_STATUSES:
+        return
+    last = last_activity_at(state)
+    entry["last_activity_at"] = last
+    exp_id = entry.get("experiment_id") or state.get("experiment_id")
+    job = next((j for j in (jobs or []) if j.get("experiment_id") == exp_id), None)
+    if job is not None:
+        entry["stalled"] = not bool(job.get("running"))
+        if entry["stalled"]:
+            _count_closed_cycles(entry, state)
+        return
+    when = _parse_utc(last)
+    now = now or datetime.now(timezone.utc)
+    entry["stalled"] = when is None or (now - when).total_seconds() > STALL_AFTER_S
+    if entry["stalled"]:
+        _count_closed_cycles(entry, state)
+
+
+def _count_closed_cycles(entry: dict[str, Any], state: Mapping[str, Any]) -> None:
+    """A stalled run's open cycle never tried its edit: count only the cycles that closed."""
+    if "cycles_done" not in entry:
+        return
+    cycles = state.get("cycles") or []
+    entry["cycles_done"] = sum(
+        1 for c in cycles
+        if isinstance(c, Mapping) and isinstance(c.get("k"), int) and c["k"] >= 1
+        and c.get("status") not in ("open", "stopped")
+    )
+
+
+def handle_list_experiments(
+    repo_root: Path | str,
+    jobs_fn: Callable[[], Iterable[Mapping[str, Any]]] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    entries = exp.list_experiments(repo_root)
+    live = [e for e in entries if e.get("status") in LIVE_STATUSES]
+    if live:
+        jobs = list(jobs_fn()) if jobs_fn else []
+        for entry in live:
+            try:
+                state = exp.load_state(repo_root, str(entry.get("experiment_id")))
+            except (FileNotFoundError, ValueError, OSError, json.JSONDecodeError):
+                state = entry
+            annotate_liveness(entry, state, jobs)
+    return 200, {"experiments": entries}
 
 
 def _genai_manifests_dir() -> Path:
@@ -211,7 +293,9 @@ def _public_manifest_path(manifest: Path, repo_root: Path) -> str:
 
 
 def handle_get_experiment(
-    repo_root: Path | str, experiment_id: str
+    repo_root: Path | str,
+    experiment_id: str,
+    jobs_fn: Callable[[], Iterable[Mapping[str, Any]]] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     try:
         exp.validate_experiment_id(experiment_id)
@@ -223,6 +307,8 @@ def handle_get_experiment(
         raise APIError(
             404, "not_found", f"unknown experiment: {experiment_id}"
         ) from excinfo
+    if state.get("status") in LIVE_STATUSES:
+        annotate_liveness(state, state, list(jobs_fn()) if jobs_fn else [])
     return 200, state
 
 
