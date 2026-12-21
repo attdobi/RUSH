@@ -244,6 +244,10 @@ An experimental version lives in `policy-graph/<area>/v<run>.<k>/`. Inspect it t
 
 Use an LM Studio OpenAI compatible server. Set `RUSH_LOCAL_BASE_URL` when it differs from `http://127.0.0.1:1234/v1`. Confirm loaded identifiers with `curl http://127.0.0.1:1234/v1/models`. The GPU bridge and embedding service can be offline independently of RUSH.
 
+### Learning with 20 or 40 training images
+
+The [GenAI schedule comparison](docs/kg-schedules.md) tests four steps of 20 training images against two of 40. Each of the three judges sees up to 10 images per call. The writer sees up to 10 challenging examples and 5 correct controls per step. Select GenAI → Results → Findings to inspect each proposal, its training check, the validation comparison and any repeated readings. The [aggregate download](web/kg-schedules.json) includes the component run IDs. The protected benchmark stayed sealed.
+
 ### Token costs and batching
 
 OpenAI, Gemini and Anthropic standard KG judges each send one policy followed by image blocks with temporary IDs. The model returns one JSON item per image. A missing, duplicate or invalid answer is recorded as an error for the affected image. A failed batch never fans out into individual retries. A short final group may be smaller than the limit. A one-item recheck can still require one image. The ledger prices each request once at its full context tier and allocates usage across the images, including paid failures. Keep unanswered counts beside quality metrics. See [the image selection and gate logic](docs/drafter-and-gate.md).

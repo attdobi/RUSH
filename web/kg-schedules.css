@@ -1,0 +1,58 @@
+/* GenAI training schedules. Keep the two measurements and the decision visible together. */
+#kg-schedules {
+  container-type:inline-size;min-width:0;padding:clamp(14px,2.4vw,28px);
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);
+  font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#kg-schedules:empty {display:none}
+#kg-schedules .kg-meta {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;
+  color:var(--nav-ink);font-size:15px;font-weight:620
+}
+#kg-schedules a {color:inherit;text-decoration:underline;text-underline-offset:3px}
+#kg-schedules h3 {font-size:clamp(20px,1.8vw,24px);letter-spacing:-.015em;line-height:1.28;margin:10px 0 0;font-weight:650}
+#kg-schedules h4 {font-size:17px;line-height:1.35;margin:0;font-weight:650}
+#kg-schedules p {margin:8px 0 0;color:var(--muted);font-size:inherit;line-height:1.5;text-wrap:pretty}
+#kg-schedules b {font-weight:620;color:var(--text)}
+#kg-schedules .kg-takeaway {font-weight:610;color:var(--text)}
+#kg-schedules .kg-runs {display:grid;gap:14px;grid-template-columns:minmax(0,1fr);margin:16px 0}
+#kg-schedules .kg-run {min-width:0;background:var(--well);border-radius:var(--r-md);padding:clamp(12px,1.6vw,20px);font-size:15px}
+#kg-schedules table {display:table;width:100%;border-collapse:collapse;margin:12px 0;font-size:15px}
+#kg-schedules th,#kg-schedules td {padding:6px 0 6px 5px;text-align:right;font-weight:600}
+#kg-schedules th:first-child {padding-left:0;text-align:left}
+#kg-schedules tbody th {font-weight:480;color:var(--muted)}
+#kg-schedules thead th {border-bottom:1px solid var(--line);vertical-align:bottom}
+#kg-schedules .kg-up,#kg-schedules .kg-down {display:inline-block;border-radius:var(--r-xs);padding:1px 5px}
+#kg-schedules .kg-up {color:var(--good-ink);background:var(--good-fill)}
+#kg-schedules .kg-down {color:var(--risk-ink);background:var(--risk-fill)}
+#kg-schedules .kg-run details {border-top:1px solid var(--line)}
+#kg-schedules details[open] {padding-bottom:12px}
+#kg-schedules summary {display:list-item;list-style-position:inside;cursor:pointer;padding:11px 0;color:var(--nav-ink);font-weight:620}
+#kg-schedules :is(a,summary):focus-visible {outline:2px solid var(--nav-ink);outline-offset:3px}
+#kg-schedules .kg-shift,#kg-schedules .kg-reader div {
+  display:flex;flex-wrap:wrap;gap:2px 15px;margin-top:3px;color:var(--muted);font-size:15px;font-weight:460
+}
+#kg-schedules .kg-shift b,#kg-schedules .kg-reader b {white-space:nowrap}
+#kg-schedules .kg-reader {margin-top:7px;padding:9px;border-radius:var(--r-sm);background:var(--panel)}
+#kg-schedules .kg-reader > b {white-space:normal}
+#kg-schedules .kg-reason {margin-top:0;color:var(--text)}
+#kg-schedules ul {margin:4px 0 12px;padding-left:20px}
+#kg-schedules li + li {margin-top:6px}
+#kg-schedules .kg-id {font-size:14px}
+#kg-schedules code {font:500 14px/1.45 var(--mono);overflow-wrap:anywhere;white-space:normal}
+#kg-schedules .kg-reliability {border-top:1px solid var(--line);padding-top:16px}
+@container (max-width:315px) {
+  #kg-schedules table {font-size:14px}
+  #kg-schedules .kg-run {padding-inline:9px}
+}
+@container (min-width:650px) {
+  #kg-schedules .kg-runs {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+}
+#kg-schedules .kg-training {display:block;margin-top:5px;font-size:14px;font-weight:500;color:var(--text)}
+#kg-schedules .kg-dots {display:inline-flex;flex-wrap:wrap;gap:3px;max-width:100%;vertical-align:middle}
+#kg-schedules .kg-dots i {display:block;width:8px;height:8px;border-radius:50%;background:var(--good-ink)}
+#kg-schedules .kg-wrong i {background:var(--risk-ink)}
+#kg-schedules .kg-repeat {table-layout:fixed;font-size:14px}
+#kg-schedules .kg-repeat th:first-child {width:29%}
+#kg-schedules .kg-repeat thead th {vertical-align:bottom}
+#kg-schedules .kg-repeat th,#kg-schedules .kg-repeat td {padding-inline:1px}

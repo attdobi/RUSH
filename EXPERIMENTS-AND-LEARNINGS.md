@@ -4,6 +4,18 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## GenAI knowledge graph training on 21 December 2026
+
+The [schedule comparison and recheck plot](docs/kg-schedules.md) use development data only. Four groups of 20 and two of 40 used the same 80 training images in the same order, the same 200 validation images and up to ten images per API call. [Aggregate records](web/kg-schedules.json) include each child pass, request sizes, cost, writer inputs by count and validation decisions. See GenAI → Results → Findings.
+
+| Run | What happened | Estimated USD |
+| --- | --- | ---: |
+| `20261221T195818-9825bd13` | Haiku structured reply check. The same 20 groups yielded 200 usable votes and no parse failures. | 0.06344 |
+| `exp-20261221T195943-21fe75` | Run 12 · 4 × 20. Two of four edits reached validation. Neither passed. KG v0.1 stayed at 70 catches and three false alarms. | 1.91348 |
+| `exp-20261221T200010-ee6164` | Run 13 · 2 × 40. Both edits stopped during training. KG v0.1 stayed at 73 catches and one false alarm. | 0.99765 |
+
+The unchanged starting passes differed on 13 images. In run 12 step 2, the first reading gave 11 fixes and four new errors. Rechecking the 15 changed cases under both policies left zero fixes and one new error. Rechecks changed the groups seen together. Check this effect before attributing a gain to the prompt. All 1,440 scheduled Haiku votes were usable across the check and both runs.
+
 ## Images per API request on 21 December 2026
 
 **GenAI development validation only.** The [paired study](docs/image-batching.md) held KG v0.1 fixed. Each round reused the same 100 AI images and 100 real photos. A majority requires two matching votes. Results → GenAI findings shows the [aggregate records](web/image-batching.json), including costs, cache usage and unanswered cases by judge. The last row checked caching separately on 30 of the same images.

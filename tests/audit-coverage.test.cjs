@@ -9,6 +9,7 @@ const index = JSON.parse(read('web/audit-coverage.json'));
 const apo = JSON.parse(read('web/apo-comparison.json'));
 const decisions = JSON.parse(read('web/decisions-audit.json'));
 const batching = JSON.parse(read('web/image-batching.json'));
+const schedules = JSON.parse(read('web/kg-schedules.json'));
 const baseline = read('docs/zero-shot-baseline.md');
 const log = read('EXPERIMENTS-AND-LEARNINGS.md');
 const areas = {Generative_AI: 'genai', MNIST_Digits: 'mnist'};
@@ -37,6 +38,8 @@ for (const [area, demo] of Object.entries(areas)) {
     assert.deepEqual(new Set(bySource('apo')), new Set([...controls, ...pilots]));
     assert.deepEqual(new Set(bySource('decisions')),
       new Set(decisions.runs.filter(r => r.area === area).map(r => r.run_id)));
+    const study = [schedules.haiku.run_id, ...schedules.runs.map(r => r.experiment_id)];
+    assert.deepEqual(new Set(bySource('schedules')), new Set(schedules.area === area ? study : []));
     const grouped = [...batching.passes, batching.cache_check].map(r => r.run_id);
     assert.deepEqual(new Set(bySource('batching')), new Set(batching.area === area ? grouped : []));
     for (const id of bySource('baseline')) assert.ok(baseline.includes(id));

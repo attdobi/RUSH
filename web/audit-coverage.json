@@ -15,6 +15,8 @@
       {"id": "texp-20261220T063458-d47958", "label": "Decision tree · 200 validation images"}
     ],
     "summaries": [
+      {"source": "schedules", "label": "GenAI KG training · 4 × 20 and 2 × 40", "ids": ["exp-20261221T195943-21fe75", "exp-20261221T200010-ee6164"]},
+      {"source": "schedules", "label": "Haiku 5.5 · Structured replies on the same 20 groups", "ids": ["20261221T195818-9825bd13"]},
       {"source": "batching", "label": "10 or 20 images per request · Two rounds", "ids": ["20261221T182202-0dfb2b95", "20261221T182328-d354d68c", "20261221T182507-1109ac54", "20261221T182639-9e1312a6"]},
       {"source": "batching", "label": "Luna · Reuse the policy across three different image groups", "ids": ["20261221T182817-82cd6e89"]},
       {"source": "apo", "label": "Knowledge graph 8 · Development only", "ids": ["exp-20261221T151534-722bba"]},
