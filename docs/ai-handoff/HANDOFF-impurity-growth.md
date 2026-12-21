@@ -4,10 +4,10 @@ Written 2026-12-20 (evening, UTC) by the thread "Design impurity-based tree and 
 
 ## Where it stands
 
-- PR 10 on `attdobi/RUSH`, branch `claude/project-thread-e3gvoa`. Its base is PR 7's branch `claude/project-thread-8i5h30` (the tree-vs-graph experiment), not `main`. PR 7's commits up to `763c629` are merged in (branch tip `b2ba47a` or later). Neither PR is merged or released; that needs Attila's go-ahead.
-- `python -m pytest -q` from the repository root gives 1,158 passed, 3 skipped (`python -m pytest -q tests` alone: 1,116). `tests/test_public_hygiene.py` passes.
+- PR 10 on `attdobi/RUSH`, branch `claude/project-thread-e3gvoa`, base `main` since 2026-12-21 03:3x UTC (PR 7 was merged into main as `0df7157`; main is merged into this branch). PR 10 is not merged or released; that needs Attila's go-ahead.
+- `python -m pytest -q` from the repository root gives 1,168 passed, 3 skipped (`python -m pytest -q tests` alone: 1,126). `tests/test_public_hygiene.py` passes.
 - **No paid call was made by this branch.** Every number below comes from run folders already paid for, read again without new calls, or from `--estimate`.
-- Ownership: PR 7's thread ("Set up tree versus graph experiment") owns the graph loop (`scripts/run_experiment.py`, `pipeline/experiment/__init__.py`), the providers, the gate code and the runbook. This branch owns `pipeline/tree/boost*.py`, `pipeline/tree/drafter_quality.py`, `pipeline/experiment/purity.py`, `pipeline/experiment/soft_gate.py` and the tree drafter fixes. Merge PR 7 into this branch with `git merge` (never rebase or force-push), and tell that thread when its files change here.
+- Ownership: PR 7's thread ("Set up tree versus graph experiment") owns the graph loop (`scripts/run_experiment.py`, `pipeline/experiment/__init__.py`), the providers, the gate code and the runbook. This branch owns `pipeline/tree/boost*.py`, `pipeline/tree/drafter_quality.py`, `pipeline/experiment/purity.py`, `pipeline/experiment/soft_gate.py` and the tree drafter fixes. Merge main into this branch with `git merge` (never rebase or force-push), and tell that thread when its files change here.
 
 ## What Attila decided
 
