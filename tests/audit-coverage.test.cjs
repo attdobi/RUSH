@@ -9,6 +9,7 @@ const index = JSON.parse(read('web/audit-coverage.json'));
 const apo = JSON.parse(read('web/apo-comparison.json'));
 const decisions = JSON.parse(read('web/decisions-audit.json'));
 const batching = JSON.parse(read('web/image-batching.json'));
+const growth = JSON.parse(read('web/kg-growth.json'));
 const rules = JSON.parse(read('web/rule-study.json'));
 const anchors = JSON.parse(read('web/anchor-study.json'));
 const repeatability = JSON.parse(read('web/repeatability.json'));
@@ -41,6 +42,8 @@ for (const [area, demo] of Object.entries(areas)) {
     assert.deepEqual(new Set(bySource('apo')), new Set([...controls, ...pilots]));
     assert.deepEqual(new Set(bySource('decisions')),
       new Set(decisions.runs.filter(r => r.area === area).map(r => r.run_id)));
+    const growthIds = [growth.experiment_id, ...[...growth.passes, ...(growth.replay?.passes || [])].map(p => p.run_id)];
+    assert.deepEqual(new Set(bySource('growth')), new Set(growth.area === area ? growthIds : []));
     assert.deepEqual(new Set(bySource('rules')), new Set(rules.area === area ? rules.passes.map(p => p.id) : []));
     const focused = anchors.passes.map(p => p.id);
     assert.deepEqual(new Set(bySource('anchors')), new Set(anchors.area === area ? focused : []));

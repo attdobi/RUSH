@@ -4,6 +4,45 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## GenAI graph growth on 21 December 2026
+
+**[Five steps of GenAI prompt optimization](docs/kg-growth.md)** · [Plot](docs/kg-growth.svg) · [Audit](web/kg-growth.json). Only one of nine scored drafts improved training decisions. After rechecks, it caught 73 of 100 AI images, down from 75, with one false alarm in both cases. No edit passed. Combining five proposals grew the graph from 17 to 20 nodes. Across three paired readings, mean recall rose from 69.7% to 70.3%, but the false positive rate rose from 1% to 3%. False alarms increased every time. The benchmark remained closed.
+
+Run 14 `exp-20261221T220340-71cdfd` used 80 training images in five batches of 16. All scores below use development data. The estimated total of **$4.3352** includes $1.3709 for writing, $0.9367 for judging in the original run and $2.0275 for the separate replay. The first replay comparison reused the original starting score without another charge. See Results → GenAI → Findings → Follow five graph steps.
+
+| Run ID | Study | Step | Purpose | Images | Estimated USD |
+|---|---|---:|---|---:|---:|
+| `20261221T220340-320c898d` | Run 14 | 0 | Starting policy | 200 | 0.220431 |
+| `20261221T220459-b9e86d64` | Run 14 | 1 | Training | 16 | 0.017989 |
+| `20261221T220533-6a8e4110` | Run 14 | 1 | Training with draft 2 | 16 | 0.021678 |
+| `20261221T220549-53774450` | Run 14 | 2 | Training | 16 | 0.017545 |
+| `20261221T220613-d83eecfa` | Run 14 | 2 | Training with draft 1 | 16 | 0.021872 |
+| `20261221T220639-b5032f5f` | Run 14 | 2 | Training with draft 2 | 16 | 0.021055 |
+| `20261221T220657-8632860b` | Run 14 | 2 | Validation with candidate | 200 | 0.215565 |
+| `20261221T220820-9bed51e9` | Run 14 | 2 | Recheck current · reading 2 | 60 | 0.057397 |
+| `20261221T220931-fdad4a54` | Run 14 | 2 | Recheck current · reading 3 | 60 | 0.053920 |
+| `20261221T220856-b28f3d60` | Run 14 | 2 | Recheck candidate · reading 2 | 60 | 0.057259 |
+| `20261221T221003-6c96a38c` | Run 14 | 2 | Recheck candidate · reading 3 | 60 | 0.051362 |
+| `20261221T221037-8a4776b6` | Run 14 | 3 | Training | 16 | 0.017268 |
+| `20261221T221103-8ad0185b` | Run 14 | 3 | Training with draft 1 | 16 | 0.021565 |
+| `20261221T221132-4cec0eaa` | Run 14 | 3 | Training with draft 2 | 16 | 0.023079 |
+| `20261221T221152-819ccb98` | Run 14 | 4 | Training | 16 | 0.016340 |
+| `20261221T221215-456d9e28` | Run 14 | 4 | Training with draft 1 | 16 | 0.022122 |
+| `20261221T221244-d4deae0a` | Run 14 | 4 | Training with draft 2 | 16 | 0.020976 |
+| `20261221T221302-d57463ed` | Run 14 | 5 | Training | 16 | 0.017523 |
+| `20261221T221328-4829b342` | Run 14 | 5 | Training with draft 1 | 16 | 0.021400 |
+| `20261221T221352-337f1c2d` | Run 14 | 5 | Training with draft 2 | 16 | 0.020403 |
+| `20261221T221435-171f7c78` | Replay | 1 | Cumulative replay | 200 | 0.215024 |
+| `20261221T221437-53a5e7f0` | Replay | 2 | Cumulative replay | 200 | 0.215125 |
+| `20261221T221439-455aa5e1` | Replay | 3 | Cumulative replay | 200 | 0.217037 |
+| `20261221T221441-b4361602` | Replay | 4 | Cumulative replay · excluded, 8 unmatched image IDs | 200 | 0.215019 |
+| `20261221T221659-51756fa7` | Replay | 4 | Cumulative replay · full retry | 200 | 0.177558 |
+| `20261221T221623-4c506e53` | Replay | 5 | Cumulative replay | 200 | 0.216803 |
+| `20261221T221625-35e1b8ce` | Replay | 0 | Starting policy · reading 2 | 200 | 0.210474 |
+| `20261221T221628-a014138a` | Replay | 5 | Final replay · reading 2 | 200 | 0.186449 |
+| `20261221T221856-bab4ae66` | Replay | 0 | Starting policy · reading 3 | 200 | 0.192601 |
+| `20261221T221853-d7bc263f` | Replay | 5 | Final replay · reading 3 | 200 | 0.181383 |
+
 ## GenAI one-rule drafting on 21 December 2026
 
 [Study and plot](docs/rule-study.md) · [Aggregate results and costs](web/rule-study.json) · Results → GenAI → Findings → Explore six rule proposals.

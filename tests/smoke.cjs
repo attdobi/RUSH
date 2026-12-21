@@ -420,6 +420,38 @@ async function testScreen(browser, width, height) {
     await fit('direct rule study link after the other reports load');
     const position = await at('.fx-direct + #rule-study').boundingBox();
     assert.ok(position && position.y >= 0 && position.y < height / 2, 'direct link still on screen');
+    await go('/web/?demo=genai#kg-growth');
+    const growth = at('#kg-growth');
+    await growth.locator('.growth-chart').first().waitFor();
+    await page.waitForTimeout(450);
+    await fit('GenAI growth chart');
+    const growthBox = await growth.boundingBox();
+    assert.ok(growthBox && growthBox.y >= 0 && growthBox.y < height / 2, 'direct link for the five steps');
+    assert.equal(await growth.locator('.growth-chart').count(), 2);
+    assert.equal(await growth.locator('.growth-pick').count(), 5);
+    assert.doesNotMatch(await growth.textContent(), /undefined|NaN|dev_golden_|sample_id/);
+    assert.match(await growth.locator('a[download]').first().getAttribute('href'), /kg-growth\.json/);
+    await shot('growth');
+    for (const mode of ['growth', 'replay']) {
+      if (mode === 'replay' && !await growth.locator('.replay-chart').count()) continue;
+      const pick = i => growth.locator('.' + mode + '-pick[data-step="' + i + '"]');
+      const detail = growth.locator('.' + mode + '-detail');
+      await pick(1).click();
+      const first = await detail.textContent();
+      await pick(5).click();
+      assert.notEqual(await detail.textContent(), first);
+      if (mode === 'replay') {
+        assert.match(await detail.locator('.growth-branch').textContent(), /Surface texture/);
+        assert.match(await detail.textContent(), /Fused portrait edges/);
+        await detail.evaluate(el => el.scrollIntoView({block:'center'}));
+        await page.waitForTimeout(350);
+        await shot('replay-node');
+      }
+      await growth.locator('.' + mode + '-chart').first().evaluate(el => el.scrollIntoView({block:'center'}));
+      await page.waitForTimeout(350);
+      await shot(mode + '-rates');
+      await fit(mode + ' plots and details');
+    }
     await go('/web/?demo=genai#findings');
     await at('#findings-versus').waitFor();
     assert.match(await at('#findings-title').textContent(), /GenAI/);
@@ -562,6 +594,7 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.apo-tree').count(), 0);
     assert.equal(await at('.apo-development').count(), 0);
     assert.equal(await at('#image-batching').count(), 0);
+    assert.equal(await at('#kg-growth').count(), 0);
     assert.equal(await at('#rule-study').count(), 0);
     assert.equal(await at('#anchor-study').count(), 0);
     assert.equal(await at('#repeatability').count(), 0);

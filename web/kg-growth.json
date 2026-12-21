@@ -1,0 +1,2361 @@
+{
+  "schema": "rush.kg-growth/1",
+  "area": "Generative_AI",
+  "experiment_id": "exp-20261221T220340-71cdfd",
+  "run_number": 14,
+  "plan": "a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9",
+  "summary": "Only one of nine scored drafts improved training decisions. After rechecks, it caught 73 of 100 AI images, down from 75, with one false alarm in both cases. No edit passed.",
+  "start_nodes": 17,
+  "start_edges": 30,
+  "final_nodes": 17,
+  "final_edges": 30,
+  "steps": [
+    {
+      "iteration": 1,
+      "kept": false,
+      "reason": "The rule introduced at least as many training errors as it corrected.",
+      "rules": [
+        "Check whether hair melts into nearby features at the same focal depth when skin looks waxy."
+      ],
+      "cost_usd": 0.327664,
+      "drafter_cost_usd": 0.287997,
+      "attempts": 2,
+      "invalid_attempts": 1,
+      "anchors": {
+        "errors": 6,
+        "correct": 5,
+        "panel_errors": 1,
+        "minority_errors": 5
+      },
+      "screens": [
+        {
+          "attempt": 2,
+          "rule": "Check whether hair melts into nearby features at the same focal depth when skin looks waxy.",
+          "nodes": 17,
+          "edges": 30,
+          "node": "Waxy skin",
+          "parent": null,
+          "added": false,
+          "fixed": 0,
+          "newly_wrong": 1,
+          "passed": false,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 15,
+              "caught": 9,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 13,
+              "caught": 7,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 14,
+              "caught": 9,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 13,
+              "caught": 8,
+              "false_alarms": 1,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 14,
+              "caught": 8,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 12,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 13,
+              "caught": 8,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 14,
+              "caught": 8,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ]
+        }
+      ],
+      "feedback_steps": 0,
+      "training": {
+        "attempt": 2,
+        "rule": "Check whether hair melts into nearby features at the same focal depth when skin looks waxy.",
+        "nodes": 17,
+        "edges": 30,
+        "node": "Waxy skin",
+        "parent": null,
+        "added": false,
+        "fixed": 0,
+        "newly_wrong": 1,
+        "passed": false,
+        "before": [
+          {
+            "model": "panel",
+            "correct": 15,
+            "caught": 9,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 13,
+            "caught": 7,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 14,
+            "caught": 9,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 13,
+            "caught": 8,
+            "false_alarms": 1,
+            "unanswered": 0
+          }
+        ],
+        "after": [
+          {
+            "model": "panel",
+            "correct": 14,
+            "caught": 8,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 12,
+            "caught": 6,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 13,
+            "caught": 8,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 14,
+            "caught": 8,
+            "false_alarms": 0,
+            "unanswered": 0
+          }
+        ]
+      },
+      "rows": [],
+      "candidate_nodes": 17,
+      "candidate_edges": 30,
+      "version": "v0.1"
+    },
+    {
+      "iteration": 2,
+      "kept": false,
+      "reason": "Neither recall nor the false positive rate improved.",
+      "rules": [
+        "Trace each limb from its attachment to its tip. Look for impossible joints or fused branches."
+      ],
+      "cost_usd": 0.787881,
+      "drafter_cost_usd": 0.291906,
+      "attempts": 2,
+      "invalid_attempts": 0,
+      "anchors": {
+        "errors": 8,
+        "correct": 5,
+        "panel_errors": 4,
+        "minority_errors": 4
+      },
+      "screens": [
+        {
+          "attempt": 1,
+          "rule": "Check whether repeated scales, feathers or hairs follow real anatomical contours.",
+          "nodes": 18,
+          "edges": 31,
+          "node": "Animal patterns",
+          "parent": "Repeated details",
+          "added": true,
+          "fixed": 0,
+          "newly_wrong": 0,
+          "passed": false,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 12,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 10,
+              "caught": 4,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 13,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 12,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 12,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 10,
+              "caught": 4,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 11,
+              "caught": 5,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 12,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ]
+        },
+        {
+          "attempt": 2,
+          "rule": "Trace each limb from its attachment to its tip. Look for impossible joints or fused branches.",
+          "nodes": 17,
+          "edges": 30,
+          "node": "Authentic photo",
+          "parent": null,
+          "added": false,
+          "fixed": 1,
+          "newly_wrong": 0,
+          "passed": true,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 12,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 10,
+              "caught": 4,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 13,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 12,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 13,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 12,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 11,
+              "caught": 5,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 13,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ]
+        }
+      ],
+      "feedback_steps": 1,
+      "training": {
+        "attempt": 2,
+        "rule": "Trace each limb from its attachment to its tip. Look for impossible joints or fused branches.",
+        "nodes": 17,
+        "edges": 30,
+        "node": "Authentic photo",
+        "parent": null,
+        "added": false,
+        "fixed": 1,
+        "newly_wrong": 0,
+        "passed": true,
+        "before": [
+          {
+            "model": "panel",
+            "correct": 12,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 10,
+            "caught": 4,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 13,
+            "caught": 6,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 12,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          }
+        ],
+        "after": [
+          {
+            "model": "panel",
+            "correct": 13,
+            "caught": 6,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 12,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 11,
+            "caught": 5,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 13,
+            "caught": 6,
+            "false_alarms": 0,
+            "unanswered": 0
+          }
+        ]
+      },
+      "rows": [
+        {
+          "model": "panel",
+          "correct": 172,
+          "caught": 73,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 142,
+          "caught": 43,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 152,
+          "caught": 75,
+          "false_alarms": 23,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 172,
+          "caught": 76,
+          "false_alarms": 4,
+          "unanswered": 0
+        }
+      ],
+      "candidate_nodes": 17,
+      "candidate_edges": 30,
+      "baseline": [
+        {
+          "model": "panel",
+          "correct": 173,
+          "caught": 74,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 140,
+          "caught": 41,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 155,
+          "caught": 76,
+          "false_alarms": 21,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 181,
+          "caught": 82,
+          "false_alarms": 1,
+          "unanswered": 0
+        }
+      ],
+      "initial_baseline": [
+        {
+          "model": "panel",
+          "correct": 174,
+          "caught": 75,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 141,
+          "caught": 42,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 155,
+          "caught": 76,
+          "false_alarms": 21,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 181,
+          "caught": 82,
+          "false_alarms": 1,
+          "unanswered": 0
+        }
+      ],
+      "first_reading": [
+        {
+          "model": "panel",
+          "correct": 171,
+          "caught": 73,
+          "false_alarms": 2,
+          "unanswered": 0
+        },
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 140,
+          "caught": 42,
+          "false_alarms": 2,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 152,
+          "caught": 75,
+          "false_alarms": 23,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 172,
+          "caught": 76,
+          "false_alarms": 4,
+          "unanswered": 0
+        }
+      ],
+      "rechecked": 7,
+      "recheck_group_images": 60,
+      "initial_fixed": 2,
+      "initial_wrong": 5,
+      "fixed": 2,
+      "newly_wrong": 3,
+      "sign_p": 0.8125,
+      "version": "v0.1"
+    },
+    {
+      "iteration": 3,
+      "kept": false,
+      "reason": "The rule introduced at least as many training errors as it corrected.",
+      "rules": [
+        "Check for incompatible edges or branching grid lines across an uninterrupted surface."
+      ],
+      "cost_usd": 0.359724,
+      "drafter_cost_usd": 0.297812,
+      "attempts": 2,
+      "invalid_attempts": 0,
+      "anchors": {
+        "errors": 8,
+        "correct": 5,
+        "panel_errors": 3,
+        "minority_errors": 5
+      },
+      "screens": [
+        {
+          "attempt": 1,
+          "rule": "Trace both edges of a rigid part. Look for fusion on only one side after ruling out occlusion or blur.",
+          "nodes": 18,
+          "edges": 31,
+          "node": "Edge continuity",
+          "parent": "Inconsistent perspective",
+          "added": true,
+          "fixed": 1,
+          "newly_wrong": 1,
+          "passed": false,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 13,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 9,
+              "caught": 2,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 15,
+              "caught": 8,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 12,
+              "caught": 6,
+              "false_alarms": 1,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 13,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 8,
+              "caught": 1,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 15,
+              "caught": 8,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 12,
+              "caught": 6,
+              "false_alarms": 1,
+              "unanswered": 0
+            }
+          ]
+        },
+        {
+          "attempt": 2,
+          "rule": "Check for incompatible edges or branching grid lines across an uninterrupted surface.",
+          "nodes": 17,
+          "edges": 30,
+          "node": "Inconsistent perspective",
+          "parent": null,
+          "added": false,
+          "fixed": 1,
+          "newly_wrong": 1,
+          "passed": false,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 13,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 9,
+              "caught": 2,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 15,
+              "caught": 8,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 12,
+              "caught": 6,
+              "false_alarms": 1,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 13,
+              "caught": 6,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 9,
+              "caught": 2,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 15,
+              "caught": 8,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 12,
+              "caught": 6,
+              "false_alarms": 1,
+              "unanswered": 0
+            }
+          ]
+        }
+      ],
+      "feedback_steps": 2,
+      "training": {
+        "attempt": 2,
+        "rule": "Check for incompatible edges or branching grid lines across an uninterrupted surface.",
+        "nodes": 17,
+        "edges": 30,
+        "node": "Inconsistent perspective",
+        "parent": null,
+        "added": false,
+        "fixed": 1,
+        "newly_wrong": 1,
+        "passed": false,
+        "before": [
+          {
+            "model": "panel",
+            "correct": 13,
+            "caught": 6,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 9,
+            "caught": 2,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 15,
+            "caught": 8,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 12,
+            "caught": 6,
+            "false_alarms": 1,
+            "unanswered": 0
+          }
+        ],
+        "after": [
+          {
+            "model": "panel",
+            "correct": 13,
+            "caught": 6,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 9,
+            "caught": 2,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 15,
+            "caught": 8,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 12,
+            "caught": 6,
+            "false_alarms": 1,
+            "unanswered": 0
+          }
+        ]
+      },
+      "rows": [],
+      "candidate_nodes": 17,
+      "candidate_edges": 30,
+      "version": "v0.1"
+    },
+    {
+      "iteration": 4,
+      "kept": false,
+      "reason": "The proposed rule changed no panel decisions on the training batch.",
+      "rules": [
+        "Look for the same detailed shape replacing parts with different functions or attachments."
+      ],
+      "cost_usd": 0.271388,
+      "drafter_cost_usd": 0.21195,
+      "attempts": 2,
+      "invalid_attempts": 0,
+      "anchors": {
+        "errors": 4,
+        "correct": 5,
+        "panel_errors": 1,
+        "minority_errors": 3
+      },
+      "screens": [
+        {
+          "attempt": 1,
+          "rule": "Separate digital art from generated images by checking whether repeated motifs fit their underlying structure.",
+          "nodes": 17,
+          "edges": 30,
+          "node": "Digital art and game renders",
+          "parent": null,
+          "added": false,
+          "fixed": 0,
+          "newly_wrong": 0,
+          "passed": false,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 13,
+              "caught": 4,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 14,
+              "caught": 4,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 11,
+              "caught": 2,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 14,
+              "caught": 4,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ]
+        },
+        {
+          "attempt": 2,
+          "rule": "Look for the same detailed shape replacing parts with different functions or attachments.",
+          "nodes": 18,
+          "edges": 31,
+          "node": "Reused shapes",
+          "parent": "Repeated details",
+          "added": true,
+          "fixed": 0,
+          "newly_wrong": 0,
+          "passed": false,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 13,
+              "caught": 4,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 14,
+              "caught": 4,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 14,
+              "caught": 4,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 14,
+              "caught": 4,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ]
+        }
+      ],
+      "feedback_steps": 3,
+      "training": {
+        "attempt": 2,
+        "rule": "Look for the same detailed shape replacing parts with different functions or attachments.",
+        "nodes": 18,
+        "edges": 31,
+        "node": "Reused shapes",
+        "parent": "Repeated details",
+        "added": true,
+        "fixed": 0,
+        "newly_wrong": 0,
+        "passed": false,
+        "before": [
+          {
+            "model": "panel",
+            "correct": 15,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 13,
+            "caught": 4,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 14,
+            "caught": 4,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 15,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          }
+        ],
+        "after": [
+          {
+            "model": "panel",
+            "correct": 15,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 14,
+            "caught": 4,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 14,
+            "caught": 4,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 15,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          }
+        ]
+      },
+      "rows": [],
+      "candidate_nodes": 18,
+      "candidate_edges": 31,
+      "version": "v0.1"
+    },
+    {
+      "iteration": 5,
+      "kept": false,
+      "reason": "The proposed rule changed no panel decisions on the training batch.",
+      "rules": [
+        "Check for sharp freckles over uniformly smooth skin. Look for matching fine texture across the face."
+      ],
+      "cost_usd": 0.340606,
+      "drafter_cost_usd": 0.28128,
+      "attempts": 2,
+      "invalid_attempts": 0,
+      "anchors": {
+        "errors": 6,
+        "correct": 5,
+        "panel_errors": 1,
+        "minority_errors": 5
+      },
+      "screens": [
+        {
+          "attempt": 1,
+          "rule": "Distinguish retouching and lens blur from smooth skin accompanied by hair fusing into ears or clothing.",
+          "nodes": 18,
+          "edges": 31,
+          "node": "Fused portrait edges",
+          "parent": "Surface texture",
+          "added": true,
+          "fixed": 0,
+          "newly_wrong": 1,
+          "passed": false,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 12,
+              "caught": 2,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 14,
+              "caught": 5,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 14,
+              "caught": 4,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 11,
+              "caught": 1,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 15,
+              "caught": 6,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 14,
+              "caught": 4,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ]
+        },
+        {
+          "attempt": 2,
+          "rule": "Check for sharp freckles over uniformly smooth skin. Look for matching fine texture across the face.",
+          "nodes": 17,
+          "edges": 30,
+          "node": "Waxy skin",
+          "parent": null,
+          "added": false,
+          "fixed": 0,
+          "newly_wrong": 0,
+          "passed": false,
+          "before": [
+            {
+              "model": "panel",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 12,
+              "caught": 2,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 14,
+              "caught": 5,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ],
+          "after": [
+            {
+              "model": "panel",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 12,
+              "caught": 2,
+              "false_alarms": 0,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 13,
+              "caught": 5,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 15,
+              "caught": 5,
+              "false_alarms": 0,
+              "unanswered": 0
+            }
+          ]
+        }
+      ],
+      "feedback_steps": 4,
+      "training": {
+        "attempt": 2,
+        "rule": "Check for sharp freckles over uniformly smooth skin. Look for matching fine texture across the face.",
+        "nodes": 17,
+        "edges": 30,
+        "node": "Waxy skin",
+        "parent": null,
+        "added": false,
+        "fixed": 0,
+        "newly_wrong": 0,
+        "passed": false,
+        "before": [
+          {
+            "model": "panel",
+            "correct": 15,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 12,
+            "caught": 2,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 14,
+            "caught": 5,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 15,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          }
+        ],
+        "after": [
+          {
+            "model": "panel",
+            "correct": 15,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 12,
+            "caught": 2,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 13,
+            "caught": 5,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 15,
+            "caught": 5,
+            "false_alarms": 0,
+            "unanswered": 0
+          }
+        ]
+      },
+      "rows": [],
+      "candidate_nodes": 17,
+      "candidate_edges": 30,
+      "version": "v0.1"
+    }
+  ],
+  "train_batch": 16,
+  "start": [
+    {
+      "model": "panel",
+      "correct": 174,
+      "caught": 75,
+      "false_alarms": 1,
+      "unanswered": 0
+    },
+    {
+      "model": "openai/gpt-6-luna-low",
+      "correct": 141,
+      "caught": 42,
+      "false_alarms": 1,
+      "unanswered": 0
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "correct": 155,
+      "caught": 76,
+      "false_alarms": 21,
+      "unanswered": 0
+    },
+    {
+      "model": "anthropic/claude-haiku-5-5-low",
+      "correct": 181,
+      "caught": 82,
+      "false_alarms": 1,
+      "unanswered": 0
+    }
+  ],
+  "final": [
+    {
+      "model": "panel",
+      "correct": 174,
+      "caught": 75,
+      "false_alarms": 1,
+      "unanswered": 0
+    },
+    {
+      "model": "openai/gpt-6-luna-low",
+      "correct": 141,
+      "caught": 42,
+      "false_alarms": 1,
+      "unanswered": 0
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "correct": 155,
+      "caught": 76,
+      "false_alarms": 21,
+      "unanswered": 0
+    },
+    {
+      "model": "anthropic/claude-haiku-5-5-low",
+      "correct": 181,
+      "caught": 82,
+      "false_alarms": 1,
+      "unanswered": 0
+    }
+  ],
+  "passes": [
+    {
+      "iteration": 0,
+      "role": "Starting policy",
+      "run_id": "20261221T220340-320c898d",
+      "images": 200,
+      "cost_usd": 0.22043148,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 20
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 20
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 20
+        }
+      }
+    },
+    {
+      "iteration": 1,
+      "role": "Training",
+      "run_id": "20261221T220459-b9e86d64",
+      "images": 16,
+      "cost_usd": 0.01798858,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 1,
+      "role": "Training with draft 2",
+      "run_id": "20261221T220533-6a8e4110",
+      "images": 16,
+      "cost_usd": 0.0216779,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "role": "Training",
+      "run_id": "20261221T220549-53774450",
+      "images": 16,
+      "cost_usd": 0.01754463,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "role": "Training with draft 1",
+      "run_id": "20261221T220613-d83eecfa",
+      "images": 16,
+      "cost_usd": 0.021871505,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "role": "Training with draft 2",
+      "run_id": "20261221T220639-b5032f5f",
+      "images": 16,
+      "cost_usd": 0.021054905,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "role": "Validation with candidate",
+      "run_id": "20261221T220657-8632860b",
+      "images": 200,
+      "cost_usd": 0.215565,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 20
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 20
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 20
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "role": "Recheck current \u00b7 reading 2",
+      "run_id": "20261221T220820-9bed51e9",
+      "images": 60,
+      "cost_usd": 0.057396615,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 6
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 6
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 6
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "role": "Recheck current \u00b7 reading 3",
+      "run_id": "20261221T220931-fdad4a54",
+      "images": 60,
+      "cost_usd": 0.05391954,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 6
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 6
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 6
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "role": "Recheck candidate \u00b7 reading 2",
+      "run_id": "20261221T220856-b28f3d60",
+      "images": 60,
+      "cost_usd": 0.05725903,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 6
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 6
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 6
+        }
+      }
+    },
+    {
+      "iteration": 2,
+      "role": "Recheck candidate \u00b7 reading 3",
+      "run_id": "20261221T221003-6c96a38c",
+      "images": 60,
+      "cost_usd": 0.051361605,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 6
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 6
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 6
+        }
+      }
+    },
+    {
+      "iteration": 3,
+      "role": "Training",
+      "run_id": "20261221T221037-8a4776b6",
+      "images": 16,
+      "cost_usd": 0.01726838,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 3,
+      "role": "Training with draft 1",
+      "run_id": "20261221T221103-8ad0185b",
+      "images": 16,
+      "cost_usd": 0.02156499,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 3,
+      "role": "Training with draft 2",
+      "run_id": "20261221T221132-4cec0eaa",
+      "images": 16,
+      "cost_usd": 0.023079265,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 4,
+      "role": "Training",
+      "run_id": "20261221T221152-819ccb98",
+      "images": 16,
+      "cost_usd": 0.016340205,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 4,
+      "role": "Training with draft 1",
+      "run_id": "20261221T221215-456d9e28",
+      "images": 16,
+      "cost_usd": 0.022122445,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 4,
+      "role": "Training with draft 2",
+      "run_id": "20261221T221244-d4deae0a",
+      "images": 16,
+      "cost_usd": 0.02097614,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 5,
+      "role": "Training",
+      "run_id": "20261221T221302-d57463ed",
+      "images": 16,
+      "cost_usd": 0.017523405,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 5,
+      "role": "Training with draft 1",
+      "run_id": "20261221T221328-4829b342",
+      "images": 16,
+      "cost_usd": 0.02140043,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    },
+    {
+      "iteration": 5,
+      "role": "Training with draft 2",
+      "run_id": "20261221T221352-337f1c2d",
+      "images": 16,
+      "cost_usd": 0.020402645,
+      "errors": 0,
+      "requests": {
+        "openai/gpt-6-luna-low": {
+          "10": 1,
+          "6": 1
+        },
+        "google/gemini-3.1-flash-lite": {
+          "10": 1,
+          "6": 1
+        },
+        "anthropic/claude-haiku-5-5-low": {
+          "10": 1,
+          "6": 1
+        }
+      }
+    }
+  ],
+  "final_version": "v0.1",
+  "drafter_cost_usd": 1.3709444,
+  "cost_usd": 2.3076931,
+  "replay": {
+    "steps": [
+      {
+        "iteration": 1,
+        "applied": true,
+        "rule": "Check whether hair melts into nearby features at the same focal depth when skin looks waxy.",
+        "nodes": 17,
+        "source_attempt": 2,
+        "policy_fingerprint": "8351e40fc524f1da4f268256544e3e159e6abe8cf02ce40ebde4f29b20fe5581",
+        "edges": 30,
+        "rows": [
+          {
+            "model": "panel",
+            "correct": 170,
+            "caught": 72,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 147,
+            "caught": 48,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 155,
+            "caught": 74,
+            "false_alarms": 19,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 175,
+            "caught": 78,
+            "false_alarms": 3,
+            "unanswered": 0
+          }
+        ]
+      },
+      {
+        "iteration": 2,
+        "applied": true,
+        "rule": "Check whether repeated scales, feathers or hairs follow real anatomical contours.",
+        "nodes": 18,
+        "source_attempt": 1,
+        "policy_fingerprint": "ff6945719dd4149e0ca82fe3625e90bde98dea89134b82a6e77352af34dabff4",
+        "edges": 31,
+        "rows": [
+          {
+            "model": "panel",
+            "correct": 174,
+            "caught": 75,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 140,
+            "caught": 42,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 155,
+            "caught": 75,
+            "false_alarms": 20,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 180,
+            "caught": 82,
+            "false_alarms": 2,
+            "unanswered": 0
+          }
+        ]
+      },
+      {
+        "iteration": 3,
+        "applied": true,
+        "rule": "Trace both edges of a rigid part. Look for fusion on only one side after ruling out occlusion or blur.",
+        "nodes": 19,
+        "source_attempt": 1,
+        "policy_fingerprint": "99390cd4e9bf00b4280f9d407b12414c6db59d3f9f0774d7fa046e44c89c723b",
+        "edges": 32,
+        "rows": [
+          {
+            "model": "panel",
+            "correct": 170,
+            "caught": 71,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 139,
+            "caught": 40,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 158,
+            "caught": 78,
+            "false_alarms": 20,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 175,
+            "caught": 77,
+            "false_alarms": 2,
+            "unanswered": 0
+          }
+        ]
+      },
+      {
+        "iteration": 4,
+        "applied": true,
+        "rule": "Separate digital art from generated images by checking whether repeated motifs fit their underlying structure.",
+        "nodes": 19,
+        "source_attempt": 1,
+        "policy_fingerprint": "f7d86c5a76e4a18b8d7775a561e640e66365fd26aed05d5573410f3802c30bff",
+        "edges": 32,
+        "rows": [
+          {
+            "model": "panel",
+            "correct": 169,
+            "caught": 71,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 139,
+            "caught": 42,
+            "false_alarms": 3,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 153,
+            "caught": 74,
+            "false_alarms": 21,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 176,
+            "caught": 77,
+            "false_alarms": 1,
+            "unanswered": 0
+          }
+        ]
+      },
+      {
+        "iteration": 5,
+        "applied": true,
+        "rule": "Distinguish retouching and lens blur from smooth skin accompanied by hair fusing into ears or clothing.",
+        "nodes": 20,
+        "source_attempt": 1,
+        "policy_fingerprint": "505502dc9f4a83ce30504ee0443e96ab0101833dce273a813ea9bab6cb268416",
+        "edges": 33,
+        "rows": [
+          {
+            "model": "panel",
+            "correct": 167,
+            "caught": 70,
+            "false_alarms": 3,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 136,
+            "caught": 37,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 156,
+            "caught": 78,
+            "false_alarms": 22,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 175,
+            "caught": 79,
+            "false_alarms": 4,
+            "unanswered": 0
+          }
+        ]
+      }
+    ],
+    "passes": [
+      {
+        "iteration": 1,
+        "role": "Cumulative replay",
+        "run_id": "20261221T221435-171f7c78",
+        "images": 200,
+        "cost_usd": 0.215023525,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 2,
+        "role": "Cumulative replay",
+        "run_id": "20261221T221437-53a5e7f0",
+        "images": 200,
+        "cost_usd": 0.21512472,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 3,
+        "role": "Cumulative replay",
+        "run_id": "20261221T221439-455aa5e1",
+        "images": 200,
+        "cost_usd": 0.217037045,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 4,
+        "role": "Cumulative replay \u00b7 excluded, 8 unmatched image IDs",
+        "excluded": true,
+        "run_id": "20261221T221441-b4361602",
+        "images": 200,
+        "cost_usd": 0.21501949,
+        "errors": 8,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 4,
+        "role": "Cumulative replay \u00b7 full retry",
+        "run_id": "20261221T221659-51756fa7",
+        "images": 200,
+        "cost_usd": 0.17755815,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 5,
+        "role": "Cumulative replay",
+        "run_id": "20261221T221623-4c506e53",
+        "images": 200,
+        "cost_usd": 0.216803275,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 0,
+        "role": "Starting policy \u00b7 reading 2",
+        "run_id": "20261221T221625-35e1b8ce",
+        "images": 200,
+        "cost_usd": 0.210473725,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 5,
+        "role": "Final replay \u00b7 reading 2",
+        "run_id": "20261221T221628-a014138a",
+        "images": 200,
+        "cost_usd": 0.18644935,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 0,
+        "role": "Starting policy \u00b7 reading 3",
+        "run_id": "20261221T221856-bab4ae66",
+        "images": 200,
+        "cost_usd": 0.1926014,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      },
+      {
+        "iteration": 5,
+        "role": "Final replay \u00b7 reading 3",
+        "run_id": "20261221T221853-d7bc263f",
+        "images": 200,
+        "cost_usd": 0.18138295,
+        "errors": 0,
+        "requests": {
+          "openai/gpt-6-luna-low": {
+            "10": 20
+          },
+          "google/gemini-3.1-flash-lite": {
+            "10": 20
+          },
+          "anthropic/claude-haiku-5-5-low": {
+            "10": 20
+          }
+        }
+      }
+    ],
+    "summary": "Combining five proposals grew the graph from 17 to 20 nodes. Across three paired readings, mean recall rose from 69.7% to 70.3%, but the false positive rate rose from 1% to 3%. False alarms increased every time.",
+    "checks": [
+      {
+        "start": [
+          {
+            "model": "panel",
+            "correct": 174,
+            "caught": 75,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 141,
+            "caught": 42,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 155,
+            "caught": 76,
+            "false_alarms": 21,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 181,
+            "caught": 82,
+            "false_alarms": 1,
+            "unanswered": 0
+          }
+        ],
+        "final": [
+          {
+            "model": "panel",
+            "correct": 167,
+            "caught": 70,
+            "false_alarms": 3,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 136,
+            "caught": 37,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 156,
+            "caught": 78,
+            "false_alarms": 22,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 175,
+            "caught": 79,
+            "false_alarms": 4,
+            "unanswered": 0
+          }
+        ],
+        "fixed": 5,
+        "newly_wrong": 12
+      },
+      {
+        "start": [
+          {
+            "model": "panel",
+            "correct": 165,
+            "caught": 66,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 128,
+            "caught": 29,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 157,
+            "caught": 77,
+            "false_alarms": 20,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 175,
+            "caught": 77,
+            "false_alarms": 2,
+            "unanswered": 0
+          }
+        ],
+        "final": [
+          {
+            "model": "panel",
+            "correct": 165,
+            "caught": 69,
+            "false_alarms": 4,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 135,
+            "caught": 36,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 149,
+            "caught": 75,
+            "false_alarms": 26,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 176,
+            "caught": 80,
+            "false_alarms": 4,
+            "unanswered": 0
+          }
+        ],
+        "fixed": 10,
+        "newly_wrong": 10
+      },
+      {
+        "start": [
+          {
+            "model": "panel",
+            "correct": 167,
+            "caught": 68,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 132,
+            "caught": 33,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 157,
+            "caught": 77,
+            "false_alarms": 20,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 175,
+            "caught": 77,
+            "false_alarms": 2,
+            "unanswered": 0
+          }
+        ],
+        "final": [
+          {
+            "model": "panel",
+            "correct": 170,
+            "caught": 72,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 136,
+            "caught": 37,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 152,
+            "caught": 80,
+            "false_alarms": 28,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 176,
+            "caught": 79,
+            "false_alarms": 3,
+            "unanswered": 0
+          }
+        ],
+        "fixed": 8,
+        "newly_wrong": 5
+      }
+    ],
+    "majority": {
+      "before": {
+        "caught": 71,
+        "false_alarms": 1
+      },
+      "after": {
+        "caught": 70,
+        "false_alarms": 3
+      },
+      "fixed": 6,
+      "newly_wrong": 9
+    },
+    "cost_usd": 2.0274736
+  }
+}

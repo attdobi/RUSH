@@ -117,7 +117,7 @@
     function route() {
       const anchor = location.hash.slice(1);
       const view = !anchor || anchor.startsWith('about-') ? 'about' :
-        anchor === 'rule-study' ? 'findings' :
+        (anchor === 'rule-study' || anchor === 'kg-growth') ? 'findings' :
         (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
       applyView(view);
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
@@ -3569,6 +3569,8 @@
     }
     $('#experimentXAxis')?.addEventListener('change', renderChart);
     $('#experimentShowTrain')?.addEventListener('change', renderChart);
+    const growthLink = $('#growthRunLink');
+    if (growthLink) growthLink.hidden = activeDemoId() !== 'genai';
     $('#experimentSelect').addEventListener('change', (event) => {
       state.expandedCycles.clear();
       state.ledgerPanes.clear();

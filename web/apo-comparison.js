@@ -342,7 +342,10 @@
     anchors.search = report.search;
     const rules = new URL('rule-study.json', current);
     rules.search = report.search;
+    const growth = new URL('kg-growth.json', current);
+    growth.search = report.search;
     const ledgers = {
+      ...(!digits && {growth: ['GenAI run 14 · Five steps of graph optimization (JSON)', growth.href]}),
       ...(!digits && {rules: ['GenAI one-rule study and repeat scores (JSON)', rules.href]}),
       ...(!digits && {anchors: ['GenAI drafter image selection and structural checks (JSON)', anchors.href]}),
       ...(!digits && {repeatability: ['Rechecks and drafter images (JSON)', repeatability.href]}),

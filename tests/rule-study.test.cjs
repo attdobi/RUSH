@@ -55,6 +55,7 @@ async function show(data, opts = {}) {
   })[sel];
   host.querySelectorAll = () => picks;
   const window = Object.assign(new Mock(), {
+    dispatchEvent(event) { assert.equal(event.type, 'rush:rule-study-ready'); },
     location: { hash: opts.hash || '#findings' }, rushShowView: id => views.push(id),
     rushActiveDemo: () => ({ id: opts.demo || 'genai' })
   });
@@ -70,7 +71,7 @@ async function show(data, opts = {}) {
     requests.push([url, init.mode]);
     return { ok: !opts.offline, json: () => data };
   };
-  runInNewContext(source, { window, document, URL, fetch, RushRateAxes });
+  runInNewContext(source, { window, document, URL, Event, fetch, RushRateAxes });
   await new Promise(resolve => setImmediate(resolve));
   return { requests, views, inserted, links, window, host, chart, picks, detail, form, message, mode, outside };
 }
@@ -138,6 +139,7 @@ test('manual limits are independent, validate inputs, and reset to auto on both 
 
 test('only the direct link switches view, on load and subsequent hash navigation', async () => {
   const { host, links, window, views } = await show(fixture());
+  assert.equal(host.dataset.ready, 'true');
   assert.equal(links[0].href, '#rule-study');
   assert.deepEqual(views, []);
   for (const hash of ['#loop', '#lab', '#rule-study', '#findings']) {
