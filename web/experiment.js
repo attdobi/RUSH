@@ -637,6 +637,7 @@
   let askedRun = (() => {
     try { return new URLSearchParams(window.location.search).get('run'); } catch (err) { return null; }
   })();
+  let firstList = true;
   async function loadList(preserveSelection = true) {
     let payload;
     try {
@@ -660,14 +661,13 @@
       select.value = previous;
     }
     // A link with ?run=<id> (from the Findings section) opens that run once, on the first load.
-    let landOnRun = false;
     if (askedRun !== null) {
-      if (state.list.some((e) => e.experiment_id === askedRun)) {
-        select.value = askedRun;
-        landOnRun = location.hash === '#run-history';
-      }
+      if (state.list.some((e) => e.experiment_id === askedRun)) select.value = askedRun;
       askedRun = null;
     }
+    // A page opened at #run-history (a Findings link, a bookmark) lands on the run once it is drawn.
+    const landOnRun = firstList && location.hash === '#run-history';
+    firstList = false;
     // A run the SME just started wins the selection the moment it appears.
     if (state.pendingRunNumber !== null) {
       const started = state.list.find((e) => e.run_number === state.pendingRunNumber);
