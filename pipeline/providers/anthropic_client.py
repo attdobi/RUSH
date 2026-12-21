@@ -12,6 +12,7 @@ client never touches raw on-disk image bytes.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -53,6 +54,50 @@ logger = logging.getLogger(__name__)
 DEFAULT_SYSTEM_PROMPT = LABELING_SYSTEM_PROMPT
 DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
 USER_INSTRUCTIONS = DEFAULT_USER_PROMPT
+
+
+def _haiku_format(ontology: Ontology, *, grouped: bool) -> dict[str, Any]:
+    """Translate the active rubric to Claude's constrained JSON subset.
+
+    The canonical schema also contains Gemini ordering, length hints and
+    legacy labels. Only the current task's classes are valid votes.
+    """
+    def field(spec):
+        result = {"type": spec["type"]}
+        if "enum" in spec:
+            result["enum"] = spec["enum"]
+        if "items" in spec:
+            result["items"] = field(spec["items"])
+        return result
+
+    spec = ontology.schema_copy()
+    props = {"image_id": {"type": "string"}} if grouped else {}
+    props.update({key: field(spec["properties"][key]) for key in ontology.response_keys})
+    props["label"]["enum"] = list(ontology.l1_classes)
+    schema = {"type": "object", "properties": props, "additionalProperties": False,
+              "required": (["image_id"] if grouped else []) + list(spec["required"])}
+    if grouped:
+        schema = {"type": "object", "additionalProperties": False, "required": ["items"],
+                  "properties": {"items": {"type": "array", "items": schema}}}
+    return {"type": "json_schema", "schema": schema}
+
+
+def _haiku_batch_items(response: Any, text: str) -> tuple[list | None, str | None]:
+    """Require a complete response. Never salvage a fragment of an interrupted turn."""
+    stop = response.get("stop_reason") if isinstance(response, dict) else getattr(response, "stop_reason", None)
+    if stop in ("max_tokens", "refusal", "model_context_window_exceeded"):
+        return None, stop
+    if stop not in (None, "end_turn"):
+        return None, "unexpected_stop"
+    if not text.strip():
+        return None, "empty_text"
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return None, "invalid_json"
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return None, "wrong_envelope"
+    return body["items"], None
 
 
 @dataclass(frozen=True)
@@ -259,6 +304,10 @@ class AnthropicClient(LabelClient):
         params = self._build_api_params(messages=[{"role": "user", "content": blocks}], ontology=ontology)
         params["system"] = system
         params["max_tokens"] = min(32_000, self.config.max_tokens * len(requests))
+        structured = self.config.model_name == "claude-haiku-5-5"
+        if structured:
+            params["output_config"] = {**params.get("output_config", {}),
+                                       "format": _haiku_format(ontology, grouped=True)}
         attempts = 0
 
         def send():
@@ -281,12 +330,19 @@ class AnthropicClient(LabelClient):
         elapsed = int((time.monotonic() - start) * 1000)
         inputs, outputs = self._extract_usage_tokens(response)
         cached, written = self._extract_cache_tokens(response)
-        try:
-            parsed = parse_label_json(self._extract_text(response))
-            items = parsed.get("items") if isinstance(parsed, dict) else None
-        except (ValueError, TypeError):
-            items = None
-        return batch_results(requests, prepared, ontology, items, self._serialize_response(response, params),
+        raw = self._serialize_response(response, params)
+        text = self._extract_text(response)
+        if structured:
+            items, reason = _haiku_batch_items(response, text)
+            if reason:
+                raw["batch_parse_failure"] = reason
+        else:
+            try:
+                parsed = parse_label_json(text)
+                items = parsed.get("items") if isinstance(parsed, dict) else None
+            except (ValueError, TypeError):
+                items = None
+        return batch_results(requests, prepared, ontology, items, raw,
                              elapsed=elapsed, attempts=attempts, inputs=inputs, outputs=outputs,
                              cached=cached, written=written)
 
@@ -303,6 +359,10 @@ class AnthropicClient(LabelClient):
             ontology=ontology,
         )
         api_params = self._build_api_params(messages=messages, ontology=ontology)
+
+        if self.config.model_name == "claude-haiku-5-5":
+            api_params["output_config"] = {**api_params.get("output_config", {}),
+                                           "format": _haiku_format(ontology, grouped=False)}
 
         attempts_holder = {"n": 0}
 

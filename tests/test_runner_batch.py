@@ -259,3 +259,29 @@ def test_batch_size_one_preserves_single_label_path_outputs() -> None:
                 row.pop("run_id", None)
 
         assert votes == baseline_votes
+
+
+def test_failed_batch_only_persists_local_parse_diagnostic(tmp_path):
+    from pipeline.providers.base import abstain_response
+
+    class BrokenBatch(CountingBatchClient):
+        def batch_label(self, requests):
+            self.batch_calls += 1
+            return [abstain_response(
+                image_id=r.image_id, model_id=r.model_id, latency_ms=10, attempts=1,
+                error="parse_failed", raw_payload={
+                    "batch_parse_failure": "invalid_json" if i == 0 else "private-text",
+                    "response": "private-text",
+                }, usage={"cost_usd": 0.001, "input_tokens": 50, "output_tokens": 10},
+            ) for i, r in enumerate(requests)]
+
+    model = "anthropic/claude-haiku-5-5-low"
+    client = BrokenBatch(model)
+    summary = run_labeling(models=[model], split="dev_golden", limit=2, samples=SAMPLES,
+                           runs_root=tmp_path, client_factory=lambda spec: client,
+                           concurrency=1, batch_size=2)
+    errors = _read_jsonl(summary.paths.errors)
+    assert len(errors) == 2 and all(e["reason"] == "parse_failed" for e in errors)
+    assert "private-text" not in json.dumps(errors)
+    assert [e["record"]["batch_parse_failure"] for e in errors if "record" in e] == ["invalid_json"]
+    assert client.batch_calls == 1 and client.label_calls == 0

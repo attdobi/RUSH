@@ -1425,7 +1425,14 @@ def test_adaptive_benchmark_requests(model, effort, label_request):
     request = fake.calls[0]
     assert request["model"] == model
     assert request["thinking"] == {"type": "adaptive"}
-    assert request["output_config"] == {"effort": effort}
+    if model == "claude-haiku-5-5":
+        assert request["output_config"]["effort"] == effort
+        fmt = request["output_config"]["format"]
+        assert fmt["type"] == "json_schema"
+        assert fmt["schema"]["properties"]["label"]["enum"] == ["gen_ai", "not_gen_ai"]
+        assert "image_id" not in fmt["schema"]["properties"]
+    else:
+        assert request["output_config"] == {"effort": effort}
     assert "temperature" not in request
 
 

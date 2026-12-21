@@ -1014,6 +1014,15 @@ def run_labeling(
 
         # If the client returned a populated `error`, persist as failure.
         if response.error:
+            # Only retain a local failure category. Never persist a provider
+            # reply, image or free-form error in the supplemental record.
+            detail = (response.raw_provider_payload or {}).get("batch_parse_failure")
+            record = None
+            if response.error == "parse_failed" and detail in (
+                "max_tokens", "refusal", "model_context_window_exceeded", "unexpected_stop",
+                "empty_text", "invalid_json", "wrong_envelope",
+            ):
+                record = {"batch_index": batch_index, "batch_parse_failure": detail}
             with write_lock:
                 persistence.append_error(
                     paths,
@@ -1021,6 +1030,7 @@ def run_labeling(
                     image_id=response.image_id,
                     model_id=response.model_id,
                     reason=response.error,
+                    record=record,
                     attempts=max(1, response.attempts),
                 )
             _book_billed_failure(response, batch_index)
