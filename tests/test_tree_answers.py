@@ -510,3 +510,29 @@ def test_ask_stream_can_keep_the_judges_in_step(image: ans.ImageRef) -> None:
     free, step = run(None), run(2)
     assert free["google/fast"] - free["openai/slow"] > 10
     assert abs(step["google/fast"] - step["openai/slow"]) <= 2
+
+
+def test_a_provider_error_keeps_what_tells_billing_from_a_rate_limit() -> None:
+    class OpenAIError(Exception):
+        code = "insufficient_quota"
+        type = "insufficient_quota"
+
+    long_429 = ("Error code: 429 - {'error': {'message': 'You exceeded your current quota, "
+                "please check your plan and billing details. For more information on this "
+                "error, read the docs: https://platform.openai.com/docs/guides/error-codes/"
+                "api-errors.', 'type': 'insufficient_quota', 'param': None, "
+                "'code': 'insufficient_quota'}}")
+    text = ans.provider_error_text(OpenAIError(long_429))
+    assert ans.is_billing_error(text) and not ans.is_rate_limited(text)
+    # The same text without the attributes is still caught from the full text.
+    plain = ans.provider_error_text(RuntimeError(long_429))
+    assert "billing_refusal" in plain and ans.is_billing_error(plain)
+
+    class GeminiError(Exception):
+        code = 429
+        status = "RESOURCE_EXHAUSTED"
+
+    gemini = ans.provider_error_text(GeminiError(
+        "429 RESOURCE_EXHAUSTED. You exceeded your current quota, please check your plan "
+        "and billing details."))
+    assert ans.is_rate_limited(gemini) and not ans.is_billing_error(gemini)

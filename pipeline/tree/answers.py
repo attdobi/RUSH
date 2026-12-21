@@ -560,7 +560,7 @@ class RegistryRouter:
                 raise
             return _unknown_call(
                 self.model_id, image, questions,
-                error=f"provider_error:{type(exc).__name__}:{str(exc)[:160]}",
+                error=provider_error_text(exc),
                 latency_ms=int((time.monotonic() - start) * 1000),
                 attempts=max(1, attempts["n"]),
             )
@@ -702,7 +702,7 @@ class DecisionsRouter:
                 raise
             return _unknown_call(
                 self.model_id, image, questions,
-                error=f"provider_error:{type(exc).__name__}:{str(exc)[:160]}",
+                error=provider_error_text(exc),
                 latency_ms=int((time.monotonic() - start) * 1000),
             )
         elapsed = int((time.monotonic() - start) * 1000)
@@ -806,10 +806,25 @@ _BILLING_TEXT = re.compile(
     r"insufficient_quota|billing_not_active|billing_disabled|billing account|"
     r"requires billing|credit balance|out of credits?|payment required|\b402\b|"
     r"permission_denied|\b403\b|api key not valid|api_key_invalid|invalid_api_key|"
-    r"incorrect api key",
+    r"incorrect api key|billing_refusal",
     re.IGNORECASE)
 _RATE_LIMIT_TEXT = re.compile(
     r"\b429\b|rate.?limit|too many requests|resource.?exhausted|quota", re.IGNORECASE)
+
+
+def provider_error_text(exc: BaseException) -> str:
+    """A provider exception as a call's error: its class, the first 160
+    characters, and up front any code, type or status it carries plus
+    ``billing_refusal`` when its full text reads as one. OpenAI's
+    out-of-credit 429 names ``insufficient_quota`` only past the first 160
+    characters, where a cut text would read as a plain rate limit."""
+    full = str(exc)
+    tags = [str(v) for v in (getattr(exc, attr, None) for attr in ("code", "type", "status"))
+            if v not in (None, "")]
+    if _BILLING_TEXT.search(full):
+        tags.append("billing_refusal")
+    head = f"[{','.join(tags)}]" if tags else ""
+    return f"provider_error:{type(exc).__name__}:{head}{full[:160]}"
 
 
 def is_billing_error(error: str | None) -> bool:
@@ -1074,6 +1089,7 @@ __all__ = [
     "ask_many",
     "is_billing_error",
     "is_rate_limited",
+    "provider_error_text",
     "ask_stream",
     "build_router",
     "known_router_ids",
