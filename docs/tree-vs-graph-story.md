@@ -106,6 +106,7 @@ Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about o
 - **Right of 200.** An unanswered image counts as wrong. "Plain rule" is the method's own answer (yes at P 0.5 or more at each tree step). "At the cut" uses a probability threshold picked on the validation images by best accuracy and then applied unchanged to the benchmark; it is post hoc on stored probabilities, with no extra call.
 - **Cost** is list price times the token usage the APIs returned, per 1,000 images. OpenAI cache writes are priced at 1.25 times input (assumed). Gemini's graph cost relies on cache reads (about two thirds of its input).
 - **Wall time** is first request to last response for the 200 benchmark images, as run. Runs had 4 or 16 calls in flight (shown in the figure), so compare times within the same setting.
+- **Noise.** At about 170 of 200 right, the 95% range of one reading is roughly plus or minus 10 images (binomial). So the gap between trees and the rest is established, while "the plain question equals the graph" is a tie within noise. Rows of one area share the same images, so a paired comparison (which images flip between two rows) is tighter than this; it is listed under next tests.
 - **Readers differ between rows.** Compare rows with the same reader to see what a method adds.
 - **Best tree** rows show the best tree for each reader picked on the benchmark itself, which flatters the trees.
 - **Estimates.** A single MNIST tree's own cost and time were never run alone (the forest read all its questions together); those are marked as estimates.
@@ -113,10 +114,11 @@ Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about o
 
 ## What we would test next, and why
 
-1. **Why v0.1 hurts Luna on GenAI:** read Luna's answers where the graph flips a right plain answer to wrong (stored records, no calls). That tells which rules mislead a reader.
-2. **Chapter 5's result:** if learned rules add to the prior on MNIST, repeat on GenAI with a bigger validation set (needs the 19,000 unused source images, which wait on the project owner's OK).
-3. **An area where the label is a local policy, not common knowledge** (for example adult or racy content under one platform's rules). There the model's own judgment should fall short of the policy, and a written policy should matter. That is the case RUSH exists for.
-4. **H3 directly:** the 2x2 of priors and format (experiment E1 in the priors document) on the same images.
+1. **Paired tests between rows** (free, from stored per-image answers): which images flip between the plain question and the graph for the same reader, with a sign test, so a tie or a gain is stated with its confidence.
+2. **Why v0.1 hurts Luna on GenAI:** read Luna's answers where the graph flips a right plain answer to wrong (stored records, no calls). That tells which rules mislead a reader.
+3. **Chapter 5's result:** if learned rules add to the prior on MNIST, repeat on GenAI with a bigger validation set (needs the 19,000 unused source images, which wait on the project owner's OK).
+4. **An area where the label is a local policy, not common knowledge** (for example adult or racy content under one platform's rules). There the model's own judgment should fall short of the policy, and a written policy should matter. That is the case RUSH exists for.
+5. **H3 directly:** the 2x2 of priors and format (experiment E1 in the priors document) on the same images.
 
 ## Change log
 
