@@ -7,8 +7,9 @@ judge panel, proposes ONE clipped policy edit (1..max_changes node files) from
 S1 randomly-sampled misalignment anchors, evaluates the candidate on the
 experiment's fixed seeded validation (gate) partition, and gates acceptance PPO-style:
 
-    accept  iff  validation (gate) system macro-F1 (majority vote) improves, i.e.
-            f1_after > f1_before + epsilon        (the trust region hard wall)
+    Default: improve recall or reduce false positives, bound regressions
+    against both the incumbent and the start, and check paired changes.
+    Macro-F1 is reported separately and remains an opt-in legacy objective.
 
 The gate agent (gpt-5.5 by default) reviews every candidate and may VETO a
 metric-passed edit (e.g. answer leakage, judge-specific hacks) but can never
@@ -357,6 +358,44 @@ def _record_cites(record: dict[str, Any], nodes: set[str] | frozenset[str], *,
         if cited & set(nodes):
             return True
     return False
+
+
+def drafting_records(records: list[dict[str, Any]], *, train_ids: Iterable[str],
+                     abstain: str = "abstain") -> list[dict[str, Any]]:
+    """Use only labelled training examples with at least one decisive vote.
+
+    A disagreement is useful evidence even when a majority was correct.
+    Recompute after removing any excluded judges. Never count an abstention
+    as an error to fix or as evidence of success.
+    """
+    allowed = set(train_ids)
+    out = []
+    for row in records:
+        truth = row.get("sme_truth")
+        if row.get("image_id") not in allowed or truth in (None, "", abstain):
+            continue
+        votes = [v.get("label") for v in row.get("votes") or []
+                 if v.get("label") not in (None, "", abstain)]
+        if not votes:
+            continue
+        correct = votes.count(truth)
+        kind = ("all_agree" if correct == len(votes) else
+                "consensus_wrong" if not correct else "model_vs_sme")
+        out.append({**row, "misalignment_type": kind,
+                    "decision_counts": {"right": correct, "wrong": len(votes) - correct}})
+    return out
+
+
+def diverse_controls(picked: list[dict[str, Any]], records: list[dict[str, Any]],
+                     *, train_ids: Iterable[str]) -> list[dict[str, Any]]:
+    """Keep the highest-priority contrasts and protect a second class when available."""
+    if len(picked) < 2 or len({r.get("sme_truth") for r in picked}) > 1:
+        return picked
+    allowed = set(train_ids)
+    other = next((r for r in records if r.get("misalignment_type") == "all_agree"
+                  and r.get("sme_truth") != picked[0].get("sme_truth")
+                  and r.get("image_id") in allowed), None)
+    return [*picked[:-1], other] if other else picked
 
 
 def select_anchors(
@@ -1386,10 +1425,10 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
     On MNIST the trust-and-safety sentence about false positives is left out
     (rates are macro averages over ten digits there)."""
     if objective == "macro_f1":
-        return (f"Hard rule this run: system macro F1 on the gate items must exceed the "
+        return (f"Decision rule for this run: system macro F1 on the gate items must exceed the "
                 f"value before by more than epsilon {epsilon:g}.")
     return (
-        "Hard rule this run (it replaces the macro F1 rule above): recall and false "
+        "Decision rule for this run: recall and false "
         "positive rate are the two gates. "
         + ("On every gate item (an item the panel left undecided counts as not flagged), "
            if basis == "all" else "On the gate items both versions decided, ")
@@ -1426,9 +1465,11 @@ def metric_passes(
 GATE_SYSTEM_PROMPT = (
     "You are RUSH's PPO acceptance gate for policy-prompt updates. A candidate "
     "policy edit was evaluated on the validation (gate) partition, which the "
-    "drafter never saw. The hard rule: "
-    "ACCEPT only if the system-of-judges macro-F1 on it improved "
-    "(value_after > value_before + epsilon). You may SKIP a metric-passing "
+    "drafter never saw. The supplied metric_pass is binding. If it is false, "
+    "SKIP even if the edit sounds promising. If true, review the diff for a "
+    "concrete defect. The stance below applies only to that review. Do not "
+    "recompute the rule from the individual judges' first readings. "
+    "You may SKIP a metric-passing "
     "candidate when the edit itself is unsound — e.g. it leaks ground-truth "
     "answers, overfits to named examples instead of stating a general "
     "guideline, targets one judge model's quirks, tells judges to abstain or "
@@ -1461,7 +1502,7 @@ GATE_AGENT_ONLY_SYSTEM_PROMPT = (
     "You are RUSH's acceptance CRITIC for policy-prompt updates — in this run "
     "your verdict alone decides; there is no hard metric rule. A candidate "
     "policy edit was evaluated on the validation (gate) partition and the metric "
-    "comparison (value_before/value_after, per-judge tables, comparison "
+    "comparison (the computed rule, per-judge tables, comparison "
     "coverage) is supplied as ADVISORY evidence: weigh it, but you may accept "
     "an edit whose metric did not improve if the edit is sound and clearly "
     "valuable (e.g. a well-formed boundary node the small validation (gate) partition "
@@ -1539,6 +1580,8 @@ def build_gate_messages(
     bundle_chars_after: int | None = None,
     policy_blame: list[dict[str, Any]] | None = None,
     rule_text: str | None = None,
+    rule_result: dict[str, Any] | None = None,
+    training_screens: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     """Assemble the gate agent's review packet (metric table + diff + anchors).
 
@@ -1569,18 +1612,27 @@ def build_gate_messages(
             for scorer, m in metrics.items()
         }
 
+    # A reviewer sees aggregate evidence only. A gate image ID can itself
+    # encode the answer. Do not forward the per-item lists used by re-asks.
+    coverage = {key: (comparison or {})[key] for key in (
+        "basis", "n_common", "n_before", "n_after", "n_expected", "rates_basis",
+        "recall_before", "recall_after", "fpr_before", "fpr_after",
+    ) if key in (comparison or {})}
+    flips = (comparison or {}).get("flips") or {}
+    if flips:
+        coverage["flips"] = {key: flips[key] for key in ("good", "bad", "sign_p", "by_truth")
+                             if key in flips}
     payload: dict[str, Any] = {
         "cycle_k": k,
         "gate_metric": metric,
-        "value_before": value_before,
-        "value_after": value_after,
-        "epsilon": epsilon,
+        "metric_role": "advisory" if agent_is_sole_gate else "binding",
+        "macro_f1_context": {"before": value_before, "after": value_after},
         "metric_pass": metric_pass,
         # Coverage of the common-subset comparison: flag degraded coverage
         # (errored calls / ties shrinking the compared set) as a risk.
-        "comparison_coverage": comparison or {},
-        "test_metrics_baseline": _summary(metrics_before),
-        "test_metrics_candidate": _summary(metrics_after),
+        "comparison_coverage": coverage,
+        "first_read_metrics_baseline": _summary(metrics_before),
+        "first_read_metrics_candidate": _summary(metrics_after),
         "proposed_edit_diffs": [
             {
                 "path": d.get("path"),
@@ -1591,14 +1643,25 @@ def build_gate_messages(
         ],
         "anchor_misalignments": [
             {
-                "image_id": a.get("image_id"),
                 "sme_truth": a.get("sme_truth"),
                 "misalignment_type": a.get("misalignment_type"),
+                "decision_counts": a.get("decision_counts"),
                 "severity": a.get("severity"),
             }
             for a in anchors
         ],
     }
+    if metric == GATE_METRIC:
+        payload.update(value_before=value_before, value_after=value_after, epsilon=epsilon)
+    if rule_result:
+        payload["computed_rule"] = rule_result
+    if training_screens:
+        payload["training_screens"] = [
+            {key: row.get(key) for key in (
+                "cycle_k", "pass", "flips_good", "flips_bad", "recall_before",
+                "recall_after", "fpr_before", "fpr_after",
+            )} for row in training_screens
+        ]
     if policy_blame:
         # Which policy nodes wrong votes cited, across ≥2 judges — evidence
         # for judging whether a candidate's clause-narrowing or removal is
@@ -1622,6 +1685,13 @@ def build_gate_messages(
         {
             "role": "system",
             "content": f"{base_prompt}\n\n{GATE_PERSONAS[persona]}"
+                       + ("\n\nReview the complete change against its training evidence. "
+                          "A split vote includes a correct decision worth preserving. "
+                          "Use comparison_coverage and computed_rule for final validation "
+                          "when present. Training gains alone cannot establish generalization. "
+                          "Flag reliance on pixel dimensions, square framing, filenames or "
+                          "other dataset shortcuts unless independently validated. Cite the "
+                          "specific clause and its likely failure case for any veto.")
                        + (f"\n\n{rule_text}" if rule_text else ""),
         },
         {"role": "user", "content": json.dumps(payload, indent=2)},
@@ -1741,15 +1811,19 @@ def resolve_gate_decision(
 DRAFTER_SYSTEM_PROMPT = (
     "You are RUSH's policy diff writer inside a PPO-style iteration loop. "
     "You are given two sets of anchors from this cycle's train batch — as "
-    "each judge's full text output plus the SME ground truth, and sometimes "
-    "also the anchor images themselves: MISALIGNED anchors (the panel "
-    "disagreed with the SME ground truth — the errors to fix) and ALIGNED "
-    "anchors (the panel "
-    "classified these CORRECTLY — the successes to protect). Draft the "
+    "judge votes, short justifications, the reference label, and sometimes "
+    "also the anchor images themselves: MISALIGNED anchors have at least "
+    "one wrong vote. For split votes, preserve the correct judge’s reasoning "
+    "while fixing the wrong vote. ALIGNED anchors have only correct decisive "
+    "votes. Protect these examples across both classes. Draft the "
     "SINGLE most impactful policy improvement that would fix the misaligned "
     "cases WITHOUT regressing the aligned ones — use the aligned anchors as "
     "positive references for what the current policy already gets right, so "
     "your edit sharpens the boundary instead of over-correcting past it. "
+    "Check the proposed visual cue against the closest correct example. "
+    "Specify when it applies, what competing explanation rules it out and "
+    "which decision should change. Never infer a class from image dimensions, "
+    "a square frame, an identifier or file metadata. "
     "JUDGE HEALTH: when the packet includes judge_health, check it before "
     "chasing errors. A judge flagged non-compliant (compliant: false) emits "
     "a near-constant label regardless of input — it is not conditioning on "
@@ -1763,10 +1837,9 @@ DRAFTER_SYSTEM_PROMPT = (
     "lighter response contract, or removal). "
     "POLICY BLAME: when the packet includes policy_blame, treat it as the "
     "strongest structural signal — it lists the policy nodes most often "
-    "cited by WRONG votes across MULTIPLE different judges, i.e. clauses "
-    "whose text itself misleads (a default or example routing judges to the "
-    "wrong label). Fixing a blamed clause helps every judge at once and "
-    "takes precedence over patching per-image symptoms. Each row's "
+    "cited by WRONG votes. A citation suggests where to look but does "
+    "not establish a cause. Check where the same clause guided a correct "
+    "vote before narrowing it. Each row's "
     "wrong_share and hint suggest the edit TYPE: remove_or_narrow (cited "
     "mostly in error — the clause misleads), split_or_tighten (mixed at "
     "volume — the node conflates two patterns; split it into sub-nodes "
@@ -1992,12 +2065,14 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) ->
             })
             continue
         rule = gate.get("rule") or {}
-        flips = gate.get("flips") or {}
+        flips = (gate.get("comparison") or {}).get("flips") or gate.get("flips") or {}
+        agent_decided = gate.get("decided_by") in {"gate_agent_veto", "gate_agent"}
+        reason = gate.get("rationale") if agent_decided else rule.get("reason")
         row = {
             "cycle_k": cycle.get("k"),
             "outcome": "kept" if cycle.get("status") == "accepted" else "rejected",
             "nodes": nodes,
-            "reason": rule.get("reason") or gate.get("rationale") or gate.get("decided_by"),
+            "reason": reason or gate.get("rationale") or gate.get("decided_by"),
             "recall": [gate.get("recall_before"), gate.get("recall_after")],
             "fpr": [gate.get("fpr_before"), gate.get("fpr_after")],
             "flips_good": flips.get("good"),
@@ -2153,6 +2228,7 @@ def _anchor_sample_block(anchor: dict[str, Any]) -> dict[str, Any]:
         "sme_truth": anchor.get("sme_truth"),
         "misalignment_type": anchor.get("misalignment_type"),
         "severity": anchor.get("severity"),
+        **({"decision_counts": anchor["decision_counts"]} if "decision_counts" in anchor else {}),
         "votes": [
             {
                 "model": _common.labeler_id_for(v),
@@ -2305,8 +2381,8 @@ def build_drafter_messages(
     ]
     _append_image_parts(
         parts, anchor_images or [], provider=provider,
-        lead=("The MISALIGNED anchor images follow, in order — the panel got "
-              "these WRONG. Look at each: the visual evidence outranks any "
+        lead=("The MISALIGNED anchor images follow, in order. At least one judge was "
+              "wrong. Preserve any correct votes. Look at each: the visual evidence outranks any "
               "judge's justification."),
     )
     _append_image_parts(

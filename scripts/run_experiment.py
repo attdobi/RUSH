@@ -7,8 +7,8 @@ k=0), then run k_max cycles of
     label N seeded train images  ->  S1 random misalignment anchors
     ->  ONE clipped policy edit (1..max_changes node files)
     ->  evaluate candidate on the FIXED seeded validation (gate) partition
-    ->  PPO gate: auto-accept iff validation (gate) system macro-F1 improves
-        (gate agent gpt-5.5 reviews and may veto; it can never force)
+    ->  default gate: recall and false positive rate with paired checks
+        (the optional reviewer can veto a passing edit in agent mode)
     ->  accept: the candidate becomes the next policy-graph version
         skip:   the proposal is archived, the version stays
 
@@ -450,10 +450,32 @@ def _load_misalignment(run_id: str) -> list[dict[str, Any]]:
     return json.loads(path.read_text(encoding="utf-8")).get("records", [])
 
 
+def _load_anchor_images(anchors: list[dict[str, Any]], *, train_ids: list[str],
+                        root: Path) -> list[dict[str, Any]]:
+    """Require every selected training image or stop before calling the drafter."""
+    allowed = set(train_ids)
+    images = []
+    for anchor in anchors:
+        if anchor.get("image_id") not in allowed:
+            raise ValueError("Drafter anchor outside the current training batch")
+        rel = anchor.get("repo_rel_path")
+        if not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+            raise ValueError("Missing or invalid training image path for visual drafting")
+        try:
+            prepared = prepare_image(root / rel)
+        except Exception:
+            raise ValueError("A selected training image could not be prepared for visual drafting") from None
+        images.append({"image_id": anchor["image_id"], "sme_truth": anchor["sme_truth"],
+                       "mime_type": prepared.mime_type, "b64": prepared.to_base64()})
+    return images
+
+
 def _persist_agent_exchange(
     exp_dir: Path, *, k: int, role: str, messages: list[dict], raw: str
 ) -> None:
-    """Keep the full agent packet — training data for future RLHF of the critic."""
+    """Keep local audit text and image positions, without duplicating the pixels."""
+    from pipeline.providers.base import strip_image_bytes
+    messages = strip_image_bytes(messages)
     out = exp_dir / "agents"
     out.mkdir(parents=True, exist_ok=True)
     (out / f"k{k}-{role}.json").write_text(
@@ -1176,6 +1198,18 @@ def main(argv: list[str] | None = None) -> int:
                    f"rho {args.corrupt_labels})")
         _sync()
 
+        # Give the first draft the same aggregate rates the rule will use,
+        # including ties when the configured basis is all gate examples.
+        starting_rates = {}
+        if args.drafter_feedback == "on":
+            baseline_votes = exp.load_votes(_run_dir(anchor_test_run_id))
+            initial = exp.gate_comparison(
+                baseline_votes, baseline_votes, test_truth, task=task,
+                system_exclude=gate_exclude, basis=gate_basis,
+            )
+            starting_rates = {"current_recall": initial.get("recall_before"),
+                              "current_fpr": initial.get("fpr_before")}
+
         # ---- the crank
         # Stacked drafts (--stack-size): screened edits waiting for the gate,
         # the working candidate that holds them, and their anchors for the
@@ -1282,7 +1316,11 @@ def main(argv: list[str] | None = None) -> int:
             # Deweight (weight 0) non-compliant votes in the OPTIMIZATION
             # signal: blame, anchors, and eligibility are computed as if the
             # non-compliant judge never voted (run artifacts untouched).
-            opt_records = exp.strip_noncompliant_votes(mis_records, _sys_excl())
+            opt_records = exp.drafting_records(
+                exp.strip_noncompliant_votes(mis_records, _sys_excl()),
+                train_ids=train_ids, abstain=task.abstain,
+            )
+            cycle["n_without_decision"] = len(set(train_ids) - {r["image_id"] for r in opt_records})
             cycle["policy_blame"] = exp.policy_blame(
                 opt_records, min_models=1, top_n=None
             )
@@ -1333,6 +1371,8 @@ def main(argv: list[str] | None = None) -> int:
                     opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
                     train_ids=train_ids,
                 )
+            if args.aligned_mode == "contrast":
+                aligned_anchors = exp.diverse_controls(aligned_anchors, opt_records, train_ids=train_ids)
             eligible = [
                 r for r in opt_records
                 if r.get("misalignment_type") != "all_agree"
@@ -1367,11 +1407,13 @@ def main(argv: list[str] | None = None) -> int:
             # now instead of waiting for a draft that has nothing to fix.
             gate_stack_now = not anchors and bool(stack)
             if not anchors and not stack:
-                cycle["status"] = "no_misalignments"
+                cycle["status"] = "no_misalignments" if opt_records else "skipped"
+                if not opt_records:
+                    cycle["error"] = "No eligible training votes after exclusions"
                 cycle["metrics"]["test"] = current_test_metrics
                 cycle["generator_after"] = cycle["generator_before"]
                 cycle["closed_at"] = exp.utcnow_iso()
-                _phase(f"cycle {k}/{args.k_max}: panel fully aligned on this batch — no edit")
+                _phase(f"cycle {k}/{args.k_max}: no eligible errors on this batch — no edit")
                 _sync()
                 continue
 
@@ -1381,33 +1423,6 @@ def main(argv: list[str] | None = None) -> int:
                        f"+ {len(aligned_anchors)} aligned anchors "
                        f"(max {args.max_changes} changes)")
             from pipeline.policy_iterator import load_policy_markdown
-
-            # Attach the anchor images themselves (downsampled like judge
-            # calls) so the drafter sees what the panel misread AND what it got
-            # right. A missing or unreadable file drops that image, never the
-            # draft. Only prepared for live runs — dry runs send no images
-            # (fake drafter, no spend), so we don't pay the LANCZOS/JPEG/base64
-            # cost for nothing.
-            def _load_anchor_images(anchor_list: list[dict[str, Any]],
-                                    kind: str) -> list[dict[str, Any]]:
-                out: list[dict[str, Any]] = []
-                for a in anchor_list:
-                    rel = a.get("repo_rel_path")
-                    if not rel:
-                        continue
-                    try:
-                        prepared = prepare_image(ROOT / rel)
-                    except Exception as prep_exc:  # noqa: BLE001 - optional evidence
-                        print(f"[experiment] k{k}: {kind} anchor image skipped "
-                              f"({a.get('image_id')}): {prep_exc}", file=sys.stderr)
-                        continue
-                    out.append({
-                        "image_id": a.get("image_id"),
-                        "sme_truth": a.get("sme_truth"),
-                        "mime_type": prepared.mime_type,
-                        "b64": prepared.to_base64(),
-                    })
-                return out
 
             # Drafter feedback (docs/drafter-acceptance-review.md): the gate
             # rule and the current gate rates, this run's earlier edits and
@@ -1426,6 +1441,7 @@ def main(argv: list[str] | None = None) -> int:
                         flip_alpha=args.gate_flip_alpha, area=area,
                     ),
                     "validation_images": len(test_ids),
+                    **starting_rates,
                 }
                 waiting = exp.stack_context(stack, stack_size=stack_size)
                 if waiting:
@@ -1451,12 +1467,12 @@ def main(argv: list[str] | None = None) -> int:
                     "current_fpr": gate_context.get("current_fpr"),
                 }
             cycle["aligned_mode"] = args.aligned_mode
-            with_images = args.drafter_context == "text_and_images"
+            with_images = args.drafter_context == "text_and_images" and not gate_stack_now
             anchor_images = (
-                _load_anchor_images(anchors, "misaligned") if live and with_images else []
+                _load_anchor_images(anchors, train_ids=train_ids, root=ROOT) if live and with_images else []
             )
             aligned_images = (
-                _load_anchor_images(aligned_anchors, "aligned") if live and with_images else []
+                _load_anchor_images(aligned_anchors, train_ids=train_ids, root=ROOT) if live and with_images else []
             )
             messages = exp.build_drafter_messages(
                 policy_markdown=load_policy_markdown(draft_base),
@@ -1475,6 +1491,12 @@ def main(argv: list[str] | None = None) -> int:
                 **feedback,
                 growth_target=growth_target,
             )
+            if live and not gate_stack_now:
+                from pipeline.drafter_evidence import validate_packet
+
+                cycle["drafter_evidence"] = validate_packet(
+                    messages, require_images=with_images, train_ids=train_ids,
+                )
             chat = drafter_chat or exp.fake_drafter_callable(draft_base)
             n_drafter_calls = len(usage_drafter)
 
@@ -1959,8 +1981,16 @@ def main(argv: list[str] | None = None) -> int:
                        f"({rates_text}, F1 {value_before} -> {value_after} on "
                        f"{comparison['n_common']} common, rule "
                        f"{'pass' if metric_pass else 'fail'})")
+                reviewed_cycles = set(stack_ks or [k])
                 gate_messages = exp.build_gate_messages(
-                    metric=exp.GATE_METRIC, value_before=value_before,
+                    metric=("test_system_recall_fpr" if gate_rule else exp.GATE_METRIC),
+                    rule_result=gate_rule,
+                    training_screens=[
+                        {**rows[-1], "cycle_k": row["k"]} for row in state["cycles"]
+                        if row["k"] in reviewed_cycles
+                        and (rows := (row.get("draft_screen") or {}).get("screens"))
+                    ],
+                    value_before=value_before,
                     value_after=value_after, epsilon=args.epsilon,
                     metric_pass=metric_pass, metrics_before=current_test_metrics,
                     metrics_after=candidate_metrics,
