@@ -306,5 +306,9 @@
     return response.json();
   }).then(render).catch(() => {
     host.innerHTML = '<h3 id="rule-study-title">One rule at a time</h3><p>The GenAI results are unavailable.</p>';
-  }).then(jump);
+  }).then(() => {
+    host.dataset.ready = 'true';
+    window.dispatchEvent(new Event('rush:rule-study-ready'));
+    jump();
+  });
 })();

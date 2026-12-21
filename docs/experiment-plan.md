@@ -29,7 +29,9 @@ A direct question through Decisions and one through a standard model API are sep
 
 **[All six comparisons completed](rule-study.md).** A one-passage edit kept the graph fixed. All 18 drafts could be scored, including both larger batches. The unchanged policy led on both averages. Four images cost less than all selected images, but the earlier advantage on quality did not repeat. A separate eight-image check covered only two training batches.
 
-**Next proposal.** Freeze the default of ten difficult and five correct examples at most, prioritize majority errors and allow one rule per iteration. Run a short sequence of actual KG edits. Compare the retained policy to the starting policy on development validation using the same judge groups, separate rate gates and repeated controls. Evaluate each judge separately. Reserve the protected benchmark until configuration and selection are frozen.
+**[Five-step GenAI run 14 completed](kg-growth.md).** Only one of nine scored drafts improved training decisions. After rechecks, it caught 73 of 100 AI images, down from 75, with one false alarm in both cases. No edit passed. Combining five proposals grew the graph from 17 to 20 nodes. Across three paired readings, mean recall rose from 69.7% to 70.3%, but the false positive rate rose from 1% to 3%. False alarms increased every time. The panel used the original image groups for rechecks. The generator saw at most ten difficult examples and five correct ones per batch. The separate replay combined existing drafts without selecting on validation.
+
+**Next development question.** Can a more targeted training batch correct the same error on more than one image without adding false positives? Compare training batches drawn around one recurring failure with the current mixed batches. Keep training volume, request groups during validation, judge settings and writer budget fixed. Check each judge separately for improvements. Reserve the protected benchmark until configuration and selection are frozen.
 
 ### Protocol for the completed schedules and the final evaluation
 
