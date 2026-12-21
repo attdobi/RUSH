@@ -36,7 +36,9 @@ from pipeline.providers.base import (
     ProviderRateLimitError,
     abstain_response,
     coerce_label_fields,
+    is_billing_refusal,
     parse_label_json,
+    provider_error_text,
     strip_image_bytes,
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
@@ -175,6 +177,8 @@ class AnthropicClient(LabelClient):
 
     @staticmethod
     def _is_retryable(exc: BaseException) -> bool:
+        if is_billing_refusal(exc):
+            return False
         try:
             from anthropic import (  # type: ignore[import-not-found]
                 APIConnectionError,
@@ -250,7 +254,7 @@ class AnthropicClient(LabelClient):
             return abstain_response(
                 image_id=request.image_id,
                 model_id=request.model_id,
-                error=f"provider_error:{type(exc).__name__}:{str(exc)[:200]}",
+                error=f"{provider_error_text(exc)}:{str(exc)[:200]}",
                 latency_ms=elapsed,
                 attempts=attempts_holder["n"],
                 prepared=prepared,

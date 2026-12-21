@@ -42,7 +42,9 @@ from pipeline.providers.base import (
     ProviderRateLimitError,
     abstain_response,
     coerce_label_fields,
+    is_billing_refusal,
     parse_label_json,
+    provider_error_text,
     strip_image_bytes,
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
@@ -226,6 +228,9 @@ class OpenAIClient(LabelClient):
         return params
 
     def _is_retryable(self, exc: BaseException) -> bool:
+        # Out of credit arrives as a 429 (code insufficient_quota): never retry it.
+        if is_billing_refusal(exc):
+            return False
         # Lazy-import the SDK error types to keep this module light.
         try:
             from openai import (  # type: ignore[import-not-found]
@@ -315,7 +320,7 @@ class OpenAIClient(LabelClient):
             return abstain_response(
                 image_id=request.image_id,
                 model_id=request.model_id,
-                error=f"provider_error:{type(exc).__name__}",
+                error=provider_error_text(exc),
                 latency_ms=elapsed,
                 attempts=attempts_holder["n"],
                 prepared=prepared,
@@ -502,7 +507,7 @@ class OpenAIClient(LabelClient):
                 abstain_response(
                     image_id=request.image_id,
                     model_id=request.model_id,
-                    error=f"provider_error:{type(exc).__name__}",
+                    error=provider_error_text(exc),
                     latency_ms=elapsed,
                     attempts=attempts_holder["n"],
                     prepared=prepared,

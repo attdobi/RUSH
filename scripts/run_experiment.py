@@ -156,6 +156,47 @@ class ExperimentStopped(Exception):
         self.run_id = run_id
 
 
+class BillingRefused(ExperimentStopped):
+    """A provider refused for money or access (out of credit, billing off, bad
+    key). Stops the whole run at once, like an operator stop, so no further
+    paid call is made; the run ends ``stopped`` with ``stop_reason``
+    ``billing_refusal`` and exit code 4."""
+
+    def __init__(self, label: str, detail: str, run_id: str | None = None):
+        super().__init__(label, run_id=run_id)
+        self.detail = detail
+
+
+def _billing_refusals(votes_path: Path) -> list[str]:
+    """``model_id: error`` for every stored vote marked as a billing refusal."""
+    from pipeline.providers.base import BILLING_REFUSAL_MARK
+
+    found: list[str] = []
+    try:
+        with votes_path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                if BILLING_REFUSAL_MARK not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                error = str(row.get("error") or "")
+                if BILLING_REFUSAL_MARK in error:
+                    found.append(f"{row.get('model_id')}: {error}"[:200])
+    except OSError:
+        return []
+    return found
+
+
+def _raise_if_billing(exc: BaseException, label: str) -> None:
+    """Turn an agent call's billing refusal into a run stop."""
+    from pipeline.providers.base import is_billing_refusal
+
+    if is_billing_refusal(exc):
+        raise BillingRefused(label, f"{type(exc).__name__}: {exc}"[:300]) from exc
+
+
 def _count_jsonl_lines(path: Path) -> int:
     try:
         with path.open("rb") as fh:
@@ -340,6 +381,10 @@ def _run_child(
         raise RuntimeError(
             f"[experiment] child '{label}' failed fatally: {payload['fatal_error']}"
         )
+    refusals = _billing_refusals(votes_path)
+    if refusals:
+        raise BillingRefused(label, f"{len(refusals)} call(s), first {refusals[0]}",
+                             run_id=payload.get("run_id"))
     payload["_wall_s"] = round(time.monotonic() - t0, 1)
     return payload
 
@@ -1493,6 +1538,7 @@ def main(argv: list[str] | None = None) -> int:
                         ),
                     )
                 except Exception as exc:  # noqa: BLE001 - a bad draft skips the cycle
+                    _raise_if_billing(exc, f"k{k} drafter")
                     draft_exc = exc
                     break
                 _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages,
@@ -1909,6 +1955,7 @@ def main(argv: list[str] | None = None) -> int:
                         exp_dir, k=k, role="gate", messages=gate_messages, raw=gate_raw
                     )
                 except Exception as gate_exc:  # noqa: BLE001 - rule carries the decision
+                    _raise_if_billing(gate_exc, f"k{k} gate agent")
                     gate_error = f"{type(gate_exc).__name__}: {gate_exc}"[:400]
                 if usage_gate[n_gate_calls:]:
                     gate_cost = _text_call_cost(args.gate_model, usage_gate[n_gate_calls:])
@@ -2117,6 +2164,13 @@ def main(argv: list[str] | None = None) -> int:
         state["status"] = "completed"
     except ExperimentStopped as stop_exc:
         state["status"] = "stopped"
+        if isinstance(stop_exc, BillingRefused):
+            # The store's status list has no billing value, so the reason
+            # rides beside "stopped".
+            state["stop_reason"] = "billing_refusal"
+            state["error"] = f"billing refusal at {stop_exc}: {stop_exc.detail}"[:600]
+            print(f"[experiment] STOPPED, provider billing or access refused: "
+                  f"{state['error']}", file=sys.stderr, flush=True)
         _archive_inflight_proposal("experiment stopped")
         # Best-effort spend capture for a child terminated mid-flight.
         if getattr(stop_exc, "run_id", None):
@@ -2124,7 +2178,7 @@ def main(argv: list[str] | None = None) -> int:
         if state["cycles"] and state["cycles"][-1].get("status") == "open":
             state["cycles"][-1]["status"] = "stopped"
             state["cycles"][-1]["closed_at"] = exp.utcnow_iso()
-        exit_status = 130
+        exit_status = 4 if isinstance(stop_exc, BillingRefused) else 130
     except Exception as exc:  # noqa: BLE001 - finalize state, then re-raise info
         state["status"] = "failed"
         state["error"] = f"{type(exc).__name__}: {exc}"[:600]
