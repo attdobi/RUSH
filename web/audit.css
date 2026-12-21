@@ -370,3 +370,47 @@ html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg:foc
 @media (prefers-reduced-motion:reduce) {
   #labAudit :is(.audit-aligned,.audit-diff) > summary .hx-icon {transition:none}
 }
+
+/* Rate axes share one editor on Run and in Prompt lab. */
+:is(#labAudit,#experimentTrade) .audit-scale {
+  container-type:inline-size;position:relative;min-width:0;margin:2px 0 8px;border:1px solid var(--line);
+  border-radius:var(--r-md);background:var(--panel);font-size:14px;
+}
+:is(#labAudit,#experimentTrade) .audit-ranges > summary {
+  display:list-item;list-style-position:inside;cursor:pointer;min-height:44px;
+  padding:11px 74px 10px 12px;font-weight:620;line-height:1.5;color:var(--text);
+}
+:is(#labAudit,#experimentTrade) .audit-ranges > summary::marker {color:var(--nav-ink)}
+:is(#labAudit,#experimentTrade) [data-scale-mode] {font-weight:500;color:var(--muted);margin-left:5px}
+:is(#labAudit,#experimentTrade) .audit-range-row {
+  display:grid;grid-template-columns:58px repeat(2,minmax(0,1fr)) 50px;
+  margin:6px 9px;gap:6px;align-items:center;
+}
+:is(#labAudit,#experimentTrade) .audit-range-head {margin-top:0;color:var(--muted);font-size:13px}
+:is(#labAudit,#experimentTrade) .audit-range-row label {display:grid;gap:4px;min-width:0;margin:0}
+:is(#labAudit,#experimentTrade) .audit-range-row label span {display:none;color:var(--muted);font-size:13px}
+@container (max-width:350px) {
+  :is(#labAudit,#experimentTrade) [data-scale-mode] {display:inline-block;margin-left:0}
+  :is(#labAudit,#experimentTrade) .audit-range-head {display:none}
+  :is(#labAudit,#experimentTrade) .audit-range-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
+  :is(#labAudit,#experimentTrade) .audit-range-row button {grid-area:1/2;justify-self:end}
+  :is(#labAudit,#experimentTrade) .audit-range-row label span {display:block}
+}
+html[data-theme] main #experiment .audit-range-row input {
+  width:100%;min-width:0;padding:6px 7px;min-height:41px;font-size:16px;
+  font-variant-numeric:tabular-nums;
+}
+html[data-theme] main #experiment .audit-scale button {
+  padding:5px 8px;min-height:42px;color:var(--nav-ink);font-size:14px;
+  background:transparent;box-shadow:none;border-color:transparent;white-space:normal;
+}
+html[data-theme] main #experiment .audit-scale button:hover {background:var(--well)}
+html[data-theme] main #experiment .audit-scale [data-scale-reset] {position:absolute;top:1px;right:4px}
+:is(#labAudit,#experimentTrade) .audit-range-buttons {display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;margin:8px}
+html[data-theme] main #experiment .audit-scale [data-scale-apply] {background:var(--active);border-color:var(--selected)}
+:is(#labAudit,#experimentTrade) .audit-scale p {
+  margin:0;padding:8px 12px;line-height:1.45;border-top:1px solid var(--line);color:var(--muted);
+}
+:is(#labAudit,#experimentTrade) .audit-scale [data-scale-error] {color:var(--risk-ink)}
+:is(#labAudit,#experimentTrade) .audit-leader {stroke:var(--muted);stroke-width:1.25}
+:is(#labAudit,#experimentTrade) .audit-reading {fill:var(--text)}

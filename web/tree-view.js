@@ -1520,12 +1520,6 @@
     if (state.selected && unfoldTo(state.selected)) renderTree(true);
     renderPanel();
     paint();
-    if (state.selected && window.matchMedia('(max-width: 900px)').matches) {
-      const top = els.panel.getBoundingClientRect().top;
-      if (top < 0 || top > window.innerHeight - 180) {
-        els.panel.scrollIntoView({ behavior: motionOk() ? 'smooth' : 'auto', block: 'start' });
-      }
-    }
   }
 
   // ---- render: convergence ----------------------------------------------------

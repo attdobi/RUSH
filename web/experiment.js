@@ -204,7 +204,7 @@
   function deltaChip(before, after, { lowerBetter = false, digits = 1 } = {}) {
     if (before === null || before === undefined || after === null || after === undefined) return '';
     const diff = after - before;
-    if (Math.abs(diff) < 0.0005) {
+    if (Math.abs(diff) < 0.5 * 10 ** (-digits - 2)) {
       return '<b class="experiment-delta experiment-delta--flat" title="No change">0.0</b>';
     }
     const good = lowerBetter ? diff < 0 : diff > 0;
@@ -2077,7 +2077,7 @@
     document.querySelectorAll('#experiment [data-lc-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lcView === (wantTrade ? 'trade' : 'line'))));
     let shown = false;
     if (wantTrade && tradeHost && window.rushAudit?.mountTrade) {
-      if (!state.trade) state.trade = window.rushAudit.mountTrade(tradeHost, { onPick: pickCycleRow, opens: 'the iteration row' });
+      if (!state.trade) state.trade = window.rushAudit.mountTrade(tradeHost, { onPick: pickCycleRow, onSeriesChange: renderTradeTable, opens: 'the iteration row' });
       tradeHost.hidden = false; // the plot measures its width while drawing
       shown = state.trade.render();
     }
@@ -2103,7 +2103,8 @@
     const all = [...rows.steps.map((p) => ({ p, kept: true })), ...rows.tries.map((p) => ({ p, kept: false }))]
       .sort((x, y) => x.p.c.k - y.p.c.k || (x.kept ? -1 : 1));
     const fprs = all.map(({ p }) => p.fpr).filter((v) => typeof v === 'number');
-    const fd = fprs.some((v) => v !== 0) && fprs.every((v) => Math.abs(v) < 0.01) ? 2 : 1;
+    const fd = RushRateAxes.digits(...fprs);
+    const rd = RushRateAxes.digits(...all.map(({ p }) => p.recall));
     const who = rows.who === 'system' ? 'the panel' : modelName(rows.who);
     const cell = (v, d = 1) => (typeof v === 'number' ? fmtPct(v, d) : '—');
     dataHost.innerHTML = `<table class="lc-data-table">
@@ -2112,7 +2113,7 @@
       <tbody>${all.map(({ p, kept }) => `<tr>
         <th scope="row">${esc(cycleName(p.c.k))}</th><td>${p.c.k === 0 ? '<span class="hint">start</span>' : statusChip(p.c.status)}</td>
         <td>${kept ? esc(p.version || '') : '<span class="hint">not kept</span>'}</td>
-        <td>${cell(typeof p.recall === 'number' ? 1 - p.recall : null)}</td><td>${cell(p.fpr, fd)}</td><td>${cell(p.recall)}</td>
+        <td>${cell(typeof p.recall === 'number' ? 1 - p.recall : null, rd)}</td><td>${cell(p.fpr, fd)}</td><td>${cell(p.recall, rd)}</td>
       </tr>`).join('')}</tbody></table>
       <p class="hint">${rows.who === 'system' ? 'The panel’s numbers are the gate’s own, before and after each step.' : 'A judge’s numbers are its own scores on the validation images it decided.'}</p>`;
   }

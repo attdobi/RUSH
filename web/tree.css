@@ -390,12 +390,10 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 @keyframes tv-new {0% {stroke-width:2} 35% {stroke-width:9;stroke:color-mix(in srgb,var(--good-ink) 34%,transparent)} 100% {stroke-width:2}}
 @keyframes tv-in {from {opacity:0;transform:translateY(6px)} to {opacity:1;transform:none}}
 
-/* 10. Keep the selected question and both outcomes above the phone diagram. */
+/* 10. Stack details below the tree so their height never moves the diagram. */
 @container (max-width:860px) {
   #policy-tree .tv-layout {grid-template-columns:minmax(0,1fr);gap:12px}
-  #policy-tree .tv-stage {display:contents}
-  #policy-tree .tv-tools {grid-row:1}
-  #policy-tree .tv-panel {grid-row:2;max-height:none;overflow:visible}
+  #policy-tree .tv-panel {max-height:none;overflow:visible}
   #policy-tree .tv-key {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
   #policy-tree .tv-key-item:has(.tv-key-flow,.tv-key-meter), #policy-tree .tv-pan-note {grid-column:1/-1}
 }
