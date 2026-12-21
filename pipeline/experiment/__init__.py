@@ -86,7 +86,14 @@ DEFAULT_STRATEGY = "random_misalignment"  # S1; S2-S4 are the next experiments
 # |g| (confidence x error) descending; top_importance ranks by the full
 # four-tier importance score (misalignment x LLM-consensus x confidence x
 # boundary) — "leverage all information to stack-rank the anchors" (Attila).
-STRATEGIES = ("random_misalignment", "top_gradient", "top_importance")
+STRATEGIES = ("random_misalignment", "top_gradient", "top_importance",
+              "impurity_focus")
+# impurity_focus (2026-12-20, Attila: "At difficult boundaries new splits
+# should be created ... each node in the KG has purity"): anchors come from
+# the cycle's growth target, the policy node with the largest weighted
+# error mass across judges (pipeline.experiment.purity), and the drafter is
+# told to grow the policy at that node. See
+# docs/DESIGN-impurity-guided-growth.md.
 GATE_METRIC = "test_system_macro_f1"
 # The gate's objective (Attila, 2026-12-20): recall and false positive rate
 # are the two gates, each with a small tolerance, instead of macro F1. F1 can
@@ -345,6 +352,25 @@ def corrupt_misalignment_records(
     return out
 
 
+def _record_cites(record: dict[str, Any], nodes: set[str] | frozenset[str], *,
+                  wrong_only: bool = False) -> bool:
+    """Whether any decisive vote on ``record`` cites one of ``nodes``
+    (``wrong_only``: only votes that disagree with the SME truth count)."""
+    truth = record.get("sme_truth")
+    for vote in record.get("votes") or []:
+        label = vote.get("label")
+        if label in (None, "", "abstain"):
+            continue
+        if wrong_only and label == truth:
+            continue
+        cited = {str(c) for c in (vote.get("policy_citations") or []) if c}
+        if vote.get("l2_label"):
+            cited.add(str(vote["l2_label"]))
+        if cited & set(nodes):
+            return True
+    return False
+
+
 def select_anchors(
     misalignment_records: list[dict[str, Any]],
     *,
@@ -354,6 +380,7 @@ def select_anchors(
     train_ids: Iterable[str] | None = None,
     strategy: str = "random_misalignment",
     blamed_nodes: set[str] | frozenset[str] | None = None,
+    focus_nodes: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Pick the misalignments that drive this cycle's policy edit.
 
@@ -368,6 +395,11 @@ def select_anchors(
         ``max_anchors`` by panel avg gradient magnitude |g| = 1-p
         (confident-wrong panels first; no-signal panels rank above
         confident-correct-adjacent noise via the None-first tie).
+      * ``impurity_focus`` — misalignments with a vote citing one of
+        ``focus_nodes`` (the cycle's growth target) first, ranked like
+        ``top_gradient``; the rest of the budget is filled the same way
+        from the other misalignments. Without ``focus_nodes`` it is
+        ``top_gradient``.
     """
     if strategy not in STRATEGIES:
         raise ValueError(f"unknown anchor strategy: {strategy!r}")
@@ -379,6 +411,16 @@ def select_anchors(
         and (allowed is None or str(r.get("image_id")) in allowed)
     ]
     eligible.sort(key=lambda r: str(r.get("image_id")))
+    if strategy == "impurity_focus":
+        def _focus_grad_key(record: dict[str, Any]) -> tuple[float, str]:
+            magnitude = (panel_signal(record).get("gradient") or {}).get("avg_magnitude")
+            return (-(magnitude if magnitude is not None else 2.0),
+                    str(record.get("image_id")))
+        focus = set(focus_nodes or ())
+        at_focus = [r for r in eligible if focus and _record_cites(r, focus, wrong_only=True)]
+        rest = [r for r in eligible if r not in at_focus]
+        return (sorted(at_focus, key=_focus_grad_key)
+                + sorted(rest, key=_focus_grad_key))[:max_anchors]
     if strategy == "top_gradient":
         def _grad_key(record: dict[str, Any]) -> tuple[float, str]:
             magnitude = (panel_signal(record).get("gradient") or {}).get("avg_magnitude")
@@ -415,6 +457,7 @@ def select_aligned_anchors(
     k: int,
     max_aligned: int,
     train_ids: Iterable[str] | None = None,
+    focus_nodes: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Pick correctly-classified anchors to accompany the misaligned ones.
 
@@ -445,6 +488,17 @@ def select_aligned_anchors(
     if len(eligible) <= max_aligned:
         return eligible
     rng = random.Random(f"{seed}:aligned:{k}")
+    if focus_nodes:
+        # impurity_focus: the correct calls AT the growth target first (the
+        # other side of the boundary the edit must not move), then a seeded
+        # sample of the rest.
+        at_focus = [r for r in eligible if _record_cites(r, set(focus_nodes))]
+        if len(at_focus) >= max_aligned:
+            picked = rng.sample(at_focus, max_aligned)
+        else:
+            rest = [r for r in eligible if r not in at_focus]
+            picked = at_focus + rng.sample(rest, max_aligned - len(at_focus))
+        return sorted(picked, key=lambda r: str(r.get("image_id")))
     return sorted(
         rng.sample(eligible, max_aligned), key=lambda r: str(r.get("image_id"))
     )
@@ -1998,6 +2052,29 @@ def drafter_error_mix(
     }
 
 
+# Appended to the drafter's system prompt ONLY when the packet carries a
+# growth_target (--strategy impurity_focus), so runs without it keep the
+# exact prompt (and prompt cache) they had.
+GROWTH_TARGET_GUIDANCE = (
+    "GROWTH TARGET: this packet names one policy node, growth_target, chosen "
+    "by measured impurity: across the judges, the votes that cite it carry "
+    "the largest weighted error mass in this batch (false positives weigh "
+    "fp_cost each). Its purity record gives the truth mix of the images "
+    "whose votes cite it (class_counts, gini, entropy) and the decisions "
+    "made there (tp, fp, tn, fn, recall, fpr, precision, f1, accuracy). "
+    "Grow the policy AT THIS NODE, the way a decision tree splits its most "
+    "impure leaf: hint 'split' means the node fires for both classes, so "
+    "add a child node or an exception with a sharper, observable condition "
+    "that separates them (or tighten the node so it no longer covers both); "
+    "'narrow' means its errors are mostly false positives, so exclude what "
+    "misleads judges; 'broaden' means its errors are mostly misses, so "
+    "extend it to cover them. The misaligned samples are the node's errors "
+    "first; the aligned samples are its correct calls first, the other "
+    "side of the boundary your edit must not move. Edit another node only "
+    "if the target's evidence clearly points there, and say why."
+)
+
+
 # Draft screen (drafter review 2026-12-20, fix C): before the validation gate,
 # the judges read the cycle's own training batch under the drafted edit. An
 # edit that cannot fix the images it was drafted from will not pass the gate,
@@ -2155,6 +2232,7 @@ def build_drafter_messages(
     gate_context: dict[str, Any] | None = None,
     edit_history: list[dict[str, Any]] | None = None,
     error_mix: dict[str, Any] | None = None,
+    growth_target: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Assemble the drafter packet: current bundle + both anchor sets + budget.
 
@@ -2162,8 +2240,13 @@ def build_drafter_messages(
     on``, the default since 2026-12-20) tell the drafter how its edit is
     judged, what this run's earlier edits did at the gate, and which class
     its errors are; when any is given the system prompt gains
-    :data:`DRAFTER_FEEDBACK_GUIDANCE`. Without them the packet and the prompt
-    are exactly what they were before.
+    :data:`DRAFTER_FEEDBACK_GUIDANCE`.
+
+    ``growth_target`` (``--strategy impurity_focus``): the node chosen by
+    measured impurity, with its purity record; when given, the system prompt
+    gains :data:`GROWTH_TARGET_GUIDANCE` (after the feedback guidance).
+    Without any of them the packet and the prompt are exactly what they
+    were before.
 
     Two anchor sets (Attila 2026-07-07: "aligned and misaligned anchors"):
     ``anchors`` are the panel's misalignments (the SVM/boundary errors to
@@ -2218,6 +2301,9 @@ def build_drafter_messages(
         volatile_payload["error_mix"] = error_mix
     if gate_context or edit_history or error_mix:
         system_text = f"{system_text}\n\n{drafter_feedback_guidance(area)}"
+    if growth_target:
+        volatile_payload["growth_target"] = growth_target
+        system_text = f"{system_text}\n\n{GROWTH_TARGET_GUIDANCE}"
     system = {
         "role": "system",
         "content": system_text,

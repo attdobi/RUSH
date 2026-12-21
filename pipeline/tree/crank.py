@@ -38,28 +38,42 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from pipeline import experiment as exp
+from pipeline.experiment import cue_bank
 from pipeline.scoring.tasks import ScoringTask
-from pipeline.tree import growth, trace
+from pipeline.tree import drafter_quality, growth, trace
 from pipeline.tree.answers import (
+    RATE_LIMIT_RETRIES,
     AnswerStore,
     ImageRef,
+    ProviderGuard,
     Question,
     Router,
+    RouterBilling,
     RouterCall,
+    RouterRateLimited,
+    RouterUnavailable,
+    TRANSIENT,
     answers_by_pair,
-    ask_many,
+    ask_stream,
+    is_billing_error,
+    is_rate_limited,
 )
 from pipeline.tree.drafter import (
     MAX_CANDIDATES_HARD_CAP,
     build_question_messages,
     parse_candidates,
 )
-from pipeline.tree.model import Decision, DecisionTree, depth_of
+from pipeline.tree.model import Decision, DecisionTree, depth_of, normalize_question
 
 SCHEMA = "rush-tree-experiment/1"
 GATE_MODES = ("metric", "off")
 ASK_SCOPES = ("path", "tree")
 PHASES = ("fit", "candidates", "gate", "validation", "repeat", "document")
+DRAFTER_FEEDBACK_MODES = ("off", "on")
+EXAMPLES_MODES = ("random", "contrast")
+CANDIDATE_BATCHING = ("per_question", "per_image")
+SHORTCUT_CHECK_MODES = ("off", "on")
+MAX_QUESTION_BANK = 40
 GATE_METRIC = "gate_system_macro_f1"
 
 
@@ -81,8 +95,45 @@ class RouterFailing(RuntimeError):
 ROUTER_FAILURE_MIN_CALLS = 8
 
 
+def stop_status(exc: BaseException) -> str:
+    """The run's end status for an exception that ended it."""
+    if isinstance(exc, BudgetExceeded):
+        return "stopped_budget"
+    if isinstance(exc, RouterFailing):
+        return "stopped_router_errors"
+    if isinstance(exc, RouterUnavailable):
+        return "stopped_provider_unavailable"
+    if isinstance(exc, RouterRateLimited):
+        return "stopped_rate_limited"
+    if isinstance(exc, RouterBilling) or is_billing_error(f"{type(exc).__name__}: {exc}"):
+        # The drafter's provider can refuse for billing too.
+        return "stopped_billing"
+    return "failed"
+
+
 class ValidationLocked(RuntimeError):
     """Something tried to ask about a benchmark (test) item before growth ended."""
+
+
+def shared_call(question: Question, companions: Sequence[Question], place: int,
+                known: Mapping[str, Any] | set[str]) -> list[Question]:
+    """One shared-shape call: ``question`` at ``place`` among ``companions``
+    (the screen call's order), without companions already answered.
+
+    Dropping answered companions keeps the others' order, so the question
+    moves up by as many answered companions as stood before it.
+    """
+    order = [*companions[:place], question, *companions[place:]]
+    out: list[Question] = []
+    seen: set[str] = set()
+    for q in order:
+        if q.question_id in seen:
+            continue
+        if q.question_id != question.question_id and q.question_id in known:
+            continue
+        seen.add(q.question_id)
+        out.append(q)
+    return out
 
 
 @dataclass
@@ -90,7 +141,7 @@ class TreeConfig:
     area: str
     models: list[str]
     seed: int
-    drafter_model: str = "openai/gpt-5.5"
+    drafter_model: str = "openai/gpt-6.3-astra-medium"  # every tree run so far
     k_max: int = 5
     batch_n: int = 20
     candidates: int = 3
@@ -101,6 +152,12 @@ class TreeConfig:
     carry_over: int = 1
     splits_per_cycle: int = 1
     criterion: str = "gini"
+    # Which leaf to try next (docs/DESIGN-impurity-guided-growth.md):
+    # "errors" (most fit errors, the original rule) or "impurity" (largest
+    # weighted impurity mass, best-first growth). fp_cost weighs negatives
+    # (possible false positives) in that mass and in the node purity table.
+    leaf_priority: str = "errors"
+    fp_cost: float = 1.0
     min_gain: float = 0.01
     min_leaf: int = 3
     max_depth: int = 4
@@ -118,6 +175,24 @@ class TreeConfig:
     gate_min_items: int = exp.DEFAULT_GATE_MIN_ITEMS
     gate_basis: str = exp.DEFAULT_GATE_BASIS
     gate_flip_alpha: float = exp.DEFAULT_GATE_FLIP_ALPHA
+    # A one-leaf stump has no rule: its right answers come from the label it
+    # was given (on MNIST every validation "0" is right by default, so the
+    # first split that moves the zeros counts ten bad flips and the sign test
+    # refuses it whatever the gain; found on the RUSH machine, 20 December).
+    # So the flip check starts with the first real rule. In its place the
+    # first split must get more validation images right than the stump (a
+    # falling FPR alone is not enough: a stump labels every image, so almost
+    # any split lowers it). Recall/FPR and the anchor still apply. True
+    # restores the old behaviour.
+    flip_check_at_stump: bool = False
+    # How the gate asks a candidate question on the validation images.
+    # "alone": one question per call (the old way). "shared": the candidate
+    # rides in one call with the other candidates screened beside it, the
+    # same call the training screen made, so a judge sees the question the
+    # same way at both steps (Luna said yes on 45% of answers alone and 34%
+    # in shared calls, Gemini 26% and 25%; call-shape check, 20 December).
+    # Needs candidate_batching "per_image".
+    gate_shape: str = "alone"
     gate_reask: int = exp.DEFAULT_GATE_REASK
     gate_mode: str = "metric"
     ask_scope: str = "path"
@@ -125,6 +200,36 @@ class TreeConfig:
     max_example_classes: int = 4
     drafter_context: str = exp.DEFAULT_DRAFTER_CONTEXT  # images too, since 2026-12-20
     allow_label_questions: bool = False
+    # Drafter fixes (plan step G of docs/drafter-acceptance-review.md, Attila
+    # 2026-12-20: "we're not learning good rules"). All off by default in the
+    # tree arm so its runs stay comparable; the boosted arm turns them on.
+    #   drafter_feedback "on": the packet carries the gate rule and current
+    #     recall/FPR (gate_context) and every question tried so far in the run
+    #     with its separation and judge agreement (tried_questions), and the
+    #     system prompt gains drafter_quality.DRAFTER_FEEDBACK_GUIDANCE.
+    #   examples_mode "contrast": the examples are pairs, a wrongly routed
+    #     image next to an image of the other class that ends at the same leaf.
+    #   candidate_batching "per_image": all candidate questions about an
+    #     image go to a router in one call (the boosted arm always does this).
+    #   screen_min_yes / screen_min_agreement: a candidate with fewer yes
+    #     answers, or judges agreeing on fewer images, cannot be chosen
+    #     (0 = off).
+    drafter_feedback: str = "off"
+    examples_mode: str = "random"
+    candidate_batching: str = "per_question"
+    screen_min_yes: int = 0
+    screen_min_agreement: float = 0.0
+    # Smarter question creation (Attila 2026-12-20 16:31 UTC: "we need to get
+    # smarter about rule creation"), pipeline/experiment/cue_bank.py:
+    #   shortcut_check "on": a candidate whose separation at the leaf vanishes
+    #     among images of the same shape and source cannot be chosen (on the
+    #     Generative_AI sets 249 of 250 AI images are square, 171 of 250 real).
+    #   question_bank: questions tested at every leaf next to the drafter's
+    #     (answers are cached, so each is asked once per image and judge); the
+    #     drafter sees their scores at the leaf and examples they miss.
+    #     Needs candidate_batching "per_image".
+    shortcut_check: str = "off"
+    question_bank: tuple[str, ...] = ()
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -160,6 +265,10 @@ class TreeConfig:
             raise ValueError("gate_reask must be 0..5")
         if self.criterion not in growth.CRITERIA:
             raise ValueError(f"criterion must be one of {growth.CRITERIA}")
+        if self.leaf_priority not in growth.LEAF_PRIORITIES:
+            raise ValueError(f"leaf_priority must be one of {growth.LEAF_PRIORITIES}")
+        if self.fp_cost <= 0:
+            raise ValueError("fp_cost must be positive")
         if self.min_leaf < 1 or self.max_depth < 1 or self.max_leaves < 2:
             raise ValueError("min_leaf >= 1, max_depth >= 1 and max_leaves >= 2 are required")
         if not (0 <= self.chance_alpha < 1):
@@ -168,6 +277,29 @@ class TreeConfig:
             raise ValueError("epsilon and min_gain must be non-negative")
         if self.gate_mode not in GATE_MODES:
             raise ValueError(f"gate_mode must be one of {GATE_MODES}")
+        if self.drafter_feedback not in DRAFTER_FEEDBACK_MODES:
+            raise ValueError(f"drafter_feedback must be one of {DRAFTER_FEEDBACK_MODES}")
+        if self.examples_mode not in EXAMPLES_MODES:
+            raise ValueError(f"examples_mode must be one of {EXAMPLES_MODES}")
+        if self.candidate_batching not in CANDIDATE_BATCHING:
+            raise ValueError(f"candidate_batching must be one of {CANDIDATE_BATCHING}")
+        if self.screen_min_yes < 0 or not 0 <= self.screen_min_agreement <= 1:
+            raise ValueError("screen_min_yes must be >= 0 and screen_min_agreement in [0, 1]")
+        if self.shortcut_check not in SHORTCUT_CHECK_MODES:
+            raise ValueError(f"shortcut_check must be one of {SHORTCUT_CHECK_MODES}")
+        if len(self.question_bank) > MAX_QUESTION_BANK:
+            raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
+        if self.gate_shape not in ("alone", "shared"):
+            raise ValueError("gate_shape must be alone or shared")
+        if self.gate_shape == "shared" and self.candidate_batching != "per_image":
+            raise ValueError("gate_shape shared needs candidate_batching per_image "
+                             "(the gate then asks the way the screen did)")
+        if self.gate_shape == "shared" and self.ask_scope != "path":
+            raise ValueError("gate_shape shared needs ask_scope path (tree scope already "
+                             "asks every tree question in one call)")
+        if self.question_bank and self.candidate_batching != "per_image":
+            raise ValueError("question_bank needs candidate_batching per_image "
+                             "(one call per image and judge for every question)")
         if self.ask_scope not in ASK_SCOPES:
             raise ValueError(f"ask_scope must be one of {ASK_SCOPES}")
         if self.drafter_context not in {"text_only", "text_and_images"}:
@@ -248,6 +380,28 @@ def _tree_info(tree: DecisionTree) -> dict[str, Any]:
     }
 
 
+def stump_first_split(comparison: Mapping[str, Any]) -> tuple[bool, str]:
+    """The test for a first split from a one-leaf stump, in place of the
+    flip check: more gate images right than the stump (wrong to right
+    outnumbers right to wrong). Not a recall rise: a binary stump labelled
+    with the positive class already has recall 1."""
+    flips = comparison.get("flips") or {}
+    good, bad = int(flips.get("good") or 0), int(flips.get("bad") or 0)
+    if good > bad:
+        return True, (f"first split from a stump: {good} gate image(s) went wrong to right "
+                      f"and {bad} right to wrong")
+    return False, (f"first split from a stump must get more gate images right than the "
+                   f"stump: {good} wrong to right, {bad} right to wrong")
+
+
+def flip_alpha_for(tree: DecisionTree, cfg: "TreeConfig") -> float:
+    """The flip check's level against ``tree``: off (1.0) for a one-leaf
+    stump unless ``cfg.flip_check_at_stump``."""
+    if tree.n_leaves <= 1 and not cfg.flip_check_at_stump:
+        return 1.0
+    return cfg.gate_flip_alpha
+
+
 class TreeCrank:
     """One seeded tree-growth run. Construct, then call :meth:`run`."""
 
@@ -269,6 +423,7 @@ class TreeCrank:
         drafter_provider: str = "openai",
         log: Callable[[str], None] | None = None,
         notes: Mapping[str, Any] | None = None,
+        image_meta: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         config.validate()
         from pipeline.experiment.split_plan import plan_summary, validate_split_plan
@@ -286,6 +441,9 @@ class TreeCrank:
         self.drafter_provider = drafter_provider
         self.image_loader = image_loader
         self.images = dict(images)
+        # Shape and source per image, for the shortcut check (cue_bank).
+        self.image_meta = {str(k): dict(v) for k, v in (image_meta or {}).items()}
+        self._bank_seen: dict[tuple[str, str], frozenset] = {}
         self.out_dir = Path(out_dir)
         self.experiment_id = experiment_id or mint_tree_experiment_id()
         self._log = log or (lambda text: print(f"[tree] {text}", flush=True))
@@ -319,6 +477,15 @@ class TreeCrank:
             )
         if tuple(init_tree.classes) != tuple(task.classes):
             raise ValueError("the starting tree's classes do not match the task")
+        if init_tree.version != "t0":
+            # A run's start is always t0 and its accepted splits t1, t2, ...
+            # (the site reads trees/t<n>.json). A loaded tree keeps the name
+            # it had where it came from (a forest merge "m-llm", another
+            # run's "t4") in meta, and its fingerprint is unchanged.
+            original = init_tree.version
+            init_tree = init_tree.copy()
+            init_tree.version = "t0"
+            init_tree.meta.setdefault("init_version", original)
         self.base_tree = init_tree
         self.tree = init_tree
         # Every accepted version, oldest first. Splits only ever extend a
@@ -330,6 +497,12 @@ class TreeCrank:
         self._t0 = time.monotonic()
         # model id -> [live calls, failed calls with no usage reported]
         self._router_health: dict[str, list[int]] = {}
+        self._guard = ProviderGuard(log=self._log)
+        self._rate_limited_unknown = 0
+        # Every candidate reading of this run (all leaves, all cycles), for
+        # the drafter's tried-question table and the run's hit rate.
+        self._tried_rows: list[dict[str, Any]] = []
+        self._qualities: list[dict[str, Any]] = []
 
     # ------------------------------------------------------------------
     # State I/O
@@ -400,45 +573,102 @@ class TreeCrank:
 
     def _dispatch(
         self,
-        jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
+        jobs: list[tuple[Router, ImageRef, Sequence[Question]]],
         *,
         phase: str,
         k: int | None,
-        store: AnswerStore,
+        store: AnswerStore | list[AnswerStore],
+        on_call: Callable[[int, RouterCall], None] | None = None,
     ) -> list[RouterCall]:
-        """Run router jobs in budget-checked chunks and log every answer."""
-        calls: list[RouterCall] = []
-        chunk = max(1, self.config.concurrency) * 8
-        for start in range(0, len(jobs), chunk):
+        """Run router jobs in a rolling pool (one lane per judge) and log
+        every answer as it comes back. The budget, router health and rate
+        limits are checked before every submit, so the cap can be passed only
+        by the calls already in flight. A call that failed on a rate limit is
+        asked again, up to ``RATE_LIMIT_RETRIES`` times. ``store`` is one
+        store or one per job. ``on_call``
+        runs after each call is logged and may append jobs (and their
+        stores). Calls come back in job order."""
+        jobs = jobs if isinstance(jobs, list) else list(jobs)
+        results: dict[int, RouterCall] = {}
+        tries: dict[int, int] = {}     # job index -> earlier rate-limited tries
+        stamps: dict[int, int] = {}
+        waiting: dict[int, int] = {}   # queued retry -> answers it would fill
+
+        def _before_submit() -> None:
             self._check_budget()
+            # The guard first: a rate limit or billing refusal is not a dead
+            # router, and says so in the end status.
+            self._guard.check()
+            self.state["rate_limit_pauses"] = self._guard.pauses_total
             self._check_routers_alive()
-            for call in ask_many(jobs[start : start + chunk],
-                                 concurrency=self.config.concurrency):
-                store.put_call(call, phase=phase, k=k)
-                row = self.ledger[phase]
-                row["calls"] += 1
-                row["questions"] += len(call.question_ids)
-                row["errors"] += 1 if call.error else 0
-                row["input_tokens"] += int(call.input_tokens or 0)
-                row["output_tokens"] += int(call.output_tokens or 0)
-                row["cost_usd"] = round(row["cost_usd"] + float(call.cost_usd or 0.0), 6)
-                if call.source == "live":
-                    health = self._router_health.setdefault(call.model_id, [0, 0])
-                    health[0] += 1
-                    health[1] += 1 if (call.error and call.cost_usd is None) else 0
-                self._append_jsonl("calls.jsonl", {
-                    "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
-                    "model_id": call.model_id, "image_id": call.image_id,
-                    "image_key": call.image_key, "question_ids": call.question_ids,
-                    "input_tokens": call.input_tokens, "output_tokens": call.output_tokens,
-                    "cached_input_tokens": call.cached_input_tokens,
-                    "cache_creation_input_tokens": call.cache_creation_input_tokens,
-                    "cost_usd": call.cost_usd, "latency_ms": call.latency_ms,
-                    "attempts": call.attempts, "error": call.error,
-                    "source": call.source, "recorded_at": _utcnow_iso(),
-                })
-                calls.append(call)
-        return calls
+
+        def _on_submit(index: int) -> None:
+            stamps[index] = self._guard.stamp()
+
+        try:
+            self._consume(jobs, store, phase, k, on_call, results, tries, stamps, waiting,
+                          _before_submit, _on_submit)
+        finally:
+            # Retries never answered (the run stopped first) leave unknowns.
+            if waiting:
+                self._rate_limited_unknown += sum(waiting.values())
+                self.state["rate_limited_unknown_answers"] = self._rate_limited_unknown
+        return [results[i] for i in sorted(results)]
+
+    def _consume(self, jobs: list[tuple[Router, ImageRef, Sequence[Question]]],
+                 store: AnswerStore | list[AnswerStore], phase: str, k: int | None,
+                 on_call: Callable[[int, RouterCall], None] | None,
+                 results: dict[int, RouterCall], tries: dict[int, int],
+                 stamps: dict[int, int], waiting: dict[int, int],
+                 before_submit: Callable[[], None],
+                 on_submit: Callable[[int], None]) -> None:
+        """The body of ``_dispatch``: log each call as it comes back."""
+        for index, call in ask_stream(jobs, concurrency=self.config.concurrency,
+                                      before_submit=before_submit, on_submit=on_submit):
+            waiting.pop(index, None)
+            target = store[index] if isinstance(store, list) else store
+            target.put_call(call, phase=phase, k=k)
+            row = self.ledger[phase]
+            row["calls"] += 1
+            row["questions"] += len(call.question_ids)
+            row["errors"] += 1 if call.error else 0
+            row["input_tokens"] += int(call.input_tokens or 0)
+            row["output_tokens"] += int(call.output_tokens or 0)
+            row["cost_usd"] = round(row["cost_usd"] + float(call.cost_usd or 0.0), 6)
+            kind = self._guard.note(call, stamps.get(index, 0))
+            limited = kind in TRANSIENT
+            if call.source == "live" and kind not in (*TRANSIENT, "billing"):
+                health = self._router_health.setdefault(call.model_id, [0, 0])
+                health[0] += 1
+                health[1] += 1 if (call.error and call.cost_usd is None) else 0
+            self._append_jsonl("calls.jsonl", {
+                "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
+                "model_id": call.model_id, "image_id": call.image_id,
+                "image_key": call.image_key, "question_ids": call.question_ids,
+                "input_tokens": call.input_tokens, "output_tokens": call.output_tokens,
+                "cached_input_tokens": call.cached_input_tokens,
+                "cache_creation_input_tokens": call.cache_creation_input_tokens,
+                "cost_usd": call.cost_usd, "latency_ms": call.latency_ms,
+                "attempts": call.attempts, "error": call.error,
+                "source": call.source, "recorded_at": _utcnow_iso(),
+            })
+            if limited and tries.get(index, 0) < RATE_LIMIT_RETRIES:
+                # Asked again at the end of its judge's queue (after any
+                # pause) until answered; the answer then replaces the stored
+                # unknown, and the retry, not this call, carries the image's
+                # path on.
+                tries[len(jobs)] = tries.get(index, 0) + 1
+                waiting[len(jobs)] = len(call.question_ids)
+                jobs.append(jobs[index])
+                if isinstance(store, list):
+                    store.append(store[index])
+                continue
+            if limited:
+                self._rate_limited_unknown += len(call.question_ids)
+                self.state["rate_limited_unknown_answers"] = self._rate_limited_unknown
+            results[index] = call
+            if on_call is not None:
+                on_call(index, call)
 
     def _ensure_routed(
         self,
@@ -448,41 +678,89 @@ class TreeCrank:
         phase: str,
         k: int | None,
         store: AnswerStore | None = None,
+        stores: Sequence[AnswerStore] | None = None,
     ) -> None:
         """Ask whatever is still needed to decide ``image_ids`` under ``tree``.
 
-        ``path`` scope asks one question per call, lazily along each
+        ``path`` scope asks one tree question per call, lazily along each
         (image, router) path — the next question depends on the last answer.
         ``tree`` scope asks every unanswered question in the tree in one call
         per (image, router). Cached answers are never asked again.
+
+        Each (store, image, router) path moves on as soon as its own answer is
+        back, without waiting for the other images, and several ``stores``
+        (independent readings) are routed side by side.
+
+        With the shared gate shape, a tree question goes out with the
+        questions it was screened and gated with (its node's ``asked_with``)
+        that the (image, router) has not answered yet, in the screen call's
+        own order (``asked_place`` is the tree question's place there), so it
+        is read in the same kind of call at every step: the gate, its re-asks,
+        new training images and any later readout.
         """
         self._guard_roles(image_ids, phase)
-        store = store if store is not None else self.store
+        targets = list(stores) if stores else [store if store is not None else self.store]
         question_nodes = tree.question_nodes()
         if not question_nodes:
             return
-        while True:
-            jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
+        jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
+        job_stores: list[AnswerStore] = []
+
+        def _queue_next(target: AnswerStore, image: ImageRef, router: Router) -> None:
+            known = target.answers_for(image.key, router.model_id)
+            if self.config.ask_scope == "tree":
+                need = [n for n in question_nodes if str(n.question_id) not in known]
+                seen: set[str] = set()
+                questions = []
+                for node in need:
+                    if node.question_id not in seen:
+                        seen.add(str(node.question_id))
+                        questions.append(Question(str(node.question_id), str(node.question)))
+            else:
+                nxt = tree.next_question(known)
+                if nxt is None:
+                    return
+                companions, place = self._asked_with(nxt)
+                questions = shared_call(Question(str(nxt.question_id), str(nxt.question)),
+                                        companions, place, known)
+            if not questions:
+                return
+            jobs.append((router, image, questions))
+            job_stores.append(target)
+
+        for target in targets:
             for image_id in image_ids:
                 image = self.images[image_id]
                 for router in self.routers:
-                    known = store.answers_for(image.key, router.model_id)
-                    if self.config.ask_scope == "tree":
-                        need = [n for n in question_nodes if str(n.question_id) not in known]
-                    else:
-                        nxt = tree.next_question(known)
-                        need = [nxt] if nxt is not None else []
-                    if need:
-                        seen: set[str] = set()
-                        questions = []
-                        for node in need:
-                            if node.question_id not in seen:
-                                seen.add(str(node.question_id))
-                                questions.append(Question(str(node.question_id), str(node.question)))
-                        jobs.append((router, image, questions))
-            if not jobs:
-                return
-            self._dispatch(jobs, phase=phase, k=k, store=store)
+                    _queue_next(target, image, router)
+        if not jobs:
+            return
+        by_model = {router.model_id: router for router in self.routers}
+
+        def _after(index: int, call: RouterCall) -> None:
+            # The same path's next question, from the answer just logged.
+            _queue_next(job_stores[index], jobs[index][1], by_model[call.model_id])
+
+        self._dispatch(jobs, phase=phase, k=k, store=job_stores, on_call=_after)
+
+    def _asked_with(self, node: Any) -> tuple[list[Question], int]:
+        """The questions ``node``'s question was screened and gated with, and
+        its own place in that call (shared shape only).
+
+        A node saved before ``asked_place`` was recorded keeps the old shape:
+        its question first.
+        """
+        if self.config.gate_shape != "shared":
+            return [], 0
+        provenance = node.provenance or {}
+        companions = [Question(str(q["question_id"]), str(q["question"]))
+                      for q in provenance.get("asked_with") or []
+                      if q.get("question_id") and q.get("question")]
+        try:
+            place = int(provenance.get("asked_place") or 0)
+        except (TypeError, ValueError):
+            place = 0
+        return companions, max(0, min(place, len(companions)))
 
     def _ask_question(
         self, question: Question, pairs: Sequence[tuple[str, str]], *, phase: str, k: int | None,
@@ -495,6 +773,30 @@ class TreeCrank:
             for image_id, model_id in pairs
             if not self.store.has(self.images[image_id].key, question.question_id, model_id)
         ]
+        if jobs:
+            self._dispatch(jobs, phase=phase, k=k, store=self.store)
+
+    def _ask_questions(
+        self, questions: Sequence[Question], pairs: Sequence[tuple[str, str]], *,
+        phase: str, k: int | None,
+    ) -> None:
+        """Ask several questions for specific (image, router) pairs, one call
+        per pair holding every question that pair still lacks (cache-aware)."""
+        self._guard_roles([image_id for image_id, _ in pairs], phase)
+        by_model = {router.model_id: router for router in self.routers}
+        unique: list[Question] = []
+        seen: set[str] = set()
+        for question in questions:
+            if question.question_id not in seen:
+                seen.add(question.question_id)
+                unique.append(question)
+        jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
+        for image_id, model_id in pairs:
+            image = self.images[image_id]
+            need = [q for q in unique
+                    if not self.store.has(image.key, q.question_id, model_id)]
+            if need:
+                jobs.append((by_model[model_id], image, need))
         if jobs:
             self._dispatch(jobs, phase=phase, k=k, store=self.store)
 
@@ -569,6 +871,174 @@ class TreeCrank:
             )
             out.extend({"image_id": image_id, "truth": label} for image_id in picked)
         return out
+
+    def _contrast_examples(
+        self, members: Sequence[growth.Sample], *, k: int, leaf_id: str, leaf_label: str,
+        prefer_wrong: set[str] | None = None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Contrastive pairs at the leaf (fit only): ``(examples, pairs)``.
+
+        Each pair is an image the leaf labels wrongly (its truth is not the
+        leaf's label) next to an image of another class that the leaf labels
+        rightly. The choice is seeded; no image is used twice; the image
+        budget is the random mode's (``examples_per_class`` for each class at
+        the leaf, at least two classes). Both lists are empty when the leaf
+        has no rightly labelled or no wrongly labelled image.
+        """
+        truth_of = {s.image_id: s.truth for s in members}
+        wrong = sorted(i for i, t in truth_of.items() if t != leaf_label)
+        right = sorted(i for i, t in truth_of.items() if t == leaf_label)
+        n_classes = min(len(set(truth_of.values())), self.config.max_example_classes)
+        budget = self.config.examples_per_class * max(2, n_classes)
+        n_pairs = min(len(wrong), len(right), budget // 2)
+        if n_pairs < 1:
+            return [], []
+        rng = random.Random(f"{self.config.seed}:contrast:{k}:{leaf_id}")
+        if prefer_wrong:
+            # Wrongly labelled images that no usable bank question reads
+            # correctly come first; the rest fill the remaining pairs.
+            first = [i for i in wrong if i in prefer_wrong]
+            rest = [i for i in wrong if i not in prefer_wrong]
+            take = rng.sample(first, min(n_pairs, len(first)))
+            take += rng.sample(rest, n_pairs - len(take))
+            picked_wrong = sorted(take)
+        else:
+            picked_wrong = sorted(rng.sample(wrong, n_pairs))
+        picked_right = rng.sample(right, n_pairs)
+        examples: list[dict[str, Any]] = []
+        pairs: list[dict[str, Any]] = []
+        for n, (a, b) in enumerate(zip(picked_wrong, picked_right), start=1):
+            examples.append({"image_id": a, "truth": truth_of[a], "pair": n})
+            examples.append({"image_id": b, "truth": truth_of[b], "pair": n})
+            pairs.append({"pair": n, "a": a, "b": b})
+        return examples, pairs
+
+    def _write_cue_bank(self) -> None:
+        """Every question this run asked on training images, scored on all of
+        its training answers and ranked (``cue_bank.json``): the next run's
+        ``--question-bank``, and the knowledge-graph side's cue list. No call
+        is made."""
+        pos = self.task.positive_class
+        if pos is None:
+            return
+        from pipeline.tree.model import question_id as _qid
+
+        texts: dict[str, str] = {}
+        for q in (*self.config.question_bank, *(r["question"] for r in self._tried_rows),
+                  *self.tree.questions().values()):
+            if q:
+                text = normalize_question(q)
+                texts.setdefault(_qid(text), text)
+        fit = set(self.fit_pool)
+        answers = cue_bank.answers_by_cue(
+            (row.to_dict() for row in self.store.rows() if row.image_id in fit),
+            phases=("fit", "candidates"))
+        rows = cue_bank.rank_cues(
+            {qid: text for qid, text in texts.items() if qid in answers}, answers,
+            self.truth, positive_class=pos, meta=self.image_meta or None,
+            min_yes=self.config.screen_min_yes or drafter_quality.DEFAULT_SCREEN_MIN_YES,
+            min_agreement=(self.config.screen_min_agreement
+                           or drafter_quality.DEFAULT_SCREEN_MIN_AGREEMENT))
+        if not rows:
+            return
+        cue_bank.write_bank(self.out_dir / "cue_bank.json", rows,
+                            source={"experiment_id": self.experiment_id,
+                                    "images": "training (fit) images seen during growth"})
+        self.state["cue_bank"] = {"file": "cue_bank.json", **cue_bank.summary(rows)}
+
+    def _leaf_answers(self, question_id: str, members: Sequence[growth.Sample],
+                      ) -> dict[str, dict[str, str]]:
+        """``{image_id: {model_id: yes|no}}`` for one question at a leaf, from
+        the answers already logged."""
+        out: dict[str, dict[str, str]] = {}
+        for sample in members:
+            row = self.store.get(self.images[sample.image_id].key, question_id,
+                                 sample.model_id)
+            if row is not None and row.answer in ("yes", "no"):
+                out.setdefault(sample.image_id, {})[sample.model_id] = row.answer
+        return out
+
+    def _bank_at_leaf(
+        self, tree: DecisionTree, leaf_id: str, members: Sequence[growth.Sample], *,
+        k: int, skip: set[str],
+    ) -> tuple[list[tuple[str, str]], list[dict[str, Any]], set[str]]:
+        """Ask and score the question bank at one leaf.
+
+        Returns the bank questions to test here (not on the leaf's path, not
+        carried), one row per question for the drafter (gain at the leaf,
+        separation, stratified separation, agreement, yes count, why it is
+        refused), and the wrongly labelled images at the leaf that no usable
+        bank question reads correctly.
+        """
+        from pipeline.tree.model import question_id as _qid
+
+        cfg = self.config
+        on_path = {normalize_question(node.question or "") for node, _ in tree.path_to(leaf_id)}
+        texts = [normalize_question(q) for q in cfg.question_bank]
+        texts = [q for q in dict.fromkeys(texts) if q not in on_path and q not in skip]
+        if not texts:
+            return [], [], set()
+        pairs = [s.pair for s in members]
+        self._phase(f"cycle {k}/{cfg.k_max}: question bank, {len(texts)} question(s) on "
+                    f"{len(members)} fit samples at leaf {leaf_id}")
+        self._ask_questions([Question(_qid(q), q) for q in texts], pairs,
+                            phase="candidates", k=k)
+        image_ids = sorted({s.image_id for s in members})
+        ids = {_qid(q): q for q in texts}
+        answers = {qid: self._leaf_answers(qid, members) for qid in ids}
+        pos = self.task.positive_class
+        ranked = cue_bank.rank_cues(
+            ids, answers, self.truth, positive_class=pos or "",
+            meta=self.image_meta if cfg.shortcut_check == "on" else None,
+            image_ids=image_ids, min_yes=cfg.screen_min_yes,
+            min_agreement=cfg.screen_min_agreement)
+        rows: list[dict[str, Any]] = []
+        good: dict[str, float] = {}
+        for r in ranked:
+            gain = self._score(r["question"], "", leaf_id, members, n_candidates=1,
+                               alpha=0.0, k=k).gain
+            rows.append({key: r.get(key) for key in (
+                "question", "separation", "stratified_separation", "router_agreement",
+                "n_yes", "refused")} | {"gain_at_leaf": gain})
+            sep = r.get("separation")
+            if (not r.get("refused") and sep is not None
+                    and abs(float(sep)) >= drafter_quality.HIT_MIN_SEPARATION):
+                good[r["question_id"]] = 1.0 if float(sep) > 0 else -1.0
+        uncovered: set[str] = set()
+        if pos is not None:
+            missed = cue_bank.uncovered_images(
+                answers, {i: self.truth[i] for i in image_ids}, good,
+                positive_class=pos)
+            leaf_label = str(tree.node(leaf_id).label)
+            uncovered = {i for i in (*missed["missed_positive"], *missed["missed_negative"])
+                         if self.truth[i] != leaf_label}
+        return [(q, "question bank") for q in texts], rows, uncovered
+
+    def _gate_context(self, tree: DecisionTree) -> dict[str, Any]:
+        """What the drafter is told about the gate: the rule in words and the
+        current tree's recall and FPR on the gate items, from answers already
+        logged (no call is made, and no gate image id is included)."""
+        cfg = self.config
+        recall = fpr = None
+        if self.task.positive_class is not None:
+            _, decisions = self._decide(tree, self.gate_ids)
+            votes = growth.votes_from_decisions(decisions)
+            basis = cfg.gate_basis if cfg.gate_objective == "recall_fpr" else "common"
+            now = exp.gate_comparison(
+                votes, votes, {i: self.truth[i] for i in self.gate_ids},
+                task=self.task, basis=basis,
+            )
+            recall, fpr = now.get("recall_before"), now.get("fpr_before")
+        return drafter_quality.gate_context(
+            rule_text=exp.gate_rule_text(
+                cfg.gate_objective, rel_tol=cfg.gate_rel_tol, abs_tol=cfg.gate_abs_tol,
+                epsilon=cfg.epsilon, min_items=cfg.gate_min_items, basis=cfg.gate_basis,
+                recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol,
+                flip_alpha=cfg.gate_flip_alpha, area=cfg.area,
+            ),
+            recall=recall, fpr=fpr, recall_tol=cfg.gate_recall_tol,
+            fpr_tol=cfg.gate_fpr_tol, n_gate=len(self.gate_ids),
+        )
 
     def _example_images(self, examples: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
         if self.image_loader is None or self.config.drafter_context != "text_and_images":
@@ -670,20 +1140,59 @@ class TreeCrank:
             "candidates": [],
             "status": "open",
         }
-        examples = self._examples(members, k=k, leaf_id=leaf_id)
+        # The question bank first: its answers are mostly cached, and the
+        # drafter is then asked for what the bank misses.
+        bank_tests: list[tuple[str, str]] = []
+        bank_rows: list[dict[str, Any]] = []
+        prefer_wrong: set[str] = set()
+        if cfg.question_bank:
+            bank_tests, bank_rows, prefer_wrong = self._bank_at_leaf(
+                tree, leaf_id, members, k=k,
+                skip={c[0] for c in carried})
+            record["question_bank"] = bank_rows
+            record["bank_uncovered_wrong"] = len(prefer_wrong)
+        contrast_pairs: list[dict[str, Any]] = []
+        examples: list[dict[str, Any]] = []
+        if cfg.examples_mode == "contrast":
+            examples, contrast_pairs = self._contrast_examples(
+                members, k=k, leaf_id=leaf_id, leaf_label=str(leaf.label),
+                prefer_wrong=prefer_wrong or None)
+            record["contrast_pairs"] = contrast_pairs
+        if not contrast_pairs:
+            # Random mode, or a leaf with nothing to pair.
+            examples = self._examples(members, k=k, leaf_id=leaf_id)
+        feedback = cfg.drafter_feedback == "on"
+        gate_context = self._gate_context(tree) if feedback else None
+        per_image = cfg.candidate_batching == "per_image"
         record["example_ids"] = [e["image_id"] for e in examples]
         images = self._example_images(examples)
         pairs = [s.pair for s in members]
 
         tested: list[tuple[str, str]] = []  # (question text, rationale)
+        # per_image batching: the call each question was screened in, in its
+        # own order, so a kept question is later asked the same way.
+        screen_call: dict[str, list[Question]] = {}
         previous: list[dict[str, Any]] = []
         from pipeline.tree.model import question_id as _qid
 
         record["carried_questions"] = [c[0] for c in carried]
         seen_before = {c[0]: c[2] for c in carried}
+        for question, rationale in bank_tests:
+            # A bank question tested here before is retested on new samples
+            # only, like a carried one.
+            earlier = self._bank_seen.get((leaf_id, question))
+            if earlier is not None:
+                seen_before[question] = earlier
+            tested.append((question, rationale))
+        # per_image batching: the carried questions wait for the round's new
+        # ones, so one call per (image, router) holds them all.
+        pending: list[Question] = []
         for question, rationale, _seen in carried:
-            self._ask_question(Question(_qid(question), question), pairs,
-                               phase="candidates", k=k)
+            if per_image:
+                pending.append(Question(_qid(question), question))
+            else:
+                self._ask_question(Question(_qid(question), question), pairs,
+                                   phase="candidates", k=k)
             tested.append((question, rationale))
         for round_no in range(1 + cfg.refine_rounds):
             messages = build_question_messages(
@@ -691,6 +1200,11 @@ class TreeCrank:
                 max_candidates=cfg.candidates, k=k, previous_attempts=previous or None,
                 images=images or None, provider=self.drafter_provider,
                 tried_here=[*tried, *(q for q, _ in tested)],
+                gate_context=gate_context,
+                tried_questions=(drafter_quality.tried_table(self._tried_rows) or None
+                                 if feedback else None),
+                contrast_pairs=contrast_pairs or None,
+                question_bank=bank_rows or None,
             )
 
             def _parse(raw: str) -> Any:
@@ -699,6 +1213,13 @@ class TreeCrank:
                     allow_label_questions=cfg.allow_label_questions,
                     already_tried=[*tried, *(q for q, _ in tested)],
                     forbidden_terms=record["example_ids"],
+                    # With the shortcut check on, it decides about size and
+                    # shape questions from the answers, not from the wording.
+                    # Digits all share one image size: no file cue exists there,
+                    # and "wider than tall" is a stroke question.
+                    reject_format_cues=((feedback or bool(cfg.question_bank))
+                                        and cfg.shortcut_check != "on"
+                                        and cfg.area != "MNIST_Digits"),
                 )
 
             parsed, meta = self._draft(messages, _parse, k=k, tag=f"drafter-s{j}-r{round_no}")
@@ -715,10 +1236,18 @@ class TreeCrank:
                 f"cycle {k}/{cfg.k_max}: testing {len(candidates)} new candidate question(s)"
                 f"{carried_note} on {len(members)} training (fit) samples at leaf {leaf_id}"
             )
-            for cand in candidates:
-                self._ask_question(Question(cand.question_id, cand.question), pairs,
-                                   phase="candidates", k=k)
-                tested.append((cand.question, cand.rationale))
+            if per_image:
+                call = [*pending, *(Question(c.question_id, c.question) for c in candidates)]
+                for q in call:
+                    screen_call[q.text] = call
+                self._ask_questions(call, pairs, phase="candidates", k=k)
+                pending = []
+                tested.extend((cand.question, cand.rationale) for cand in candidates)
+            else:
+                for cand in candidates:
+                    self._ask_question(Question(cand.question_id, cand.question), pairs,
+                                       phase="candidates", k=k)
+                    tested.append((cand.question, cand.rationale))
             # Feedback for a refinement round: measured, guard-free scores.
             previous = [
                 {
@@ -729,6 +1258,12 @@ class TreeCrank:
                 for ev in (self._score(q, r, leaf_id, members, n_candidates=1, alpha=0.0, k=k)
                            for q, r in tested)
             ]
+        if pending:
+            # The drafter gave nothing new: the carried questions still get
+            # their reading on today's members.
+            for q in pending:
+                screen_call[q.text] = pending
+            self._ask_questions(pending, pairs, phase="candidates", k=k)
         tried.extend(q for q, _ in tested)
 
         # Final scoring: every question tested at this leaf in this attempt
@@ -743,11 +1278,71 @@ class TreeCrank:
             )
             for q, r in tested
         ]
+        qualities = [
+            drafter_quality.candidate_quality(
+                ev.counts_yes, ev.counts_no, positive_class=self.task.positive_class,
+                router_agreement=ev.router_agreement,
+            )
+            for ev in evals
+        ]
+        if cfg.screen_min_yes > 0 or cfg.screen_min_agreement > 0:
+            # The screen: too few yes answers, or judges who do not agree,
+            # cannot be chosen. A screened candidate was still tested, so it
+            # stays in the Bonferroni family above.
+            for ev, quality in zip(evals, qualities):
+                failed = drafter_quality.screen(
+                    quality, min_yes=cfg.screen_min_yes,
+                    min_agreement=cfg.screen_min_agreement,
+                )
+                if failed:
+                    ev.extra["screen"] = failed
+                    if ev.valid:
+                        ev.valid = False
+                        ev.reject_reason = failed
+        if cfg.shortcut_check == "on" and self.task.positive_class is not None:
+            for ev, quality in zip(evals, qualities):
+                score = cue_bank.score_cue(
+                    self._leaf_answers(ev.question_id, members), self.truth,
+                    positive_class=self.task.positive_class, meta=self.image_meta,
+                    image_ids={s.image_id for s in members})
+                quality["stratified_separation"] = score["stratified_separation"]
+                quality["stratified_coverage"] = score["stratified_coverage"]
+                failed = cue_bank.shortcut_reason(score)
+                if failed:
+                    # The more basic reason goes first, whatever else failed.
+                    ev.extra["shortcut"] = failed
+                    ev.reject_reason = (failed if ev.valid or not ev.reject_reason
+                                        else f"{failed}; {ev.reject_reason}")
+                    ev.valid = False
+        for question, _ in bank_tests:
+            self._bank_seen[(leaf_id, question)] = frozenset(pairs)
         record["candidates"] = [ev.to_dict() for ev in evals]
         carried_texts = set(record["carried_questions"])
-        for row in record["candidates"]:
+        bank_texts = {q for q, _ in bank_tests}
+        for row, quality in zip(record["candidates"], qualities):
             row["carried"] = row["question"] in carried_texts
+            if bank_texts:
+                row["from_bank"] = row["question"] in bank_texts
+            row["quality"] = quality
         best = growth.choose_best(evals)
+        self._qualities.extend(qualities)
+        chosen_row: dict[str, Any] | None = None
+        for ev, quality in zip(evals, qualities):
+            if ev is best:
+                outcome = "chosen, validation gate pending"
+            elif not ev.valid:
+                outcome = f"rejected: {ev.reject_reason}"
+            else:
+                outcome = "not chosen"
+            row = {"question": ev.question, "cycle_k": k, "where": leaf_id,
+                   "separation": quality["separation"], "n_yes": quality["n_yes"],
+                   "router_agreement": quality["router_agreement"], "outcome": outcome}
+            if quality.get("separation_class") is not None:
+                row["separation_class"] = quality["separation_class"]
+            self._tried_rows.append(row)
+            if ev is best:
+                chosen_row = row
+        self.state["drafter_quality"] = drafter_quality.hit_rate(self._qualities)
         # Near misses for the next try at this leaf: rejected, but they
         # separated the classes at least a little.
         near = sorted(
@@ -774,6 +1369,26 @@ class TreeCrank:
                             "gain": best.gain, "yes_label": best.yes_label,
                             "no_label": best.no_label, "p_value": best.p_value,
                             "carried": best.question in carried_texts}
+        companions: list[Question] = []
+        place = 0
+        if cfg.gate_shape == "shared":
+            call = screen_call.get(best.question)
+            if call:
+                # The screen call itself, in its own order.
+                place = next(i for i, q in enumerate(call) if q.text == best.question)
+                companions = [q for q in call if q.text != best.question]
+            else:
+                # A bank question: its answers came from earlier calls.
+                companions = [Question(str(ev.question_id), str(ev.question))
+                              for ev in evals if ev is not best]
+        if companions:
+            # The new question keeps the questions it was screened with and
+            # its place among them, so every later call that asks it is the
+            # same shared call: same companions, same order.
+            provenance = candidate_tree.nodes[best.leaf_id].provenance
+            provenance["asked_with"] = [
+                {"question_id": q.question_id, "question": q.text} for q in companions]
+            provenance["asked_place"] = place
         trees_dir = self.out_dir / "trees"
         candidate_tree.save(trees_dir / f"k{k}.s{j}.candidate.json")
 
@@ -791,20 +1406,26 @@ class TreeCrank:
         )
         # Re-ask only the gate images the split flipped (same rule as the
         # graph loop): each repeat is a fresh answer store, so every question
-        # on their paths is asked again, and the before and after trees read
-        # the same answers up to the new question.
+        # on their paths is asked again (each in its own shared call when the
+        # gate shape is shared), and the before and after trees read the same
+        # answers up to the new question.
         reask_ids = (exp.flipped_ids(comparison)
                      if cfg.gate_objective == "recall_fpr" and cfg.gate_reask else [])
         if reask_ids:
             first_flips = comparison.get("flips") or {}
             again_before: list[list[dict[str, Any]]] = []
             again_after: list[list[dict[str, Any]]] = []
-            for r in range(1, cfg.gate_reask + 1):
-                self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
-                            f"images, reading {r + 1}")
-                store = AnswerStore(self.out_dir / f"answers.gate-reask.k{k}.s{j}.r{r + 1}.jsonl")
-                self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k, store=store)
-                self._ensure_routed(tree, reask_ids, phase="gate", k=k, store=store)
+            self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
+                        f"images, readings 2 to {cfg.gate_reask + 1} side by side")
+            reask_stores = [
+                AnswerStore(self.out_dir / f"answers.gate-reask.k{k}.s{j}.r{r + 1}.jsonl")
+                for r in range(1, cfg.gate_reask + 1)
+            ]
+            # The readings are independent, so they are asked together.
+            self._ensure_routed(candidate_tree, reask_ids, phase="gate", k=k,
+                                stores=reask_stores)
+            self._ensure_routed(tree, reask_ids, phase="gate", k=k, stores=reask_stores)
+            for store in reask_stores:
                 _, b = self._decide(tree, reask_ids, store)
                 _, a = self._decide(candidate_tree, reask_ids, store)
                 again_before.append(growth.votes_from_decisions(b))
@@ -834,7 +1455,14 @@ class TreeCrank:
                                             recall_tol=cfg.gate_recall_tol,
                                             fpr_tol=cfg.gate_fpr_tol,
                                             min_items=cfg.gate_min_items, anchor=anchor,
-                                            flip_alpha=cfg.gate_flip_alpha)
+                                            flip_alpha=flip_alpha_for(tree, cfg))
+            if flip_alpha_for(tree, cfg) >= 1 > cfg.gate_flip_alpha:
+                ok, why = stump_first_split(comparison)
+                gate_rule = {**gate_rule, "stump_first_split": {"pass": ok, "reason": why}}
+                if gate_rule["pass"] and not ok:
+                    gate_rule["pass"] = False
+                    gate_rule["reason"] = "; ".join(
+                        r for r in (gate_rule.get("reason"), why) if r)
             metric_pass = gate_rule["pass"]
         else:
             metric_pass = exp.metric_passes(
@@ -854,7 +1482,14 @@ class TreeCrank:
             "fpr_tol": cfg.gate_fpr_tol,
             "min_items": cfg.gate_min_items,
             "flip_alpha": cfg.gate_flip_alpha,
+            "flip_check": ("off: the incumbent is a one-leaf stump; more images right "
+                           "than the stump instead"
+                           if flip_alpha_for(tree, cfg) >= 1 > cfg.gate_flip_alpha
+                           else "on"),
             "flips": comparison.get("flips"),
+            "shape": cfg.gate_shape,
+            "companions": [q.question_id for q in companions],
+            "asked_place": place,
             "reask": cfg.gate_reask,
             "basis": basis,
             "recall_before": comparison.get("recall_before"),
@@ -888,8 +1523,12 @@ class TreeCrank:
             record["status"] = "accepted"
             record["new_version"] = candidate_tree.version
             record["gate_metrics_after"] = self._metrics(after, self.gate_ids)
+            if chosen_row is not None:
+                chosen_row["outcome"] = "kept"
         else:
             record["status"] = "skipped"
+            if chosen_row is not None:
+                chosen_row["outcome"] = "rejected: the validation gate did not accept it"
         return record
 
     def _score(self, question: str, rationale: str, leaf_id: str,
@@ -922,12 +1561,14 @@ class TreeCrank:
         the logged cost of every answer the decision needs (path scope: the
         answers on the path; tree scope: every question in the tree)."""
         _, decisions = self._decide(tree, image_ids, store)
-        all_questions = [str(n.question_id) for n in tree.question_nodes()]
+        # Each distinct question once: a question at two nodes is one answer
+        # (and one share of a call's cost), as in the traces.
+        all_questions = list(tree.questions())
         per_model = {m: 0.0 for m in self.config.models}
         n_answers = 0
         for (image_id, model_id), decision in decisions.items():
             needed = (all_questions if self.config.ask_scope == "tree"
-                      else [step.question_id for step in decision.path])
+                      else list(dict.fromkeys(str(step.question_id) for step in decision.path)))
             for qid in needed:
                 row = store.get(self.images[image_id].key, qid, model_id)
                 if row is not None:
@@ -949,7 +1590,11 @@ class TreeCrank:
     def _validation_readout(self) -> None:
         self._validation_open = True
         ids = self.validation_ids
-        block: dict[str, Any] = {"n": len(ids), "split": self.plan["validation_split"]}
+        # ``split`` is the data set's own name for the locked images
+        # (MNIST's is called "validation", Generative_AI's "holdout"); in this
+        # project they are the benchmark (test), never validation.
+        block: dict[str, Any] = {"n": len(ids), "split": self.plan["validation_split"],
+                                 "set": "benchmark (test)"}
         self.state["benchmark"] = block
         for tag, tree in (("start", self.base_tree), ("final", self.tree)):
             if tag == "final" and tree.fingerprint() == self.base_tree.fingerprint():
@@ -1088,6 +1733,7 @@ class TreeCrank:
             "cycles": [],
             "benchmark": None,
             "flip_rate": None,
+            "drafter_quality": drafter_quality.hit_rate([]),
             "notes": self.notes,
         }
         self.base_tree.save(self.out_dir / "trees" / f"{self.base_tree.version}.json")
@@ -1148,6 +1794,12 @@ class TreeCrank:
                 cycle["leaves"] = growth.leaf_report(
                     self.tree, by_leaf, n_models=len(cfg.models), criterion=cfg.criterion
                 )
+                # Purity of every node on the fit items seen so far (truth
+                # mix, recall, FPR, F1, accuracy, split potential).
+                cycle["nodes"] = growth.node_report(
+                    self.tree, samples, decisions, positive_class=self.task.positive_class,
+                    fp_cost=cfg.fp_cost, criterion=cfg.criterion,
+                )
 
                 stop_reason: str | None = None
                 for j in range(cfg.splits_per_cycle):
@@ -1157,6 +1809,8 @@ class TreeCrank:
                     leaf_id = growth.select_leaf(
                         self.tree, by_leaf, n_models=len(cfg.models), min_leaf=cfg.min_leaf,
                         max_depth=cfg.max_depth, skip=failed_leaves,
+                        priority=cfg.leaf_priority, criterion=cfg.criterion,
+                        positive_class=self.task.positive_class, fp_cost=cfg.fp_cost,
                     )
                     if leaf_id is None:
                         stop_reason = "no leaf is eligible to split"
@@ -1201,10 +1855,12 @@ class TreeCrank:
                 cycle["wall_s"] = round(time.monotonic() - t_cycle, 3)
                 cycle["closed_at"] = _utcnow_iso()
                 self.state["current_tree"] = _tree_info(self.tree)
+                self.state["drafter_quality"] = drafter_quality.hit_rate(self._qualities)
                 self._write()
 
             # ---- growth is over: the tree is frozen from here on
             self.state["growth_finished_at"] = _utcnow_iso()
+            self._write_cue_bank()
             if self.tree.fingerprint() != self.base_tree.fingerprint():
                 # The final tree's gate answers were paid for by the gate
                 # eval that accepted it; missing ones show as not_asked.
@@ -1214,18 +1870,17 @@ class TreeCrank:
             if cfg.flip_repeats:
                 self._flip_readout()
             self.state["status"] = "completed"
-        except BudgetExceeded as exc:
-            self.state["status"] = "stopped_budget"
-            self.state["error"] = str(exc)
-            self._log(str(exc))
-        except RouterFailing as exc:
-            self.state["status"] = "stopped_router_errors"
-            self.state["error"] = str(exc)
-            self._log(str(exc))
         except Exception as exc:  # noqa: BLE001 - finalize state, keep artifacts
-            self.state["status"] = "failed"
-            self.state["error"] = f"{type(exc).__name__}: {exc}"[:600]
-            self._log(f"FAILED: {self.state['error']}")
+            status = stop_status(exc)
+            known = (BudgetExceeded, RouterFailing, RouterRateLimited, RouterBilling)
+            text = (str(exc) if isinstance(exc, known) else f"{type(exc).__name__}: {exc}")[:600]
+            self.state["status"] = status
+            self.state["error"] = text
+            self._log({"failed": "FAILED: ", "stopped_billing": "STOPPED, billing: "}.get(
+                status, "") + text)
+        if self._rate_limited_unknown:
+            self._log(f"WARNING: {self._rate_limited_unknown} answer(s) stayed unknown after "
+                      "rate limits or provider outages")
         if self.state["cycles"] and self.state["cycles"][-1].get("status") == "open":
             self.state["cycles"][-1]["status"] = self.state["status"]
             self.state["cycles"][-1]["closed_at"] = _utcnow_iso()
@@ -1305,6 +1960,12 @@ class TreeCrank:
 __all__ = [
     "ROUTER_FAILURE_MIN_CALLS",
     "RouterFailing",
+    "RouterBilling",
+    "RouterRateLimited",
+    "RouterUnavailable",
+    "is_billing_error",
+    "is_rate_limited",
+    "stop_status",
     "ASK_SCOPES",
     "BudgetExceeded",
     "GATE_METRIC",
