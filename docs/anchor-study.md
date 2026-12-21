@@ -2,6 +2,8 @@
 
 **The four-image sample cost 27% less than the full selection at recorded rates.** It had the strongest average panel results in three comparable steps. The difference came largely from one step. The starting policy caught 72 and 73 of 100 generated images with zero and one false alarm. A reliable improvement over that policy remains unproven.
 
+**Follow-up completed.** The [one-rule comparison](rule-study.md) includes both larger batches and all six complete comparisons. This page describes the earlier format.
+
 ![Mean drafter cost and decision rates in the focused image study](anchor-study.svg)
 
 [Run ledger](../EXPERIMENTS-AND-LEARNINGS.md) · [Aggregate data and tokens](../web/anchor-study.json) · [Earlier paired study](repeatability.md). Open **Results → GenAI → Findings → Can the drafter use fewer images?** to expand the measurements.

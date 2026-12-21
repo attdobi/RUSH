@@ -27,7 +27,9 @@ A direct question through Decisions and one through a standard model API are sep
 
 **[Focused image comparison completed](anchor-study.md).** The three conditions used matched text and changed only the attached evidence. Seven of 18 drafts changed a header and were excluded before scoring. Three comparable steps remained. Four images per draft looked promising. The separate body-only format check succeeded six times.
 
-**Next proposal.** Repeat the same training packets under the new editing format with independent drafts of each condition. Include both larger batches. Keep the original selection as the default. Hold the three judges, original groups, validation roles and both rate tolerances constant. Evaluate each reader against a repeated unchanged control and keep the protected benchmark closed.
+**[All six comparisons completed](rule-study.md).** A one-passage edit kept the graph fixed. All 18 drafts could be scored, including both larger batches. The unchanged policy led on both averages. Four images cost less than all selected images, but the earlier advantage on quality did not repeat. A separate eight-image check covered only two training batches.
+
+**Next proposal.** Freeze the default of ten difficult and five correct examples at most, prioritize majority errors and allow one rule per iteration. Run a short sequence of actual KG edits. Compare the retained policy to the starting policy on development validation using the same judge groups, separate rate gates and repeated controls. Evaluate each judge separately. Reserve the protected benchmark until configuration and selection are frozen.
 
 ### Protocol for the completed schedules and the final evaluation
 
