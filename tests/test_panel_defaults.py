@@ -5,8 +5,9 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# New panels start with two hosted judges. Anthropic and local models are opt-in.
+# New panels use all three hosted providers. Local models remain opt-in.
 EXPECTED_DEFAULT_CHECKED = {
+    "anthropic/claude-haiku-5-5-low",
     "openai/gpt-6-luna-low",
     "google/gemini-3.1-flash-lite",
 }
@@ -25,7 +26,6 @@ GEMINI_ALTERNATIVES = {
 }
 
 UNCHECKED_REASONING_VARIANTS = {
-    "anthropic/claude-haiku-5-5-low",
     "openai/gpt-5.5-xhigh",
     "openai/gpt-5.5-high",
     "openai/gpt-5.5-medium",
