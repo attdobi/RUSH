@@ -115,6 +115,27 @@ class ValidationLocked(RuntimeError):
     """Something tried to ask about a benchmark (test) item before growth ended."""
 
 
+def shared_call(question: Question, companions: Sequence[Question], place: int,
+                known: Mapping[str, Any] | set[str]) -> list[Question]:
+    """One shared-shape call: ``question`` at ``place`` among ``companions``
+    (the screen call's order), without companions already answered.
+
+    Dropping answered companions keeps the others' order, so the question
+    moves up by as many answered companions as stood before it.
+    """
+    order = [*companions[:place], question, *companions[place:]]
+    out: list[Question] = []
+    seen: set[str] = set()
+    for q in order:
+        if q.question_id in seen:
+            continue
+        if q.question_id != question.question_id and q.question_id in known:
+            continue
+        seen.add(q.question_id)
+        out.append(q)
+    return out
+
+
 @dataclass
 class TreeConfig:
     area: str
@@ -663,9 +684,10 @@ class TreeCrank:
 
         With the shared gate shape, a tree question goes out with the
         questions it was screened and gated with (its node's ``asked_with``)
-        that the (image, router) has not answered yet, so it is read in the
-        same kind of call at every step: the gate, its re-asks, new training
-        images and any later readout.
+        that the (image, router) has not answered yet, in the screen call's
+        own order (``asked_place`` is the tree question's place there), so it
+        is read in the same kind of call at every step: the gate, its re-asks,
+        new training images and any later readout.
         """
         self._guard_roles(image_ids, phase)
         targets = list(stores) if stores else [store if store is not None else self.store]
@@ -677,26 +699,23 @@ class TreeCrank:
 
         def _queue_next(target: AnswerStore, image: ImageRef, router: Router) -> None:
             known = target.answers_for(image.key, router.model_id)
-            companions: list[Question] = []
             if self.config.ask_scope == "tree":
                 need = [n for n in question_nodes if str(n.question_id) not in known]
+                seen: set[str] = set()
+                questions = []
+                for node in need:
+                    if node.question_id not in seen:
+                        seen.add(str(node.question_id))
+                        questions.append(Question(str(node.question_id), str(node.question)))
             else:
                 nxt = tree.next_question(known)
-                need = [nxt] if nxt is not None else []
-                if nxt is not None:
-                    companions = self._asked_with(nxt)
-            if not need:
+                if nxt is None:
+                    return
+                companions, place = self._asked_with(nxt)
+                questions = shared_call(Question(str(nxt.question_id), str(nxt.question)),
+                                        companions, place, known)
+            if not questions:
                 return
-            seen: set[str] = set()
-            questions = []
-            for node in need:
-                if node.question_id not in seen:
-                    seen.add(str(node.question_id))
-                    questions.append(Question(str(node.question_id), str(node.question)))
-            for q in companions:
-                if q.question_id not in seen and q.question_id not in known:
-                    seen.add(q.question_id)
-                    questions.append(q)
             jobs.append((router, image, questions))
             job_stores.append(target)
 
@@ -715,13 +734,24 @@ class TreeCrank:
 
         self._dispatch(jobs, phase=phase, k=k, store=job_stores, on_call=_after)
 
-    def _asked_with(self, node: Any) -> list[Question]:
-        """The questions ``node``'s question was gated with (shared shape only)."""
+    def _asked_with(self, node: Any) -> tuple[list[Question], int]:
+        """The questions ``node``'s question was screened and gated with, and
+        its own place in that call (shared shape only).
+
+        A node saved before ``asked_place`` was recorded keeps the old shape:
+        its question first.
+        """
         if self.config.gate_shape != "shared":
-            return []
-        return [Question(str(q["question_id"]), str(q["question"]))
-                for q in (node.provenance or {}).get("asked_with") or []
-                if q.get("question_id") and q.get("question")]
+            return [], 0
+        provenance = node.provenance or {}
+        companions = [Question(str(q["question_id"]), str(q["question"]))
+                      for q in provenance.get("asked_with") or []
+                      if q.get("question_id") and q.get("question")]
+        try:
+            place = int(provenance.get("asked_place") or 0)
+        except (TypeError, ValueError):
+            place = 0
+        return companions, max(0, min(place, len(companions)))
 
     def _ask_question(
         self, question: Question, pairs: Sequence[tuple[str, str]], *, phase: str, k: int | None,
@@ -1130,6 +1160,9 @@ class TreeCrank:
         pairs = [s.pair for s in members]
 
         tested: list[tuple[str, str]] = []  # (question text, rationale)
+        # per_image batching: the call each question was screened in, in its
+        # own order, so a kept question is later asked the same way.
+        screen_call: dict[str, list[Question]] = {}
         previous: list[dict[str, Any]] = []
         from pipeline.tree.model import question_id as _qid
 
@@ -1195,9 +1228,10 @@ class TreeCrank:
                 f"{carried_note} on {len(members)} training (fit) samples at leaf {leaf_id}"
             )
             if per_image:
-                self._ask_questions(
-                    [*pending, *(Question(c.question_id, c.question) for c in candidates)],
-                    pairs, phase="candidates", k=k)
+                call = [*pending, *(Question(c.question_id, c.question) for c in candidates)]
+                for q in call:
+                    screen_call[q.text] = call
+                self._ask_questions(call, pairs, phase="candidates", k=k)
                 pending = []
                 tested.extend((cand.question, cand.rationale) for cand in candidates)
             else:
@@ -1218,6 +1252,8 @@ class TreeCrank:
         if pending:
             # The drafter gave nothing new: the carried questions still get
             # their reading on today's members.
+            for q in pending:
+                screen_call[q.text] = pending
             self._ask_questions(pending, pairs, phase="candidates", k=k)
         tried.extend(q for q, _ in tested)
 
@@ -1324,13 +1360,26 @@ class TreeCrank:
                             "gain": best.gain, "yes_label": best.yes_label,
                             "no_label": best.no_label, "p_value": best.p_value,
                             "carried": best.question in carried_texts}
-        companions = ([Question(str(ev.question_id), str(ev.question)) for ev in evals
-                       if ev is not best] if cfg.gate_shape == "shared" else [])
+        companions: list[Question] = []
+        place = 0
+        if cfg.gate_shape == "shared":
+            call = screen_call.get(best.question)
+            if call:
+                # The screen call itself, in its own order.
+                place = next(i for i, q in enumerate(call) if q.text == best.question)
+                companions = [q for q in call if q.text != best.question]
+            else:
+                # A bank question: its answers came from earlier calls.
+                companions = [Question(str(ev.question_id), str(ev.question))
+                              for ev in evals if ev is not best]
         if companions:
-            # The new question keeps the questions it was screened with, so
-            # every later call that asks it is the same shared call.
-            candidate_tree.nodes[best.leaf_id].provenance["asked_with"] = [
+            # The new question keeps the questions it was screened with and
+            # its place among them, so every later call that asks it is the
+            # same shared call: same companions, same order.
+            provenance = candidate_tree.nodes[best.leaf_id].provenance
+            provenance["asked_with"] = [
                 {"question_id": q.question_id, "question": q.text} for q in companions]
+            provenance["asked_place"] = place
         trees_dir = self.out_dir / "trees"
         candidate_tree.save(trees_dir / f"k{k}.s{j}.candidate.json")
 
@@ -1431,6 +1480,7 @@ class TreeCrank:
             "flips": comparison.get("flips"),
             "shape": cfg.gate_shape,
             "companions": [q.question_id for q in companions],
+            "asked_place": place,
             "reask": cfg.gate_reask,
             "basis": basis,
             "recall_before": comparison.get("recall_before"),

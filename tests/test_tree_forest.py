@@ -392,16 +392,32 @@ def test_a_shared_gate_asks_every_tree_question_with_its_own_companions(tmp_path
     args = _forest_args(tmp_path, "--gate-shape", "shared")
     args[args.index("--k-max") + 1] = "4"
     assert rtf.main(args) == 0
-    checked = {"fit": 0, "reask_below_root": 0}
+    from pipeline.tree.crank import shared_call
+    from pipeline.tree.answers import Question
+
+    checked = {"fit": 0, "reask_below_root": 0, "screen_order": 0}
     for run in sorted((tmp_path / "fexp-test" / "trees").glob("fexp-test-t*")):
-        asked_with: dict[str, set[str]] = {}
+        # question id -> (companion ids in the screen call's order, own place)
+        asked_with: dict[str, tuple[list[str], int]] = {}
         for path in (run / "trees").glob("*.json"):
             nodes = json.loads(path.read_text()).get("nodes") or []
             for node in (nodes.values() if isinstance(nodes, dict) else nodes):
-                rows = (node.get("provenance") or {}).get("asked_with")
+                prov = node.get("provenance") or {}
+                rows = prov.get("asked_with")
                 if node.get("question_id") and rows:
-                    asked_with[node["question_id"]] = {r["question_id"] for r in rows}
+                    asked_with[node["question_id"]] = (
+                        [r["question_id"] for r in rows], int(prov.get("asked_place", 0)))
         assert asked_with, "no split kept the questions it was screened with"
+        # Each kept question sits where the screen call had it.
+        screen: dict[tuple[str, str], list[str]] = {}
+        for line in (run / "answers.jsonl").read_text().splitlines():
+            row = json.loads(line)
+            if row["phase"] == "candidates":
+                screen.setdefault((row["call_id"], row["model_id"]), []).append(row["question_id"])
+        for qid, (companions, place) in asked_with.items():
+            full = [*companions[:place], qid, *companions[place:]]
+            if any(call == full for call in screen.values()):
+                checked["screen_order"] += 1
         for store in [run / "answers.jsonl", *sorted(run.glob("answers.gate-reask.*.jsonl"))]:
             reask = store.name != "answers.jsonl"
             known: dict[tuple[str, str], set[str]] = {}
@@ -413,15 +429,37 @@ def test_a_shared_gate_asks_every_tree_question_with_its_own_companions(tmp_path
                 pair = (rows[0]["image_id"], rows[0]["model_id"])
                 qids = [r["question_id"] for r in rows]
                 before = known.setdefault(pair, set())
-                if rows[0]["phase"] in ("fit", "gate") and qids[0] in asked_with:
-                    expected = asked_with[qids[0]] - before - {qids[0]}
-                    assert set(qids[1:]) == expected, (store.name, qids)
-                    if expected and rows[0]["phase"] == "fit":
+                tree_qs = [q for q in qids if q in asked_with]
+                if rows[0]["phase"] in ("fit", "gate") and tree_qs:
+                    shapes = {
+                        q: [x.question_id for x in shared_call(
+                            Question(q, q), [Question(c, c) for c in asked_with[q][0]],
+                            asked_with[q][1], before)]
+                        for q in tree_qs}
+                    assert qids in shapes.values(), (store.name, qids, shapes)
+                    if len(qids) > 1 and rows[0]["phase"] == "fit":
                         checked["fit"] += 1
-                    if expected and reask and before:
+                    if len(qids) > 1 and reask and before:
                         checked["reask_below_root"] += 1
                 before.update(qids)
-    assert checked["fit"] and checked["reask_below_root"], checked
+    assert all(checked.values()), checked
+
+
+def test_shared_call_keeps_the_screen_order() -> None:
+    from pipeline.tree.answers import Question
+    from pipeline.tree.crank import shared_call
+
+    q = lambda i: Question(i, i)  # noqa: E731
+    ids = lambda qs: [x.question_id for x in qs]  # noqa: E731
+    comp = [q("a"), q("b"), q("c")]
+    assert ids(shared_call(q("t"), comp, 0, set())) == ["t", "a", "b", "c"]
+    assert ids(shared_call(q("t"), comp, 2, set())) == ["a", "b", "t", "c"]
+    assert ids(shared_call(q("t"), comp, 3, set())) == ["a", "b", "c", "t"]
+    # Answered companions drop out; the rest keep their order.
+    assert ids(shared_call(q("t"), comp, 2, {"a"})) == ["b", "t", "c"]
+    assert ids(shared_call(q("t"), comp, 2, {"a", "b", "c"})) == ["t"]
+    # The tree question itself is asked even when an old answer exists.
+    assert ids(shared_call(q("t"), comp, 1, {"t"})) == ["a", "t", "b", "c"]
 
 
 def test_readout_splits_questions_into_equal_calls(tmp_path: Path) -> None:
