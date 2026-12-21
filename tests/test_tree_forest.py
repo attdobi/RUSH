@@ -439,3 +439,21 @@ def test_readout_splits_questions_into_equal_calls(tmp_path: Path) -> None:
     rows = [json.loads(ln) for ln in (out / "answers.jsonl").read_text().splitlines()]
     assert rows and all(r["phase"] == "forest_readout" for r in rows)
     assert {r["n_questions_in_call"] for r in rows} == expected, (n, sizes_n)
+
+
+def test_a_run_that_died_before_its_readout_is_reseeded_as_it_was_started(
+        tmp_path: Path) -> None:
+    rtf = _script()
+    assert rtf.main(_forest_args(tmp_path)) == 0          # default seed: training
+    out = tmp_path / "fexp-test"
+    record = json.loads((out / "forest.json").read_text())
+    assert record["readout_seed"] == "training"
+    died = {k: v for k, v in record.items() if k != "readout"}
+    (out / "forest.json").write_text(json.dumps({**died, "status": "growing"}))
+    (out / "answers.jsonl").write_text("")
+    assert rtf.main(_forest_args(tmp_path, "--analyse-only", "--run-ended")) == 0
+    fit = set(json.loads((ROOT / "data/split-plans/MNIST_Digits.seed42.fit100.gate100"
+                                  ".val200.json").read_text())["fit_ids"])
+    rows = [json.loads(ln) for ln in (out / "answers.jsonl").read_text().splitlines()]
+    assert rows and {r["image_id"] for r in rows} <= fit   # no validation answer copied
+    assert json.loads((out / "forest.json").read_text())["status"] == "ended_early"

@@ -754,8 +754,11 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
     setup = _setup(targs)
     trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
              for r in done}
-    # Seed as the run did (older records reused every answer).
-    seed_from = (prev.get("readout") or {}).get("seeded_from") or "all"
+    # Seed as the run did: its readout block, else (a run that died before
+    # its readout) the seed it was started with; only records older than
+    # both reused every answer.
+    seed_from = ((prev.get("readout") or {}).get("seeded_from")
+                 or prev.get("readout_seed") or "all")
     store, read = readout(setup, trees, [trees_dir / r["experiment_id"] for r in done],
                           forest_dir, live=False, targs=targs, budget=None, ask=False,
                           seed_from=seed_from)
