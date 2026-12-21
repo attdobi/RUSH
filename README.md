@@ -88,6 +88,10 @@ Few drafted edits passed the gate on 20 December, so the graph loop's drafter ch
 
 Each run summary has `drafter_funnel`, which counts where each cycle stopped: no edit, failed the screen, stacked, moved no gate image, broke a rate limit, chance, or kept.
 
+### Speed: calls per iteration, tree versus graph (21 December 2026)
+
+Why a tree run is slower than a graph run, call by call, what changed (`--concurrency` is calls in flight per judge on the tree runner since PR 10 `5eefd1d`), and what turning Luna's reasoning off does: [docs/speed-tree-vs-graph.md](docs/speed-tree-vs-graph.md).
+
 ### Iterations, cycles and the size of each step (Attila, 20 December 2026)
 
 Attila (22:47 UTC): "only grow the policy as one or two rules at a time, per iteration of the 10 or 20 in the full cycle", and "we can have multiple cycles". The names used from here on:
