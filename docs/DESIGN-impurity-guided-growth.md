@@ -281,6 +281,15 @@ Attila (00:46 UTC): runs are far too slow. The Mac mini timed the running forest
 
 On a simulated 3-cycle MNIST tree with the mini's latencies scaled down 100 times, judge waiting fell from 9.4 s (old, 4 shared) to 6.5 s at 4 per judge, 2.4 s at 16 and 1.7 s at 32; scaled back, about 16 minutes of waiting becomes 4 at 16 per judge. What is left is throughput per judge (Luna's 5.3 s a call), so a higher `--concurrency` within the providers' rate limits, or several images per call (a different call shape, which would need a check like 13.2's first), are the next levers.
 
+### 13.1b Several images per call for the tree's judges (design only, not built)
+
+The tree's judges see one image per call; the graph arm sends Luna 10 images a call. After 13.1a the remaining limit is calls per judge, so fewer, larger calls are the next lever, along with Luna with reasoning off (`openai/gpt-6-luna-none`, Attila 01:16 UTC 2026-12-21, being compared with Luna low on the mini).
+
+- Where it fits. Images can share a call only when they get the same questions: the screen (every training image at the leaf gets the same candidates), the gate's first reading (every validation image at the leaf gets the candidate and its companions), the re-asks, and routing of images that sit at the same node. Path routing would group the images waiting at each node and send the group's next call together, so an image's path no longer moves on alone (13.1a) but waits for its group.
+- Size. A call of N images and Q questions holds N x Q answers; Luna's 2,000-token reply has been shown to carry 8 or 9 questions with reasoning, so N x Q must be checked against it (reasoning off makes far more room).
+- Shape. Images per call is another call shape. On 200 mixed GenAI images the graph arm's grid found Gemini best at 1 a call (168, 154, 140, 125 right at 1, 10, 25, 50) and Luna best at 10 (118, 153, 155, 144). So the setting would be per judge (`--images-per-call`, default 1), and before any run `scripts/call_shape_check.py` would gain an images-per-call axis: the same questions on the same images at 1, 5 and 10 a call per judge (about $0.5), read like 13.2's check (yes rate, same answer both ways, separation, judge agreement).
+- Records. Every answer row already carries `n_questions_in_call`; it would also carry `n_images_in_call`, and the gate record the setting, so runs with different settings are never compared as if alike.
+
 ### 13.2 Results
 
 **First attempt, `fexp-mnist5-20261220T212354` (stopped, $2.87).** Started 21:23:54 UTC at `2c95850`, stopped 22:16:54 UTC during tree 3 because of the stump flaw above. 4,755 router responses, 0 errors. Not merged and not read out; kept as evidence.
