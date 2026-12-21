@@ -83,79 +83,77 @@ async function selectNodes(page, dataset, width) {
   console.log(dataset, width, 'position preserved, pan', before.left);
 }
 
-async function adjustAxes(page, width) {
+async function adjustAxes(page, width, demo, view, scope) {
   const checkWidth = async target => {
     await target.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 82));
     await page.waitForTimeout(250);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   };
-  for (const [demo, view, scope] of [['genai', 'loop','#experimentTrade'], ['mnist','lab-history','#labAudit']]) {
-    const run = demo === 'genai' ? '&run=exp-20261220T203715-1b5796' : '';
-    await page.goto(origin + '/web/?demo=' + demo + run + '#' + view, {waitUntil:'load'});
-    const root = page.locator(scope);
-    const at = q => root.locator(q).first();
-    const panel = at('.audit-scale');
-    await at('.audit-hit').waitFor();
-    if (demo === 'genai') assert.equal(await page.locator('.digit-matrix').count(), 0);
-    const ticks = () => root.locator('.audit-tt').allTextContents();
-    const limits = await ticks();
-    const hits = () => root.locator('.audit-hit').count();
-    const n = await hits();
-    const fill = async (axis,lo,hi) => {
-      for (const [side,value] of [['min',lo],['max',hi]]) {
-        await at('[data-limit="'+axis+'-'+side+'"]').fill(value);
-      }
-      await at('[data-scale-apply]').click();
-    };
-    console.log(width,demo,'automatic ticks',limits.join(' '),'points',n);
-    assert.equal(await at('[data-scale-mode]').innerText(),'Auto');
-    if (demo === 'genai' && await page.evaluate(() => window.rushRunAudit.run().experiment_id.endsWith('1b5796'))) {
-      const x = await root.locator('.audit-hit').evaluateAll(els=>els.map(e=>e.getAttribute('cx')));
-      assert.equal(new Set(x).size,1,'Every panel FPR was zero');
-      assert.ok(limits.every(l=>parseFloat(l)<2 || (parseFloat(l)>=50 && parseFloat(l)<=70)));
-      assert.match(await at('[data-scale-note]').textContent(),/FPR stayed at 0%/);
+  const run = demo === 'genai' ? '&run=exp-20261220T203715-1b5796' : '';
+  await page.goto(origin + '/web/?demo=' + demo + run + '#' + view, {waitUntil:'load'});
+  const root = page.locator(scope);
+  const at = q => root.locator(q).first();
+  const panel = at('.audit-scale');
+  await at('.audit-hit').waitFor();
+  if (demo === 'genai') assert.equal(await page.locator('.digit-matrix').count(), 0);
+  const ticks = () => root.locator('.audit-tt').allTextContents();
+  const limits = await ticks();
+  const hits = () => root.locator('.audit-hit').count();
+  const n = await hits();
+  const fill = async (axis,lo,hi) => {
+    for (const [side,value] of [['min',lo],['max',hi]]) {
+      await at('[data-limit="'+axis+'-'+side+'"]').fill(value);
     }
-    await checkWidth(panel);
-    await at('.audit-ranges summary').click();
-    await fill('x','0','0.005');
-    await checkWidth(panel);
-    assert.ok((await ticks()).some(t=>parseFloat(t)===0.005));
-    assert.equal(await at('[data-scale-mode]').innerText(),'Manual FPR');
-    assert.ok(await at('[data-limit=x-max]').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    const edited = await ticks();
-    await fill('y','80','60');
-    assert.ok(await at('[data-scale-error]').isVisible());
-    assert.deepEqual(await ticks(), edited);
-    await fill('y','58','64');
-    assert.ok((await ticks()).includes('58%'));
-    assert.ok((await ticks()).some(t=>parseFloat(t)===0.005));
-    assert.equal(await at('[data-scale-mode]').innerText(),'Manual');
-    if (demo === 'genai' && await hits()) {
-      const both = await ticks();
-      await at('.audit-hit').click();
-      await page.waitForTimeout(300);
-      assert.deepEqual(await ticks(),both);
-    }
-    if (!(await at('[data-axis-auto=x]').isVisible())) await at('.audit-ranges summary').click();
-    await at('[data-axis-auto=x]').click();
-    assert.equal(await at('[data-scale-mode]').innerText(),'Manual missed');
-    await at('[data-scale-full]').click();
-    assert.equal((await ticks()).filter(s => parseFloat(s) === 100).length,2);
-    assert.equal(await hits(), n);
-    await fill('x','90','91');
-    assert.ok(await at('[data-scale-note]').isVisible());
-    await at('[data-scale-reset]').click();
-    assert.deepEqual(await ticks(),limits);
-    assert.equal(await hits(),n);
-    await fill('x','0','10');
-    const caption = page.locator('#experimentChartData .lc-data-table caption');
-    if (demo === 'genai') assert.match(await caption.textContent(), /of the panel/);
-    await root.locator('[data-trade-who]').nth(1).click();
-    if (demo === 'genai') assert.doesNotMatch(await caption.textContent(), /of the panel/);
-    assert.equal(await at('[data-scale-mode]').innerText(),'Auto');
-    await at('.audit-ranges summary').click();
-    await checkWidth(panel);
+    await at('[data-scale-apply]').click();
+  };
+  console.log(width,demo,'automatic ticks',limits.join(' '),'points',n);
+  assert.equal(await at('[data-scale-mode]').innerText(),'Auto');
+  if (demo === 'genai' && await page.evaluate(() => window.rushRunAudit.run().experiment_id.endsWith('1b5796'))) {
+    const x = await root.locator('.audit-hit').evaluateAll(els=>els.map(e=>e.getAttribute('cx')));
+    assert.equal(new Set(x).size,1,'Every panel FPR was zero');
+    assert.ok(limits.every(l=>parseFloat(l)<2 || (parseFloat(l)>=50 && parseFloat(l)<=70)));
+    assert.match(await at('[data-scale-note]').textContent(),/FPR stayed at 0%/);
   }
+  await checkWidth(panel);
+  await at('.audit-ranges summary').click();
+  await fill('x','0','0.005');
+  await checkWidth(panel);
+  assert.ok((await ticks()).some(t=>parseFloat(t)===0.005));
+  assert.equal(await at('[data-scale-mode]').innerText(),'Manual FPR');
+  assert.ok(await at('[data-limit=x-max]').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const edited = await ticks();
+  await fill('y','80','60');
+  assert.ok(await at('[data-scale-error]').isVisible());
+  assert.deepEqual(await ticks(), edited);
+  await fill('y','58','64');
+  assert.ok((await ticks()).includes('58%'));
+  assert.ok((await ticks()).some(t=>parseFloat(t)===0.005));
+  assert.equal(await at('[data-scale-mode]').innerText(),'Manual');
+  if (demo === 'genai' && await hits()) {
+    const both = await ticks();
+    await at('.audit-hit').click();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await ticks(),both);
+  }
+  if (!(await at('[data-axis-auto=x]').isVisible())) await at('.audit-ranges summary').click();
+  await at('[data-axis-auto=x]').click();
+  assert.equal(await at('[data-scale-mode]').innerText(),'Manual missed');
+  await at('[data-scale-full]').click();
+  assert.equal((await ticks()).filter(s => parseFloat(s) === 100).length,2);
+  assert.equal(await hits(), n);
+  await fill('x','90','91');
+  assert.ok(await at('[data-scale-note]').isVisible());
+  await at('[data-scale-reset]').click();
+  assert.deepEqual(await ticks(),limits);
+  assert.equal(await hits(),n);
+  await fill('x','0','10');
+  const caption = page.locator('#experimentChartData .lc-data-table caption');
+  if (demo === 'genai') assert.match(await caption.textContent(), /of the panel/);
+  await root.locator('[data-trade-who]').nth(1).click();
+  if (demo === 'genai') assert.doesNotMatch(await caption.textContent(), /of the panel/);
+  assert.equal(await at('[data-scale-mode]').innerText(),'Auto');
+  await at('.audit-ranges summary').click();
+  await checkWidth(panel);
 }
 
 // Run 13 is a validation example with two mistakes and several undecided votes.
@@ -210,7 +208,11 @@ async function checkDigits(page, view, scope) {
       }
     }
     for (const width of [390, 320, 1440]) {
-      await preview(browser, width, page => adjustAxes(page, width));
+      // Give each dataset a page. Navigating over pending reads can cause
+      // WebKit to report the cancelled responses as access control failures.
+      for (const [demo, view, scope] of [['genai', 'loop', '#experimentTrade'], ['mnist', 'lab-history', '#labAudit']]) {
+        await preview(browser, width, page => adjustAxes(page, width, demo, view, scope));
+      }
       for (const [view, scope] of [['loop', '#experimentTrade'], ['lab-history', '#labAudit']]) {
         await preview(browser, width, page => checkDigits(page, view, scope));
       }
