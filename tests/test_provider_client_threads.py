@@ -1,5 +1,5 @@
-"""Gemini client: one SDK client under concurrent first calls, a request
-timeout, and retries on httpx transport errors. No live calls."""
+"""Provider clients: one SDK client under concurrent first calls, no SDK retries under
+RUSH's own loop, a Gemini request timeout and transport retries. No live calls."""
 from __future__ import annotations
 
 import threading
@@ -63,3 +63,40 @@ def test_transport_errors_are_retried(exc):
 
 def test_other_errors_are_not_retried():
     assert not GeminiClient._is_retryable(ValueError("bad json"))  # noqa: SLF001
+
+
+@pytest.mark.parametrize("module_name,sdk_attr,cls_name,config_name,model", [
+    ("pipeline.providers.openai_client", "openai.OpenAI", "OpenAIClient", "OpenAIClientConfig",
+     "gpt-6-luna"),
+    ("pipeline.providers.anthropic_client", "anthropic.Anthropic", "AnthropicClient",
+     "AnthropicClientConfig", "claude-haiku-5-5"),
+])
+def test_hosted_clients_build_once_without_sdk_retries(monkeypatch, module_name, sdk_attr,
+                                                      cls_name, config_name, model):
+    import importlib
+
+    module = importlib.import_module(module_name)
+    built: list[dict] = []
+
+    class _FakeSdk:
+        def __init__(self, **kwargs):
+            time.sleep(0.02)
+            built.append(kwargs)
+
+    sdk_module, sdk_name = sdk_attr.split(".")
+    monkeypatch.setattr(importlib.import_module(sdk_module), sdk_name, _FakeSdk)
+    monkeypatch.setattr("pipeline.providers.auth.get_secret", lambda *_a, **_k: "test-key")
+    client = getattr(module, cls_name)(config=getattr(module, config_name)(model_name=model))
+    barrier = threading.Barrier(8)
+
+    def _first_call() -> None:
+        barrier.wait()
+        client._ensure_client()  # noqa: SLF001
+
+    threads = [threading.Thread(target=_first_call) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(built) == 1
+    assert built[0]["max_retries"] == 0
