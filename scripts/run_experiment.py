@@ -1316,7 +1316,11 @@ def main(argv: list[str] | None = None) -> int:
                 }
             cycle["anchors"] = [_compact(a) for a in anchors]
             cycle["aligned_anchors"] = [_compact(a) for a in aligned_anchors]
-            if not anchors:
+            # With a stack open, a batch the working candidate reads without a
+            # mistake is the moment to judge the stack: it goes to the gate
+            # now instead of waiting for a draft that has nothing to fix.
+            gate_stack_now = not anchors and bool(stack)
+            if not anchors and not stack:
                 cycle["status"] = "no_misalignments"
                 cycle["metrics"]["test"] = current_test_metrics
                 cycle["generator_after"] = cycle["generator_before"]
@@ -1326,8 +1330,10 @@ def main(argv: list[str] | None = None) -> int:
                 continue
 
             # 3. drafter: one clipped edit from the anchors
-            _phase(f"cycle {k}/{args.k_max}: drafting edit from {len(anchors)} misaligned "
-                   f"+ {len(aligned_anchors)} aligned anchors (max {args.max_changes} changes)")
+            if not gate_stack_now:
+                _phase(f"cycle {k}/{args.k_max}: drafting edit from {len(anchors)} misaligned "
+                       f"+ {len(aligned_anchors)} aligned anchors "
+                       f"(max {args.max_changes} changes)")
             from pipeline.policy_iterator import load_policy_markdown
 
             # Attach the anchor images themselves (downsampled like judge
@@ -1502,7 +1508,7 @@ def main(argv: list[str] | None = None) -> int:
 
             clip: dict[str, Any] | None = None
             draft_exc: Exception | None = None
-            for attempt in range(1, draft_attempts + 1):
+            for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
                 try:
                     # Transport errors retry inside _call_chat_with_retries; a
                     # syntactically bad completion (empty / prose / broken JSON)
@@ -1550,7 +1556,7 @@ def main(argv: list[str] | None = None) -> int:
                         screen, k=k, attempt=attempt, attempts=draft_attempts)},
                 ]
             drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
-            if screen_on:
+            if screen_on and not gate_stack_now:
                 cycle["draft_screen"] = {
                     "attempts": draft_attempts, "n_drafts": len(screens),
                     "passed": bool(screens and screens[-1]["pass"]),
@@ -1558,7 +1564,10 @@ def main(argv: list[str] | None = None) -> int:
                 }
             screen_failed = bool(screens) and not screens[-1]["pass"]
             own_error: str | None = None
-            if draft_exc is not None:
+            if gate_stack_now:
+                own_error = ("nothing misaligned in the training batch under the "
+                             "stacked edits")
+            elif draft_exc is not None:
                 own_error = (f"drafter_error: {type(draft_exc).__name__}: "
                              f"{draft_exc}")[:400]
             else:
@@ -1577,7 +1586,8 @@ def main(argv: list[str] | None = None) -> int:
                            if screen_failed and draft_exc is None else None)
             # The last cycle still takes a waiting stack to the gate when its
             # own draft does not join it.
-            flush_stack = own_error is not None and bool(stack) and k == args.k_max
+            flush_stack = own_error is not None and bool(stack) and (
+                k == args.k_max or gate_stack_now)
             if own_error is not None and not flush_stack:
                 cycle["status"] = "skipped"
                 cycle["error"] = own_error
@@ -1596,8 +1606,11 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             if flush_stack:
                 cycle["own_draft"] = {"error": own_error, "learned": own_learned or []}
-                _phase(f"cycle {k}/{args.k_max}: this cycle's draft did not join the stack "
-                       f"({str(own_error)[:80]}); taking the {len(stack)} waiting "
+                _phase(f"cycle {k}/{args.k_max}: "
+                       + ("nothing misaligned under the stacked edits"
+                          if gate_stack_now else
+                          f"this cycle's draft did not join the stack ({str(own_error)[:80]})")
+                       + f"; taking the {len(stack)} waiting "
                        f"edit{'s' if len(stack) != 1 else ''} to the gate")
 
             # 3c. stacked drafts (--stack-size): a screened edit joins the
