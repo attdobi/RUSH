@@ -14,6 +14,11 @@ Three router backends share one contract (:class:`Router`):
   ``predicate`` questions, model ``gpt-6-luna``). Wired from the public guide
   (checked 2026-12-17) and NOT yet exercised live; run the two-image smoke
   test in docs/ai-handoff/HANDOFF-decision-trees.md before trusting it.
+* :class:`GeminiDecisionsRouter` — Google's Decisions API (``POST
+  /v1beta/decisions``, ``noul`` yes/no questions, model ``gemini-decision-2``,
+  added 2026-12-21). Same idea as OpenAI's: a probability of "yes" per
+  question, no written output, input-only billing. Posted with httpx because
+  the installed google-genai SDK (1.x) has no ``decisions`` resource.
 * :class:`FakeRouter` — offline and deterministic, for dry runs and tests.
 
 A router never raises on a provider failure: it returns ``unknown`` answers
@@ -51,11 +56,37 @@ DECISIONS_PREFIX = "decisions/"
 # chat pricing for OpenAI (pipeline/providers/pricing.py).
 DECISIONS_MODELS: dict[str, dict[str, Any]] = {
     "decisions/gpt-6-luna": {
+        "provider": "openai",
         "provider_model_name": "gpt-6-luna",
         "input_per_mtok": 0.10,
         "cached_input_multiplier": 0.10,  # assumption: same discount as chat
         "cache_write_multiplier": 1.25,   # assumption: same as chat cache writes
         "max_questions": 400,
+        # answers[].probability is read as P(yes): at or above the threshold
+        # routes "yes".
+        "probability": "P(yes)",
+    },
+    # https://aistudio.google.com/docs/decisions-api and the model page
+    # (checked 2026-12-21): gemini-decision-2 takes text, images, audio,
+    # video and PDF; 1 to 1,000 questions per request; each ``noul`` answer
+    # is a calibrated probability of yes over the full 0 to 1 range plus a
+    # separate ``confidence``; zero output tokens; paid tier $0.10 per 1M
+    # input tokens. No context caching and no Batch API, so the image is
+    # billed in full on every call.
+    "decisions/gemini-decision-2": {
+        "provider": "gemini",
+        "provider_model_name": "gemini-decision-2",
+        "input_per_mtok": 0.10,
+        "cached_input_multiplier": 1.0,  # the API has no caching
+        "cache_write_multiplier": 1.0,
+        "max_questions": 1000,
+        # answers[key].noul is P(yes), the same meaning as the OpenAI entry;
+        # answers[key].confidence (the model's own certainty) is not stored.
+        "probability": "P(yes)",
+        "endpoint": "https://generativelanguage.googleapis.com/v1beta/decisions",
+        # Image "resolution" (low / medium / high / ultra_high). None sends no
+        # field, so the API's default applies; usage records the tokens billed.
+        "image_resolution": None,
     },
 }
 # A predicate's probability at or above this routes "yes".
@@ -759,9 +790,221 @@ class DecisionsRouter:
         )
 
 
+class GeminiDecisionsError(Exception):
+    """A non-2xx reply from Google's Decisions endpoint.
+
+    ``status_code`` and ``code`` hold the HTTP status, ``status`` Google's
+    status name when the body has one (``RESOURCE_EXHAUSTED``,
+    ``PERMISSION_DENIED``), and ``body``/``details`` the parsed JSON: the
+    attributes :func:`provider_error_text`, ``is_billing_refusal`` and the
+    Gemini client's retry helpers read. ``error_code`` is the Decisions API's
+    own string code (``safety`` and the like) when it sends one.
+    """
+
+    def __init__(self, status_code: int, body: Any, text: str,
+                 headers: Mapping[str, str] | None = None) -> None:
+        self.status_code = int(status_code)
+        self.code = int(status_code)
+        self.body = body if isinstance(body, dict) else None
+        self.details = self.body
+        self.headers = {str(k).lower(): str(v) for k, v in dict(headers or {}).items()}
+        err = self.body.get("error") if isinstance(self.body, dict) else None
+        err = err if isinstance(err, dict) else {}
+        raw_code = err.get("code")
+        self.error_code = raw_code if isinstance(raw_code, str) else ""
+        self.status = str(err.get("status") or "") or None
+        message = err.get("message") or text
+        super().__init__(
+            f"HTTP {self.status_code} {self.status or self.error_code}: {message}"[:600])
+
+    @property
+    def retry_after(self) -> float | None:
+        try:
+            value = self.headers.get("retry-after")
+            return float(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+
+# The Decisions API answers a safety block with HTTP 400 and one of these codes.
+GEMINI_DECISIONS_SAFETY_CODES = frozenset({
+    "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked",
+})
+
+
+class GeminiDecisionsRouter:
+    """Google Decisions API router: each tree question is one ``noul`` question.
+
+    Request (REST, snake_case): ``input`` is a text block and one ``image``
+    block (base64 ``data`` + ``mime_type``); ``questions`` is a map keyed by
+    the tree's question id (``q_<12 hex>``, inside the API's
+    ``[A-Za-z0-9_-]{1,64}`` rule). Reply: ``answers`` is a map under the same
+    keys, ``{"type": "noul", "noul": P(yes), "confidence": c}``, and
+    ``usage.total_input_tokens`` is the billed input. The API scores the
+    questions independently against the same image, so their order cannot
+    move an answer.
+
+    Errors come back as a call with ``error`` set by
+    :func:`provider_error_text` (HTTP status and Google status name up front),
+    which :class:`ProviderGuard` reads: 429 pauses and re-asks, 5xx and
+    transport errors count as an outage, 401/402/403, PERMISSION_DENIED and
+    billing text stop the run. A safety block is ``safety_block:<code>``.
+    Like the OpenAI router's SDK, the call itself is retried at most
+    ``DECISIONS_SDK_RETRIES`` times before the guard sees it.
+    """
+
+    provider = "gemini"
+
+    def __init__(self, model_id: str = "decisions/gemini-decision-2", *,
+                 client: Any | None = None, threshold: float = DECISIONS_YES_THRESHOLD,
+                 api_key: str | None = None) -> None:
+        spec = DECISIONS_MODELS.get(model_id)
+        if spec is None or spec.get("provider") != "gemini":
+            known = sorted(m for m, v in DECISIONS_MODELS.items() if v.get("provider") == "gemini")
+            raise KeyError(f"unknown Gemini Decisions router {model_id!r}; known: {known}")
+        self.model_id = model_id
+        self.spec = spec
+        self.threshold = float(threshold)
+        self._client = client
+        self._api_key = api_key
+        self._client_lock = threading.Lock()
+
+    def _ensure_client(self) -> Any:
+        # One shared client, built once under a lock (many calls in flight),
+        # with the same bounded timeout as the OpenAI Decisions router.
+        with self._client_lock:
+            if self._client is None:
+                import httpx
+
+                self._client = httpx.Client(timeout=DECISIONS_TIMEOUT_S)
+            if self._api_key is None:
+                from pipeline.providers import auth
+
+                self._api_key = auth.get_secret(auth.GEMINI_API_KEY_VAR)
+            return self._client
+
+    def build_payload(self, image_b64: str, mime_type: str,
+                      questions: Sequence[Question]) -> dict[str, Any]:
+        image_block: dict[str, Any] = {"type": "image", "data": image_b64,
+                                       "mime_type": mime_type}
+        if self.spec.get("image_resolution"):
+            image_block["resolution"] = self.spec["image_resolution"]
+        return {
+            "model": self.spec["provider_model_name"],
+            "input": [{"type": "text", "text": DECISIONS_INPUT_TEXT}, image_block],
+            "questions": {
+                q.question_id: {"type": "noul", "instructions": q.text} for q in questions
+            },
+        }
+
+    def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        client = self._ensure_client()
+        headers = {"Content-Type": "application/json", "x-goog-api-key": str(self._api_key or "")}
+        response = client.post(self.spec["endpoint"], json=payload, headers=headers)
+        status = int(getattr(response, "status_code", 0) or 0)
+        try:
+            body = response.json()
+        except Exception:  # noqa: BLE001 - an HTML error page or an empty body
+            body = None
+        if not 200 <= status < 300:
+            raise GeminiDecisionsError(status, body, str(getattr(response, "text", ""))[:300],
+                                       getattr(response, "headers", None))
+        if not isinstance(body, dict):
+            raise GeminiDecisionsError(502, None, "reply is not a JSON object")
+        return body
+
+    def cost_for(self, input_tokens: int | None) -> float | None:
+        """Input-only billing, no cache discount (the API has no caching)."""
+        if input_tokens is None:
+            return None
+        return self.spec["input_per_mtok"] * int(input_tokens) / 1_000_000
+
+    def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
+        import base64
+
+        from pipeline.labeling.image_prep import prepare_image_for_labeling
+        from pipeline.providers.gemini_client import GeminiClient
+        from pipeline.providers.retries import RetryPolicy, retry_call
+
+        if not questions:
+            raise ValueError("ask() needs at least one question")
+        if len(questions) > int(self.spec["max_questions"]):
+            raise ValueError(
+                f"Decisions accepts at most {self.spec['max_questions']} questions per request"
+            )
+        if image.path is None:
+            return _unknown_call(self.model_id, image, questions, error="no_image_path")
+        attempts = {"n": 0}
+        start = time.monotonic()
+        try:
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+            payload = self.build_payload(
+                base64.b64encode(prepared.bytes_).decode("ascii"), prepared.mime_type, questions)
+
+            def _counted() -> dict[str, Any]:
+                attempts["n"] += 1
+                return self._post(payload)
+
+            body = retry_call(
+                _counted,
+                is_retryable=GeminiClient._is_retryable,  # noqa: SLF001
+                extract_retry_after=GeminiClient._retry_after,  # noqa: SLF001
+                policy=RetryPolicy(max_attempts=1 + DECISIONS_SDK_RETRIES, cap_delay_s=20.0),
+                label="gemini.decisions",
+            )
+        except BaseException as exc:  # noqa: BLE001 - a router never raises
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            safety = (isinstance(exc, GeminiDecisionsError)
+                      and exc.error_code in GEMINI_DECISIONS_SAFETY_CODES)
+            return _unknown_call(
+                self.model_id, image, questions,
+                error=f"safety_block:{exc.error_code}" if safety else provider_error_text(exc),
+                latency_ms=int((time.monotonic() - start) * 1000),
+                attempts=max(1, attempts["n"]),
+            )
+        elapsed = int((time.monotonic() - start) * 1000)
+        answers = {q.question_id: UNKNOWN for q in questions}
+        probabilities: dict[str, float | None] = {q.question_id: None for q in questions}
+        replies = body.get("answers")
+        if isinstance(replies, dict):
+            for name, entry in replies.items():
+                if name not in answers or not isinstance(entry, dict) or entry.get("type") != "noul":
+                    continue
+                try:
+                    probability = float(entry.get("noul"))
+                except (TypeError, ValueError):
+                    continue
+                probabilities[name] = max(0.0, min(1.0, probability))
+                answers[name] = YES if probability >= self.threshold else NO
+        usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+        try:
+            input_tokens = (None if usage.get("total_input_tokens") is None
+                            else int(usage["total_input_tokens"]))
+        except (TypeError, ValueError):
+            input_tokens = None
+        return RouterCall(
+            model_id=self.model_id,
+            image_id=image.image_id,
+            image_key=image.key,
+            question_ids=[q.question_id for q in questions],
+            answers=answers,
+            probabilities=probabilities,
+            input_tokens=input_tokens,
+            output_tokens=0,
+            cached_input_tokens=0 if input_tokens is not None else None,
+            cost_usd=self.cost_for(input_tokens),
+            latency_ms=elapsed,
+            attempts=max(1, attempts["n"]),
+            error=None if any(a != UNKNOWN for a in answers.values()) else "no_usable_answers",
+        )
+
+
 def build_router(model_id: str, *, client: Any | None = None) -> Router:
     """Live router for ``model_id`` (``decisions/*`` or a registry id)."""
     if model_id.startswith(DECISIONS_PREFIX):
+        if (DECISIONS_MODELS.get(model_id) or {}).get("provider") == "gemini":
+            return GeminiDecisionsRouter(model_id, client=client)
         return DecisionsRouter(model_id, client=client)
     return RegistryRouter(model_id, client=client)
 
@@ -1128,6 +1371,9 @@ __all__ = [
     "DECISIONS_PREFIX",
     "DECISIONS_YES_THRESHOLD",
     "DecisionsRouter",
+    "GEMINI_DECISIONS_SAFETY_CODES",
+    "GeminiDecisionsError",
+    "GeminiDecisionsRouter",
     "FakeRouter",
     "ImageRef",
     "LOCAL_ROUTER_MAX_CONCURRENCY",

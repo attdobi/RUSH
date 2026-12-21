@@ -119,7 +119,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--area", default=MNIST_POLICY_AREA)
     ap.add_argument("--models", required=True,
                     help="Router panel, comma-separated: registry ids and/or "
-                         "decisions/gpt-6-luna (OpenAI Decisions API).")
+                         "decisions/gpt-6-luna (OpenAI Decisions API), "
+                         "decisions/gemini-decision-2 (Google Decisions API).")
     ap.add_argument("--split-plan", type=Path, required=True,
                     help="Frozen training / validation (gate) / benchmark (test) plan from scripts/build_split_plan.py.")
     ap.add_argument("--seed", type=int, default=None,

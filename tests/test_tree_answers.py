@@ -562,3 +562,204 @@ def test_the_decisions_client_is_built_once_with_a_bounded_timeout(monkeypatch) 
     assert len(built) == 1
     assert built[0]["timeout"] == ans.DECISIONS_TIMEOUT_S
     assert built[0]["max_retries"] == ans.DECISIONS_SDK_RETRIES
+
+
+# ---------------------------------------------------------------------------
+# Google's Decisions API (gemini-decision-2), through a fake httpx transport
+
+
+class _GResponse:
+    def __init__(self, status: int, body: Any, headers: dict[str, str] | None = None) -> None:
+        self.status_code = status
+        self._body = body
+        self.headers = headers or {}
+        self.text = json.dumps(body) if body is not None else "<html>bad gateway</html>"
+
+    def json(self) -> Any:
+        if self._body is None:
+            raise ValueError("not JSON")
+        return self._body
+
+
+class _GTransport:
+    """Stands in for httpx.Client: replays a list of replies, records posts."""
+
+    def __init__(self, *replies: _GResponse | BaseException) -> None:
+        self.replies = list(replies)
+        self.posts: list[dict[str, Any]] = []
+
+    def post(self, url: str, *, json: dict, headers: dict) -> _GResponse:  # noqa: A002
+        self.posts.append({"url": url, "json": json, "headers": headers})
+        reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+
+def _gemini(*replies: _GResponse | BaseException) -> tuple[ans.GeminiDecisionsRouter, _GTransport]:
+    transport = _GTransport(*replies)
+    return ans.GeminiDecisionsRouter(client=transport, api_key="test-key"), transport
+
+
+def _g_ok(**answers: float) -> _GResponse:
+    return _GResponse(200, {
+        "answers": {k: {"type": "noul", "noul": v, "confidence": 0.9} for k, v in answers.items()},
+        "usage": {"total_input_tokens": 1500,
+                  "input_tokens_by_modality": [{"modality": "text", "tokens": 240},
+                                               {"modality": "image", "tokens": 1260}],
+                  "total_output_tokens": 0, "total_tokens": 1500},
+    })
+
+
+@pytest.fixture()
+def no_sleep(monkeypatch) -> None:
+    from pipeline.providers import retries
+
+    monkeypatch.setattr(retries.time, "sleep", lambda s: None)
+
+
+def test_gemini_decisions_router_builds_noul_questions_and_reads_p_yes(image: ans.ImageRef) -> None:
+    router, transport = _gemini(_g_ok(**{Q1.question_id: 0.83, Q2.question_id: 0.12}))
+    call = router.ask(image, [Q1, Q2])
+
+    post = transport.posts[0]
+    assert post["url"] == "https://generativelanguage.googleapis.com/v1beta/decisions"
+    assert post["headers"]["x-goog-api-key"] == "test-key"
+    body = post["json"]
+    assert body["model"] == "gemini-decision-2"
+    assert body["questions"] == {
+        Q1.question_id: {"type": "noul", "instructions": Q1.text},
+        Q2.question_id: {"type": "noul", "instructions": Q2.text},
+    }
+    text, img = body["input"]
+    assert text == {"type": "text", "text": ans.DECISIONS_INPUT_TEXT}
+    assert img["type"] == "image" and img["mime_type"].startswith("image/") and img["data"]
+    assert "resolution" not in img  # the API's default unless the spec names one
+    assert call.error is None and call.attempts == 1
+    assert call.answers == {Q1.question_id: YES, Q2.question_id: NO}
+    assert call.probabilities == {Q1.question_id: 0.83, Q2.question_id: 0.12}
+    assert call.input_tokens == 1500 and call.output_tokens == 0 and call.cached_input_tokens == 0
+    # $0.10 per 1M input tokens, no cache discount, output free.
+    assert call.cost_usd == pytest.approx(1500 * 0.10 / 1_000_000)
+    spec = ans.DECISIONS_MODELS["decisions/gemini-decision-2"]
+    assert spec["probability"] == ans.DECISIONS_MODELS["decisions/gpt-6-luna"]["probability"] == "P(yes)"
+
+
+def test_gemini_decisions_router_edges(image: ans.ImageRef) -> None:
+    # Missing or odd entries stay unknown; nothing usable is an error.
+    router, _ = _gemini(_GResponse(200, {"answers": {
+        Q1.question_id: {"type": "choice", "choice": "a"},
+        "not_asked": {"type": "noul", "noul": 0.9},
+    }, "usage": {}}))
+    call = router.ask(image, [Q1])
+    assert call.answers == {Q1.question_id: UNKNOWN} and call.error == "no_usable_answers"
+    assert call.cost_usd is None
+
+    # Exactly the threshold routes yes, as in the OpenAI router.
+    edge, _ = _gemini(_g_ok(**{Q1.question_id: 0.5}))
+    assert edge.ask(image, [Q1]).answers == {Q1.question_id: YES}
+
+    with pytest.raises(KeyError):
+        ans.GeminiDecisionsRouter("decisions/gpt-6-luna")
+    with pytest.raises(ValueError, match="at most"):
+        _gemini(_g_ok())[0].ask(image, [ans.Question(f"q{i}", "?") for i in range(1001)])
+    assert isinstance(ans.build_router("decisions/gemini-decision-2", client=object()),
+                      ans.GeminiDecisionsRouter)
+    assert isinstance(ans.build_router("decisions/gpt-6-luna", client=object()), ans.DecisionsRouter)
+    assert "decisions/gemini-decision-2" in ans.known_router_ids()
+    assert ans.router_lane(ans.GeminiDecisionsRouter(client=object(), api_key="k")) is None
+
+
+def test_gemini_decisions_rate_limit_is_retried_then_read_as_a_rate_limit(
+        image: ans.ImageRef, no_sleep: None) -> None:
+    limited = _GResponse(429, {"error": {
+        "code": 429, "status": "RESOURCE_EXHAUSTED",
+        "message": "You exceeded your current quota, please check your plan and billing details.",
+        "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "3s"}],
+    }})
+    # Retried by the router, then answered.
+    router, transport = _gemini(limited, _g_ok(**{Q1.question_id: 0.7}))
+    call = router.ask(image, [Q1])
+    assert call.error is None and call.attempts == 2 and len(transport.posts) == 2
+
+    # Still limited after the router's own retries: the guard reads a rate
+    # limit (pause and re-ask), never a billing refusal.
+    router, transport = _gemini(limited)
+    call = router.ask(image, [Q1])
+    assert call.answers == {Q1.question_id: UNKNOWN}
+    assert len(transport.posts) == 1 + ans.DECISIONS_SDK_RETRIES
+    assert ans.is_rate_limited(call.error) and not ans.is_billing_error(call.error)
+    assert "429" in call.error and "RESOURCE_EXHAUSTED" in call.error
+    guard = ans.ProviderGuard(sleep=lambda s: None)
+    assert guard.note(call, guard.stamp()) == "rate_limited"
+
+
+def test_gemini_decisions_outage_reads_as_unavailable(image: ans.ImageRef, no_sleep: None) -> None:
+    import httpx
+
+    down = _GResponse(503, {"error": {"code": 503, "status": "UNAVAILABLE",
+                                      "message": "The model is overloaded."}})
+    call = _gemini(down)[0].ask(image, [Q1])
+    assert ans.is_unavailable(call.error) and not ans.is_billing_error(call.error)
+
+    # A gateway's HTML page (no JSON) and a lost connection also count as outages.
+    assert ans.is_unavailable(_gemini(_GResponse(502, None))[0].ask(image, [Q1]).error)
+    router, transport = _gemini(httpx.ConnectError("connection refused"))
+    call = router.ask(image, [Q1])
+    assert ans.is_unavailable(call.error) and len(transport.posts) == 1 + ans.DECISIONS_SDK_RETRIES
+    guard = ans.ProviderGuard(sleep=lambda s: None)
+    assert guard.note(call, guard.stamp()) == "unavailable"
+
+
+@pytest.mark.parametrize("status,body", [
+    (403, {"error": {"code": 403, "status": "PERMISSION_DENIED",
+                     "message": "This API method requires billing to be enabled."}}),
+    (400, {"error": {"code": 400, "status": "INVALID_ARGUMENT",
+                     "message": "API key not valid. Please pass a valid API key."}}),
+    (429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                     "message": "Your prepayment credits are depleted. Please go to AI Studio."}}),
+])
+def test_gemini_decisions_billing_refusal_stops_at_once(
+        image: ans.ImageRef, no_sleep: None, status: int, body: dict) -> None:
+    router, transport = _gemini(_GResponse(status, body))
+    call = router.ask(image, [Q1])
+    assert len(transport.posts) == 1  # never retried
+    assert ans.is_billing_error(call.error) and "billing_refusal" in call.error
+    guard = ans.ProviderGuard(sleep=lambda s: None)
+    assert guard.note(call, guard.stamp()) == "billing"
+    with pytest.raises(ans.RouterBilling):
+        guard.check()
+
+
+def test_gemini_decisions_safety_block_is_its_own_error(image: ans.ImageRef, no_sleep: None) -> None:
+    router, transport = _gemini(_GResponse(400, {"error": {
+        "code": "image_safety", "message": "Request blocked due to safety violations."}}))
+    call = router.ask(image, [Q1])
+    assert len(transport.posts) == 1 and call.error == "safety_block:image_safety"
+    assert call.answers == {Q1.question_id: UNKNOWN}
+    guard = ans.ProviderGuard(sleep=lambda s: None)
+    assert guard.note(call, guard.stamp()) == "error"
+
+
+def test_the_gemini_decisions_client_is_built_once_with_a_bounded_timeout(monkeypatch) -> None:
+    import httpx
+
+    built: list[dict] = []
+
+    class FakeClient:
+        def __init__(self, **kwargs: Any) -> None:
+            time.sleep(0.01)
+            built.append(kwargs)
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    from pipeline.providers import auth
+
+    monkeypatch.setattr(auth, "get_secret", lambda name: f"key-for-{name}")
+    router = ans.GeminiDecisionsRouter()
+    threads = [threading.Thread(target=router._ensure_client) for _ in range(8)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert len(built) == 1 and built[0]["timeout"] == ans.DECISIONS_TIMEOUT_S
+    assert router._api_key == f"key-for-{auth.GEMINI_API_KEY_VAR}"
