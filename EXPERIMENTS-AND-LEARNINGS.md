@@ -4,6 +4,20 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## Images per API request on 21 December 2026
+
+**GenAI development validation only.** The [paired study](docs/image-batching.md) held KG v0.1 fixed. Each round reused the same 100 AI images and 100 real photos. A majority requires two matching votes. Results → GenAI findings shows the [aggregate records](web/image-batching.json), including costs, cache usage and unanswered cases by judge. The last row checked caching separately on 30 of the same images.
+
+| Run | Round | Images per call | Calls | AI caught | False alarms | No majority | Seconds | Est. USD |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `20261221T182202-0dfb2b95` | 1 | 10 | 60 | 77 | 2 | 0 | 86.1 | 0.24331 |
+| `20261221T182328-d354d68c` | 1 | 20 | 30 | 65 | 2 | 0 | 98.3 | 0.19543 |
+| `20261221T182507-1109ac54` | 2 | 20 | 30 | 68 | 3 | 0 | 92.3 | 0.14348 |
+| `20261221T182639-9e1312a6` | 2 | 10 | 60 | 71 | 2 | 12 | 96.3 | 0.19104 |
+| `20261221T182817-82cd6e89` | Luna cache | 10 | 3 | — | — | — | — | 0.00744 |
+
+**Keep 10.** Groups of 20 cost about 22% less across the two rounds. They missed the recall target. Three unreadable Haiku replies in round 2 at 10 removed 30 votes. Among the 188 images with a majority at both sizes, 10 caught 71 of 91 AI images and 20 caught 64. The separate cache check confirmed that Luna reused 6,838 policy and instruction tokens on each of two subsequent requests with different images. The five runs cost an estimated $0.78069.
+
 ## Learning follow-up on 21 December 2026
 
 The [experiment plan](docs/experiment-plan.md) defines the primary comparison. The [gate review](docs/drafter-and-gate.md) separates training failures from validation failures. These were development experiments. No score from the fresh protected set is reported.

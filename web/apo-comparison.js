@@ -20,10 +20,115 @@
   const pct = n => Number.isFinite(n) ? Number((100 * n).toFixed(digits ? 2 : 1)) + '%' : '—';
   const judge = id => ({
     'openai/gpt-6-luna-low': 'GPT-6 Luna (low)',
-    'google/gemini-3.1-flash-lite': 'Gemini 3.1 Flash-Lite'
+    'google/gemini-3.1-flash-lite': 'Gemini 3.1 Flash-Lite',
+    'anthropic/claude-haiku-5-5-low': 'Claude Haiku 5.5 (low)',
+    panel: 'Majority vote'
   })[id] || id;
   const delta = n => !Number.isFinite(n) ? '—' : n > 0 ? '+' + num(n) : num(n);
   const label = r => 'Run ' + num(r.run_number) + ' · ' + r.base_version + ' → ' + r.final_version;
+
+  // This is a separate fixed-policy comparison on development images. It has its
+  // own input and picker and must never change with the historical KG run.
+  const batching = new URL('image-batching.json', current);
+  batching.search = report.search;
+  const dollars = n => Number.isFinite(n) ? '$' + n.toFixed(4) : '—';
+  const duration = n => Number.isFinite(n) ? num(Number(n.toFixed(1))) + ' s' : '—';
+  const rate = (count, total) => Number.isFinite(count) && total > 0 ? pct(count / total) : '—';
+
+  function requestComparison(data, repeat) {
+    const rounds = data.passes.filter(pass => pass.repeat === repeat);
+    const passes = [10, 20].map(size => rounds.find(pass => pass.size === size));
+    const changes = data.paired?.find(pair => pair.repeat === repeat)?.rows || [];
+    const models = new Set(rounds.flatMap(pass => pass.rows.map(row => row.model)));
+    return [...models].sort((a, b) => Number(b === 'panel') - Number(a === 'panel')).map(model => {
+      const panel = model === 'panel';
+      const rows = passes.map(pass => {
+        const row = pass?.rows.find(r => r.model === model);
+        if (!row || !panel) return row;
+        // Voting itself adds no API call. Show whole-pass time, cost and reported requests.
+        const counts = pass.rows.filter(r => r.model !== 'panel').map(r => r.requests);
+        const requests = counts.length && counts.every(Number.isFinite)
+          ? counts.reduce((a,b) => a + b, 0) : null;
+        return {...row, requests, cost_usd: pass.cost_usd, seconds: pass.seconds};
+      });
+      const metric = (name, value) => `<tr><th scope="row">${name}</th>${rows.map(row =>
+        `<td>${row ? value(row) : '—'}</td>`).join('')}</tr>`;
+      const pair = changes.find(row => row.model === model);
+      const common = pair?.common;
+      const sensitivity = common && pair.both_answered < data.n
+        ? `<p>Among ${num(common.positives)} AI images answered both ways, batches of 10 caught ${num(common.at_10.caught)} and batches of 20 caught ${num(common.at_20.caught)}. Of ${num(common.negatives)} real photos answered both ways, ${num(common.at_10.false_alarms)} and ${num(common.at_20.false_alarms)} were flagged in error, respectively.</p>` : '';
+      const paired = pair && [pair.both_answered, pair.fixed, pair.broken].every(Number.isFinite)
+        ? `<p>At 20 per request, <b>${num(pair.fixed)} corrected</b> and <b>${num(pair.broken)} newly wrong</b> among ${num(pair.both_answered)} answered both ways.</p>` : '';
+      return `<div class="batch-judge"><table>
+        <caption>${esc(judge(model))}</caption>
+        <thead><tr><th scope="col">Images / call</th><th scope="col">10</th><th scope="col">20</th></tr></thead>
+        <tbody>${metric('Correct / ' + num(data.n), r => num(r.correct))}
+          ${metric('AI caught', r => rate(r.caught, data.positives))}
+          ${metric('False alarms', r => rate(r.false_alarms, data.negatives))}
+          ${metric('Unanswered', r => num(r.unanswered))}
+          ${metric(panel ? 'All requests' : 'Requests', r => num(r.requests))}
+          ${metric(panel ? 'Total est. cost' : 'Est. cost', r => dollars(r.cost_usd))}
+          ${metric(panel ? 'Total time' : 'Time', r => duration(r.seconds))}
+        </tbody></table>${paired}${sensitivity}</div>`;
+    }).join('');
+  }
+
+  function requestAudit(pass) {
+    const rows = pass.rows.filter(r => r.model !== 'panel').map(r =>
+      `<tr><th scope="row">${esc(judge(r.model))}</th><td>${num(r.cached_tokens)}</td><td>${num(r.write_tokens)}</td></tr>`).join('');
+    return `<div><table>
+      <caption>Round ${num(pass.repeat)} · ${num(pass.size)} images per request</caption>
+      <thead><tr><th scope="col">Judge</th><th scope="col">Read</th><th scope="col">Written</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <p>Full pass · ${dollars(pass.cost_usd)} estimated · ${duration(pass.seconds)}<br>Run <code>${esc(pass.run_id)}</code></p></div>`;
+  }
+
+  function cacheCheck(probe) {
+    if (!probe?.groups?.length) return '';
+    const [first, ...rest] = probe.groups;
+    return `<p><b>Separate Luna cache check.</b> After the four passes we marked the end of the shared policy. The first request wrote ${num(first.cache_creation_input_tokens)} tokens. The next two read ${rest.map(g => num(g.cached_input_tokens)).join(' and ')} tokens from the cache with different images. This check did not count toward accuracy.</p>
+      <p>Three sequential requests · ${dollars(probe.cost_usd)} estimated · <code>${esc(probe.run_id)}</code></p>`;
+  }
+
+  function renderBatching(host, data) {
+    if (data.schema !== 'rush.image-batching/1' || data.area !== area || !data.passes?.length) {
+      throw new Error('No GenAI request comparison');
+    }
+    const rounds = [...new Set(data.passes.map(pass => pass.repeat))].sort((a,b) => a - b);
+    const options = rounds.map(round => {
+      const order = data.passes.filter(p => p.repeat === round).map(p => num(p.size)).join(' then ');
+      return `<option value="${num(round)}">Round ${num(round)} · ${order}</option>`;
+    }).join('');
+    host.innerHTML = `<div class="batch-meta">GenAI · Development validation
+      <a href="${esc(batching.href)}" download>Download results (JSON)</a></div>
+      <h3 id="batching-title">10 or 20 images per API request?</h3>
+      <p>Each judge saw the same ${num(data.n)} images in the same order. Each request included one copy of the knowledge graph ${esc(data.policy)}. The policy stayed fixed and the benchmark stayed closed.</p>
+      ${data.takeaway ? `<p class="batch-takeaway">${esc(data.takeaway)}</p>` : ''}
+      <div class="batch-meta"><label>Compare <select class="ui-field">${options}</select></label></div>
+      <div class="batch-results" aria-live="polite">${requestComparison(data, rounds[0])}</div>
+      <p>“AI caught” shows how many of the ${num(data.positives)} generated images the judges identified. “False alarms” shows how many of the ${num(data.negatives)} real photos they flagged as AI. Two matching votes decide the panel result. Without a majority the image counts as unanswered. The rates use all scheduled images, including unanswered cases.</p>
+      <details><summary>Run IDs, total costs and cached tokens</summary>
+        <p>Prompt caching can reuse the policy text. Judges made fresh decisions on each pass. Counts show tokens the provider reported reading from or writing to its cache. A dash means no figure was reported.</p>
+        <div class="batch-audit">${data.passes.map(requestAudit).join('')}</div>
+        ${cacheCheck(data.cache_check)}
+      </details>`;
+    host.querySelector('select')?.addEventListener('change', e => {
+      host.querySelector('.batch-results').innerHTML = requestComparison(data, Number(e.target.value));
+    });
+  }
+
+  if (!digits) {
+    const host = document.createElement('section');
+    host.id = 'image-batching';
+    host.setAttribute('aria-labelledby', 'batching-title');
+    direct.after(host);
+    fetch(batching.href, {mode: 'same-origin'}).then(response => {
+      if (!response.ok) throw new Error('Request comparison unavailable');
+      return response.json();
+    }).then(data => renderBatching(host, data)).catch(() => {
+      host.innerHTML = '<h3 id="batching-title">Images per API request</h3><p>The GenAI development comparison is unavailable.</p>';
+    });
+  }
 
   function rates(r) {
     const title = digits ? 'Macro recall / false positive rate' : 'AI recall / false alarm rate';
@@ -231,6 +336,7 @@
     decisions.search = report.search;
     const ledgers = {
       apo: ['Policy edits and direct questions (JSON)', report.href],
+      ...(!digits && {batching: ['Images per API request (JSON)', batching.href]}),
       baseline: ['Zero-shot questions and tree scores', source + 'docs/zero-shot-baseline.md'],
       decisions: ['Decisions follow-up (JSON)', decisions.href]
     };

@@ -92,6 +92,8 @@ Choose a knowledge graph experiment. In **Custom settings**, open **Evaluation a
 
 Open **Images per API request** to choose 2, 5, 10 or 20 independently for OpenAI, Google Gemini and Anthropic Claude. The default is 10. **Validation set size** counts all images in one pass. **Training batch** counts the examples for one learning step. The estimate updates as you change the panel, validation size or request limits. A warning appears if the development pool cannot supply that validation set and leave room for training.
 
+For the [GenAI comparison of 10 and 20](image-batching.md), open **Results → Findings** with GenAI selected. Choose a round to see catches, false alarms, unanswered images, cost and time. Expand the run IDs to inspect cache usage. The separate Luna check used three different groups of images.
+
 For new runs, open **Judge requests, prompt caching and cost** to compare requested limits with actual request sizes, reported cache tokens and recorded spend per judge and pass. Provider caching can save work on the repeated instructions. Batched judges always produce new decisions. Historical records without request telemetry stay unlabeled.
 
 When the frozen GenAI development plan is installed, two study schedules appear. Each uses the same ordered 80 training images and 200 separate validation images. Choose four batches of 20 or two of 40. Each selection is a separate experiment. The benchmark stays closed.

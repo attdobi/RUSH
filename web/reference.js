@@ -413,7 +413,7 @@
         <tbody>
           <tr><td>Judges</td><td>GPT-6 Luna (low), Gemini 3.1 Flash-Lite and Claude Haiku 5.5 (low)</td><td>All three judge every image. Custom panels can have two to five judges.</td></tr>
           <tr><td>Images per API request</td><td>10 per judge</td><td>One copy of the policy covers up to 10 images. Each judge needs 20 requests to evaluate 200 images. Custom runs can change this limit by provider. Both GenAI study schedules keep it fixed.</td></tr>
-          <tr><td>Prompt caching</td><td>Enabled when eligible</td><td>Providers can reuse the shared policy text. The judge still makes a new decision for every image. Custom runs can turn off Anthropic’s cache request. OpenAI and Gemini handle matching prefixes automatically.</td></tr>
+          <tr><td>Prompt caching</td><td>Enabled when eligible</td><td>Providers can reuse the shared policy text. The judge still makes a new decision for every image. Custom runs can turn off Anthropic’s cache request. Hosted Luna marks the end of the policy for reuse. Gemini handles matching prefixes automatically.</td></tr>
           <tr><td>Iterations <var>k</var></td><td>5</td><td>Optimization steps per run — each iteration proposes at most one policy edit. Accepted edits mint version <code>v&lt;run&gt;.&lt;k&gt;</code>.</td></tr>
           <tr><td>Training batch <var>N</var></td><td>20</td><td>Fresh seeded mini-batch from the training set, labeled every iteration. Its misalignments are the raw gradient signal.</td></tr>
           <tr><td>Validation set size <var>V</var></td><td>200 when available</td><td>The gate compares edits on separate development images. Custom runs can select up to 1,000 if the pool allows. The benchmark stays closed.</td></tr>
