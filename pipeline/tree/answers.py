@@ -600,6 +600,10 @@ class RegistryRouter:
         )
 
 
+DECISIONS_TIMEOUT_S = 120.0
+DECISIONS_SDK_RETRIES = 2
+
+
 class DecisionsRouter:
     """OpenAI Decisions API router: each tree question is one ``predicate``.
 
@@ -621,15 +625,24 @@ class DecisionsRouter:
         self.spec = DECISIONS_MODELS[model_id]
         self.threshold = float(threshold)
         self._client = client
+        self._client_lock = threading.Lock()
 
     def _ensure_client(self) -> Any:
-        if self._client is None:
-            from openai import OpenAI  # type: ignore[import-not-found]
+        # Built once under a lock: with many calls in flight, a client built
+        # twice could be replaced (and closed) under a request. No loop of
+        # ours retries this call, so the SDK keeps its own retries, but with
+        # a 120 s timeout instead of its 10 minute default, so one stuck call
+        # holds a lane for minutes, not half an hour.
+        with self._client_lock:
+            if self._client is None:
+                from openai import OpenAI  # type: ignore[import-not-found]
 
-            from pipeline.providers import auth
+                from pipeline.providers import auth
 
-            self._client = OpenAI(api_key=auth.get_secret(auth.OPENAI_API_KEY_VAR))
-        return self._client
+                self._client = OpenAI(api_key=auth.get_secret(auth.OPENAI_API_KEY_VAR),
+                                      timeout=DECISIONS_TIMEOUT_S,
+                                      max_retries=DECISIONS_SDK_RETRIES)
+            return self._client
 
     def build_payload(self, data_url: str, questions: Sequence[Question]) -> dict[str, Any]:
         return {

@@ -536,3 +536,29 @@ def test_a_provider_error_keeps_what_tells_billing_from_a_rate_limit() -> None:
         "429 RESOURCE_EXHAUSTED. You exceeded your current quota, please check your plan "
         "and billing details."))
     assert ans.is_rate_limited(gemini) and not ans.is_billing_error(gemini)
+
+
+def test_the_decisions_client_is_built_once_with_a_bounded_timeout(monkeypatch) -> None:
+    import sys
+    import types
+
+    built: list[dict] = []
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs: Any) -> None:
+            time.sleep(0.01)
+            built.append(kwargs)
+
+    monkeypatch.setitem(sys.modules, "openai", types.SimpleNamespace(OpenAI=FakeOpenAI))
+    from pipeline.providers import auth
+
+    monkeypatch.setattr(auth, "get_secret", lambda name: "test-key")
+    router = ans.DecisionsRouter(next(iter(ans.DECISIONS_MODELS)))
+    threads = [threading.Thread(target=router._ensure_client) for _ in range(8)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert len(built) == 1
+    assert built[0]["timeout"] == ans.DECISIONS_TIMEOUT_S
+    assert built[0]["max_retries"] == ans.DECISIONS_SDK_RETRIES
