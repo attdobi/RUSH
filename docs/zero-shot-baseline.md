@@ -2,6 +2,8 @@
 
 *Added 21 December 2026. Asked for by the project owner on reading the Decisions API tree walks: "How does it compare to a baseline of: Is this gen ai image or not? Output the digit 0-9 with confidence scores. Does the tree actually help, or the KG? Document this simple out of the box 0 shot baseline test and measure it on a run", for both OpenAI and Gemini.*
 
+How this test fits the other tree and graph tests: [tree-vs-graph-story.md](tree-vs-graph-story.md) (chapter 4).
+
 ## What it is
 
 The smallest thing that could work. Each image is sent once to a Decisions API with a single question and nothing else: no policy text, no knowledge graph, no tree, no examples.

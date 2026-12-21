@@ -99,6 +99,10 @@ Why a tree run is slower than a graph run, call by call, what changed (`--concur
 
 The out-of-the-box test the tree and the graph have to beat: each image sent once to OpenAI's or Google's Decisions API with one question and nothing else ("Is this image AI-generated ...?" as P(yes), or a choice over the digits 0 to 9 with probabilities), scored on the same validation and benchmark images as the tree walks and graph reads. Method, commands and results: [docs/zero-shot-baseline.md](docs/zero-shot-baseline.md); runner `scripts/run_zero_shot_baseline.py`, records in `data/zero-shot/`.
 
+### The story so far (21 December 2026)
+
+How the tree versus graph tests fit together, one test leading to the next (graph against tree, whether either can learn, cost and speed, the plain-question control, growing a tree from the plain question), with the methodology and two figures: [docs/tree-vs-graph-story.md](docs/tree-vs-graph-story.md). Figures in `docs/figures/`, drawn by `scripts/plot_tree_vs_graph.py` (needs matplotlib) from the checked table `docs/data/tree-vs-graph.comparison.json`.
+
 ### Iterations, cycles and the size of each step (Attila, 20 December 2026)
 
 Attila (22:47 UTC): "only grow the policy as one or two rules at a time, per iteration of the 10 or 20 in the full cycle", and "we can have multiple cycles". The names used from here on:
