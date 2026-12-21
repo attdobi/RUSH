@@ -9,9 +9,9 @@
   // already loaded. Set this to true to also request the preceding version's graph (one more
   // GET of /api/policy/graph) so that the marks are there on first load.
   const PREFETCH_BASELINE = false;
-  const LABEL_FONT = '560 12.5px "Geist Variable", system-ui, sans-serif';
-  const CALLOUT_FONT = '620 13px "Geist Variable", system-ui, sans-serif';
-  const CALLOUT_ID_FONT = '500 11px "Geist Mono Variable", ui-monospace, monospace';
+  const LABEL_FONT = '560 14px "Geist Variable", system-ui, sans-serif';
+  const CALLOUT_FONT = '620 14.5px "Geist Variable", system-ui, sans-serif';
+  const CALLOUT_ID_FONT = '500 12.5px "Geist Mono Variable", ui-monospace, monospace';
   const NODE_KINDS = ['root', 'positive', 'boundary', 'exception', 'negative', 'provenance', 'other'];
   const LINK_KINDS = [
     ['root-link', 'links to root'],

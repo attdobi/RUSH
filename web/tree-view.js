@@ -27,12 +27,12 @@
   };
 
   const TREE_SCHEMA = 'rush-policy-tree/1';
-  const MIN_DX = 46;
+  const MIN_DX = 50;
   const MAX_DX = 84;
   const DY = 86;
-  const ROW = 42;
+  const ROW = 44;
   const PAD = 30;
-  const NODE_FONT = '650 12.5px "Geist Variable", system-ui, sans-serif';
+  const NODE_FONT = '650 14px "Geist Variable", system-ui, sans-serif';
 
   // Hand-written examples, in the nested form the tree tools accept ({question, yes, no} or
   // {label}). They show the view. Nothing grew or scored them.
@@ -911,7 +911,7 @@
       const text = nodeText(node);
       const w = node.kind === 'question' ? Math.max(36, textWidth(text) + 18) : Math.max(32, textWidth(text) + 20);
       const folded = node.kind === 'question' && state.folded.has(node.id);
-      return { id: node.id, node, x: d.px, y: d.py, w, h: 30, text, folded, parent: d.parent ? d.parent.data.id : null };
+      return { id: node.id, node, x: d.px, y: d.py, w, h: 32, text, folded, parent: d.parent ? d.parent.data.id : null };
     });
     const total = tree.hasFlow ? tree.root.flow.n : 0;
     const at = new Map(nodes.map(item => [item.id, item]));

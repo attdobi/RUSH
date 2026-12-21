@@ -911,7 +911,7 @@
       return `<button type="button" class="experiment-kg-chip kgg-card${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}${c.k === 0 ? ' experiment-kg-chip--base' : ''}${c.k > 0 && !accepted ? ' is-dropped' : ''}" data-kg-k="${c.k}" title="${esc(title)}" aria-pressed="${active}">`
         + `<svg class="kgg-glyph" viewBox="0 0 132 58" aria-hidden="true" data-kgg-version="${esc(inForce)}" data-kgg-before="${esc(before || '')}" data-kgg-k="${c.k}"></svg>`
         + `<span class="kgg-name"><b>${esc(name)}</b>${c.k === 0 || accepted ? `<em>${esc(inForce)}</em>` : ''}</span>`
-        + `<small class="kgg-rates">${r ? `<span>missed ${esc(fmtPct(r.miss, r.digits))}</span> · <span>FP ${esc(fmtPct(r.fpr, r.fpd))}</span>` : '&nbsp;'}</small>`
+        + `<small class="kgg-rates">${r ? `<span><i>Missed</i> <b>${esc(fmtPct(r.miss, r.digits))}</b></span><span><i>False alarms</i> <b>${esc(fmtPct(r.fpr, r.fpd))}</b></span>` : '&nbsp;'}</small>`
         + `<small class="kgg-tag">${esc(tag)}</small></button>`;
     }).join('');
     const version = versionInForceAfter(cycles, state.kgCycleK);
