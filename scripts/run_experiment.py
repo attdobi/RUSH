@@ -645,7 +645,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "in the k=0 baseline (tier-1/2 style targets) — flips "
                          "necessarily apply AFTER the baseline pass, so k=0 "
                          "metrics are pre-corruption (noted in the record).")
-    ap.add_argument("--concurrency", type=int, default=4)
+    # Calls in flight per provider in each child labeling run. 8 since
+    # 21 December 2026: the account's Gemini 3.1 Flash-Lite limits are 4,000
+    # requests and 4 million input tokens a minute, and a graph read sends
+    # about 6,700 tokens per image, so 16 at once would near the token line.
+    ap.add_argument("--concurrency", type=int, default=8,
+                    help="Calls in flight per provider in each labeling run (default 8).")
     ap.add_argument("--batch-size", type=int, default=10,
                     help="Images per provider batch inside child runs.")
     ap.add_argument("--batch-size-for", default="",

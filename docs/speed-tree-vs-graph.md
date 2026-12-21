@@ -84,7 +84,7 @@ Timed dry run (simulated judges as slow as the real ones, two trees and the read
 
 Only the ratio carries over: simulated trees accept more splits, and simulated calls never slow down or fail. A live check at 16 per judge ran 15.6 calls in flight on average, 891 Luna calls a minute, 0 errors.
 
-**Rate limits.** Luna (from response headers): 30,000 requests and 180 million tokens a minute, so 16 in flight uses under 1%. Gemini returns no limit headers; Google's paid tiers cap spend per rolling 10 minutes ($10 on Tier 1, $200 on Tiers 2 and 3). 16 Gemini calls in flight is about $6 per 10 minutes. The project's tier shows in AI Studio under Usage, Rate limit. Start at 16 and watch for 429 or `RESOURCE_EXHAUSTED`; a call that still fails after its retries is stored as unknown.
+**Rate limits.** Luna (from response headers): 30,000 requests and 180 million tokens a minute, so 16 in flight uses under 1%. Gemini returns no limit headers; Google's paid tiers cap spend per rolling 10 minutes ($10 on Tier 1, $200 on Tiers 2 and 3). 16 Gemini calls in flight is about $6 per 10 minutes. The project's tier shows in AI Studio (Projects page, Billing Tier); its per-model limits on the Rate limit page read 4,000 requests and 4 million input tokens a minute for Gemini 3.1 Flash-Lite (21 December). Start at 16 and watch for 429 or `RESOURCE_EXHAUSTED`; a call that still fails after its retries is stored as unknown.
 
 ## Reasoning off (`openai/gpt-6-luna-none`, PR 7 `9edb45b`)
 
@@ -109,6 +109,6 @@ Reasoning off makes a shared call 3.6 times faster and 3 times cheaper, on a par
 ## Next
 
 1. Tree and forest runs: `--concurrency 16` once the review of the new pool (thread safety, cap overshoot) is back and the Gemini tier is known; then make it the default.
-2. Graph arm: `--concurrency 16` as well (its lanes already exist), and a shorter written answer per image.
+2. Graph arm: `--concurrency` default raised from 4 to 8 (21 December). The account's Gemini 3.1 Flash-Lite limits (AI Studio, Rate limit page) are 4,000 requests and 4 million input tokens a minute; its peak use over 28 days was 134 requests a minute. A graph read sends about 6,700 tokens per image to Gemini, so 16 at once would come near the token line, while tree calls (about 1,700 tokens) are safe at 16. Next: a shorter written answer per image.
 3. Several images per tree call: design note and a shape check first.
 4. Luna none in the tree panel only after a prompt change and a new check like A.
