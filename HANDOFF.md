@@ -14,6 +14,16 @@ The repository is public. Keep personal names, home folders, host names and mach
 6. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm, `HANDOFF-ui-design-system.md` for the site, and `HANDOFF-impurity-growth.md` (on PR 10) for purity growth, boosting and forests.
 
+## GenAI graph growth · 21 December 2026
+
+**[Run 14 and the cumulative replay](docs/kg-growth.md)** · [Plot](docs/kg-growth.svg) · [Aggregate report](web/kg-growth.json). In five batches of 16, Astra saw the 10 panel mistakes first within their respective batches, 22 other splits and 25 unanimous controls. The writer had image and text evidence with feedback from earlier steps. One of ten drafts failed structural checks. One of nine scored drafts improved training. After rechecks it reduced recall by two points without reducing FPR. No edit survived, so the final version remains v0.1. Reusing the starting score is intentional.
+
+The separate replay applied one proposal per batch without promotion. It grew from 17 nodes and 30 links to 20 nodes and 33 links. Mean recall across three paired readings rose from 69.7% to 70.3% while FPR rose from 1% to 3%. Majority voting across readings gave 71% → 70% recall and 1% → 3% FPR. Do not treat the 200 reused development images as a fresh benchmark. The protected set stayed closed. The estimated $4.3352 includes one full replacement for a pass with eight unmatched image IDs. All 30 judging pass IDs and the parent ID are in the experiment log.
+
+**Release handoff.** Branch `codex/measure-kg-growth`, implementation `c14be18`, base `3fd538d`. The two offline scripts build the report from private records and reconstruct the proposed edits separately. Changes cover the README, experiment plan and log, study notes and plot, GenAI Findings, Run link, audit inventory, browser checks and Python and JavaScript tests. The site route is `?demo=genai#kg-growth`. Local checks passed for the foundation, sampler, 80 web tests and read-only phone and desktop previews, including delayed report loading. The isolated suite passed 1,761 tests with three private-fixture skips. This entry precedes the separate hosted release. Verify the build and report after deployment. The site exposes aggregate evidence only. It does not install the replay policy.
+
+**Next test.** Group recurring majority errors with matched correct controls, then compare against mixed batches at equal cost. Hold the two rate gates fixed. Keep the protected benchmark for a frozen final comparison.
+
 ## Dashed paths on the two-rate plots · 21 December 2026
 
 The dashed line in [GenAI Findings](docs/rule-study.md) follows proposal order from the starting point. All six drafts independently changed v0.1. In Run and Audit, the dashed path follows scored iterations in order, including rejected proposals, and stops at unmeasured steps. Gain labels still compare the actual parent with the retained edit. No new scoring or billing.
