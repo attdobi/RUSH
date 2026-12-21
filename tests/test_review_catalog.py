@@ -52,10 +52,10 @@ def test_about_examples_are_in_the_judge_picker():
     about = (WEB / "about.js").read_text()
     examples = about.split("const comparison = new Set([", 1)[1].split("]);", 1)[0]
     featured = re.findall(r"'([^']+)'", examples)
-    # Haiku stays in the price comparison after leaving the default panel.
+    # The three-judge panel includes Haiku in the picker and price comparison.
     assert len(featured) == len(set(featured)) == 11
     assert "anthropic/claude-haiku-5-5-low" in featured
-    assert "{ id: 'anthropic/claude-haiku-5-5-low', checked: false }" in picker
+    assert "{ id: 'anthropic/claude-haiku-5-5-low', checked: true }" in picker
     assert set(featured) <= set(ids)
 
 

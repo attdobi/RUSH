@@ -336,7 +336,10 @@
     decisions.search = report.search;
     const schedules = new URL('kg-schedules.json', current);
     schedules.search = report.search;
+    const repeatability = new URL('repeatability.json', current);
+    repeatability.search = report.search;
     const ledgers = {
+      ...(!digits && {repeatability: ['Rechecks and drafter images (JSON)', repeatability.href]}),
       ...(!digits && {schedules: ['KG training schedules and Haiku check (JSON)', schedules.href]}),
       apo: ['Policy edits and direct questions (JSON)', report.href],
       ...(!digits && {batching: ['Images per API request (JSON)', batching.href]}),

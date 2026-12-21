@@ -86,6 +86,8 @@ More in this repository: the [Prompt lab review guide](prompt-lab.md) has step b
 
 ## Run the loop
 
+Under **Custom settings → Images per API request**, optionally keep cases in their original groups for rechecks. Use fixed validation, recall and false positive rate, and 10 images per request for each hosted judge. Other images in those groups supply context. Only cases where the panel went from right to wrong or wrong to right get new scores. Rechecks can add four full passes of requests before retries. The fixed research schedules keep their original behavior.
+
 **Menu:** Run. **Address:** `#loop`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#loop)
 
 Choose a knowledge graph experiment. In **Custom settings**, open **Evaluation and label noise** for the recall and false positive rate limits. The default metric rule uses three percentage points per rate, with at least one image of slack. Legacy macro F1 uses a single minimum gain instead. **Edit panel** lists every judge, including checked judges hidden by a filter. The panel estimate excludes drafting, screening and repeated calls. **Allow paid calls** starts unchecked.
@@ -105,6 +107,8 @@ When the frozen GenAI development plan is installed, two study schedules appear.
 More in this repository: [What the loop learns](../README.md#what-the-loop-learns) in the README, the [experiment design](RESEARCH.md), and [one mini-batch, end to end](DESIGN-minibatch-gradient-descent.md).
 
 ## Findings
+
+For GenAI, scroll to **Do the edits still help in the original groups of ten?** Open either step to compare catches and false alarms. Below it, **Is it worth showing the writer the images?** compares six pairs of drafts. Expand a pair for token counts, example counts and results. The cost record includes the excluded attempt. These are development results. MNIST has its own findings.
 
 **Menu:** Results, then **Findings**, or **What we found** on Overview. **Address:** `#findings`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#findings)
 

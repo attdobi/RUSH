@@ -533,11 +533,11 @@ EXPERIMENT_IMAGES_PER_CALL = 10
 _JUDGE_PROVIDERS = ("openai", "google", "anthropic")
 
 
-def _experiment_provider_settings(payload: dict[str, Any]) -> dict[str, Any]:
+def _experiment_provider_settings(payload: dict[str, Any], objective: str) -> dict[str, Any]:
     """Validate provider grouping both at the API boundary and before dispatch."""
     if "study_batch_n" in payload:
         # The fixed study owns its own CLI options, including request sizes.
-        for key in ("images_per_call", "anthropic_prompt_cache"):
+        for key in ("images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups"):
             if key in payload:
                 raise APIError(400, "validation_error", f"The study fixes {key}.",
                                details={"field": key})
@@ -555,9 +555,30 @@ def _experiment_provider_settings(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(cache, bool):
         raise APIError(400, "validation_error", "anthropic_prompt_cache must be a boolean.",
                        details={"field": "anthropic_prompt_cache"})
+    widths = {p: sizes.get(p, EXPERIMENT_IMAGES_PER_CALL) for p in _JUDGE_PROVIDERS}
+    recheck = payload.get("gate_reask_original_groups", False)
+    if not isinstance(recheck, bool):
+        raise APIError(400, "validation_error", "gate_reask_original_groups must be a boolean.",
+                       details={"field": "gate_reask_original_groups"})
+    if recheck:
+        # Fixed validation is already mandatory for recall_fpr. A common
+        # width ensures the same group of peers can be replayed for all judges.
+        models = payload.get("models")
+        if (objective != "recall_fpr" or not isinstance(models, list) or not 2 <= len(models) <= 5
+                or any(not isinstance(m, str) or m not in MODEL_REGISTRY
+                       or MODEL_REGISTRY[m].provider not in {"anthropic", "gemini", "openai"}
+                       or widths.get(m.split("/", 1)[0]) != 10 for m in models)
+                or len(set(models)) != len(models)):
+            raise APIError(
+                400, "validation_error",
+                "Rechecking original groups requires fixed recall and FPR validation "
+                "with distinct hosted judges at 10 images per call.",
+                details={"field": "gate_reask_original_groups"},
+            )
     return {
-        "images_per_call": {p: sizes.get(p, EXPERIMENT_IMAGES_PER_CALL) for p in _JUDGE_PROVIDERS},
+        "images_per_call": widths,
         "anthropic_prompt_cache": cache,
+        "gate_reask_original_groups": recheck,
     }
 
 
@@ -606,7 +627,7 @@ def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
         return float(value)
 
     return {
-        **_experiment_provider_settings(payload),
+        **_experiment_provider_settings(payload, objective),
         "gate_objective": objective,
         "gate_recall_tol": tolerance("gate_recall_tol", exp.DEFAULT_GATE_RECALL_TOL),
         "gate_fpr_tol": tolerance("gate_fpr_tol", exp.DEFAULT_GATE_FPR_TOL),

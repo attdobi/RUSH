@@ -1703,6 +1703,21 @@ def test_judge_health_flows_into_drafter_packet_and_prompt():
         assert "non-compliant" in prompt
 
 
+def test_drafter_keeps_judge_diagnostics_out_of_policy_files():
+    # The only output channel is full policy files. A request for an operator
+    # rationale once led the writer to embed model notes in HTML comments.
+    for area in ("MNIST_Digits", "Generative_AI"):
+        prompt = exp.drafter_system_prompt(area=area, max_changes=1)
+        assert "note the non-compliant judge" not in prompt
+        assert "Use judge health only to weigh evidence" in prompt
+        assert "provider-neutral" in prompt
+        for item in ("provider or model names", "vote notes", "sample or run IDs",
+                     "experiment statistics", "operator notes", "hidden comments"):
+            assert item in prompt
+        assert "no duplicate keys" in prompt and "coverage_target" in prompt
+        assert "## Decision rule" in prompt and "## Boundary" in prompt
+
+
 def test_deweight_excludes_noncompliant_from_system_vote_only():
     # 3-judge panel: two compliant judges are right, the flatliner is wrong.
     # Deweighted, the system vote is unanimous-right; undeweighted, the

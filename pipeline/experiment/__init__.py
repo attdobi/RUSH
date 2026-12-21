@@ -1834,9 +1834,11 @@ DRAFTER_SYSTEM_PROMPT = (
     "compliance deweighting is on, its votes are already removed from the "
     "samples and blame you see. Do NOT spend your edit budget on "
     "misalignments explainable purely by a non-compliant judge's constant "
-    "vote; optimize for the compliant judges and note the non-compliant "
-    "judge in your rationale so the operator can act (compression, a "
-    "lighter response contract, or removal). "
+    "vote. Use judge health only to weigh evidence. "
+    "POLICY CONTENT: keep all policy files provider-neutral. Never include "
+    "provider or model names, judge health, vote notes, sample or run IDs, "
+    "experiment statistics, operator notes or hidden comments (including "
+    "HTML comments) anywhere in the files, even in metadata. "
     "POLICY BLAME: when the packet includes policy_blame, treat it as the "
     "strongest structural signal — it lists the policy nodes most often "
     "cited by WRONG votes. A citation suggests where to look but does "
@@ -1880,8 +1882,10 @@ DRAFTER_SYSTEM_PROMPT = (
     "routing rule — uncertainty "
     "belongs in the confidence score [0,1] and the difficulty rating, not in "
     "refusing to answer. "
-    "Keep each file's YAML frontmatter (id, version, title, area, "
-    "node_type, polarity, parent, status, edges) intact and consistent. "
+    "Preserve each file's complete YAML frontmatter with no duplicate keys. "
+    "Keep policy node IDs, parents and edge targets consistent. For new "
+    "nodes include the full sibling schema (including coverage_target), "
+    "a unique node ID and a '## Decision rule' or '## Boundary' section. "
     "Return JSON only: {{\"files\":[{{\"path\":\"name.md\",\"change\":"
     "\"modified|added|removed\",\"content\":\"full markdown for "
     "added/modified files\"}}]}}. Never return unified diffs."
@@ -1931,7 +1935,7 @@ GENAI_DRAFTER_GUIDANCE = (
 # rule, the run's edit history or the error mix (drafter review 2026-12-20,
 # docs/drafter-acceptance-review.md: the drafter did not know how its edits
 # are judged, had no memory of rejected ones, and saw mostly one kind of
-# error). Runs with --drafter-feedback off keep the old prompt exactly.
+# error). Runs with --drafter-feedback off omit this extra guidance.
 DRAFTER_FEEDBACK_GUIDANCE = (
     "HOW YOUR EDIT IS JUDGED: gate_context states the rule. The same judges "
     "read your edited policy on a fixed validation set you never see, "

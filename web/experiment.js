@@ -405,8 +405,23 @@
       field => [field.dataset.requestSize, Number(field.value)]));
   }
 
+  function syncGroupRecheck(models, sizes) {
+    const input = $('#gateReaskOriginalGroups');
+    const eligible = !studyBatch() && gateSelection().objective === 'recall_fpr'
+      && !$('#experimentTestResample').checked && models.length >= 2 && models.length <= 5
+      && new Set(models).size === models.length && models.every(id => sizes[id.split('/')[0]] === 10);
+    input.disabled = !eligible;
+    if (!eligible) input.checked = false;
+    $('#gateReaskHint').textContent = eligible
+      ? 'Only images where the panel went from right to wrong or wrong to right are scored again. The other images give the judges context. Two rechecks per policy can add up to 4× the hosted requests of one validation pass before retries.' + (gateSelection().gateMode === 'off' ? ' With the gate off, this cost is for reporting only.' : '')
+      : 'Choose fixed recall and FPR validation and 2–5 hosted judges, each set to 10 images per request.';
+    return input.checked;
+  }
+
   function renderRequestCounts() {
     const models = selectedPanelModels();
+    const sizes = imagesPerCall();
+    const recheck = syncGroupRecheck(models, sizes);
     const total = Number($('#experimentTestN').value);
     const pool = Number($('#experimentTestN').dataset.developmentPool);
     const warning = $('#requestPoolWarning');
@@ -416,7 +431,7 @@
     const valid = Number.isInteger(total) && total >= 10 && total <= 1000;
     const limits = new Set();
     let requests = 0;
-    for (const [provider, size] of Object.entries(imagesPerCall())) {
+    for (const [provider, size] of Object.entries(sizes)) {
       const count = models.filter(id => id.startsWith(provider + '/')).length;
       const calls = Math.ceil(total / size);
       const hint = $('[data-request-count="' + provider + '"]');
@@ -430,7 +445,8 @@
       limits.size === 1 ? 'Up to ' + [...limits][0] + ' per judge' : 'Varies by provider';
     $('#requestTotals').textContent = valid
       ? total.toLocaleString('en-US') + ' validation images · ' + requests.toLocaleString('en-US') +
-        ' hosted requests per pass before retries.'
+        ' hosted requests per pass before retries.' + (recheck
+          ? ' Rechecks can add up to ' + (4 * requests).toLocaleString('en-US') + ' hosted requests per iteration before retries.' : '')
       : 'Set the validation size to 10–1,000 images.';
   }
 
@@ -459,6 +475,7 @@
     document.querySelectorAll('[data-study-custom]').forEach(el => { el.hidden = !!batch; });
     document.querySelectorAll('[data-study-fixed]').forEach(el => { el.hidden = !batch; });
     $('#studyLoopSummary').textContent = batch ? (80 / batch) + ' iterations of ' + batch + ' training images.' : '';
+    renderRequestCounts();
     describeRoles();
   }
 
@@ -533,6 +550,7 @@
     $('#gateRuleHint').textContent = rates ? rule + ' ' + measure : rule;
     $('#gateDefaultSummary').textContent = off ? 'Gate off' : name + (advisory ? ' · critic decides' : critic ? ' · critic veto' : '');
     $('#gateDefaultHelp').textContent = off || advisory ? modeHint : rule + (critic ? ' The critic can veto a passing edit.' : '');
+    renderRequestCounts();
   }
 
   function gatePayload() {
@@ -565,12 +583,14 @@
 
   function customPayload() {
     const models = selectedPanelModels();
+    const sizes = imagesPerCall();
     const seedRaw = ($('#experimentSeed')?.value || '').trim();
     const gate = gatePayload();
     if (!gate) return null;
     return {
       models,
-      images_per_call: imagesPerCall(),
+      images_per_call: sizes,
+      ...(syncGroupRecheck(models, sizes) ? { gate_reask_original_groups: true } : {}),
       anthropic_prompt_cache: $('#anthropicPromptCache').checked,
       policy_version: null,
       seed: seedRaw ? Number(seedRaw) : null,
@@ -722,13 +742,15 @@
 
   function studyRecordHtml(exp) {
     const plan = exp.split_plan;
-    if (!plan?.development_only && !exp.anthropic_prompt_cache) return '';
+    const grouped = exp.gate_reask_original_groups;
+    if (!plan?.development_only && !exp.anthropic_prompt_cache && typeof grouped !== 'boolean') return '';
     const perCall = (exp.judge_models || []).map(model => {
       const width = model.startsWith('local/') ? 1 : exp.batch_size_for?.[model] ?? exp.batch_size;
       return Number.isInteger(width) ? esc(modelName(model)) + ' × ' + width : '';
     }).filter(Boolean);
     const lines = [
       perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
+      typeof grouped === 'boolean' ? 'Recheck in original image groups · ' + (grouped ? 'on' : 'off') : '',
       Number.isInteger(exp.draft_attempts) ? 'Draft attempts per iteration (maximum) · ' + exp.draft_attempts : '',
       exp.anthropic_prompt_cache && (exp.judge_models || []).some(name => name.startsWith('anthropic/')) ?
         'Anthropic prompt caching · ' + esc(exp.anthropic_prompt_cache) : '',
@@ -3425,6 +3447,7 @@
       $('#experimentGateModel').value = 'metric_only';
       $('#experimentGatePersona').value = 'lenient';
       $('#experimentTestResample').checked = false;
+      $('#gateReaskOriginalGroups').checked = false;
       fillGateMetrics();
       $('#experimentAllowSpend').checked = false;
       describeRoles();

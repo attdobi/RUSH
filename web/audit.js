@@ -225,11 +225,18 @@
   function reaskKv(c, esc = String) {
     const r = c?.gate_reask;
     const first = r?.first_reading;
-    if (!r || !first || typeof first.good !== 'number' || typeof first.bad !== 'number') return '';
-    const n = Array.isArray(r.ids) ? r.ids.length : null;
+    const n = Number.isInteger(r?.scored_images) ? r.scored_images : Array.isArray(r?.ids) ? r.ids.length : null;
+    const context = r?.context_images_per_pass;
+    const groups = r?.grouping === 'original_mixed' && Number.isInteger(context)
+      ? `<span class="audit-kv"><i>Original image groups</i><b>${plural(context, 'image')} for context only</b><small>Per judge, per pass. Only cases where panel correctness changed were scored again.</small></span>`
+      : '';
+    if (!first || typeof first.good !== 'number' || typeof first.bad !== 'number') return groups;
     const p = typeof first.sign_p === 'number' ? ` · sign test p ${pText(first.sign_p)}` : '';
     const reads = typeof r.repeats === 'number' ? `${r.repeats} more reading${r.repeats === 1 ? '' : 's'}` : 'more readings';
-    return `<span class="audit-kv" title="${esc(`Judges' answers vary from one reading to the next, so the gate asked again about the ${n ?? ''} images the edit changed (${reads} of each version, majority answer) before counting them. The counts under "Images it changed" are after that.`.replace('the  images', 'the images'))}"><i>First reading, before asking again</i><b>${first.good} wrong → right</b><b>${first.bad} right → wrong</b><small>${esc(`${n !== null ? `${n} images asked again, ${reads}` : reads}${p}`)}</small></span>`;
+    const detail = n === null ? reads : `${plural(n, 'image')} scored again, ${reads} per policy`;
+    return `<span class="audit-kv" title="Judges can change their answers. The gate rechecked changed answers under both policies and counted each judge’s majority answer.">
+      <i>First reading, before asking again</i><b>${first.good} wrong → right</b><b>${first.bad} right → wrong</b>
+      <small>${esc(detail + p)}</small></span>${groups}`;
   }
 
   // How the run's gate decided, from its mode. Unknown modes are named as recorded.
@@ -1426,6 +1433,8 @@
       ['Iteration seed', c.cycle_seed],
       ['Training run', c.train_run_id],
       ['Candidate run', c.candidate_run_id],
+      ['Recheck in original image groups', typeof exp.gate_reask_original_groups === 'boolean'
+        ? (exp.gate_reask_original_groups ? 'On' : 'Off') : null],
       ['Proposal', c.proposal_id],
       ['Policy before', c.generator_before],
       ['Policy after', c.generator_after]
@@ -1684,7 +1693,7 @@
         if (!c) return;
         const keys = ['experiment_id', 'run_number', 'area', 'seed', 'base_version', 'judge_models', 'drafter_model', 'gate_mode', 'gate_model', 'epsilon',
           'gate_objective', 'gate_recall_tol', 'gate_fpr_tol', 'gate_min_items', 'gate_flip_alpha',
-          'gate_reask', 'gate_basis', 'split_plan', 'batch_size', 'batch_size_for', 'draft_attempts',
+          'gate_reask', 'gate_reask_original_groups', 'gate_basis', 'split_plan', 'batch_size', 'batch_size_for', 'draft_attempts',
           'max_aligned_anchors', 'drafter_context', 'label_cache', 'batch_n', 'test_n', 'max_anchors', 'max_changes', 'strategy'];
         const run = Object.fromEntries(keys.filter((k) => exp[k] !== undefined).map((k) => [k, exp[k]]));
         download(`rush-${exp.experiment_id}-k${c.k}.json`, { source: `/api/experiments/${exp.experiment_id}`, saved_at: new Date().toISOString(), run, cycle: c });
