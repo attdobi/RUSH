@@ -65,6 +65,8 @@ ROWS: dict[str, list[tuple[str, str, str, str, str | None]]] = {
          "forest_llm_merge_walked_by_google_decisions", None),
         ("Tree (fitted merge), gpt-6-luna (Decisions)", "tree", "decisions",
          "forest_fitted_merge_walked_by_openai_decisions", None),
+        ("Tree (plain question as 9 steps), gemini-decision-2", "tree", "decisions",
+         "tree_direct_question_walked_by_google_decisions", None),
     ],
 }
 AREA_TITLE = {"Generative_AI": "GenAI images (AI-generated or real)",
@@ -115,8 +117,12 @@ def plot_labeling(table: dict[str, Any], out: Path) -> Path:
                 marker = "o" if kind == "chat" else "D"
                 size = 70 if kind == "chat" else 58
                 if value is None:
-                    if col == 0:
-                        ax.text(2, y, "not run yet", va="center", ha="left",
+                    if col == 0 or row.get("right_of_200") is None:
+                        if col == 0:
+                            ax.text(2, y, "not run yet", va="center", ha="left",
+                                    color=INK_2, fontsize=8, style="italic")
+                    elif col == 2:
+                        ax.text(2.2, y, "not timed alone", va="center", ha="left",
                                 color=INK_2, fontsize=8, style="italic")
                     continue
                 estimated = field in (row.get("estimated") or [])
@@ -208,6 +214,7 @@ GROW_LABEL = {
     "exp-20261220T210144-9cc0f1": "Graph, 3 cycles, stacked drafts",
     "fexp-mnist5-20261220T234013": "Tree forest: 5 trees + 2 merges",
     "fexp-mnist5-20261220T212354": "Tree forest, first try (stopped)",
+    "texp-20261221T043529-a24860": "Tree from the plain question, 15 cycles (1,000 validation)",
 }
 
 
@@ -264,7 +271,8 @@ def plot_growing(table: dict[str, Any], out: Path) -> Path:
     fig.text(0.01, -0.04,
              "Each run includes its own benchmark reading. Graph runs read 100 or 200 "
              "validation images per cycle with Gemini and Luna; tree runs ask yes/no "
-             "questions one image per call, 4 calls in flight. Source: "
+             "questions one image per call, 4 calls in flight (the run from the plain question: "
+             "Gemini Decision 2, 16 in flight). Source: "
              "docs/data/tree-vs-graph.comparison.json (growing).",
              fontsize=7.5, color=INK_2, ha="left")
     path = out / "tree-vs-graph-growing.png"

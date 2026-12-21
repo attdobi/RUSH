@@ -84,7 +84,16 @@ One caveat: with the policy removed, the judge prompt still carries the rest of 
 
 *Setup:* MNIST, Google's Decisions API as the only reader, a start tree that asks the plain question as nine yes/no steps ("Does the image show the handwritten digit 0?", then 1, and so on; a digit that gets no at every step is a 9). The drafter may not add more "is it a 4?" questions; it must add visual rules under the leaves where the start tree errs. 500 training and 1,000 validation images (100 per digit), so the gate can see a gain of about 1 percentage point; the same 200 benchmark images as every row above. 15 cycles of up to 2 splits, drafter `gpt-6.3-astra` medium, cap $14. Run `texp-20261221T043529-a24860` (started 04:35 UTC; a first start, `texp-20261221T043133-5fd584`, was stopped after 3 minutes and $0.47 because it used the runner's default drafter). Inputs: `data/seed-trees/MNIST_Digits.direct-question.tree.json`, `data/split-plans/MNIST_Digits.seed42.fit500.gate1000.val200.json`.
 
-*Result:* to be added when the run ends.
+*Result* (04:35 to 04:45 UTC, 9.5 minutes, $3.07, 9,910 calls, 0 errors): **no split was accepted in 15 cycles, so the final tree is the start tree.** Reading the 1,000 validation images it is right on 91.5% (macro-F1 0.915); on the 200 benchmark images it gets 177, eight fewer than the same API asked "which digit?" once (185). Splitting the direct question into nine yes/no steps already costs accuracy.
+
+Size was not the limit this time: all 500 training images were used, every gate read 1,000 images, and $9.80 of the $14 was left. What stopped growth:
+
+- The start tree is right so often that a leaf holds only 2 to 12 wrong training images among 12 to 59. Of 189 candidate readings, 61 would not change any label and 57 would leave a side with fewer than 3 images; 26 more failed the chance test, 24 gained too little and 12 had too few yes answers.
+- 9 candidates passed the training checks and went to the gate in 7 decisions. In 6 of the 7, the new shape question moved about as many validation images the wrong way as the right way (for example +13 / -12 at the leaf for 2, +0 / -4 at the leaf for 4). The one that looked real, at the leaf for 1 ("Does the digit consist of a single unbranched stroke that runs from top to bottom without reversing its vertical direction?"), fixed 5 images and broke 1, a sign-test p of 0.109 against the 0.10 bar.
+
+*What it means:* the answer to "a larger run or a better drafter?" is neither, on this reader. Starting from the model's own judgment, there is little left that a narrow visual rule can fix, and the rules the drafter writes are read less reliably than the direct question they are meant to correct. A tree only grows deep when it starts without the answer (the forest of chapter 2), and then it is deep but well below the one question (153 against 185). For the bet, this is the stove story seen from the other side: on MNIST the model's built-in prior already is the fundamental rule, and rules learned from a handful of examples are the "blue ring" that does not generalize. It also shows what the Decisions API does for speed: 15 cycles on 1,000 validation images in under 10 minutes, against about 32 minutes per tree for the chat-judge forest.
+
+One open choice: the gate's flip check (good flips must outnumber bad ones at p 0.10) refused the +5 / -1 candidate by a hair. A looser level such as 0.2 would have let it in; that trades safety for growth and is the project owner's call.
 
 ## Models
 
@@ -116,7 +125,7 @@ Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about o
 
 1. **Paired tests between rows** (free, from stored per-image answers): which images flip between the plain question and the graph for the same reader, with a sign test, so a tie or a gain is stated with its confidence.
 2. **Why v0.1 hurts Luna on GenAI:** read Luna's answers where the graph flips a right plain answer to wrong (stored records, no calls). That tells which rules mislead a reader.
-3. **Chapter 5's result:** if learned rules add to the prior on MNIST, repeat on GenAI with a bigger validation set (needs the 19,000 unused source images, which wait on the project owner's OK).
+3. **GenAI from the plain question:** chapter 5 found nothing to add on MNIST, where the model already knows the label. GenAI leaves more to fix (13% of images wrong, and the graph's text did help Gemini there), so the same run on GenAI is the fairer test of learned rules on top of the prior. It needs a bigger validation set: the 19,000 unused source images, which wait on the project owner's OK.
 4. **An area where the label is a local policy, not common knowledge** (for example adult or racy content under one platform's rules). There the model's own judgment should fall short of the policy, and a written policy should matter. That is the case RUSH exists for.
 5. **H3 directly:** the 2x2 of priors and format (experiment E1 in the priors document) on the same images.
 
@@ -124,3 +133,4 @@ Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about o
 
 - 2026-12-21: first version (chapters 1 to 5, figures, methodology). Plots: `scripts/plot_tree_vs_graph.py`.
 - 2026-12-21: chat judges with no policy added to chapter 4 and the figure; Models section with each provider's page.
+- 2026-12-21: chapter 5 result (no split in 15 cycles; 177 of 200), its row in both figures; chapter 3 diagnosis of OpenAI's Decisions walks; noise range.

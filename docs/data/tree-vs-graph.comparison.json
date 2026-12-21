@@ -21,7 +21,8 @@
   "MNIST forest rows: the forest read all 12 of its questions once for every tree (2 calls of 6 questions per image per judge); that reading is recorded_shared_readout. A single tree's own cost and time were never run and are estimates.",
   "Per-digit and per-image benchmark results are left out on purpose. The spare test200 plans were not read.",
   "MNIST Decisions tree-walk run ids (texp-20261221T0344..-0350..) ran at PR 10 e2a5ec2, before the record fixes of 88397fb (t0 naming, decision_cost). Their right-of-200 counts are not affected; a rerun at 88397fb is planned and its ids will replace these.",
-  "Chat-judge zero-shot rows (21 Dec 04:27-04:30 UTC): the same judges and call shapes as the graph v0.1 readings with the policy text replaced by the one question; the rest of the labeler instructions stay in the prompt, including 'use only the supplied policy document' and, for MNIST, stroke hints. Benchmark only; no validation reading."
+  "Chat-judge zero-shot rows (21 Dec 04:27-04:30 UTC): the same judges and call shapes as the graph v0.1 readings with the policy text replaced by the one question; the rest of the labeler instructions stay in the prompt, including 'use only the supplied policy document' and, for MNIST, stroke hints. Benchmark only; no validation reading.",
+  "texp-20261221T043133-5fd584 is a stopped false start of the deeper MNIST tree (3 minutes, $0.4665, default gpt-5.5 drafter); its record still reads running. Not a result."
  ],
  "areas": {
   "Generative_AI": {
@@ -872,6 +873,26 @@
      "validation_right_of_100": 35,
      "best_by_validation_for_this_reader": false,
      "wall_note": "whole run (100 validation + 200 benchmark images) scaled to 200"
+    },
+    {
+     "key": "tree_direct_question_walked_by_google_decisions",
+     "group": "tree_decisions_api",
+     "reader": "Google Decisions API (gemini-decision-2)",
+     "right_of_200": 177,
+     "accuracy": 0.885,
+     "macro_f1": 0.8841,
+     "usd_per_1000_images": 0.155,
+     "wall_s_200_images": null,
+     "calls_in_flight": 16,
+     "calls_per_image": 1.0,
+     "images_per_call": 1,
+     "run_id": "texp-20261221T043529-a24860",
+     "estimated": [],
+     "tree": "direct_question_seed (grown 15 cycles, 0 splits accepted)",
+     "rule": "plain rule: yes when P(yes) is 0.5 or more at each step",
+     "validation_right_of_1000": 915,
+     "split_plan": "MNIST_Digits.seed42.fit500.gate1000.val200 (same 200 benchmark images)",
+     "wall_note": "not reported separately; the whole 15-cycle run took 567 s"
     }
    ]
   }
@@ -1040,6 +1061,22 @@
    "estimated": [
     "wall_s"
    ]
+  },
+  {
+   "area": "MNIST_Digits",
+   "arm": "tree",
+   "run_id": "texp-20261221T043529-a24860",
+   "status": "completed, 0 accepted splits in 15 cycles (start tree = the plain question as nine yes/no steps)",
+   "cost_usd": 3.0727,
+   "wall_s": 567,
+   "cycles": 15,
+   "accepted_edits": 0,
+   "training_images": 500,
+   "validation_images": 1000,
+   "calls_in_flight": 16,
+   "estimated": [],
+   "reader": "decisions/gemini-decision-2",
+   "drafter": "openai/gpt-6.3-astra-medium"
   }
  ]
 }
