@@ -536,25 +536,48 @@ class TreeCrank:
         every answer as it comes back. The budget, router health and rate
         limits are checked before every submit, so the cap can be passed only
         by the calls already in flight. A call that failed on a rate limit is
-        asked once more. ``store`` is one store or one per job. ``on_call``
+        asked again, up to ``RATE_LIMIT_RETRIES`` times. ``store`` is one
+        store or one per job. ``on_call``
         runs after each call is logged and may append jobs (and their
         stores). Calls come back in job order."""
         jobs = jobs if isinstance(jobs, list) else list(jobs)
         results: dict[int, RouterCall] = {}
         tries: dict[int, int] = {}     # job index -> earlier rate-limited tries
         stamps: dict[int, int] = {}
+        waiting: dict[int, int] = {}   # queued retry -> answers it would fill
 
         def _before_submit() -> None:
             self._check_budget()
-            self._check_routers_alive()
+            # The guard first: a rate limit or billing refusal is not a dead
+            # router, and says so in the end status.
             self._guard.check()
             self.state["rate_limit_pauses"] = self._guard.pauses_total
+            self._check_routers_alive()
 
         def _on_submit(index: int) -> None:
             stamps[index] = self._guard.stamp()
 
+        try:
+            self._consume(jobs, store, phase, k, on_call, results, tries, stamps, waiting,
+                          _before_submit, _on_submit)
+        finally:
+            # Retries never answered (the run stopped first) leave unknowns.
+            if waiting:
+                self._rate_limited_unknown += sum(waiting.values())
+                self.state["rate_limited_unknown_answers"] = self._rate_limited_unknown
+        return [results[i] for i in sorted(results)]
+
+    def _consume(self, jobs: list[tuple[Router, ImageRef, Sequence[Question]]],
+                 store: AnswerStore | list[AnswerStore], phase: str, k: int | None,
+                 on_call: Callable[[int, RouterCall], None] | None,
+                 results: dict[int, RouterCall], tries: dict[int, int],
+                 stamps: dict[int, int], waiting: dict[int, int],
+                 before_submit: Callable[[], None],
+                 on_submit: Callable[[int], None]) -> None:
+        """The body of ``_dispatch``: log each call as it comes back."""
         for index, call in ask_stream(jobs, concurrency=self.config.concurrency,
-                                      before_submit=_before_submit, on_submit=_on_submit):
+                                      before_submit=before_submit, on_submit=on_submit):
+            waiting.pop(index, None)
             target = store[index] if isinstance(store, list) else store
             target.put_call(call, phase=phase, k=k)
             row = self.ledger[phase]
@@ -564,11 +587,12 @@ class TreeCrank:
             row["input_tokens"] += int(call.input_tokens or 0)
             row["output_tokens"] += int(call.output_tokens or 0)
             row["cost_usd"] = round(row["cost_usd"] + float(call.cost_usd or 0.0), 6)
-            if call.source == "live":
+            kind = self._guard.note(call, stamps.get(index, 0))
+            limited = kind == "rate_limited"
+            if call.source == "live" and kind not in ("rate_limited", "billing"):
                 health = self._router_health.setdefault(call.model_id, [0, 0])
                 health[0] += 1
                 health[1] += 1 if (call.error and call.cost_usd is None) else 0
-            limited = self._guard.note(call, stamps.get(index, 0)) == "rate_limited"
             self._append_jsonl("calls.jsonl", {
                 "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
                 "model_id": call.model_id, "image_id": call.image_id,
@@ -586,6 +610,7 @@ class TreeCrank:
                 # unknown, and the retry, not this call, carries the image's
                 # path on.
                 tries[len(jobs)] = tries.get(index, 0) + 1
+                waiting[len(jobs)] = len(call.question_ids)
                 jobs.append(jobs[index])
                 if isinstance(store, list):
                     store.append(store[index])
@@ -596,7 +621,6 @@ class TreeCrank:
             results[index] = call
             if on_call is not None:
                 on_call(index, call)
-        return [results[i] for i in sorted(results)]
 
     def _ensure_routed(
         self,

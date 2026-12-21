@@ -61,6 +61,7 @@ from pipeline.tree.answers import (  # noqa: E402
     AnswerStore,
     FakeRouter,
     ImageRef,
+    RATE_LIMIT_RETRIES,
     ProviderGuard,
     Question,
     RouterBilling,
@@ -78,12 +79,13 @@ READOUT_CHUNK = 8           # questions per readout call: the candidate screen's
                             # size (8 or 9), whose replies fit Luna's 2,000 tokens
 MIN_TREE_BUDGET = 0.5       # do not start a tree with less than this left
 # A tree stopped by its cap is still a tree: its last accepted version is saved.
-USABLE = ("completed", "stopped_budget", "stopped_rate_limited", "stopped_billing")
+USABLE = ("completed", "stopped_budget", "stopped_rate_limited", "stopped_billing",
+          "stopped_router_errors")
 # A tree stopped by a provider (rate limits past every pause, or a billing,
 # credit or permission refusal) keeps its last accepted version, but the
 # forest stops there: no further tree, no readout, no merge. Run the same
 # command again once the cause is fixed; finished trees are kept.
-STOP_AFTER = ("stopped_rate_limited", "stopped_billing")
+STOP_AFTER = ("stopped_rate_limited", "stopped_billing", "stopped_router_errors")
 # A tree whose process was killed keeps status "running"; its last accepted
 # version (trees/<version>.json) is still a usable tree, and its money spent.
 INTERRUPTED = "running"
@@ -283,7 +285,23 @@ def grow(args: argparse.Namespace, rest: list[str], forest_dir: Path, live: bool
         state = _tree_state(run_dir)
         paid = _ledger(forest_dir)
         spent = (sum(float(r.get("cost_usd") or 0.0) for r in rows)
-                 + paid["readout_usd"] + paid["merge_usd"])
+                 + _paid_beside_trees(paid))
+        if (state is not None and state.get("status") in STOP_AFTER
+                and not args.readout_only):
+            # A provider cut this tree short: set it aside (its spend stays
+            # on the books) and grow it again, so a short tree never enters
+            # the convergence numbers.
+            aside = trees_dir / f"{tree_id}.stopped-{_utcnow().replace(':', '')}"
+            run_dir.rename(aside)
+            if live or state.get("live"):
+                _ledger_add(forest_dir, "stopped_trees_usd",
+                            float(state.get("cost_usd_total") or 0.0))
+            paid = _ledger(forest_dir)
+            spent = (sum(float(r.get("cost_usd") or 0.0) for r in rows)
+                     + _paid_beside_trees(paid))
+            print(f"{TAG} tree {i}: ended {state.get('status')} earlier; set aside as "
+                  f"{aside.name} and grown again", flush=True)
+            state = None
         if state is not None:
             rows.append({**_tree_row(i, tree_id, state, args), "kept": True})
             print(f"{TAG} tree {i}: kept from an earlier call ({state.get('status')})",
@@ -362,10 +380,17 @@ def usable(row: dict[str, Any], trees_dir: Path) -> bool:
 def _ledger(forest_dir: Path) -> dict[str, float]:
     path = forest_dir / SPEND_LEDGER
     if not path.is_file():
-        return {"readout_usd": 0.0, "merge_usd": 0.0}
+        return {"readout_usd": 0.0, "merge_usd": 0.0, "stopped_trees_usd": 0.0}
     data = json.loads(path.read_text(encoding="utf-8"))
     return {"readout_usd": float(data.get("readout_usd") or 0.0),
-            "merge_usd": float(data.get("merge_usd") or 0.0)}
+            "merge_usd": float(data.get("merge_usd") or 0.0),
+            "stopped_trees_usd": float(data.get("stopped_trees_usd") or 0.0)}
+
+
+def _paid_beside_trees(paid: dict[str, float]) -> float:
+    """Spend not in any current tree's record: readouts, merges and trees a
+    provider stopped that were set aside and grown again."""
+    return paid["readout_usd"] + paid["merge_usd"] + paid["stopped_trees_usd"]
 
 
 def _ledger_add(forest_dir: Path, key: str, usd: float) -> dict[str, float]:
@@ -458,6 +483,8 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
 
     guard = ProviderGuard(log=lambda text: print(f"{TAG} {text}", flush=True))
     stamps: dict[int, int] = {}
+    tries: dict[int, int] = {}
+    n_failed = 0
     stopped_status = None
 
     def _before_submit() -> None:
@@ -474,10 +501,17 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
                                        before_submit=_before_submit,
                                        max_lead=int(targs.concurrency),
                                        on_submit=lambda i: stamps.__setitem__(i, guard.stamp())):
-            # A failed call stays a failed answer here; the next readout of
-            # this forest asks it again.
-            guard.note(call, stamps.get(_index, 0))
+            kind = guard.note(call, stamps.get(_index, 0))
             store.put_call(call, phase="forest_readout")
+            if kind in ("rate_limited", "error") and tries.get(_index, 0) < (
+                    RATE_LIMIT_RETRIES if kind == "rate_limited" else 1):
+                # Asked again at the end of its judge's queue; a later answer
+                # replaces the failed one. What still fails is asked by the
+                # next readout of this forest.
+                tries[len(jobs)] = tries.get(_index, 0) + 1
+                jobs.append(jobs[_index])
+            elif kind != "ok":
+                n_failed += 1
             cost = float(call.cost_usd or 0.0)
             spent += cost
             unbooked += cost
@@ -503,6 +537,7 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
                    "calls": n_calls, "errors": n_errors,
                    "cost_usd": round(spent, 6), "questions": len(questions),
                    "stopped": stopped, "stopped_status": stopped_status,
+                   "failed_calls_left": n_failed,
                    "rate_limit_pauses": guard.pauses_total}
 
 
@@ -716,7 +751,7 @@ def main(argv: list[str] | None = None) -> int:
         record["runs"] = rows
         paid = _ledger(forest_dir)
         record["cost_usd_total"] = round(sum(float(r.get("cost_usd") or 0.0) for r in rows)
-                                         + paid["readout_usd"] + paid["merge_usd"], 6)
+                                         + _paid_beside_trees(paid), 6)
         (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
 
     _write([])
@@ -727,7 +762,7 @@ def main(argv: list[str] | None = None) -> int:
     # so the cap holds when a forest is resumed.
     earlier = _ledger(forest_dir)
     spent = (sum(float(r.get("cost_usd") or 0.0) for r in rows)
-             + earlier["readout_usd"] + earlier["merge_usd"])
+             + _paid_beside_trees(earlier))
     record["runs"] = rows
     record["interrupted_trees"] = [r["tree"] for r in done if r["status"] == INTERRUPTED]
     halted = next((r for r in rows if r.get("status") in STOP_AFTER and not r.get("kept")),
@@ -759,8 +794,10 @@ def main(argv: list[str] | None = None) -> int:
                           forest_dir, live=live, targs=targs, budget=readout_budget,
                           chunk=args.readout_chunk, seed_from=args.readout_seed)
     spent += read["cost_usd"]          # booked in the ledger block by block
-    if read.get("stopped_status") == "stopped_billing":
-        args.no_llm_merge = True       # the merge call would be refused too
+    if read.get("stopped_status"):
+        # A provider stopped the readout: no paid merge on a half-read forest
+        # (and on a billing stop it would be refused too).
+        args.no_llm_merge = True
     merge_budget = None if args.max_cost_usd is None else float(args.max_cost_usd) - spent
     result = analyse(setup, trees, store, forest_dir, targs=targs, args=args, live=live,
                      budget=merge_budget)
@@ -768,8 +805,9 @@ def main(argv: list[str] | None = None) -> int:
     if live:
         _ledger_add(forest_dir, "merge_usd", llm_cost)
     record["spend_ledger"] = _ledger(forest_dir)
-    record.update({"status": ("completed" if not read["stopped"]
-                              else read.get("stopped_status") or "readout_incomplete"),
+    record.update({"status": (read.get("stopped_status") or (
+                       "readout_incomplete" if read["stopped"] or read.get("failed_calls_left")
+                       else "completed")),
                    "readout": read, **result,
                    "cost_usd_total": round(spent + llm_cost, 6),
                    "finished_at": _utcnow()})
@@ -846,7 +884,7 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
         record["spend_ledger"] = paid
         record["cost_usd_total"] = round(
             sum(float(r.get("cost_usd") or 0.0) for r in rows)
-            + paid["readout_usd"] + paid["merge_usd"], 6)
+            + _paid_beside_trees(paid), 6)
     (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     _print_summary(record)
     return 0
