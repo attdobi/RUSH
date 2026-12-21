@@ -1,0 +1,1381 @@
+{
+  "schema": "rush.kg-schedules/1",
+  "area": "Generative_AI",
+  "takeaway": "No edits kept in six attempts. Two drafts from groups of 20 reached validation. Both fell short after rechecks. Neither draft from groups of 40 passed training.",
+  "plan": "a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9",
+  "haiku": {
+    "n": 200,
+    "unanswered": 0,
+    "run_id": "20261221T195818-9825bd13",
+    "images": 200,
+    "cost_usd": 0.06343696,
+    "errors": 0,
+    "requests": {
+      "anthropic/claude-haiku-5-5-low": {
+        "10": 20
+      }
+    }
+  },
+  "between_starts": {
+    "n": 200,
+    "changed": 13,
+    "fixed": 9,
+    "newly_wrong": 4
+  },
+  "runs": [
+    {
+      "experiment_id": "exp-20261221T195943-21fe75",
+      "run_number": 12,
+      "train_batch": 20,
+      "cost_usd": 1.913483,
+      "start": [
+        {
+          "model": "panel",
+          "correct": 167,
+          "caught": 70,
+          "false_alarms": 3,
+          "unanswered": 0
+        },
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 135,
+          "caught": 38,
+          "false_alarms": 3,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 155,
+          "caught": 76,
+          "false_alarms": 21,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 169,
+          "caught": 76,
+          "false_alarms": 7,
+          "unanswered": 0
+        }
+      ],
+      "final": [
+        {
+          "model": "panel",
+          "correct": 167,
+          "caught": 70,
+          "false_alarms": 3,
+          "unanswered": 0
+        },
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 135,
+          "caught": 38,
+          "false_alarms": 3,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 155,
+          "caught": 76,
+          "false_alarms": 21,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 169,
+          "caught": 76,
+          "false_alarms": 7,
+          "unanswered": 0
+        }
+      ],
+      "steps": [
+        {
+          "iteration": 1,
+          "kept": false,
+          "reason": "The edit introduced more training errors than it fixed, so it stopped before validation.",
+          "rules": [
+            "Check whether parts connect plausibly even when the lighting looks photographic. Look for fused or abruptly ending edges at the joint."
+          ],
+          "cost_usd": 0.298222,
+          "anchors": {
+            "errors": 4,
+            "correct": 5
+          },
+          "feedback_steps": 0,
+          "training": {
+            "fixed": 0,
+            "newly_wrong": 1,
+            "passed": false,
+            "before": [
+              {
+                "model": "panel",
+                "correct": 19,
+                "caught": 12,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 18,
+                "caught": 11,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 19,
+                "caught": 12,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 18,
+                "caught": 11,
+                "false_alarms": 0,
+                "unanswered": 0
+              }
+            ],
+            "after": [
+              {
+                "model": "panel",
+                "correct": 18,
+                "caught": 11,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 15,
+                "caught": 8,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 17,
+                "caught": 11,
+                "false_alarms": 1,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 17,
+                "caught": 10,
+                "false_alarms": 0,
+                "unanswered": 0
+              }
+            ]
+          },
+          "rows": []
+        },
+        {
+          "iteration": 2,
+          "kept": false,
+          "reason": "The edit improved the training batch. On validation, neither recall nor the false positive rate improved.",
+          "rules": [
+            "Add a rule for physical continuity. Trace nearby grid lines and both sides of a joint. Separate impossible breaks from normal perspective or obstruction."
+          ],
+          "cost_usd": 0.606222,
+          "anchors": {
+            "errors": 8,
+            "correct": 5
+          },
+          "feedback_steps": 1,
+          "training": {
+            "fixed": 1,
+            "newly_wrong": 0,
+            "passed": true,
+            "before": [
+              {
+                "model": "panel",
+                "correct": 15,
+                "caught": 5,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 12,
+                "caught": 2,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 14,
+                "caught": 5,
+                "false_alarms": 1,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 17,
+                "caught": 8,
+                "false_alarms": 1,
+                "unanswered": 0
+              }
+            ],
+            "after": [
+              {
+                "model": "panel",
+                "correct": 16,
+                "caught": 6,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 14,
+                "caught": 4,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 15,
+                "caught": 5,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 16,
+                "caught": 7,
+                "false_alarms": 1,
+                "unanswered": 0
+              }
+            ]
+          },
+          "rows": [
+            {
+              "model": "panel",
+              "correct": 172,
+              "caught": 73,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 143,
+              "caught": 44,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 160,
+              "caught": 76,
+              "false_alarms": 16,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 175,
+              "caught": 78,
+              "false_alarms": 3,
+              "unanswered": 0
+            }
+          ],
+          "baseline": [
+            {
+              "model": "panel",
+              "correct": 173,
+              "caught": 74,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 135,
+              "caught": 37,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 158,
+              "caught": 78,
+              "false_alarms": 20,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 171,
+              "caught": 77,
+              "false_alarms": 6,
+              "unanswered": 0
+            }
+          ],
+          "rechecked": 15,
+          "initial_baseline": [
+            {
+              "model": "panel",
+              "correct": 167,
+              "caught": 70,
+              "false_alarms": 3,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 135,
+              "caught": 38,
+              "false_alarms": 3,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 155,
+              "caught": 76,
+              "false_alarms": 21,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 169,
+              "caught": 76,
+              "false_alarms": 7,
+              "unanswered": 0
+            }
+          ],
+          "first_reading": [
+            {
+              "model": "panel",
+              "correct": 174,
+              "caught": 76,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 145,
+              "caught": 46,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 161,
+              "caught": 77,
+              "false_alarms": 16,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 176,
+              "caught": 80,
+              "false_alarms": 4,
+              "unanswered": 0
+            }
+          ],
+          "initial_fixed": 11,
+          "initial_wrong": 4,
+          "fixed": 0,
+          "newly_wrong": 1,
+          "sign_p": 1.0
+        },
+        {
+          "iteration": 3,
+          "kept": false,
+          "reason": "The edit improved the training batch. On validation, the gain was too small to pass the paired sign test (p = 0.3125 against a limit of 0.1).",
+          "rules": [
+            "Separate style from structure in illustrations and game renders. Check whether repeated parts have plausible origins and architectural details follow their supporting surfaces."
+          ],
+          "cost_usd": 0.517128,
+          "anchors": {
+            "errors": 3,
+            "correct": 5
+          },
+          "feedback_steps": 2,
+          "training": {
+            "fixed": 1,
+            "newly_wrong": 0,
+            "passed": true,
+            "before": [
+              {
+                "model": "panel",
+                "correct": 18,
+                "caught": 7,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 15,
+                "caught": 4,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 18,
+                "caught": 7,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 19,
+                "caught": 8,
+                "false_alarms": 0,
+                "unanswered": 0
+              }
+            ],
+            "after": [
+              {
+                "model": "panel",
+                "correct": 19,
+                "caught": 8,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 15,
+                "caught": 5,
+                "false_alarms": 1,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 18,
+                "caught": 7,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 17,
+                "caught": 7,
+                "false_alarms": 1,
+                "unanswered": 0
+              }
+            ]
+          },
+          "rows": [
+            {
+              "model": "panel",
+              "correct": 170,
+              "caught": 71,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 133,
+              "caught": 34,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 156,
+              "caught": 75,
+              "false_alarms": 19,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 175,
+              "caught": 77,
+              "false_alarms": 2,
+              "unanswered": 0
+            }
+          ],
+          "baseline": [
+            {
+              "model": "panel",
+              "correct": 168,
+              "caught": 69,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 134,
+              "caught": 36,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 155,
+              "caught": 75,
+              "false_alarms": 20,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 171,
+              "caught": 77,
+              "false_alarms": 6,
+              "unanswered": 0
+            }
+          ],
+          "rechecked": 15,
+          "initial_baseline": [
+            {
+              "model": "panel",
+              "correct": 167,
+              "caught": 70,
+              "false_alarms": 3,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 135,
+              "caught": 38,
+              "false_alarms": 3,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 155,
+              "caught": 76,
+              "false_alarms": 21,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 169,
+              "caught": 76,
+              "false_alarms": 7,
+              "unanswered": 0
+            }
+          ],
+          "first_reading": [
+            {
+              "model": "panel",
+              "correct": 170,
+              "caught": 71,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "openai/gpt-6-luna-low",
+              "correct": 133,
+              "caught": 34,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            {
+              "model": "google/gemini-3.1-flash-lite",
+              "correct": 157,
+              "caught": 76,
+              "false_alarms": 19,
+              "unanswered": 0
+            },
+            {
+              "model": "anthropic/claude-haiku-5-5-low",
+              "correct": 175,
+              "caught": 77,
+              "false_alarms": 2,
+              "unanswered": 0
+            }
+          ],
+          "initial_fixed": 9,
+          "initial_wrong": 6,
+          "fixed": 3,
+          "newly_wrong": 1,
+          "sign_p": 0.3125
+        },
+        {
+          "iteration": 4,
+          "kept": false,
+          "reason": "The edit introduced more training errors than it fixed, so it stopped before validation.",
+          "rules": [
+            "Compare repeated details with the structure and motion of the whole object. Check that the pattern makes physical sense even when the surface looks photographic."
+          ],
+          "cost_usd": 0.272586,
+          "anchors": {
+            "errors": 4,
+            "correct": 5
+          },
+          "feedback_steps": 3,
+          "training": {
+            "fixed": 0,
+            "newly_wrong": 2,
+            "passed": false,
+            "before": [
+              {
+                "model": "panel",
+                "correct": 19,
+                "caught": 7,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 14,
+                "caught": 2,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 18,
+                "caught": 7,
+                "false_alarms": 1,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 18,
+                "caught": 6,
+                "false_alarms": 0,
+                "unanswered": 0
+              }
+            ],
+            "after": [
+              {
+                "model": "panel",
+                "correct": 17,
+                "caught": 5,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 15,
+                "caught": 3,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 17,
+                "caught": 6,
+                "false_alarms": 1,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 16,
+                "caught": 5,
+                "false_alarms": 1,
+                "unanswered": 0
+              }
+            ]
+          },
+          "rows": []
+        }
+      ],
+      "passes": [
+        {
+          "iteration": 0,
+          "role": "starting policy",
+          "run_id": "20261221T195943-87af83a9",
+          "images": 200,
+          "cost_usd": 0.21932509,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 20
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 20
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 20
+            }
+          }
+        },
+        {
+          "iteration": 1,
+          "role": "training",
+          "run_id": "20261221T200105-a5d22080",
+          "images": 20,
+          "cost_usd": 0.020918855,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 2
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 2
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 2
+            }
+          }
+        },
+        {
+          "iteration": 1,
+          "role": "training with edit",
+          "run_id": "20261221T200137-a6b8b1c3",
+          "images": 20,
+          "cost_usd": 0.025609315,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 2
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 2
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 2
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "training",
+          "run_id": "20261221T200156-b4b2953a",
+          "images": 20,
+          "cost_usd": 0.02120868,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 2
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 2
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 2
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "training with edit",
+          "run_id": "20261221T200231-2dce210c",
+          "images": 20,
+          "cost_usd": 0.02932548,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 2
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 2
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 2
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "validation with edit",
+          "run_id": "20261221T200255-50b7424e",
+          "images": 200,
+          "cost_usd": 0.218638595,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 20
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 20
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 20
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "current recheck",
+          "run_id": "20261221T200416-4ef7d0c1",
+          "images": 15,
+          "cost_usd": 0.01631138,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 1,
+              "5": 1
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 1,
+              "5": 1
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 1,
+              "5": 1
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "current recheck",
+          "run_id": "20261221T200452-f3ea1f85",
+          "images": 15,
+          "cost_usd": 0.014599705,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 1,
+              "5": 1
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 1,
+              "5": 1
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 1,
+              "5": 1
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "candidate recheck",
+          "run_id": "20261221T200434-383825b1",
+          "images": 15,
+          "cost_usd": 0.01650382,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 1,
+              "5": 1
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 1,
+              "5": 1
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 1,
+              "5": 1
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "candidate recheck",
+          "run_id": "20261221T200510-3dacb460",
+          "images": 15,
+          "cost_usd": 0.014594795,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 1,
+              "5": 1
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 1,
+              "5": 1
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 1,
+              "5": 1
+            }
+          }
+        },
+        {
+          "iteration": 3,
+          "role": "training",
+          "run_id": "20261221T200528-bf343362",
+          "images": 20,
+          "cost_usd": 0.021201555,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 2
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 2
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 2
+            }
+          }
+        },
+        {
+          "iteration": 3,
+          "role": "training with edit",
+          "run_id": "20261221T200559-fc2a3f4e",
+          "images": 20,
+          "cost_usd": 0.028091475,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 2
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 2
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 2
+            }
+          }
+        },
+        {
+          "iteration": 3,
+          "role": "validation with edit",
+          "run_id": "20261221T200621-d569b33f",
+          "images": 200,
+          "cost_usd": 0.213938,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 20
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 20
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 20
+            }
+          }
+        },
+        {
+          "iteration": 3,
+          "role": "current recheck",
+          "run_id": "20261221T200742-881009f6",
+          "images": 15,
+          "cost_usd": 0.016598955,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 1,
+              "5": 1
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 1,
+              "5": 1
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 1,
+              "5": 1
+            }
+          }
+        },
+        {
+          "iteration": 3,
+          "role": "current recheck",
+          "run_id": "20261221T200818-f381d308",
+          "images": 15,
+          "cost_usd": 0.014529955,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 1,
+              "5": 1
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 1,
+              "5": 1
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 1,
+              "5": 1
+            }
+          }
+        },
+        {
+          "iteration": 3,
+          "role": "candidate recheck",
+          "run_id": "20261221T200800-e0d0581a",
+          "images": 15,
+          "cost_usd": 0.01661134,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 1,
+              "5": 1
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 1,
+              "5": 1
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 1,
+              "5": 1
+            }
+          }
+        },
+        {
+          "iteration": 3,
+          "role": "candidate recheck",
+          "run_id": "20261221T200836-9214eec4",
+          "images": 15,
+          "cost_usd": 0.01426839,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 1,
+              "5": 1
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 1,
+              "5": 1
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 1,
+              "5": 1
+            }
+          }
+        },
+        {
+          "iteration": 4,
+          "role": "training",
+          "run_id": "20261221T200854-3f1683ee",
+          "images": 20,
+          "cost_usd": 0.021593555,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 2
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 2
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 2
+            }
+          }
+        },
+        {
+          "iteration": 4,
+          "role": "training with edit",
+          "run_id": "20261221T200930-3a262705",
+          "images": 20,
+          "cost_usd": 0.026782925,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 2
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 2
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 2
+            }
+          }
+        }
+      ],
+      "drafter_cost_usd": 0.9428304,
+      "final_version": "v0.1"
+    },
+    {
+      "experiment_id": "exp-20261221T200010-ee6164",
+      "run_number": 13,
+      "train_batch": 40,
+      "cost_usd": 0.997645,
+      "start": [
+        {
+          "model": "panel",
+          "correct": 172,
+          "caught": 73,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 140,
+          "caught": 41,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 159,
+          "caught": 78,
+          "false_alarms": 19,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 179,
+          "caught": 81,
+          "false_alarms": 2,
+          "unanswered": 0
+        }
+      ],
+      "final": [
+        {
+          "model": "panel",
+          "correct": 172,
+          "caught": 73,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 140,
+          "caught": 41,
+          "false_alarms": 1,
+          "unanswered": 0
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 159,
+          "caught": 78,
+          "false_alarms": 19,
+          "unanswered": 0
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 179,
+          "caught": 81,
+          "false_alarms": 2,
+          "unanswered": 0
+        }
+      ],
+      "steps": [
+        {
+          "iteration": 1,
+          "kept": false,
+          "reason": "The edit introduced more training errors than it fixed, so it stopped before validation.",
+          "rules": [
+            "Trace in-focus joints and contact points. Look for a structural break supported by unnatural texture before overriding a photographic appearance."
+          ],
+          "cost_usd": 0.389006,
+          "anchors": {
+            "errors": 10,
+            "correct": 5
+          },
+          "feedback_steps": 0,
+          "training": {
+            "fixed": 2,
+            "newly_wrong": 4,
+            "passed": false,
+            "before": [
+              {
+                "model": "panel",
+                "correct": 36,
+                "caught": 20,
+                "false_alarms": 1,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 30,
+                "caught": 14,
+                "false_alarms": 1,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 31,
+                "caught": 18,
+                "false_alarms": 4,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 32,
+                "caught": 17,
+                "false_alarms": 2,
+                "unanswered": 0
+              }
+            ],
+            "after": [
+              {
+                "model": "panel",
+                "correct": 34,
+                "caught": 17,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 26,
+                "caught": 9,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 32,
+                "caught": 19,
+                "false_alarms": 4,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 31,
+                "caught": 16,
+                "false_alarms": 2,
+                "unanswered": 0
+              }
+            ]
+          },
+          "rows": []
+        },
+        {
+          "iteration": 2,
+          "kept": false,
+          "reason": "The edit changed no majority decisions in training, so it stopped before validation.",
+          "rules": [
+            "Compare textures at the same focus. Repeated stamped marks or strands merging into other surfaces can indicate generation. Check for lens blur and retouching first."
+          ],
+          "cost_usd": 0.411269,
+          "anchors": {
+            "errors": 10,
+            "correct": 5
+          },
+          "feedback_steps": 1,
+          "training": {
+            "fixed": 0,
+            "newly_wrong": 0,
+            "passed": false,
+            "before": [
+              {
+                "model": "panel",
+                "correct": 38,
+                "caught": 15,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 29,
+                "caught": 6,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 35,
+                "caught": 13,
+                "false_alarms": 1,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 35,
+                "caught": 15,
+                "false_alarms": 3,
+                "unanswered": 0
+              }
+            ],
+            "after": [
+              {
+                "model": "panel",
+                "correct": 38,
+                "caught": 15,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "openai/gpt-6-luna-low",
+                "correct": 29,
+                "caught": 6,
+                "false_alarms": 0,
+                "unanswered": 0
+              },
+              {
+                "model": "google/gemini-3.1-flash-lite",
+                "correct": 34,
+                "caught": 13,
+                "false_alarms": 2,
+                "unanswered": 0
+              },
+              {
+                "model": "anthropic/claude-haiku-5-5-low",
+                "correct": 38,
+                "caught": 16,
+                "false_alarms": 1,
+                "unanswered": 0
+              }
+            ]
+          },
+          "rows": []
+        }
+      ],
+      "passes": [
+        {
+          "iteration": 0,
+          "role": "starting policy",
+          "run_id": "20261221T200010-41ee5835",
+          "images": 200,
+          "cost_usd": 0.197370025,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 20
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 20
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 20
+            }
+          }
+        },
+        {
+          "iteration": 1,
+          "role": "training",
+          "run_id": "20261221T200132-36e64a0f",
+          "images": 40,
+          "cost_usd": 0.043328535,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 4
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 4
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 4
+            }
+          }
+        },
+        {
+          "iteration": 1,
+          "role": "training with edit",
+          "run_id": "20261221T200207-b802463c",
+          "images": 40,
+          "cost_usd": 0.051298325,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 4
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 4
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 4
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "training",
+          "run_id": "20261221T200232-e868f683",
+          "images": 40,
+          "cost_usd": 0.041966885,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 4
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 4
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 4
+            }
+          }
+        },
+        {
+          "iteration": 2,
+          "role": "training with edit",
+          "run_id": "20261221T200307-b4ecf89e",
+          "images": 40,
+          "cost_usd": 0.049713475,
+          "errors": 0,
+          "requests": {
+            "openai/gpt-6-luna-low": {
+              "10": 4
+            },
+            "google/gemini-3.1-flash-lite": {
+              "10": 4
+            },
+            "anthropic/claude-haiku-5-5-low": {
+              "10": 4
+            }
+          }
+        }
+      ],
+      "drafter_cost_usd": 0.6139676,
+      "final_version": "v0.1"
+    }
+  ]
+}

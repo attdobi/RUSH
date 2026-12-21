@@ -420,6 +420,21 @@ async function testScreen(browser, width, height) {
       }
       await fit('GenAI KG history ' + index);
     }
+    const kg = at('#kg-schedules');
+    await kg.locator('.kg-reliability').waitFor();
+    assert.equal(await kg.locator('.kg-run').count(), 2);
+    assert.equal(await kg.locator('.kg-step').count(), 6);
+    assert.match(await kg.innerText(), /0 missing votes out of 200/);
+    assert.doesNotMatch(await kg.textContent(), /undefined|NaN|dev_golden_|sample_id/);
+    await kg.evaluate(node => node.scrollIntoView({block:'start'}));
+    await page.waitForTimeout(400);
+    await page.screenshot({path:prefix+'-'+width+'-kg-schedules.png'});
+    for (const summary of await kg.locator('summary').all()) await summary.click();
+    await fit('GenAI learning, judges, proposals and audit');
+    assert.equal(await kg.locator('.kg-step[open]').count(), 6);
+    await kg.locator('.kg-step').first().evaluate(node => node.scrollIntoView({block:'center'}));
+    await page.waitForTimeout(400);
+    await page.screenshot({path:prefix+'-'+width+'-kg-steps.png'});
     const comparison = at('#image-batching');
     await comparison.locator('select').waitFor();
     for (const value of ['1', '2']) {
@@ -477,6 +492,7 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.apo-tree').count(), 0);
     assert.equal(await at('.apo-development').count(), 0);
     assert.equal(await at('#image-batching').count(), 0);
+    assert.equal(await at('#kg-schedules').count(), 0);
     await fit('MNIST KG history');
     await at('#decisions-audit .da-runs > summary').click();
     assert.equal(await at('#decisions-audit .da-run').count(), 3);

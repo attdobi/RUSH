@@ -163,6 +163,21 @@ def test_one_sdk_call_joins_reordered_items_to_the_right_images(
         assert all("prompt_cache_breakpoint" not in block for block in blocks[1:])
         assert params["max_completion_tokens"] == min(32_000, size * 2_000)
     elif model == HAIKU:
+        assert params["thinking"] == {"type": "adaptive"}
+        assert params["output_config"]["effort"] == "low"
+        fmt = params["output_config"]["format"]
+        assert fmt["type"] == "json_schema"
+        schema = fmt["schema"]
+        assert schema["additionalProperties"] is False and schema["required"] == ["items"]
+        row = schema["properties"]["items"]["items"]
+        assert row["additionalProperties"] is False
+        assert row["required"] == ["image_id", *ontology.schema_copy()["required"]]
+        assert row["properties"]["label"]["enum"] == list(ontology.l1_classes)
+        assert ("is_boundary_between" in row["properties"]) == (ontology == MNIST_ONTOLOGY)
+        assert all(k not in json.dumps(schema) for k in [
+            "max_length", "maxItems", "max_items", "min_length", "minimum", "maximum",
+            "property_ordering", "violative",
+        ])
         assert blocks[0]["cache_control"] == {"type": "ephemeral"}
         assert all("cache_control" not in block for block in blocks[1:])
         assert params["max_tokens"] == min(32_000, size * 2_000)
@@ -300,3 +315,32 @@ def test_luna_cache_breakpoint_excludes_other_models_and_custom_endpoints(tmp_pa
     wire = json.dumps(send.call_args.kwargs)
     assert "prompt_cache_options" not in wire
     assert "prompt_cache_breakpoint" not in wire
+
+
+@pytest.mark.parametrize("stop,text,reason", [
+    ("refusal", None, "refusal"), ("max_tokens", None, "max_tokens"),
+    ("model_context_window_exceeded", None, "model_context_window_exceeded"),
+    ("private-text", None, "unexpected_stop"), ("end_turn", " ", "empty_text"),
+    ("end_turn", '{"items":[{}', "invalid_json"),
+    ("end_turn", '{"items":{}}', "wrong_envelope"),
+    ("end_turn", '[{"image_id":"img001","label":"gen_ai"}]', "wrong_envelope"),
+])
+def test_haiku_interrupted_or_malformed_batch_never_salvages_a_vote(tmp_path, stop, text, reason):
+    requests = _requests(tmp_path, HAIKU, 10)
+    # A superficially complete object cannot override a refusal or truncation.
+    body = text if text is not None else {"items": [_item(r, i) for i, r in enumerate(requests)]}
+    client, send = _mock_client(HAIKU, body)
+    send.return_value.stop_reason = stop
+    results = client.batch_label(requests)
+    send.assert_called_once()
+    assert all(r.label == "abstain" and r.error == "parse_failed" for r in results)
+    assert all(r.raw_provider_payload["batch_parse_failure"] == reason for r in results)
+    _assert_accounting(HAIKU, results)
+
+
+def test_grouped_haiku_format_does_not_change_other_claude_models(tmp_path):
+    requests = _requests(tmp_path, HAIKU, 2)
+    client, send = _mock_client(HAIKU, {"items": [_item(r, i) for i, r in enumerate(requests)]})
+    client.config = replace(client.config, model_name="claude-sonnet-5-5", thinking_effort="medium")
+    assert all(not r.error for r in client.batch_label(requests))
+    assert send.call_args.kwargs["output_config"] == {"effort": "medium"}

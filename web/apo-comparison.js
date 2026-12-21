@@ -334,7 +334,10 @@
     const source = 'https://github.com/attdobi/RUSH/blob/main/';
     const decisions = new URL('decisions-audit.json', current);
     decisions.search = report.search;
+    const schedules = new URL('kg-schedules.json', current);
+    schedules.search = report.search;
     const ledgers = {
+      ...(!digits && {schedules: ['KG training schedules and Haiku check (JSON)', schedules.href]}),
       apo: ['Policy edits and direct questions (JSON)', report.href],
       ...(!digits && {batching: ['Images per API request (JSON)', batching.href]}),
       baseline: ['Zero-shot questions and tree scores', source + 'docs/zero-shot-baseline.md'],
