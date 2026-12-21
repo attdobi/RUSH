@@ -10,8 +10,7 @@ the two arms can be compared cycle for cycle:
             -> routers answer each candidate on the fit samples at that leaf
             -> the best split by impurity decrease (with min-leaf, min-gain,
                label-change and chance guards) becomes the candidate tree
-            -> gate: accept iff system macro-F1 on the GATE items improves by
-               more than epsilon (the knowledge-graph loop's own rule + code)
+            -> gate: compare recall and FPR on the validation items by default
     end     score the start and final trees on the locked BENCHMARK (test) items
 
 Roles come from a frozen split plan (:mod:`pipeline.experiment.split_plan`).
@@ -1085,17 +1084,29 @@ class TreeCrank:
         )
 
     def _example_images(self, examples: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-        if self.image_loader is None or self.config.drafter_context != "text_and_images":
+        if self.config.drafter_context != "text_and_images":
             return []
+        if self.image_loader is None:
+            if self.config.dry_run:
+                return []
+            raise ValueError("Missing training image loader for visual drafting")
         out: list[dict[str, Any]] = []
         for example in examples:
+            image_id = str(example["image_id"])
+            if image_id not in self.fit_pool:
+                raise ValueError("Tree drafter examples must come from training")
             try:
-                loaded = self.image_loader(str(example["image_id"]))
-            except Exception as exc:  # noqa: BLE001 - optional evidence
-                self._log(f"example image skipped ({example['image_id']}): {exc}")
-                continue
-            if loaded:
-                out.append({**example, **loaded})
+                loaded = self.image_loader(image_id)
+            except Exception:
+                if self.config.dry_run:
+                    continue
+                raise ValueError("Could not prepare a training image for the tree drafter") from None
+            if not loaded or not loaded.get("b64"):
+                if self.config.dry_run:
+                    continue
+                raise ValueError("Missing training image for visual tree drafting")
+            out.append({**example, "b64": loaded["b64"],
+                        "mime_type": loaded.get("mime_type") or "image/jpeg"})
         return out
 
     def _draft(self, messages: list[dict[str, Any]], parse: Callable[[str], Any], *,
