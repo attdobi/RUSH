@@ -95,27 +95,23 @@
       </div>`;
   }
 
-  // The core idea (Attila, 2026-12-20 22:04 UTC): someone who holds a hand over a stove learns
-  // "fire causes heat, which damages cells when I hold my hand close for too long", not "the
-  // blue ring causes pain", and needs no new test on the neighbor's stove, a turned hand or a
-  // red campfire. Priors prevent overfitting. Each case: where the hand goes, then what the rule
-  // learned from the example says and what the fundamental rule says, with each answer's kind.
+  // An illustrative thought experiment. Keep the exposure comparable across cases.
   const stove = [
     ['This stove, blue flame', 'The case it was learned from.',
       ['Pain', 'The one case it saw.', 'right'],
       ['Pain', 'Fire makes heat, and the hand is close.', 'right']],
     ['The neighbor’s stove', 'A different stove with the same flame.',
       ['Not sure', 'Another stove: it needs its own test.', 'test'],
-      ['Pain', 'Any fire makes heat.', 'right']],
+      ['Pain', 'The hand is still close to a hot flame.', 'right']],
     ['Same flame, hand turned', 'The palm faces the other way.',
       ['Not sure', 'A turned hand: it needs its own test.', 'test'],
-      ['Pain', 'Turning the hand does not change the heat.', 'right']],
-    ['A red campfire', 'A slightly cooler flame of another color.',
+      ['Pain', 'The back of the hand is still exposed.', 'right']],
+    ['A red campfire', 'A different flame, still close enough to feel the heat.',
       ['No pain', 'Red is not a blue ring, so it misses a real burn.', 'miss'],
-      ['Pain', 'A red flame is a little cooler than a blue one, but it is still fire.', 'right']],
+      ['Pain', 'The campfire also transfers heat to the hand.', 'right']],
     ['A blue ring, gas off', 'The same ring, cold.',
       ['Pain', 'It sees a blue ring: a false alarm.', 'false'],
-      ['No pain', 'No fire, no heat.', 'right']]
+      ['No pain', 'This ring is cold.', 'right']]
   ];
   const STOVE_KIND = { right: 'Right', test: 'Needs a new test', miss: 'Missed', false: 'False alarm' };
   const stoveTally = (col) => {
@@ -158,8 +154,8 @@
       <a href="#about-details">${icon('M12 6C9 4 6 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-1.5-10 1v13')}Technical reference ${down}</a>
     </nav>
     <section class="topic" id="about-rules" aria-labelledby="rules-title">
-      ${head('The core idea', 'Learn the rule, <em>not the example</em>', '', 'rules-title')}
-      <p class="topic-lede" data-reveal>Hold your hand over a stove once, and you do not learn “the blue ring causes pain”. You learn “fire makes heat, and heat damages skin held close for too long”. You do not go to the neighbor’s house to test it again on their stove, turn your hand to test it, or try a red campfire. Pick where the hand goes:</p>
+      ${head('The core idea', 'How a rule <em>generalizes</em>', '', 'rules-title')}
+      <p class="topic-lede" data-reveal>Imagine feeling pain near a blue gas flame. Was the blue ring the clue? Knowing that a flame transfers heat lets you predict what happens at a neighbor’s stove or a campfire. Try the five scenarios below and compare the two explanations.</p>
       <div class="stove" data-reveal>
         <div class="stove-cases" role="group" aria-label="Where the hand goes">
           ${stove.map(([name], i) => `<button type="button" class="stove-case" data-stove="${i}" aria-pressed="${i === 0}">${name}</button>`).join('')}
@@ -180,8 +176,8 @@
           </article>
         </div>
         <div class="stove-priors">
-          <div><b>Priors do the work.</b> The rule rests on what you already know: heat does the harm, not color; turning the hand changes nothing; a flame’s color tracks its heat. Strong priors keep a person from overfitting, so a few examples are enough. Our bet, which we are testing, is that an AI labeler reading a written policy can learn the same way.</div>
-          <div><b>What it means here.</b> RUSH keeps what the judges learn as a written policy. A knowledge graph can hold concepts and causes like these, so an edit can state the fundamental rule. A decision tree grown only from the examples it saw has no such priors and can settle on a surface cue, its own blue ring, such as an image’s size or shape. Our bet, which the next experiments test: priors like these let a knowledge graph learn from fewer examples than a tree.</div>
+          <div><b>What we already know.</b> Prior knowledge about heat, distance and time helps us generalize from one experience. The five examples illustrate that idea. They are a thought experiment.</div>
+          <div><b>Our hypothesis.</b> A knowledge graph can explain why a cue matters and when to ignore it. That may help a judge learn from fewer labels. We test this by comparing a direct question, a tree of yes or no questions and the written graph on the same images. Any of them can pick up a shortcut such as image shape.</div>
         </div>
       </div>
     </section>
@@ -227,7 +223,7 @@
           <label>Input tokens per call<input class="ui-field" type="number" id="input-size" min="1" max="32000" required value="${catalog.inputTokens}"></label>
           <label>Output tokens per call<input class="ui-field" type="number" id="output-size" min="1" max="8000" required value="450"></label>
           <label>Calls<input class="ui-field" type="number" id="volume" min="1" max="1000000000" required value="1000"></label>
-          <label>Show<select class="ui-field" id="selection"><option value="panel">Current picks</option><option value="default">Default · 3</option><option value="extended">Extended · 5</option><option value="frontier">Frontier · 3</option><option value="all">All models</option><option value="local">Local</option><option value="hosted">Hosted</option></select></label>
+          <label>Show<select class="ui-field" id="selection"><option value="panel">Current picks</option><option value="default">Default · ${catalog.panels.default.length}</option><option value="extended">Extended · ${catalog.panels.extended.length}</option><option value="frontier">Frontier · ${catalog.panels.frontier.length}</option><option value="all">All models</option><option value="local">Local</option><option value="hosted">Hosted</option></select></label>
           <button type="button" class="ui-btn" id="cost-reset">Reset</button>
         </div>
         <div class="price-summary" aria-live="polite" id="panel-cost"></div>
@@ -319,7 +315,7 @@
   const comparison = new Set([
     ...catalog.panels.default,
     'openai/gpt-6.1-terra-low', 'openai/gpt-6.2-sol-medium', 'openai/gpt-6.3-astra-medium',
-    'anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-opus-5-5-medium', 'anthropic/claude-fable-5-2-high',
+    'anthropic/claude-haiku-5-5-low', 'anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-opus-5-5-medium', 'anthropic/claude-fable-5-2-high',
     'google/gemini-3.5-flash-lite', 'google/gemini-helium-low', 'google/gemini-4-neon-medium', 'google/gemini-4-carbon-medium'
   ]);
   const controls = [...host.querySelectorAll('.cost-controls input')];

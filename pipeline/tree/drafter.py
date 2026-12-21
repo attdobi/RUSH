@@ -16,10 +16,15 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
+from pipeline.tree.drafter_quality import (
+    QUESTION_BANK_GUIDANCE,
+    feedback_guidance,
+    format_cue_reason,
+)
 from pipeline.tree.model import DecisionTree, normalize_question, question_id
 
 MAX_QUESTION_CHARS = 300
-MAX_CANDIDATES_HARD_CAP = 8
+MAX_CANDIDATES_HARD_CAP = 10
 
 QUESTION_DRAFTER_SYSTEM_PROMPT = (
     "You are RUSH's decision-tree policy writer. The policy is a binary "
@@ -114,8 +119,13 @@ def label_leak_reason(question: str, *, area: str, classes: Sequence[str]) -> st
     return None
 
 
-def drafter_system_prompt(*, area: str, max_candidates: int) -> str:
+def drafter_system_prompt(*, area: str, max_candidates: int, feedback: bool = False) -> str:
     guidance = MNIST_QUESTION_GUIDANCE if area == "MNIST_Digits" else GENAI_QUESTION_GUIDANCE
+    if feedback:
+        # With the drafter fixes on, questions about the image file are
+        # refused at parse time, so the hint list must not suggest one.
+        guidance = guidance.replace("lens blur, compression blocks, watermarks",
+                                    "lens blur, watermarks")
     return QUESTION_DRAFTER_SYSTEM_PROMPT.format(
         max_candidates=max_candidates, area_guidance=guidance
     )
@@ -140,6 +150,10 @@ def build_question_messages(
     images: Sequence[Mapping[str, Any]] | None = None,
     provider: str = "openai",
     tried_here: Sequence[str] | None = None,
+    gate_context: Mapping[str, Any] | None = None,
+    tried_questions: Sequence[Mapping[str, Any]] | None = None,
+    contrast_pairs: Sequence[Mapping[str, Any]] | None = None,
+    question_bank: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The drafter packet for one leaf.
 
@@ -153,6 +167,21 @@ def build_question_messages(
     refinement round can improve on them. ``images`` (``{"image_id",
     "truth", "mime_type", "b64"}``) are attached provider-shaped when given;
     without them the user message is one JSON string.
+
+    The drafter fixes (plan step G of ``docs/drafter-acceptance-review.md``):
+    ``gate_context`` (how the gate judges a change, and the tree's current
+    recall and FPR), ``tried_questions`` (every question measured so far in
+    the run, with its separation and judge agreement) and ``contrast_pairs``
+    (``{"pair", "a", "b"}``: a wrongly labelled image next to a rightly
+    labelled one of another class at this leaf; the examples then carry a
+    ``pair`` number). When any of the three is given the payload carries it
+    and the system prompt gains ``DRAFTER_FEEDBACK_GUIDANCE``; with none the
+    messages are exactly what they were before these existed.
+
+    ``question_bank`` (rows of ``pipeline.experiment.cue_bank`` scores at
+    this leaf) adds ``question_bank_at_this_leaf`` and
+    ``QUESTION_BANK_GUIDANCE``: the drafter is asked for what the bank
+    misses.
     """
     leaf = tree.node(leaf_id)
     payload: dict[str, Any] = {
@@ -176,17 +205,31 @@ def build_question_messages(
         },
         "questions_already_in_tree": sorted(tree.questions().values()),
         "examples": [
-            {"image_id": e.get("image_id"), "truth": e.get("truth")} for e in examples
+            {"image_id": e.get("image_id"), "truth": e.get("truth"),
+             **({"pair": e["pair"]} if "pair" in e else {})}
+            for e in examples
         ],
     }
     if tried_here:
         payload["questions_already_tried_at_this_leaf"] = list(dict.fromkeys(tried_here))
     if previous_attempts:
         payload["previous_attempts"] = list(previous_attempts)
-    system = {
-        "role": "system",
-        "content": drafter_system_prompt(area=tree.area, max_candidates=max_candidates),
-    }
+    feedback = bool(gate_context or tried_questions or contrast_pairs or question_bank)
+    if question_bank:
+        payload["question_bank_at_this_leaf"] = [dict(row) for row in question_bank]
+    if gate_context:
+        payload["gate_context"] = dict(gate_context)
+    if tried_questions:
+        payload["tried_questions"] = [dict(row) for row in tried_questions]
+    if contrast_pairs:
+        payload["contrast_pairs"] = [dict(pair) for pair in contrast_pairs]
+    system_text = drafter_system_prompt(area=tree.area, max_candidates=max_candidates,
+                                        feedback=feedback)
+    if feedback:
+        system_text += "\n\n" + feedback_guidance(tree.area)
+    if question_bank:
+        system_text += "\n\n" + QUESTION_BANK_GUIDANCE
+    system = {"role": "system", "content": system_text}
     if not images:
         return [system, {"role": "user", "content": json.dumps(payload, indent=2)}]
     parts: list[dict[str, Any]] = [
@@ -197,8 +240,9 @@ def build_question_messages(
         )},
     ]
     for image in images:
+        pair_note = f" (pair {image['pair']})" if image.get("pair") is not None else ""
         parts.append({"type": "text", "text": (
-            f"example {image.get('image_id')} — true label: {image.get('truth')}"
+            f"example {image.get('image_id')} — true label: {image.get('truth')}{pair_note}"
         )})
         mime = image.get("mime_type") or "image/jpeg"
         if provider == "anthropic":
@@ -241,6 +285,7 @@ def parse_candidates(
     allow_label_questions: bool = False,
     already_tried: Sequence[str] = (),
     forbidden_terms: Sequence[str] = (),
+    reject_format_cues: bool = False,
 ) -> tuple[list[Candidate], list[dict[str, str]]]:
     """Parse the drafter's JSON into candidates.
 
@@ -284,6 +329,8 @@ def parse_candidates(
             reason = "already tried at this leaf"
         elif any(term in text.lower() for term in forbidden):
             reason = "names a specific training item"
+        elif reject_format_cues and format_cue_reason(text):
+            reason = format_cue_reason(text)
         elif not allow_label_questions:
             reason = label_leak_reason(text, area=tree.area, classes=tree.classes)
         if reason:

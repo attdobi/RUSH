@@ -113,6 +113,8 @@ def test_split_plan_near_duplicate_report_tolerates_missing_files(
     (["--candidates", "99"], "candidates"),
     (["--drafter-model", "google/gemini-3.5-flash-lite", "--drafter-context",
       "text_and_images"], "text_only"),
+    (["--mode", "boost", "--document-final", "--validation-final"], "not --mode boost"),
+    (["--mode", "boost", "--flip-repeats", "1"], "flip"),
 ])
 def test_tree_runner_refuses_unsafe_or_bad_arguments(
     tmp_path: Path, manifest: Path, plan: Path, capsys, extra: list[str], message: str
@@ -233,6 +235,60 @@ def test_estimate_prices_the_drafter_images(
     text_only = json.loads(capsys.readouterr().out)
     assert text_only["assumptions"]["drafter_images_per_call"] == 0
     assert text_only["drafter_cost_usd_assumed"] < with_images["drafter_cost_usd_assumed"]
+
+
+def test_boost_mode_estimate_dry_run_and_simulation(
+    tmp_path: Path, manifest: Path, plan: Path, capsys
+) -> None:
+    """``--mode boost`` prices, dry-runs and (on a simulated signal) adds rules.
+
+    The defaults of the tree mode are untouched: no ``--mode`` still builds a
+    ``TreeConfig`` with ``carry_over`` 1, and the boost run records its own kind.
+    """
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
+                               "--validation-final", "--estimate")) == 0
+    assert not (tmp_path / "runs").exists()
+    est = json.loads(capsys.readouterr().out)
+    assert est["mode"] == "boost" and "no call was made" in est["kind"]
+    calls = est["worst_case_router_calls"]
+    assert calls["total"] == sum(v for k, v in calls.items() if k != "total")
+    assert est["worst_case_drafter_calls"] == 2 * 3
+    # The drafter's hard and easy images are priced (10 + 5 by default).
+    assert est["assumptions"]["drafter_images_per_call"] == 15
+    text_only = rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
+                                    "--drafter-context", "text_only", "--estimate"))
+    assert text_only == 0
+    est_text = json.loads(capsys.readouterr().out)
+    assert est_text["assumptions"]["drafter_images_per_call"] == 0
+    assert est_text["drafter_cost_usd_per_call"] < est["drafter_cost_usd_per_call"]
+
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
+                               "--validation-final", "--experiment-id", "bdry")) == 0
+    dry = json.loads((tmp_path / "runs" / "bdry" / "experiment.json").read_text())
+    assert dry["policy_kind"] == "boosted_trees" and dry["dry_run"] is True
+    assert dry["n_accepted"] == 0 and dry["cost_usd_total"] == 0.0
+    assert dry["config"]["carry_over"] == 0 and dry["config"]["boost_gate"] == "hard"
+
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--mode", "boost",
+                               "--simulate-accuracy", "1.0", "--validation-final",
+                               "--experiment-id", "bsim")) == 0
+    out = capsys.readouterr().out
+    assert "not measurements" in out and "ACCEPTED rule" in out
+    run = tmp_path / "runs" / "bsim"
+    sim = json.loads((run / "experiment.json").read_text())
+    assert sim["n_accepted"] >= 1
+    accepted = [c for c in sim["cycles"] if c.get("status") == "accepted"]
+    gate = accepted[0]["round"]["gate"]
+    assert gate["boost_gate"] == "hard" and gate["soft"] is None
+    assert gate["decided_by"] == "metric_rule"
+    assert gate["rule"]["pass"] and gate["rule"]["improved"]
+    assert (run / "boost.final.json").is_file()
+    assert (run / "policy" / "Generative_AI.boost.md").is_file()
+
+    tree_cfg = rte.build_config(rte.parse_args(_tree_args(plan, manifest, tmp_path)),
+                                seed=5, models=MODELS.split(","), live=False)
+    assert type(tree_cfg).__name__ == "TreeConfig" and tree_cfg.carry_over == 1
+    assert tree_cfg.leaf_priority == "errors" and tree_cfg.fp_cost == 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -449,3 +505,67 @@ def test_run_notes_carry_no_absolute_path(tmp_path: Path) -> None:
     assert rte._public_path("data/split-plans/p.json") == "data/split-plans/p.json"
     outside = rte._public_path(Path("/opt/elsewhere/m.csv"))
     assert outside == "m.csv"
+
+
+def test_a_loaded_tree_starts_as_t0_and_a_repeated_question_is_paid_once(
+    tmp_path: Path, manifest: Path, plan: Path, capsys
+) -> None:
+    """A forest merge or another run's tree keeps its own name in meta, the
+    run calls it t0 (the site reads trees/t<n>.json), and a question that sits
+    at two nodes counts once in the cost per 1,000 decisions."""
+    repeated = "Is any visible text garbled?"
+    nested = tmp_path / "nested.json"
+    nested.write_text(json.dumps({"tree": {
+        "question": "Are the hands drawn with the wrong number of fingers?",
+        "yes": {"question": repeated, "yes": {"label": "gen_ai"}, "no": {"label": "gen_ai"}},
+        "no": {"question": repeated, "yes": {"label": "gen_ai"}, "no": {"label": "not_gen_ai"}},
+    }}))
+    seed = tmp_path / "seed.tree.json"
+    assert cpt.main(["--area", "Generative_AI", "--from-json", str(nested),
+                     "--out", str(seed)]) == 0
+    payload = json.loads(seed.read_text())
+    payload["version"] = "m-llm"
+    seed.write_text(json.dumps(payload))
+    capsys.readouterr()
+
+    args = _tree_args(plan, manifest, tmp_path, "--init-tree", str(seed),
+                      "--experiment-id", "walk", "--ask-scope", "tree", "--validation-final")
+    args[args.index("--k-max") + 1] = "0"
+    code = rte.main(args)
+    assert code == 0
+    run = tmp_path / "runs" / "walk"
+    state = json.loads((run / "experiment.json").read_text())
+    assert state["base_tree"]["version"] == "t0" and state["current_tree"]["version"] == "t0"
+    assert (run / "trees" / "t0.json").is_file() and not (run / "trees" / "m-llm.json").exists()
+    start = json.loads((run / "trees" / "t0.json").read_text())
+    assert start["meta"]["init_version"] == "m-llm"
+    from pipeline.tree.model import DecisionTree
+    assert DecisionTree.from_dict(start).fingerprint() == DecisionTree.load(seed).fingerprint()
+    bench = state["benchmark"]
+    assert bench["set"] == "benchmark (test)"
+    cost = bench["final"]["decision_cost"]
+    assert cost["answers_per_decision"] == 2.0   # two distinct questions, three nodes
+
+
+def test_the_tree_drafter_defaults_to_astra_and_the_start_line_names_it(
+    tmp_path: Path, manifest: Path, plan: Path, capsys
+) -> None:
+    """Every tree run so far used Astra medium; one deeper MNIST tree started on
+    the graph loop's default by mistake. The default and the start line say it."""
+    args = rte.parse_args(["--models", MODELS, "--split-plan", str(plan)])
+    assert args.drafter_model == rte.TREE_DRAFTER_MODEL == "openai/gpt-6.3-astra-medium"
+    assert rte.main(_tree_args(plan, manifest, tmp_path, "--experiment-id", "d")) == 0
+    assert "drafter openai/gpt-6.3-astra-medium" in capsys.readouterr().out
+
+
+def test_question_bank_implies_per_image_batching(plan, manifest, tmp_path):
+    args = rte.parse_args(_tree_args(plan, manifest, tmp_path))
+    options = dict(seed=5, models=MODELS.split(","), live=False)
+    assert rte.build_config(args, **options).candidate_batching == "per_question"
+    args.question_bank_texts = ["Do the reflections match the scene?"]
+    config = rte.build_config(args, **options)
+    config.validate()
+    assert config.candidate_batching == "per_image"
+    args.candidate_batching = "per_question"
+    with pytest.raises(ValueError, match="per_image"):
+        rte.build_config(args, **options).validate()

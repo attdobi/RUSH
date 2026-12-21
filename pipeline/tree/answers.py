@@ -3,7 +3,7 @@
 A *router* answers a tree node's yes/no question about one image. The tree
 (:mod:`pipeline.tree.model`) then turns the answers into a label in code.
 
-Three router backends share one contract (:class:`Router`):
+Four router backends share one contract (:class:`Router`):
 
 * :class:`RegistryRouter` — any vision model in ``MODEL_REGISTRY`` (OpenAI,
   Anthropic, Gemini, local). It reuses the labeling client's own request
@@ -11,13 +11,19 @@ Three router backends share one contract (:class:`Router`):
   prompt, so a router call and a knowledge-graph judge call differ in the
   policy text and nothing else. That is what makes the cost comparison fair.
 * :class:`DecisionsRouter` — OpenAI's Decisions API (``POST /v1/decisions``,
-  ``predicate`` questions, model ``gpt-6-luna``). Wired from the public guide
-  (checked 2026-12-17) and NOT yet exercised live; run the two-image smoke
-  test in docs/ai-handoff/HANDOFF-decision-trees.md before trusting it.
+  ``predicate`` questions, model ``gpt-6-luna``). The December runs used
+  this router on both GenAI and MNIST.
+* :class:`GeminiDecisionsRouter` — Google's Decisions API (``POST
+  /v1beta/decisions``, ``noul`` yes/no questions, model ``gemini-decision-2``,
+  added 2026-12-21). Same idea as OpenAI's: a probability of "yes" per
+  question, no written output, input-only billing. Posted with httpx because
+  the installed google-genai SDK (1.x) has no ``decisions`` resource.
 * :class:`FakeRouter` — offline and deterministic, for dry runs and tests.
 
-A router never raises on a provider failure: it returns ``unknown`` answers
-with ``error`` set, and the tree sends those down the node's default branch.
+On a provider failure the router returns ``unknown`` answers with ``error``
+set. A Decisions reply may also fail on individual questions. In that case
+``question_errors`` records why each affected answer is unknown, even when
+other answers in the same call are usable.
 
 :class:`AnswerStore` is the append-only answer log and the cache. Its key is
 ``(image key, question id, model id)`` where the image key is the manifest's
@@ -29,31 +35,57 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
 
 DECISIONS_PREFIX = "decisions/"
-# https://developers.openai.com/api/docs/guides/decisions (checked 2026-12-17,
-# again at general availability 2026-12-20): gpt-6-luna only; uncached input
-# $0.10 per 1M tokens; output is not charged. Since GA the shared input is
-# cached by default and cache writes are charged; usage reports them under
-# input_tokens_details.cache_write_tokens (included in input_tokens). The page
-# gives no cache rates, so both multipliers are assumptions taken from RUSH's
-# chat pricing for OpenAI (pipeline/providers/pricing.py).
+# https://developers.openai.com/api/docs/guides/decisions and
+# https://developers.openai.com/api/docs/pricing (December 2026).
+# Standard short-context Luna rates per 1M input tokens are $0.10 uncached,
+# $0.01 cached and $0.125 for a 30-minute write. Both cache counts are
+# included in usage.input_tokens. Decisions output is free.
 DECISIONS_MODELS: dict[str, dict[str, Any]] = {
     "decisions/gpt-6-luna": {
+        "provider": "openai",
         "provider_model_name": "gpt-6-luna",
         "input_per_mtok": 0.10,
-        "cached_input_multiplier": 0.10,  # assumption: same discount as chat
-        "cache_write_multiplier": 1.25,   # assumption: same as chat cache writes
+        "cached_input_multiplier": 0.10,
+        "cache_write_multiplier": 1.25,
         "max_questions": 400,
+        # answers[].probability is read as P(yes): at or above the threshold
+        # routes "yes".
+        "probability": "P(yes)",
+    },
+    # https://aistudio.google.com/docs/decisions-api and the model page
+    # (checked 2026-12-21): gemini-decision-2 takes text, images, audio,
+    # video and PDF; 1 to 1,000 questions per request; each ``noul`` answer
+    # is a calibrated probability of yes over the full 0 to 1 range plus a
+    # separate ``confidence``; zero output tokens; paid tier $0.10 per 1M
+    # input tokens. No context caching and no Batch API, so the image is
+    # billed in full on every call.
+    "decisions/gemini-decision-2": {
+        "provider": "gemini",
+        "provider_model_name": "gemini-decision-2",
+        "input_per_mtok": 0.10,
+        "cached_input_multiplier": 1.0,  # the API has no caching
+        "cache_write_multiplier": 1.0,
+        "max_questions": 1000,
+        # answers[key].noul is P(yes), the same meaning as the OpenAI entry;
+        # answers[key].confidence (the model's own certainty) is not stored.
+        "probability": "P(yes)",
+        "endpoint": "https://generativelanguage.googleapis.com/v1beta/decisions",
+        # Image "resolution" (low / medium / high / ultra_high). None sends no
+        # field, so the API's default applies; usage records the tokens billed.
+        "image_resolution": None,
     },
 }
 # A predicate's probability at or above this routes "yes".
@@ -135,6 +167,8 @@ class RouterCall:
     error: str | None = None
     source: str = "live"
     call_id: str = ""
+    # Individual Decisions errors are independent of request-level failures.
+    question_errors: dict[str, str] = field(default_factory=dict)
 
 
 class Router(Protocol):
@@ -183,10 +217,29 @@ class AnswerStore:
         self._by_item: dict[tuple[str, str], dict[str, str]] = {}
         self._lock = threading.Lock()
         if self.path is not None and self.path.exists():
-            for line in self.path.read_text(encoding="utf-8").splitlines():
-                if not line.strip():
-                    continue
-                self._index(Answer(**json.loads(line)))
+            self._load(self.path)
+
+    def _load(self, path: Path) -> None:
+        """Index every row. A process killed mid-write leaves a torn last
+        line: it is cut off the file (decided and cut from one read), and
+        that answer is asked again. A file whose last row lacks its newline
+        gets one, so the next append starts a line of its own."""
+        data = path.read_bytes()
+        lines = [ln for ln in data.decode("utf-8").splitlines() if ln.strip()]
+        for n, line in enumerate(lines, start=1):
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                if n != len(lines):
+                    raise
+                cut = data.rstrip(b"\n").rfind(b"\n") + 1
+                with path.open("r+b") as fh:
+                    fh.truncate(cut)
+                return
+            self._index(Answer(**row))
+        if data and not data.endswith(b"\n"):
+            with path.open("ab") as fh:
+                fh.write(b"\n")
 
     def _index(self, answer: Answer) -> None:
         self._rows[(answer.image_key, answer.question_id, answer.model_id)] = answer
@@ -231,7 +284,7 @@ class AnswerStore:
                 model_id=call.model_id,
                 answer=normalize_answer(call.answers.get(qid)),
                 probability=call.probabilities.get(qid),
-                error=call.error,
+                error=call.question_errors.get(qid, call.error),
                 source=call.source,
                 call_id=call.call_id,
                 n_questions_in_call=n,
@@ -539,7 +592,7 @@ class RegistryRouter:
                 raise
             return _unknown_call(
                 self.model_id, image, questions,
-                error=f"provider_error:{type(exc).__name__}:{str(exc)[:160]}",
+                error=provider_error_text(exc),
                 latency_ms=int((time.monotonic() - start) * 1000),
                 attempts=max(1, attempts["n"]),
             )
@@ -579,36 +632,118 @@ class RegistryRouter:
         )
 
 
+DECISIONS_TIMEOUT_S = 120.0
+DECISIONS_SDK_RETRIES = 2
+
+
+def _decision_field(obj: Any, name: str) -> Any:
+    """Accept a JSON object or a typed SDK response."""
+    return obj.get(name) if isinstance(obj, Mapping) else getattr(obj, name, None)
+
+
+def _valid_probability(value: Any) -> bool:
+    # The closed interval excludes NaN and both infinities. A JSON boolean
+    # is an int in Python but cannot stand for a model probability.
+    return type(value) in (int, float) and 0 <= value <= 1
+
+
+def _decision_tokens(value: Any) -> int:
+    """Keep missing, negative and malformed usage out of the spend ledger."""
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        value = int(value)
+    if type(value) is not int or not 0 <= value < 2**63:
+        raise ValueError("invalid Decisions token count")
+    return value
+
+
+def _validate_decision_questions(questions: Sequence[Question], limit: int) -> None:
+    if not questions:
+        raise ValueError("ask() needs at least one question")
+    if len(questions) > limit:
+        raise ValueError(f"Decisions accepts at most {limit} questions per request")
+    if len({q.question_id for q in questions}) != len(questions):
+        raise ValueError("Decisions question ids must be unique within a request")
+
+
+def _decision_answers(questions: Sequence[Question], replies: Any, *, kind: str,
+                      threshold: float) -> tuple[dict[str, str], dict[str, float | None],
+                                                 dict[str, str]]:
+    """Match provider answers by name and preserve failures on their own questions."""
+    answers = {q.question_id: UNKNOWN for q in questions}
+    probabilities: dict[str, float | None] = dict.fromkeys(answers)
+    errors: dict[str, str] = {}
+    # OpenAI returns a list of named replies. Gemini returns a keyed object.
+    if kind == "predicate":
+        entries = replies if isinstance(replies, (list, tuple)) else ()
+        by_id: dict[str, Any] = {}
+        for entry in entries:
+            name = _decision_field(entry, "name")
+            if isinstance(name, str) and name in answers:
+                # A repeated name is ambiguous regardless of response order.
+                by_id[name] = None if name in by_id else entry
+        field_name = "probability"
+    else:
+        by_id = replies if isinstance(replies, dict) else {}
+        field_name = "noul"
+    for qid in answers:
+        if qid not in by_id:
+            errors[qid] = "missing_answer"
+            continue
+        entry = by_id[qid]
+        answer_type = _decision_field(entry, "type")
+        if answer_type == "refusal":
+            errors[qid] = "refusal"
+            continue
+        value = _decision_field(entry, field_name)
+        if answer_type != kind or not _valid_probability(value):
+            errors[qid] = "invalid_answer"
+            continue
+        probabilities[qid] = float(value)
+        answers[qid] = YES if value >= threshold else NO
+    return answers, probabilities, errors
+
+
 class DecisionsRouter:
     """OpenAI Decisions API router: each tree question is one ``predicate``.
 
-    UNVERIFIED LIVE. The request/response shape follows the public guide as
-    read on 2026-12-17 (``questions[].type = "predicate"`` with a unique
-    ``name`` and ``instructions``; ``answers[].probability``; images as base64
-    data URLs in an ``input_image`` part; usage under ``usage.input_tokens``).
-    Output tokens are not billed, so one call can carry every question in the
-    tree for the price of the image plus the question text.
+    The image is a base64 data URL in a shared ``input_image`` part. Each
+    question has a unique ``name`` and its own ``instructions``. Inspect the
+    type of every answer before reading its probability. A refusal can
+    accompany valid answers in a successful HTTP response.
     """
+
+    provider = "openai"
 
     def __init__(self, model_id: str = "decisions/gpt-6-luna", *, client: Any | None = None,
                  threshold: float = DECISIONS_YES_THRESHOLD) -> None:
-        if model_id not in DECISIONS_MODELS:
-            raise KeyError(
-                f"unknown Decisions router {model_id!r}; known: {sorted(DECISIONS_MODELS)}"
-            )
+        spec = DECISIONS_MODELS.get(model_id)
+        if spec is None or spec.get("provider") != self.provider:
+            known = sorted(m for m, v in DECISIONS_MODELS.items() if v.get("provider") == self.provider)
+            raise KeyError(f"unknown OpenAI Decisions router {model_id!r}; known: {known}")
+        if not _valid_probability(threshold):
+            raise ValueError("Decisions threshold must be a number between 0 and 1")
         self.model_id = model_id
-        self.spec = DECISIONS_MODELS[model_id]
+        self.spec = spec
         self.threshold = float(threshold)
         self._client = client
+        self._client_lock = threading.Lock()
 
     def _ensure_client(self) -> Any:
-        if self._client is None:
-            from openai import OpenAI  # type: ignore[import-not-found]
+        # Built once under a lock: with many calls in flight, a client built
+        # twice could be replaced (and closed) under a request. No loop of
+        # ours retries this call, so the SDK keeps its own retries, but with
+        # a 120 s timeout instead of its 10 minute default, so one stuck call
+        # holds a lane for minutes, not half an hour.
+        with self._client_lock:
+            if self._client is None:
+                from openai import OpenAI  # type: ignore[import-not-found]
 
-            from pipeline.providers import auth
+                from pipeline.providers import auth
 
-            self._client = OpenAI(api_key=auth.get_secret(auth.OPENAI_API_KEY_VAR))
-        return self._client
+                self._client = OpenAI(api_key=auth.get_secret(auth.OPENAI_API_KEY_VAR),
+                                      timeout=DECISIONS_TIMEOUT_S,
+                                      max_retries=DECISIONS_SDK_RETRIES)
+            return self._client
 
     def build_payload(self, data_url: str, questions: Sequence[Question]) -> dict[str, Any]:
         return {
@@ -639,12 +774,6 @@ class DecisionsRouter:
         # billed, so the call was logged as an unknown answer costing $0.
         return client.post("/decisions", body=payload, cast_to=object)
 
-    @staticmethod
-    def _field(obj: Any, name: str) -> Any:
-        if isinstance(obj, dict):
-            return obj.get(name)
-        return getattr(obj, name, None)
-
     def cost_for(self, input_tokens: int | None, cached_tokens: int | None,
                  cache_write_tokens: int | None = None) -> float | None:
         """Input-only billing. Cached reads and cache writes are both part of
@@ -664,12 +793,7 @@ class DecisionsRouter:
     def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
         from pipeline.labeling.image_prep import prepare_image_for_labeling
 
-        if not questions:
-            raise ValueError("ask() needs at least one question")
-        if len(questions) > int(self.spec["max_questions"]):
-            raise ValueError(
-                f"Decisions accepts at most {self.spec['max_questions']} questions per request"
-            )
+        _validate_decision_questions(questions, int(self.spec["max_questions"]))
         if image.path is None:
             return _unknown_call(self.model_id, image, questions, error="no_image_path")
         start = time.monotonic()
@@ -681,32 +805,24 @@ class DecisionsRouter:
                 raise
             return _unknown_call(
                 self.model_id, image, questions,
-                error=f"provider_error:{type(exc).__name__}:{str(exc)[:160]}",
+                error=provider_error_text(exc),
                 latency_ms=int((time.monotonic() - start) * 1000),
             )
         elapsed = int((time.monotonic() - start) * 1000)
-        answers = {q.question_id: UNKNOWN for q in questions}
-        probabilities: dict[str, float | None] = {q.question_id: None for q in questions}
-        for entry in self._field(response, "answers") or []:
-            name = str(self._field(entry, "name") or "")
-            if name not in answers or self._field(entry, "type") != "predicate":
-                continue  # refusals and unexpected types stay unknown
-            try:
-                probability = float(self._field(entry, "probability"))
-            except (TypeError, ValueError):
-                continue
-            probabilities[name] = max(0.0, min(1.0, probability))
-            answers[name] = YES if probability >= self.threshold else NO
-        usage = self._field(response, "usage")
-        input_tokens = self._field(usage, "input_tokens") if usage is not None else None
-        details = self._field(usage, "input_tokens_details") if usage is not None else None
-        cached = self._field(details, "cached_tokens") if details is not None else None
-        written = self._field(details, "cache_write_tokens") if details is not None else None
+        answers, probabilities, errors = _decision_answers(
+            questions, _decision_field(response, "answers"), kind="predicate", threshold=self.threshold)
+        usage = _decision_field(response, "usage")
+        input_tokens = _decision_field(usage, "input_tokens")
+        details = _decision_field(usage, "input_tokens_details")
+        cached = _decision_field(details, "cached_tokens")
+        written = _decision_field(details, "cache_write_tokens")
         try:
-            input_tokens = None if input_tokens is None else int(input_tokens)
-            cached = None if cached is None else int(cached)
-            written = None if written is None else int(written)
-        except (TypeError, ValueError):
+            input_tokens = _decision_tokens(input_tokens)
+            cached = None if cached is None else _decision_tokens(cached)
+            written = None if written is None else _decision_tokens(written)
+            if not input_tokens or (cached or 0) + (written or 0) > input_tokens:
+                raise ValueError("inconsistent Decisions usage")
+        except ValueError:
             input_tokens, cached, written = None, None, None
         return RouterCall(
             model_id=self.model_id,
@@ -715,6 +831,7 @@ class DecisionsRouter:
             question_ids=[q.question_id for q in questions],
             answers=answers,
             probabilities=probabilities,
+            question_errors=errors,
             input_tokens=input_tokens,
             output_tokens=0,
             cached_input_tokens=cached,
@@ -725,9 +842,212 @@ class DecisionsRouter:
         )
 
 
+class GeminiDecisionsError(Exception):
+    """A non-2xx reply from Google's Decisions endpoint.
+
+    ``status_code`` and ``code`` hold the HTTP status, ``status`` Google's
+    status name when the body has one (``RESOURCE_EXHAUSTED``,
+    ``PERMISSION_DENIED``), and ``body``/``details`` the parsed JSON: the
+    attributes :func:`provider_error_text`, ``is_billing_refusal`` and the
+    Gemini client's retry helpers read. ``error_code`` is the Decisions API's
+    own string code (``safety`` and the like) when it sends one.
+    """
+
+    def __init__(self, status_code: int, body: Any, text: str,
+                 headers: Mapping[str, str] | None = None) -> None:
+        self.status_code = int(status_code)
+        self.code = int(status_code)
+        self.body = body if isinstance(body, dict) else None
+        self.details = self.body
+        self.headers = {str(k).lower(): str(v) for k, v in dict(headers or {}).items()}
+        err = self.body.get("error") if isinstance(self.body, dict) else None
+        err = err if isinstance(err, dict) else {}
+        raw_code = err.get("code")
+        self.error_code = raw_code if isinstance(raw_code, str) else ""
+        self.status = str(err.get("status") or "") or None
+        message = err.get("message") or text
+        super().__init__(
+            f"HTTP {self.status_code} {self.status or self.error_code}: {message}"[:600])
+
+    @property
+    def retry_after(self) -> float | None:
+        try:
+            value = self.headers.get("retry-after")
+            return float(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+
+# The Decisions API answers a safety block with HTTP 400 and one of these codes.
+GEMINI_DECISIONS_SAFETY_CODES = frozenset({
+    "safety", "prohibited_content", "blocklist", "image_safety", "content_blocked",
+})
+
+
+class GeminiDecisionsRouter:
+    """Google Decisions API router: each tree question is one ``noul`` question.
+
+    Request (REST, snake_case): ``input`` is a text block and one ``image``
+    block (base64 ``data`` + ``mime_type``); ``questions`` is a map keyed by
+    the tree's question id (``q_<12 hex>``, inside the API's
+    ``[A-Za-z0-9_-]{1,64}`` rule). Reply: ``answers`` is a map under the same
+    keys, ``{"type": "noul", "noul": P(yes), "confidence": c}``, and
+    ``usage.total_input_tokens`` is the billed input. Replies are matched by
+    key. The router makes no assumption about response order.
+
+    Errors come back as a call with ``error`` set by
+    :func:`provider_error_text` (HTTP status and Google status name up front),
+    which :class:`ProviderGuard` reads: 429 pauses and re-asks, 5xx and
+    transport errors count as an outage, 401/402/403, PERMISSION_DENIED and
+    billing text stop the run. A safety block is ``safety_block:<code>``.
+    Like the OpenAI router's SDK, the call itself is retried at most
+    ``DECISIONS_SDK_RETRIES`` times before the guard sees it.
+    """
+
+    provider = "gemini"
+
+    def __init__(self, model_id: str = "decisions/gemini-decision-2", *,
+                 client: Any | None = None, threshold: float = DECISIONS_YES_THRESHOLD,
+                 api_key: str | None = None) -> None:
+        spec = DECISIONS_MODELS.get(model_id)
+        if spec is None or spec.get("provider") != "gemini":
+            known = sorted(m for m, v in DECISIONS_MODELS.items() if v.get("provider") == "gemini")
+            raise KeyError(f"unknown Gemini Decisions router {model_id!r}; known: {known}")
+        if not _valid_probability(threshold):
+            raise ValueError("Decisions threshold must be a number between 0 and 1")
+        self.model_id = model_id
+        self.spec = spec
+        self.threshold = float(threshold)
+        self._client = client
+        self._api_key = api_key
+        self._client_lock = threading.Lock()
+
+    def _ensure_client(self) -> Any:
+        # One shared client, built once under a lock (many calls in flight),
+        # with the same bounded timeout as the OpenAI Decisions router.
+        with self._client_lock:
+            if self._client is None:
+                import httpx
+
+                self._client = httpx.Client(timeout=DECISIONS_TIMEOUT_S)
+            if self._api_key is None:
+                from pipeline.providers import auth
+
+                self._api_key = auth.get_secret(auth.GEMINI_API_KEY_VAR)
+            return self._client
+
+    def build_payload(self, image_b64: str, mime_type: str,
+                      questions: Sequence[Question]) -> dict[str, Any]:
+        image_block: dict[str, Any] = {"type": "image", "data": image_b64,
+                                       "mime_type": mime_type}
+        if self.spec.get("image_resolution"):
+            image_block["resolution"] = self.spec["image_resolution"]
+        return {
+            "model": self.spec["provider_model_name"],
+            "input": [{"type": "text", "text": DECISIONS_INPUT_TEXT}, image_block],
+            "questions": {
+                q.question_id: {"type": "noul", "instructions": q.text} for q in questions
+            },
+        }
+
+    def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        client = self._ensure_client()
+        headers = {"Content-Type": "application/json", "x-goog-api-key": str(self._api_key or "")}
+        response = client.post(self.spec["endpoint"], json=payload, headers=headers)
+        status = int(getattr(response, "status_code", 0) or 0)
+        try:
+            body = response.json()
+        except Exception:  # noqa: BLE001 - an HTML error page or an empty body
+            body = None
+        if not 200 <= status < 300:
+            raise GeminiDecisionsError(status, body, str(getattr(response, "text", ""))[:300],
+                                       getattr(response, "headers", None))
+        # A 2xx reply with an unreadable body may already be billed. Treat it
+        # as missing answers and usage, so the spend guard stops, without a retry.
+        return body if isinstance(body, dict) else {}
+
+    def cost_for(self, input_tokens: int | None) -> float | None:
+        """Input-only billing, no cache discount (the API has no caching)."""
+        if input_tokens is None:
+            return None
+        return self.spec["input_per_mtok"] * int(input_tokens) / 1_000_000
+
+    def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
+        import base64
+
+        from pipeline.labeling.image_prep import prepare_image_for_labeling
+        from pipeline.providers.gemini_client import GeminiClient
+        from pipeline.providers.retries import RetryPolicy, retry_call
+
+        _validate_decision_questions(questions, int(self.spec["max_questions"]))
+        if image.path is None:
+            return _unknown_call(self.model_id, image, questions, error="no_image_path")
+        attempts = {"n": 0}
+        start = time.monotonic()
+        try:
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+            payload = self.build_payload(
+                base64.b64encode(prepared.bytes_).decode("ascii"), prepared.mime_type, questions)
+
+            def _counted() -> dict[str, Any]:
+                attempts["n"] += 1
+                return self._post(payload)
+
+            def _retryable(exc: BaseException) -> bool:
+                if (isinstance(exc, GeminiDecisionsError)
+                        and exc.error_code in GEMINI_DECISIONS_SAFETY_CODES):
+                    return False
+                return GeminiClient._is_retryable(exc)  # noqa: SLF001
+
+            body = retry_call(
+                _counted,
+                is_retryable=_retryable,
+                extract_retry_after=GeminiClient._retry_after,  # noqa: SLF001
+                policy=RetryPolicy(max_attempts=1 + DECISIONS_SDK_RETRIES, cap_delay_s=20.0),
+                label="gemini.decisions",
+            )
+        except BaseException as exc:  # noqa: BLE001 - a router never raises
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            safety = (isinstance(exc, GeminiDecisionsError)
+                      and exc.error_code in GEMINI_DECISIONS_SAFETY_CODES)
+            return _unknown_call(
+                self.model_id, image, questions,
+                error=f"safety_block:{exc.error_code}" if safety else provider_error_text(exc),
+                latency_ms=int((time.monotonic() - start) * 1000),
+                attempts=max(1, attempts["n"]),
+            )
+        elapsed = int((time.monotonic() - start) * 1000)
+        answers, probabilities, errors = _decision_answers(
+            questions, body.get("answers"), kind="noul", threshold=self.threshold)
+        usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+        try:
+            input_tokens = _decision_tokens(usage.get("total_input_tokens")) or None
+        except ValueError:
+            input_tokens = None
+        return RouterCall(
+            model_id=self.model_id,
+            image_id=image.image_id,
+            image_key=image.key,
+            question_ids=[q.question_id for q in questions],
+            answers=answers,
+            probabilities=probabilities,
+            question_errors=errors,
+            input_tokens=input_tokens,
+            output_tokens=0,
+            cached_input_tokens=0 if input_tokens is not None else None,
+            cost_usd=self.cost_for(input_tokens),
+            latency_ms=elapsed,
+            attempts=max(1, attempts["n"]),
+            error=None if any(a != UNKNOWN for a in answers.values()) else "no_usable_answers",
+        )
+
+
 def build_router(model_id: str, *, client: Any | None = None) -> Router:
     """Live router for ``model_id`` (``decisions/*`` or a registry id)."""
     if model_id.startswith(DECISIONS_PREFIX):
+        if (DECISIONS_MODELS.get(model_id) or {}).get("provider") == "gemini":
+            return GeminiDecisionsRouter(model_id, client=client)
         return DecisionsRouter(model_id, client=client)
     return RegistryRouter(model_id, client=client)
 
@@ -760,22 +1080,238 @@ def router_lane(router: Router) -> str | None:
     return None
 
 
-def ask_many(
+class RouterRateLimited(RuntimeError):
+    """A judge kept failing on rate limits after every pause; the run stops
+    rather than store more unknown answers."""
+
+
+class RouterUnavailable(RouterRateLimited):
+    """A judge kept failing with provider errors (5xx, timeouts, lost
+    connections) after every pause; the run stops."""
+
+
+class RouterBilling(RuntimeError):
+    """A provider refused a call for billing, credit or permission reasons;
+    the run stops at once (no pause can fix it)."""
+
+
+# A judge whose last RATE_LIMIT_STREAK calls sent since the last pause all
+# failed on a rate limit (each call already retried by its provider) pauses
+# every new call for the next of these waits. Past the last wait the run
+# stops. RATE_LIMIT_RESET_AFTER answered calls in a row give the pauses back.
+RATE_LIMIT_STREAK = 5
+RATE_LIMIT_PAUSES_S: tuple[float, ...] = (30.0, 60.0, 120.0)
+RATE_LIMIT_RESET_AFTER = 200
+# A call that failed on a rate limit is asked again up to this many times.
+RATE_LIMIT_RETRIES = 5
+# Billing, credit and permission refusals. OpenAI's out-of-credit error
+# comes as a 429 with type insufficient_quota, so these are read first.
+_BILLING_TEXT = re.compile(
+    r"insufficient_quota|billing_not_active|billing_disabled|billing account|"
+    r"requires billing|credit balance|out of credits?|payment required|\b402\b|"
+    r"permission_denied|\b403\b|api key not valid|api_key_invalid|invalid_api_key|"
+    r"incorrect api key|billing_refusal",
+    re.IGNORECASE)
+_RATE_LIMIT_TEXT = re.compile(
+    r"\b429\b|rate.?limit|too many requests|resource.?exhausted|quota", re.IGNORECASE)
+# A provider that is down, overloaded or unreachable (each call already
+# retried by its client). Model output problems (parse_failed,
+# no_usable_answers) are not provider failures.
+_UNAVAILABLE_TEXT = re.compile(
+    r"\b50[0-4]\b|\b529\b|unavailable|overloaded|internal server error|internal_error|"
+    r"timed? ?out|timeout|deadline|connection|connecterror|readerror|writeerror|"
+    r"remoteprotocolerror|server disconnected|bad gateway",
+    re.IGNORECASE)
+
+
+def provider_error_text(exc: BaseException) -> str:
+    """A provider exception as a call's error: its class, the first 160
+    characters, and up front any code, type or status it carries plus
+    ``billing_refusal`` when its full text reads as one. OpenAI's
+    out-of-credit 429 names ``insufficient_quota`` only past the first 160
+    characters, where a cut text would read as a plain rate limit."""
+    full = str(exc)
+    tags = [str(v) for v in (getattr(exc, attr, None) for attr in ("code", "type", "status"))
+            if v not in (None, "")]
+    from pipeline.providers.base import is_billing_refusal  # the graph arm's reading
+
+    if is_billing_refusal(exc) or _BILLING_TEXT.search(full):
+        tags.append("billing_refusal")
+    head = f"[{','.join(tags)}]" if tags else ""
+    return f"provider_error:{type(exc).__name__}:{head}{full[:160]}"
+
+
+def is_billing_error(error: str | None) -> bool:
+    """Whether a call's error reads as a billing, credit or permission refusal."""
+    return bool(error) and bool(_BILLING_TEXT.search(str(error)))
+
+
+def is_rate_limited(error: str | None) -> bool:
+    """Whether a call's error reads as a provider rate limit (and not billing)."""
+    return (bool(error) and not is_billing_error(error)
+            and bool(_RATE_LIMIT_TEXT.search(str(error))))
+
+
+def is_unavailable(error: str | None) -> bool:
+    """Whether a call's error reads as a provider down, overloaded or
+    unreachable (and not a rate limit or billing)."""
+    return (bool(error) and str(error).startswith("provider_error")
+            and not is_billing_error(error) and not is_rate_limited(error)
+            and bool(_UNAVAILABLE_TEXT.search(str(error))))
+
+
+TRANSIENT = ("rate_limited", "unavailable")
+
+
+class ProviderGuard:
+    """Watches router calls for billing refusals, rate limits and provider
+    outages.
+
+    Use ``stamp()`` when a call is sent and ``note(call, stamp)`` when it comes
+    back; ``check()`` before every send. A billing refusal stops at once. A
+    judge whose last ``RATE_LIMIT_STREAK`` calls sent since the last pause all
+    failed on a rate limit or an outage (5xx, timeout, lost connection) pauses
+    new calls (``RATE_LIMIT_PAUSES_S``); calls in flight when a pause began do
+    not count after it. Past the last pause it stops (``RouterRateLimited``,
+    or ``RouterUnavailable`` when the last failures were outages).
+    ``RATE_LIMIT_RESET_AFTER`` answered calls in a row give the pauses back,
+    so a later, separate outage starts afresh.
+    """
+
+    def __init__(self, *, log: Callable[[str], None] | None = None,
+                 sleep: Callable[[float], None] | None = None) -> None:
+        self.pauses_s = tuple(RATE_LIMIT_PAUSES_S)
+        self.log = log or (lambda text: None)
+        self.sleep = sleep or time.sleep
+        self.epoch = 0
+        self.pauses_used = 0
+        self.pauses_total = 0
+        self.streak: dict[str, int] = {}
+        self.answered_in_a_row = 0
+        self.billing: str | None = None
+        self.rate_limited_calls = 0
+        self.unavailable_calls = 0
+        self.last_kind: dict[str, str] = {}
+
+    def stamp(self) -> int:
+        return self.epoch
+
+    def note(self, call: RouterCall, stamp: int) -> str:
+        """``billing``, ``rate_limited``, ``unavailable``, ``error`` or ``ok``.
+        Rate limits and outages are the ``TRANSIENT`` kinds: re-asked."""
+        if is_billing_error(call.error):
+            if self.billing is None:
+                self.billing = f"{call.model_id}: {str(call.error)[:300]}"
+            return "billing"
+        kind = ("rate_limited" if is_rate_limited(call.error)
+                else "unavailable" if is_unavailable(call.error) else None)
+        if kind is not None:
+            if kind == "rate_limited":
+                self.rate_limited_calls += 1
+            else:
+                self.unavailable_calls += 1
+            self.answered_in_a_row = 0
+            if stamp == self.epoch:
+                self.streak[call.model_id] = self.streak.get(call.model_id, 0) + 1
+                self.last_kind[call.model_id] = kind
+            return kind
+        if call.error:
+            return "error"
+        self.streak[call.model_id] = 0
+        self.answered_in_a_row += 1
+        if self.pauses_used and self.answered_in_a_row >= RATE_LIMIT_RESET_AFTER:
+            self.pauses_used = 0
+        return "ok"
+
+    def check(self) -> None:
+        if self.billing is not None:
+            raise RouterBilling(f"billing or permission refusal from {self.billing}; "
+                                "stopping at once")
+        limited = sorted(m for m, n in self.streak.items() if n >= RATE_LIMIT_STREAK)
+        if not limited:
+            return
+        if self.pauses_used >= len(self.pauses_s):
+            if all(self.last_kind.get(m) == "unavailable" for m in limited):
+                raise RouterUnavailable(
+                    f"{', '.join(limited)} kept failing with provider errors (unavailable, "
+                    f"timeouts or lost connections) after {self.pauses_used} pause(s); "
+                    "stopping before the next call")
+            raise RouterRateLimited(
+                f"{', '.join(limited)} kept failing on rate limits after "
+                f"{self.pauses_used} pause(s); stopping before the next call")
+        wait_s = self.pauses_s[self.pauses_used]
+        self.pauses_used += 1
+        self.pauses_total += 1
+        self.log(f"rate limited or unavailable ({', '.join(limited)}): pausing new calls "
+                 f"{wait_s:.0f} s "
+                 f"(pause {self.pauses_used} of {len(self.pauses_s)})")
+        self.sleep(wait_s)
+        self.epoch += 1
+        self.streak = {}
+
+
+def lane_limit(router: Router, concurrency: int) -> int:
+    """Calls one router may have in flight: ``concurrency`` for a hosted
+    judge, ``LOCAL_ROUTER_MAX_CONCURRENCY`` for a local model."""
+    if router_lane(router) is not None:
+        return LOCAL_ROUTER_MAX_CONCURRENCY
+    return max(1, int(concurrency))
+
+
+def ask_stream(
     jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
     *,
     concurrency: int = 4,
-) -> list[RouterCall]:
-    """Run router jobs in per-lane thread pools; results come back in job order.
+    before_submit: Callable[[], None] | None = None,
+    max_lead: int | None = None,
+    on_submit: Callable[[int], None] | None = None,
+) -> Iterator[tuple[int, RouterCall]]:
+    """Run router jobs in a rolling pool and yield ``(job index, call)`` as
+    each call comes back.
 
-    Hosted routers share ``concurrency`` workers. Every local model gets its
-    own lane of ``LOCAL_ROUTER_MAX_CONCURRENCY`` workers, and the lanes run
-    side by side.
+    Every judge has its own lane: a hosted model keeps up to ``concurrency``
+    calls in flight and a local model ``LOCAL_ROUTER_MAX_CONCURRENCY``, so a
+    fast judge never waits behind a slow one. A lane submits its next job as
+    soon as one of its calls returns; nothing waits for a whole block.
+
+    ``jobs`` may be a list the caller appends to while it handles a yielded
+    call (the next question on an image's path, say); new jobs are picked up
+    before the next submit.
+
+    ``before_submit`` runs before every submit (a budget check): when it
+    raises, nothing more is submitted, the calls already in flight are still
+    yielded (they may be billed), and then the exception is raised. The
+    caller records each yielded call before the next submit, so the check
+    sees the spend so far. A router that raises is handled the same way.
+    ``on_submit(index)`` runs right after each job is sent.
+
+    By default a fast judge runs ahead of a slow one. ``max_lead`` keeps the
+    lanes in step: a lane sends a job only while it has sent fewer than
+    ``max_lead`` more than every lane that still has jobs waiting, so a stop
+    part way (a cap) leaves the judges with the same images answered. The
+    total time is the slow judge's either way.
     """
-    if not jobs:
-        return []
+    queues: dict[str, deque[int]] = {}
+    sent: dict[str, int] = {}
+    limits: dict[str, int] = {}
+    inflight: dict[str, int] = {}
+    cursor = 0
 
-    def _run(index_job: tuple[int, tuple[Router, ImageRef, Sequence[Question]]]) -> RouterCall:
-        index, (router, image, questions) = index_job
+    def _take_new() -> None:
+        nonlocal cursor
+        while cursor < len(jobs):
+            router = jobs[cursor][0]
+            lane = str(router.model_id)
+            if lane not in queues:
+                queues[lane] = deque()
+                limits[lane] = lane_limit(router, concurrency)
+                inflight[lane] = 0
+                sent[lane] = 0
+            queues[lane].append(cursor)
+            cursor += 1
+
+    def _run(index: int) -> RouterCall:
+        router, image, questions = jobs[index]
         call = router.ask(image, list(questions))
         call.call_id = call.call_id or hashlib.sha256(
             f"{router.model_id}|{image.key}|{'|'.join(q.question_id for q in questions)}|"
@@ -783,30 +1319,79 @@ def ask_many(
         ).hexdigest()[:16]
         return call
 
-    lanes: dict[str | None, list[tuple[int, tuple[Router, ImageRef, Sequence[Question]]]]] = {}
-    for item in enumerate(jobs):
-        lanes.setdefault(router_lane(item[1][0]), []).append(item)
+    _take_new()
+    if not queues:
+        return
+    futures: dict[Future[RouterCall], tuple[str, int]] = {}
+    failure: BaseException | None = None
+    # Threads are started only as needed; the lane limits decide what is in
+    # flight. Room for the judges known now (at least four).
+    workers = max(1, int(concurrency)) * max(4, len(queues)) + len(queues)
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tree-router") as pool:
+
+        def _in_step(lane: str) -> bool:
+            if max_lead is None:
+                return True
+            others = [sent[o] for o, q in queues.items() if o != lane and q]
+            return not others or sent[lane] < min(others) + max(1, int(max_lead))
+
+        def _fill() -> None:
+            nonlocal failure
+            _take_new()
+            # Round-robin over the lanes, one submit at a time. Without
+            # max_lead a faster judge still sends more over time.
+            while failure is None:
+                moved = False
+                for lane, queue in queues.items():
+                    if not queue or inflight[lane] >= limits[lane] or not _in_step(lane):
+                        continue
+                    if before_submit is not None:
+                        try:
+                            before_submit()
+                        except BaseException as exc:  # noqa: BLE001 - re-raised below
+                            failure = exc
+                            return
+                    index = queue.popleft()
+                    inflight[lane] += 1
+                    sent[lane] += 1
+                    futures[pool.submit(_run, index)] = (lane, index)
+                    if on_submit is not None:
+                        on_submit(index)
+                    moved = True
+                if not moved:
+                    return
+
+        _fill()
+        while futures:
+            done, _ = wait(list(futures), return_when=FIRST_COMPLETED)
+            for future in done:
+                lane, index = futures.pop(future)
+                inflight[lane] -= 1
+                try:
+                    call = future.result()
+                except BaseException as exc:  # noqa: BLE001 - re-raised below
+                    if failure is None:
+                        failure = exc
+                    continue
+                yield index, call
+            _fill()
+    if failure is not None:
+        raise failure
+
+
+def ask_many(
+    jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
+    *,
+    concurrency: int = 4,
+) -> list[RouterCall]:
+    """Run router jobs (see ``ask_stream``); results come back in job order.
+
+    Each hosted judge keeps up to ``concurrency`` calls in flight, each local
+    model ``LOCAL_ROUTER_MAX_CONCURRENCY``, all lanes side by side.
+    """
     results: list[RouterCall | None] = [None] * len(jobs)
-
-    def _run_lane(lane: str | None) -> None:
-        items = lanes[lane]
-        limit = int(concurrency) if lane is None else LOCAL_ROUTER_MAX_CONCURRENCY
-        workers = max(1, min(limit, len(items)))
-        if workers == 1:
-            calls = [_run(item) for item in items]
-        else:
-            with ThreadPoolExecutor(max_workers=workers,
-                                    thread_name_prefix="tree-router") as pool:
-                calls = list(pool.map(_run, items))
-        for (index, _job), call in zip(items, calls):
-            results[index] = call
-
-    if len(lanes) == 1:
-        _run_lane(next(iter(lanes)))
-    else:
-        with ThreadPoolExecutor(max_workers=len(lanes),
-                                thread_name_prefix="tree-lane") as lane_pool:
-            list(lane_pool.map(_run_lane, list(lanes)))
+    for index, call in ask_stream(jobs, concurrency=concurrency):
+        results[index] = call
     return [call for call in results if call is not None]
 
 
@@ -829,6 +1414,9 @@ __all__ = [
     "DECISIONS_PREFIX",
     "DECISIONS_YES_THRESHOLD",
     "DecisionsRouter",
+    "GEMINI_DECISIONS_SAFETY_CODES",
+    "GeminiDecisionsError",
+    "GeminiDecisionsRouter",
     "FakeRouter",
     "ImageRef",
     "LOCAL_ROUTER_MAX_CONCURRENCY",
@@ -841,11 +1429,22 @@ __all__ = [
     "ROUTER_SYSTEM_PROMPT",
     "ROUTER_USER_INSTRUCTIONS",
     "answers_by_pair",
+    "ProviderGuard",
+    "RouterBilling",
+    "RouterRateLimited",
+    "RouterUnavailable",
+    "TRANSIENT",
     "ask_many",
+    "is_billing_error",
+    "is_rate_limited",
+    "is_unavailable",
+    "provider_error_text",
+    "ask_stream",
     "build_router",
     "known_router_ids",
     "parse_router_answers",
     "render_questions_block",
+    "lane_limit",
     "router_lane",
     "router_ontology",
 ]

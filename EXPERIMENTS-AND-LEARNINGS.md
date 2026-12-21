@@ -4,6 +4,13 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## Follow-up on 21 December 2026
+
+The [eight-run audit](docs/decisions-audit.md) adds 3,466 calls and an estimated $1.31, separate from the round-one figures below. Results → Findings gives each dataset its own run ledger. The same benchmark images were read again. The reserved final set stayed closed.
+
+- **GenAI images.** One direct question beat the fixed tree for both Decisions readers. Gemini Decision 2 also selected a subset of the knowledge graph for two chat judges. Sharing the router cut the pair’s cost by 3.43%. Gemini alone cost more with routing. Haiku resolved 64 of 66 disagreements for about five cents. With unresolved votes left unflagged, recall rose from 28% to 57% and false positives rose from 0% to 1%.
+- **MNIST digits.** Gemini answered 185 of 200 correctly when asked directly and 120 through the merged tree. Luna scored 169 directly and 33 through the tree. Four root refusals now score as unanswered. The older 34 below credited one fallback leaf.
+
 ## What we learned
 
 1. **A plain question is the bar to beat.** Asked once per image with no policy, through a Decisions API, the model got 172 to 174 on GenAI and 169 to 185 on MNIST, for $0.02 to $0.13 per 1,000 images. That beats every tree and ties the graph in paired tests.

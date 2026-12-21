@@ -1,0 +1,70 @@
+/* Read-only follow-up on Findings. Keep the small comparison tables in view on phones. */
+#decisions-audit {
+  min-width:0;padding:clamp(14px,2.4vw,28px);border:1px solid var(--line);border-radius:var(--r-lg);
+  background:var(--panel);box-shadow:var(--shadow-2);color:var(--text);
+  font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+#decisions-audit .da-meta {
+  display:flex;align-items:baseline;justify-content:space-between;gap:6px 20px;flex-wrap:wrap;
+  margin-bottom:10px;font-size:14px;font-weight:620;color:var(--nav-ink);
+}
+#decisions-audit a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
+#decisions-audit h3,.da-earlier {
+  margin:0;font-size:clamp(20px,1.8vw,24px);line-height:1.28;font-weight:650;letter-spacing:-.015em;color:var(--text);
+}
+#decisions-audit p {margin:7px 0 0;font-size:inherit;line-height:1.52;color:var(--muted);text-wrap:pretty}
+#decisions-audit b {font-weight:640;color:var(--text)}
+#decisions-audit .da-panes,#decisions-audit .da-scores {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px 30px;margin:20px 0;
+}
+#decisions-audit .da-panes > div,#decisions-audit .da-score {min-width:0;font-size:15px}
+#decisions-audit h4,#decisions-audit caption {
+  margin:0;color:var(--text);font-size:17px;font-weight:640;line-height:1.35;text-align:left;
+}
+#decisions-audit table {width:100%;border-collapse:collapse;table-layout:fixed;color:var(--text)}
+#decisions-audit caption {padding-bottom:6px}
+#decisions-audit td,#decisions-audit th {
+  vertical-align:middle;padding:8px 2px;border-bottom:1px solid var(--line);text-align:right;
+  font-size:16px;line-height:1.35;font-weight:640;white-space:normal;
+}
+#decisions-audit th:first-child {width:48%;text-align:left}
+#decisions-audit th {font-size:15px;font-weight:570}
+#decisions-audit thead th,#decisions-audit th span {font-size:14px;color:var(--muted)}
+#decisions-audit thead th {vertical-align:bottom}
+#decisions-audit th span {display:inline-block;margin-left:6px;font-weight:450}
+#decisions-audit .da-panes table + p {margin-top:12px}
+#decisions-audit .da-vote {
+  margin:0 0 20px;padding:14px 18px;border-left:3px solid var(--nav-ink);
+  background:var(--well);font-size:15.5px;
+}
+#decisions-audit details {min-width:0;padding:4px 0;border-top:1px solid var(--line);font-size:15px}
+#decisions-audit details[open] {padding-bottom:15px}
+#decisions-audit details > p {max-width:85ch}
+#decisions-audit summary {
+  display:list-item;list-style-position:inside;cursor:pointer;min-height:44px;
+  padding:10px 0;font-size:16px;font-weight:620;line-height:1.45;color:var(--text);
+}
+#decisions-audit summary::marker {color:var(--nav-ink)}
+#decisions-audit summary span {margin-left:8px;color:var(--muted);font-size:15px;font-weight:490}
+#decisions-audit :is(a,summary):focus-visible {outline:2px solid var(--nav-ink);outline-offset:3px;border-radius:4px}
+#decisions-audit .da-runs > p {margin:0 0 14px}
+#decisions-audit dl {display:grid;gap:6px;margin:8px 0 0}
+#decisions-audit dl > div {display:grid;grid-template-columns:minmax(0,155px) minmax(0,1fr);gap:4px 14px}
+#decisions-audit dt {font-weight:580}
+#decisions-audit dd {margin:0;color:var(--muted)}
+#decisions-audit code {
+  white-space:normal;overflow-wrap:anywhere;word-break:normal;
+  font:500 13.5px/1.5 var(--mono);color:var(--text);
+}
+#decisions-audit .da-scores {gap:10px;margin:14px 0 0}
+#decisions-audit .da-score {padding:14px;border-radius:var(--r-sm);background:var(--panel-2)}
+#decisions-audit h5 {margin:0;font-size:15.5px;line-height:1.4;font-weight:650;color:var(--text)}
+.da-earlier {margin-top:8px}
+@media (max-width:620px) {
+  #decisions-audit dl > div {grid-template-columns:minmax(0,1fr);gap:1px}
+  #decisions-audit dl {gap:10px}
+  #decisions-audit summary span {display:block;margin:3px 0 0}
+  #decisions-audit th span {display:block;margin:2px 0 0}
+  #decisions-audit .da-vote {padding:12px}
+}
+#decisions-audit .da-errors th span {margin-left:0}

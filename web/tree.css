@@ -156,16 +156,16 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 /* 6. Outline: the same tree as nested text */
 #policy-tree .tv-outline {min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--tv-canvas)}
 #policy-tree .tv-outline[hidden] {display:none}
-#policy-tree .tv-ol ul {display:grid;gap:8px;margin:8px 0 0;padding:0 0 0 14px;list-style:none;border-left:1px solid var(--line)}
-#policy-tree .tv-ol li {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px;min-width:0}
-#policy-tree .tv-ol li > div {min-width:0}
+#policy-tree .tv-ol ul {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0 0;padding:0 0 0 14px;list-style:none;border-left:1px solid var(--line)}
+#policy-tree .tv-ol li {min-width:0}
+#policy-tree .tv-ol-question {min-width:0;overflow-wrap:anywhere;white-space:normal}
 #policy-tree .tv-ol-branch {
-  display:inline-flex;align-items:center;justify-content:center;min-width:38px;min-height:30px;padding:0 8px;
+  display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:38px;min-height:30px;padding:0 8px;
   border:1px solid var(--line);border-radius:var(--r-xs);font:560 12.5px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);
 }
 #policy-tree .tv-ol-branch.is-no {border-style:dashed}
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf) {
-  display:flex;align-items:flex-start;justify-content:flex-start;gap:9px;width:100%;min-height:30px;height:auto;padding:5px 10px;
+  display:flex;align-items:flex-start;justify-content:flex-start;gap:9px;width:100%;min-width:0;min-height:36px;height:auto;padding:5px 10px;
   border:1px solid transparent;border-radius:var(--r-sm);background:none;box-shadow:none;
   font:450 14px/1.45 var(--font-sans);color:var(--text);text-align:left;white-space:normal;
 }
@@ -174,7 +174,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   flex:none;min-width:30px;padding:1px 6px;border:1.5px solid var(--tv-question);border-radius:6px;
   background:color-mix(in srgb,var(--tv-question) 16%,var(--panel));font:650 13.5px/1.5 var(--font-sans);text-align:center;
 }
-#policy-tree .tv-ol-leaf b {padding:1px 10px;border:1.5px solid var(--tv-leaf);border-radius:999px;background:color-mix(in srgb,var(--tv-leaf) 16%,var(--panel));font:650 14px/1.5 var(--font-sans)}
+#policy-tree .tv-ol-leaf b {min-width:0;overflow-wrap:anywhere;padding:1px 10px;border:1.5px solid var(--tv-leaf);border-radius:999px;background:color-mix(in srgb,var(--tv-leaf) 16%,var(--panel));font:650 14px/1.5 var(--font-sans)}
 #policy-tree .tv-ol-arrow {color:var(--muted)}
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf).is-path {background:var(--active)}
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf)[aria-pressed=true],
@@ -412,8 +412,10 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #policy-tree .tv-chips {flex:1 1 auto}
   #policy-tree .tv-tools > * {flex:1 1 auto}
   #policy-tree .tv-outline {padding:12px 10px}
-  #policy-tree .tv-ol ul {padding-left:10px}
-  #policy-tree .tv-ol li {gap:6px}
+  #policy-tree .tv-ol ul {padding-left:7px}
+  #policy-tree .tv-ol ul ul ul ul ul {padding-left:3px}
+  #policy-tree :is(.tv-ol-q,.tv-ol-leaf) {padding:6px;gap:6px;align-items:center;flex-wrap:wrap}
+  #policy-tree .tv-ol-question {flex:1 1 190px}
   #policy-tree .tv-panel {padding:16px 16px 20px}
   #policy-tree .tv-readouts {padding:16px 0 0}
   #policy-tree .tv-card {padding:16px 14px 18px}
@@ -424,7 +426,6 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 @media (pointer:coarse) {
   #policy-tree :is(.tv-chip,.tv-clear,.tv-step,.tv-ol-q,.tv-ol-leaf) {min-height:44px}
   #policy-tree .tv-chip {min-width:44px}
-  #policy-tree .tv-ol-branch {min-height:44px}
   #policyEvolution .policy-mode button, #policy-tree .tv-seg button {min-height:40px}
 }
 
@@ -566,7 +567,7 @@ html[data-theme] main #policy-tree .tvf-card:focus-visible {outline:none;box-sha
 #policy-tree .tvf-legend i.is-single {background:color-mix(in srgb,var(--muted) 60%,transparent)}
 #policy-tree .tvf-legend i.is-halves {background:var(--nav-ink)}
 
-#policy-tree .tvf-matrix-wrap {display:grid;gap:8px;min-width:0;margin-top:16px}
+#policy-tree .tvf-matrix-wrap {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;margin-top:16px}
 #policy-tree .tvf-matrix-wrap h5 {margin:0;font-size:14.5px;font-weight:640}
 #policy-tree .tvf-matrix-scroll {min-width:0;overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md)}
 #policy-tree .tvf-matrix-scroll:focus-visible {outline:none;box-shadow:var(--ring)}
@@ -574,12 +575,13 @@ html[data-theme] main #policy-tree .tvf-card:focus-visible {outline:none;box-sha
 #policy-tree .tvf-matrix th, #policy-tree .tvf-matrix td {padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
 #policy-tree .tvf-matrix tbody tr:last-child > * {border-bottom:0}
 #policy-tree .tvf-matrix thead th {font:600 13px var(--mono);color:var(--muted);background:var(--panel-2)}
-#policy-tree .tvf-matrix th[scope=row] {display:flex;align-items:center;gap:8px;max-width:420px;text-align:left;font-weight:500}
+#policy-tree .tvf-matrix th[scope=row] {min-width:min(240px,62vw);white-space:normal;text-align:left;font-weight:500}
+#policy-tree .tvf-rule {display:flex;align-items:center;gap:8px;max-width:420px}
 #policy-tree .tvf-matrix thead th:first-child {text-align:left}
 #policy-tree .tvf-matrix .is-merge {background:color-mix(in srgb,var(--panel-2) 70%,transparent)}
 /* The rule's full wording wraps: a phone cannot show a hover title. */
-#policy-tree .tvf-matrix th[scope=row] {min-width:min(240px,62vw);white-space:normal}
-#policy-tree .tvf-rule-text {min-width:0;line-height:1.4}
+#policy-tree .tvf-rule-text {min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+#policy-tree .tvf-solo {min-width:0}
 #policy-tree .tvf-count {font-variant-numeric:tabular-nums;color:var(--muted)}
 #policy-tree .tvf-swatch {flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--tone)}
 #policy-tree .tvf-dot {display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--tone);vertical-align:middle}
@@ -600,5 +602,5 @@ html[data-theme] main #policy-tree .tvf-card:focus-visible {outline:none;box-sha
 @media (max-width:560px) {
   #policy-tree .tvf-measure {grid-template-columns:minmax(0,1fr);gap:4px}
   html[data-theme] main #policy-tree .tvf-card {width:118px}
-  #policy-tree .tvf-matrix th[scope=row] {max-width:180px}
+  #policy-tree .tvf-rule {width:min(60vw,240px)}
 }

@@ -6,10 +6,18 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 [Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
 
+## Decisions API follow-up · 21 December 2026
+
+[GenAI and MNIST results, run IDs and costs](docs/decisions-audit.md) · [Aggregate data](web/decisions-audit.json) · [Threshold replay](docs/zero-shot-baseline.md) · [How trees and graphs grow](docs/DESIGN-impurity-guided-growth.md)
+
+Open **Results → Findings** and choose a dataset. **Inspect runs** shows model settings, split fingerprints, coverage, error rates and estimated costs. The browser reads an aggregate report. Individual answers, source images, local notes and keys stay outside the report.
+
+Both Decisions APIs answered one direct question more accurately than they followed the fixed tree. On GenAI images, tuning Luna increased recall from 74% to 99% and false positives from 0% to 13%. A cutoff selected for accuracy can therefore fail a safety requirement. On MNIST, Gemini identified 185 digits directly and 120 through the tree. Both benchmarks have been reused. Treat these as exploratory results.
+
 ## Round one: tree versus graph (18 to 21 December 2026)
 
 - **Result so far.** One plain question per image, with no policy, scores as well as the hand-written policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 157 to 158 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy.
-- **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md). The Google Docs write-ups are linked from HANDOFF.md.
+- **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md).
 - **Gap.** The site's Run page still starts the July runner with the F1 gate, so these experiments ran from the command line. Every experiment should start from the site and stay traceable there. That is the next step.
 
 ## Website and demos
@@ -63,7 +71,7 @@ The rule counts every validation (gate) item, with gen_ai as the positive class 
 
 - FPR may rise by at most a fixed amount (`--gate-fpr-tol`, 0.03) as long as recall improves, and recall may fall by at most a fixed amount (`--gate-recall-tol`, 0.03) as long as FPR improves.
 - At least one of the two must strictly improve.
-- The same tolerance holds against the run’s starting policy, so small allowed regressions cannot add up over many cycles. Against the start, too, only one of the two may be worse at a time: a candidate below the start on recall and above it on FPR is refused (Attila, 20 December 2026: "Only allow regression in one dimension").
+- The same tolerance holds against the run’s starting policy, so small allowed regressions cannot add up over many cycles. Against the start, too, only one of the two may be worse at a time: a candidate below the start on recall and above it on FPR is refused.
 - The slack is never less than one image’s worth of the rate (`--gate-min-items 1`), and `--gate-rel-tol` can add a share of the value before (off by default).
 - The images the edit changed must lean right (paired flip check, `--gate-flip-alpha 0.10`). Rates on 100 gate images move in steps of 2 to 3 points, so a “gain” can be two or three images flipping by chance. The check counts only the gate images whose answer changed from wrong to right (good flips) or right to wrong (bad flips), and passes when a one-sided sign test gives p ≤ 0.10. Four good flips and no bad one pass (p 0.0625); three and none do not (p 0.125); five good and one bad do not (p 0.109). `1` turns it off.
 - Before that check, the flipped images are read twice more under both versions (`--gate-reask 2`), and each judge’s answer on them is its majority over the three readings. A flip that is the judge’s own noise rarely survives that. Only flipped images are re-read, so the extra cost is a few dozen calls per edit. `0` turns it off.
@@ -101,9 +109,9 @@ Each run summary has `drafter_funnel`, which counts where each cycle stopped: no
 
 Why a tree run is slower than a graph run, call by call, what changed (`--concurrency` is calls in flight per judge on the tree runner since PR 10 `5eefd1d`), and what turning Luna's reasoning off does: [docs/speed-tree-vs-graph.md](docs/speed-tree-vs-graph.md).
 
-### Iterations, cycles and the size of each step (Attila, 20 December 2026)
+### Iterations, cycles and the size of each step
 
-Attila (22:47 UTC): "only grow the policy as one or two rules at a time, per iteration of the 10 or 20 in the full cycle", and "we can have multiple cycles". The names used from here on:
+Each iteration should address one or two rules so reviewers can attribute a change in errors to a specific edit.
 
 | Name | What it is | How to set it |
 | --- | --- | --- |
@@ -111,9 +119,9 @@ Attila (22:47 UTC): "only grow the policy as one or two rules at a time, per ite
 | Cycle (full cycle) | One run of 10 or 20 iterations. | `--k-max 10` or `--k-max 20`. |
 | Multiple cycles | Runs chained one after another, each starting from the previous run's final version. | Graph arm: `--policy-version v<run>.<k>` of the previous run's last accepted version. Tree arm: `--init-tree` with the previous run's final tree. |
 
-How big a step should be. Each iteration should add one or two rules, so that every accepted step has one primary driver that explains its change in recall and FPR. In the graph arm, use `--max-changes 1` or `2` (the default 3 allows three node files per edit), and keep `--stack-size` at 1 or 2: the first stacked run of 20 December gated four file changes from three iterations at once, and when the gate rejected it nothing said which edit cost the images. The tree arm already adds one split per iteration.
+How big a step should be. Each iteration should add one or two rules, so that every accepted step has one primary driver that explains its change in recall and FPR. In the graph arm, use `--max-changes 1` or `2` (the experiment setting permits up to five changed files), and keep `--stack-size` at 1 or 2: the first stacked run of 20 December gated four file changes from three iterations at once, and when the gate rejected it nothing said which edit cost the images. The tree arm already adds one split per iteration.
 
-What each accepted step must show. Next to the 2D recall and FPR path (the gradient descent view), the site should show for every step the key rule learned (`cycle.learned` in the graph arm, the accepted question in the tree arm) and what it did: recall and FPR before and after on the validation set (`cycle.gate`), and the images it fixed and broke (`gate.flips`). Attila pointed to a recall versus FPR chart with the single-human baseline at the origin and the low-FPR, high-recall corner marked as the goal as a model for the view.
+What each accepted step must show. Next to the 2D recall and FPR path (the gradient descent view), the site should show for every step the key rule learned (`cycle.learned` in the graph arm, the accepted question in the tree arm) and what it did: recall and FPR before and after on the validation set (`cycle.gate`), and the images it fixed and broke (`gate.flips`). The chart shows FPR and the miss rate (1 − recall). Lower left means fewer errors of both kinds.
 
 Known gaps for 10 or 20 iterations: the training pool has 100 images, so at `--batch-n 20` every image has been used by iteration 5 and later batches repeat them (`sample_train_batch` tops up from used images; the tree arm stops proposing at a leaf once its images are used). The start check (`anchor`) compares with the start of the current run only, so chained cycles can drift by one tolerance per cycle unless the next run's anchor is set to the first run's start (not built).
 
@@ -161,7 +169,7 @@ The UI uses the RUSH HTTP server for run history, evaluation and labeling. The A
 
 The [model note](docs/model-check.md) records the official sources, the recommended defaults and the benchmark design. The catalog was checked against the provider pages on 18 December 2026. It holds the current OpenAI tiers (GPT 6 Luna, 6.1 Terra, 6.2 Sol and 6.3 Astra), the current Claude tiers (Haiku, Sonnet and Opus 5.5, and Fable 5.2) and the current Gemini tiers (3.5 Flash Lite, 3.8 Flash, Helium, 4 Neon and 4 Carbon) as hosted judges, drafters and critics. Gemini drafting accepts text only. Qwen3.8 27B and Qwen4 35B A3B are local judge candidates.
 
-The default panel is the cheapest judge from each provider: `openai/gpt-6-luna-low`, `anthropic/claude-haiku-5-5-low` and `google/gemini-3.1-flash-lite`. The experiment form drafts with `openai/gpt-6.2-sol-medium`. The build that went live on 18 December checked `google/gemini-helium-low` in the Gemini slot, at about six times the price per call. On 19 December Attila chose 3.1 Flash Lite as the default, the bare minimum to start testing. Google shuts it down on 7 May 2027 and names 3.5 Flash Lite as the successor. Both 3.5 Flash Lite and Helium stay selectable in the picker. None of the December additions has made a live call from this checkout yet, so run the smoke test in the [handoff](docs/ai-handoff/HANDOFF.md) before relying on them. The rest of the July panel (GPT 5.4 mini, Qwen2.5 VL 7B and Gemma 4) stays selectable for replays, and requests that name no drafter still fall back to GPT 5.5.
+The website starts with `openai/gpt-6-luna-low` and `google/gemini-3.1-flash-lite`. Haiku 5.5 remains selectable. The separate [third-vote experiment](scripts/score_graph_ties.py) calls it only on disagreements between two valid full-graph votes. Selecting a third judge on the regular panel runs that judge on every image. Local models are optional.
 
 For **two RTX 3090s**, test Qwen3.8 27B in place of Qwen2.5 VL 7B with Gemma 4 26B A4B QAT as the common second judge. Try Qwen4 separately across both cards. Confirm exact model IDs, vision projectors, device placement, JSON parsing and peak memory. Start at one request per model. Evaluate full and compressed prompts separately.
 

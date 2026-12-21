@@ -14,7 +14,17 @@ The repository is public. Keep personal names, home folders, host names and mach
 6. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm, `HANDOFF-ui-design-system.md` for the site, and `HANDOFF-impurity-growth.md` (on PR 10) for purity growth, boosting and forests.
 
-## Status (21 December 2026, 06:00 UTC)
+## Decisions follow-up · 21 December 2026
+
+**Latest code.** Start with [the eight-run audit](docs/decisions-audit.md), [the threshold replay](docs/zero-shot-baseline.md) and [how the tree and graph grow](docs/DESIGN-impurity-guided-growth.md). Code from PRs 10 and 16 was integrated selectively on top of PR 19. Compare outstanding diffs before bringing any further work over from those branches. The notes below marked 06:00 describe the earlier state.
+
+**Site.** Results → Findings has separate pages for GenAI images and MNIST digits. Inspect runs shows aggregates and links to replay code. All eight follow-up runs were started separately. They do not change the hosted job launcher. That worker still uses the older F1 gate. The interface reports the worker’s gate. The current command-line optimizers use the recall and false positive gates.
+
+**Experiment boundaries.** Tune on the 100-image development gate only. The reused 200-image benchmark is exploratory. The fresh final evaluation remains locked. A fall in either error rate can hide a rise in the other when summarized by F1. Show misses (1 − recall) against false positives with lower left as the goal, annotate the rule at each step, and retain the separate checks against the previous and starting policies. Keep the default 0.03 absolute tolerance with a one-item floor. Do not relax the paired flip check based on these replays.
+
+**Open work.** Make the current launcher record new runs on the site, retain audit records for historical one-off checks, and test the optional Haiku vote on fresh development data. Check the reliability of Gemini chat parsing before interpreting small routing gains. Local accelerators stay opt-in.
+
+## Historical status (21 December 2026, 06:00 UTC)
 
 **Live on the site.** Build `20261221-0147-f17f` (PR 13 at `054f241`), live since 01:47 UTC. Rollback: `20261220-2306-c8d9`. It has the new look; the Prompt lab (graph with its growth strip, decision tree, many trees and their merge, learning sandbox, audit trail, judge prompt); the Findings page, with each finding linked to its run; the plot of missed against false positives with the key rule behind each step; and the stove example on About. Runs on the site: the 20 December graph and tree runs, and the five-tree MNIST forest since 03:25 UTC. Finished runs publish every 15 minutes. A new build goes live only with the owner's word.
 
@@ -32,7 +42,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 - A third judge or a confidence-weighted tie-break; the cue bank for the graph arm; the first cycle's start as the anchor across chained cycles, and credit for each rule inside a stack.
 - A proposal funnel for the tree arms; the three accounting fixes; validation sets of 500 to 1,000 images; isolation-forest mining of hard items; stronger protection for paid runs started from the public site.
 
-## Pull requests
+## Pull requests at 06:00 UTC
 
 | PR | Branch | State | What it holds |
 | --- | --- | --- | --- |
@@ -46,7 +56,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 | 14 | `claude/project-thread-9sqwn2` | merged 21 Dec | These notes, EXPERIMENTS-AND-LEARNINGS.md, findings, architecture (docs only) |
 | 2, 4, 6, 8, 9, 11, 13 | | merged | Model catalog, site redesign, Prompt lab, Findings page, web app guide |
 
-All open PRs target `main`. For experiment work, branch from PR 10's branch and merge `main` (and PR 16's branch, for the baseline) into it as needed. For site work, branch from `main`. Merge, never rebase or force-push a branch another agent uses, and tell the branch's owner when you touch its files. Merging and releasing need the owner's word. Merging does not change the live site.
+Start new work from the latest `main`. Preserve other branches. A merge and a site deployment are separate events.
 
 ## How to run things
 
@@ -79,7 +89,7 @@ python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-p
 
 - **Everything through the site (first rule, 21 December).** Every experiment and finding, one-off checks included, is started from the web UI and leaves a run record that the site shows with its audit trail. A result that lives only in a command-line run folder or a chat message is not a finding yet.
 - **Gate:** recall and FPR are two gates with a fixed 0.03 tolerance each. One must improve and only one may get worse, per step and against the run's start. The gate is hard in every arm; a soft gate is opt-in for the boosted arm only. F1 stays only in the one-dimensional plots. In trust and safety work a rising FPR is the costly error.
-- **Plots:** keep the one-dimensional plots and the 2D plot of recall against FPR. Each step on the 2D path names the key rule that drove it (the primary driver).
+- **Plots:** keep the one-dimensional plots and the 2D plot of missed positives (1 − recall) against FPR. Each step on the 2D path names the key rule that drove it (the primary driver).
 - **Growth pace:** grow one or two rules per iteration, run 10 to 20 iterations per cycle, and allow several cycles in a row. In the code an iteration is a cycle (`k`) and a cycle is a run; see [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md).
 - **Names:** training; validation (the gate set, part of development); benchmark, or test (locked and read once at the end). Never call the benchmark "validation".
 - **Judges:** Gemini 3.1 Flash-Lite and GPT-6 Luna at low reasoning. No Gemini 3.5 Flash-Lite unless the owner asks. Terra costs about ten times Luna and is not a default. Drafter: GPT-6.3 Astra at medium. Image labels use reasoning off or the lowest setting, but trees keep Luna at low (see the findings).
@@ -89,17 +99,9 @@ python scripts/run_tree_experiment.py --area Generative_AI --models $M --split-p
 - **Write-ups** go to Google Docs in the owner's Drive; working notes go here.
 - **Pace:** few, bundled updates. Every status report labels each item as live on the site, built but not live, or not built.
 
-## Google Drive (the owner's Drive, not public)
+## Research documents
 
-| Document | Link |
-| --- | --- |
-| RUSH round one: analysis and next steps (summary, status, every run, tree against graph on quality, cost and time with figures; edited in place) | https://docs.google.com/document/d/1YTHoB2objmxZZgk0juiKLD9VyM9fKEV_1hcUSa6cJSw/edit |
-| RUSH tree versus graph: the story so far (the tests as one argument, models table, methodology; copy of `docs/tree-vs-graph-story.md`) | https://docs.google.com/document/d/15N6eIAP9UTX0sMgxZEP1BOYwSIENf4rk3FZDpyP4Uxs/edit |
-| RUSH tree versus graph learnings and next steps (20 December, with charts) | https://docs.google.com/document/d/1fGdkptz_DXofS8wFDKenLDJeuqqVyWKtnSX2g5_OM3U/edit |
-| RUSH trees versus knowledge graphs from binary labels, KDD 2027 research plan | https://docs.google.com/document/d/1TLTXC0WwVFvPg_a565ImDJaIXGvnfNWVUD_hHZdCLag/edit |
-| RUSH and the cost of a wrong label, KDD 2027 research plan | https://docs.google.com/document/d/1nNuMA5U4_rTF12GLU0XHjtwXfFFE-lqkgiEbD1jhi8Q/edit |
-
-Files named "Superseded draft..." in the same folder are older copies and safe to delete. The KDD 2027 abstract is due 18 January 2027 and the paper 25 January 2027 (AoE); which plan goes to that cycle is not decided.
+The analysis and research plan include plots of both datasets, routing costs and error tradeoffs. Keep their private links in local notes. The [public audit](docs/decisions-audit.md) is the source for sharing aggregate results.
 
 ## Next steps (round two: more tests, solidify the logic)
 
@@ -107,12 +109,12 @@ Files named "Superseded draft..." in the same folder are older copies and safe t
 1. **Use the plain question as the control.** Compare every policy and tree with the plain question asked of the same reader. On these areas the model's own judgment is the bar (GenAI 172 to 174, MNIST 169 to 194).
 2. **Test where a written policy should matter:** an area whose label is a local rule (adult or racy content) rather than a fact about the image. Then the priors 2x2 in PR 12 (rich or poor priors, tree or graph).
 3. **Grow from the prior.** Split off only the few images the plain question gets wrong (untried: count the minimum leaf size on the wrong images). Whether to loosen the flip check from p 0.10 is the owner's call: a split that fixed 5 images and broke 1 missed it at 0.109.
-4. **Fix the two-judge vote** with a third judge or a confidence-weighted tie-break. The owner has not chosen.
+4. **Check third votes.** Haiku 5.5 is an optional third voter on disagreements. Compare its gain and cost with leaving the case unresolved.
 5. **Better proposals:** the cue bank for the graph arm, and a drafter that reasons (`--drafter-effort high`).
 6. **Iterations and cycles as the owner described them:** 10 to 20 iterations of one or two rules each, chained into cycles. Build the anchor across cycles, credit for each rule in a stack, and the primary driver per step on the site.
 7. **Solidify the logic:** the three accounting fixes (benchmark runs recorded as development, system score and gate counting different judges, one judge's failed call letting the other decide alone); a proposal funnel for the tree arms; Luna on the Responses API with cache breakpoints. Add an offline test for each fix.
 8. **More data:** 500 to 1,000 validation images need new images (about 19,000 unused GenAI source images; the owner's OK first). MNIST has 1,000 ready.
-9. **Merge PRs 10, 12 and 16, and release `main` with PR 15,** when the owner says go.
+9. Review the remaining narrative and figures from PRs 10, 12 and 16 against the integrated code.
 10. Keep `test200` locked until the end.
 
 ## Notes log
@@ -121,3 +123,4 @@ Newest last. One entry per working session: date, who (Claude thread or Codex se
 
 - **2026-12-20 to 21, Claude (cloud thread "Write round one handoff and findings"), branch `claude/project-thread-9sqwn2`, docs only.** Wrote this file, the findings and the architecture note, and pointed AGENTS.md and the README here. Made the Google Docs (analysis, story) and kept them current, in place since the Google Docs connector was connected. Lesson: Drive's HTML import turns text between two dollar signs into an equation when the second sign follows a character, so write ", at $x" rather than "($x". No code changed and no paid call.
 - **2026-12-21 06:00 UTC, Claude (same thread and branch), docs only.** Added EXPERIMENTS-AND-LEARNINGS.md, rewrote this file shorter with the status after PR 7 merged, merged `main` into the branch, and added 21 December's tests to the findings and the analysis Doc. Merged PR 14 into `main` on the owner's request ("document and push to main"); the site thread merged PR 15 at the same time, not live yet. Left: everything under next steps.
+- **2026-12-21, Codex, `codex/decisions-audit` from `fd13840d`, runner revision `c016b1c0`.** Integrated the tree and graph growth code and Decisions clients in `pipeline/`, added runner and offline audit scripts, tests, ignore rules and the linked experiment notes. The Findings UI in `web/` separates datasets, distinguishes routing from tree traversal and shows all eight follow-up records. The report rebuilt byte for byte from private logs. Estimated usage was $1.3100284 across 3,466 calls. No new tree growth in this batch. The selected seed and merged tree were held fixed. Ran the offline Python suite with the two reserved-set checks deselected (1,263 passed, three skipped), nine Node tests, the foundation and sampler validators, and read-only browser checks across both demos and widths 320–1440. The last verified live build before this release was `20261221-0147-f17f`. Verify deployment separately. The hosted launcher and historical one-off imports remain open.

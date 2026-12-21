@@ -1,7 +1,7 @@
 """Per-item decision traces, their aggregate, and the escalation cascade.
 
 A tree decision is a path of yes/no answers. When the router reports a
-probability with each answer (the OpenAI Decisions API always does; the
+probability with each answer (Decisions predicates normally do, the
 LLM routers report their own estimate in the ``probability`` field), the
 path also carries a confidence. This module turns the answers a run already
 logged into:
@@ -27,11 +27,13 @@ from __future__ import annotations
 
 import json
 import math
+import operator
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from pipeline.scoring._common import ABSTAIN
 from pipeline.scoring.decision_quality_multiclass import compute_multiclass_metrics
+from pipeline.scoring.thresholds import best_cut, is_probability
 from pipeline.tree.answers import Answer
 from pipeline.tree.model import NO, UNKNOWN, YES, DecisionTree, child_id
 
@@ -45,6 +47,21 @@ DEFAULT_THRESHOLDS: tuple[float, ...] = (
     0.0, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 0.99, 1.0000001,
 )
 CONFIDENCE_KEYS = ("soft", "path", "min_step")
+# Unknown predictions count as errors. The normal ABSTAIN sentinel would
+# instead remove the item from the denominator of multiclass metrics.
+_UNANSWERED = "__unanswered__"
+
+
+def _defaulted(t: Mapping[str, Any]) -> bool:
+    return bool(t.get("n_defaulted") or any(s.get("defaulted") for s in t.get("path", ())))
+
+
+def _prediction(t: Mapping[str, Any], *, soft: bool = False) -> str:
+    """Retain the routing label in the trace, but never credit a guessed branch."""
+    if _defaulted(t):
+        return _UNANSWERED
+    label = (t["soft"] if soft else t).get("label")
+    return _UNANSWERED if label in (None, "", ABSTAIN) else str(label)
 
 
 def _round(value: float | None, digits: int = 6) -> float | None:
@@ -53,9 +70,9 @@ def _round(value: float | None, digits: int = 6) -> float | None:
 
 def branch_confidence(branch: str | None, p_yes: float | None) -> float | None:
     """Probability of the branch taken, from the router's P(yes)."""
-    if p_yes is None or branch not in (YES, NO):
+    if not is_probability(p_yes) or branch not in (YES, NO):
         return None
-    p = max(0.0, min(1.0, float(p_yes)))
+    p = float(p_yes)
     return p if branch == YES else 1.0 - p
 
 
@@ -82,8 +99,8 @@ def soft_label_distribution(
         row = rows.get(str(node.question_id))
         p_yes = None if row is None else row.probability
         answer = UNKNOWN if row is None else row.answer
-        if p_yes is not None and answer != UNKNOWN:
-            p = max(0.0, min(1.0, float(p_yes)))
+        if is_probability(p_yes) and answer in (YES, NO):
+            p = float(p_yes)
             split = {YES: p, NO: 1.0 - p}
         else:
             complete = False
@@ -120,7 +137,7 @@ def item_trace(
             "answer": step.answer,
             "branch": step.branch,
             "defaulted": step.defaulted,
-            "p_yes": _round(p_yes),
+            "p_yes": _round(p_yes) if is_probability(p_yes) else None,
             "branch_confidence": _round(conf),
             # A self-reported probability that points the other way.
             "inconsistent": conf is not None and conf < 0.5,
@@ -147,7 +164,7 @@ def item_trace(
         label_probs, top, soft_label = None, path_conf, decision.label
     needed = (
         list(tree.questions()) if ask_scope == "tree"
-        else [step.question_id for step in decision.path]
+        else list(dict.fromkeys(step.question_id for step in decision.path))
     )
     cost = 0.0
     n_answers = 0
@@ -165,7 +182,7 @@ def item_trace(
         "tree_fingerprint": tree.fingerprint(),
         "truth": truth,
         "label": decision.label,
-        "correct": None if truth is None else decision.label == truth,
+        "correct": None if truth is None else not decision.n_defaulted and decision.label == truth,
         "leaf_id": decision.leaf_id,
         "depth": decision.depth,
         "n_defaulted": decision.n_defaulted,
@@ -177,7 +194,7 @@ def item_trace(
             "label": soft_label,
             "confidence": _round(top),
             "complete": complete,
-            "correct": None if truth is None else soft_label == truth,
+            "correct": None if truth is None else not decision.n_defaulted and soft_label == truth,
         },
         "n_answers": n_answers,
         "cost_usd": _round(cost, 8),
@@ -186,6 +203,8 @@ def item_trace(
 
 def confidence_of(trace: Mapping[str, Any], key: str = "soft") -> float | None:
     """The number an escalation rule compares with its threshold."""
+    if _defaulted(trace):
+        return None
     if key == "soft":
         # Equals the path confidence when the soft decision is incomplete.
         return trace["soft"]["confidence"]
@@ -297,8 +316,8 @@ def aggregate(
                            "confidence_key": key, "models": {}}
     for model_id, rows in sorted(by_model.items()):
         scored = [t for t in rows if t.get("truth") is not None]
-        hard = label_metrics([(t["label"], t["truth"]) for t in scored], classes)
-        soft = label_metrics([(t["soft"]["label"], t["truth"]) for t in scored], classes)
+        hard = label_metrics([(_prediction(t), t["truth"]) for t in scored], classes)
+        soft = label_metrics([(_prediction(t, soft=True), t["truth"]) for t in scored], classes)
         nodes: dict[str, dict[str, Any]] = {}
         for t in rows:
             for step in t["path"]:
@@ -315,7 +334,7 @@ def aggregate(
                 node["_conf"].append(conf)
                 node["unsure"] += conf is None or conf < unsure_below
                 if t.get("correct") is not None:
-                    node["_correct"].append(bool(t["correct"]))
+                    node["_correct"].append(_prediction(t) == t["truth"])
         node_rows = []
         for node_id, node in sorted(nodes.items()):
             conf_vals, correct = node.pop("_conf"), node.pop("_correct")
@@ -334,7 +353,7 @@ def aggregate(
             leaf["n"] += 1
             leaf["_conf"].append(confidence_of(t, key))
             if t.get("correct") is not None:
-                leaf["_correct"].append(bool(t["correct"]))
+                leaf["_correct"].append(_prediction(t) == t["truth"])
         leaf_rows = []
         for leaf_id, leaf in sorted(leaves.items()):
             conf_vals, correct = leaf.pop("_conf"), leaf.pop("_correct")
@@ -357,7 +376,9 @@ def aggregate(
             "unsure_share": _round(
                 sum(1 for c in confs if c is None or c < unsure_below) / len(confs)
             ) if confs else None,
-            "items_with_default": sum(1 for t in rows if t["n_defaulted"]),
+            "items_with_default": sum(_defaulted(t) for t in rows),
+            "unanswered": sum(_prediction(t) == _UNANSWERED for t in scored),
+            "coverage": _mean(_prediction(t) != _UNANSWERED for t in scored),
             "items_with_error": sum(
                 1 for t in rows if any(s.get("error") for s in t["path"])
             ),
@@ -434,14 +455,14 @@ def cascade_curve(
         n_esc = n_fallback = 0
         for t in rows:
             conf = confidence_of(t, key)
-            cheap = t["soft"]["label"] if use_soft_label else t["label"]
+            cheap = _prediction(t, soft=use_soft_label)
             cost += float(t.get("cost_usd") or 0.0)
             label = cheap
             if (conf if conf is not None else 0.0) < threshold:
                 n_esc += 1
                 second = escalation.get(t["image_id"]) or {}
                 cost += float(second.get("cost_usd") or 0.0)
-                if second.get("label") is not None:
+                if second.get("label") not in (None, "", ABSTAIN):
                     label = str(second["label"])
                 else:
                     n_fallback += 1
@@ -454,6 +475,8 @@ def cascade_curve(
             "escalated": n_esc,
             "escalated_share": _round(n_esc / n) if n else None,
             "fallback": n_fallback,
+            "unanswered": sum(label == _UNANSWERED for label, _ in pairs),
+            "coverage": _mean(label != _UNANSWERED for label, _ in pairs),
             **label_metrics(pairs, classes),
             "cost_usd": _round(cost, 6),
             "cost_per_1k_decisions_usd": _round(cost / n * 1000, 4) if n else None,
@@ -471,9 +494,7 @@ def pick_threshold(curve: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | No
                                        r["cost_usd"]))[0]
 
 
-# Cut-offs on a soft label probability (binary tasks). Fine steps near zero:
-# the Decisions API gives most images a P(yes) of 0.00 to 0.08 (20 December
-# 2026), so a cut that matters can sit far below 0.5.
+# Retained for explicit replay of the original strict-greater-than grid.
 PROBABILITY_CUTS: tuple[float, ...] = (
     0.0, 0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.15, 0.2, 0.3, 0.4,
     0.5, 0.6, 0.7, 0.8, 0.9, 0.95,
@@ -481,10 +502,23 @@ PROBABILITY_CUTS: tuple[float, ...] = (
 
 
 def _positive_probability(t: Mapping[str, Any], positive: str) -> float | None:
-    probs = (t.get("soft") or {}).get("label_probs")
-    if not probs or t.get("truth") is None:
+    soft = t.get("soft") or {}
+    probs = soft.get("label_probs") or {}
+    if t.get("truth") is None or _defaulted(t) or soft.get("complete") is False:
         return None
-    return float(probs.get(positive, 0.0))
+    p = probs.get(positive)
+    return float(p) if is_probability(p) else None
+
+
+def probability_coverage(traces: Sequence[Mapping[str, Any]], positive: str) -> dict[str, Any]:
+    """Defaulted items are a subset of unanswered probability predictions."""
+    scored = [t for t in traces if t.get("truth") is not None]
+    n = len(scored)
+    usable = sum(_positive_probability(t, positive) is not None for t in scored)
+    return {"n": n, "n_usable": usable, "unanswered": n - usable,
+            "defaulted": sum(_defaulted(t) for t in scored),
+            "missing_truth": len(traces) - n,
+            "coverage": _round(usable / n) if n else None}
 
 
 def probability_auc(traces: Sequence[Mapping[str, Any]], positive: str) -> float | None:
@@ -504,30 +538,44 @@ def probability_auc(traces: Sequence[Mapping[str, Any]], positive: str) -> float
 
 def probability_cut_curve(
     traces: Sequence[Mapping[str, Any]], classes: Sequence[str], positive: str,
-    cuts: Sequence[float] = PROBABILITY_CUTS,
+    cuts: Sequence[float] | None = None, *, legacy_grid: bool = False,
 ) -> list[dict[str, Any]]:
-    """Binary tasks: label ``positive`` when soft P(positive) > cut, else the
-    other class. Reads the tree's probabilities instead of its yes/no answers,
-    at no extra cost. Pick the cut on gate items (:func:`pick_cut`)."""
+    """Evaluate soft probabilities at validation candidates or supplied cuts.
+
+    The default candidates are observed probabilities. For a benchmark,
+    always supply the frozen validation cuts. Missing scores stay wrong.
+    """
     others = [c for c in classes if c != positive]
     if len(classes) != 2 or len(others) != 1:
         raise ValueError("a probability cut needs a binary task with the positive class in it")
-    usable = [(p, t["truth"]) for t in traces
-              if (p := _positive_probability(t, positive)) is not None]
+    scored = [(_positive_probability(t, positive), t["truth"]) for t in traces
+              if t.get("truth") is not None]
+    usable = [p for p, _ in scored if p is not None]
+    if cuts is None:
+        cuts = PROBABILITY_CUTS if legacy_grid else sorted(set(usable))
     rows: list[dict[str, Any]] = []
+    meets = operator.gt if legacy_grid else operator.ge
     for cut in cuts:
-        pairs = [(positive if p > cut else others[0], truth) for p, truth in usable]
+        pairs = [(_UNANSWERED if p is None else
+                  positive if meets(p, cut) else others[0], truth)
+                 for p, truth in scored]
         rows.append({"cut": cut, "n_usable": len(usable), "n_traces": len(traces),
+                     "unanswered": len(scored) - len(usable),
+                     "right": sum(pred == truth for pred, truth in pairs),
                      **label_metrics(pairs, classes)})
     return rows
 
 
-def pick_cut(curve: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    """Best accuracy (then macro F1). When several cuts tie, the middle one
-    of the tied run, so the pick does not sit on the edge of a cliff."""
-    rows = [r for r in curve if r.get("accuracy") is not None]
+def pick_cut(curve: Sequence[Mapping[str, Any]], *,
+             legacy_grid: bool = False) -> Mapping[str, Any] | None:
+    """Apply the direct baseline's validation tie rule, or replay the old grid."""
+    rows = [r for r in curve if r.get("accuracy") is not None and r.get("n_usable", 1)]
     if not rows:
         return None
+    if not legacy_grid:
+        rows.sort(key=lambda r: r["cut"])
+        cut = best_cut([r["cut"] for r in rows], [r.get("right", r["accuracy"]) for r in rows])
+        return next(r for r in rows if r["cut"] == cut)
     best = max((r["accuracy"], r["macro_f1"] or 0.0) for r in rows)
     tied = [r for r in rows if (r["accuracy"], r["macro_f1"] or 0.0) == best]
     return tied[(len(tied) - 1) // 2]
@@ -553,6 +601,7 @@ __all__ = [
     "PROBABILITY_CUTS",
     "pick_cut",
     "probability_auc",
+    "probability_coverage",
     "probability_cut_curve",
     "soft_label_distribution",
     "write_traces",

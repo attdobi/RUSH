@@ -181,9 +181,6 @@
 
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // "openai/gpt-5.4-mini-low" reads "GPT-5.4 mini, low": the catalog's display name, the
-  // reasoning effort when the id names one, and "local GPU" for a model on the workstation.
-  // The full id stays in the title (Attila, 2026-12-20: the raw ids were not user friendly).
   const EFFORT = /-(none|minimal|low|medium|high|xhigh)$/;
   function modelName(id) {
     const text = String(id ?? '');
@@ -324,8 +321,8 @@
 
   const { panels } = window.RushCatalog;
   const panelHints = {
-    default: 'One fast judge per provider for routine comparisons.',
-    extended: 'Adds Terra for visual reasoning and Sonnet for a second reading of the rules.',
+    default: 'GPT-6 Luna and Gemini 3.1 Flash-Lite judge each item.',
+    extended: 'Adds Haiku, Terra and Sonnet for five independent judgments.',
     frontier: 'Astra, Opus and Carbon for difficult cases. Check the higher cost before starting.'
   };
 
@@ -525,19 +522,10 @@
     return neg.length === 1 ? keys.find((key) => key !== neg[0]) : null;
   }
 
-  // Run picker words (Attila, 2026-12-20: "Are these the latest runs?"). A run reads by its date,
-  // newest first; runs older than 30 days sit under their own heading, and their page says which
-  // judges they used, since the models on offer have changed since.
   const OLD_RUN_DAYS = 30;
   const runDate = (e) => { const t = Date.parse(e?.started_at || ''); return Number.isFinite(t) ? new Date(t) : null; };
   const isOldRun = (e) => { const d = runDate(e); return !!d && Date.now() - d.getTime() > OLD_RUN_DAYS * 864e5; };
   const STATUS_WORD = { completed: 'finished', running: 'running', stopped: 'stopped', failed: 'failed', open: 'running', unfinished: 'unfinished' };
-  // A record can say "running" long after its job died: the server marks such a run `stalled`
-  // (a dead job, or no change for two hours) with the time of its last update. The page calls it
-  // unfinished (Attila, 2026-12-20, on July's MNIST run #10: "It says running"). Cycles keep
-  // their recorded status; a cycle left open in an unfinished run reads "did not finish".
-  // The pickers leave unfinished runs out (Attila, 22:04 UTC, on that run's "did not finish"
-  // card: "just toss it"); the wording stays for a run that stalls while its page is open.
   const shownRun = (e) => e?.status !== 'unfinished';
   function settleRun(e) {
     if (e && e.stalled && (e.status === 'running' || e.status === 'open')) {
@@ -890,10 +878,6 @@
     if (!state.kgManual || state.kgCycleK === null || !ks.includes(state.kgCycleK)) {
       state.kgCycleK = ks[ks.length - 1];
     }
-    // How the graph grew (Attila, 2026-12-20 22:04 UTC, after the trees' strip: "We'll also have one
-    // for the KG growth"): one card per closed cycle with a small drawing of the graph in force
-    // after it, its new nodes marked, the gate's numbers, and why a dropped edit was dropped.
-    // Cards keep the stepper's classes and data-kg-k, so picking one steps the graph as before.
     const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
     const chips = cycles.map((c, i) => {
       const accepted = c.status === 'accepted';
@@ -1920,11 +1904,6 @@
     });
   }
 
-  // The 2D view (Attila, 2026-12-20: "multi objective gradient descent (here it's 2D … fpr and
-  // recall… or only f1 if the user chooses. But by default 2d)"). The plot is the Prompt lab Audit's
-  // own (audit.js mountTrade), so both places show the same points, the gate's own numbers for the
-  // panel. Returns true when it drew; a run with no recall and false positive scores falls back to
-  // the one-metric chart with a note.
   function renderTradeView() {
     const tradeHost = $('#experimentTrade');
     const chartHost = $('#experimentChart');
@@ -2161,10 +2140,6 @@
     window.setTimeout(() => row.classList.remove('is-picked'), 2200);
   }
 
-  // One short table: recall, false positives and macro F1 per judge, for the policy in force at
-  // the end against the start (Attila, 2026-12-20: the seven-number cards full of dashes were
-  // "not user friendly or clear at all"). A judge with nothing stored is left out; with nothing
-  // at all the section hides.
   function renderJudgeTable() {
     const host = $('#experimentJudgeTable');
     const section = host?.closest('.hx-block');
@@ -2926,10 +2901,6 @@
       title="Node health across this run's training batches: cited by WRONG votes ${health.wrong}× vs right ${health.right}× (${pct} wrong · ${health.models} judge${health.models === 1 ? '' : 's'} misled). ${esc(HINT_TIP[health.hint] || '')}">${esc(health.hint)} · ${health.wrong}✗/${health.right}✓</span>`;
   }
 
-  // Node health lives in two quiet places instead of a strip over the diff
-  // panel (Attila 2026-07-09: distracting under v0 baselines): a chip on each
-  // changed node's card, and the Guideline-details panel when a node is
-  // clicked in the policy graph — published here for policy-graph.js.
   function publishNodeHealth(healthByNode) {
     const out = {};
     Object.entries(healthByNode).forEach(([id, h]) => {
@@ -3081,6 +3052,15 @@
       stats = await window.rushApiGetJson(`/api/area-stats?demo=${encodeURIComponent(activeDemoId())}`);
     } catch (err) { /* fall back to the static defaults above */ }
     if (!stats || activeDemoId() !== (genai ? 'genai' : 'mnist')) return;
+    const objective = stats.default_gate_objective;
+    const rule = {
+      macro_f1: ['Macro F1', 'This launcher uses the older macro F1 rule. An edit can pass even if false positives rise.'],
+      recall_fpr: ['Recall and FPR', 'The research gate requires higher recall or fewer false positives, limits losses on the other rate and checks the changed answers.']
+    }[objective];
+    if (rule) {
+      $('#gateDefaultSummary').textContent = rule[0];
+      $('#gateDefaultHelp').textContent = rule[1];
+    }
     const pool = Number(stats?.splits?.dev_golden) || 0;
     if (genai && pool > 0) {
       // Half the pool tests, the rest is the train pool; clamp to the
@@ -3286,7 +3266,6 @@
       }
       describeRoles();
     };
-    // Images are the default (Attila, 2026-12-20); remember an explicit pick across a Gemini detour.
     state.drafterInputChoice = $('#experimentDrafterContext')?.value || 'text_and_images';
     $('#experimentDrafterContext')?.addEventListener('change', (event) => { state.drafterInputChoice = event.target.value; describeRoles(); });
     $('#experimentDrafterModel')?.addEventListener('change', syncDrafterInputForModel);
@@ -3309,13 +3288,6 @@
     loadList();
   }
 
-  // The Prompt lab's audit trail (audit.js) reads the selected run and draws with these.
-  // It only reads: every request it makes is a GET.
-  // Where the graph version on screen came from (Attila, 2026-12-20: the Prompt lab "is the core of
-  // the demo"; examples and learned policies must not be confused). A version a kept edit made is
-  // "Learned in Run #N, cycle K"; one no run on this site made is the starting policy or a hand edit.
-  // The versions API has no origin, so the run records say it: the picked run first, then the details
-  // of the area's other runs that kept an edit (fetched once each).
   const originCache = {};
   async function versionOrigin(version) {
     const runs = state.list.filter((e) => e.accepted > 0 || e.current_version === version);
