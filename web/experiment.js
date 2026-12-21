@@ -637,6 +637,7 @@
   let askedRun = (() => {
     try { return new URLSearchParams(window.location.search).get('run'); } catch (err) { return null; }
   })();
+  let firstList = true;
   async function loadList(preserveSelection = true) {
     let payload;
     try {
@@ -664,6 +665,9 @@
       if (state.list.some((e) => e.experiment_id === askedRun)) select.value = askedRun;
       askedRun = null;
     }
+    // A page opened at #run-history (a Findings link, a bookmark) lands on the run once it is drawn.
+    const landOnRun = firstList && location.hash === '#run-history';
+    firstList = false;
     // A run the SME just started wins the selection the moment it appears.
     if (state.pendingRunNumber !== null) {
       const started = state.list.find((e) => e.run_number === state.pendingRunNumber);
@@ -683,6 +687,9 @@
     renderPanelSummary();
     if (select.value) {
       await loadDetail(select.value);
+      // The blocks above the run history fill in after the page has scrolled to it, which pushes
+      // the picked run down the screen (on a phone, off it). Land on it again once it is drawn.
+      if (landOnRun) document.getElementById('run-history')?.scrollIntoView({ block: 'start' });
     } else {
       state.current = null;
       renderDetail();

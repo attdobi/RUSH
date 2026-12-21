@@ -577,7 +577,9 @@ html[data-theme] main #policy-tree .tvf-card:focus-visible {outline:none;box-sha
 #policy-tree .tvf-matrix th[scope=row] {display:flex;align-items:center;gap:8px;max-width:420px;text-align:left;font-weight:500}
 #policy-tree .tvf-matrix thead th:first-child {text-align:left}
 #policy-tree .tvf-matrix .is-merge {background:color-mix(in srgb,var(--panel-2) 70%,transparent)}
-#policy-tree .tvf-rule-text {min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The rule's full wording wraps: a phone cannot show a hover title. */
+#policy-tree .tvf-matrix th[scope=row] {min-width:min(240px,62vw);white-space:normal}
+#policy-tree .tvf-rule-text {min-width:0;line-height:1.4}
 #policy-tree .tvf-count {font-variant-numeric:tabular-nums;color:var(--muted)}
 #policy-tree .tvf-swatch {flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--tone)}
 #policy-tree .tvf-dot {display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--tone);vertical-align:middle}

@@ -131,3 +131,77 @@
   .fx-table {font-size:12px}
   .fx-table th,.fx-table td {padding:5px 3px}
 }
+
+/* Tree against knowledge graph: one row per method, one bar cell per measure (each measure on its
+   own scale from zero). The graph and tree tones match the benchmark chart above. */
+.fx-vs-title {margin:18px 0 8px;font-size:15px;font-weight:640;color:var(--text)}
+.fx-vs-title:first-of-type {margin-top:4px}
+.fx-vs-table {display:grid;gap:0;min-width:0}
+.fx-vs-row {
+  display:grid;grid-template-columns:minmax(0,1.25fr) repeat(var(--cols),minmax(0,1fr));align-items:center;gap:6px 16px;
+  padding:10px 0;border-top:1px solid var(--line);
+}
+.fx-vs-row.is-graph {--tone:var(--nav-ink)}
+.fx-vs-row.is-tree {--tone:var(--warm-ink)}
+.fx-vs-headrow {padding:0 0 8px;border-top:0}
+.fx-vs-headrow span {display:grid;gap:1px;font-size:13px;color:var(--text)}
+.fx-vs-headrow small {font-size:11.5px;color:var(--muted)}
+.fx-vs-name {display:grid;gap:2px;min-width:0;font-size:14px;line-height:1.35;color:var(--text)}
+.fx-vs-name b {font-weight:600}
+.fx-vs-name small {font-size:12px;line-height:1.4;color:var(--muted)}
+.fx-vs-cell {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-width:0}
+.fx-vs-label {display:none}
+.fx-vs-cell .fx-bar-track {height:10px}
+.fx-vs-cell .fx-bar-track::after {display:none}
+.fx-vs-value {font-size:14px;font-weight:620;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text)}
+.fx-vs-value small {font-weight:450;color:var(--muted)}
+.fx-vs-links {margin-top:10px}
+.fx-method {margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.fx-method summary {cursor:pointer;font-size:14px;font-weight:620;color:var(--text)}
+.fx-method > div {display:grid;gap:8px;margin-top:8px;font-size:13.5px;line-height:1.55;color:var(--muted)}
+.fx-method p {margin:0;text-wrap:pretty}
+.fx-method b {color:var(--text);font-weight:600}
+.fx-method a {display:inline-flex;align-items:center;gap:4px;color:var(--nav-ink);font-weight:600}
+.fx-method a .glyph {width:14px;height:14px}
+@media (max-width:720px) {
+  .fx-vs-headrow {display:none}
+  .fx-vs-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+  .fx-vs-name {grid-column:1/-1}
+  .fx-vs-cell {grid-template-columns:minmax(0,1fr) auto}
+  .fx-vs-label {display:block;grid-column:1/-1;font-size:11.5px;color:var(--muted)}
+}
+.fx-vs .fx-untracked {margin:8px 0 0;color:var(--muted)}
+.fx-legend .is-question,.fx-vs-row.is-question {--tone:color-mix(in srgb,var(--muted) 85%,var(--text))}
+.fx-vs-row.is-graph {--tone:var(--nav-ink)}
+.fx-vs-row.is-tree {--tone:var(--warm-ink)}
+.fx-vs-title small {display:block;margin-top:2px;font-size:12.5px;font-weight:450;color:var(--muted)}
+.fx-story {padding:clamp(16px,2.4vw,24px);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel-2)}
+.fx-story h3 {margin:0 0 10px;font-size:clamp(17px,1.5vw,20px);font-weight:650;letter-spacing:-.01em;color:var(--text)}
+.fx-story ol {display:grid;gap:8px;margin:0;padding-left:22px;font-size:14.5px;line-height:1.55;color:var(--muted)}
+.fx-story b {color:var(--text);font-weight:620}
+
+/* Exact model ids: under each method's name, and the models table in "How this was measured". */
+.fx-vs-name .fx-vs-model {font:500 11.5px/1.35 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.fx-models {margin:4px 0 12px}
+.fx-models caption {text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:0 8px 6px}
+.fx-models th,.fx-models td {text-align:left;white-space:normal;vertical-align:top}
+.fx-models code {font-size:12px;overflow-wrap:anywhere}
+.fx-models a {white-space:nowrap}
+.fx-models a + a {margin-left:6px}
+@media (max-width:720px) {
+  .fx-models,.fx-models caption,.fx-models tbody,.fx-models tr,.fx-models th,.fx-models td {display:block}
+  .fx-models thead {display:none}
+  .fx-models tr {padding:8px 0;border-bottom:1px solid var(--line)}
+  .fx-models th,.fx-models td {border:0;padding:1px 8px}
+  .fx-models td:last-child {font-size:12px;color:var(--muted)}
+}
+/* One scale per column: the value takes a fixed width, so every bar track in a column is the same length. */
+.fx-vs-cell {grid-template-columns:minmax(0,1fr) 5.4em}
+.fx-vs-value {text-align:right}
+@media (max-width:440px) {
+  /* Narrow phones: the value sits beside its label and the bar takes the cell's full width. */
+  .fx-vs-cell {grid-template-columns:minmax(0,1fr) auto;align-items:end}
+  .fx-vs-cell .fx-vs-label {grid-column:1;grid-row:1}
+  .fx-vs-cell .fx-vs-value {grid-column:2;grid-row:1}
+  .fx-vs-cell .fx-bar-track {grid-column:1/-1;grid-row:2}
+}
