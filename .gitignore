@@ -64,3 +64,6 @@ data/tree-experiments/
 data/tree-forests/
 data/kg-subgraph/
 data/tie-breaks/
+
+# Private role assignments and cross-run exclusion lists.
+data/split-plans/local/

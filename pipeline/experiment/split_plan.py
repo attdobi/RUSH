@@ -302,8 +302,11 @@ def save_split_plan(plan: Mapping[str, Any], path: Path | str) -> Path:
     return out
 
 
-def load_split_plan(path: Path | str, records: Sequence[Any] | None = None) -> dict[str, Any]:
+def load_split_plan(path: Path | str, records: Sequence[Any] | None = None, *,
+                    score_benchmark: bool = False) -> dict[str, Any]:
     plan = json.loads(Path(path).read_text(encoding="utf-8"))
+    if score_benchmark and plan.get("development_only"):
+        raise ValueError("Development-only plan cannot score a benchmark during growth")
     validate_split_plan(plan, records)
     return plan
 
@@ -316,6 +319,7 @@ def plan_summary(plan: Mapping[str, Any]) -> dict[str, Any]:
         "seed": plan.get("seed"),
         "pool_split": plan.get("pool_split"),
         "validation_split": plan.get("validation_split"),
+        **({"development_only": True} if plan.get("development_only") else {}),
         "fit_n": len(plan.get("fit_ids") or []),
         "gate_n": len(plan.get("gate_ids") or []),
         "validation_n": len(plan.get("validation_ids") or []),

@@ -838,7 +838,7 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 2
         try:
-            split_plan = load_split_plan(args.split_plan, load_records(manifest))
+            split_plan = load_split_plan(args.split_plan, load_records(manifest), score_benchmark=args.validation_final)
         except (OSError, ValueError) as exc:
             print(f"[experiment] bad --split-plan: {exc}", file=sys.stderr)
             return 2
