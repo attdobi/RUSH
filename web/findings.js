@@ -28,7 +28,7 @@
       body: [
         'The control we should have run first. The model already knows what a digit is and roughly what an AI image looks like, so a written policy has to beat its own judgment, not only the other policy.',
         'The fair test of the graph keeps the reader fixed: the same two chat judges, in the same call shapes, with the policy text replaced by the one question. On GenAI the graph helps Gemini (174 against 162, mostly fewer false alarms) and hurts Luna (137 to 150 against 167, it calls far fewer images AI). On MNIST it adds nothing for either (Gemini 185 against 187, Luna 192 to 194 against 194).',
-        'The rest of the labeler instructions stayed in the prompt, so this isolates the policy text, not the whole prompt. Next: a tree grown from the plain question that adds rules only where it errs.'
+        'The rest of the labeler instructions stayed in the prompt, so this isolates the policy text, not the whole prompt. A tree grown from the plain question then accepted no rule (see “Growing from the plain question”).'
       ], untracked: 'zero-shot runs zs-20261221T040654-7acf94, zs-20261221T040705-f5a1b6, zs-20261221T040719-308bcf and zs-20261221T040725-519bbf (Decisions API) and 20261221T042653-41a64db9 and 20261221T042849-2a14a703 (chat judges) are not shown on the site yet.' },
     { group: 'held', title: 'Knowledge graph against decision tree', result: 'The graph read by Gemini got 174 of 200 GenAI benchmark images right, the seed tree 157 and the grown tree 151.',
       body: [
@@ -67,6 +67,13 @@
       body: ['Images are never cropped. A shortcut check now decides whether a rule like this really helps to classify.'],
       runs: [['tree', 'texp-20261220T063458-d47958', GENAI]] },
 
+    { group: 'not', title: 'Growing from the plain question', result: 'A tree that starts from the plain question, asked as nine yes or no digit steps, accepted no rule in 15 iterations on 1,000 validation images. It got 177 of 200 benchmark digits; the same API asked “which digit?” once gets 185.',
+      body: [
+        'The tree version of the stove: keep the fundamental rule, learn the exceptions. The reader was Google’s Decisions API (gemini-decision-2), the drafter gpt-6.3-astra; 500 training and 1,000 validation images, so the gate could see a gain of about one point. $3.07 and under 10 minutes for 15 iterations, against about 32 minutes per tree for the chat-judge forest.',
+        'Size was not the limit. The start tree is right so often that a leaf holds only 2 to 12 wrong training images, and of 189 candidate rules, 118 changed no label or left a side with fewer than 3 images. At the gate, 6 of 7 candidates moved about as many validation digits the wrong way as the right way.',
+        'One rule looked real (“a single unbranched stroke from top to bottom” at the leaf for 1): it fixed 5 digits and broke 1, a flip test p of 0.109 against the 0.10 bar. A looser bar would have let it in; that trade of safety for growth is an open choice.',
+        'Splitting the one question into nine steps already costs 8 digits (177 against 185).'
+      ], runs: [['tree', 'texp-20261221T043529-a24860', MNIST]] },
     { group: 'not', title: 'Drafter fixes', result: 'Drafts stopped doing harm but stayed too small: 0 of 5 edits kept, all within chance.',
       body: [
         'Feedback with the gate rule, contrast examples and a training screen with one redraft. Each gated edit held or raised recall with false positives flat, but moved a net 0 to 5 of 200 images.',
@@ -143,7 +150,8 @@
       { name: 'Best tree, walked by Gemini', model: M.gem, group: 'tree', right: 153, rightNote: 'the model-written merge of five trees', usd: 1.04, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
       { name: 'Best tree, walked by Luna', model: M.luna, group: 'tree', right: 134, rightNote: 'the same merge', usd: 0.50, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
       { name: 'Best tree, Google Decisions API', model: M.gdec, group: 'tree', right: 120, rightNote: 'the same merge', usd: 0.161, wall: 9.2, untracked: NOT_SHOWN_DEC },
-      { name: 'Best tree, OpenAI Decisions API', model: M.odec, group: 'tree', right: 48, rightNote: 'the fitted merge; 34 on the model-written one', usd: 0.084, wall: 12.5, untracked: NOT_SHOWN_DEC }
+      { name: 'Best tree, OpenAI Decisions API', model: M.odec, group: 'tree', right: 48, rightNote: 'the fitted merge; 34 on the model-written one', usd: 0.084, wall: 12.5, untracked: NOT_SHOWN_DEC },
+      { name: 'Tree grown from the plain question, Google Decisions API', model: M.gdec, group: 'tree', right: 177, rightNote: 'nine yes or no steps, no rule accepted; its time is inside the run’s 9.5 min', usd: 0.155, wall: null, run: ['tree', 'texp-20261221T043529-a24860', MNIST], short: 'Tree from the plain question' }
     ] }
   ];
   const GROWING = [
@@ -155,7 +163,8 @@
     { name: 'Graph, MNIST, 5 iterations', group: 'graph', cost: 0.79, wall: 236, kept: 'no edit drafted', run: ['graph', 'exp-20261220T182042-03c0a1', MNIST], short: 'MNIST graph' },
     { name: 'Graph, MNIST, 2 iterations', group: 'graph', cost: 1.55, wall: 500, kept: 'kept 0 edits', run: ['graph', 'exp-20261220T184803-5751ee', MNIST], short: 'MNIST graph' },
     { name: 'Graph, MNIST, 3 iterations, stacked', group: 'graph', cost: 2.22, wall: 629, kept: 'kept 0 edits', run: ['graph', 'exp-20261220T210144-9cc0f1', MNIST], short: 'MNIST graph, stacked' },
-    { name: 'Five trees and two merges, MNIST', group: 'tree', cost: 9.85, wall: 12751, kept: '12 splits in 39 iterations', run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Five trees' }
+    { name: 'Five trees and two merges, MNIST', group: 'tree', cost: 9.85, wall: 12751, kept: '12 splits in 39 iterations', run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Five trees' },
+    { name: 'Tree from the plain question, MNIST, 15 iterations, 1,000 validation', group: 'tree', cost: 3.07, wall: 567, kept: 'kept 0 splits (Google Decisions API reader)', run: ['tree', 'texp-20261221T043529-a24860', MNIST], short: 'Tree from the plain question' }
   ];
   const money = (v) => `$${v.toFixed(v < 1 ? 3 : 2).replace(/0$/, '')}`;
   const duration = (s) => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${(s / 60).toFixed(1)} min` : `${(s / 3600).toFixed(1)} h`;
@@ -173,7 +182,7 @@
     ['Can either one learn?', 'Barely: six graph runs kept 1 edit in 26 iterations, two GenAI tree runs 2 splits in 10. With 100 to 200 validation images the gate cannot tell a small gain from reading noise.'],
     ['Cost and speed of labeling', 'A tree is not cheaper to use. Walked by the chat judges it is the slowest and dearest way to label; walked by a Decisions API it costs about what Luna reading the whole graph does.'],
     ['The control: one plain question', 'Asked once per image with no policy, a Decisions API matches the graph and beats every tree, at the lowest cost and in seconds. With the reader held fixed, the graph helps Gemini on GenAI (174 against 162), hurts Luna (137 to 150 against 167) and adds nothing on MNIST.'],
-    ['Next: grow from the prior', 'Start a tree from the plain question and let the drafter add only the rules where it errs, with 1,000 validation images so the gate can see a gain of about 1 point.']
+    ['Grow from the prior', 'A tree that starts from the plain question (nine yes or no digit steps, 1,000 validation images) accepted no rule in 15 iterations: 177 of 200 against 185 for the one question. The model’s own judgment left little for a narrow visual rule to fix.']
   ];
   // A small-multiples table: one row per method, one bar cell per measure, each measure on its own
   // scale from zero. On a phone each row becomes a card with its measures two by two.
@@ -235,7 +244,7 @@
 
   host.innerHTML = `
     <div class="section-head compact">
-      <p class="eyebrow">Findings, round one: 18 to 20 December 2026</p>
+      <p class="eyebrow">Findings, round one: 18 to 21 December 2026</p>
       <h2 id="findings-title">What the experiments <em>found</em></h2>
       <p>We grew a written policy two ways, as a knowledge graph and as a decision tree, on GenAI images and MNIST digits, with two low-cost AI judges (Gemini 3.1 Flash-Lite and GPT-6 Luna) and a strict gate on recall and false positives. Here is what held up, what did not, and what comes next.</p>
       <p>Each finding says whether its run is on this site, where every step can be audited. Findings from one-off tests are marked as not yet traceable; from the next round, every experiment runs through this site.</p>
