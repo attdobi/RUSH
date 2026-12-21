@@ -4,6 +4,20 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## Learning follow-up on 21 December 2026
+
+The [experiment plan](docs/experiment-plan.md) defines the primary comparison. The [gate review](docs/drafter-and-gate.md) separates training failures from validation failures. These were development experiments. No score from the fresh protected set is reported.
+
+| GenAI run | Question | Result | Estimated cost |
+| --- | --- | --- | ---: |
+| `texp-20261221T150502-954cfa` | Can the two Decisions readers grow the seed tree? | 34 candidate evaluations, including repeats. 13 had too little branch support. Zero splits reached validation. | $0.8401 |
+| `texp-20261221T152028-e25a84` | What if the writer knows the branch limits? | 31 candidate evaluations, eight with too little support. Zero reached validation. | $0.7984 |
+| `exp-20261221T151534-722bba` | Do visual, single-edit KG proposals survive rechecks? | 62 images across five drafts. Four passed training, zero passed validation. Stopped before the benchmark. | $2.8028 |
+
+The two tree runs each scored 105/200 for Luna and 114/200 for Gemini Decision 2 on the reused pilot set. The number of candidate evaluations satisfying both the separation and agreement targets fell from 3/34 to 1/31. Fewer undersized branches alone did not produce a better tree.
+
+The 23-run role audit found 12 of run 8’s 100 validation examples and 29 of the old expanded set’s 200 had previously been training examples. Two training examples had previously been used for validation. A replacement development plan removes the crossovers and locks out benchmark scoring in the KG and tree drivers. No earlier pilot is reclassified as a clean test.
+
 ## Follow-up on 21 December 2026
 
 The [eight-run audit](docs/decisions-audit.md) adds 3,466 calls and an estimated $1.31, separate from the round-one figures below. Results → Findings gives each dataset its own run ledger. The same benchmark images were read again. The reserved final set stayed closed.

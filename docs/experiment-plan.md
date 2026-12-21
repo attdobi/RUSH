@@ -1,0 +1,35 @@
+# Do learned rules improve decisions?
+
+**The pilot has not established a repeatable gain.** The next experiment asks whether a policy edited from labeled examples helps the same reader catch more errors on unseen cases while keeping false alarms under control. The protected test stays closed until the comparison is frozen.
+
+## Keep the comparisons separate
+
+| Question | What changes | What stays fixed |
+| --- | --- | --- |
+| **Did we learn?** | Starting policy → retained policy | Reader, API, image set, call grouping, thresholds and scoring |
+| Does a policy help at all? | Direct question → starting or retained policy | Reader, API, examples, output format and call grouping |
+| Do stronger priors help? | A local cue → a rule explaining the visual relationship and when it breaks | Training evidence, model, evaluation and budget |
+| Does the representation matter? | The same rules in a KG or a tree | Rule content and reader. Report different API implementations separately. |
+| Can routing save money? | Full KG → selected nodes | Reader and policy. Count the router in cost, latency and error rates. |
+| Does changing a cutoff help? | Decision threshold alone | All prompts, rules and stored scores |
+
+A direct question through Decisions and one through a standard model API are separate controls. The standard model generates a label and explanation. The Decisions reader returns choices or scores. A stronger KG result with different readers cannot establish a structural advantage.
+
+## Next development comparison
+
+1. **Freeze roles.** The replacement GenAI plan uses 80 training images and 200 validation images, balanced by class. It excludes earlier training from validation and earlier validation from training. The recorded roles in 23 local experiments show zero reversals against this plan by ID. The builder also checks recorded content hashes. Audit source families, perceptual duplicates and any unlogged exposure before a final study.
+2. **Hold inputs constant.** Start from KG v0.1 with Astra medium. Compare four training batches of 20 with two of 40 in the same seeded order. Cap the writer at ten examples needing attention and five correct examples. Keep one changed file and one proposal per iteration. The larger schedule has fewer update opportunities, so compare total calls and dollars alongside quality. Verify actual API grouping from call logs.
+3. **Separate the units.** In both schedules the standard readers use up to ten images per call for GPT-6 Luna low and one for Gemini 3.1 Flash-Lite. The batch of 20 or 40 supplies the examples for a learning iteration. The drafter sees a selection. A Decisions tree can ask several questions about one image together.
+4. **Measure change.** Use the same numerical gate for both schedules and log any reviewer veto. Keep the three-percentage-point tolerances with a one-item floor, the starting-policy check and paired rechecks. Re-read an unchanged policy to estimate noise. Report every attempt, including edits that failed on training. No retained change means no new policy to credit.
+5. **Probe transfer separately.** For example, a shared shadow direction can be evidence of a consistent light source. A square frame can merely identify how a dataset was assembled. Ask where the proposed relationship could fail on a correctly labeled counterexample. Compare across sources and compositions using full frames. Keep the writer and gate fixed while testing this hypothesis.
+6. **Freeze before the final test.** Pre-register the final readers, policies, prompts, cutoffs, image grouping, treatment of missing responses, allowed false-alarm margin and analysis. Score the direct, starting and final policies together once. Report paired corrections and regressions with uncertainty. After a test result informs new development, reserve a different fresh set for any new confirmatory claim.
+
+## Read the evidence by dataset
+
+**GenAI images.** Report AI images caught out of all generated images and false alarms out of all real images. Inspect the paired changes behind both. In KG run 8, four of five edits passed training and zero passed numerical validation. The reviewer agreed each time. One candidate went from 22 to 23 catches out of 50 with zero false alarms on 50 photos. It did not clear the paired check. No benchmark call was made for that run.
+
+**MNIST digits.** Report per-digit confusions, macro recall and macro false positive rate. The pilot’s run 13 retained its starting policy. Its reused starting score provides no independent estimate of improvement.
+
+**Evidence status.** The repeatedly viewed 200-image sets are exploratory. The historical runs are evidence about failure modes and implementation, not estimates of final test gains. The proposed 20-versus-40 schedule has only been exercised offline. No expansion of the image pool or larger paid study is implied.
+
+[Iteration evidence and gate logic](drafter-and-gate.md) · [Aggregate counts](../web/apo-comparison.json) · [Experiment history](../EXPERIMENTS-AND-LEARNINGS.md)

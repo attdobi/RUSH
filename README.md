@@ -6,6 +6,12 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 [Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
 
+## Did the policy improve?
+
+Start with the [experiment plan](docs/experiment-plan.md) and [drafter and gate review](docs/drafter-and-gate.md). In **Results → Findings**, choose GenAI or MNIST. Compare the retained policy with its starting version to measure learning. The direct question tests whether a policy adds value. The standard APIs and Decisions have distinct controls.
+
+The GenAI follow-up kept zero of five KG edits. Four passed training, all four failed numerical validation and the reviewer agreed. No final benchmark was scored for that run. Prior pilot scores are exploratory. During development, the gate uses recall and false positive rate separately. F1 alone can hide an unacceptable increase in false alarms.
+
 ## Decisions API follow-up · 21 December 2026
 
 [GenAI and MNIST results, run IDs and costs](docs/decisions-audit.md) · [Aggregate data](web/decisions-audit.json) · [Threshold replay](docs/zero-shot-baseline.md) · [How trees and graphs grow](docs/DESIGN-impurity-guided-growth.md)
