@@ -105,6 +105,7 @@ from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
 # Assumptions behind --estimate (stated in its output; none is a measurement).
 EST_IMAGE_TOKENS = {"MNIST_Digits": 300, "default": 1500}
 EST_QUESTION_TOKENS = 60
+DOCUMENT_READOUT_MAX_CONCURRENCY = 4   # run_bulk_labeling.py advises at most 4 per provider
 EST_ANSWER_TOKENS = 20      # output per extra question in a batched call
 EST_DRAFTER_INPUT_TOKENS = 6000
 EST_DRAFTER_OUTPUT_TOKENS = 2500
@@ -708,7 +709,9 @@ def document_readout(
         "--manifest", str(manifest), "--policy-dir", str(crank.out_dir / "policy"),
         "--policy-graph-version-label", f"tree.{crank.experiment_id}.{tree.version}",
         "--sample-ids", ",".join(ids), "--allow-holdout",
-        "--concurrency", str(concurrency), "--runs-root", str(runs_root), "--run-id", run_id,
+        # The bulk labeler's own advice is at most 4 calls per provider.
+        "--concurrency", str(min(int(concurrency), DOCUMENT_READOUT_MAX_CONCURRENCY)),
+        "--runs-root", str(runs_root), "--run-id", run_id,
     ]
     if live:
         argv += ["--live", "--allow-spend"]

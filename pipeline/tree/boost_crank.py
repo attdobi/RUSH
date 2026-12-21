@@ -37,13 +37,12 @@ from pipeline.experiment import soft_gate
 from pipeline.tree import boost, drafter_quality, growth
 from pipeline.tree.answers import AnswerStore, Question, answers_by_pair
 from pipeline.tree.crank import (
-    BudgetExceeded,
-    RouterFailing,
     TreeConfig,
     TreeCrank,
     _blank_ledger,
     _ledger_delta,
     _utcnow_iso,
+    stop_status,
 )
 from pipeline.tree.model import normalize_question, question_id
 
@@ -645,18 +644,14 @@ class BoostCrank(TreeCrank):
             if cfg.validation_final:
                 self._validation_readout()
             self.state["status"] = "completed"
-        except BudgetExceeded as exc:
-            self.state["status"] = "stopped_budget"
-            self.state["error"] = str(exc)
-            self._log(str(exc))
-        except RouterFailing as exc:
-            self.state["status"] = "stopped_router_errors"
-            self.state["error"] = str(exc)
-            self._log(str(exc))
         except Exception as exc:  # noqa: BLE001 - finalize state, keep artifacts
-            self.state["status"] = "failed"
-            self.state["error"] = f"{type(exc).__name__}: {exc}"[:600]
-            self._log(f"FAILED: {self.state['error']}")
+            # Same end statuses as the tree arm (budget, dead router, rate
+            # limits, provider outages, billing).
+            status = stop_status(exc)
+            self.state["status"] = status
+            self.state["error"] = (str(exc) if status != "failed"
+                                   else f"{type(exc).__name__}: {exc}")[:600]
+            self._log(("FAILED: " if status == "failed" else "") + self.state["error"])
         if self.state["cycles"] and self.state["cycles"][-1].get("status") == "open":
             self.state["cycles"][-1]["status"] = self.state["status"]
             self.state["cycles"][-1]["closed_at"] = _utcnow_iso()

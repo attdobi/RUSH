@@ -51,6 +51,8 @@ from pipeline.tree.answers import (
     RouterBilling,
     RouterCall,
     RouterRateLimited,
+    RouterUnavailable,
+    TRANSIENT,
     answers_by_pair,
     ask_stream,
     is_billing_error,
@@ -91,6 +93,22 @@ class RouterFailing(RuntimeError):
 # Stop once a router has made this many live calls and every one failed
 # with no usage reported (see RouterFailing).
 ROUTER_FAILURE_MIN_CALLS = 8
+
+
+def stop_status(exc: BaseException) -> str:
+    """The run's end status for an exception that ended it."""
+    if isinstance(exc, BudgetExceeded):
+        return "stopped_budget"
+    if isinstance(exc, RouterFailing):
+        return "stopped_router_errors"
+    if isinstance(exc, RouterUnavailable):
+        return "stopped_provider_unavailable"
+    if isinstance(exc, RouterRateLimited):
+        return "stopped_rate_limited"
+    if isinstance(exc, RouterBilling) or is_billing_error(f"{type(exc).__name__}: {exc}"):
+        # The drafter's provider can refuse for billing too.
+        return "stopped_billing"
+    return "failed"
 
 
 class ValidationLocked(RuntimeError):
@@ -588,8 +606,8 @@ class TreeCrank:
             row["output_tokens"] += int(call.output_tokens or 0)
             row["cost_usd"] = round(row["cost_usd"] + float(call.cost_usd or 0.0), 6)
             kind = self._guard.note(call, stamps.get(index, 0))
-            limited = kind == "rate_limited"
-            if call.source == "live" and kind not in ("rate_limited", "billing"):
+            limited = kind in TRANSIENT
+            if call.source == "live" and kind not in (*TRANSIENT, "billing"):
                 health = self._router_health.setdefault(call.model_id, [0, 0])
                 health[0] += 1
                 health[1] += 1 if (call.error and call.cost_usd is None) else 0
@@ -1787,31 +1805,17 @@ class TreeCrank:
             if cfg.flip_repeats:
                 self._flip_readout()
             self.state["status"] = "completed"
-        except BudgetExceeded as exc:
-            self.state["status"] = "stopped_budget"
-            self.state["error"] = str(exc)
-            self._log(str(exc))
-        except RouterFailing as exc:
-            self.state["status"] = "stopped_router_errors"
-            self.state["error"] = str(exc)
-            self._log(str(exc))
-        except RouterRateLimited as exc:
-            self.state["status"] = "stopped_rate_limited"
-            self.state["error"] = str(exc)
-            self._log(str(exc))
-        except RouterBilling as exc:
-            self.state["status"] = "stopped_billing"
-            self.state["error"] = str(exc)
-            self._log(f"STOPPED, billing: {exc}")
         except Exception as exc:  # noqa: BLE001 - finalize state, keep artifacts
-            text = f"{type(exc).__name__}: {exc}"[:600]
-            # The drafter's provider can refuse for billing too.
-            self.state["status"] = "stopped_billing" if is_billing_error(text) else "failed"
+            status = stop_status(exc)
+            known = (BudgetExceeded, RouterFailing, RouterRateLimited, RouterBilling)
+            text = (str(exc) if isinstance(exc, known) else f"{type(exc).__name__}: {exc}")[:600]
+            self.state["status"] = status
             self.state["error"] = text
-            self._log(f"{'STOPPED, billing' if is_billing_error(text) else 'FAILED'}: {text}")
+            self._log({"failed": "FAILED: ", "stopped_billing": "STOPPED, billing: "}.get(
+                status, "") + text)
         if self._rate_limited_unknown:
             self._log(f"WARNING: {self._rate_limited_unknown} answer(s) stayed unknown after "
-                      f"{RATE_LIMIT_RETRIES} rate-limited tries")
+                      "rate limits or provider outages")
         if self.state["cycles"] and self.state["cycles"][-1].get("status") == "open":
             self.state["cycles"][-1]["status"] = self.state["status"]
             self.state["cycles"][-1]["closed_at"] = _utcnow_iso()
@@ -1893,8 +1897,10 @@ __all__ = [
     "RouterFailing",
     "RouterBilling",
     "RouterRateLimited",
+    "RouterUnavailable",
     "is_billing_error",
     "is_rate_limited",
+    "stop_status",
     "ASK_SCOPES",
     "BudgetExceeded",
     "GATE_METRIC",

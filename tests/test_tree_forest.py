@@ -658,16 +658,24 @@ def test_the_readout_asks_failed_calls_again(tmp_path: Path, monkeypatch) -> Non
     import pipeline.tree.answers as ans
 
     rtf = _script()
-    flags = {"readout": False}
+    monkeypatch.setattr(ans, "RATE_LIMIT_PAUSES_S", (0.0, 0.0, 0.0))
+    flags = {"readout": False, "n": 0}
     tried: set = set()
     original = ans.FakeRouter.ask
+    lock = threading.Lock()
 
     def ask(self, image, questions):
         call = original(self, image, questions)
         key = (self.model_id, image.key, tuple(q.question_id for q in questions))
-        # In the readout, every Gemini call's first try times out once.
-        if flags["readout"] and "gemini" in self.model_id and key not in tried:
-            tried.add(key)
+        # In the readout, every third Gemini call's first try times out once
+        # (scattered failures: no pause, each asked again).
+        with lock:
+            flags["n"] += 1 if "gemini" in self.model_id else 0
+            fail = (flags["readout"] and "gemini" in self.model_id and key not in tried
+                    and flags["n"] % 3 == 0)
+            if fail:
+                tried.add(key)
+        if fail:
             call.answers = {q: "unknown" for q in call.answers}
             call.error = "provider_error:APITimeoutError:Request timed out."
         return call
@@ -684,4 +692,44 @@ def test_the_readout_asks_failed_calls_again(tmp_path: Path, monkeypatch) -> Non
     record = json.loads((tmp_path / "fexp-test" / "forest.json").read_text())
     assert tried and record["status"] == "completed"
     assert record["readout"]["failed_calls_left"] == 0
+    assert record["readout"]["rate_limit_pauses"] == 0
     assert all(c["complete"] == c["n"] for c in record["coverage"].values())
+
+
+def test_a_provider_outage_is_paused_retried_and_stopped_like_a_rate_limit(
+        tmp_path: Path, monkeypatch) -> None:
+    _script()
+    import run_tree_experiment as rte
+
+    from pipeline.tree.answers import is_rate_limited, is_unavailable
+
+    outage = "provider_error:ServerError:[503,UNAVAILABLE]503 UNAVAILABLE. The model is overloaded."
+    assert is_unavailable(outage) and not is_rate_limited(outage)
+    assert not is_unavailable("parse_failed") and not is_unavailable("no_usable_answers")
+    _gemini_429(monkeypatch, fail_first_try_from=30, until=None, error=outage)
+    assert rte.main(_rate_limit_args(tmp_path)) == 1
+    state = json.loads((tmp_path / "texp-rl" / "experiment.json").read_text())
+    assert state["status"] == "stopped_provider_unavailable" and state["rate_limit_pauses"] == 3
+    rtf = _script()
+    assert "stopped_provider_unavailable" in rtf.STOP_AFTER
+
+
+def test_a_rerun_of_a_finished_forest_does_not_pay_for_the_merge_again(
+        tmp_path: Path, monkeypatch) -> None:
+    rtf = _script()
+    calls = {"n": 0}
+    real = rtf._llm_merge
+
+    def merge(*a, **kw):
+        if kw.get("reuse") is None:
+            calls["n"] += 1
+        return real(*a, **kw)
+
+    monkeypatch.setattr(rtf, "_llm_merge", merge)
+    assert rtf.main(_forest_args(tmp_path)) == 0
+    first = json.loads((tmp_path / "fexp-test" / "forest.json").read_text())
+    assert calls["n"] == 1 and first["merges"]["llm"].get("tree")
+    assert rtf.main(_forest_args(tmp_path)) == 0
+    again = json.loads((tmp_path / "fexp-test" / "forest.json").read_text())
+    assert calls["n"] == 1 and again["merges"]["llm"]["reused"] is True
+    assert again["readout"]["calls"] == 0

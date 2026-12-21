@@ -66,6 +66,8 @@ from pipeline.tree.answers import (  # noqa: E402
     Question,
     RouterBilling,
     RouterRateLimited,
+    RouterUnavailable,
+    TRANSIENT,
     answers_by_pair,
     ask_stream,
 )
@@ -80,12 +82,13 @@ READOUT_CHUNK = 8           # questions per readout call: the candidate screen's
 MIN_TREE_BUDGET = 0.5       # do not start a tree with less than this left
 # A tree stopped by its cap is still a tree: its last accepted version is saved.
 USABLE = ("completed", "stopped_budget", "stopped_rate_limited", "stopped_billing",
-          "stopped_router_errors")
+          "stopped_router_errors", "stopped_provider_unavailable")
 # A tree stopped by a provider (rate limits past every pause, or a billing,
 # credit or permission refusal) keeps its last accepted version, but the
 # forest stops there: no further tree, no readout, no merge. Run the same
 # command again once the cause is fixed; finished trees are kept.
-STOP_AFTER = ("stopped_rate_limited", "stopped_billing", "stopped_router_errors")
+STOP_AFTER = ("stopped_rate_limited", "stopped_billing", "stopped_router_errors",
+              "stopped_provider_unavailable")
 # A tree whose process was killed keeps status "running"; its last accepted
 # version (trees/<version>.json) is still a usable tree, and its money spent.
 INTERRUPTED = "running"
@@ -370,6 +373,12 @@ def tree_file(run_dir: Path, row: dict[str, Any]) -> Path | None:
     return None
 
 
+def _trees_key(rows: list[dict[str, Any]], trees_dir: Path) -> list[tuple[str, ...]]:
+    """Which trees, at which versions, a forest's merge was made from."""
+    return sorted((str(r.get("tree")), str(r.get("experiment_id")), str(r.get("tree_version")))
+                  for r in rows if usable(r, trees_dir))
+
+
 def usable(row: dict[str, Any], trees_dir: Path) -> bool:
     if row.get("status") in USABLE:
         return tree_file(trees_dir / row["experiment_id"], row) is not None
@@ -503,8 +512,8 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
                                        on_submit=lambda i: stamps.__setitem__(i, guard.stamp())):
             kind = guard.note(call, stamps.get(_index, 0))
             store.put_call(call, phase="forest_readout")
-            if kind in ("rate_limited", "error") and tries.get(_index, 0) < (
-                    RATE_LIMIT_RETRIES if kind == "rate_limited" else 1):
+            if kind in (*TRANSIENT, "error") and tries.get(_index, 0) < (
+                    RATE_LIMIT_RETRIES if kind in TRANSIENT else 1):
                 # Asked again at the end of its judge's queue; a later answer
                 # replaces the failed one. What still fails is asked by the
                 # next readout of this forest.
@@ -528,7 +537,8 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
     except (RouterRateLimited, RouterBilling) as exc:
         stopped = f"readout stopped: {exc}"
         stopped_status = ("stopped_billing" if isinstance(exc, RouterBilling)
-                          else "stopped_rate_limited")
+                          else "stopped_provider_unavailable"
+                          if isinstance(exc, RouterUnavailable) else "stopped_rate_limited")
     finally:
         if live and n_unbooked:
             _ledger_add(forest_dir, "readout_usd", unbooked)
@@ -740,6 +750,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     forest_dir.mkdir(parents=True, exist_ok=True)
     started = _utcnow()
+    try:
+        prev = json.loads((forest_dir / "forest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        prev = {}
     record: dict[str, Any] = {
         "schema": "rush.tree_forest.v1", "forest_id": forest_id, "started_at": started,
         "live": live, "status": "growing", **_forest_facts(targs, args),
@@ -794,14 +808,22 @@ def main(argv: list[str] | None = None) -> int:
                           forest_dir, live=live, targs=targs, budget=readout_budget,
                           chunk=args.readout_chunk, seed_from=args.readout_seed)
     spent += read["cost_usd"]          # booked in the ledger block by block
-    if read.get("stopped_status"):
-        # A provider stopped the readout: no paid merge on a half-read forest
-        # (and on a billing stop it would be refused too).
+    if read.get("stopped_status") or read.get("failed_calls_left"):
+        # A provider stopped the readout, or calls still failed: no paid
+        # merge on a half-read forest (on a billing stop it would be refused
+        # too). The next run of the same command asks what is missing.
         args.no_llm_merge = True
     merge_budget = None if args.max_cost_usd is None else float(args.max_cost_usd) - spent
+    # The same trees and no new answer since the last run of this command:
+    # its model merge stands (a rerun never pays for the same merge twice).
+    prev_llm = (prev.get("merges") or {}).get("llm") or {}
+    reuse = (prev_llm if prev_llm.get("tree") and read["calls"] == 0
+             and _trees_key(prev.get("runs") or [], trees_dir) == _trees_key(done, trees_dir)
+             else None)
     result = analyse(setup, trees, store, forest_dir, targs=targs, args=args, live=live,
-                     budget=merge_budget)
-    llm_cost = float((result["merges"].get("llm") or {}).get("cost_usd") or 0.0)
+                     budget=merge_budget, reuse_llm=reuse)
+    llm = result["merges"].get("llm") or {}
+    llm_cost = 0.0 if llm.get("reused") else float(llm.get("cost_usd") or 0.0)
     if live:
         _ledger_add(forest_dir, "merge_usd", llm_cost)
     record["spend_ledger"] = _ledger(forest_dir)
@@ -813,9 +835,13 @@ def main(argv: list[str] | None = None) -> int:
                    "finished_at": _utcnow()})
     (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     _print_summary(record)
-    if read.get("stopped_status"):
-        print(f"{TAG} STOPPED: {read['stopped']}", file=sys.stderr, flush=True)
+    if read.get("stopped_status") or read.get("failed_calls_left"):
+        why = read.get("stopped") or f"{read['failed_calls_left']} readout call(s) still failed"
+        print(f"{TAG} STOPPED: {why}; no model merge. Run the same command again to ask "
+              "what is missing.", file=sys.stderr, flush=True)
         return 4
+    if read["stopped"]:
+        return 3                        # the cap cut the readout short
     return 0
 
 

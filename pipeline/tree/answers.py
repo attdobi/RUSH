@@ -799,6 +799,11 @@ class RouterRateLimited(RuntimeError):
     rather than store more unknown answers."""
 
 
+class RouterUnavailable(RouterRateLimited):
+    """A judge kept failing with provider errors (5xx, timeouts, lost
+    connections) after every pause; the run stops."""
+
+
 class RouterBilling(RuntimeError):
     """A provider refused a call for billing, credit or permission reasons;
     the run stops at once (no pause can fix it)."""
@@ -823,6 +828,14 @@ _BILLING_TEXT = re.compile(
     re.IGNORECASE)
 _RATE_LIMIT_TEXT = re.compile(
     r"\b429\b|rate.?limit|too many requests|resource.?exhausted|quota", re.IGNORECASE)
+# A provider that is down, overloaded or unreachable (each call already
+# retried by its client). Model output problems (parse_failed,
+# no_usable_answers) are not provider failures.
+_UNAVAILABLE_TEXT = re.compile(
+    r"\b50[0-4]\b|\b529\b|unavailable|overloaded|internal server error|internal_error|"
+    r"timed? ?out|timeout|deadline|connection|connecterror|readerror|writeerror|"
+    r"remoteprotocolerror|server disconnected|bad gateway",
+    re.IGNORECASE)
 
 
 def provider_error_text(exc: BaseException) -> str:
@@ -853,16 +866,30 @@ def is_rate_limited(error: str | None) -> bool:
             and bool(_RATE_LIMIT_TEXT.search(str(error))))
 
 
+def is_unavailable(error: str | None) -> bool:
+    """Whether a call's error reads as a provider down, overloaded or
+    unreachable (and not a rate limit or billing)."""
+    return (bool(error) and str(error).startswith("provider_error")
+            and not is_billing_error(error) and not is_rate_limited(error)
+            and bool(_UNAVAILABLE_TEXT.search(str(error))))
+
+
+TRANSIENT = ("rate_limited", "unavailable")
+
+
 class ProviderGuard:
-    """Watches router calls for billing refusals and rate limits.
+    """Watches router calls for billing refusals, rate limits and provider
+    outages.
 
     Use ``stamp()`` when a call is sent and ``note(call, stamp)`` when it comes
     back; ``check()`` before every send. A billing refusal stops at once. A
     judge whose last ``RATE_LIMIT_STREAK`` calls sent since the last pause all
-    failed on a rate limit pauses new calls (``RATE_LIMIT_PAUSES_S``); calls in
-    flight when a pause began do not count after it. Past the last pause it
-    stops. ``RATE_LIMIT_RESET_AFTER`` answered calls in a row give the pauses
-    back, so a later, separate outage starts afresh.
+    failed on a rate limit or an outage (5xx, timeout, lost connection) pauses
+    new calls (``RATE_LIMIT_PAUSES_S``); calls in flight when a pause began do
+    not count after it. Past the last pause it stops (``RouterRateLimited``,
+    or ``RouterUnavailable`` when the last failures were outages).
+    ``RATE_LIMIT_RESET_AFTER`` answered calls in a row give the pauses back,
+    so a later, separate outage starts afresh.
     """
 
     def __init__(self, *, log: Callable[[str], None] | None = None,
@@ -877,22 +904,31 @@ class ProviderGuard:
         self.answered_in_a_row = 0
         self.billing: str | None = None
         self.rate_limited_calls = 0
+        self.unavailable_calls = 0
+        self.last_kind: dict[str, str] = {}
 
     def stamp(self) -> int:
         return self.epoch
 
     def note(self, call: RouterCall, stamp: int) -> str:
-        """``billing``, ``rate_limited``, ``error`` or ``ok``."""
+        """``billing``, ``rate_limited``, ``unavailable``, ``error`` or ``ok``.
+        Rate limits and outages are the ``TRANSIENT`` kinds: re-asked."""
         if is_billing_error(call.error):
             if self.billing is None:
                 self.billing = f"{call.model_id}: {str(call.error)[:300]}"
             return "billing"
-        if is_rate_limited(call.error):
-            self.rate_limited_calls += 1
+        kind = ("rate_limited" if is_rate_limited(call.error)
+                else "unavailable" if is_unavailable(call.error) else None)
+        if kind is not None:
+            if kind == "rate_limited":
+                self.rate_limited_calls += 1
+            else:
+                self.unavailable_calls += 1
             self.answered_in_a_row = 0
             if stamp == self.epoch:
                 self.streak[call.model_id] = self.streak.get(call.model_id, 0) + 1
-            return "rate_limited"
+                self.last_kind[call.model_id] = kind
+            return kind
         if call.error:
             return "error"
         self.streak[call.model_id] = 0
@@ -909,13 +945,19 @@ class ProviderGuard:
         if not limited:
             return
         if self.pauses_used >= len(self.pauses_s):
+            if all(self.last_kind.get(m) == "unavailable" for m in limited):
+                raise RouterUnavailable(
+                    f"{', '.join(limited)} kept failing with provider errors (unavailable, "
+                    f"timeouts or lost connections) after {self.pauses_used} pause(s); "
+                    "stopping before the next call")
             raise RouterRateLimited(
                 f"{', '.join(limited)} kept failing on rate limits after "
                 f"{self.pauses_used} pause(s); stopping before the next call")
         wait_s = self.pauses_s[self.pauses_used]
         self.pauses_used += 1
         self.pauses_total += 1
-        self.log(f"rate limited ({', '.join(limited)}): pausing new calls {wait_s:.0f} s "
+        self.log(f"rate limited or unavailable ({', '.join(limited)}): pausing new calls "
+                 f"{wait_s:.0f} s "
                  f"(pause {self.pauses_used} of {len(self.pauses_s)})")
         self.sleep(wait_s)
         self.epoch += 1
@@ -1101,9 +1143,12 @@ __all__ = [
     "ProviderGuard",
     "RouterBilling",
     "RouterRateLimited",
+    "RouterUnavailable",
+    "TRANSIENT",
     "ask_many",
     "is_billing_error",
     "is_rate_limited",
+    "is_unavailable",
     "provider_error_text",
     "ask_stream",
     "build_router",
