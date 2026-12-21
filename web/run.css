@@ -301,6 +301,25 @@ html[data-theme] main #experiment #runTriggerModels select.local-reasoning-selec
 #experiment .experiment-config-row--checks .run-fields {grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:2px 20px}
 #experiment .experiment-benchmark-note {grid-column:1/-1;max-width:none;margin:4px 0 0;font-size:14px;line-height:1.5}
 
+/* The study schedule replaces the editable panel and settings as a unit. */
+#experiment #studySchedule {grid-template-columns:minmax(230px,1fr) minmax(0,2fr);align-items:center;gap:10px 20px;margin-bottom:18px}
+#experiment #gateControls .gate-heading {display:flex;align-items:center;justify-content:space-between;gap:10px}
+#experiment #gateControls .gate-heading + .run-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+#experiment #gateMetrics {margin-top:6px}
+#experiment .gate-notes {display:grid;gap:7px;min-width:0}
+#experiment .gate-note {margin:0;max-width:88ch;color:var(--muted);font:450 14.5px/1.5 var(--font-sans);overflow-wrap:anywhere}
+#experiment .gate-note strong {color:var(--text);font-weight:620}
+#experiment #gateModeHint:empty {display:none}
+#experiment #gateNotes {padding:12px 14px;border-inline-start:3px solid var(--nav-ink);background:var(--well);border-radius:0 var(--r-sm) var(--r-sm) 0}
+#experiment #gateSettings label:has(:disabled) {color:var(--muted);cursor:default}
+#experiment #gateSettings :is(input,select):disabled {opacity:.58;cursor:default}
+#experiment .study-record {margin-bottom:16px}
+#experiment #experimentKgCycles .kg-policy-links {display:inline-flex;flex-wrap:wrap;gap:4px 14px}
+#experiment .study-record code {white-space:normal;overflow-wrap:anywhere}
+@media(max-width:620px) {
+  #experiment #studySchedule, #experiment #gateControls .gate-heading + .run-fields, #experiment #gateControls #gateMetrics {grid-template-columns:minmax(0,1fr)}
+}
+
 /* 6. Folds */
 #experiment .run-folds {border:1px solid var(--line);border-radius:var(--r-lg);background:var(--well);overflow:hidden}
 #experiment .run-fold {border-top:1px solid var(--line);padding:0}

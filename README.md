@@ -26,7 +26,8 @@ Both Decisions APIs answered one direct question more accurately than they follo
 
 - **Result so far.** One plain question per image, with no policy, scores as well as the hand-written policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 157 to 158 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy.
 - **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md).
-- **Gap.** The site's Run page still starts the July runner with the F1 gate, so these experiments ran from the command line. Every experiment should start from the site and stay traceable there. That is the next step.
+- **Run a knowledge graph experiment.** The Run page starts the graph worker. Under **Evaluation and label noise**, set the permitted drop in recall and rise in false positive rate (FPR) separately. The default is three percentage points each, with a one-image floor. Legacy macro F1 can improve even when more legitimate content is flagged. In trust and safety, that can mean more wrongful removals. Cost and elapsed time are measured for future optimization. Benchmark scoring stays closed.
+- **Trace the evidence.** Prompt lab → Audit explains each proposed change and its outcome. Results → Findings → December records distinguishes full trails, summaries and gaps. Tree and forest growth and one-off comparisons still have separate entry points.
 
 ## Website and demos
 
@@ -39,7 +40,7 @@ Each link below opens a section of the [web app guide](docs/web-app-guide.md), w
 | [About](docs/web-app-guide.md#about) | Follow a decision, check the human reference, compare the revised instruction and inspect the proposed production review. |
 | [Model costs](docs/web-app-guide.md#model-costs) | Enter the same token budget for all judges. Change call volume and compare uncached list rates. |
 | [Prompt lab](docs/web-app-guide.md#prompt-lab) | Read the policy the judges use as a knowledge graph or a decision tree, try the learning sandbox, and trace in the audit trail why each change was kept. |
-| [Run the loop](docs/web-app-guide.md#run-the-loop) | Use Edit panel to see every judge. Filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, drafter, gate and benchmark before starting. |
+| [Run the loop](docs/web-app-guide.md#run-the-loop) | Use Edit panel to see every judge. Filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, drafter and validation settings before starting. |
 | [Run summary](docs/web-app-guide.md#run-summary) and [Adjudicate](docs/web-app-guide.md#adjudicate) | Inspect votes, clause citations and disputed labels. A majority can repeat a common error. |
 | [Benchmarks](docs/web-app-guide.md#benchmarks) | Compare versions on a shared split. Record selection history and reserve independent evidence for final claims. |
 | [Technical reference](docs/web-app-guide.md#technical-reference) | Expand the architecture diagrams, scoring definitions, label experiments and parameter defaults. Old links to `#about-knobs` still work. |
@@ -73,7 +74,7 @@ Since 2026-12-20 the drafter sees the images by default (`--drafter-context text
 
 ### The gate: recall and FPR, not F1
 
-Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and the decision tree loop (`scripts/run_tree_experiment.py`) accept an edit with a two-dimensional rule. The aim is to raise recall and lower FPR, while keeping time and cost down. A single F1 score can hide a trade: recall climbs while FPR slips, and the score still rises. In trust and safety work a rising FPR is the costly error, so F1 is no longer the gate.
+Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and the decision tree loop (`scripts/run_tree_experiment.py`) accept an edit with a two-dimensional rule. The aim is to raise recall and lower FPR, while keeping time and cost down. A single F1 score can hide a trade: recall climbs while FPR slips, and the score still rises. In trust and safety work a rising FPR is the costly error, so macro F1 is a legacy option.
 
 The rule counts every validation (gate) item, with gen_ai as the positive class for a binary task and macro averages for a multiclass task. An item the panel leaves undecided (the judges tie) counts as not flagged: a miss if it is positive, no false alarm if it is negative. The judges the gate counts are fixed at the run’s baseline, so a judge flagged as one-sided on a later training batch still counts at the gate.
 

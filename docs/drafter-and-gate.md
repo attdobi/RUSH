@@ -66,7 +66,9 @@ The current research default measures recall and false positive rate (FPR). For 
 | `agent_only` | Experimental reviewer-only mode. The metric is advisory unless the reviewer fails. |
 | `off` | Experimental accept-all mode, subject to basic validity checks |
 
-The older hosted launcher still uses its earlier F1 worker. The experiment records identify the mode used for each run. A configuration stating that images were requested is weaker evidence than a verified packet.
+The Run page starts the graph worker with fixed validation for recall and FPR. The default interface uses the numerical rule alone. Training screens run before validation, including when legacy macro F1 is selected. Rechecks bypass the label cache. The optional reviewer can veto a numerical pass in agent mode. Each experiment and audit download records the selected objective. A requested image attachment is weaker evidence than a verified packet.
+
+Macro F1 can rise when recall improves enough to hide a larger false positive rate. That can increase wrongful enforcement in trust and safety. Always show the two rates alongside cost, latency and coverage. Time and cost are future optimization objectives.
 
 ## Why the panel can hide a change
 

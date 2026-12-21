@@ -1569,7 +1569,10 @@
       } else {
         const c = (exp.cycles || []).find((x) => String(x.k) === save.dataset.k);
         if (!c) return;
-        const keys = ['experiment_id', 'run_number', 'area', 'seed', 'base_version', 'judge_models', 'drafter_model', 'gate_mode', 'gate_model', 'epsilon', 'batch_n', 'test_n', 'max_anchors', 'max_changes', 'strategy'];
+        const keys = ['experiment_id', 'run_number', 'area', 'seed', 'base_version', 'judge_models', 'drafter_model', 'gate_mode', 'gate_model', 'epsilon',
+          'gate_objective', 'gate_recall_tol', 'gate_fpr_tol', 'gate_min_items', 'gate_flip_alpha',
+          'gate_reask', 'gate_basis', 'split_plan', 'batch_size', 'batch_size_for', 'draft_attempts',
+          'max_aligned_anchors', 'drafter_context', 'label_cache', 'batch_n', 'test_n', 'max_anchors', 'max_changes', 'strategy'];
         const run = Object.fromEntries(keys.filter((k) => exp[k] !== undefined).map((k) => [k, exp[k]]));
         download(`rush-${exp.experiment_id}-k${c.k}.json`, { source: `/api/experiments/${exp.experiment_id}`, saved_at: new Date().toISOString(), run, cycle: c });
       }

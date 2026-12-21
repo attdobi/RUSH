@@ -1,0 +1,59 @@
+{
+  "schema": "rush.audit-coverage/1",
+  "checked_on": "2026-12-21",
+  "unassigned": "The initial check with two images per judge has no separate run ID or recorded dataset in the study log.",
+  "Generative_AI": {
+    "full": [
+      {"id": "exp-20261220T034401-bb5c9b", "label": "Knowledge graph 1 · Small pilot"},
+      {"id": "exp-20261220T053027-ae3254", "label": "Knowledge graph 2 · Recall and false positive rate"},
+      {"id": "exp-20261220T162612-9bb68d", "label": "Knowledge graph 3 · Revised drafter"},
+      {"id": "exp-20261220T203715-1b5796", "label": "Knowledge graph 6 · Edits tested together"},
+      {"id": "texp-20261220T035330-3801b1", "label": "Decision tree · Start with one leaf"},
+      {"id": "texp-20261220T040007-19172d", "label": "Decision tree · Start with existing rules"},
+      {"id": "texp-20261220T041240-865e4a", "label": "Decision tree · Grow to depth six"},
+      {"id": "texp-20261220T043111-6391ea", "label": "Decision tree · Legacy F1 gate"},
+      {"id": "texp-20261220T063458-d47958", "label": "Decision tree · 200 validation images"}
+    ],
+    "summaries": [
+      {"source": "apo", "label": "Knowledge graph 8 · Development only", "ids": ["exp-20261221T151534-722bba"]},
+      {"source": "apo", "label": "Decision trees · Development without and with split guidance", "ids": ["texp-20261221T150502-954cfa", "texp-20261221T152028-e25a84"]},
+      {"source": "apo", "label": "One question · Both standard APIs", "ids": ["20261221T042653-41a64db9"]},
+      {"source": "baseline", "label": "One question · Gemini and OpenAI Decisions", "ids": ["zs-20261221T040654-7acf94", "zs-20261221T040705-f5a1b6"]},
+      {"source": "baseline", "label": "Starting and grown trees · Gemini Decision 2", "ids": ["texp-20261221T034921-18ecd8", "texp-20261221T034942-4aba0c"]},
+      {"source": "baseline", "label": "Starting and grown trees · OpenAI Decisions", "ids": ["texp-20261220T051030-63c5f0", "texp-20261220T051113-6eec67"]},
+      {"source": "decisions", "label": "Direct questions · GPT-6 Luna and Gemini Decision 2", "ids": ["zs-20261221T070153-1c0ba9", "zs-20261221T070209-d3ff2a"]},
+      {"source": "decisions", "label": "Fixed tree · Both Decisions APIs", "ids": ["texp-20261221T070352-9c08b2"]},
+      {"source": "decisions", "label": "Full and routed graph, then Haiku on disagreements", "ids": ["kgs-20261221T070335", "tie-kgs-20261221T070335"]}
+    ],
+    "notes": [
+      {"label": "Early small tree evaluation", "ids": ["texp-20261220T040957-619515"]},
+      {"label": "Early Gemini test with part of the graph", "ids": ["kgs-20261220T051836"]}
+    ],
+    "stopped": [],
+    "one_offs": ["Images per call", "Third judge comparison", "Replay of gate decisions", "Model cascade", "Luna with reasoning off"]
+  },
+  "MNIST_Digits": {
+    "full": [
+      {"id": "exp-20261220T182042-03c0a1", "label": "Knowledge graph 11 · First December digit pilot"},
+      {"id": "exp-20261220T184803-5751ee", "label": "Knowledge graph 12 · Two drafts"},
+      {"id": "exp-20261220T210144-9cc0f1", "label": "Knowledge graph 13 · Edits tested together"},
+      {"id": "texp-20261221T043529-a24860", "label": "Decision tree · Start with a direct question"},
+      {"id": "fexp-mnist5-20261220T234013", "label": "Five trees and their merged rules"}
+    ],
+    "summaries": [
+      {"source": "apo", "label": "One question · Both standard APIs", "ids": ["20261221T042849-2a14a703"]},
+      {"source": "baseline", "label": "One question · Gemini and OpenAI Decisions", "ids": ["zs-20261221T040719-308bcf", "zs-20261221T040725-519bbf"]},
+      {"source": "decisions", "label": "Direct questions · GPT-6 Luna and Gemini Decision 2", "ids": ["zs-20261221T070242-8d5577", "zs-20261221T070250-8b74af"]},
+      {"source": "decisions", "label": "Fixed tree · Both Decisions APIs", "ids": ["texp-20261221T070425-a45fac"]}
+    ],
+    "notes": [
+      {"label": "Two merged trees and the best single tree · Gemini Decision 2", "ids": ["texp-20261221T035010-a52a2b", "texp-20261221T035026-a80a38", "texp-20261221T035036-acd8d8"]},
+      {"label": "Two merged trees and the best single tree · OpenAI Decisions", "ids": ["texp-20261221T034445-2b8461", "texp-20261221T034503-451951", "texp-20261221T034524-ccf339"]}
+    ],
+    "stopped": [
+      {"label": "First five-tree attempt", "ids": ["fexp-mnist5-20261220T212354"]},
+      {"label": "Early tree attempt with the wrong drafter", "ids": ["texp-20261221T043133-5fd584"]}
+    ],
+    "one_offs": ["Questions asked together or separately"]
+  }
+}

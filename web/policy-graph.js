@@ -292,6 +292,32 @@
     updatePlayButton();
   }
 
+  // The run record is authoritative. A version number can also come from
+  // a manual edit or a name collision, so never infer ownership from its digits.
+  function updateReturnToRun() {
+    const run = window.rushRunAudit?.run();
+    const version = currentVersion;
+    let back = qs('#graphReturnToRun');
+    if (!back) {
+      const controls = qs('.policy-graph-version-controls');
+      if (!controls) return;
+      back = document.createElement('button');
+      back.id = 'graphReturnToRun';
+      back.type = 'button';
+      back.addEventListener('click', () => {
+        const audit = window.rushRunAudit;
+        const closed = (audit?.run()?.cycles || []).filter(c => Number.isInteger(c.k) && c.status !== 'open');
+        if (closed.length) audit.select(closed[closed.length - 1].k);
+      });
+      controls.append(back);
+    }
+    back.hidden = !run?.current_version || !version || run.current_version === version ||
+      !(run.cycles || []).some(c => Number.isInteger(c.k) && c.status !== 'open');
+    if (!back.hidden) back.textContent = `Back to Run #${run.run_number} · ${run.current_version}`;
+  }
+  window.addEventListener('rush-run-changed', updateReturnToRun);
+  window.addEventListener('rush-policy-graph-changed', updateReturnToRun);
+
   function setupVersionStepper() {
     const prev = qs('#policyGraphPrevVersion');
     const next = qs('#policyGraphNextVersion');
@@ -1380,10 +1406,12 @@
 
   function updateChrome(payload, model) {
     const v = view;
-    qs('#policyGraphTitle').textContent = payload.title || promptVersionLabel();
+    // A guideline title can still contain its seed version after several edits.
+    qs('#policyGraphTitle').textContent = isMnistDemo() ? 'MNIST digit rules' : 'GenAI image rules';
     // The hint about node keys only applies where the nodes show keys instead of titles.
     qs('#policyGraphBlurb').textContent = model.compact
-      ? 'Select a node to read its guideline. The node labels match the list. R marks the root.'
+      ? (isMnistDemo() ? 'Tap a digit to read its rule. R opens the main rule.'
+         : 'Tap a node to read its rule. R opens the main rule.')
       : 'Select a node to trace its connections and read the guideline.';
     v.svg.attr('aria-label', `Policy graph ${payload.version || ''}`.trim());
 

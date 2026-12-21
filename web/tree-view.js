@@ -22,7 +22,6 @@
     reload: glyph('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>'),
     close: glyph('<path d="m7 7 10 10M17 7 7 17"/>'),
     walk: glyph('<circle cx="6" cy="5" r="2.2"/><circle cx="18" cy="19" r="2.2"/><path d="M6 7.2V12a3 3 0 0 0 3 3h6a3 3 0 0 1 3 1.8"/>'),
-    tree: glyph('<rect x="9" y="3" width="6" height="5" rx="1.4"/><rect x="3" y="16" width="6" height="5" rx="2.5"/><rect x="15" y="16" width="6" height="5" rx="2.5"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>'),
     back: glyph('<path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/>')
   };
 
@@ -30,7 +29,7 @@
   const MIN_DX = 50;
   const MAX_DX = 84;
   const DY = 86;
-  const ROW = 44;
+  const ROW = 56;
   const PAD = 30;
   const NODE_FONT = '650 14px "Geist Variable", system-ui, sans-serif';
 
@@ -446,10 +445,10 @@
       <div class="tv-head">
         <div class="tv-heading">
           <h3 id="treeViewTitle">Decision tree</h3>
-          <p class="tv-blurb">Each question has a yes or no answer, and the answers alone pick the label. The same answers always lead to the same decision, and the path behind it is recorded.</p>
+          <p class="tv-blurb">Follow each yes or no answer to a prediction. Select any prediction to read the questions that led to it.</p>
         </div>
         <div class="tv-run">
-          <label class="ui-kicker" for="tvRun">Tree run</label>
+          <label class="ui-kicker" for="tvRun">Tree run (UTC)</label>
           <div class="tv-run-row">
             <select id="tvRun"></select>
             <button type="button" id="tvReload" aria-label="Reload the tree runs" title="Reload the tree runs">${ICONS.reload}</button>
@@ -460,12 +459,13 @@
       <div class="tv-banner" id="tvBanner" role="note" hidden></div>
       <div class="tv-body">
         <div class="tv-versions" id="tvVersions"></div>
+        <div id="tvRoutes" class="tv-routes"></div>
         <div class="tv-layout">
           <div class="tv-stage">
             <div class="tv-tools">
               <div class="tv-seg" role="group" aria-label="Tree layout">
                 <button type="button" data-tv-layout="diagram" aria-pressed="true">Diagram</button>
-                <button type="button" data-tv-layout="outline" aria-pressed="false">Outline</button>
+                <button type="button" data-tv-layout="outline" aria-pressed="false">Questions</button>
               </div>
               <button type="button" class="tv-walk" id="tvWalk">${ICONS.walk}<span>Walk a decision</span></button>
             </div>
@@ -492,7 +492,7 @@
     const pick = selector => section.querySelector(selector);
     els = {
       run: pick('#tvRun'), runNote: pick('#tvRunNote'), reload: pick('#tvReload'), banner: pick('#tvBanner'),
-      versions: pick('#tvVersions'), canvas: pick('#tvCanvas'), svg: pick('#tvSvg'), tip: pick('#tvTip'),
+      versions: pick('#tvVersions'), routes: pick('#tvRoutes'), canvas: pick('#tvCanvas'), svg: pick('#tvSvg'), tip: pick('#tvTip'),
       outline: pick('#tvOutline'), key: pick('#tvKey'), panel: pick('#tvPanel'), walk: pick('#tvWalk'),
       convergence: pick('#tvConvergence'), value: pick('#tvValue'), status: pick('#tvStatus'),
       title: pick('#treeViewTitle')
@@ -503,8 +503,10 @@
     els.walk.addEventListener('click', () => startTrace());
     section.querySelectorAll('[data-tv-layout]').forEach(button => button.addEventListener('click', () => {
       state.layout = button.dataset.tvLayout;
+      state.hover = null;
       section.querySelectorAll('[data-tv-layout]').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
       renderTree(false);
+      renderPanel();
     }));
     els.versions.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target.closest('button') : null;
@@ -514,6 +516,10 @@
       else if (target.id === 'tvPlay') togglePlay();
     });
     els.panel.addEventListener('click', onPanelClick);
+    els.routes.addEventListener('click', event => {
+      const target = event.target.closest('[data-tv-node]');
+      if (target) select(target.dataset.tvNode);
+    });
     els.key.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest('[data-tv-action="unfold"]') : null;
       if (!button) return;
@@ -534,7 +540,7 @@
       if (!target) return;
       stopPlay();
       showVersion(Number(target.dataset.tvfShow));
-      els.canvas.scrollIntoView({ behavior: motionOk() ? 'smooth' : 'auto', block: 'nearest' });
+      (els.canvas.hidden ? els.outline : els.canvas).scrollIntoView({ behavior: motionOk() ? 'smooth' : 'auto', block: 'nearest' });
     });
     els.value.addEventListener('change', event => {
       if (event.target instanceof HTMLSelectElement && event.target.id === 'tvGraphRun') {
@@ -600,6 +606,7 @@
     state.hover = null;
     state.trace = null;
     state.graphPick = 0;
+    state.folded.clear();
     state.lastPos = new Map();
     let ok = false;
     if (String(runId).startsWith('forest:')) {
@@ -637,27 +644,42 @@
 
   // ---- render: header, banner, versions --------------------------------------
 
+  function runDate(id, started) {
+    // A run id can have a descriptive tag before its UTC timestamp.
+    const stamp = /(?:^|-)\d{4}(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(id || '')
+      || /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(started || '');
+    if (!stamp) return '';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${months[Number(stamp[1]) - 1] || stamp[1]} ${Number(stamp[2])}, ${stamp[3]}:${stamp[4]}`;
+  }
+
   function runOption(run) {
-    const bits = [`seed ${run.seed ?? 'not set'}`, plural(run.n_accepted || 0, 'split')];
+    const bits = [];
     if (run.simulated) bits.push('simulated');
     else if (run.dry_run) bits.push('dry run');
     else if (run.status && run.status !== 'completed') bits.push(String(run.status).replace(/_/g, ' '));
-    // "texp-20261220T040007-19172d" reads as "Tree run, Dec 20 04:00 UTC"; the id stays in the tooltip.
-    const m = /^texp-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(run.experiment_id || '');
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const name = m ? `Tree run, ${months[Number(m[2]) - 1] || m[2]} ${Number(m[3])} ${m[4]}:${m[5]} UTC` : run.experiment_id.replace(/^texp-/, '');
-    return `<option value="${esc(run.experiment_id)}" title="${esc(run.experiment_id)}">${esc(name)} · ${esc(bits.join(' · '))}</option>`;
+    const date = runDate(run.experiment_id, run.started_at);
+    const name = date ? `1 tree · ${date}` : run.experiment_id.replace(/^texp-/, '');
+    const details = [run.experiment_id, `seed ${run.seed ?? 'not set'}`, plural(run.n_accepted || 0, 'split')];
+    return `<option value="${esc(run.experiment_id)}" title="${esc(details.join(' · '))}">${esc([name, ...bits].join(' · '))}</option>`;
   }
 
   function forestOption(forest) {
-    const m = /^fexp-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(forest.forest_id || '');
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const name = m ? `${Number(forest.n_trees) || 'Several'} trees, ${months[Number(m[2]) - 1] || m[2]} ${Number(m[3])} ${m[4]}:${m[5]} UTC` : `${Number(forest.n_trees) || 'Several'} trees, ${forest.forest_id.replace(/^fexp-/, '')}`;
+    const date = runDate(forest.forest_id, forest.started_at);
+    const count = Number(forest.n_trees);
+    const name = `${count ? plural(count, 'tree') : 'Several trees'} · ${date || forest.forest_id.replace(/^fexp-/, '')}`;
     const bits = [];
-    if ((forest.merged || []).length) bits.push('merged');
     if (!forest.live) bits.push('simulated');
-    else if (forest.status && forest.status !== 'completed') bits.push(String(forest.status).replace(/_/g, ' '));
+    else if (forest.status && !['completed', 'readout_incomplete'].includes(forest.status)) bits.push(String(forest.status).replace(/_/g, ' '));
     return `<option value="forest:${esc(forest.forest_id)}" title="${esc(forest.forest_id)}">${esc(name)}${bits.length ? ` · ${esc(bits.join(' · '))}` : ''}</option>`;
+  }
+
+  function datasetName() {
+    return area() === 'MNIST_Digits' ? 'MNIST' : 'GenAI images';
+  }
+
+  function isStartingTree(version) {
+    return version.name === (state.detail?.experiment?.base_tree?.version || 't0');
   }
 
   function renderHead() {
@@ -667,18 +689,22 @@
       : `${single}<option value="">Example tree (not a result)</option>`;
     if (els.runHtml !== options) { els.run.innerHTML = options; els.runHtml = options; }
     els.run.value = state.example ? '' : state.forest ? `forest:${state.forestId}` : (state.runId || '');
+    els.run.title = state.example ? 'Example tree' : (state.forestId || state.runId || '');
     if (state.forest) { renderForestHead(); return; }
     const experiment = state.detail?.experiment;
     els.runNote.textContent = state.example
       ? (state.runs.length ? 'Choose a recorded run to see its tree.' : 'No tree run is recorded for this dataset yet.')
       : [
-        (experiment?.judge_models || []).length ? plural(experiment.judge_models.length, 'router') : '',
+        experiment?.seed != null ? `Seed ${experiment.seed}` : '',
+        (experiment?.judge_models || []).length ? plural(experiment.judge_models.length, 'reader') : '',
         experiment?.splits?.gate_n ? `${experiment.splits.gate_n} validation items` : '',
         experiment?.benchmark?.n ? `${experiment.benchmark.n} benchmark (test) items` : ''
       ].filter(Boolean).join(' · ');
 
     const version = current();
-    els.title.textContent = state.example ? 'Decision tree, example' : `Decision tree ${version?.name || ''}`.trim();
+    const stage = state.example ? 'Example tree'
+      : isStartingTree(version) ? `Starting tree ${version.name}` : `Grown tree ${version.name}`;
+    els.title.textContent = `${datasetName()} · ${stage}`;
 
     const experimentState = state.detail?.experiment;
     let banner = '';
@@ -704,10 +730,12 @@
       isNum(forest.max_depth) ? `depth up to ${forest.max_depth}` : '',
       isNum(forest.cost_usd_total) && forest.live ? `${money(forest.cost_usd_total)} in all` : ''
     ].filter(Boolean).join(' · ');
-    els.title.textContent = `Decision tree, ${version?.name || ''}`.replace(/, $/, '');
+    els.title.textContent = `${datasetName()} · ${version.name}`;
     let banner = '';
     if (!forest.live) {
       banner = `<span class="ui-chip ui-chip--risk">Simulated</span><span>No model was called for these trees: the answers come from a simulator, and the questions are placeholders. Every number describes the simulator, not a measurement.</span>`;
+    } else if (forest.status === 'readout_incomplete') {
+      banner = '<span>Benchmark scoring is incomplete. You can still compare the saved trees and merges.</span>';
     } else if (forest.status !== 'completed') {
       banner = `<span class="ui-chip ui-chip--warm">${esc(String(forest.status || 'unfinished').replace(/_/g, ' '))}</span><span>This set of trees did not finish, so some trees, merges or numbers are missing.</span>`;
     }
@@ -733,11 +761,13 @@
 
   function forestVersionNote(version) {
     const tree = version.tree;
-    const size = `${plural(tree.leaves, 'leaf', 'leaves')}, ${plural(tree.questions, 'question')}, depth ${tree.depth}`;
+    const size = treeSize(tree);
     const best = bestSingle();
     if (version.kind === 'single') {
       const seed = version.run?.seed;
-      const note = `${version.name} of ${singleCount()}${seed != null ? `, seed ${seed}` : ''}. ${size}.`;
+      const kept = version.run?.n_accepted;
+      const growth = isNum(kept) ? ` ${plural(kept, 'split')} kept.` : '';
+      const note = `${version.name} of ${singleCount()}${seed != null ? `, seed ${seed}` : ''}.${growth} ${size}.`;
       return [note, version === best ? 'Highest validation accuracy among single trees.' : '', forestBudgetNote(version)].filter(Boolean).join(' ');
     }
     const how = version.kind === 'merge-fit'
@@ -746,25 +776,60 @@
     const gate = version.gateVsBest
       ? ` It ${version.gateVsBest.pass ? 'passed' : 'did not pass'} the gate against ${best ? best.name : 'the best single tree'}.`
       : '';
-    return `${how}${gate} ${size}.`;
+    return `${how}${gate} Tree size · ${size}.`;
   }
   function modelLabel(id) {
     return window.rushRunPicker?.modelName ? window.rushRunPicker.modelName(String(id)) : String(id).split('/').pop();
   }
 
+  function treeSize(tree) {
+    return `${plural(tree.questions, 'question')} · ${plural(tree.leaves, 'path')} · depth ${tree.depth}`;
+  }
+
   function versionNote(version) {
     if (state.forest) return forestVersionNote(version);
-    const tree = version.tree;
-    const size = `${plural(tree.leaves, 'leaf', 'leaves')}, ${plural(tree.questions, 'question')}, depth ${tree.depth}`;
+    const size = treeSize(version.tree);
     if (state.example) return size;
-    const place = `Version ${state.index + 1} of ${state.versions.length}`;
-    const when = state.index === 0 ? 'the starting tree' : (version.cycle != null ? `accepted in iteration ${version.cycle}` : 'accepted');
-    return `${place}, ${when}. ${size}.`;
+    const run = state.detail.experiment;
+    if (isStartingTree(version)) {
+      const kept = run.n_accepted;
+      const outcome = kept === 0 ? (run.status === 'completed' ? 'No new splits were kept.' : 'No new splits kept so far.')
+        : isNum(kept) ? `This run kept ${plural(kept, 'split')} after this version.` : '';
+      return [outcome, size].filter(Boolean).join(' ');
+    }
+    const number = state.qNumber.get(version.split);
+    const question = version.tree.nodes.get(version.split)?.question;
+    const when = version.cycle != null ? ` in iteration ${version.cycle}` : '';
+    const change = question && number ? `Kept Q${number}${when}. “${question}”` : `Split kept${when}.`;
+    return `${change} ${size}`;
+  }
+
+  // Different leaves can predict the same digit. Keep each path and expose
+  // its final question, even when both answers end in the same prediction.
+  function renderRoutes(tree) {
+    if (area() !== 'MNIST_Digits') { els.routes.innerHTML = ''; return; }
+    const groups = new Map();
+    tree.nodes.forEach(node => {
+      if (node.kind !== 'leaf') return;
+      if (!groups.has(node.label)) groups.set(node.label, []);
+      groups.get(node.label).push(node);
+    });
+    els.routes.innerHTML = [...groups].filter(([, leaves]) => leaves.length > 1).map(([label, leaves]) =>
+      `<details><summary>${leaves.length} paths predict ${esc(fullLabel(label))}</summary>
+        ${leaves.map((leaf, i) => {
+          const parent = tree.nodes.get(parentId(leaf.id));
+          const answer = branchOf(leaf.id) === 'yes' ? 'Yes' : 'No';
+          return `<button type="button" class="tv-route" data-tv-node="${esc(leaf.id)}" aria-controls="tvPanel">
+            <b>Path ${i + 1} · Q${state.qNumber.get(parent.id)} · ${answer}</b>
+            <span>${esc(parent.question)}</span><small>Show full path →</small></button>`;
+        }).join('')}</details>`
+    ).join('');
   }
 
   function renderVersions() {
     const version = current();
     if (!version) { els.versions.innerHTML = ''; return; }
+    renderRoutes(version.tree);
     if (state.forest) {
       const shown = forestShownIndex(state.versions, state.forest);
       const cards = state.versions.map((item, position) => {
@@ -821,8 +886,16 @@
     if (next === state.index) return;
     state.index = next;
     const tree = current().tree;
+    if (state.forest) {
+      // A node at the same position in another tree can ask a different question.
+      state.selected = null;
+      state.trace = null;
+      state.folded.clear();
+    }
     if (state.selected && !tree.nodes.has(state.selected)) state.selected = null;
     if (state.trace && !state.trace.path.every(id => tree.nodes.has(id))) state.trace = null;
+    els.walk.disabled = tree.root.kind !== 'question';
+    els.walk.setAttribute('aria-pressed', String(!!state.trace));
     state.hover = null;
     if (state.forest) state.qNumber = numberQuestions([current()]);
     renderHead();
@@ -903,10 +976,19 @@
     // With folded branches the picture has fewer ends and may be shallower than the tree.
     const ends = root.leaves().length;
     const deep = root.height;
-    const vertical = ends * MIN_DX + PAD * 2 <= width;
+    // Allocate space for the widest actual question number or label. The
+    // 44px touch targets must stay separate, even on a narrow display.
+    const widths = new Map(root.descendants().map(({ data }) => {
+      const text = textWidth(nodeText(data));
+      return [data.id, data.kind === 'question' ? Math.max(38, text + 18) : Math.max(34, text + 20)];
+    }));
+    const widest = Math.max(...widths.values());
+    const minGap = Math.max(MIN_DX, widest + 14);
+    const pad = Math.max(PAD, widest / 2 + 8);
+    const vertical = (ends - 1) * minGap + pad * 2 <= width;
     let size;
     if (vertical) {
-      const dx = Math.max(MIN_DX, Math.min(MAX_DX, (width - PAD * 2) / Math.max(1, ends)));
+      const dx = Math.max(minGap, Math.min(MAX_DX, (width - pad * 2) / Math.max(1, ends - 1)));
       d3.tree().nodeSize([dx, DY]).separation(() => 1)(root);
       let min = Infinity;
       let max = -Infinity;
@@ -915,18 +997,19 @@
       root.each(d => { d.px = d.x + offset; d.py = 40 + d.y; });
       size = { width, height: 40 + deep * DY + 44 };
     } else {
-      const step = Math.max(58, Math.min(132, (width - 64 - 78) / Math.max(1, deep)));
+      const step = Math.max(widest + 30, Math.min(132, (width - pad * 2) / Math.max(1, deep)));
       d3.tree().nodeSize([ROW, step]).separation(() => 1)(root);
       let min = Infinity;
       let max = -Infinity;
       root.each(d => { min = Math.min(min, d.x); max = Math.max(max, d.x); });
-      root.each(d => { d.px = 38 + d.y; d.py = 30 + d.x - min; });
-      size = { width: Math.max(width, 38 + deep * step + 78), height: 30 + (max - min) + 30 };
+      root.each(d => { d.px = pad + d.y; d.py = 30 + d.x - min; });
+      const right = state.folded.size ? pad + 44 : pad;
+      size = { width: Math.max(width, pad + deep * step + right), height: 30 + (max - min) + 30 };
     }
     const nodes = root.descendants().map(d => {
       const node = d.data;
       const text = nodeText(node);
-      const w = node.kind === 'question' ? Math.max(36, textWidth(text) + 18) : Math.max(32, textWidth(text) + 20);
+      const w = widths.get(node.id);
       const folded = node.kind === 'question' && state.folded.has(node.id);
       return { id: node.id, node, x: d.px, y: d.py, w, h: 32, text, folded, parent: d.parent ? d.parent.data.id : null };
     });
@@ -967,9 +1050,10 @@
     const outline = state.layout === 'outline' || !window.d3;
     els.canvas.hidden = outline;
     els.outline.hidden = !outline;
-    renderKey();
+    els.key.hidden = outline;
     if (outline) { renderOutline(); return; }
     drawDiagram(animate);
+    renderKey();
   }
 
   function drawDiagram(animate) {
@@ -1192,12 +1276,13 @@
     const fresh = !state.example && state.index > 0 && version.added.size
       ? `<span class="tv-key-item"><i class="tv-key-new" aria-hidden="true"></i>new in ${esc(version.name)}</span>` : '';
     els.key.innerHTML = `
-      <span class="tv-key-item"><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="tv-node-shape tv-key-q" x="3" y="2" width="24" height="14" rx="5"/></svg>question</span>
-      <span class="tv-key-item"><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="tv-node-shape tv-key-leaf" x="3" y="2" width="24" height="14" rx="7"/></svg>leaf with its label</span>
-      <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-yes" d="M1,4H29"/></svg>yes</span>
-      <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-no" d="M1,4H29"/></svg>no</span>
-      ${version.tree.hasFlow ? `<span class="tv-key-item"><svg class="tv-key-line tv-key-flow" viewBox="0 0 30 8" aria-hidden="true"><path d="M3,4H27"/></svg>wider branch, more training answers</span>
-      <span class="tv-key-item"><i class="tv-key-meter" aria-hidden="true"><i></i></i>share of a leaf's answers with its label</span>` : ''}
+      ${state.geometry.width > els.canvas.clientWidth + 1 ? '<span class="tv-pan-note">Scroll sideways to see the full tree.</span>' : ''}
+      <span class="tv-key-item"><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="tv-node-shape tv-key-q" x="3" y="2" width="24" height="14" rx="5"/></svg>Question</span>
+      <span class="tv-key-item"><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="tv-node-shape tv-key-leaf" x="3" y="2" width="24" height="14" rx="7"/></svg>Prediction</span>
+      <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-yes" d="M1,4H29"/></svg>Yes</span>
+      <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-no" d="M1,4H29"/></svg>No</span>
+      ${version.tree.hasFlow ? `<span class="tv-key-item"><svg class="tv-key-line tv-key-flow" viewBox="0 0 30 8" aria-hidden="true"><path d="M3,4H27"/></svg>Thicker lines mean more training answers</span>
+      <span class="tv-key-item"><i class="tv-key-meter" aria-hidden="true"><i></i></i>Share matching the predicted label</span>` : ''}
       ${fresh}
       ${state.folded.size && [...state.folded].some(id => version.tree.nodes.get(id)?.kind === 'question') ? '<button type="button" class="tv-unfold" data-tv-action="unfold">Open all branches</button>' : ''}`;
   }
@@ -1281,8 +1366,8 @@
 
   function childChip(node, branch) {
     const what = node.kind === 'question' ? `Q${state.qNumber.get(node.id) || ''}` : fullLabel(node.label);
-    const kind = node.kind === 'question' ? 'next question' : 'decides';
-    return `<button type="button" class="tv-next is-${branch}" data-tv-node="${esc(node.id)}"><span class="tv-next-branch">${branch === 'yes' ? 'Yes' : 'No'}</span><span class="tv-next-kind">${kind}</span><b>${esc(what)}</b></button>`;
+    const kind = node.kind === 'question' ? 'question' : 'prediction';
+    return `<button type="button" class="tv-next is-${branch}" data-tv-node="${esc(node.id)}"><span class="tv-next-branch">${branch === 'yes' ? 'Yes' : 'No'} →</span><span class="ui-sr">${kind}</span><b>${esc(what)}</b></button>`;
   }
 
   function pathList(id) {
@@ -1297,16 +1382,13 @@
   }
 
   function panelHint() {
-    const version = current();
-    const rootIsQuestion = version.tree.root.kind === 'question';
-    return `<div class="tv-empty">
-        <span class="tv-empty-mark">${ICONS.tree}</span>
-        <h4>Question and leaf details</h4>
-        <p>${rootIsQuestion
-          ? 'Select a question to read it and see where each answer leads. Select a leaf to see the full path behind its decision.'
-          : 'This version is a single leaf, so every image gets the same label. Step to a later version to see the first question.'}</p>
-        ${rootIsQuestion ? `<div class="tv-empty-actions"><button type="button" data-tv-action="walk">${ICONS.walk}<span>Walk a decision</span></button><button type="button" class="tv-quiet" data-tv-node="r">Open the first question</button></div>` : ''}
-      </div>`;
+    const root = current().tree.root;
+    if (root.kind === 'leaf') {
+      return `<h4>Every image gets the same prediction</h4><p class="tv-fine">This tree has no questions. Its only label is <b>${esc(fullLabel(root.label))}</b>.</p>`;
+    }
+    return `<span class="tv-kicker">Q${state.qNumber.get(root.id)} · First question</span>
+      <h4>${esc(root.question)}</h4>
+      <div class="tv-nexts">${childChip(root.yes, 'yes')}${childChip(root.no, 'no')}</div>`;
   }
 
   // In a forest: which rule this question is, and how many of the trees ask it.
@@ -1326,27 +1408,29 @@
     if (state.trace) { els.panel.innerHTML = tracePanel(); return; }
     const node = state.selected ? tree.nodes.get(state.selected) : null;
     if (!node) { els.panel.innerHTML = panelHint(); return; }
-    const top = `<div class="tv-panel-top"><span class="tv-kicker kind-${node.kind}">${node.kind === 'question' ? `Question ${state.qNumber.get(node.id) || ''}` : 'Leaf'} · ${esc(node.id)}</span>
+    const parent = parentId(node.id);
+    const via = parent ? `Q${state.qNumber.get(parent)} · ${branchOf(node.id) === 'yes' ? 'Yes' : 'No'} → ` : '';
+    const top = `<div class="tv-panel-top"><span class="tv-kicker kind-${node.kind}">${via}${node.kind === 'question' ? `Q${state.qNumber.get(node.id) || ''}` : 'Prediction'}</span>
       <button type="button" class="tv-clear" data-tv-action="clear">${ICONS.close}<span>Clear</span></button></div>`;
+    const evidence = `<details class="tv-evidence"><summary>Node details${node.flow ? ' and training answers' : ''}</summary>
+        ${provenance(node)}${classMix(node)}</details>`;
     if (node.kind === 'question') {
       els.panel.innerHTML = `${top}
         <h4>${esc(node.question)}</h4>
         <div class="tv-nexts">${childChip(node.yes, 'yes')}${childChip(node.no, 'no')}</div>
-        ${state.layout === 'diagram' ? `<div class="tv-fold-row"><button type="button" class="tv-quiet" data-tv-action="fold" aria-pressed="${state.folded.has(node.id)}">${state.folded.has(node.id) ? `Open this branch (${plural(node.below.leaves, 'leaf', 'leaves')})` : 'Fold this branch'}</button></div>` : ''}
+        ${!els.canvas.hidden ? `<div class="tv-fold-row"><button type="button" class="tv-quiet" data-tv-action="fold" aria-pressed="${state.folded.has(node.id)}">${state.folded.has(node.id) ? `Open this branch (${plural(node.below.leaves, 'leaf', 'leaves')})` : 'Fold this branch'}</button></div>` : ''}
         ${node.defaultBranch ? `<p class="tv-fine">When a router gives no usable answer, the tree follows the <b>${esc(node.defaultBranch)}</b> branch.</p>` : ''}
         ${forestRuleNote(node)}
-        ${provenance(node)}
-        ${classMix(node)}
-        ${node.depth ? `<div class="tv-block"><h5>How an image gets here</h5>${pathList(node.id)}</div>` : ''}`;
+        ${node.depth ? `<details class="tv-evidence"><summary>How an image gets here</summary>${pathList(node.id)}</details>` : ''}
+        ${evidence}`;
       return;
     }
     els.panel.innerHTML = `${top}
-      <h4>Decides: ${esc(fullLabel(node.label))}</h4>
+      <h4>${esc(fullLabel(node.label))}</h4>
       ${node.depth
-        ? `<div class="tv-block"><h5>The decision path</h5>${pathList(node.id)}<p class="tv-fine">These ${plural(node.depth, 'answer')} always end at this leaf.</p></div>`
+        ? `<div class="tv-block"><h5>The decision path</h5>${pathList(node.id)}</div>`
         : '<p class="tv-fine">The tree has no question yet, so every image gets this label.</p>'}
-      ${provenance(node)}
-      ${classMix(node)}`;
+      ${evidence}`;
   }
 
   function tracePanel() {
@@ -1382,7 +1466,6 @@
     if (!target) return;
     const action = target.dataset.tvAction;
     if (target.dataset.tvNode) {
-      if (state.trace) state.trace = null;
       select(target.dataset.tvNode);
       return;
     }
@@ -1430,12 +1513,19 @@
   }
 
   function select(id) {
+    stopPlay();
     const tree = current().tree;
     if (state.trace) { state.trace = null; els.walk.setAttribute('aria-pressed', 'false'); }
     state.selected = id && tree.nodes.has(id) ? id : null;
     if (state.selected && unfoldTo(state.selected)) renderTree(true);
     renderPanel();
     paint();
+    if (state.selected && window.matchMedia('(max-width: 900px)').matches) {
+      const top = els.panel.getBoundingClientRect().top;
+      if (top < 0 || top > window.innerHeight - 180) {
+        els.panel.scrollIntoView({ behavior: motionOk() ? 'smooth' : 'auto', block: 'start' });
+      }
+    }
   }
 
   // ---- render: convergence ----------------------------------------------------

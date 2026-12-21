@@ -20,10 +20,13 @@ from pipeline.io_paths import RUN_ID_PATTERN
 from pipeline.scoring import run_scoring
 from pipeline.scoring.cost_ledger import build_model_speed_summary
 
-from ._safety import APIError, utcnow_iso
+from ._safety import APIError, apply_study_schedule, experiment_launch_settings, utcnow_iso
 from .demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA
 
 _ARCHIVE_PREFIX = "_"
+EXPERIMENT_DRIVER = "scripts/run_experiment.py"
+# Read-only archives reserve run numbers even when only aggregates were published.
+EXPERIMENT_ARCHIVES: tuple[Path, ...] = ()
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -583,12 +586,14 @@ class RunRegistry:
         log tail. ``models`` is the judge panel so live run inference resolves
         to whichever child is currently labeling.
         """
+        request = apply_study_schedule(request, request.get("area") or DEFAULT_POLICY_AREA)
+        request = {**request, **experiment_launch_settings(request)}
         job_id = _job_id()
         area = str(request.get("area") or DEFAULT_POLICY_AREA)
         argv = [
             _runner_python(self.repo_root),
             "-u",
-            "scripts/run_experiment.py",
+            EXPERIMENT_DRIVER,
             "--area",
             area,
             "--models",
@@ -607,6 +612,12 @@ class RunRegistry:
             str(request["max_aligned_anchors"]),
             "--epsilon",
             str(request["epsilon"]),
+            "--gate-objective",
+            request["gate_objective"],
+            "--gate-recall-tol",
+            str(request["gate_recall_tol"]),
+            "--gate-fpr-tol",
+            str(request["gate_fpr_tol"]),
             "--gate-model",
             request["gate_model"],
             "--gate-mode",
@@ -622,6 +633,12 @@ class RunRegistry:
             "--concurrency",
             str(request["concurrency"]),
         ]
+        for archive in EXPERIMENT_ARCHIVES:
+            argv.extend(["--count-runs-in", str(archive)])
+        if "study_batch_n" in request:
+            from . import study
+
+            argv.extend(study.arguments())
         if request.get("seed") is not None:
             argv.extend(["--seed", str(request["seed"])])
         if request.get("compressed_models"):
@@ -641,10 +658,6 @@ class RunRegistry:
             argv.extend(["--compliance-deweight", "off"])
         if request.get("policy_version"):
             argv.extend(["--policy-version", request["policy_version"]])
-        if request.get("holdout_final"):
-            argv.append("--holdout-final")
-        if request.get("validation_final"):
-            argv.append("--validation-final")
         if request.get("live", True):
             argv.extend(["--live", "--allow-spend"])
 
@@ -669,19 +682,20 @@ class RunRegistry:
             "policy_graph_version": "",
             "sample_manifest_path": "",
             "allow_spend": bool(request.get("allow_spend")),
-            "allow_holdout": bool(request.get("holdout_final")) or bool(request.get("validation_final")),
+            "allow_holdout": False,
             "limit": None,
             "sample_ids": None,
             "batch_size": None,
             "experiment_config": {
                 key: request.get(key)
                 for key in (
-                    "seed", "k_max", "batch_n", "test_n", "max_changes",
+                    "seed", "k_max", "batch_n", "study_batch_n", "test_n", "max_changes",
                     "max_anchors", "max_aligned_anchors", "epsilon",
+                    "gate_objective", "gate_recall_tol", "gate_fpr_tol",
                     "gate_model", "gate_mode", "gate_persona", "drafter_model",
                     "drafter_context", "compressed_models", "label_cache",
                     "test_mode", "corrupt_labels", "corrupt_mode",
-                    "compliance_deweight", "live", "holdout_final",
+                    "compliance_deweight", "live", "holdout_final", "validation_final",
                 )
             },
         }
@@ -713,7 +727,7 @@ class RunRegistry:
             raise APIError(
                 500,
                 "runner_spawn_failed",
-                f"could not launch labeling runner ({argv[0]}): {exc}",
+                "Could not start the labeling worker. Check the server configuration.",
             ) from exc
         state["pid"] = proc.pid
         self._write_state(state)

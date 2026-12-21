@@ -221,6 +221,52 @@
       </details>`;
   }
 
+  // A dated inventory of the hosted site. Keep logged attempts separate from scored runs.
+  function coverage(data, url) {
+    if (data.schema !== 'rush.audit-coverage/1' || !data[area]) throw new Error('Unknown inventory');
+    const {full, summaries, notes, stopped, one_offs} = data[area];
+    const demo = digits ? 'mnist' : 'genai';
+    const source = 'https://github.com/attdobi/RUSH/blob/main/';
+    const decisions = new URL('decisions-audit.json', current);
+    decisions.search = report.search;
+    const ledgers = {
+      apo: ['Policy edits and direct questions (JSON)', report.href],
+      baseline: ['Zero-shot questions and tree scores', source + 'docs/zero-shot-baseline.md'],
+      decisions: ['Decisions follow-up (JSON)', decisions.href]
+    };
+    const list = rows => `<ul>${rows.map(row =>
+      `<li><span>${esc(row.label)}</span><span>${row.ids.map(id => `<code>${esc(id)}</code>`).join('')}</span></li>`
+    ).join('')}</ul>`;
+    const links = full.map(({id, label}) => {
+      const graph = id.startsWith('exp-');
+      const path = graph ? `run=${encodeURIComponent(id)}#run-history` : `tree=${encodeURIComponent(id)}#policy-tree`;
+      return `<li><a href="?demo=${demo}&amp;${path}">${esc(label)}</a><code>${esc(id)}</code></li>`;
+    }).join('');
+    const groups = Object.entries(ledgers).map(([key, [name, href]]) =>
+      `<a href="${esc(href)}">${name}</a>${list(summaries.filter(r => r.source === key))}`
+    ).join('');
+    const count = summaries.reduce((n, row) => n + row.ids.length, 0);
+    const date = new Date(data.checked_on + 'T00:00:00Z').toLocaleDateString('en-GB', {dateStyle: 'long', timeZone: 'UTC'});
+    return `<details class="apo-coverage">
+      <summary>December records · ${digits ? 'MNIST digits' : 'GenAI images'}</summary>
+      <p>Checked on the hosted site on ${esc(date)}. Counts refer to records. A shared run may include several models.</p>
+      <details><summary>${num(full.length)} full run records</summary>
+        <p>Open a knowledge graph in Run history or a tree in Prompt lab.</p><ul>${links}</ul>
+      </details>
+      <details><summary>${num(count)} runs with summaries only</summary>
+        <p>Each link opens the source for the IDs below it. Development runs are exploratory.</p>${groups}
+      </details>
+      <details><summary>Checks with incomplete records</summary>
+        <p>The <a href="${source}EXPERIMENTS-AND-LEARNINGS.md">study log</a> identifies these earlier checks. They have no separate run page or results file here.</p>
+        ${list(notes)}
+        ${stopped.length ? `<p><b>Stopped attempts</b> · Excluded from model results.</p>${list(stopped)}` : ''}
+        <p><b>One-off checks without a run ID</b> · ${one_offs.map(esc).join(' · ')}</p>
+        <p>${esc(data.unassigned)}</p>
+      </details>
+      <a href="${esc(url)}">Record list for both datasets (JSON)</a>
+    </details>`;
+  }
+
   function render(data) {
     if (data.schema !== 'rush.apo-comparison/1' || !Array.isArray(data.runs)) throw new Error('Missing comparison');
     const runs = data.runs.filter(r => r?.area === area && [2, 6, 13].includes(r.run_number) && Array.isArray(r.judges) && r.judges.length);
@@ -232,6 +278,16 @@
       <div class="apo-results" aria-live="polite">${scores(runs[0])}</div>
       ${development(data.development)}
       ${treeMemo(data.tree)}${treeMemo(data.tree_with_feedback, true)}`;
+    const index = new URL('audit-coverage.json', current);
+    index.search = report.search;
+    fetch(index.href, {mode: 'same-origin'}).then(response => {
+      if (!response.ok) throw new Error('Inventory unavailable');
+      return response.json();
+    }).then(data => {
+      card.insertAdjacentHTML('beforeend', coverage(data, index.href));
+    }).catch(() => {
+      card.insertAdjacentHTML('beforeend', '<p>The December record list is unavailable.</p>');
+    });
     card.querySelector('#apo-run')?.addEventListener('change', e => {
       card.querySelector('.apo-results').innerHTML = scores(runs[Number(e.target.value)]);
     });
