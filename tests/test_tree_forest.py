@@ -473,21 +473,28 @@ def _rate_limit_args(tmp_path: Path) -> list[str]:
             "--experiment-id", "texp-rl"]
 
 
-def _gemini_429(monkeypatch, *, fail_first_try_from: int, until: int | None) -> dict:
-    """Gemini fails with a 429 on calls from ``fail_first_try_from`` on (a
-    retry of the same call succeeds unless ``until`` is None: then every
-    Gemini call from there on fails)."""
-    import pipeline.tree.answers as ans
-    import pipeline.tree.crank as crank
+GEMINI_429 = "429 RESOURCE_EXHAUSTED. Resource has been exhausted (e.g. check quota)."
+OPENAI_NO_CREDIT = ("Error code: 429 - {'error': {'message': 'You exceeded your current quota, "
+                    "please check your plan and billing details.', 'type': 'insufficient_quota', "
+                    "'code': 'insufficient_quota'}}")
 
-    monkeypatch.setattr(crank, "RATE_LIMIT_PAUSES_S", (0.0, 0.0, 0.0))
+
+def _gemini_429(monkeypatch, *, fail_first_try_from: int, until: int | None,
+                model: str = "gemini", error: str = GEMINI_429,
+                end_on_pause: bool = False) -> dict:
+    """``model`` fails with ``error`` on calls from ``fail_first_try_from`` on
+    (a retry of the same call succeeds unless ``until`` is None: then every
+    call from there on fails, until a pause when ``end_on_pause``)."""
+    import pipeline.tree.answers as ans
+
+    monkeypatch.setattr(ans, "RATE_LIMIT_PAUSES_S", (0.0, 0.0, 0.0))
     original = ans.FakeRouter.ask
-    seen = {"n": 0, "keys": set(), "failed": 0}
+    seen = {"n": 0, "keys": set(), "failed": 0, "pauses": 0, "on": True}
     lock = threading.Lock()
 
     def ask(self, image, questions):
         call = original(self, image, questions)
-        if "gemini" not in self.model_id:
+        if model not in self.model_id:
             return call
         key = (image.key, tuple(q.question_id for q in questions))
         with lock:
@@ -495,17 +502,31 @@ def _gemini_429(monkeypatch, *, fail_first_try_from: int, until: int | None) -> 
             n = seen["n"]
             retry = key in seen["keys"]
             seen["keys"].add(key)
-            fail = n >= fail_first_try_from and (
+            fail = seen["on"] and n >= fail_first_try_from and (
                 until is None or (n < until and not retry))
             if fail:
                 seen["failed"] += 1
         if fail:
             call.answers = {q: "unknown" for q in call.answers}
-            call.error = "Error code: 429 - Resource has been exhausted (e.g. check quota)."
+            call.error = error
         return call
 
+    def pause(seconds: float) -> None:
+        seen["pauses"] += 1
+        if end_on_pause:
+            seen["on"] = False
+
     monkeypatch.setattr(ans.FakeRouter, "ask", ask)
+    monkeypatch.setattr(ans.time, "sleep", pause)
     return seen
+
+
+def _latest_rows(run: Path) -> list[dict]:
+    latest: dict[tuple, dict] = {}
+    for line in (run / "answers.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        latest[(row["image_key"], row["question_id"], row["model_id"])] = row
+    return list(latest.values())
 
 
 def test_a_rate_limited_judge_pauses_and_its_calls_are_asked_again(
@@ -520,11 +541,7 @@ def test_a_rate_limited_judge_pauses_and_its_calls_are_asked_again(
     assert state["status"] == "completed" and seen["failed"] >= 5
     assert state.get("rate_limit_pauses", 0) >= 1
     # Every call that failed on the rate limit was asked again and answered.
-    latest: dict[tuple, dict] = {}
-    for line in (run / "answers.jsonl").read_text().splitlines():
-        row = json.loads(line)
-        latest[(row["image_key"], row["question_id"], row["model_id"])] = row
-    assert not [r for r in latest.values() if r.get("error")]
+    assert not [r for r in _latest_rows(run) if r.get("error")]
 
 
 def test_a_judge_that_stays_rate_limited_stops_the_tree(tmp_path: Path, monkeypatch) -> None:
@@ -538,3 +555,66 @@ def test_a_judge_that_stays_rate_limited_stops_the_tree(tmp_path: Path, monkeypa
     assert state["rate_limit_pauses"] == 3 and "rate limits" in state["error"]
     rtf = _script()
     assert "stopped_rate_limited" in rtf.USABLE and "stopped_rate_limited" in rtf.STOP_AFTER
+
+
+def test_an_outage_that_ends_in_the_first_pause_leaves_the_tree_as_without_it(
+        tmp_path: Path, monkeypatch) -> None:
+    _script()
+    import run_tree_experiment as rte
+
+    clean = tmp_path / "clean"
+    assert rte.main([*_rate_limit_args(clean)]) == 0
+    seen = _gemini_429(monkeypatch, fail_first_try_from=30, until=None, end_on_pause=True)
+    hit = tmp_path / "hit"
+    assert rte.main([*_rate_limit_args(hit)]) == 0
+    state = json.loads((hit / "texp-rl" / "experiment.json").read_text())
+    assert seen["failed"] >= 5 and seen["pauses"] == 1
+    assert state["status"] == "completed" and state["rate_limit_pauses"] == 1
+    assert not state.get("rate_limited_unknown_answers")
+    assert not [r for r in _latest_rows(hit / "texp-rl") if r.get("error")]
+    tree = lambda d: json.loads((d / "texp-rl" / "tree.final.json").read_text())["nodes"]  # noqa: E731
+    assert tree(hit) == tree(clean)
+
+
+def test_a_billing_refusal_stops_the_tree_at_once(tmp_path: Path, monkeypatch) -> None:
+    _script()
+    import run_tree_experiment as rte
+
+    from pipeline.tree.answers import is_billing_error, is_rate_limited
+
+    assert is_billing_error(OPENAI_NO_CREDIT) and not is_rate_limited(OPENAI_NO_CREDIT)
+    assert is_rate_limited(GEMINI_429) and not is_billing_error(GEMINI_429)
+    assert is_billing_error("403 PERMISSION_DENIED. Billing account is disabled")
+    _gemini_429(monkeypatch, fail_first_try_from=30, until=None, model="luna",
+                error=OPENAI_NO_CREDIT)
+    assert rte.main(_rate_limit_args(tmp_path)) == 1
+    state = json.loads((tmp_path / "texp-rl" / "experiment.json").read_text())
+    assert state["status"] == "stopped_billing" and "insufficient_quota" in state["error"]
+    assert not state.get("rate_limit_pauses")
+
+
+def test_a_rate_limited_tree_stops_the_forest_which_resumes_later(
+        tmp_path: Path, monkeypatch) -> None:
+    rtf = _script()
+    seen = _gemini_429(monkeypatch, fail_first_try_from=10**9, until=None)
+    real_main = rtf.rte.main
+
+    def main(argv):
+        # The outage starts with tree 2 and lasts through every pause.
+        if argv[argv.index("--experiment-id") + 1].endswith("-t2"):
+            seen["n"] = 10**9
+        return real_main(argv)
+
+    monkeypatch.setattr(rtf.rte, "main", main)
+    assert rtf.main(_forest_args(tmp_path)) == 4
+    out = tmp_path / "fexp-test"
+    record = json.loads((out / "forest.json").read_text())
+    assert record["status"] == "stopped_rate_limited"
+    assert record["stopped_by"]["tree"] == "t2" and "rate limits" in record["stopped_by"]["error"]
+    assert "readout" not in record and not (out / "answers.jsonl").exists()
+    # The outage is over: the same command keeps both trees and finishes.
+    seen["on"] = False
+    assert rtf.main(_forest_args(tmp_path)) == 0
+    record = json.loads((out / "forest.json").read_text())
+    assert record["status"] == "completed"
+    assert [r["status"] for r in record["runs"]] == ["completed", "stopped_rate_limited"]

@@ -28,7 +28,6 @@ from __future__ import annotations
 import json
 import os
 import random
-import re
 import secrets
 import tempfile
 import time
@@ -43,13 +42,19 @@ from pipeline.experiment import cue_bank
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, growth, trace
 from pipeline.tree.answers import (
+    RATE_LIMIT_RETRIES,
     AnswerStore,
     ImageRef,
+    ProviderGuard,
     Question,
     Router,
+    RouterBilling,
     RouterCall,
+    RouterRateLimited,
     answers_by_pair,
     ask_stream,
+    is_billing_error,
+    is_rate_limited,
 )
 from pipeline.tree.drafter import (
     MAX_CANDIDATES_HARD_CAP,
@@ -86,26 +91,6 @@ class RouterFailing(RuntimeError):
 # Stop once a router has made this many live calls and every one failed
 # with no usage reported (see RouterFailing).
 ROUTER_FAILURE_MIN_CALLS = 8
-
-
-class RouterRateLimited(RuntimeError):
-    """A judge kept failing on rate limits after every pause; the run stops
-    rather than store more unknown answers."""
-
-
-# A judge whose last RATE_LIMIT_STREAK calls all failed on a rate limit
-# (each call already retried by its provider) pauses every new call for the
-# next of these waits; the calls that failed are asked again afterwards.
-# Past the last wait the run stops (status stopped_rate_limited).
-RATE_LIMIT_STREAK = 5
-RATE_LIMIT_PAUSES_S: tuple[float, ...] = (30.0, 60.0, 120.0)
-_RATE_LIMIT_TEXT = re.compile(
-    r"\b429\b|rate.?limit|too many requests|resource.?exhausted|quota", re.IGNORECASE)
-
-
-def is_rate_limited(error: str | None) -> bool:
-    """Whether a router call's error reads as a provider rate limit."""
-    return bool(error) and bool(_RATE_LIMIT_TEXT.search(str(error)))
 
 
 class ValidationLocked(RuntimeError):
@@ -464,8 +449,8 @@ class TreeCrank:
         self._t0 = time.monotonic()
         # model id -> [live calls, failed calls with no usage reported]
         self._router_health: dict[str, list[int]] = {}
-        self._rate_streak: dict[str, int] = {}
-        self._rate_pauses = 0
+        self._guard = ProviderGuard(log=self._log)
+        self._rate_limited_unknown = 0
         # Every candidate reading of this run (all leaves, all cycles), for
         # the drafter's tried-question table and the run's hit rate.
         self._tried_rows: list[dict[str, Any]] = []
@@ -556,15 +541,20 @@ class TreeCrank:
         stores). Calls come back in job order."""
         jobs = jobs if isinstance(jobs, list) else list(jobs)
         results: dict[int, RouterCall] = {}
-        retries: set[int] = set()     # job indexes that are themselves a retry
+        tries: dict[int, int] = {}     # job index -> earlier rate-limited tries
+        stamps: dict[int, int] = {}
 
         def _before_submit() -> None:
             self._check_budget()
             self._check_routers_alive()
-            self._check_rate_limits()
+            self._guard.check()
+            self.state["rate_limit_pauses"] = self._guard.pauses_total
+
+        def _on_submit(index: int) -> None:
+            stamps[index] = self._guard.stamp()
 
         for index, call in ask_stream(jobs, concurrency=self.config.concurrency,
-                                      before_submit=_before_submit):
+                                      before_submit=_before_submit, on_submit=_on_submit):
             target = store[index] if isinstance(store, list) else store
             target.put_call(call, phase=phase, k=k)
             row = self.ledger[phase]
@@ -578,11 +568,7 @@ class TreeCrank:
                 health = self._router_health.setdefault(call.model_id, [0, 0])
                 health[0] += 1
                 health[1] += 1 if (call.error and call.cost_usd is None) else 0
-            limited = is_rate_limited(call.error)
-            if limited:
-                self._rate_streak[call.model_id] = self._rate_streak.get(call.model_id, 0) + 1
-            elif not call.error:
-                self._rate_streak[call.model_id] = 0
+            limited = self._guard.note(call, stamps.get(index, 0)) == "rate_limited"
             self._append_jsonl("calls.jsonl", {
                 "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
                 "model_id": call.model_id, "image_id": call.image_id,
@@ -594,38 +580,23 @@ class TreeCrank:
                 "attempts": call.attempts, "error": call.error,
                 "source": call.source, "recorded_at": _utcnow_iso(),
             })
-            if limited and index not in retries:
-                # Asked once more at the end of its judge's queue (after any
-                # pause); its answer then replaces the stored unknown, and
-                # the retry, not this call, carries the image's path on.
-                retries.add(len(jobs))
+            if limited and tries.get(index, 0) < RATE_LIMIT_RETRIES:
+                # Asked again at the end of its judge's queue (after any
+                # pause) until answered; the answer then replaces the stored
+                # unknown, and the retry, not this call, carries the image's
+                # path on.
+                tries[len(jobs)] = tries.get(index, 0) + 1
                 jobs.append(jobs[index])
                 if isinstance(store, list):
                     store.append(store[index])
                 continue
+            if limited:
+                self._rate_limited_unknown += len(call.question_ids)
+                self.state["rate_limited_unknown_answers"] = self._rate_limited_unknown
             results[index] = call
             if on_call is not None:
                 on_call(index, call)
         return [results[i] for i in sorted(results)]
-
-    def _check_rate_limits(self) -> None:
-        """Pause new calls while a judge is rate limited; stop past the last
-        pause."""
-        limited = sorted(m for m, n in self._rate_streak.items() if n >= RATE_LIMIT_STREAK)
-        if not limited:
-            return
-        if self._rate_pauses >= len(RATE_LIMIT_PAUSES_S):
-            raise RouterRateLimited(
-                f"{', '.join(limited)} kept failing on rate limits after "
-                f"{self._rate_pauses} pause(s); stopping before the next call")
-        wait_s = RATE_LIMIT_PAUSES_S[self._rate_pauses]
-        self._rate_pauses += 1
-        self.state["rate_limit_pauses"] = self._rate_pauses
-        self._log(f"rate limited ({', '.join(limited)}): pausing new calls {wait_s:.0f} s "
-                  f"(pause {self._rate_pauses} of {len(RATE_LIMIT_PAUSES_S)})")
-        time.sleep(wait_s)
-        for model_id in limited:
-            self._rate_streak[model_id] = 0
 
     def _ensure_routed(
         self,
@@ -1804,10 +1775,19 @@ class TreeCrank:
             self.state["status"] = "stopped_rate_limited"
             self.state["error"] = str(exc)
             self._log(str(exc))
+        except RouterBilling as exc:
+            self.state["status"] = "stopped_billing"
+            self.state["error"] = str(exc)
+            self._log(f"STOPPED, billing: {exc}")
         except Exception as exc:  # noqa: BLE001 - finalize state, keep artifacts
-            self.state["status"] = "failed"
-            self.state["error"] = f"{type(exc).__name__}: {exc}"[:600]
-            self._log(f"FAILED: {self.state['error']}")
+            text = f"{type(exc).__name__}: {exc}"[:600]
+            # The drafter's provider can refuse for billing too.
+            self.state["status"] = "stopped_billing" if is_billing_error(text) else "failed"
+            self.state["error"] = text
+            self._log(f"{'STOPPED, billing' if is_billing_error(text) else 'FAILED'}: {text}")
+        if self._rate_limited_unknown:
+            self._log(f"WARNING: {self._rate_limited_unknown} answer(s) stayed unknown after "
+                      f"{RATE_LIMIT_RETRIES} rate-limited tries")
         if self.state["cycles"] and self.state["cycles"][-1].get("status") == "open":
             self.state["cycles"][-1]["status"] = self.state["status"]
             self.state["cycles"][-1]["closed_at"] = _utcnow_iso()
@@ -1887,7 +1867,9 @@ class TreeCrank:
 __all__ = [
     "ROUTER_FAILURE_MIN_CALLS",
     "RouterFailing",
+    "RouterBilling",
     "RouterRateLimited",
+    "is_billing_error",
     "is_rate_limited",
     "ASK_SCOPES",
     "BudgetExceeded",

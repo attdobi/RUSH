@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from collections import deque
@@ -780,6 +781,117 @@ def router_lane(router: Router) -> str | None:
     return None
 
 
+class RouterRateLimited(RuntimeError):
+    """A judge kept failing on rate limits after every pause; the run stops
+    rather than store more unknown answers."""
+
+
+class RouterBilling(RuntimeError):
+    """A provider refused a call for billing, credit or permission reasons;
+    the run stops at once (no pause can fix it)."""
+
+
+# A judge whose last RATE_LIMIT_STREAK calls sent since the last pause all
+# failed on a rate limit (each call already retried by its provider) pauses
+# every new call for the next of these waits. Past the last wait the run
+# stops. RATE_LIMIT_RESET_AFTER answered calls in a row give the pauses back.
+RATE_LIMIT_STREAK = 5
+RATE_LIMIT_PAUSES_S: tuple[float, ...] = (30.0, 60.0, 120.0)
+RATE_LIMIT_RESET_AFTER = 200
+# A call that failed on a rate limit is asked again up to this many times.
+RATE_LIMIT_RETRIES = 5
+# Billing, credit and permission refusals. OpenAI's out-of-credit error
+# comes as a 429 with type insufficient_quota, so these are read first.
+_BILLING_TEXT = re.compile(
+    r"insufficient_quota|billing_not_active|billing_disabled|billing account|"
+    r"requires billing|credit balance|out of credits?|payment required|\b402\b|"
+    r"permission_denied|\b403\b|api key not valid|api_key_invalid|invalid_api_key|"
+    r"incorrect api key",
+    re.IGNORECASE)
+_RATE_LIMIT_TEXT = re.compile(
+    r"\b429\b|rate.?limit|too many requests|resource.?exhausted|quota", re.IGNORECASE)
+
+
+def is_billing_error(error: str | None) -> bool:
+    """Whether a call's error reads as a billing, credit or permission refusal."""
+    return bool(error) and bool(_BILLING_TEXT.search(str(error)))
+
+
+def is_rate_limited(error: str | None) -> bool:
+    """Whether a call's error reads as a provider rate limit (and not billing)."""
+    return (bool(error) and not is_billing_error(error)
+            and bool(_RATE_LIMIT_TEXT.search(str(error))))
+
+
+class ProviderGuard:
+    """Watches router calls for billing refusals and rate limits.
+
+    Use ``stamp()`` when a call is sent and ``note(call, stamp)`` when it comes
+    back; ``check()`` before every send. A billing refusal stops at once. A
+    judge whose last ``RATE_LIMIT_STREAK`` calls sent since the last pause all
+    failed on a rate limit pauses new calls (``RATE_LIMIT_PAUSES_S``); calls in
+    flight when a pause began do not count after it. Past the last pause it
+    stops. ``RATE_LIMIT_RESET_AFTER`` answered calls in a row give the pauses
+    back, so a later, separate outage starts afresh.
+    """
+
+    def __init__(self, *, log: Callable[[str], None] | None = None,
+                 sleep: Callable[[float], None] | None = None) -> None:
+        self.pauses_s = tuple(RATE_LIMIT_PAUSES_S)
+        self.log = log or (lambda text: None)
+        self.sleep = sleep or time.sleep
+        self.epoch = 0
+        self.pauses_used = 0
+        self.pauses_total = 0
+        self.streak: dict[str, int] = {}
+        self.answered_in_a_row = 0
+        self.billing: str | None = None
+        self.rate_limited_calls = 0
+
+    def stamp(self) -> int:
+        return self.epoch
+
+    def note(self, call: RouterCall, stamp: int) -> str:
+        """``billing``, ``rate_limited``, ``error`` or ``ok``."""
+        if is_billing_error(call.error):
+            if self.billing is None:
+                self.billing = f"{call.model_id}: {str(call.error)[:300]}"
+            return "billing"
+        if is_rate_limited(call.error):
+            self.rate_limited_calls += 1
+            self.answered_in_a_row = 0
+            if stamp == self.epoch:
+                self.streak[call.model_id] = self.streak.get(call.model_id, 0) + 1
+            return "rate_limited"
+        if call.error:
+            return "error"
+        self.streak[call.model_id] = 0
+        self.answered_in_a_row += 1
+        if self.pauses_used and self.answered_in_a_row >= RATE_LIMIT_RESET_AFTER:
+            self.pauses_used = 0
+        return "ok"
+
+    def check(self) -> None:
+        if self.billing is not None:
+            raise RouterBilling(f"billing or permission refusal from {self.billing}; "
+                                "stopping at once")
+        limited = sorted(m for m, n in self.streak.items() if n >= RATE_LIMIT_STREAK)
+        if not limited:
+            return
+        if self.pauses_used >= len(self.pauses_s):
+            raise RouterRateLimited(
+                f"{', '.join(limited)} kept failing on rate limits after "
+                f"{self.pauses_used} pause(s); stopping before the next call")
+        wait_s = self.pauses_s[self.pauses_used]
+        self.pauses_used += 1
+        self.pauses_total += 1
+        self.log(f"rate limited ({', '.join(limited)}): pausing new calls {wait_s:.0f} s "
+                 f"(pause {self.pauses_used} of {len(self.pauses_s)})")
+        self.sleep(wait_s)
+        self.epoch += 1
+        self.streak = {}
+
+
 def lane_limit(router: Router, concurrency: int) -> int:
     """Calls one router may have in flight: ``concurrency`` for a hosted
     judge, ``LOCAL_ROUTER_MAX_CONCURRENCY`` for a local model."""
@@ -794,6 +906,7 @@ def ask_stream(
     concurrency: int = 4,
     before_submit: Callable[[], None] | None = None,
     max_lead: int | None = None,
+    on_submit: Callable[[int], None] | None = None,
 ) -> Iterator[tuple[int, RouterCall]]:
     """Run router jobs in a rolling pool and yield ``(job index, call)`` as
     each call comes back.
@@ -812,6 +925,7 @@ def ask_stream(
     yielded (they may be billed), and then the exception is raised. The
     caller records each yielded call before the next submit, so the check
     sees the spend so far. A router that raises is handled the same way.
+    ``on_submit(index)`` runs right after each job is sent.
 
     By default a fast judge runs ahead of a slow one. ``max_lead`` keeps the
     lanes in step: a lane sends a job only while it has sent fewer than
@@ -883,6 +997,8 @@ def ask_stream(
                     inflight[lane] += 1
                     sent[lane] += 1
                     futures[pool.submit(_run, index)] = (lane, index)
+                    if on_submit is not None:
+                        on_submit(index)
                     moved = True
                 if not moved:
                     return
@@ -952,7 +1068,12 @@ __all__ = [
     "ROUTER_SYSTEM_PROMPT",
     "ROUTER_USER_INSTRUCTIONS",
     "answers_by_pair",
+    "ProviderGuard",
+    "RouterBilling",
+    "RouterRateLimited",
     "ask_many",
+    "is_billing_error",
+    "is_rate_limited",
     "ask_stream",
     "build_router",
     "known_router_ids",

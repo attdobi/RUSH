@@ -48,7 +48,15 @@ for _p in (ROOT, ROOT / "scripts"):
 import run_tree_experiment as rte  # noqa: E402
 import run_tree_forest as rtf  # noqa: E402
 
-from pipeline.tree.answers import AnswerStore, FakeRouter, Question, ask_stream  # noqa: E402
+from pipeline.tree.answers import (  # noqa: E402
+    AnswerStore,
+    FakeRouter,
+    ProviderGuard,
+    Question,
+    RouterBilling,
+    RouterRateLimited,
+    ask_stream,
+)
 from pipeline.tree.drafter_quality import candidate_quality  # noqa: E402
 
 TAG = "[shape]"
@@ -210,15 +218,21 @@ def main(argv: list[str] | None = None) -> int:
     class _Cap(Exception):
         pass
 
+    guard = ProviderGuard(log=lambda text: print(f"{TAG} {text}", flush=True))
+    stamps: dict[int, int] = {}
+
     def _before_submit() -> None:
         if args.max_cost_usd is not None and spent >= float(args.max_cost_usd):
             raise _Cap
+        guard.check()
 
     try:
         for index, call in ask_stream([job for _, job in jobs],
                                       concurrency=int(targs.concurrency),
                                       before_submit=_before_submit,
-                                      max_lead=int(targs.concurrency)):
+                                      max_lead=int(targs.concurrency),
+                                      on_submit=lambda i: stamps.__setitem__(i, guard.stamp())):
+            guard.note(call, stamps.get(index, 0))
             shape = jobs[index][0]
             stores[shape].put_call(call, phase=f"shape_check_{shape}")
             spent += float(call.cost_usd or 0.0)
@@ -226,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
             n_errors += 1 if call.error else 0
     except _Cap:
         stopped = f"stopped at ${spent:.2f}, the cap"
+    except (RouterRateLimited, RouterBilling) as exc:
+        stopped = f"stopped: {exc}"
     report = analyse(stores, ids, images, questions, models, truth)
     record = {"schema": "rush.call_shape_check.v1", "live": live, "area": setup["area"],
               "split_plan": Path(targs.split_plan).name, "image_ids": ids,
