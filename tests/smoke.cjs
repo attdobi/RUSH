@@ -439,6 +439,9 @@ async function testScreen(browser, width, height) {
     }
     const rules = at('#rule-study');
     await rules.locator('.rs-chart').waitFor();
+    const order = rules.locator('polyline.rs-order');
+    assert.equal(await order.evaluate(el => el.points.length), 7);
+    assert.notEqual(await order.evaluate(el => getComputedStyle(el).strokeDasharray), 'none');
     assert.equal(await rules.locator('.rs-arm').count(), 3);
     assert.equal(await rules.locator('.rs-pick').count(), 6);
     assert.equal(await rules.locator('.rs-scaled').count(), 1);

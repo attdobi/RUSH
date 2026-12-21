@@ -266,10 +266,12 @@ html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg:foc
 :is(#labAudit,#experimentTrade) .audit-better {fill:var(--good-ink);font-size:14px;font-weight:650}
 :is(#labAudit,#experimentTrade) .audit-band {fill:color-mix(in srgb,var(--nav-ink) 6%,transparent);stroke:color-mix(in srgb,var(--nav-ink) 40%,transparent);stroke-width:1;stroke-dasharray:4 3}
 :is(#labAudit,#experimentTrade) .audit-band.is-recorded {fill:color-mix(in srgb,var(--nav-ink) 9%,transparent)}
+:is(#labAudit,#experimentTrade) .audit-order {stroke:var(--nav-ink);stroke-width:2;stroke-dasharray:5 5;stroke-linecap:round;opacity:.75;fill:none;pointer-events:none}
 :is(#labAudit,#experimentTrade) .audit-step-leg {fill:none;stroke:var(--nav-ink);stroke-width:2.6;stroke-linecap:round}
 :is(#labAudit,#experimentTrade) .audit-try-leg {fill:none;stroke:color-mix(in srgb,var(--risk-ink) 70%,transparent);stroke-width:1.6;stroke-dasharray:5 4;stroke-linecap:round}
 :is(#labAudit,#experimentTrade) .audit-ah.is-kept {fill:var(--nav-ink)}
 :is(#labAudit,#experimentTrade) .audit-ah.is-try {fill:color-mix(in srgb,var(--risk-ink) 80%,transparent)}
+:is(#labAudit,#experimentTrade) path.audit-head-only {stroke:transparent}
 :is(#labAudit,#experimentTrade) .audit-rebase {fill:none;stroke:var(--muted);stroke-width:1.4;stroke-dasharray:1 4;stroke-linecap:round}
 :is(#labAudit,#experimentTrade) .audit-rebase-pt {fill:var(--panel);stroke:var(--muted);stroke-width:1.2}
 :is(#labAudit,#experimentTrade) .audit-step-pt {stroke:var(--panel);stroke-width:2}

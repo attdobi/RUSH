@@ -127,7 +127,12 @@ test('a phone-sized chart draws the highlight and the selected rule beside the s
     edit_summary: [{ path: 'MD.joint.md', change: 'modified' }]
   };
   window.rushRunAudit = {
-    run: () => ({ cycles: [base, c] }), selectedK: () => 1,
+    run: () => ({ cycles: [base, c,
+      { ...accepted(2, .8, .02, .7, .04), status: 'rejected' },
+      { ...accepted(3, .8, .02, .75, .03), status: 'rejected' },
+      { k: 4, status: 'skipped' },
+      { ...accepted(5, .8, .02, .72, .04), status: 'rejected' }
+    ] }), selectedK: () => 1,
     versionInForceAfter: k => k === 1 ? c.new_version : 'v0.1', esc: String, fmtPct: String, flowHtml: String, deltaChip: String
   };
   const root = new Element();
@@ -140,6 +145,11 @@ test('a phone-sized chart draws the highlight and the selected rule beside the s
     '.audit-trade-svg': svg, '.audit-gains': group, '.audit-story': story, '.audit-scale': scale
   })[s];
   chart.mountTrade(root).draw();
+  const path = svg.innerHTML.match(/class="audit-order" d="([^"]+)"/)[1];
+  const segments = path.split('M').slice(1).map(s => s.split('L'));
+  assert.equal(segments.length, 3, '0 to 1 to 2 to 3, gap at 4');
+  assert.equal(segments[0][1], segments[1][0]);
+  assert.equal(segments[1][1], segments[2][0], 'dropped proposal is in the chronological path');
   assert.match(svg.innerHTML, /class="audit-gain-ring"/);
   assert.match(svg.innerHTML, /aria-label="Iteration 1, kept as v1.1, Largest recall gain/);
   assert.equal(fields['[data-scale-mode]'].textContent, 'Auto');

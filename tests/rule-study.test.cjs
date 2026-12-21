@@ -89,6 +89,10 @@ test('independent first readings, ties, unmatched tradeoffs and writer costs', a
   assert.match(host.innerHTML, /10, 7 and 13 of 200/);
   assert.match(chart.innerHTML, /Missed \(1 − recall\)/);
   assert.equal(chart.innerHTML.match(/role="button"/g).length, 6);
+  const path = chart.innerHTML.match(/<polyline class="rs-order"[^>]* points="([^"]+)"/)[1].split(' ');
+  assert.equal(path.length, 7);
+  assert.equal(path[1], path[2], 'ties share a measurement even with displaced labels');
+  assert.match(host.innerHTML, /dashed line follows proposal order/);
   const tags = [...chart.innerHTML.matchAll(/transform="translate\(([^)]*)\)" role=/g)].map(m => m[1]);
   assert.equal(new Set(tags).size, 7);
   assert.match(detail.innerHTML, /Rule &lt;1&gt;/);
@@ -120,6 +124,8 @@ test('manual limits are independent, validate inputs, and reset to auto on both 
   submit();
   assert.equal(mode.textContent, 'Manual');
   assert.match(outside.textContent, /^3 outside/);
+  assert.equal(chart.innerHTML.match(/<polyline class="rs-order"[^>]* points="([^"]+)"/)[1].split(' ').length, 7);
+  assert.match(chart.innerHTML, /clip-path="url\(#rs-plot-clip\)"/);
   form.elements.ymin.value = '20';
   form.elements.ymax.value = '28';
   submit();
