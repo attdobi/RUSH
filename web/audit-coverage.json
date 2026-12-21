@@ -15,6 +15,8 @@
       {"id": "texp-20261220T063458-d47958", "label": "Decision tree · 200 validation images"}
     ],
     "summaries": [
+      {"source": "batching", "label": "10 or 20 images per request · Two rounds", "ids": ["20261221T182202-0dfb2b95", "20261221T182328-d354d68c", "20261221T182507-1109ac54", "20261221T182639-9e1312a6"]},
+      {"source": "batching", "label": "Luna · Reuse the policy across three different image groups", "ids": ["20261221T182817-82cd6e89"]},
       {"source": "apo", "label": "Knowledge graph 8 · Development only", "ids": ["exp-20261221T151534-722bba"]},
       {"source": "apo", "label": "Decision trees · Development without and with split guidance", "ids": ["texp-20261221T150502-954cfa", "texp-20261221T152028-e25a84"]},
       {"source": "apo", "label": "One question · Both standard APIs", "ids": ["20261221T042653-41a64db9"]},

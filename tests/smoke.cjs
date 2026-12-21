@@ -420,6 +420,21 @@ async function testScreen(browser, width, height) {
       }
       await fit('GenAI KG history ' + index);
     }
+    const comparison = at('#image-batching');
+    await comparison.locator('select').waitFor();
+    for (const value of ['1', '2']) {
+      await comparison.locator('select').selectOption(value);
+      assert.equal(await comparison.locator('.batch-judge').count(), 4);
+      assert.match(await comparison.innerText(), /Majority vote/);
+      assert.doesNotMatch(await comparison.innerText(), /undefined|NaN/);
+      await fit('image grouping ' + value);
+    }
+    await comparison.locator('summary').click();
+    assert.equal(await comparison.locator('.batch-audit table').count(), 4);
+    await fit('image grouping audit');
+    await comparison.evaluate(node => node.scrollIntoView({block:'start'}));
+    await page.waitForTimeout(400);
+    await page.screenshot({path:prefix+'-'+width+'-images-per-call.png'});
     for (const summary of await at('.apo-tree summary').all()) await summary.click();
     assert.match(await card.textContent(), /34 candidate splits/);
     await fit('GenAI tree history');
@@ -461,6 +476,7 @@ async function testScreen(browser, width, height) {
     assert.match(await card.textContent(), /Run 13/);
     assert.equal(await at('.apo-tree').count(), 0);
     assert.equal(await at('.apo-development').count(), 0);
+    assert.equal(await at('#image-batching').count(), 0);
     await fit('MNIST KG history');
     await at('#decisions-audit .da-runs > summary').click();
     assert.equal(await at('#decisions-audit .da-run').count(), 3);

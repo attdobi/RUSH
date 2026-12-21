@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 306" role="img" aria-labelledby="title description">
+  <title id="title">Majority decisions on images answered at both request sizes</title>
+  <desc id="description">At 10 and 20 per call, the majority caught 77 versus 65 of 100 AI images in round 1 and 71 versus 64 of 91 in round 2. False alarms were two versus two of 100 and two versus three of 97.</desc>
+  <rect width="840" height="306" rx="16" fill="#f7f7fb"/>
+  <g fill="#1c2036" font-family="system-ui, sans-serif" font-size="16">
+    <text x="24" y="37" font-size="21" font-weight="700">Majority decisions on the same images</text>
+    <text x="24" y="66" fill="#525772">Only images with a majority at both request sizes are included.</text>
+    <g font-weight="600" fill="#525772">
+      <text x="24" y="106">Round</text>
+      <text x="123" y="106">Per call</text>
+      <text x="226" y="106">AI images caught</text>
+      <text x="622" y="106">False alarms</text>
+    </g>
+    <path d="M24 117H816M24 204H816" stroke="#d4d6e3"/>
+    <g fill="#e4e5ef">
+      <rect x="226" y="132" width="288" height="18" rx="4"/>
+      <rect x="226" y="168" width="288" height="18" rx="4"/>
+      <rect x="226" y="219" width="288" height="18" rx="4"/>
+      <rect x="226" y="255" width="288" height="18" rx="4"/>
+    </g>
+    <g fill="#4b39c8">
+      <rect x="226" y="132" width="221.76" height="18" rx="4"/>
+      <rect x="226" y="219" width="224.70" height="18" rx="4"/>
+    </g>
+    <g fill="#137767">
+      <rect x="226" y="168" width="187.2" height="18" rx="4"/>
+      <rect x="226" y="255" width="202.55" height="18" rx="4"/>
+    </g>
+    <g font-weight="600">
+      <text x="24" y="165">1</text><text x="24" y="252">2</text>
+      <text x="123" y="147" fill="#4b39c8">10</text><text x="123" y="183" fill="#137767">20</text>
+      <text x="123" y="234" fill="#4b39c8">10</text><text x="123" y="270" fill="#137767">20</text>
+    </g>
+    <text x="526" y="147">77 / 100</text><text x="622" y="147">2 / 100</text>
+    <text x="526" y="183">65 / 100</text><text x="622" y="183">2 / 100</text>
+    <text x="526" y="234">71 / 91</text><text x="622" y="234">2 / 97</text>
+    <text x="526" y="270">64 / 91</text><text x="622" y="270">3 / 97</text>
+  </g>
+</svg>

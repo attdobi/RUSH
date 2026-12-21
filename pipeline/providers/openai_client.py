@@ -189,8 +189,8 @@ class OpenAIClient(LabelClient):
 
         All calls in a labeling pass share the same system+instructions+policy
         prefix; sending the same ``prompt_cache_key`` routes them to the same
-        cache shard so concurrent judges actually HIT the prefix cache instead
-        of scattering across machines. Keyed by area + policy version: a new
+        cache shard when possible. The key controls routing, not which
+        content ends a reusable prefix. Keyed by area + policy version: a new
         policy version is a new prefix, so it gets its own key.
 
         Hosted OpenAI only — local models (LM Studio) reuse this client and
@@ -464,6 +464,13 @@ class OpenAIClient(LabelClient):
         api_params = self._build_api_params(
             messages=messages, prompt_cache_key=self._prompt_cache_key(requests[0])
         )
+        # An implicit write can include every image. On hosted Luna mark the
+        # end of the policy so *different* groups can reuse its exact prefix.
+        # Use extra_body for SDKs predating prompt_cache_options.
+        if (self.config.model_name == "gpt-6-luna" and self.config.base_url is None
+                and requests[0].model_id.startswith("openai/")):
+            user_content[0]["prompt_cache_breakpoint"] = {"mode": "explicit"}
+            api_params["extra_body"]["prompt_cache_options"] = {"mode": "explicit"}
         # The registry cap is sized for ONE image (reasoning plus one JSON
         # object). A batch shares the reasoning budget and returns one item
         # per image, so the same cap cut replies off: on 2026-12-20 six of

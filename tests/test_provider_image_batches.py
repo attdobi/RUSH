@@ -158,6 +158,9 @@ def test_one_sdk_call_joins_reordered_items_to_the_right_images(
     assert "policy_citations" in prefix and "policy_quotes" in prefix
     if model == LUNA:
         assert params["extra_body"]["prompt_cache_key"] == f"rush:{ontology.area}:v0.1"
+        assert params["extra_body"]["prompt_cache_options"] == {"mode": "explicit"}
+        assert blocks[0]["prompt_cache_breakpoint"] == {"mode": "explicit"}
+        assert all("prompt_cache_breakpoint" not in block for block in blocks[1:])
         assert params["max_completion_tokens"] == min(32_000, size * 2_000)
     elif model == HAIKU:
         assert blocks[0]["cache_control"] == {"type": "ephemeral"}
@@ -286,3 +289,14 @@ def test_provider_failure_does_not_persist_the_request_or_exception_text(model, 
         assert "synthetic-private-message" not in json.dumps(r.to_dict())
         assert "Synthetic shared policy" not in payload and "sample-" not in payload
         assert "private-source-" not in payload and "base64," not in payload
+
+
+@pytest.mark.parametrize("name,url", [("gpt-5.5", None), ("gpt-6-luna", "http://localhost")])
+def test_luna_cache_breakpoint_excludes_other_models_and_custom_endpoints(tmp_path, name, url):
+    requests = _requests(tmp_path, LUNA, 2)
+    client, send = _mock_client(LUNA, {"items": [_item(r, i) for i, r in enumerate(requests)]})
+    client.config = replace(client.config, model_name=name, base_url=url)
+    client.batch_label(requests)
+    wire = json.dumps(send.call_args.kwargs)
+    assert "prompt_cache_options" not in wire
+    assert "prompt_cache_breakpoint" not in wire

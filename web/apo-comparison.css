@@ -63,3 +63,52 @@
 @media(max-width:640px) {
   #apo-comparison .apo-coverage li {display:grid;grid-template-columns:minmax(0,1fr)}
 }
+
+/* GenAI validation, with the same two request sizes side by side at every width. */
+#image-batching {
+  container-type:inline-size;min-width:0;padding:clamp(14px,2.4vw,28px);
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);
+  font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#image-batching:empty {display:none}
+#image-batching .batch-meta,#image-batching label {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;
+  color:var(--nav-ink);font-size:15px;font-weight:620;min-width:0
+}
+#image-batching a {color:inherit;text-decoration:underline;text-underline-offset:3px}
+#image-batching h3 {font-size:clamp(20px,1.8vw,24px);line-height:1.28;margin:10px 0 0;font-weight:650;letter-spacing:-.015em}
+#image-batching p {margin:8px 0 0;color:var(--muted);font-size:inherit;line-height:1.5;text-wrap:pretty}
+#image-batching .batch-takeaway {color:var(--text);font-weight:600}
+#image-batching label {margin:14px 0;color:var(--text)}
+#image-batching select {max-width:100%;min-width:0;font-size:16px}
+#image-batching .batch-results,#image-batching .batch-audit {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px
+}
+#image-batching .batch-judge {padding:12px;border-radius:var(--r-md);background:var(--well);min-width:0}
+#image-batching table {display:table;width:100%;border-collapse:collapse;font-size:15px}
+#image-batching caption {text-align:left;color:var(--text);font-size:16px;font-weight:650;padding-bottom:6px}
+#image-batching th,#image-batching td {padding:4px 0 4px 5px;text-align:right;font-weight:600}
+#image-batching th:first-child {padding-left:0;width:43%;font-weight:460;text-align:left;color:var(--muted)}
+#image-batching td {white-space:nowrap}
+#image-batching thead th {vertical-align:bottom;border-bottom:1px solid var(--line);color:var(--nav-ink)}
+#image-batching .batch-judge p,#image-batching .batch-audit p {font-size:14px}
+#image-batching .batch-judge p {border-top:1px solid var(--line);padding-top:8px}
+#image-batching b {color:var(--text);font-weight:610}
+#image-batching details {margin-top:12px;border-top:1px solid var(--line)}
+#image-batching summary {display:list-item;list-style-position:inside;cursor:pointer;padding:10px 0;color:var(--nav-ink);font-weight:620}
+#image-batching .batch-audit {margin-top:14px;gap:20px 28px}
+#image-batching code {font:500 14px/1.5 var(--mono);white-space:normal;overflow-wrap:anywhere}
+#image-batching :is(a,summary,select):focus-visible {outline:2px solid var(--nav-ink);outline-offset:3px}
+@container (max-width:265px) {
+  #image-batching .batch-judge {padding:10px 8px}
+  #image-batching table {font-size:14px}
+}
+@container (min-width:560px) {
+  #image-batching .batch-results {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (min-width:670px) {
+  #image-batching .batch-audit {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (min-width:1120px) {
+  #image-batching .batch-results {grid-template-columns:repeat(4,minmax(0,1fr))}
+}

@@ -1,0 +1,616 @@
+{
+  "schema": "rush.image-batching/1",
+  "area": "Generative_AI",
+  "policy": "v0.1",
+  "n": 200,
+  "positives": 100,
+  "negatives": 100,
+  "passes": [
+    {
+      "run_id": "20261221T182202-0dfb2b95",
+      "size": 10,
+      "repeat": 1,
+      "seconds": 86.117,
+      "cost_usd": 0.24330941,
+      "rows": [
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 135,
+          "caught": 36,
+          "false_alarms": 1,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 20,
+          "seconds": 78.751,
+          "cached_tokens": 0,
+          "write_tokens": 318372,
+          "cost_usd": 0.0577595,
+          "input_tokens": 318432,
+          "output_tokens": 35914
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 154,
+          "caught": 77,
+          "false_alarms": 23,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 20,
+          "seconds": 39.693,
+          "cached_tokens": 134678,
+          "write_tokens": null,
+          "cost_usd": 0.12101145,
+          "input_tokens": 372300,
+          "output_tokens": 38826
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 183,
+          "caught": 88,
+          "false_alarms": 5,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 20,
+          "seconds": 84.867,
+          "cached_tokens": 208656,
+          "write_tokens": 23184,
+          "cost_usd": 0.06453846,
+          "input_tokens": 204674,
+          "output_tokens": 78173
+        },
+        {
+          "model": "panel",
+          "correct": 175,
+          "caught": 77,
+          "false_alarms": 2,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": null,
+          "cached_tokens": null,
+          "write_tokens": null,
+          "cost_usd": null,
+          "seconds": null
+        }
+      ]
+    },
+    {
+      "run_id": "20261221T182328-d354d68c",
+      "size": 20,
+      "repeat": 1,
+      "seconds": 98.295,
+      "cost_usd": 0.1954277,
+      "rows": [
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 141,
+          "caught": 43,
+          "false_alarms": 2,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 10,
+          "seconds": 78.17,
+          "cached_tokens": 0,
+          "write_tokens": 249992,
+          "cost_usd": 0.0470755,
+          "input_tokens": 250022,
+          "output_tokens": 31647
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 153,
+          "caught": 67,
+          "false_alarms": 14,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 10,
+          "seconds": 42.269,
+          "cached_tokens": 160304,
+          "write_tokens": null,
+          "cost_usd": 0.0910426,
+          "input_tokens": 296110,
+          "output_tokens": 35389
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 170,
+          "caught": 74,
+          "false_alarms": 4,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 10,
+          "seconds": 97.29,
+          "cached_tokens": 115920,
+          "write_tokens": 0,
+          "cost_usd": 0.0573096,
+          "input_tokens": 204644,
+          "output_tokens": 71372
+        },
+        {
+          "model": "panel",
+          "correct": 163,
+          "caught": 65,
+          "false_alarms": 2,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": null,
+          "cached_tokens": null,
+          "write_tokens": null,
+          "cost_usd": null,
+          "seconds": null
+        }
+      ]
+    },
+    {
+      "run_id": "20261221T182507-1109ac54",
+      "size": 20,
+      "repeat": 2,
+      "seconds": 92.255,
+      "cost_usd": 0.143476845,
+      "rows": [
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 145,
+          "caught": 47,
+          "false_alarms": 2,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 10,
+          "seconds": 75.975,
+          "cached_tokens": 249992,
+          "write_tokens": 0,
+          "cost_usd": 0.01752442,
+          "input_tokens": 250022,
+          "output_tokens": 30043
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 153,
+          "caught": 67,
+          "false_alarms": 14,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 10,
+          "seconds": 40.514,
+          "cached_tokens": 260503,
+          "write_tokens": null,
+          "cost_usd": 0.068526325,
+          "input_tokens": 296110,
+          "output_tokens": 35408
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 175,
+          "caught": 79,
+          "false_alarms": 4,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 10,
+          "seconds": 90.998,
+          "cached_tokens": 115920,
+          "write_tokens": 0,
+          "cost_usd": 0.0574261,
+          "input_tokens": 204644,
+          "output_tokens": 71605
+        },
+        {
+          "model": "panel",
+          "correct": 165,
+          "caught": 68,
+          "false_alarms": 3,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": null,
+          "cached_tokens": null,
+          "write_tokens": null,
+          "cost_usd": null,
+          "seconds": null
+        }
+      ]
+    },
+    {
+      "run_id": "20261221T182639-9e1312a6",
+      "size": 10,
+      "repeat": 2,
+      "seconds": 96.292,
+      "cost_usd": 0.191042895,
+      "rows": [
+        {
+          "model": "openai/gpt-6-luna-low",
+          "correct": 139,
+          "caught": 40,
+          "false_alarms": 1,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 20,
+          "seconds": 80.076,
+          "cached_tokens": 318372,
+          "write_tokens": 0,
+          "cost_usd": 0.02136272,
+          "input_tokens": 318432,
+          "output_tokens": 36346
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 159,
+          "caught": 78,
+          "false_alarms": 19,
+          "unanswered": 0,
+          "unanswered_ai": 0,
+          "unanswered_real": 0,
+          "requests": 20,
+          "seconds": 41.977,
+          "cached_tokens": 205985,
+          "write_tokens": null,
+          "cost_usd": 0.105397875,
+          "input_tokens": 372300,
+          "output_tokens": 39113
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "correct": 154,
+          "caught": 74,
+          "false_alarms": 3,
+          "unanswered": 30,
+          "unanswered_ai": 13,
+          "unanswered_real": 17,
+          "requests": 20,
+          "seconds": 96.164,
+          "cached_tokens": 231840,
+          "write_tokens": 0,
+          "cost_usd": 0.0642823,
+          "input_tokens": 204674,
+          "output_tokens": 82993
+        },
+        {
+          "model": "panel",
+          "correct": 166,
+          "caught": 71,
+          "false_alarms": 2,
+          "unanswered": 12,
+          "unanswered_ai": 9,
+          "unanswered_real": 3,
+          "requests": null,
+          "cached_tokens": null,
+          "write_tokens": null,
+          "cost_usd": null,
+          "seconds": null
+        }
+      ]
+    }
+  ],
+  "paired": [
+    {
+      "repeat": 1,
+      "rows": [
+        {
+          "model": "openai/gpt-6-luna-low",
+          "both_answered": 200,
+          "fixed": 15,
+          "broken": 9,
+          "common": {
+            "positives": 100,
+            "negatives": 100,
+            "at_10": {
+              "correct": 135,
+              "caught": 36,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            "at_20": {
+              "correct": 141,
+              "caught": 43,
+              "false_alarms": 2,
+              "unanswered": 0
+            }
+          }
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "both_answered": 200,
+          "fixed": 14,
+          "broken": 15,
+          "common": {
+            "positives": 100,
+            "negatives": 100,
+            "at_10": {
+              "correct": 154,
+              "caught": 77,
+              "false_alarms": 23,
+              "unanswered": 0
+            },
+            "at_20": {
+              "correct": 153,
+              "caught": 67,
+              "false_alarms": 14,
+              "unanswered": 0
+            }
+          }
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "both_answered": 200,
+          "fixed": 5,
+          "broken": 18,
+          "common": {
+            "positives": 100,
+            "negatives": 100,
+            "at_10": {
+              "correct": 183,
+              "caught": 88,
+              "false_alarms": 5,
+              "unanswered": 0
+            },
+            "at_20": {
+              "correct": 170,
+              "caught": 74,
+              "false_alarms": 4,
+              "unanswered": 0
+            }
+          }
+        },
+        {
+          "model": "panel",
+          "both_answered": 200,
+          "fixed": 5,
+          "broken": 17,
+          "common": {
+            "positives": 100,
+            "negatives": 100,
+            "at_10": {
+              "correct": 175,
+              "caught": 77,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            "at_20": {
+              "correct": 163,
+              "caught": 65,
+              "false_alarms": 2,
+              "unanswered": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repeat": 2,
+      "rows": [
+        {
+          "model": "openai/gpt-6-luna-low",
+          "both_answered": 200,
+          "fixed": 12,
+          "broken": 6,
+          "common": {
+            "positives": 100,
+            "negatives": 100,
+            "at_10": {
+              "correct": 139,
+              "caught": 40,
+              "false_alarms": 1,
+              "unanswered": 0
+            },
+            "at_20": {
+              "correct": 145,
+              "caught": 47,
+              "false_alarms": 2,
+              "unanswered": 0
+            }
+          }
+        },
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "both_answered": 200,
+          "fixed": 11,
+          "broken": 17,
+          "common": {
+            "positives": 100,
+            "negatives": 100,
+            "at_10": {
+              "correct": 159,
+              "caught": 78,
+              "false_alarms": 19,
+              "unanswered": 0
+            },
+            "at_20": {
+              "correct": 153,
+              "caught": 67,
+              "false_alarms": 14,
+              "unanswered": 0
+            }
+          }
+        },
+        {
+          "model": "anthropic/claude-haiku-5-5-low",
+          "both_answered": 170,
+          "fixed": 7,
+          "broken": 10,
+          "common": {
+            "positives": 87,
+            "negatives": 83,
+            "at_10": {
+              "correct": 154,
+              "caught": 74,
+              "false_alarms": 3,
+              "unanswered": 0
+            },
+            "at_20": {
+              "correct": 151,
+              "caught": 72,
+              "false_alarms": 4,
+              "unanswered": 0
+            }
+          }
+        },
+        {
+          "model": "panel",
+          "both_answered": 188,
+          "fixed": 5,
+          "broken": 13,
+          "common": {
+            "positives": 91,
+            "negatives": 97,
+            "at_10": {
+              "correct": 166,
+              "caught": 71,
+              "false_alarms": 2,
+              "unanswered": 0
+            },
+            "at_20": {
+              "correct": 158,
+              "caught": 64,
+              "false_alarms": 3,
+              "unanswered": 0
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "same_size_repeat": {
+    "10": {
+      "openai/gpt-6-luna-low": {
+        "both_answered": 200,
+        "fixed": 11,
+        "broken": 7
+      },
+      "google/gemini-3.1-flash-lite": {
+        "both_answered": 200,
+        "fixed": 7,
+        "broken": 2
+      },
+      "anthropic/claude-haiku-5-5-low": {
+        "both_answered": 170,
+        "fixed": 4,
+        "broken": 5
+      },
+      "panel": {
+        "both_answered": 188,
+        "fixed": 4,
+        "broken": 4
+      }
+    },
+    "20": {
+      "openai/gpt-6-luna-low": {
+        "both_answered": 200,
+        "fixed": 12,
+        "broken": 8
+      },
+      "google/gemini-3.1-flash-lite": {
+        "both_answered": 200,
+        "fixed": 3,
+        "broken": 3
+      },
+      "anthropic/claude-haiku-5-5-low": {
+        "both_answered": 200,
+        "fixed": 11,
+        "broken": 6
+      },
+      "panel": {
+        "both_answered": 200,
+        "fixed": 8,
+        "broken": 6
+      }
+    }
+  },
+  "uncertainty_95": {
+    "openai/gpt-6-luna-low": {
+      "recall_points": [
+        -2.43,
+        19.05
+      ],
+      "fpr_points": [
+        0.0,
+        2.69
+      ]
+    },
+    "google/gemini-3.1-flash-lite": {
+      "recall_points": [
+        -14.84,
+        -6.25
+      ],
+      "fpr_points": [
+        -18.63,
+        4.41
+      ]
+    },
+    "anthropic/claude-haiku-5-5-low": {
+      "recall_points": [
+        -11.96,
+        1.96
+      ],
+      "fpr_points": [
+        -3.15,
+        3.0
+      ]
+    },
+    "panel": {
+      "recall_points": [
+        -15.62,
+        1.36
+      ],
+      "fpr_points": [
+        -1.89,
+        3.3
+      ]
+    }
+  },
+  "cache_check": {
+    "run_id": "20261221T182817-82cd6e89",
+    "model": "openai/gpt-6-luna-low",
+    "n": 30,
+    "request_size": 10,
+    "mode": "explicit",
+    "concurrency": 1,
+    "cost_usd": 0.00743711,
+    "groups": [
+      {
+        "input_tokens": 18118,
+        "cached_input_tokens": 0,
+        "cache_creation_input_tokens": 6838,
+        "output_tokens": 1971,
+        "cost_usd": 0.00296825
+      },
+      {
+        "input_tokens": 19201,
+        "cached_input_tokens": 6838,
+        "cache_creation_input_tokens": 0,
+        "output_tokens": 1801,
+        "cost_usd": 0.00220518
+      },
+      {
+        "input_tokens": 19201,
+        "cached_input_tokens": 6838,
+        "cache_creation_input_tokens": 0,
+        "output_tokens": 1918,
+        "cost_usd": 0.00226368
+      }
+    ]
+  },
+  "rates": "All scheduled positives and negatives. For incomplete panels see paired.common.",
+  "panel": "At least two matching votes from the fixed three. No tie fallback.",
+  "seconds": "Whole pass by wall clock. Per judge from first request start to last reply.",
+  "cache": "The four passes used the implicit Luna cache. The sequential cache check used the new explicit policy boundary. No answer reuse.",
+  "uncertainty_method": "20 minus 10, percentage points. Paired bootstrap of ten 20-image blocks with nested groups and both repeats intact. 10,000 draws, seed 42.",
+  "study": {
+    "revision": "1bdf89903def1372a42ce6d4c031961b75e7f9f0",
+    "plan": "a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9",
+    "order": "e946dff065fa0471b2e97bcde6aa0dad8fb63f55427ab00a1cbe6d0b47c8f038",
+    "prefix": "c16953210600c36e54f6f0c6aacdcae82339b68e15a8c41aca7dd97bfec7cbae",
+    "concurrency": 4,
+    "rule": "Keep 10 unless both repetitions at 20 maintain recall and FPR within 3 percentage points separately per judge and panel, no extra missing replies, and reduce cost or elapsed time consistently. Exploratory only."
+  },
+  "takeaway": "Keep 10 for now. The majority caught more AI images in both rounds. Using 20 cost less but did not consistently save time. In round 2, three unreadable Haiku replies left 12 images without a majority at 10."
+}
