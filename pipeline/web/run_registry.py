@@ -644,6 +644,10 @@ class RunRegistry:
         else:
             # Only selected hosted judges receive per-model overrides. Local
             # models retain the runner's single-image dispatch.
+            if request["single_rule"]:
+                argv.append("--single-rule")
+            if request["drafter_images"] != "all":
+                argv.extend(["--drafter-images", request["drafter_images"]])
             sizes = request["images_per_call"]
             overrides = []
             for model in request["models"]:
@@ -708,6 +712,7 @@ class RunRegistry:
                 for key in (
                     "seed", "k_max", "batch_n", "study_batch_n", "test_n", "max_changes",
                     "images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups",
+                    "single_rule", "drafter_images",
                     "max_anchors", "max_aligned_anchors", "epsilon",
                     "gate_objective", "gate_recall_tol", "gate_fpr_tol",
                     "gate_model", "gate_mode", "gate_persona", "drafter_model",

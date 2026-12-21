@@ -788,6 +788,7 @@
           <div class="audit-trade-plot">
             ${axisControls()}
             <svg class="audit-trade-svg" role="group" aria-label="Missed against false positive rate for each iteration"></svg>
+            <div class="audit-gains" role="group" aria-label="Largest improvements on validation" hidden></div>
           </div>
           <aside class="audit-story" aria-live="polite" aria-label="What led to the picked iteration"></aside>
         </div>
@@ -835,7 +836,7 @@
       if (!g || !num(g.recall_before) || !num(g.fpr_before)) { tries.push({ c, recall: null, fpr: null, from: cur }); return; }
       const n = g.comparison?.n_common ?? null;
       if (!cur) { cur = { c: base, recall: g.recall_before, fpr: g.fpr_before, n, version: a.versionInForceAfter(0), gate: true, basis: gateBasis(g) }; steps.push(cur); }
-      const moved = Math.abs(g.recall_before - cur.recall) > 1e-9 || Math.abs(g.fpr_before - cur.fpr) > 1e-9;
+      const moved = Math.abs(g.recall_before - cur.recall) > 1e-12 || Math.abs(g.fpr_before - cur.fpr) > 1e-12;
       const from = moved ? { c: cur.c, recall: g.recall_before, fpr: g.fpr_before, version: cur.version, rebased: true } : cur;
       const after = num(g.recall_after) && num(g.fpr_after) ? { recall: g.recall_after, fpr: g.fpr_after } : { recall: null, fpr: null };
       const point = { c, ...after, n, from, prev: cur, gate: true, basis: gateBasis(g) };
@@ -869,7 +870,11 @@
     const tries = [];
     let prev = null;
     cycles.forEach((c) => {
-      const inForce = rates(c.metrics?.test?.[who], cls);
+      const scores = c.metrics?.test?.[who];
+      const inForce = rates(scores, cls);
+      // A missing positive class falls back to macro on older plots. Don't
+      // compare that fallback or a partial set against a full class reading.
+      if (scores?.n_abstained > 0 || (cls && !scores?.per_class?.[cls])) inForce.incomplete = true;
       if (c.k === 0 || !prev) {
         if (inForce.recall !== null && inForce.fpr !== null) { prev = { c, ...inForce, version: a.versionInForceAfter(c.k) }; steps.push(prev); }
         return;
@@ -886,6 +891,78 @@
       }
     });
     return { steps, tries, cls };
+  }
+
+  // Rank only kept parent/child pairs. A gate can remeasure the parent on this
+  // step's images, so p.from (not the previous plotted point) is the reference.
+  // Raw judge scores need complete coverage of the same fixed validation set.
+  function largestGains(exp, cycles, steps) {
+    const parents = new Map();
+    let parentK = 0;
+    for (const c of cycles) {
+      if (c.k === 0 || c.status !== 'accepted') continue;
+      parents.set(c.k, parentK);
+      parentK = c.k;
+    }
+    const n = exp.splits?.test_ids?.length ?? exp.test_n;
+    const eps = 1e-12;
+    const pairs = [];
+    for (const p of steps) {
+      const { c, from } = p;
+      if (!from || !parents.has(c.k) || parents.get(c.k) !== from.c.k) continue;
+      const before = versionOf(c.generator_before) || c.generator_before;
+      if (before && before !== from.version) continue;
+      if ((p.n != null && !(p.n > 0)) || ![from.fpr, p.fpr, from.recall, p.recall].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) continue;
+      if (!p.gate && (p.incomplete || from.incomplete || exp.test_mode === 'resample' || c.test_ids || from.c.test_ids ||
+          !(p.n > 0) || p.n !== from.n || (n != null && p.n !== n))) continue;
+      const recall = p.recall - from.recall;
+      const fpr = from.fpr - p.fpr;
+      if (recall >= -eps && fpr >= -eps) pairs.push({ p, recall, fpr });
+    }
+    const gains = new Map();
+    for (const metric of ['recall', 'fpr']) {
+      const best = Math.max(0, ...pairs.map(row => row[metric]));
+      if (best <= eps) continue;
+      for (const row of pairs) {
+        if (row[metric] <= eps || best - row[metric] > eps) continue;
+        const k = row.p.c.k;
+        if (!gains.has(k)) gains.set(k, { p: row.p, labels: [] });
+        const points = Number((row[metric] * 100).toPrecision(6));
+        gains.get(k).labels.push(metric === 'recall' ? `Largest recall gain +${points} pp` : `Largest FPR drop −${points} pp`);
+      }
+    }
+    return gains;
+  }
+
+  function stepRules(c, cycles) {
+    const stackKs = Array.isArray(c.stack_gate?.cycles) && c.stack_gate.cycles.length > 1 ? c.stack_gate.cycles.map(Number) : null;
+    const members = stackKs ? stackKs.map((sk) => cycles.find((x) => x.k === sk)).filter(Boolean) : [c];
+    const rules = c.k > 0 ? members.flatMap((mc) => learned(mc).map((r) => ({ ...r, k: mc.k }))) : [];
+    const byId = new Map();
+    rules.forEach((r) => {
+      const at = byId.get(r.id);
+      if (at) { at.ks.push(r.k); if (r.change === 'added') at.change = 'added'; } else byId.set(r.id, { ...r, ks: [r.k] });
+    });
+    const groups = [...byId.values()];
+    const summary = !stackKs && groups.length <= 1 && typeof c.rule_focus?.summary === 'string' ? c.rule_focus.summary.trim() : '';
+    return { stackKs, groups, summary };
+  }
+
+  function gainsHtml(a, cycles, gains, selectedK) {
+    if (!gains.size) return cycles.some(c => c.k > 0 && c.status === 'accepted')
+      ? '<p>No comparable kept edit improved one rate without worsening the other.</p>' : '';
+    const buttons = [...gains.values()].map(({ p, labels }) => {
+      const { c } = p;
+      const { stackKs, groups, summary } = stepRules(c, cycles);
+      const title = stackKs ? `Shared result for iterations ${stackKs.join(', ')}`
+        : groups.length > 1 ? `Shared result for ${groups.length} guidelines`
+          : summary || groups[0]?.title || 'View the edit';
+      return `<button type="button" data-story-step="${c.k}" aria-pressed="${c.k === selectedK}">
+        <span>Iteration ${c.k} · ${a.esc(p.from.version)} → ${a.esc(p.version)}</span>
+        ${labels.map(label => `<b>${a.esc(label)}</b>`).join('')}
+        <span>${a.esc(title)}</span></button>`;
+    }).join('');
+    return `<p>These kept edits improved one validation rate without worsening the other. Changes are in percentage points (pp) from the previous policy. Select an edit to see its evidence.</p>${buttons}`;
   }
 
   // The band's half-widths for the picked cycle: the gate's recorded slack, else the what-if tolerance.
@@ -927,13 +1004,28 @@
     const cycles = closed(exp);
     const { steps, tries } = tradeData(a, exp, cycles, ctx.st.tradeWho);
     const width = svg.clientWidth || svg.parentElement.clientWidth;
-    if (!width || !steps.length) { svg.innerHTML = ''; renderStory(ctx); return; }
+    const group = ctx.root.querySelector('.audit-gains');
+    if (!width || !steps.length) {
+      svg.innerHTML = '';
+      if (group) group.hidden = true;
+      renderStory(ctx);
+      return;
+    }
     const narrow = width < 560;
     // Bigger than before: about two thirds as tall as it is wide.
     const height = Math.round(narrow ? Math.max(300, Math.min(420, width * 0.95)) : Math.max(360, Math.min(620, width * 0.72)));
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('height', String(height));
     const selectedK = a.selectedK() ?? cycles[cycles.length - 1].k;
+    const gains = largestGains(exp, cycles, steps);
+    if (group) {
+      const focusK = group.contains(document.activeElement) ? document.activeElement.dataset.storyStep : ctx.st.focusGain;
+      const markup = gainsHtml(a, cycles, gains, selectedK);
+      group.hidden = !markup;
+      group.innerHTML = markup;
+      if (focusK != null) group.querySelector(`[data-story-step="${Number(focusK)}"]`)?.focus({ preventScroll: true });
+      ctx.st.focusGain = null;
+    }
     RushDigitMatrix.render(ctx.root.querySelector('.digit-matrix'), a, exp, cycles, selectedK, ctx.st.tradeWho);
     const picked = cycles.find((c) => c.k === selectedK);
     const pickedPoint = picked ? [...steps, ...tries].find((p) => p.c.k === picked.k && p.from) : null;
@@ -1055,15 +1147,16 @@
       const k = p.c.k;
       const ring = k === selectedK ? `<circle class="audit-sel${kind === 'try' ? ' is-try' : ''}" cx="${f(px)}" cy="${f(py)}" r="${r + 5}"/>` : '';
       if (kind === 'step' && k === 0) return `${ring}<circle class="audit-step-pt is-base" cx="${f(px)}" cy="${f(py)}" r="${r}"/>`;
+      const highlight = gains.has(k) ? `<circle class="audit-gain-ring" cx="${f(px)}" cy="${f(py)}" r="${r + 2}"/>` : '';
       const num = `<text class="audit-pt-num${kind === 'try' ? ' is-try' : ''}" x="${f(px)}" y="${f(py + 3.8)}" text-anchor="middle">${k}</text>`;
       return kind === 'step'
-        ? `${ring}<circle class="audit-step-pt is-kept" cx="${f(px)}" cy="${f(py)}" r="${r}"/>${num}`
+        ? `${ring}${highlight}<circle class="audit-step-pt is-kept" cx="${f(px)}" cy="${f(py)}" r="${r}"/>${num}`
         : `${ring}<circle class="audit-try-pt" cx="${f(px)}" cy="${f(py)}" r="${r}"/>${num}`;
     }).join('');
     const hits = plotted.map(({ p, kind, px, py, hitR, offset }) => {
       const k = p.c.k;
       const label = k === 0 ? `Start, ${p.version}` : `Iteration ${k}, ${kind === 'step' ? `kept as ${p.version}` : 'not kept'}`;
-      return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}: missed ${pct(missOf(p))}, false positive rate ${pct(p.fpr)}${offset ? ', label connected to the measured point' : ''}. Shows what led to it.`)}"/>`;
+      return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}${gains.has(k) ? ', ' + gains.get(k).labels.join(', ') : ''}: missed ${pct(missOf(p))}, false positive rate ${pct(p.fpr)}${offset ? ', label connected to the measured point' : ''}. Shows what led to it.`)}"/>`;
     }).join('');
     // Text only where it helps: the start's name and each kept version, placed off the points and arrows.
     const boxes = plotted.map((item) => ({ x: item.px - item.r - 2, y: item.py - item.r - 2, w: 2 * item.r + 4, h: 2 * item.r + 4 }));
@@ -1120,6 +1213,7 @@
         rebased.length ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-rebase" d="M1,5H29"/></svg>measured again by the gate</span>' : '',
         base ? '<span><i class="audit-key-base"></i>the start: below and left of both lines is better on both</span>' : '',
         pointers.length ? '<span>Lines connect crowded labels to their measured positions</span>' : '',
+        gains.size ? '<span>Dashed rings mark the largest improvements</span>' : '',
         '<span>Numbers are iterations</span>'
       ].filter(Boolean).join('');
     }
@@ -1143,22 +1237,13 @@
     const prevC = at > 0 ? cycles[at - 1] : null;
     const nextC = at >= 0 && at < cycles.length - 1 ? cycles[at + 1] : null;
     const kept = c.k > 0 && steps.includes(p);
-    const stackKs = Array.isArray(c.stack_gate?.cycles) && c.stack_gate.cycles.length > 1 ? c.stack_gate.cycles.map(Number) : null;
+    const { stackKs, groups, summary } = stepRules(c, cycles);
     const chip = c.k === 0 ? '<span class="ui-chip">start</span>'
       : kept ? `<span class="ui-chip ui-chip--good">kept as ${esc(p.version)}</span>`
         : c.status === 'stacked' ? '<span class="ui-chip ui-chip--cool">in a stack</span>'
           : '<span class="ui-chip ui-chip--risk">not kept</span>';
     const parts = [];
     // The key rule first: what this step learned, in the policy's own words (filled in below).
-    const members = stackKs ? stackKs.map((sk) => cycles.find((x) => x.k === sk)).filter(Boolean) : [c];
-    const rules = c.k > 0 ? members.flatMap((mc) => learned(mc).map((r) => ({ ...r, k: mc.k }))) : [];
-    // One guideline edited in several stacked iterations is one change (the mini's check of run #6).
-    const byId = new Map();
-    rules.forEach((r) => {
-      const at = byId.get(r.id);
-      if (at) { at.ks.push(r.k); if (r.change === 'added') at.change = 'added'; } else byId.set(r.id, { ...r, ks: [r.k] });
-    });
-    const groups = [...byId.values()];
     const key = keyRuleOf(groups);
     // No draft passed the training check, or the run stopped first: no rule reached a gate.
     const noGate = c.k > 0 && !kept && c.status !== 'stacked' && !Object.keys(c.gate || {}).length;
@@ -1167,15 +1252,15 @@
     if (key) {
       const others = groups.filter((r) => r !== key);
       const before = at > 0 ? a.versionInForceAfter(prevC.k) : '';
-      const head = kept ? 'Key rule learned' : c.status === 'stacked' ? 'Rule waiting in a stack'
+      const head = kept ? (stackKs || others.length ? 'Kept together' : 'Kept rule') : c.status === 'stacked' ? 'Rule waiting in a stack'
         : structureFailed ? 'Draft rejected before scoring' : screenFailed ? 'Draft that failed the training check' : noGate ? 'Draft that never reached the gate' : 'Rule it tried';
       const kindWord = key.change === 'added' ? 'new rule' : key.change === 'modified' ? 'edited rule' : key.change === 'removed' ? 'removed' : '';
-      const together = others.length
-        ? `With ${plural(others.length, 'more change')}: ${others.slice(0, 3).map((r) => r.title).join('; ')}${others.length > 3 ? '…' : ''}. They were ${kept ? 'kept' : 'tried'} together, so the change in the rates belongs to ${others.length === 1 ? 'both' : 'all of them'}.`
-        : (kept ? 'The only change in this step, so it drove the change in the rates.' : '');
+      const together = stackKs || others.length
+        ? 'These edits were evaluated together. The measured change applies to the whole group.' : '';
       parts.push(`<div class="audit-story-key${kept ? ' is-kept' : ''}"${kept && p?.version && key.change !== 'removed' ? ` data-key-id="${esc(String(key.id).split('/').pop())}" data-key-after="${esc(p.version)}" data-key-before="${esc(before)}" data-key-change="${esc(key.change || '')}"` : ''}>
           <h5>${head}</h5>
           <p class="audit-story-key-title"><i>${esc(CHANGE_MARK[key.change] || '·')}</i><b>${esc(key.title)}</b>${kindWord ? `<small>${kindWord}${stackKs ? ` · ${key.ks.length > 1 ? `iterations ${esc(key.ks.join(', '))}` : `iteration ${esc(key.k)}`}` : ''}</small>` : ''}</p>
+          ${summary ? `<p>${esc(summary)}</p>` : ''}
           ${kept && key.change !== 'removed' ? '<div class="audit-story-quote"><small>Reading the rule…</small></div>' : ''}
           ${together ? `<p class="audit-story-small">${esc(together)}</p>` : ''}
         </div>`);
@@ -1196,8 +1281,13 @@
       const nWrong = typeof c.n_misaligned === 'number' ? c.n_misaligned : null;
       const shown = Array.isArray(c.anchors) ? c.anchors.length : Array.isArray(c.anchor_ids) ? c.anchor_ids.length : null;
       const cause = [];
-      const saw = !shown ? '' : shown >= nWrong ? `; the drafter saw ${nWrong === 1 ? 'it' : 'all of them'}` : `; the drafter saw ${shown} of them`;
-      if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} ${nWrong === 1 ? 'was' : 'were'} answered wrong${saw}.`);
+      const packet = c.drafter_evidence;
+      if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} had an error or split vote.`);
+      if (shown) cause.push(`The drafter received ${plural(shown, 'written example')} from those cases.`);
+      if (packet?.mode === 'text_only') cause.push('This draft used text alone.');
+      if (packet?.mode === 'text_and_images') {
+        cause.push(`Images attached for ${packet.misaligned_images} difficult and ${packet.aligned_images} correct examples.`);
+      }
       const screen = c.draft_screen;
       const check = structureCheck(c);
       if (check) cause.push(check);
@@ -1603,6 +1693,7 @@
     state.sig = sig;
     const token = ++state.token;
     const focused = host.contains(document.activeElement) ? document.activeElement : null;
+    if (focused?.closest('.audit-gains') && sameRun) state.focusGain = focused.dataset.storyStep;
     const refocus = focused?.dataset.auditK !== undefined ? 'col' : '';
     const openDiff = sameRun && host.querySelector('[data-audit-diff]')?.open;
     const c = cycles.find((x) => x.k === selectedK) || cycles[cycles.length - 1];
@@ -1723,7 +1814,7 @@
         const keys = ['experiment_id', 'run_number', 'area', 'seed', 'base_version', 'judge_models', 'drafter_model', 'gate_mode', 'gate_model', 'epsilon',
           'gate_objective', 'gate_recall_tol', 'gate_fpr_tol', 'gate_min_items', 'gate_flip_alpha',
           'gate_reask', 'gate_reask_original_groups', 'gate_basis', 'split_plan', 'batch_size', 'batch_size_for', 'draft_attempts',
-          'max_aligned_anchors', 'drafter_context', 'label_cache', 'batch_n', 'test_n', 'max_anchors', 'max_changes', 'strategy'];
+          'max_aligned_anchors', 'drafter_context', 'single_rule', 'drafter_images', 'label_cache', 'batch_n', 'test_n', 'max_anchors', 'max_changes', 'strategy'];
         const run = Object.fromEntries(keys.filter((k) => exp[k] !== undefined).map((k) => [k, exp[k]]));
         download(`rush-${exp.experiment_id}-k${c.k}.json`, { source: `/api/experiments/${exp.experiment_id}`, saved_at: new Date().toISOString(), run, cycle: c });
       }
@@ -1848,6 +1939,8 @@
         if (!a || !exp) { root.innerHTML = ''; return false; }
         const cycles = closed(exp);
         const html = tradeHtml(a, exp, cycles, ctx);
+        const focused = document.activeElement;
+        if (root.contains(focused) && focused.closest('.audit-gains')) ctx.st.focusGain = focused.dataset.storyStep;
         root.innerHTML = html;
         if (!html) return false;
         drawTrade(ctx);

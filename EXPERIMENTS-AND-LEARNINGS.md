@@ -4,6 +4,48 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## GenAI one-rule drafting on 21 December 2026
+
+[Study and plot](docs/rule-study.md) · [Aggregate results and costs](web/rule-study.json) · Results → GenAI → Findings → Explore six rule proposals.
+
+All 18 drafts passed structural checks after three repairs. On the same 200 **development validation** images, the panel averaged 73% recall and 1.5% false positives with all selected images, 71.7% and 2.0% with four, and 72.5% and 2.2% for text alone. The unchanged policy averaged 74% and 1.33%. No reliable improvement from editing emerged. Eight images looked promising on one of two larger batches. That separate follow-up is excluded from the three-way averages. We promoted no rule and kept the benchmark closed.
+
+The estimated **$10.2457** covers $3.7936 in writing costs and $6.4521 in judging. The first study cost $8.9934. The two additional drafts and their four readings cost $1.2523. All 31 passes had 600 votes each. The earlier training runs are listed separately.
+
+| Run ID | Development validation pass | Estimated USD |
+|---|---|---:|
+| `20261221T213001-8536c4f3` | Unchanged policy · reading 1 | 0.21896 |
+| `20261221T213122-d39e0e67` | Unchanged policy · reading 2 | 0.20930 |
+| `20261221T213305-fe744645` | Unchanged policy · reading 3 | 0.18989 |
+| `20261221T213112-28563c0e` | Run 12 step 1 · Text only | 0.21717 |
+| `20261221T213117-4153fd6e` | Run 12 step 1 · Focused images | 0.21640 |
+| `20261221T213806-a0926495` | Run 12 step 1 · Focused images · repeat | 0.21406 |
+| `20261221T213124-199249c3` | Run 12 step 1 · All selected images | 0.21598 |
+| `20261221T213131-a9136cab` | Run 12 step 2 · Text only | 0.21608 |
+| `20261221T213303-493261f0` | Run 12 step 2 · Focused images | 0.21476 |
+| `20261221T213810-d3afb568` | Run 12 step 2 · Focused images · repeat | 0.21197 |
+| `20261221T213258-4600d74d` | Run 12 step 2 · All selected images | 0.21682 |
+| `20261221T213320-37180253` | Run 12 step 3 · Text only | 0.21507 |
+| `20261221T213307-4c1d85cd` | Run 12 step 3 · Focused images | 0.21937 |
+| `20261221T213934-fa95d326` | Run 12 step 3 · Focused images · repeat | 0.18630 |
+| `20261221T213444-853a99fa` | Run 12 step 3 · All selected images | 0.22081 |
+| `20261221T213509-bb671bb5` | Run 12 step 4 · Text only | 0.21533 |
+| `20261221T213458-33f718d1` | Run 12 step 4 · Focused images | 0.21380 |
+| `20261221T213937-9a44d9ca` | Run 12 step 4 · Focused images · repeat | 0.18062 |
+| `20261221T213501-b615410f` | Run 12 step 4 · All selected images | 0.21365 |
+| `20261221T213628-cb321dcf` | Run 13 step 1 · Text only | 0.21672 |
+| `20261221T213634-6e6b7373` | Run 13 step 1 · Focused images | 0.21495 |
+| `20261221T213940-b3903506` | Run 13 step 1 · Focused images · repeat | 0.18437 |
+| `20261221T213620-a7f80f54` | Run 13 step 1 · All selected images | 0.21843 |
+| `20261221T213803-50a6774f` | Run 13 step 2 · Text only | 0.21721 |
+| `20261221T213800-e1570d1e` | Run 13 step 2 · Focused images | 0.21638 |
+| `20261221T213947-b23e9c72` | Run 13 step 2 · Focused images · repeat | 0.17702 |
+| `20261221T213642-bba97fc9` | Run 13 step 2 · All selected images | 0.21392 |
+| `20261221T214141-e8a647df` | Run 13 step 1 · Eight images | 0.21365 |
+| `20261221T214145-a7461af9` | Run 13 step 1 · Eight images · repeat | 0.17453 |
+| `20261221T214143-77fe4709` | Run 13 step 2 · Eight images | 0.21581 |
+| `20261221T214147-8a9466bf` | Run 13 step 2 · Eight images · repeat | 0.18275 |
+
 ## GenAI focused training images and automatic validation on 21 December 2026
 
 [Study and plot](docs/anchor-study.md) · [Audited results](web/anchor-study.json) · Results → GenAI → Findings. Eighteen fresh drafts used six training packets. Seven changed coverage fields and stopped before scoring. Three complete sets of three drafts remained. Focused images averaged 74.7% recall and 1.0% false positives. All selected images averaged 73.3% and 1.3%. Text alone averaged 73.0% and 2.3%. The lead over the larger sample came from one step. No promotions or benchmark use.

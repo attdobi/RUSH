@@ -85,7 +85,7 @@ DEFAULT_STRATEGY = "random_misalignment"  # S1; S2-S4 are the next experiments
 # four-tier importance score (misalignment x LLM-consensus x confidence x
 # boundary).
 STRATEGIES = ("random_misalignment", "top_gradient", "top_importance",
-              "impurity_focus")
+              "impurity_focus", "majority_first")
 # impurity_focus selects anchors from the policy node with the largest
 # weighted error mass across judges (pipeline.experiment.purity). The
 # drafter targets that node for growth.
@@ -421,6 +421,9 @@ def select_anchors(
         ``max_anchors`` by panel avg gradient magnitude |g| = 1-p
         (confident-wrong panels first; no-signal panels rank above
         confident-correct-adjacent noise via the None-first tie).
+      * ``majority_first`` — first a strict majority of decisive votes for one
+        wrong class, then other disagreements. Rank each group with
+        ``top_importance`` and break ties by image ID.
       * ``impurity_focus`` — misalignments with a vote citing one of
         ``focus_nodes`` (the cycle's growth target) first, ranked like
         ``top_gradient``; the rest of the budget is filled the same way
@@ -456,18 +459,31 @@ def select_anchors(
             return (-(magnitude if magnitude is not None else 2.0),
                     str(record.get("image_id")))
         return sorted(eligible, key=_grad_key)[:max_anchors]
-    if strategy == "top_importance":
-        def _imp_key(record: dict[str, Any]) -> tuple[float, str]:
+    if strategy in ("top_importance", "majority_first"):
+        ranked = []
+        for record in eligible:
             # Full four-tier anchor value: misalignment x LLM-consensus x
             # confidence x boundary x policy blame (amp gains a
             # (1 + blame_share) factor when the cycle's blamed nodes are
             # supplied — policy-attributable errors outrank idiosyncratic
             # ones because fixing the clause fixes every judge it misleads).
-            score = (panel_signal(record, blamed_nodes=blamed_nodes)
-                     .get("importance") or {}).get("anchor")
-            return (-(score if score is not None else 0.0),
-                    str(record.get("image_id")))
-        return sorted(eligible, key=_imp_key)[:max_anchors]
+            signal = panel_signal(record, blamed_nodes=blamed_nodes)
+            priority = 0
+            if strategy == "majority_first":
+                # Use the surviving votes, never a pre-filter consensus flag.
+                # On MNIST, two different wrong digits do not form a majority.
+                counts = signal["consensus"]
+                n = counts["decisive"]
+                if (record.get("sme_truth") in (None, "", _common.ABSTAIN)
+                        or signal["sme_agreement"]["n_agree"] == n):
+                    continue  # includes all-abstain
+                majority_error = (2 * counts["majority_count"] > n
+                                  and not signal["majority_aligned"])
+                priority = 0 if majority_error else 1
+            score = signal["importance"]["anchor"] or 0.0
+            ranked.append(((priority, -score, str(record.get("image_id"))), record))
+        ranked.sort(key=lambda pair: pair[0])
+        return [record for _, record in ranked[:max_anchors]]
     rng = random.Random(f"{seed}:anchors:{k}")
     if len(eligible) <= max_anchors:
         return eligible
@@ -2303,6 +2319,7 @@ def build_drafter_messages(
     aligned_images: list[dict[str, Any]] | None = None,
     provider: str = "openai",
     body_edits: bool = False,
+    single_rule: bool = False,
     policy_blame: list[dict[str, Any]] | None = None,
     judge_health: list[dict[str, Any]] | None = None,
     gate_context: dict[str, Any] | None = None,
@@ -2368,7 +2385,9 @@ def build_drafter_messages(
         # carry no policy-text gradient (see judge_health) — the system
         # prompt tells the drafter not to chase them.
         volatile_payload["judge_health"] = judge_health
-    system_text = drafter_system_prompt(area=area, max_changes=max_changes, body_edits=body_edits)
+    system_text = drafter_system_prompt(
+        area=area, max_changes=max_changes, body_edits=body_edits or single_rule,
+    )
     if gate_context:
         volatile_payload["gate_context"] = gate_context
     if edit_history:
@@ -2380,6 +2399,12 @@ def build_drafter_messages(
     if growth_target:
         volatile_payload["growth_target"] = growth_target
         system_text = f"{system_text}\n\n{GROWTH_TARGET_GUIDANCE}"
+    if single_rule:
+        from pipeline.rule_focus import focus_prompt
+
+        if max_changes != 1:
+            raise ValueError("Single-rule drafting requires a one-change budget")
+        system_text = focus_prompt(system_text)
     system = {
         "role": "system",
         "content": system_text,
@@ -2499,6 +2524,10 @@ def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
     def _chat(messages: list[dict[str, Any]], **_: Any) -> str:
         payload = json.loads(messages[-1]["content"])
         k = payload.get("cycle_k", 0)
+        from pipeline import rule_focus
+
+        if rule_focus.REPLY in messages[0]["content"]:
+            return rule_focus.fake_reply(base_dir)
         redraft = payload.get("redraft_attempt")
         nodes = sorted(p.name for p in base_dir.glob("*.md"))
         if not nodes:

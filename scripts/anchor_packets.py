@@ -31,22 +31,26 @@ FIXED_GRAPH = (
 
 
 def select_four(anchors, aligned, wrong):
-    """Take up to two majority errors, then other split votes in the frozen order.
+    return select_examples(anchors, aligned, wrong, 2)
+
+
+def select_examples(anchors, aligned, wrong, hard_limit):
+    """Take majority errors first, then other split votes in the frozen order.
 
     Retain the first correct contrast of each reference class. Use the original
     contrast ranking within a class, independent of validation data or image IDs.
     """
-    hard = sorted(anchors, key=lambda a: a["image_id"] not in wrong)[:2]
+    hard = sorted(anchors, key=lambda a: a["image_id"] not in wrong)[:hard_limit]
     controls = {}
     for row in aligned:
         controls.setdefault(row["sme_truth"], row)
-    check(len(hard) == 2 and set(controls) == set(GENAI_BINARY.classes), "need both correct contrasts")
+    check(len(hard) == hard_limit and set(controls) == set(GENAI_BINARY.classes), "need all difficult examples and both correct contrasts")
     keep = {r["image_id"] for r in [*hard, *controls.values()]}
-    check(len(keep) == 4, "duplicate evidence")
+    check(len(keep) == hard_limit + 2, "duplicate evidence")
     return keep
 
 
-def packets(messages, cycle, *, root, fit_ids, protected_ids, train_votes, body_edits=False):
+def packets(messages, cycle, *, root, fit_ids, protected_ids, train_votes, body_edits=False, hard_limit=2):
     """Use exactly the same system prompt and two JSON blocks for all three calls."""
     source = paired_inputs(messages, cycle, root=root, fit_ids=fit_ids, protected_ids=protected_ids)
     stable, changing = [json.loads(p["text"]) for p in source["visual"][1]["content"][:2]]
@@ -77,7 +81,7 @@ def packets(messages, cycle, *, root, fit_ids, protected_ids, train_votes, body_
     wrong = {i for i in truth if truth[i] != panel[i]}
     right = {r["image_id"] for r in aligned}
     check(not wrong & right, "incorrect contrast")
-    focused = select_four(hard, aligned, wrong)
+    focused = select_examples(hard, aligned, wrong, hard_limit)
     parts = source["visual"][1]["content"]
     # The historical full packet was already validated. Repeat validation on
     # each attachment subset against the selected rows, without dropping any

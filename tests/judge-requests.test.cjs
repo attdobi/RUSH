@@ -40,7 +40,7 @@ test('historical runs never acquire current request limits or inferred calls', (
   assert.equal(scope.requestLedgerHtml(prior), '');
 });
 
-function launcher() {
+function launcher(demo = 'genai') {
   const models = ['openai/luna', 'google/gemini', 'anthropic/claude'];
   const sizes = ['openai', 'google', 'anthropic'].map(requestSize => ({dataset: {requestSize}, value: '10'}));
   const fields = {
@@ -51,7 +51,7 @@ function launcher() {
   const $ = id => fields[id] ??= {checked: false, checkValidity: () => true, valueAsNumber: 3};
   const form = {
     $, models, sizes, selectedPanelModels: () => models, selectedCompressedModels: () => [],
-    activeDemoId: () => 'genai', describeRoles() {},
+    activeDemoId: () => demo, describeRoles() {},
     document: {querySelectorAll: s => s === '[data-request-size]' ? sizes : []},
   };
   runInNewContext(source.slice(source.indexOf('  function imagesPerCall'), source.indexOf('  function renderPanelSummary'))
@@ -59,6 +59,108 @@ function launcher() {
   form.renderRequestCounts();
   return form;
 }
+
+function draftLauncher(demo) {
+  const form = launcher(demo);
+  const html = readFileSync(join(__dirname, '..', 'web/index.html'), 'utf8');
+  for (const name of ['DrafterContext', 'DrafterImages', 'EditMode']) {
+    const id = 'experiment' + name;
+    const options = html.split('id="' + id + '"')[1].split('</select>')[0];
+    const field = form.$('#' + id);
+    field.value = options.match(/<option value="([^"]+)" selected/)[1];
+    field.addEventListener = (_, change) => { field.change = () => change({target: field}); };
+  }
+  form.state = {};
+  form.$('#experimentDrafterContext').querySelector = () => form.imageOption ??= {};
+  const model = form.$('#experimentDrafterModel');
+  model.addEventListener = (_, change) => { model.change = change; };
+  runInNewContext(source.slice(source.indexOf("    if (activeDemoId() === 'genai') {\n      $('#experimentStrategy')"),
+    source.indexOf("    $('#genaiSplitsMint')?.addEventListener")), form);
+  return form;
+}
+
+test('new GenAI custom jobs prioritize mistakes, attach selected examples and isolate one rule', () => {
+  const form = draftLauncher('genai');
+  const settings = form.experimentSettings();
+  assert.equal(settings.single_rule, true);
+  assert.equal(settings.max_changes, 1);
+  assert.equal(settings.drafter_context, 'text_and_images');
+  assert.equal(settings.drafter_images, 'all');
+  assert.equal(form.$('#experimentMaxAnchors').max, '10');
+  assert.equal(form.$('#experimentMaxAlignedAnchors').max, '5');
+  assert.equal(settings.max_anchors, 10);
+  assert.equal(settings.max_aligned_anchors, 5);
+  assert.equal(settings.strategy, 'majority_first');
+  assert.match(scope.studyRecordHtml(settings), /One rule.*Majority mistakes first.*all selected images/);
+  form.$('#experimentDrafterImages').value = 'focused';
+  form.$('#experimentDrafterImages').change();
+  assert.equal(form.$('#drafterImageChoice').hidden, false);
+  assert.equal(form.$('#draftFileLimit').hidden, true);
+  assert.match(form.$('#drafterScopeHint').textContent, /majority mistakes.*correct examples.*written evidence/);
+  assert.match(scope.studyRecordHtml(form.experimentSettings()), /One rule.*four focused images/);
+  form.$('#experimentEditMode').value = 'files';
+  form.$('#experimentEditMode').change();
+  form.$('#experimentMaxChanges').value = '4';
+  assert.equal(form.$('#draftFileLimit').hidden, false);
+  assert.equal(form.experimentSettings().single_rule, false);
+  assert.equal(form.experimentSettings().max_changes, 4);
+  assert.equal(form.experimentSettings().drafter_images, 'focused');
+  form.$('#experimentDrafterImages').value = 'scaled';
+  form.$('#experimentDrafterImages').change();
+  assert.equal(form.experimentSettings().drafter_images, 'scaled');
+  assert.match(scope.studyRecordHtml(form.experimentSettings()), /scale with batch size, up to eight/);
+  assert.match(form.$('#drafterScopeHint').textContent, /six difficult and two correct/);
+  form.$('#experimentDrafterImages').value = 'all';
+  form.$('#experimentDrafterImages').change();
+  assert.equal(form.experimentSettings().drafter_images, 'all');
+  assert.match(scope.studyRecordHtml(form.experimentSettings()), /all selected images/);
+});
+
+test('text-only and Gemini drafters cannot inherit focused attachments', () => {
+  const form = draftLauncher('genai');
+  form.$('#experimentDrafterImages').value = 'focused';
+  const context = form.$('#experimentDrafterContext');
+  const model = form.$('#experimentDrafterModel');
+  for (const manual of [false, true]) {
+    if (manual) {
+      context.value = 'text_only';
+      context.change();
+    } else {
+      model.value = 'google/gemini';
+      model.change();
+      assert.equal(form.imageOption.disabled, true);
+    }
+    assert.equal(form.$('#drafterImageChoice').hidden, true);
+    assert.match(form.$('#drafterScopeHint').textContent, /No images/);
+    const settings = form.experimentSettings();
+    assert.equal(settings.drafter_context, 'text_only');
+    assert.equal(settings.drafter_images, 'all');
+    assert.doesNotMatch(scope.studyRecordHtml(settings), /selected images|focused images/);
+    model.value = 'openai/luna';
+    model.change();
+    assert.equal(form.imageOption.disabled, false);
+    assert.equal(form.experimentSettings().drafter_images, manual ? 'all' : 'focused');
+  }
+});
+
+test('MNIST keeps every selected image, even with a stale focused choice', () => {
+  const form = draftLauncher('mnist');
+  form.$('#experimentDrafterImages').value = 'focused';
+  assert.equal(form.$('#drafterImageChoice').hidden, true);
+  assert.equal(form.experimentSettings().drafter_images, 'all');
+  assert.equal(form.experimentSettings().drafter_context, 'text_and_images');
+  assert.match(form.$('#drafterScopeHint').textContent, /every selected example/);
+});
+
+test('neither study preset inherits custom draft settings or opens the benchmark', () => {
+  const form = draftLauncher('genai');
+  for (const size of [20, 40]) {
+    form.$('#experimentStudyBatch').value = String(size);
+    form.syncStudyControls();
+    assert.deepEqual({...form.experimentSettings()},
+      {study_batch_n: size, validation_final: false, holdout_final: false});
+  }
+});
 
 test('custom launcher offers original groups by opt-in and quotes the extra requests separately', () => {
   const form = launcher();

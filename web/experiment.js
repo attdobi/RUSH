@@ -581,6 +581,31 @@
     return settings;
   }
 
+  function draftingScope() {
+    const single = $('#experimentEditMode')?.value === 'one';
+    const visual = $('#experimentDrafterContext')?.value === 'text_and_images';
+    const genai = activeDemoId() === 'genai';
+    const mode = visual && genai ? $('#experimentDrafterImages')?.value : 'all';
+    return {single_rule: single, drafter_images: ['focused', 'scaled'].includes(mode) ? mode : 'all',
+      max_changes: single ? 1 : Number($('#experimentMaxChanges')?.value || 3)};
+  }
+
+  function syncDraftingScope() {
+    const scope = draftingScope();
+    const visual = $('#experimentDrafterContext').value === 'text_and_images';
+    $('#drafterImageChoice').hidden = !visual || activeDemoId() !== 'genai';
+    $('#draftFileLimit').hidden = scope.single_rule;
+    const limits = scope.single_rule
+      ? 'Each batch can refine one passage or add one rule. Its summary appears on the chart.'
+      : 'Changes evaluated together share a single score.';
+    const attachments = !visual ? 'No images are attached.' : scope.drafter_images === 'focused'
+      ? 'The drafter sees up to two difficult images, prioritizing majority mistakes, plus two marked correct examples, one per class when available.'
+      : scope.drafter_images === 'scaled'
+        ? 'At 20 training images the drafter gets up to two difficult examples and two correct. Each extra five adds one difficult example, up to six difficult and two correct at 40 or more. Majority mistakes come first.'
+        : 'The drafter sees images for every selected example, up to the limits for errors or splits and correct examples.';
+    $('#drafterScopeHint').textContent = limits + ' ' + attachments + ' All selected examples keep their written evidence.';
+  }
+
   function customPayload() {
     const models = selectedPanelModels();
     const sizes = imagesPerCall();
@@ -597,7 +622,7 @@
       k_max: Number($('#experimentKMax')?.value || 5),
       batch_n: Number($('#experimentBatchN')?.value || 20),
       test_n: Number($('#experimentTestN')?.value || 200),
-      max_changes: Number($('#experimentMaxChanges')?.value || 3),
+      ...draftingScope(),
       max_anchors: Number($('#experimentMaxAnchors')?.value || 10),
       max_aligned_anchors: Number($('#experimentMaxAlignedAnchors')?.value ?? 5),
       ...gate,
@@ -620,6 +645,16 @@
   async function startExperiment() {
     const statusEl = $('#experimentStartStatus');
     const button = $('#experimentStart');
+    if ($('#experimentStudyBatch')?.value === 'custom') {
+      for (const field of [$('#experimentMaxAnchors'), $('#experimentMaxAlignedAnchors')]) {
+        if (field && !field.checkValidity()) {
+          $('#draftSettings').open = true;
+          field.reportValidity();
+          statusEl.textContent = 'Use the training example limits shown in Drafting and examples.';
+          return;
+        }
+      }
+    }
     const settings = experimentSettings();
     if (!settings) {
       statusEl.textContent = 'Enter a number from 0 to 100 for each gate setting.';
@@ -743,13 +778,21 @@
   function studyRecordHtml(exp) {
     const plan = exp.split_plan;
     const grouped = exp.gate_reask_original_groups;
-    if (!plan?.development_only && !exp.anthropic_prompt_cache && typeof grouped !== 'boolean') return '';
+    if (!plan?.development_only && !exp.anthropic_prompt_cache && typeof grouped !== 'boolean' && !exp.single_rule && !exp.drafter_images) return '';
     const perCall = (exp.judge_models || []).map(model => {
       const width = model.startsWith('local/') ? 1 : exp.batch_size_for?.[model] ?? exp.batch_size;
       return Number.isInteger(width) ? esc(modelName(model)) + ' × ' + width : '';
     }).filter(Boolean);
     const lines = [
       perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
+      exp.single_rule ? 'One rule per training batch' : '',
+      exp.strategy === 'majority_first' ? 'Majority mistakes first' : '',
+      Number.isInteger(exp.max_anchors) && Number.isInteger(exp.max_aligned_anchors)
+        ? `Training limits · ${exp.max_anchors} errors or splits · ${exp.max_aligned_anchors} correct` : '',
+      exp.drafter_images && exp.drafter_context === 'text_and_images' ?
+        (exp.drafter_images === 'focused' ? 'Drafter · up to four focused images'
+          : exp.drafter_images === 'scaled' ? 'Drafter · images scale with batch size, up to eight'
+            : 'Drafter · all selected images') : '',
       typeof grouped === 'boolean' ? 'Recheck in original image groups · ' + (grouped ? 'on' : 'off') : '',
       Number.isInteger(exp.draft_attempts) ? 'Draft attempts per iteration (maximum) · ' + exp.draft_attempts : '',
       exp.anthropic_prompt_cache && (exp.judge_models || []).some(name => name.startsWith('anthropic/')) ?
@@ -2490,11 +2533,11 @@
   // the card shows a designed placeholder instead of a broken image.
   const missingThumbs = new Set();
 
-  function renderAnchorCards(anchors) {
+  function renderAnchorCards(anchors, positions) {
     if (!anchors || !anchors.length) {
       return '<p class="hint">No anchor records stored for this iteration.</p>';
     }
-    const cards = anchors.map((a) => {
+    const cards = anchors.map((a, i) => {
       evidenceIndex[String(a.image_id)] = a;
       const votes = (a.votes || []).map((v) => {
         const wrong = v.label !== a.sme_truth;
@@ -2512,6 +2555,7 @@
         ${thumb}
         <figcaption>
           <span class="hx-anchor-truth"><i>truth</i><strong>${esc(a.sme_truth)}</strong></span>
+          ${Array.isArray(positions) ? `<span class="hint">${positions.includes(i) ? 'Image and text' : 'Text only'}</span>` : ''}
           <code class="hx-anchor-id">${esc(a.image_id)}</code>
           ${meta ? `<span class="hint">${esc(meta)}</span>` : ''}
         </figcaption>
@@ -2862,12 +2906,13 @@
         <div>
           <h4>Errors and split votes <span class="hint">selected for the draft</span></h4>
           ${checked ? `<p class="hint">${esc(checked)}</p>` : ''}
-          ${renderAnchorCards(anchors)}
+          ${renderAnchorCards(anchors, evidence?.misaligned_image_positions)}
           ${controls.length ? `<details><summary>Correct examples to protect (${controls.length})</summary>
-            ${renderAnchorCards(controls)}</details>` : ''}
+            ${renderAnchorCards(controls, evidence?.aligned_image_positions)}</details>` : ''}
         </div>
         <div>
           <h4>Proposed edit <span class="hint">${esc(cycle.n_changes_applied ?? 0)} change(s)${cycle.edit_clipped ? `, clipped from ${esc(cycle.n_changes_proposed)}` : ''}</span></h4>
+          ${cycle.rule_focus?.summary ? `<p>${esc(cycle.rule_focus.summary)}</p>` : ''}
           ${renderDiffBlocks(proposal?.diffs)}
         </div>
       </div>`;
@@ -3542,6 +3587,11 @@
     // Gemini drafters are text-only: their transport would silently drop
     // anchor images, so the server rejects the combination — lock the Input
     // select client-side instead of letting the launch 400.
+    if (activeDemoId() === 'genai') {
+      $('#experimentStrategy').value = 'majority_first';
+      $('#experimentMaxAnchors').max = '10';
+      $('#experimentMaxAlignedAnchors').max = '5';
+    }
     const syncDrafterInputForModel = () => {
       const drafter = $('#experimentDrafterModel')?.value || '';
       const contextSelect = $('#experimentDrafterContext');
@@ -3559,10 +3609,13 @@
         // Back from a Gemini drafter: restore what the SME last picked (images by default).
         contextSelect.value = state.drafterInputChoice;
       }
+      syncDraftingScope();
       describeRoles();
     };
+    $('#experimentEditMode').addEventListener('change', syncDraftingScope);
+    $('#experimentDrafterImages').addEventListener('change', syncDraftingScope);
     state.drafterInputChoice = $('#experimentDrafterContext')?.value || 'text_and_images';
-    $('#experimentDrafterContext')?.addEventListener('change', (event) => { state.drafterInputChoice = event.target.value; describeRoles(); });
+    $('#experimentDrafterContext')?.addEventListener('change', (event) => { state.drafterInputChoice = event.target.value; syncDraftingScope(); describeRoles(); });
     $('#experimentDrafterModel')?.addEventListener('change', syncDrafterInputForModel);
     syncDrafterInputForModel();
     $('#genaiSplitsMint')?.addEventListener('click', mintSplits);

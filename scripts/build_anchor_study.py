@@ -64,13 +64,13 @@ class Study(Audit):
         return dict(caught=panel["caught"], false_alarms=panel["false_alarms"],
                     judges=judges, validation_run=self.passes[-1]["id"])
 
-    def inputs(self, size, step, *, body_edits=False):
+    def inputs(self, size, step, *, body_edits=False, hard_limit=2):
         c = self.states[size]["cycles"][step]
         training, audit = read_pass(self.data, c["train_run_id"], set(c["train_ids"]), self.hashes)
         check(not audit["errors"], "incomplete training majority")
         archived = read(self.folders[size] / "agents" / f"k{step}-drafter.json")["messages"]
         return packets(archived, c, root=ROOT, fit_ids=self.fit, protected_ids=self.gate | self.sealed,
-                       train_votes=training, body_edits=body_edits)
+                       train_votes=training, body_edits=body_edits, hard_limit=hard_limit)
 
     def body_check(self):
         path = self.directory / "body"

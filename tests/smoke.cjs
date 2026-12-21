@@ -219,13 +219,30 @@ async function testScreen(browser, width, height) {
     await fit('hosted');
     await shot('hosted');
     await at('#draftSettings summary').first().click();
-    // The drafter sees images by default, with 10 wrong and 5 right examples (PR 7 c6ff90e).
+    // Text examples and attached images use separate limits.
+    assert.equal(await at('#experimentEditMode').inputValue(), 'one');
+    assert.equal(await at('#experimentDrafterImages').inputValue(), 'all');
+    assert.equal(await at('#experimentStrategy').inputValue(), 'majority_first');
+    assert.ok(await at('#drafterImageChoice').isVisible());
+    assert.ok(!await at('#draftFileLimit').isVisible());
+    await at('#experimentDrafterImages').selectOption('scaled');
+    assert.match(await at('#drafterScopeHint').textContent(), /six difficult and two correct/);
+    await at('#experimentDrafterImages').selectOption('focused');
+    assert.match(await at('#drafterScopeHint').textContent(), /two difficult images/);
+    await at('#experimentDrafterImages').selectOption('all');
+    await at('#experimentEditMode').selectOption('files');
+    assert.ok(await at('#draftFileLimit').isVisible());
+    await at('#experimentEditMode').selectOption('one');
+    assert.ok(!await at('#draftFileLimit').isVisible());
     assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_and_images');
+    assert.equal(await at('#experimentMaxAnchors').getAttribute('max'), '10');
+    assert.equal(await at('#experimentMaxAlignedAnchors').getAttribute('max'), '5');
     assert.equal(await at('#experimentMaxAnchors').inputValue(), '10');
     assert.equal(await at('#experimentMaxAlignedAnchors').inputValue(), '5');
     await at('#experimentDrafterContext').selectOption('text_and_images');
     await at('#experimentDrafterModel').selectOption('google/gemini-helium-low');
     assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_only');
+    assert.ok(!await at('#drafterImageChoice').isVisible());
     assert.ok(await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
     await at('#experimentDrafterModel').selectOption('anthropic/claude-fable-5-2-high');
     assert.ok(await at('#fableNote').isVisible());
@@ -420,6 +437,25 @@ async function testScreen(browser, width, height) {
       }
       await fit('GenAI KG history ' + index);
     }
+    const rules = at('#rule-study');
+    await rules.locator('.rs-chart').waitFor();
+    assert.equal(await rules.locator('.rs-arm').count(), 3);
+    assert.equal(await rules.locator('.rs-pick').count(), 6);
+    assert.equal(await rules.locator('.rs-scaled').count(), 1);
+    const details = rules.locator('.rs-detail');
+    await rules.locator('.rs-pick[data-proposal="1"]').click();
+    const firstRule = await details.textContent();
+    await rules.locator('.rs-pick[data-proposal="6"]').click();
+    assert.notEqual(await details.textContent(), firstRule);
+    assert.doesNotMatch(await rules.textContent(), /undefined|NaN|dev_golden_|sample_id/);
+    assert.match(await rules.locator('a[download]').first().getAttribute('href'), /rule-study\.json/);
+    await rules.evaluate(node => node.scrollIntoView({block:'start'}));
+    await page.waitForTimeout(450);
+    await page.screenshot({path:prefix+'-'+width+'-rules.png'});
+    await rules.locator('.rs-chart').evaluate(node => node.scrollIntoView({block:'center'}));
+    await page.waitForTimeout(450);
+    await page.screenshot({path:prefix+'-'+width+'-rule-plot.png'});
+    await fit('GenAI single rule chart and comparisons');
     const study = at('#anchor-study');
     await study.locator('.as-lead').waitFor();
     assert.equal(await study.locator('.as-arm').count(), 3);
@@ -516,6 +552,7 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.apo-tree').count(), 0);
     assert.equal(await at('.apo-development').count(), 0);
     assert.equal(await at('#image-batching').count(), 0);
+    assert.equal(await at('#rule-study').count(), 0);
     assert.equal(await at('#anchor-study').count(), 0);
     assert.equal(await at('#repeatability').count(), 0);
     assert.equal(await at('#kg-schedules').count(), 0);
