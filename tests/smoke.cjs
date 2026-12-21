@@ -420,6 +420,19 @@ async function testScreen(browser, width, height) {
       }
       await fit('GenAI KG history ' + index);
     }
+    const rp = at('#repeatability');
+    await rp.locator('.rp-writer').waitFor();
+    assert.equal(await rp.locator('.rp-step').count(), 2);
+    assert.equal(await rp.locator('.rp-writer .rp-pair').count(), 6);
+    assert.equal(await rp.locator('.rp-records li').count(), 18);
+    assert.doesNotMatch(await rp.textContent(), /undefined|NaN|dev_golden_|sample_id/);
+    for (const [selector, label] of [['.rp-checks', 'repeat'], ['.rp-writer', 'drafter']]) {
+      await rp.locator(selector).evaluate(node => node.scrollIntoView({block:'start'}));
+      await page.waitForTimeout(400);
+      await page.screenshot({path:prefix+'-'+width+'-'+label+'.png'});
+    }
+    for (const summary of await rp.locator('summary').all()) await summary.click();
+    await fit('GenAI rechecks, draft pairs and costs');
     const kg = at('#kg-schedules');
     await kg.locator('.kg-reliability').waitFor();
     assert.equal(await kg.locator('.kg-run').count(), 2);
@@ -492,6 +505,7 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.apo-tree').count(), 0);
     assert.equal(await at('.apo-development').count(), 0);
     assert.equal(await at('#image-batching').count(), 0);
+    assert.equal(await at('#repeatability').count(), 0);
     assert.equal(await at('#kg-schedules').count(), 0);
     await fit('MNIST KG history');
     await at('#decisions-audit .da-runs > summary').click();

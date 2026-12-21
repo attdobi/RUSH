@@ -23,7 +23,11 @@ A direct question through Decisions and one through a standard model API are sep
 
 ## Next development comparison
 
-[Runs 12 and 13](kg-schedules.md) completed both schedules. Two of six proposed edits passed training and zero passed validation. Keep the next comparison on development data. Repeat the same policy as a control and retain full original groups of ten on rechecks. Publish the extra request cost and the paired results before deciding whether to change the gate.
+[Runs 12 and 13](kg-schedules.md) produced six edits. Two passed training and neither passed validation. The [controlled rechecks and paired drafter study](repeatability.md) found substantial variation with unchanged rules. Keeping the same groups of ten did not give enough evidence to keep either edit. Preserve the existing gates.
+
+**Next proposal.** Before another growth run, reject malformed policy files and keep judge-specific metadata out of every proposed edit. Freeze a set of paired training packets. Compare text alone with a small, explicitly labeled selection of majority errors and contrasting correct images, and with the current broader selection. Honor the same feedback, group size, starting policy and judge settings in each arm. Repeat each arm with independent drafts and an unchanged-policy control. Separate the image-selection question from tests of a new writer model or looser tolerances. No benchmark scores enter this choice.
+
+### Protocol for the completed schedules and the final evaluation
 
 1. **Freeze roles.** The replacement GenAI plan uses 80 training images and 200 validation images, balanced by class. It excludes earlier training from validation and earlier validation from training. The recorded roles in 23 local experiments show zero reversals against this plan by ID. The builder also checks recorded content hashes. Audit source families, perceptual duplicates and any unlogged exposure before a final study.
 2. **Hold inputs constant.** Start from KG v0.1 with Astra medium. Compare four training batches of 20 with two of 40 in the same seeded order. Cap the writer at ten examples needing attention and five correct examples. Keep one changed file and one proposal per iteration. The larger schedule has fewer update opportunities, so compare total calls and dollars alongside quality. Verify actual API grouping from call logs.

@@ -654,6 +654,8 @@ class RunRegistry:
                          "--anthropic-prompt-cache", "on" if request["anthropic_prompt_cache"] else "off"])
             if overrides:
                 argv.extend(["--batch-size-for", ",".join(overrides)])
+            if request["gate_reask_original_groups"]:
+                argv.append("--gate-reask-original-groups")
         if request.get("seed") is not None:
             argv.extend(["--seed", str(request["seed"])])
         if request.get("compressed_models"):
@@ -705,7 +707,7 @@ class RunRegistry:
                 key: request.get(key)
                 for key in (
                     "seed", "k_max", "batch_n", "study_batch_n", "test_n", "max_changes",
-                    "images_per_call", "anthropic_prompt_cache",
+                    "images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups",
                     "max_anchors", "max_aligned_anchors", "epsilon",
                     "gate_objective", "gate_recall_tol", "gate_fpr_tol",
                     "gate_model", "gate_mode", "gate_persona", "drafter_model",

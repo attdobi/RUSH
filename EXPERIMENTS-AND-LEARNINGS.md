@@ -4,6 +4,34 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## GenAI drafter images and validation rechecks on 21 December 2026
+
+[Findings and plots](docs/repeatability.md) · [Download aggregate records](web/repeatability.json) · Results → GenAI → Findings. Development validation only. The unchanged panel decision varied on 12 to 16 of 200 cases. Neither proposed change passed. Images added about $0.11 per new draft with a shared prefix. Average recall rose 2.3 points, but only 0.6 without a pair containing a model-specific comment in the policy. No policy was promoted.
+
+These follow-ups cost an estimated **$5.1250** including $1.0813 for 12 new drafts and $4.0437 for judging including the excluded pass. Original runs 12 and 13 are billed below. The six draft pairs use the same training examples and historical feedback. Each completed pass covers 200 development images with three judges. The first six passes include two more readings of each original policy.
+
+| Validation run | Purpose | Estimated USD |
+| --- | --- | ---: |
+| `20261221T202524-cd998b59` | Starting KG · reading 2 | 0.21523 |
+| `20261221T202706-a9d9871a` | Starting KG · reading 3 | 0.18725 |
+| `20261221T202526-68288db7` | Run 12 step 2 · reading 2 | 0.22119 |
+| `20261221T202704-df35e89b` | Run 12 step 2 · reading 3 | 0.18859 |
+| `20261221T202528-8c21ba85` | Run 12 step 3 · reading 2 | 0.21460 |
+| `20261221T202702-1fc1e57a` | Run 12 step 3 · reading 3 | 0.17631 |
+| `20261221T202842-7b0c5a0b` | Run 12 step 1 · text only | 0.21792 |
+| `20261221T203306-d37d4d14` | Run 12 step 1 · text + images | 0.21051 |
+| `20261221T203009-27523bba` | Run 12 step 2 · text only | 0.22403 |
+| `20261221T202848-71aef255` | Run 12 step 2 · text + images | 0.21790 |
+| `20261221T203242-1a8c76aa` | Run 12 step 3 · text only | 0.21650 |
+| `20261221T203245-488949c1` | Run 12 step 3 · text + images | 0.21920 |
+| `20261221T203415-32b0af1d` | Run 12 step 4 · text only | 0.21810 |
+| `20261221T203248-24a602de` | Run 12 step 4 · text + images | 0.21673 |
+| `20261221T203419-87597d26` | Run 13 step 1 · text only | 0.21569 |
+| `20261221T203422-db919815` | Run 13 step 1 · text + images | 0.21785 |
+| `20261221T203549-acd0f0e1` | Run 13 step 2 · text only | 0.22029 |
+| `20261221T203543-7ac435cc` | Run 13 step 2 · text + images | 0.21755 |
+| `20261221T202845-c920e00b` | Run 12 step 1 · text + images · Excluded, 590 of 600 votes. Repeated in full. | 0.22827 |
+
 ## GenAI knowledge graph training on 21 December 2026
 
 The [schedule comparison and recheck plot](docs/kg-schedules.md) use development data only. Four groups of 20 and two of 40 used the same 80 training images in the same order, the same 200 validation images and up to ten images per API call. [Aggregate records](web/kg-schedules.json) include each child pass, request sizes, cost, writer inputs by count and validation decisions. See GenAI → Results → Findings.

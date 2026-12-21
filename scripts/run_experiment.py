@@ -66,7 +66,7 @@ from pipeline.io_paths import (  # noqa: E402
     mint_run_id,
 )
 from pipeline.labeling.image_prep import prepare_image  # noqa: E402
-from pipeline.manifest import load_records  # noqa: E402
+from pipeline.manifest import SampleRecord, load_records, select_samples  # noqa: E402
 from pipeline.policy_diff import (  # noqa: E402
     _call_chat_with_retries,
     _proposal_from_llm_json,
@@ -247,6 +247,48 @@ def _sum_jsonl_cost(path: Path) -> float:
     return total
 
 
+def original_gate_groups(
+    records: list[SampleRecord], gate_ids: list[str], flipped_ids: list[str],
+) -> list[list[str]]:
+    """Select complete mixed groups of ten from the original gate pass.
+
+    Order the full gate before selecting any groups. The worker reorders the
+    subset by the same stable hash, so even the position in each call stays
+    fixed. Use its actual tail balancing (21 images become 10, 9 and 2).
+    """
+    from pipeline.runner import _chunked, _mixed_order
+
+    gate = set(gate_ids)
+    changed = set(flipped_ids)
+    if not gate or len(gate) != len(gate_ids) or not changed <= gate or len(changed) != len(flipped_ids):
+        raise ValueError("Expected unique gate IDs and a unique subset of changed IDs")
+    selected = select_samples(records, sample_ids=gate_ids)
+    if (len(selected) != len(gate) or {r.sample_id for r in selected} != gate
+            or any(r.split != "dev_golden" for r in selected)):
+        raise ValueError("Each gate ID must occur exactly once and belong to development")
+    ordered = _mixed_order(selected)
+    groups = [[r.sample_id for r in block] for block in _chunked(ordered, 10)]
+    return [group for group in groups if changed.intersection(group)]
+
+
+def _original_group_counts(
+    groups: list[list[str]], *, flips: int, judges: int, repeats: int,
+) -> dict[str, Any]:
+    """Scheduled overhead across both policies, before any provider retries."""
+    sizes = [len(group) for group in groups]
+    per_pass = sum(sizes)
+    readings = 2 * judges * repeats
+    return {
+        "grouping": "original_mixed",
+        "original_group_sizes": sizes,
+        "scored_images": flips,
+        "images_per_pass": per_pass,
+        "context_images_per_pass": per_pass - flips,
+        "extra_scheduled_judgments": readings * (per_pass - flips),
+        "extra_scheduled_requests": readings * (len(groups) - (flips + 9) // 10),
+    }
+
+
 def reask_flipped_gate(
     comparison: dict[str, Any],
     reask_ids: list[str],
@@ -304,6 +346,7 @@ def _run_child(
     policy_label: str | None = None,
     allow_holdout: bool = False,
     bypass_label_cache: bool = False,
+    batch_order: str | None = None,
     label: str,
     on_progress: Callable[[int, int, float], None] | None = None,
 ) -> dict:
@@ -325,6 +368,8 @@ def _run_child(
         "--batch-size", str(batch_size),
         "--run-id", child_run_id,
     ]
+    if batch_order is not None:
+        argv += ["--batch-order", batch_order]
     if policy_dir is not None:
         argv += [
             "--policy-dir", str(policy_dir),
@@ -634,7 +679,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="recall_fpr: re-ask the gate images an edit flipped this many more "
                          "times under both versions, and count each judge's majority over "
                          "all readings before the rule decides (default 2; 0 turns it off). "
-                         "Only flipped images are re-read, so the extra cost is small.")
+                         "By default only flipped images are re-read.")
+    ap.add_argument("--gate-reask-original-groups", action="store_true",
+                    help="Re-read each affected group of ten with the same peers and order. "
+                         "Only flipped images receive new votes for scoring. This can cost "
+                         "up to two full validation passes per repeat. Requires fixed "
+                         "recall_fpr, positive --gate-reask and hosted judges at size 10.")
     ap.add_argument("--gate-basis", choices=list(exp.GATE_BASES),
                     default=exp.DEFAULT_GATE_BASIS,
                     help="recall_fpr: all (default) counts every gate item, undecided as "
@@ -845,6 +895,17 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --batch-size-for names judges outside --models: "
               + ", ".join(unknown_batch), file=sys.stderr)
         return 2
+    if args.gate_reask_original_groups:
+        from pipeline.providers.registry import MODEL_REGISTRY
+
+        if (args.gate_objective != "recall_fpr" or args.test_mode != "fixed" or not args.gate_reask
+                or len(set(models)) != len(models)
+                or any(m not in MODEL_REGISTRY
+                       or MODEL_REGISTRY[m].provider not in {"anthropic", "gemini", "openai"}
+                       or batch_size_for.get(m, args.batch_size) != 10 for m in models)):
+            print("[experiment] --gate-reask-original-groups requires fixed recall_fpr, positive "
+                  "--gate-reask and distinct hosted judges at 10 images per request", file=sys.stderr)
+            return 2
     global _BATCH_SIZE_FOR_ARG, _ANTHROPIC_PROMPT_CACHE
     _ANTHROPIC_PROMPT_CACHE = args.anthropic_prompt_cache
     _BATCH_SIZE_FOR_ARG = ",".join(f"{m}={n}" for m, n in sorted(batch_size_for.items()))
@@ -1001,6 +1062,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_min_items": args.gate_min_items,
         "gate_flip_alpha": args.gate_flip_alpha,
         "gate_reask": args.gate_reask,
+        "gate_reask_original_groups": args.gate_reask_original_groups,
         "batch_size": args.batch_size,
         "batch_size_for": batch_size_for,
         "anthropic_prompt_cache": args.anthropic_prompt_cache,
@@ -1097,6 +1159,8 @@ def main(argv: list[str] | None = None) -> int:
         exp.write_state(ROOT, state)
 
     def _label_pass(**kwargs) -> dict:
+        if args.gate_reask_original_groups:
+            kwargs["batch_order"] = "mixed"  # Pin the full readings and their rechecks together.
         try:
             result = _run_child(**kwargs)
         except (LabelPassFailed, ExperimentStopped) as exc:
@@ -1937,22 +2001,32 @@ def main(argv: list[str] | None = None) -> int:
                     system_exclude=gate_exclude,
                     basis=gate_basis,
                 )
-                # Re-ask only the gate images the edit flipped (2026-12-20):
-                # a flip that is the judge's own noise rarely survives a
-                # majority over three readings.
+                # Only flips get new scored votes. In original-group mode,
+                # their peers are re-read as context and billed as usual.
                 reask_ids = (
                     exp.flipped_ids(comparison)
                     if args.gate_objective == "recall_fpr" and args.gate_reask else []
                 )
                 if reask_ids:
+                    read_ids = reask_ids
+                    group_counts = {}
+                    if args.gate_reask_original_groups:
+                        groups = original_gate_groups(records, gate_test_ids, reask_ids)
+                        read_ids = [i for group in groups for i in group]
+                        group_counts = _original_group_counts(
+                            groups, flips=len(reask_ids), judges=len(models), repeats=args.gate_reask,
+                        )
+
                     def _read(side: str, reading: int) -> dict[str, Any]:
                         extra = ({"policy_dir": candidate_dir, "policy_label": candidate_gen}
                                  if side == "candidate" else {})
                         note = (f"cycle {k}/{args.k_max}: re-asking {len(reask_ids)} "
                                 f"flipped gate images, {side} version, reading {reading}")
+                        if group_counts:
+                            note += f" ({len(read_ids)} images including context)"
                         _phase(note)
                         rerun = _label_pass(
-                            models=models, area=area, sample_ids=reask_ids,
+                            models=models, area=area, sample_ids=read_ids,
                             manifest=manifest, concurrency=args.concurrency,
                             batch_size=args.batch_size, live=live,
                             bypass_label_cache=True,
@@ -1976,6 +2050,7 @@ def main(argv: list[str] | None = None) -> int:
                                 basis=gate_basis),
                         )
                     )
+                    cycle["gate_reask"].update(group_counts)
                     cycle["gate_reask"]["label_cache"] = False
                     last_run_id = cycle["gate_reask"]["runs"][-1]["run_id"]
                 anchor_comparison = None

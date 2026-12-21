@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="435" viewBox="0 0 860 435" role="img" aria-labelledby="title desc">
+  <title id="title">What adding training images cost and changed</title>
+  <desc id="desc">Cost increased from 14.7 to 25.7 cents. In six comparisons, adding images changed catches by 1, 11, 0, minus 1, 0 and 3. Run 12 step 2 had a model-specific comment in both drafts.</desc>
+  <rect width="860" height="435" rx="18" fill="#f8f7f2"/>
+  <g font-family="system-ui,sans-serif" font-size="17" fill="#1a2336">
+    <text x="30" y="42" font-size="23" font-weight="700">GenAI · Cost per fresh draft</text>
+    <text x="30" y="81">Text only</text><rect x="220" y="64" width="265" height="21" rx="5" fill="#64748b"/><text x="500" y="81">$0.147</text>
+    <text x="30" y="117">Text + images</text><rect x="220" y="100" width="462" height="21" rx="5" fill="#5340c2"/><text x="697" y="117">$0.257</text>
+    <path d="M30 148H830" stroke="#d6d4ca"/>
+    <text x="30" y="187" font-size="23" font-weight="700">Change per 100 when the drafter saw images</text>
+    <g fill="#435067" font-size="16"><text x="30" y="220">Run / step</text><text x="220" y="220">AI caught · more is better</text><text x="588" y="220">False alarms · fewer is better</text></g>
+    <rect x="20" y="256" height="27" width="820" fill="#eee7d1" rx="5"/>
+    <path d="M253 230V399 M693 230V399" stroke="#8995a6"/>
+    <g fill="#0c7666">
+      <rect x="253" y="235" width="23" height="15"/><rect x="253" y="262" width="253" height="15"/><rect x="253" y="370" width="69" height="15"/>
+      <rect x="647" y="235" width="46" height="15"/><rect x="647" y="262" width="46" height="15"/><rect x="670" y="370" width="23" height="15"/>
+    </g>
+    <g fill="#ac3650"><rect x="230" y="316" width="23" height="15"/><rect x="693" y="343" width="69" height="15"/></g>
+    <g font-size="16">
+      <text x="30" y="248">12 / 1</text><text x="285" y="248">+1</text><text x="618" y="248">−2</text>
+      <text x="30" y="275">12 / 2 *</text><text x="515" y="275">+11</text><text x="618" y="275">−2</text>
+      <text x="30" y="302">12 / 3</text><text x="262" y="302">0</text><text x="702" y="302">0</text>
+      <text x="30" y="329">12 / 4</text><text x="201" y="329">−1</text><text x="702" y="329">0</text>
+      <text x="30" y="356">13 / 1</text><text x="262" y="356">0</text><text x="771" y="356">+3</text>
+      <text x="30" y="383">13 / 2</text><text x="331" y="383">+3</text><text x="641" y="383">−1</text>
+      <text x="30" y="418" fill="#435067">* Both drafts carried a model-specific comment. All six pairs used the same 200 development images.</text>
+    </g>
+  </g>
+</svg>

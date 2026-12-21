@@ -14,6 +14,10 @@ Start with the [experiment plan](docs/experiment-plan.md) and [drafter and gate 
 
 The GenAI follow-up kept zero of five KG edits. Four passed training, all four failed numerical validation and the reviewer agreed. No final benchmark was scored for that run. Prior pilot scores are exploratory. During development, the gate uses recall and false positive rate separately. F1 alone can hide an unacceptable increase in false alarms.
 
+## What do images add to the GenAI drafter?
+
+[Six paired drafts and two rechecks](docs/repeatability.md) · [Aggregate results](web/repeatability.json). A new draft cost about $0.15 with text and $0.26 with images under matching cache assumptions. Excluding the pair with a model-specific comment, images raised average panel recall by 0.6 percentage points with the same false positive rate. This small development study supports testing a smaller sample of training images. No edit was adopted. See **Results → GenAI → Findings** for the rates by judge and the costs of repeating decisions in their original groups.
+
 ## Decisions API follow-up · 21 December 2026
 
 [GenAI and MNIST results, run IDs and costs](docs/decisions-audit.md) · [Aggregate data](web/decisions-audit.json) · [Threshold replay](docs/zero-shot-baseline.md) · [How trees and graphs grow](docs/DESIGN-impurity-guided-growth.md)
@@ -96,6 +100,7 @@ The rule counts every validation (gate) item, with gen_ai as the positive class 
 | `--gate-min-items` | `1` | The tolerance is at least this many images’ worth of each rate on the compared items: 1 / positives for recall, 1 / negatives for FPR. `0` turns it off. |
 | `--gate-flip-alpha` | `0.10` | The paired flip check: good flips must outnumber bad flips with a one-sided sign test p at or below this. `1` turns it off. |
 | `--gate-reask` | `2` | Extra readings of the flipped gate images under both versions; the rule then uses each judge’s majority. `0` turns it off. |
+| `--gate-reask-original-groups` | off | Keep each changed case with its original neighbors. Only cases where panel correctness changed are rescored. Requires fixed recall/FPR validation and hosted judges at ten images per request. [Cost and repeatability](docs/repeatability.md). |
 
 Why fixed amounts: the first setting, 5% relative, was very strict on a small gate set. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. A fixed 0.03 means the same thing on every set: on 50 negatives it allows one extra false alarm, on 100 it allows three. On the first two runs (50 positives and 50 negatives on the gate) it made exactly the decisions the one-image rule made. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks, the anchor check, and `flips_good`, `flips_bad`, `flip_p`, `flip_ok`), `gate.flips` (the image ids each way and the counts by true class), `gate_reask` (the re-read ids, the flips before and after, the extra runs and their cost), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
 
