@@ -16,6 +16,8 @@ The GenAI follow-up kept zero of five KG edits. Four passed training, all four f
 
 ## What do images add to the GenAI drafter?
 
+**Latest [focused image study](docs/anchor-study.md).** The four-image selection cost $0.186 per draft versus $0.254 for all selected images. It had the strongest average results on three comparable steps, with one step driving the difference. The broader selection remains the default. RUSH now checks proposed changes before scoring and rechecks the graph before adoption. For an existing node, the writer can return the Markdown body and let RUSH preserve the header. A separate format check passed on all six new attempts. [Aggregate measurements](web/anchor-study.json).
+
 [Six paired drafts and two rechecks](docs/repeatability.md) · [Aggregate results](web/repeatability.json). A new draft cost about $0.15 with text and $0.26 with images under matching cache assumptions. Excluding the pair with a model-specific comment, images raised average panel recall by 0.6 percentage points with the same false positive rate. This small development study supports testing a smaller sample of training images. No edit was adopted. See **Results → GenAI → Findings** for the rates by judge and the costs of repeating decisions in their original groups.
 
 ## Decisions API follow-up · 21 December 2026

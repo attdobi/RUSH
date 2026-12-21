@@ -4,6 +4,28 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## GenAI focused training images and automatic validation on 21 December 2026
+
+[Study and plot](docs/anchor-study.md) · [Audited results](web/anchor-study.json) · Results → GenAI → Findings. Eighteen fresh drafts used six training packets. Seven changed coverage fields and stopped before scoring. Three complete sets of three drafts remained. Focused images averaged 74.7% recall and 1.0% false positives. All selected images averaged 73.3% and 1.3%. Text alone averaged 73.0% and 2.3%. The lead over the larger sample came from one step. No promotions or benchmark use.
+
+Estimated spend **$7.4455** includes $3.5304 for 18 drafts, $2.8166 for 11 validation passes and two unchanged controls, and $1.0985 for six separate writer format checks. All six passed structural checks. They received no quality scores.
+
+| Run ID | Development validation pass | Estimated USD |
+|---|---|---:|
+| `20261221T210832-0719366a` | Starting policy · reading 1 | 0.21640 |
+| `20261221T211641-e7585a67` | Starting policy · reading 2 | 0.21538 |
+| `20261221T210941-5ca85d71` | Run 12 step 1 · Text only | 0.21533 |
+| `20261221T210943-dfb15e12` | Run 12 step 1 · All selected images | 0.21710 |
+| `20261221T210945-82fc3e26` | Run 12 step 2 · Text only | 0.21806 |
+| `20261221T211113-3a2f5540` | Run 12 step 2 · Focused images | 0.21425 |
+| `20261221T211111-f78088eb` | Run 12 step 2 · All selected images | 0.21426 |
+| `20261221T211242-0a2a34c3` | Run 12 step 3 · Text only | 0.22018 |
+| `20261221T211115-bddb57f4` | Run 12 step 3 · Focused images | 0.21793 |
+| `20261221T211244-4bc9fd1b` | Run 12 step 3 · All selected images | 0.22023 |
+| `20261221T211417-4a640f68` | Run 12 step 4 · Text only | 0.21515 |
+| `20261221T211246-9ed86483` | Run 12 step 4 · Focused images | 0.21659 |
+| `20261221T211415-aa692330` | Run 12 step 4 · All selected images | 0.21578 |
+
 ## GenAI drafter images and validation rechecks on 21 December 2026
 
 [Findings and plots](docs/repeatability.md) · [Download aggregate records](web/repeatability.json) · Results → GenAI → Findings. Development validation only. The unchanged panel decision varied on 12 to 16 of 200 cases. Neither proposed change passed. Images added about $0.11 per new draft with a shared prefix. Average recall rose 2.3 points, but only 0.6 without a pair containing a model-specific comment in the policy. No policy was promoted.

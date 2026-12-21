@@ -92,10 +92,34 @@
     ? { recall: `Recall of ${cls.replace(/_/g, ' ')}`, fpr: `False positive rate of ${cls.replace(/_/g, ' ')}`, short: cls.replace(/_/g, ' ') }
     : { recall: 'Macro recall', fpr: 'Macro false positive rate', short: 'macro' });
 
+  function structureCheck(c) {
+    const attempts = Array.isArray(c?.draft_validation) ? c.draft_validation : [];
+    const combined = c?.stack_gate?.validation_errors;
+    if (!attempts.length && !combined?.length) return '';
+    const labels = {
+      unsafe_file: 'invalid file name', invalid_frontmatter: 'malformed header',
+      duplicate_key: 'duplicate header field', missing_metadata: 'missing header field',
+      invalid_metadata: 'invalid header field', metadata_changed: 'changed node metadata',
+      node_identity: 'changed node identity', missing_decision: 'missing decision rule',
+      invalid_edge: 'invalid graph connection', dangling_link: 'link to a missing node',
+      parent_cycle: 'circular parent links', missing_parent_edge: 'missing link to the parent',
+      hidden_comment: 'hidden comment', judge_metadata: 'judge or training details in the rule'
+    };
+    const describe = codes => Array.isArray(codes) && codes.length
+      ? codes.map(k => Object.hasOwn(labels, k) ? labels[k] : 'invalid policy structure').join(', ')
+      : 'invalid policy structure';
+    return [...attempts.map((item, i) => item.passed
+      ? `Draft ${i + 1} passed structure checks.`
+      : `Draft ${i + 1} was rejected before scoring (${describe(item.errors)}).`),
+      ...(combined?.length ? [`Combined edit rejected (${describe(combined)}).`] : [])].join(' ');
+  }
+
   // A cycle that ended early says why in c.error. In words, for the lanes (short) and the case file.
   function failure(c) {
     const text = String(c?.error || '');
     if (!text) return null;
+    if (/failed structural validation/i.test(text)) return {short: 'invalid structure',
+      long: structureCheck(c) || 'The edit failed structure checks before scoring.'};
     if (/^drafter_error:/.test(text)) return { short: 'drafter failed', long: `The drafter's answer could not be used (${text.replace(/^drafter_error:\s*/, '')}), so the iteration was skipped.` };
     if (/no effective changes/.test(text)) return { short: 'no change applied', long: 'The drafter proposed no change that could be applied, so the iteration was skipped.' };
     if (/train run scoring failed/.test(text)) return { short: 'scoring failed', long: 'Scoring the training batch failed, so the iteration was skipped before any edit.' };
@@ -1138,12 +1162,13 @@
     const key = keyRuleOf(groups);
     // No draft passed the training check, or the run stopped first: no rule reached a gate.
     const noGate = c.k > 0 && !kept && c.status !== 'stacked' && !Object.keys(c.gate || {}).length;
-    const screenFailed = noGate && c.draft_screen?.screens && !c.draft_screen?.passed;
+    const structureFailed = noGate && c.draft_validation?.at(-1)?.passed === false;
+    const screenFailed = noGate && c.draft_screen?.screens?.length && !c.draft_screen.passed;
     if (key) {
       const others = groups.filter((r) => r !== key);
       const before = at > 0 ? a.versionInForceAfter(prevC.k) : '';
       const head = kept ? 'Key rule learned' : c.status === 'stacked' ? 'Rule waiting in a stack'
-        : screenFailed ? 'Draft that failed the training check' : noGate ? 'Draft that never reached the gate' : 'Rule it tried';
+        : structureFailed ? 'Draft rejected before scoring' : screenFailed ? 'Draft that failed the training check' : noGate ? 'Draft that never reached the gate' : 'Rule it tried';
       const kindWord = key.change === 'added' ? 'new rule' : key.change === 'modified' ? 'edited rule' : key.change === 'removed' ? 'removed' : '';
       const together = others.length
         ? `With ${plural(others.length, 'more change')}: ${others.slice(0, 3).map((r) => r.title).join('; ')}${others.length > 3 ? '…' : ''}. They were ${kept ? 'kept' : 'tried'} together, so the change in the rates belongs to ${others.length === 1 ? 'both' : 'all of them'}.`
@@ -1174,7 +1199,9 @@
       const saw = !shown ? '' : shown >= nWrong ? `; the drafter saw ${nWrong === 1 ? 'it' : 'all of them'}` : `; the drafter saw ${shown} of them`;
       if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} ${nWrong === 1 ? 'was' : 'were'} answered wrong${saw}.`);
       const screen = c.draft_screen;
-      if (screen && typeof screen.n_drafts === 'number') cause.push(screen.passed ? `Its draft passed the check on the training images${screen.n_drafts > 1 ? ` on try ${screen.n_drafts}` : ''}.` : `No draft passed the check on the training images in ${plural(screen.n_drafts, 'try', 'tries')}.`);
+      const check = structureCheck(c);
+      if (check) cause.push(check);
+      if (screen && screen.n_drafts > 0) cause.push(screen.passed ? `Its draft passed the check on the training images${screen.n_drafts > 1 ? ` on try ${screen.n_drafts}` : ''}.` : `No draft passed the check on the training images in ${plural(screen.n_drafts, 'try', 'tries')}.`);
       if (cause.length) parts.push(`<div class="audit-story-sec"><h5>What led to it</h5><p>${esc(cause.join(' '))}</p></div>`);
       // Every change, when there is more than the key rule; a stacked gate judged the drafts of
       // several cycles together.
@@ -1489,9 +1516,11 @@
          ${aligned.length ? `<details class="audit-aligned"><summary>${a.icon('chevron')}${plural(aligned.length, 'agreed example')} kept in view, so the edit would not break them</summary><div class="audit-aligned-body">${a.renderAnchorCards(aligned)}</div></details>` : ''}`)}
       ${c.status === 'stopped' && !(c.edit_summary || []).length
         ? step(3, 'edit', 'Edit', 'The run stopped before the drafter proposed an edit.', '')
+        : failed && /failed structural validation/i.test(c.error || '')
+        ? step(3, 'edit', 'Edit', esc(failed.long), '')
         : failed && !(c.edit_summary || []).length
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
-        : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.`, editHtml(a, c, after))}
+        : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + editHtml(a, c, after))}
       ${step(4, 'gate', 'Gate', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
       ${step(5, 'effect', 'Effect on each judge', kept ? 'Validation scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
       ${step(6, 'record', 'Review and record', `This iteration cost ${typeof c.cost_usd === 'number' ? fmtUsd(c.cost_usd) : 'an unrecorded amount'}.${gateCost}`, `${review}${idsHtml(a, exp, c)}`)}

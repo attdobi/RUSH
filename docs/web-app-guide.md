@@ -108,6 +108,8 @@ More in this repository: [What the loop learns](../README.md#what-the-loop-learn
 
 ## Findings
 
+On GenAI, **Can the drafter use fewer images?** compares text, four images and all selected examples. Expand a step for the recorded writer cost, correctness breakdown and rejection status. The chart uses ordinary rates without caching. **Run IDs and total cost** includes both starting-policy controls and the separate format checks. For future graph runs, **Prompt lab → Audit** shows which edit failed structural checks and whether a later attempt passed.
+
 For GenAI, scroll to **Do the edits still help in the original groups of ten?** Open either step to compare catches and false alarms. Below it, **Is it worth showing the writer the images?** compares six pairs of drafts. Expand a pair for token counts, example counts and results. The cost record includes the excluded attempt. These are development results. MNIST has its own findings.
 
 **Menu:** Results, then **Findings**, or **What we found** on Overview. **Address:** `#findings`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#findings)

@@ -59,6 +59,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
 from pipeline.experiment import store as exp_store  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
@@ -73,6 +74,7 @@ from pipeline.policy_diff import (  # noqa: E402
     call_and_parse_with_reask,
     _version_dir,
     accept_proposal,
+    candidate_contents,
     get_proposal,
     propose_diff,
     reject_proposal,
@@ -521,6 +523,11 @@ def _append_agent_cost(
             fh.write(json.dumps(ledger, sort_keys=True) + "\n")
 
 
+def _draft_repairs(errors: list[str]) -> list[str]:
+    """Trusted suggestions only. Never send text from a rejected file back as feedback."""
+    return [ERROR_HINTS[code] for code in errors]
+
+
 def _load_misalignment(run_id: str) -> list[dict[str, Any]]:
     path = _run_dir(run_id) / "scoring" / "misalignment.json"
     if not path.exists():
@@ -614,17 +621,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "whether the drafter reasoned at all.")
     ap.add_argument("--draft-screen", choices=list(exp.DRAFT_SCREEN_MODES),
                     default=exp.DEFAULT_DRAFT_SCREEN,
-                    help="on (default since 2026-12-20): before the validation gate the "
+                    help="All edits undergo structural checks. With the screen on (default), "
                          "judges read the cycle's training batch under each draft; a "
                          "draft that does not fix more of those images than it breaks, "
                          "within the rate tolerances, goes back to the drafter with the "
                          "numbers (--draft-attempts drafts per cycle), and a cycle whose "
-                         "last draft still fails skips the gate. off: one draft straight "
-                         "to the gate, as before.")
+                         "last draft still fails skips the gate. off: one structurally valid "
+                         "draft goes straight to the gate.")
     ap.add_argument("--draft-attempts", type=int, default=exp.DEFAULT_DRAFT_ATTEMPTS,
                     help="Drafts per cycle with --draft-screen on (default 2: the draft "
-                         "and one redraft). Each extra draft costs one drafter call and "
-                         "one read of the training batch.")
+                         "and one redraft). Structurally invalid drafts consume an attempt "
+                         "but incur no additional training or validation calls.")
     ap.add_argument("--count-runs-in", type=Path, action="append", default=[],
                     metavar="CHECKOUT",
                     help="Another RUSH checkout whose runs this run's number must pass "
@@ -1583,6 +1590,11 @@ def main(argv: list[str] | None = None) -> int:
                 waiting = exp.stack_context(stack, stack_size=stack_size)
                 if waiting:
                     gate_context["stack"] = waiting
+                # Single-attempt runs can still learn from the last structural
+                # rejection. These checks carry no labels or validation cases.
+                previous = decided[-1].get("draft_validation") if decided else None
+                if previous and previous[-1]["errors"]:
+                    gate_context["previous_draft_repairs"] = _draft_repairs(previous[-1]["errors"])
                 gated = [c for c in decided if c.get("gate")]
                 if gated:
                     last_gate = gated[-1].get("gate") or {}
@@ -1611,8 +1623,11 @@ def main(argv: list[str] | None = None) -> int:
             aligned_images = (
                 _load_anchor_images(aligned_anchors, train_ids=train_ids, root=ROOT) if live and with_images else []
             )
+            bundle = load_policy_markdown(draft_base)
+            body_edits = "\nnode_type:" in bundle
+            cycle["draft_format"] = "markdown_body" if body_edits else "full_file"
             messages = exp.build_drafter_messages(
-                policy_markdown=load_policy_markdown(draft_base),
+                policy_markdown=bundle, body_edits=body_edits,
                 base_version=state["current_version"],
                 area=area,
                 anchors=anchors,
@@ -1713,55 +1728,87 @@ def main(argv: list[str] | None = None) -> int:
 
             clip: dict[str, Any] | None = None
             draft_exc: Exception | None = None
-            for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
-                try:
-                    # Transport errors retry inside _call_chat_with_retries; a
-                    # syntactically bad completion (empty / prose / broken JSON)
-                    # gets re-asked with the parse error echoed back instead of
-                    # skipping the cycle — the train batch is already paid for.
-                    raw, (proposed_files, removed), messages = call_and_parse_with_reask(
-                        chat, messages,
-                        parse=_proposal_from_llm_json,
-                        parse_attempts=3,
-                        on_parse_retry=lambda attempt, exc: _phase(
-                            f"cycle {k}/{args.k_max}: drafter reply unparseable "
-                            f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
-                        ),
-                        model_id=args.drafter_model,
-                        reasoning_effort="high", timeout_s=300.0, retries=2, backoff_s=2.0,
-                        **({"reasoning_effort_override": args.drafter_effort}
-                           if args.drafter_effort else {}),
-                        # OpenAI cache routing: the drafter prefix (system + policy
-                        # bundle) repeats across cycles while the policy is unchanged.
-                        prompt_cache_key=(
-                            f"rush:drafter:{args.area}:{state['current_version']}"
-                            if args.drafter_model.startswith("openai/") else None
-                        ),
+            draft_errors: list[str] = []
+            try:
+                for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
+                    try:
+                        # Transport errors retry inside _call_chat_with_retries; a
+                        # syntactically bad completion (empty / prose / broken JSON)
+                        # gets re-asked with the parse error echoed back instead of
+                        # skipping the cycle — the train batch is already paid for.
+                        raw, (proposed_files, removed), messages = call_and_parse_with_reask(
+                            chat, messages,
+                            parse=lambda text: _proposal_from_llm_json(
+                                text, body_base=draft_base if body_edits else None),
+                            parse_attempts=3,
+                            on_parse_retry=lambda attempt, exc: _phase(
+                                f"cycle {k}/{args.k_max}: drafter reply unparseable "
+                                f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
+                            ),
+                            model_id=args.drafter_model,
+                            reasoning_effort="high", timeout_s=300.0, retries=2, backoff_s=2.0,
+                            **({"reasoning_effort_override": args.drafter_effort}
+                               if args.drafter_effort else {}),
+                            # OpenAI cache routing: the drafter prefix (system + policy
+                            # bundle) repeats across cycles while the policy is unchanged.
+                            prompt_cache_key=(
+                                f"rush:drafter:{args.area}:{state['current_version']}"
+                                if args.drafter_model.startswith("openai/") else None
+                            ),
+                        )
+                    except Exception as exc:  # noqa: BLE001 - a bad draft skips the cycle
+                        _raise_if_billing(exc, f"k{k} drafter")
+                        draft_exc = exc
+                        break
+                    _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages,
+                                            raw=raw)
+                    clip = exp.clip_changes(
+                        proposed_files, removed, base_dir=draft_base, max_changes=args.max_changes
                     )
-                except Exception as exc:  # noqa: BLE001 - a bad draft skips the cycle
-                    _raise_if_billing(exc, f"k{k} drafter")
-                    draft_exc = exc
-                    break
-                _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages,
-                                        raw=raw)
-                clip = exp.clip_changes(
-                    proposed_files, removed, base_dir=draft_base, max_changes=args.max_changes
-                )
-                if not screen_on or clip["n_applied"] == 0:
-                    break
-                screen = _screen_draft(clip, attempt)
-                screen_cost += screen["cost_usd"]
-                screens.append(screen)
-                _phase(f"cycle {k}/{args.k_max}: draft {attempt} screen "
-                       f"{'passed' if screen['pass'] else 'failed'} ({screen['reason']})")
-                if screen["pass"] or attempt == draft_attempts:
-                    break
-                messages = messages + [
-                    {"role": "assistant", "content": (raw or "")[:12000]},
-                    {"role": "user", "content": exp.drafter_screen_message(
-                        screen, k=k, attempt=attempt, attempts=draft_attempts)},
-                ]
-            drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
+                    if clip["n_applied"] == 0:
+                        draft_errors = []
+                        break
+                    # Check the actual clipped overlay, including references to
+                    # edits dropped by the file budget. Even unscreened edits and
+                    # gate-off runs must pass before any judge sees a draft.
+                    draft_errors = validate_candidate(
+                        base_dir=draft_base, files=clip["files"], removed=clip["removed"],
+                    )
+                    cycle.setdefault("draft_validation", []).append({
+                        "attempt": attempt, "passed": not draft_errors, "errors": draft_errors,
+                    })
+                    if draft_errors:
+                        _phase(f"cycle {k}/{args.k_max}: draft {attempt} failed structural "
+                               f"validation ({', '.join(draft_errors)})")
+                        if attempt == draft_attempts:
+                            break
+                        # Spend only an already configured attempt. Avoid echoing
+                        # rejected policy content or diagnostic comments.
+                        messages = messages + [{"role": "user", "content": json.dumps({
+                            "cycle_k": k, "redraft_attempt": attempt + 1,
+                            "instruction": "The previous edit failed structural validation. "
+                                           "Draft a corrected change from the original policy. "
+                                           "Return only JSON in the original format.",
+                            "repairs": _draft_repairs(draft_errors),
+                        })}]
+                        continue
+                    if not screen_on:
+                        break
+                    screen = _screen_draft(clip, attempt)
+                    screen_cost += screen["cost_usd"]
+                    screens.append(screen)
+                    _phase(f"cycle {k}/{args.k_max}: draft {attempt} screen "
+                           f"{'passed' if screen['pass'] else 'failed'} ({screen['reason']})")
+                    if screen["pass"] or attempt == draft_attempts:
+                        break
+                    messages = messages + [
+                        {"role": "assistant", "content": (raw or "")[:12000]},
+                        {"role": "user", "content": exp.drafter_screen_message(
+                            screen, k=k, attempt=attempt, attempts=draft_attempts)},
+                    ]
+            finally:
+                # Invalid edits and interrupted screens still incur writer charges.
+                drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
             if screen_on and not gate_stack_now:
                 cycle["draft_screen"] = {
                     "attempts": draft_attempts, "n_drafts": len(screens),
@@ -1779,17 +1826,19 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 assert clip is not None
                 cycle["n_changes_proposed"] = clip["n_proposed"]
-                cycle["n_changes_applied"] = clip["n_applied"]
+                cycle["n_changes_applied"] = 0 if draft_errors else clip["n_applied"]
                 cycle["edit_summary"] = clip["changes"]
                 cycle["edit_clipped"] = clip["clipped"]
-                if clip["n_applied"] == 0 or screen_failed:
+                if draft_errors:
+                    own_error = "Draft failed structural validation (" + ", ".join(draft_errors) + ")"
+                elif clip["n_applied"] == 0 or screen_failed:
                     own_error = (
                         "drafter proposed no effective changes" if clip["n_applied"] == 0
                         else f"no draft passed the training screen in {len(screens)} "
                              f"attempt(s): {screens[-1]['reason']}"
                     )[:400]
             own_learned = (screens[-1]["learned"]
-                           if screen_failed and draft_exc is None else None)
+                           if screen_failed and draft_exc is None and not draft_errors else None)
             # The last cycle still takes a waiting stack to the gate when its
             # own draft does not join it.
             flush_stack = own_error is not None and bool(stack) and (
@@ -1806,6 +1855,7 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["closed_at"] = exp.utcnow_iso()
                 _phase(f"cycle {k}/{args.k_max}: "
                        + ("drafter failed" if draft_exc is not None
+                          else "draft failed structural validation" if draft_errors
                           else "no effective changes" if clip and clip["n_applied"] == 0
                           else "no draft passed the training screen") + " — cycle skipped")
                 _sync()
@@ -1886,6 +1936,14 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 from pipeline.policy_diff import ALLOWED_POLICY_MODELS
 
+                if stack_ks:
+                    # Revalidate the cumulative edit relative to the actual
+                    # incumbent, including when a previous stack is flushed.
+                    errors = validate_candidate(base_dir=base_dir, files=gate_files, removed=gate_removed)
+                    if errors:
+                        cycle["stack_gate"]["validation_errors"] = errors
+                        raise ValueError("Stack failed structural validation (" + ", ".join(errors) + ")")
+
                 proposal = propose_diff(
                     repo_root=ROOT,
                     run_id=train_run["run_id"],
@@ -1965,6 +2023,7 @@ def main(argv: list[str] | None = None) -> int:
                     files=gate_files,
                     removed=gate_removed,
                 )
+                scored_candidate = candidate_contents(candidate_dir)
                 _phase(f"cycle {k}/{args.k_max}: evaluating candidate on the validation (gate) set ({len(gate_test_ids)})")
                 cand_run = _label_pass(
                     models=models, area=area, sample_ids=gate_test_ids, manifest=manifest,
@@ -2253,6 +2312,7 @@ def main(argv: list[str] | None = None) -> int:
                     # stale-base guard would otherwise abort run #2's first
                     # accept once run #1 minted a newer version.
                     allow_branch=True,
+                    expected_candidate=scored_candidate,
                     # v<run>.<k> identifies the accepting run and cycle.
                     # Use the global version sequence on a name collision.
                     new_version=f"v{state['run_number']}.{k}",
@@ -2440,7 +2500,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Human-readable summary
     print(f"\n=== RUSH experiment {experiment_id} (run #{state['run_number']}, seed {seed}) ===")
-    gate_desc = "OFF (accept all clipped edits)" if args.gate_mode == "off" \
+    gate_desc = "OFF (structural checks still enforced)" if args.gate_mode == "off" \
         else f"{args.gate_model} ({args.gate_mode}, {args.gate_persona})"
     print(f"panel: {', '.join(models)} | gate: {gate_desc}")
     print(f"policy: {state['base_version']} -> {state['current_version']} "

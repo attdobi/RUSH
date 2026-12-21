@@ -2221,6 +2221,7 @@ def test_policy_dir_changes_lists_added_changed_and_removed_files(tmp_path):
     cand = exp.materialize_candidate(
         base_dir=base, out_dir=cand,
         files={"b.md": "new", "c.md": "added"}, removed=["gone.md"])
+    (cand / "edges.json").write_text("[{}]", encoding="utf-8")
     files, removed = exp.policy_dir_changes(base, cand)
     assert files == {"b.md": "new", "c.md": "added"}
     assert removed == ["gone.md"]

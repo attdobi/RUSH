@@ -878,6 +878,9 @@ def materialize_candidate(
         target = out_dir / filename
         if target.exists():
             target.unlink()
+    if any(not (base_dir / name).exists() for name in files):
+        from pipeline.draft_validation import sync_declared_edges
+        sync_declared_edges(base_dir=base_dir, out_dir=out_dir, files=files)
     return out_dir
 
 
@@ -1857,7 +1860,7 @@ DRAFTER_SYSTEM_PROMPT = (
     "its effectively-frozen status restrains ADDITIONS, never the repair or "
     "narrowing of a clause the evidence implicates. State a removal's "
     "purpose in the edit. "
-    "Write minimal full-file markdown changes. HARD BUDGET: at most "
+    "{edit_instruction} HARD BUDGET: at most "
     "{max_changes} file changes total (modified + added + removed combined); "
     "fewer is better — one focused, human-reviewable change is ideal. "
     "{area_guidance} State "
@@ -1886,9 +1889,7 @@ DRAFTER_SYSTEM_PROMPT = (
     "Keep policy node IDs, parents and edge targets consistent. For new "
     "nodes include the full sibling schema (including coverage_target), "
     "a unique node ID and a '## Decision rule' or '## Boundary' section. "
-    "Return JSON only: {{\"files\":[{{\"path\":\"name.md\",\"change\":"
-    "\"modified|added|removed\",\"content\":\"full markdown for "
-    "added/modified files\"}}]}}. Never return unified diffs."
+    "{reply_format}"
 )
 
 # Node-targeting guidance is area-specific: MNIST grows per-digit and
@@ -2217,13 +2218,30 @@ def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
     }, sort_keys=True)
 
 
-def drafter_system_prompt(*, area: str, max_changes: int) -> str:
+# Keep the original format available to reproduce earlier study packets.
+_FULL_FILE_REPLY = (
+    'Return JSON only: {"files":[{"path":"name.md","change":"modified|added|removed",'
+    '"content":"full markdown for added/modified files"}]}. Never return unified diffs.'
+)
+_BODY_REPLY = (
+    'Return only JSON with a "files" array. For an existing node use '
+    '{"path":"name.md","change":"modified","body":"complete revised Markdown from the # title onward"}. '
+    'Omit YAML and bundle markers. The editor preserves the header. '
+    'For a new node use {"path":"name.md","change":"added","content":"complete file with YAML and Markdown"}. '
+    'For a removal use {"path":"name.md","change":"removed"}. Never return diffs.'
+)
+
+
+def drafter_system_prompt(*, area: str, max_changes: int, body_edits: bool = False) -> str:
     """Render the drafter system prompt with area-appropriate node guidance."""
     guidance = (
         MNIST_DRAFTER_GUIDANCE if area == "MNIST_Digits" else GENAI_DRAFTER_GUIDANCE
     )
     return DRAFTER_SYSTEM_PROMPT.format(
-        max_changes=max_changes, area_guidance=guidance
+        max_changes=max_changes, area_guidance=guidance,
+        edit_instruction=("Change as little of the Markdown body as possible." if body_edits
+                          else "Write minimal full-file markdown changes."),
+        reply_format=_BODY_REPLY if body_edits else _FULL_FILE_REPLY,
     )
 
 
@@ -2284,6 +2302,7 @@ def build_drafter_messages(
     anchor_images: list[dict[str, Any]] | None = None,
     aligned_images: list[dict[str, Any]] | None = None,
     provider: str = "openai",
+    body_edits: bool = False,
     policy_blame: list[dict[str, Any]] | None = None,
     judge_health: list[dict[str, Any]] | None = None,
     gate_context: dict[str, Any] | None = None,
@@ -2349,7 +2368,7 @@ def build_drafter_messages(
         # carry no policy-text gradient (see judge_health) — the system
         # prompt tells the drafter not to chase them.
         volatile_payload["judge_health"] = judge_health
-    system_text = drafter_system_prompt(area=area, max_changes=max_changes)
+    system_text = drafter_system_prompt(area=area, max_changes=max_changes, body_edits=body_edits)
     if gate_context:
         volatile_payload["gate_context"] = gate_context
     if edit_history:
@@ -2415,9 +2434,10 @@ MAX_STACK_SIZE = 5
 def policy_dir_changes(base_dir: Path, cand_dir: Path) -> tuple[dict[str, str], list[str]]:
     """The top-level policy files ``cand_dir`` adds or changes against
     ``base_dir`` (name to new text), and the files it removes. Policy version
-    folders are flat (node ``.md`` files plus ``edges.json``)."""
+    folders are flat. Stage only node Markdown. The derived edge index is
+    rebuilt from declared edges when materializing and accepting additions."""
     def _files(folder: Path) -> dict[str, Path]:
-        return {p.name: p for p in sorted(folder.iterdir()) if p.is_file()}
+        return {p.name: p for p in sorted(folder.glob("*.md")) if p.is_file()}
 
     base, cand = _files(base_dir), _files(cand_dir)
     files: dict[str, str] = {}
@@ -2471,7 +2491,7 @@ def resolve_stack(cycles: Iterable[dict[str, Any]], stack_ks: Iterable[int], *,
 def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
     """Deterministic offline drafter: one benign modification to one node.
 
-    Appends an audit comment to the lexically-first ``.md`` node — a real,
+    Appends a visible line to the lexically-first ``.md`` node — a real,
     countable, acceptable-shape change with zero semantic effect, so dry runs
     exercise staging/clipping/candidate-eval/gating end to end.
     """
@@ -2485,8 +2505,8 @@ def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
             return json.dumps({"files": []})
         target = nodes[0]
         content = (base_dir / target).read_text(encoding="utf-8")
-        content += (f"\n<!-- dry-run experiment edit, cycle k={k}"
-                    + (f", draft {redraft}" if redraft else "") + " -->\n")
+        content += (f"\nOffline illustration {k}"
+                    + (f", revision {redraft}" if redraft else "") + ".\n")
         return json.dumps(
             {"files": [{"path": target, "change": "modified", "content": content}]}
         )
