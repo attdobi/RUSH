@@ -2648,7 +2648,7 @@ def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
                 "dry_run", "aligned_mode", "drafter_feedback", "draft_screen",
                 "draft_attempts", "stack_size", "gate_objective", "gate_basis",
                 "gate_recall_tol", "gate_fpr_tol", "gate_flip_alpha", "gate_min_items",
-                "gate_reask", "batch_size", "batch_size_for", "split_plan",
+                "gate_reask", "batch_size", "batch_size_for", "anthropic_prompt_cache", "split_plan",
             )
         },
         "policy": {

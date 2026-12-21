@@ -322,8 +322,8 @@
 
   const { panels } = window.RushCatalog;
   const panelHints = {
-    default: 'GPT-6 Luna and Gemini 3.1 Flash-Lite judge each item.',
-    extended: 'Adds Haiku, Terra and Sonnet for five independent judgments.',
+    default: 'GPT-6 Luna, Gemini 3.1 Flash-Lite and Claude Haiku 5.5 judge each image.',
+    extended: 'Adds Terra and Sonnet for five independent judgments.',
     frontier: 'Astra, Opus and Carbon for difficult cases. Check the higher cost before starting.'
   };
 
@@ -400,9 +400,44 @@
     );
   }
 
+  function imagesPerCall() {
+    return Object.fromEntries(Array.from(document.querySelectorAll('[data-request-size]'),
+      field => [field.dataset.requestSize, Number(field.value)]));
+  }
+
+  function renderRequestCounts() {
+    const models = selectedPanelModels();
+    const total = Number($('#experimentTestN').value);
+    const pool = Number($('#experimentTestN').dataset.developmentPool);
+    const warning = $('#requestPoolWarning');
+    warning.hidden = !(pool && total >= pool);
+    warning.textContent = warning.hidden ? '' : 'Estimate only. This dataset has ' +
+      pool.toLocaleString('en-US') + ' development images. Leave room for training. The benchmark stays closed.';
+    const valid = Number.isInteger(total) && total >= 10 && total <= 1000;
+    const limits = new Set();
+    let requests = 0;
+    for (const [provider, size] of Object.entries(imagesPerCall())) {
+      const count = models.filter(id => id.startsWith(provider + '/')).length;
+      const calls = Math.ceil(total / size);
+      const hint = $('[data-request-count="' + provider + '"]');
+      hint.textContent = !count ? 'No judge selected' : valid
+        ? calls + ' requests per judge' : 'Check validation size';
+      if (!count) continue;
+      requests += count * calls;
+      limits.add(size);
+    }
+    $('#requestPreview').textContent = !limits.size ? 'No hosted judges' :
+      limits.size === 1 ? 'Up to ' + [...limits][0] + ' per judge' : 'Varies by provider';
+    $('#requestTotals').textContent = valid
+      ? total.toLocaleString('en-US') + ' validation images · ' + requests.toLocaleString('en-US') +
+        ' hosted requests per pass before retries.'
+      : 'Set the validation size to 10–1,000 images.';
+  }
+
   function renderPanelSummary() {
     const models = selectedPanelModels();
     filterPanel(models);
+    renderRequestCounts();
     const summaryEl = $('#experimentPanelSummary');
     if (summaryEl) {
       summaryEl.textContent = models.length
@@ -535,11 +570,13 @@
     if (!gate) return null;
     return {
       models,
+      images_per_call: imagesPerCall(),
+      anthropic_prompt_cache: $('#anthropicPromptCache').checked,
       policy_version: null,
       seed: seedRaw ? Number(seedRaw) : null,
       k_max: Number($('#experimentKMax')?.value || 5),
       batch_n: Number($('#experimentBatchN')?.value || 20),
-      test_n: Number($('#experimentTestN')?.value || 100),
+      test_n: Number($('#experimentTestN')?.value || 200),
       max_changes: Number($('#experimentMaxChanges')?.value || 3),
       max_anchors: Number($('#experimentMaxAnchors')?.value || 10),
       max_aligned_anchors: Number($('#experimentMaxAlignedAnchors')?.value ?? 5),
@@ -685,17 +722,43 @@
 
   function studyRecordHtml(exp) {
     const plan = exp.split_plan;
-    if (!plan?.development_only) return '';
+    if (!plan?.development_only && !exp.anthropic_prompt_cache) return '';
     const perCall = (exp.judge_models || []).map(model => {
-      const width = exp.batch_size_for?.[model] ?? exp.batch_size;
+      const width = model.startsWith('local/') ? 1 : exp.batch_size_for?.[model] ?? exp.batch_size;
       return Number.isInteger(width) ? esc(modelName(model)) + ' × ' + width : '';
     }).filter(Boolean);
     const lines = [
       perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
       Number.isInteger(exp.draft_attempts) ? 'Draft attempts per iteration (maximum) · ' + exp.draft_attempts : '',
-      plan.fingerprint ? 'Split fingerprint · <code>' + esc(plan.fingerprint) + '</code>' : ''
+      exp.anthropic_prompt_cache && (exp.judge_models || []).some(name => name.startsWith('anthropic/')) ?
+        'Anthropic prompt caching · ' + esc(exp.anthropic_prompt_cache) : '',
+      plan?.fingerprint ? 'Split fingerprint · <code>' + esc(plan.fingerprint) + '</code>' : ''
     ].filter(Boolean);
-    return '<p class="gate-note study-record"><strong>Development only.</strong> ' + lines.join('<br>') + '</p>';
+    const scope = plan?.development_only ? '<strong>Development only.</strong> ' : '';
+    return '<p class="gate-note study-record">' + scope + lines.join('<br>') + '</p>';
+  }
+
+  function requestLedgerHtml(exp) {
+    if (!exp.judge_requests?.length) return '';
+    const num = n => Number.isFinite(n) ? n.toLocaleString('en-US') : 'unknown';
+    const passes = exp.judge_requests.map(pass => {
+      const rows = Object.entries(pass.models).map(([model, row]) => {
+        const sizes = Object.entries(row.request_size_histogram || {}).map(([n, count]) =>
+          num(count) + ' × ' + esc(n) + (n === '1' ? ' image' : ' images'));
+        const cost = Number.isFinite(row.total_cost_usd) && row.priced_images
+          ? '$' + row.total_cost_usd.toFixed(4) + ' recorded' : 'No recorded charge';
+        const requests = row.physical_requests == null ? 'Request count incomplete'
+          : num(row.physical_requests) + ' requests';
+        return '<p><b>' + esc(modelName(model)) + '</b> · ' + requests +
+          (sizes.length ? ' (' + sizes.join(', ') + ')' : '') + '<br>' +
+          num(row.total_cached_input_tokens) + ' cached tokens read · ' +
+          num(row.total_cache_write_tokens) + ' written · ' + cost + '</p>';
+      }).join('');
+      return '<article><b>' + esc(pass.label) + '</b>' + rows + '<small>' + esc(pass.run_id) + '</small></article>';
+    });
+    return '<details class="request-ledger"><summary>Judge requests, prompt caching and cost</summary>' +
+      '<p>Recorded passes. Counts include reported retries. Token totals reflect reported usage. Drafting and review are separate.</p>' +
+      passes.join('') + '</details>';
   }
 
   // Who the panel's vote counted, cycle by cycle (an earlier preview, 2026-12-20: a judge that left
@@ -1310,6 +1373,7 @@
       <p class="hx-headline"><b>Run #${esc(exp.run_number)} ${esc(ran)}.</b> ${kept} ${scored}${cost}${exp.dry_run ? ' <em class="ui-chip">dry run</em>' : ''}</p>
       ${leftOut.length ? `<p class="hx-panel-note"><b>The panel changed.</b> ${leftOut.map(esc).join(' ')}</p>` : ''}
       ${studyRecordHtml(exp)}
+      ${requestLedgerHtml(exp)}
       <div class="experiment-summary-grid hx-tiles">
         <div><span>Judges</span><strong class="hx-judges">${(exp.judge_models || []).map((m) => modelHtml(m)).join('<br>') || '—'}</strong></div>
         <div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
@@ -1397,7 +1461,7 @@
         : '';
       const modelCost = m.total_cost_usd ?? m.total_cost;
       return `<tr class="${m.done ? 'experiment-live-row--done' : ''}">
-        <td>${esc(name)}<span class="hint"> ${esc(done)}/${esc(total)} call(s)${m.done ? ' · done' : ''}</span></td>
+        <td>${esc(name)}<span class="hint"> ${esc(done)}/${esc(total)} judgments${m.done ? ' · done' : ''}</span></td>
         <td>${fmtNum(m.avg_s_per_call, 2)}</td>
         <td>${fmtNum(m.tokens_per_sec)}</td>
         <td>${fmtNum(m.images_per_min ?? m.throughput_imgs_per_min)}</td>
@@ -1410,12 +1474,12 @@
       <div class="experiment-live-head">
         <strong>${betweenPasses ? 'Optimizing (between labeling passes)' : 'Labeling now'}</strong>
         <span class="hint experiment-live-phase">${esc(exp.phase || payload?.run_id || '')}</span>
-        <span class="experiment-live-progress">${esc(completed)} / ${esc(expected)} calls${typeof cost === 'number' ? ` · $${cost.toFixed(4)}` : ''}${betweenPasses ? ' · last pass' : ''}</span>
+        <span class="experiment-live-progress">${esc(completed)} / ${esc(expected)} judgments${typeof cost === 'number' ? ` · $${cost.toFixed(4)}` : ''}${betweenPasses ? ' · last pass' : ''}</span>
         <button type="button" class="experiment-live-cancel" data-cancel-run>Cancel run</button>
       </div>
       <div class="experiment-live-bar${betweenPasses ? ' experiment-live-bar--idle' : ''}"><div style="width:${pct}%"></div></div>
       ${rows ? `<table class="experiment-live-table">
-        <thead><tr><th>Model</th><th>Avg s/call</th><th>Tokens/sec</th><th>Images/min</th><th>Total tokens</th><th>Cost</th></tr></thead>
+        <thead><tr><th>Model</th><th>Avg s/judgment</th><th>Tokens/sec</th><th>Images/min</th><th>Total tokens</th><th>Cost</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>` : ''}`;
   }
@@ -3259,12 +3323,14 @@
     }
     if (!gateEdited) fillGateMetrics();
     const pool = Number(stats?.splits?.dev_golden) || 0;
+    if (testN) testN.dataset.developmentPool = String(pool);
     if (genai && pool > 0) {
       // Half the pool tests, the rest is the train pool; clamp to the
       // MNIST-sized defaults so a big future pool converges to parity.
-      if (testN) testN.value = String(Math.max(10, Math.min(100, Math.floor(pool / 2))));
+      if (testN) testN.value = String(Math.max(10, Math.min(200, Math.floor(pool / 2))));
       if (batchN) batchN.value = String(Math.max(2, Math.min(20, Math.floor(pool / 4))));
     }
+    renderRequestCounts();
     renderSplitsRow(stats, genai);
   }
 
@@ -3340,7 +3406,15 @@
   function init() {
     if (!$('#experiment')) return;
     syncGateControls();
-    $('#experimentStudyBatch').addEventListener('change', syncStudyControls);
+    $('#experimentStudyBatch').addEventListener('change', () => {
+      $('#experimentAllowSpend').checked = false;
+      syncStudyControls();
+    });
+    $('#experimentTestN').addEventListener('input', renderRequestCounts);
+    $('#judgeBatches').addEventListener('change', () => {
+      $('#experimentAllowSpend').checked = false;
+      renderRequestCounts();
+    });
     $('#gateControls').addEventListener('input', () => { gateEdited = true; });
     $('#gateControls').addEventListener('change', () => {
       gateEdited = true;

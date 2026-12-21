@@ -25,10 +25,26 @@ A direct question through Decisions and one through a standard model API are sep
 
 1. **Freeze roles.** The replacement GenAI plan uses 80 training images and 200 validation images, balanced by class. It excludes earlier training from validation and earlier validation from training. The recorded roles in 23 local experiments show zero reversals against this plan by ID. The builder also checks recorded content hashes. Audit source families, perceptual duplicates and any unlogged exposure before a final study.
 2. **Hold inputs constant.** Start from KG v0.1 with Astra medium. Compare four training batches of 20 with two of 40 in the same seeded order. Cap the writer at ten examples needing attention and five correct examples. Keep one changed file and one proposal per iteration. The larger schedule has fewer update opportunities, so compare total calls and dollars alongside quality. Verify actual API grouping from call logs.
-3. **Separate the units.** In both schedules the standard readers use up to ten images per call for GPT-6 Luna low and one for Gemini 3.1 Flash-Lite. The batch of 20 or 40 supplies the examples for a learning iteration. The drafter sees a selection. A Decisions tree can ask several questions about one image together.
+3. **Separate the units.** In both schedules GPT-6 Luna low, Gemini 3.1 Flash-Lite and Claude Haiku 5.5 low each read up to ten images per request. The batch of 20 or 40 supplies the examples for a learning iteration. The drafter sees a selection. A Decisions tree can ask several questions about one image together.
 4. **Measure change.** Use the same numerical gate for both schedules and log any reviewer veto. Keep the three-percentage-point tolerances with a one-item floor, the starting-policy check and paired rechecks. Re-read an unchanged policy to estimate noise. Report every attempt, including edits that failed on training. No retained change means no new policy to credit.
 5. **Probe transfer separately.** For example, a shared shadow direction can be evidence of a consistent light source. A square frame can merely identify how a dataset was assembled. Ask where the proposed relationship could fail on a correctly labeled counterexample. Compare across sources and compositions using full frames. Keep the writer and gate fixed while testing this hypothesis.
 6. **Freeze before the final test.** Pre-register the final readers, policies, prompts, cutoffs, image grouping, treatment of missing responses, allowed false-alarm margin and analysis. Score the direct, starting and final policies together once. Report paired corrections and regressions with uncertainty. After a test result informs new development, reserve a different fresh set for any new confirmatory claim.
+
+## Compare 10 and 20 images per request
+
+Run this comparison separately, before crediting any gain to a policy edit. Use the same starting KG, three judges, reasoning settings and 200 development validation images. Freeze their mixed order. Compare adjacent groups of 10 against the same images grouped in 20s. Repeat the unchanged setting to estimate variation, and reverse the order of conditions on a repeat to check for warm caches. Keep the drafter off. Disable answer reuse. Leave the benchmark sealed.
+
+| Images in one pass | Calls per judge at 10 | Calls per judge at 20 | Calls across three judges at 10 / 20 |
+| ---: | ---: | ---: | ---: |
+| 200 | 20 | 10 | 60 / 30 |
+| 500 | 50 | 25 | 150 / 75 |
+| 1,000 | 100 | 50 | 300 / 150 |
+
+The larger rows are capacity examples. They require a larger development pool. These counts exclude retries, rechecks, drafting and review. Fewer requests need not halve the bill. Image and response tokens still cost money.
+
+Compare **recall, false positive rate and unanswered count per judge** and for the panel, including which images flipped and paired uncertainty. Report measured dollars, cache reads and writes, wall time and actual request sizes. Treat missing decisions explicitly. A lower bill alone cannot justify changing the default. Decide the acceptable error margins in advance. Freeze one setting per judge for all subsequent direct, starting and optimized policy comparisons.
+
+[Earlier GenAI measurements](FINDINGS-round-one.md#what-we-learned-about-batching-cost-and-noise) used a different prompt. At 10 versus 50 images per request Gemini scored 154 versus 125 right, and Luna 153 versus 144. Gemini cost $0.55 versus $0.57 per thousand images. Neither the old singles nor the interrupted three-judge run establish the quality of the new grouped prompt. No 20-image result is available yet.
 
 ## Preflight for the two schedules
 

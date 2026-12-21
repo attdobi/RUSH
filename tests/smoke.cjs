@@ -145,13 +145,13 @@ async function testScreen(browser, width, height) {
     await go('/?demo=genai#about-prices');
     await at('#input-size').waitFor();
     const picks = await at('.prices tbody code').allTextContents();
-    const core = ['google/gemini-3.1-flash-lite','openai/gpt-6-luna-low'];
-    const extended = [...core,'anthropic/claude-haiku-5-5-low','anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort();
+    const core = ['anthropic/claude-haiku-5-5-low','google/gemini-3.1-flash-lite','openai/gpt-6-luna-low'];
+    const extended = [...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort();
     const frontier = ['anthropic/claude-opus-5-5-medium','google/gemini-4-carbon-medium','openai/gpt-6.3-astra-medium'];
     assert.deepEqual((await at('.prices tbody tr.is-pick code').allTextContents()).sort(), core);
     assert.equal(picks.length, 13);
     assert.ok(picks.every(id => !id.includes('gpt-5') && !id.includes('local/') && (id.endsWith('-flash-lite') || !id.includes('gemini-3'))));
-    assert.equal(await at('#panel-cost strong').textContent(), '$3.525');
+    assert.equal(await at('#panel-cost strong').textContent(), '$4.50');
     await shot('picks');
     for (const [preset,expected] of [['default',core],['extended',extended],['frontier',frontier]]) {
       await at('#selection').selectOption(preset);
@@ -171,7 +171,7 @@ async function testScreen(browser, width, height) {
     await shot('prices');
     await at('#cost-reset').click();
     assert.deepEqual(await values(), defaults);
-    assert.equal(await at('#panel-cost strong').textContent(), '$3.525');
+    assert.equal(await at('#panel-cost strong').textContent(), '$4.50');
     await go('/web/?demo=genai#about-knobs');
     await at('#about-parameters[open] #about-knobs').waitFor();
     await fit('parameters');
@@ -188,8 +188,8 @@ async function testScreen(browser, width, height) {
     assert.deepEqual(selected,core);
     assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.2-sol-medium');
     assert.equal(await at('#experimentGateModel').inputValue(),'metric_only');
-    assert.equal(await at('#panelEstimate').textContent(),'2 selected · $3.30 per 1,000 items');
-    assert.equal(await at('#resetPanel small').textContent(),'2 judges');
+    assert.equal(await at('#panelEstimate').textContent(),'3 selected · $4.275 per 1,000 items');
+    assert.equal(await at('#resetPanel small').textContent(),'3 judges');
     assert.equal(await at('#judgeFilter').inputValue(), 'selected');
     assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
     await shot('run');
@@ -240,7 +240,7 @@ async function testScreen(browser, width, height) {
     console.log(width, cost, 'reset, parameters, filters and text restriction passed. Hosted preset', hosted);
     await at('#resetPanel').click();
     assert.deepEqual(await checks(false), selected);
-    assert.equal(await at('#panelEstimate').textContent(),'2 selected · $3.30 per 1,000 items');
+    assert.equal(await at('#panelEstimate').textContent(),'3 selected · $4.275 per 1,000 items');
     await spendOff();
     // Prompt lab: the policy graph controls, the decision tree, the version history and the
     // compiled policy text. They only read, and never start a run.

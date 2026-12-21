@@ -13,6 +13,7 @@ The [experiment plan](docs/experiment-plan.md) defines the primary comparison. T
 | `texp-20261221T150502-954cfa` | Can the two Decisions readers grow the seed tree? | 34 candidate evaluations, including repeats. 13 had too little branch support. Zero splits reached validation. | $0.8401 |
 | `texp-20261221T152028-e25a84` | What if the writer knows the branch limits? | 31 candidate evaluations, eight with too little support. Zero reached validation. | $0.7984 |
 | `exp-20261221T151534-722bba` | Do visual, single-edit KG proposals survive rechecks? | 62 images across five drafts. Four passed training, zero passed validation. Stopped before the benchmark. | $2.8028 |
+| `exp-20261221T173128-8a8406` | GenAI KG 11 · Can three judges evaluate the starting policy? | Stopped during development validation to align images per request. Luna used 10, Gemini and Haiku used 1. Recorded 583 judgments and two invalid Haiku replies. No training, inferred gain or benchmark evaluation. | $0.4458 recorded including invalid replies |
 
 **Why score each reader?** The last KG edit left the panel at 22/50 catches and 0/50 false alarms. Luna caught two more at the same false-alarm count. Gemini caught two fewer and raised two more false alarms. [Reader-level audit](docs/drafter-and-gate.md#why-the-panel-can-hide-a-change).
 

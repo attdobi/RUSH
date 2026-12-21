@@ -8,35 +8,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r130"></script>
+  <script src="theme.js?v=rush-ui-r131"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="findings.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r130" />
-  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r130" />
-  <script src="demos.js?v=rush-ui-r130"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="findings.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r131" />
+  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r131" />
+  <script src="demos.js?v=rush-ui-r131"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -105,13 +105,13 @@
             </label>
             <p id="studyScheduleHint" class="gate-note">Each study runs one schedule on the same 80 training images in the same order. Choose custom settings to edit the panel and gate.</p>
           </div>
-          <p class="gate-note" data-study-fixed hidden><strong>Three judges.</strong> All three judge every image using the full policy, with label caching off. GPT-6 Luna (low) reads up to 10 images per call. Gemini 3.1 Flash-Lite and Claude Haiku 5.5 (low) each read one image per call.</p>
+          <p class="gate-note" data-study-fixed hidden><strong>Three judges · up to 10 images per API request.</strong> GPT-6 Luna (low), Gemini 3.1 Flash-Lite and Claude Haiku 5.5 (low) each review the full set. That’s 20 requests per judge for 200 validation images. Each request includes the policy once. Prompt caching is enabled. Saved answers are never reused.</p>
           <fieldset class="model-picker compact-model-picker" aria-label="Judge panel" data-study-custom>
             <legend>Choose judges</legend>
             <div class="panel-presets">
               <span class="ui-kicker">Preset</span>
               <div class="preset-actions" role="group" aria-label="Judge presets">
-                <button type="button" data-panel="default" id="resetPanel" disabled><span>Default</span> <small>2 judges</small></button>
+                <button type="button" data-panel="default" id="resetPanel" disabled><span>Default</span> <small>3 judges</small></button>
                 <button type="button" data-panel="extended" id="hostedPanel" disabled><span>Extended</span> <small>5 judges</small></button>
                 <button type="button" data-panel="frontier" id="frontierPanel" disabled><span>Frontier</span> <small>3 judges</small></button>
               </div>
@@ -122,7 +122,7 @@
                 <span class="ui-kicker">Estimate for one pass</span>
                 <div id="panelEstimate" role="status"></div>
                 <div id="panelBudget"></div>
-                <p class="panel-pricing-note">Excludes caching, drafting, retries and review.</p>
+                <p class="panel-pricing-note">Single-image price reference. Grouping and prompt caching can change the cost. Excludes drafting, retries and review.</p>
               </div>
               <div class="panel-filter">
                 <label><span class="field-label">Show judges</span> <select id="judgeFilter" aria-label="Show judges">
@@ -140,6 +140,22 @@
             <div id="runTriggerModels" class="model-picker-list"></div>
             <p class="config-note panel-compress-note">Compression sends a shorter policy to the selected judge. <a id="compressedRenderLink" class="inline-link" href="/api/policy/render?render=compressed" target="_blank" rel="noopener">View compressed policy ↗</a></p>
           </fieldset>
+          <details class="judge-batches" id="judgeBatches" data-study-custom>
+            <summary>Images per API request <span id="requestPreview"></span></summary>
+            <p class="config-note">Each judge sees the same images. This limit changes how many share one copy of the policy. It leaves training and validation sizes unchanged.</p>
+            <div class="request-fields">
+              <label><span>OpenAI</span><select data-request-size="openai" autocomplete="off"><option>2</option><option>5</option><option selected>10</option><option>20</option></select>
+                <small data-request-count="openai"></small></label>
+              <label><span>Google Gemini</span><select data-request-size="google" autocomplete="off"><option>2</option><option>5</option><option selected>10</option><option>20</option></select>
+                <small data-request-count="google"></small></label>
+              <label><span>Anthropic Claude</span><select data-request-size="anthropic" autocomplete="off"><option>2</option><option>5</option><option selected>10</option><option>20</option></select>
+                <small data-request-count="anthropic"></small></label>
+            </div>
+            <p class="config-note" id="requestTotals" aria-live="polite"></p>
+            <p class="gate-note" id="requestPoolWarning" hidden></p>
+            <label class="checkbox-label"><input type="checkbox" id="anthropicPromptCache" checked autocomplete="off"> Request Anthropic prompt caching</label>
+            <p class="config-note">OpenAI and Gemini cache matching prompts automatically when eligible. A cache hit reuses policy text. Batched judges always make fresh decisions.</p>
+          </details>
         </div>
 
         <div class="run-step run-step--loop" id="run-loop">
@@ -156,7 +172,7 @@
             <div class="run-fields">
               <div class="run-field"><label for="experimentKMax">Iterations</label><input id="experimentKMax" type="number" value="5" min="1" max="50" aria-describedby="hintKMax"><small id="hintKMax">Each iteration proposes at most one policy edit.</small></div>
               <div class="run-field"><label for="experimentBatchN">Training batch</label><input id="experimentBatchN" type="number" value="20" min="2" max="200" aria-describedby="hintBatchN"><small id="hintBatchN">New training examples labeled every iteration.</small></div>
-              <div class="run-field"><label for="experimentTestN">Validation set size</label><input id="experimentTestN" type="number" value="100" min="10" max="1000" aria-describedby="hintTestN"><small id="hintTestN">Development examples used to compare edits.</small></div>
+              <div class="run-field"><label for="experimentTestN">Validation set size</label><input id="experimentTestN" type="number" value="200" min="10" max="1000" aria-describedby="hintTestN"><small id="hintTestN">Development examples used to compare edits.</small></div>
               <div class="run-field"><label for="experimentSeed">Seed</label><input id="experimentSeed" type="number" value="13" placeholder="random" aria-describedby="hintSeed"><small id="hintSeed">Makes validation and training draws repeatable.</small></div>
             </div>
           </div>
@@ -341,7 +357,7 @@
                 <div class="run-controls experiment-config-row experiment-config-row--checks" role="group" aria-label="Evaluation options">
                   <span class="experiment-group-label">Options</span>
                   <div class="run-fields">
-                    <label class="checkbox-label" title="Serve (image, prompt, model) verdicts already sampled 3× in earlier live runs (1× at temp=0) from the local Postgres label cache instead of re-calling the judge. Only byte-identical prompts hit — in practice the starting policy; candidate policies always run live. Served votes carry the majority label + intra-rater flip rate and are marked in the run record. Fail-open: no Postgres, no cache, the run proceeds fully live."><input id="experimentLabelCache" type="checkbox" checked /> Label cache</label>
+                    <label class="checkbox-label" title="Batched judges always make fresh decisions. This option only applies to judges configured for one image per call."><input id="experimentLabelCache" type="checkbox" autocomplete="off" /> Reuse saved answers for single-image judges only</label>
                     <label class="checkbox-label"><input id="experimentValidationFinal" type="checkbox" disabled aria-describedby="experimentBenchmarkNote" /> Benchmark readout</label>
                     <label class="checkbox-label" title="A judge flagged non-compliant (near constant output, which can also reflect class imbalance) is DEWEIGHTED: its votes leave the system majority vote and the optimizer's anchor/blame signal. Its own row stays on the chart for transparency. Goal is policy development, so deweight rather than chase (compression is the classification-goal alternative)."><input id="experimentComplianceDeweight" type="checkbox" checked /> Deweight non-compliant</label>
                     <label class="checkbox-label" title="With legacy macro F1, draw fresh development images and evaluate both versions on them each iteration. This adds one panel pass."><input id="experimentTestResample" type="checkbox" disabled aria-describedby="experimentBenchmarkNote" /> Resample validation each iteration</label>
@@ -627,33 +643,33 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r130"></script>
-  <script src="genai-sampler.js?v=rush-ui-r130"></script>
-  <script src="app.js?v=rush-ui-r130"></script>
-  <script src="run-trigger.js?v=rush-ui-r130"></script>
-  <script src="digit-matrix.js?v=rush-ui-r130"></script>
-  <script src="rate-axes.js?v=rush-ui-r130"></script>
-  <script src="experiment.js?v=rush-ui-r130"></script>
-  <script src="summary.js?v=rush-ui-r130"></script>
-  <script src="adjudicate.js?v=rush-ui-r130"></script>
-  <script src="benchmarks.js?v=rush-ui-r130"></script>
-  <script src="findings.js?v=rush-ui-r130"></script>
-  <script src="decisions-audit.js?v=rush-ui-r130"></script>
-  <script src="apo-comparison.js?v=rush-ui-r130"></script>
-  <script src="reference.js?v=rush-ui-r130"></script>
-  <script src="loop-hero.js?v=rush-ui-r130"></script>
-  <script src="about.js?v=rush-ui-r130"></script>
-  <script src="provenance.js?v=rush-ui-r130"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r130"></script>
-  <script src="graph-path.js?v=rush-ui-r130"></script>
-  <script src="policy-graph.js?v=rush-ui-r130"></script>
-  <script src="graph-explorer.js?v=rush-ui-r130"></script>
-  <script src="tree-view.js?v=rush-ui-r130"></script>
-  <script src="tree-audit.js?v=rush-ui-r130"></script>
-  <script src="lab.js?v=rush-ui-r130"></script>
-  <script src="audit.js?v=rush-ui-r130"></script>
-  <script src="decision-tree.js?v=rush-ui-r130"></script>
-  <script src="prompt-lab.js?v=rush-ui-r130"></script>
-  <script src="justifications.js?v=rush-ui-r130"></script>
+  <script src="shell.js?v=rush-ui-r131"></script>
+  <script src="genai-sampler.js?v=rush-ui-r131"></script>
+  <script src="app.js?v=rush-ui-r131"></script>
+  <script src="run-trigger.js?v=rush-ui-r131"></script>
+  <script src="digit-matrix.js?v=rush-ui-r131"></script>
+  <script src="rate-axes.js?v=rush-ui-r131"></script>
+  <script src="experiment.js?v=rush-ui-r131"></script>
+  <script src="summary.js?v=rush-ui-r131"></script>
+  <script src="adjudicate.js?v=rush-ui-r131"></script>
+  <script src="benchmarks.js?v=rush-ui-r131"></script>
+  <script src="findings.js?v=rush-ui-r131"></script>
+  <script src="decisions-audit.js?v=rush-ui-r131"></script>
+  <script src="apo-comparison.js?v=rush-ui-r131"></script>
+  <script src="reference.js?v=rush-ui-r131"></script>
+  <script src="loop-hero.js?v=rush-ui-r131"></script>
+  <script src="about.js?v=rush-ui-r131"></script>
+  <script src="provenance.js?v=rush-ui-r131"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r131"></script>
+  <script src="graph-path.js?v=rush-ui-r131"></script>
+  <script src="policy-graph.js?v=rush-ui-r131"></script>
+  <script src="graph-explorer.js?v=rush-ui-r131"></script>
+  <script src="tree-view.js?v=rush-ui-r131"></script>
+  <script src="tree-audit.js?v=rush-ui-r131"></script>
+  <script src="lab.js?v=rush-ui-r131"></script>
+  <script src="audit.js?v=rush-ui-r131"></script>
+  <script src="decision-tree.js?v=rush-ui-r131"></script>
+  <script src="prompt-lab.js?v=rush-ui-r131"></script>
+  <script src="justifications.js?v=rush-ui-r131"></script>
 </body>
 </html>

@@ -29,7 +29,7 @@
     { id: 'openai/gpt-5.4-mini-medium', checked: false },
     { id: 'openai/gpt-5.4-mini-low', checked: false },
     { id: 'openai/gpt-6-luna-low', checked: true },
-    { id: 'anthropic/claude-haiku-5-5-low', checked: false },
+    { id: 'anthropic/claude-haiku-5-5-low', checked: true },
     { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
     { id: 'anthropic/claude-opus-5-5-medium', checked: false },
     { id: 'google/gemini-3.6-flash', checked: false },
@@ -50,7 +50,7 @@
   const defaults = MODEL_LIST.filter(entry => entry.checked).map(entry => entry.id);
   const panels = {
     default: defaults,
-    extended: [...defaults, 'anthropic/claude-haiku-5-5-low', 'openai/gpt-6.1-terra-low', 'anthropic/claude-sonnet-5-5-medium'],
+    extended: [...defaults, 'openai/gpt-6.1-terra-low', 'anthropic/claude-sonnet-5-5-medium'],
     frontier: ['openai/gpt-6.3-astra-medium', 'anthropic/claude-opus-5-5-medium', 'google/gemini-4-carbon-medium']
   };
 

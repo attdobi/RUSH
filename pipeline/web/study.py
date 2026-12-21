@@ -46,8 +46,5 @@ def settings(area: str, n: int) -> dict:
 
 
 def arguments() -> list[str]:
-    # Both schedules keep the same provider grouping. Haiku reads every
-    # image individually, as in the pilot, including when the others agree.
     return ["--manifest", str(GENAI_PORTABLE_MANIFEST), "--split-plan", str(PLAN),
-            "--draft-attempts", "1", "--batch-size", "10",
-            "--batch-size-for", f"{GEMINI}=1,{HAIKU}=1"]
+            "--draft-attempts", "1", "--batch-size", "10", "--anthropic-prompt-cache", "on"]

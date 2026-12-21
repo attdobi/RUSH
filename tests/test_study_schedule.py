@@ -36,7 +36,8 @@ def test_preset_plan(preset, batch, monkeypatch, tmp_path):
         "openai/gpt-6-luna-low", "google/gemini-3.1-flash-lite", "anthropic/claude-haiku-5-5-low"
     ]
     assert args.batch_size == 10
-    assert parse_batch_size_for(args.batch_size_for) == {study.GEMINI: 1, study.HAIKU: 1}
+    assert parse_batch_size_for(args.batch_size_for) == {}
+    assert args.anthropic_prompt_cache == "on"
     assert args.gate_mode == "metric_only" and args.gate_objective == "recall_fpr"
     assert args.gate_fpr_tol == args.gate_recall_tol == 0.03
     assert not any((args.live, args.allow_spend, args.validation_final, args.holdout_final, args.label_cache))

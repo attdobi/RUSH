@@ -19,6 +19,25 @@ flowchart TD
   K --> L[Freeze the final policy before benchmark scoring]
 ```
 
+## Who sees which images in the fixed GenAI KG study?
+
+Both schedules start at v0.1 and use the same 80 training images in a fixed order. Each judge reads **every image in the current batch**. GPT-6 Luna (low), Gemini 3.1 Flash-Lite and Claude Haiku 5.5 (low) each receive 10 images per full request.
+
+| Training schedule | Requests per judge for one training pass | Maximum examples sent to the drafter per iteration |
+| --- | ---: | ---: |
+| 4 iterations of 20 images | 2 | 10 with errors + 5 correct |
+| 2 iterations of 40 images | 4 | 10 with errors + 5 correct |
+
+The larger batch gives the selector more examples to choose from. It also halves the number of opportunities to edit the policy. The comparison measures both effects together.
+
+**Which examples reach the drafter?** The selector looks for the KG node with the most weighted errors among nodes at least two judges cited in wrong answers. It can fall back to one judge. It prioritizes mistakes and correct examples citing the target, then fills remaining slots from the batch. One wrong vote qualifies an image even if the majority was right. A correct example requires at least one decisive vote and no wrong votes. Abstentions and excluded judges do not count. Some batches supply fewer examples. With no eligible error, the iteration skips drafting.
+
+**What reaches GPT-6.3 Astra (medium)?** Each selected example includes its full prepared image, reference label and judge votes with confidence and short explanations. The drafter also receives the policy, the training error mix and aggregate feedback on prior edits. Each live cycle’s `drafter_evidence` records attachment counts and how often judges split, all missed or all agreed with the reference. These checks establish what the client assembled. They cannot show which cues the model used.
+
+**How does feedback affect the next edit?** Each iteration allows one draft changing at most one file. All three judges screen the candidate on the full training batch. A passing draft advances to a numerical gate on 200 separate validation images. There is no reviewer agent in this study. The drafter gets the gate rule and current recall and false positive rate, starting with the baseline. Later drafts can see earlier decisions, reasons, corrections and regressions, including failed training screens. Validation images and individual validation answers stay out of the draft. Repeated feedback makes validation part of development. Reserve the protected benchmark for a frozen comparison.
+
+[Study settings](../pipeline/web/study.py) · [Training order](../pipeline/experiment/split_plan.py) · [Node selection](../pipeline/experiment/purity.py) · [Attachment checks](../pipeline/drafter_evidence.py)
+
 ## What happened in GenAI KG run 6
 
 The archived requests for `exp-20261220T203715-1b5796` contain 69 image attachments across the six selected batches. Each decoded image matched the prepared training file next to its label. This counts the selected examples once per iteration. A retry can send an example again.

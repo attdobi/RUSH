@@ -13,6 +13,7 @@ client never touches raw on-disk image bytes.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
 )
+from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -112,6 +114,13 @@ class AnthropicClient(LabelClient):
                                  max_retries=0)
         return self._client
 
+    @staticmethod
+    def _policy_block(text: str) -> dict[str, Any]:
+        block: dict[str, Any] = {"type": "text", "text": text}
+        if os.environ.get("RUSH_ANTHROPIC_PROMPT_CACHE", "on") == "on":
+            block["cache_control"] = {"type": "ephemeral"}
+        return block
+
     def _build_messages(
         self,
         *,
@@ -135,11 +144,7 @@ class AnthropicClient(LabelClient):
             {
                 "role": "user",
                 "content": [
-                    {
-                        "type": "text",
-                        "text": user_text,
-                        "cache_control": {"type": "ephemeral"},
-                    },
+                    self._policy_block(user_text),
                     {
                         "type": "image",
                         "source": {
@@ -231,6 +236,60 @@ class AnthropicClient(LabelClient):
     # Public API
     # ------------------------------------------------------------------
 
+    def batch_label(self, requests: list[LabelRequest]) -> list[LabelResponse]:
+        """One Messages request with the policy once, then ID/image pairs."""
+        if not requests:
+            return []
+        if len(requests) == 1:
+            return [self.label(requests[0])]
+        validate_group(requests)
+        first = requests[0]
+        ontology = get_ontology(first.area)
+        prepared = [
+            prepare_image_for_labeling(r.image_path, max_size=r.max_image_size,
+                                       jpeg_quality=r.jpeg_quality) for r in requests
+        ]
+        # Keep the instructions and policy before the variable image IDs.
+        system, text = batch_prompt(ontology, first.policy_markdown)
+        blocks = [self._policy_block(text)]
+        for i, image in enumerate(prepared, 1):
+            blocks.append({"type": "text", "text": batch_caption(i)})
+            blocks.append({"type": "image", "source": {
+                "type": "base64", "media_type": image.mime_type, "data": image.to_base64()}})
+        params = self._build_api_params(messages=[{"role": "user", "content": blocks}], ontology=ontology)
+        params["system"] = system
+        params["max_tokens"] = min(32_000, self.config.max_tokens * len(requests))
+        attempts = 0
+
+        def send():
+            nonlocal attempts
+            attempts += 1
+            return self._ensure_client().messages.create(**params)
+
+        start = time.monotonic()
+        try:
+            response = retry_call(send, is_retryable=self._is_retryable,
+                                  extract_retry_after=self._retry_after, label="anthropic.messages.batch")
+        except Exception as exc:
+            elapsed = int((time.monotonic() - start) * 1000)
+            return [abstain_response(
+                image_id=r.image_id, model_id=r.model_id, error=provider_error_text(exc),
+                latency_ms=elapsed, attempts=attempts, prepared=image,
+                raw_payload={"request_model": params["model"], "request_image_count": len(requests)},
+                justification="Anthropic could not complete the batch.")
+                for r, image in zip(requests, prepared, strict=True)]
+        elapsed = int((time.monotonic() - start) * 1000)
+        inputs, outputs = self._extract_usage_tokens(response)
+        cached, written = self._extract_cache_tokens(response)
+        try:
+            parsed = parse_label_json(self._extract_text(response))
+            items = parsed.get("items") if isinstance(parsed, dict) else None
+        except (ValueError, TypeError):
+            items = None
+        return batch_results(requests, prepared, ontology, items, self._serialize_response(response, params),
+                             elapsed=elapsed, attempts=attempts, inputs=inputs, outputs=outputs,
+                             cached=cached, written=written)
+
     def label(self, request: LabelRequest) -> LabelResponse:
         prepared = prepare_image_for_labeling(
             request.image_path,
@@ -265,7 +324,7 @@ class AnthropicClient(LabelClient):
             return abstain_response(
                 image_id=request.image_id,
                 model_id=request.model_id,
-                error=f"{provider_error_text(exc)}:{str(exc)[:200]}",
+                error=provider_error_text(exc),
                 latency_ms=elapsed,
                 attempts=attempts_holder["n"],
                 prepared=prepared,

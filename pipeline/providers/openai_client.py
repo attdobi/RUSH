@@ -34,6 +34,7 @@ from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
 )
+from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -425,21 +426,13 @@ class OpenAIClient(LabelClient):
         genuinely batched: one request contains the shared policy text plus all
         prepared image blocks, and the model returns one JSON ``items`` array.
 
-        Cost note (see README "Image batching"): the shared policy+system+
-        instructions block (~3.7k tokens) is sent ONCE and amortized across all
-        N images (each ~700 input tokens). Recommended batch size is ~5/request,
-        which cuts input ~3x -> roughly 25-50% total per-image savings (more for
-        cheap/short-output models, less for reasoning-heavy ones).
-        FOLLOW-UP: confirm decision quality does not degrade under batching
-        (batched vs single-image A/B) before defaulting scored runs to batching.
-        Provider async Batch APIs (~50% off, ~24h) are a documented FUTURE
-        option, not implemented here.
         """
         if not requests:
             return []
         if len(requests) == 1:
             return [self.label(requests[0])]
 
+        validate_group(requests)
         prepared_images = [
             prepare_image_for_labeling(
                 request.image_path,
@@ -449,22 +442,11 @@ class OpenAIClient(LabelClient):
             for request in requests
         ]
         ontology = get_ontology(requests[0].area)
-        policy_markdown = requests[0].policy_markdown
-        user_text = (
-            f"{ontology.user_instructions}\n\n"
-            "BATCH MODE. Classify each image below independently against the "
-            "same policy document. Return EXACTLY one JSON object with this "
-            "shape: {\"items\":[{\"image_id\":\"...\", \"label\":..., "
-            "\"l2_label\":..., \"justification\":..., \"policy_citations\":..., "
-            "\"policy_quotes\":..., \"confidence\":..., \"difficulty\":..., "
-            "\"is_boundary\":...}]}. Preserve the input order and echo each "
-            "image_id exactly.\n\n"
-            f"[POLICY DOCUMENT]\n{policy_markdown}\n"
-        )
+        batch_system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown)
         user_content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
-        for idx, (request, prepared) in enumerate(zip(requests, prepared_images, strict=True), start=1):
+        for idx, prepared in enumerate(prepared_images, start=1):
             user_content.append(
-                {"type": "text", "text": f"IMAGE {idx} image_id={request.image_id}"}
+                {"type": "text", "text": batch_caption(idx)}
             )
             user_content.append(
                 {
@@ -475,13 +457,6 @@ class OpenAIClient(LabelClient):
                     },
                 }
             )
-        batch_system_prompt = ontology.system_prompt.replace(
-            "classify a single image",
-            "classify each supplied image independently",
-        ).replace(
-            "Return EXACTLY one JSON object. No prose, no markdown fences.",
-            "Return EXACTLY one JSON object with an items array. No prose, no markdown fences.",
-        )
         messages = [
             {"role": "system", "content": batch_system_prompt},
             {"role": "user", "content": user_content},
@@ -526,9 +501,7 @@ class OpenAIClient(LabelClient):
                     prepared=prepared,
                     raw_payload={
                         "request_model": api_params.get("model"),
-                        "image_detail": self.config.image_detail,
-                        "batch_size": len(requests),
-                        "messages": strip_image_bytes(api_params.get("messages")),
+                        "request_image_count": len(requests),
                     },
                     justification=(
                         "OpenAI batch provider error; abstaining without label "
@@ -546,104 +519,15 @@ class OpenAIClient(LabelClient):
         written_tokens = self._extract_cached_tokens(response, "cache_write_tokens")
         if input_tokens is None and output_tokens is None:
             logger.info("usage_unknown for %s batch_size=%s", requests[0].model_id, len(requests))
-        total_cost = compute_call_cost(
-            requests[0].model_id,
-            input_tokens,
-            output_tokens,
-            image_count=len(requests),
-            cached_input_tokens=cached_tokens,
-            cache_creation_input_tokens=written_tokens,
-        )
-        per_image_cost = None if total_cost is None else total_cost / len(requests)
-
-        def allocate(count: int | None, index: int) -> int | None:
-            # Preserve remainder tokens in the ledger instead of truncating
-            # the batch total down to a multiple of the number of images.
-            if count is None:
-                return None
-            share, remainder = divmod(count, len(requests))
-            return share + int(index < remainder)
-
         try:
             parsed = parse_label_json(text)
-            items = parsed.get("items")
-            if not isinstance(items, list):
-                raise ValueError("missing items array")
-        except (ValueError, json.JSONDecodeError):
-            return [
-                abstain_response(
-                    image_id=request.image_id,
-                    model_id=request.model_id,
-                    error="parse_failed",
-                    latency_ms=elapsed,
-                    attempts=attempts_holder["n"],
-                    prepared=prepared,
-                    raw_payload=raw_payload,
-                    justification=(
-                        "OpenAI returned non-JSON batch content; abstaining "
-                        "to keep the vote out of consensus until the prompt is fixed."
-                    ),
-                    # The call was billed (often a reply cut off by the output
-                    # cap): each image carries its share, like a parsed batch.
-                    usage={
-                        "input_tokens": allocate(input_tokens, idx),
-                        "output_tokens": allocate(output_tokens, idx),
-                        "cached_input_tokens": allocate(cached_tokens, idx),
-                        "cache_creation_input_tokens": allocate(written_tokens, idx),
-                        "request_input_tokens": input_tokens,
-                        "cost_usd": per_image_cost,
-                    },
-                )
-                for idx, (request, prepared) in enumerate(
-                    zip(requests, prepared_images, strict=True)
-                )
-            ]
-
-        by_id = {
-            str(item.get("image_id")): item
-            for item in items
-            if isinstance(item, dict) and item.get("image_id") is not None
-        }
-        responses: list[LabelResponse] = []
-        for idx, (request, prepared) in enumerate(zip(requests, prepared_images, strict=True)):
-            item = by_id.get(request.image_id)
-            if item is None and idx < len(items) and isinstance(items[idx], dict):
-                item = items[idx]
-            if item is None:
-                item = {}
-            fields = coerce_label_fields(item, ontology)
-            responses.append(
-                LabelResponse(
-                    image_id=request.image_id,
-                    model_id=request.model_id,
-                    label=fields["label"],
-                    l2_label=fields["l2_label"],
-                    justification=fields["justification"] or "no justification provided",
-                    confidence=fields["confidence"],
-                    difficulty=fields["difficulty"],
-                    is_boundary=fields["is_boundary"],
-                    raw_provider_payload=raw_payload,
-                    error=None,
-                    latency_ms=elapsed,
-                    attempts=attempts_holder["n"],
-                    prepared_image_sha256=prepared.sha256,
-                    prepared_image_width=prepared.width,
-                    prepared_image_height=prepared.height,
-                    prepared_image_mime_type=prepared.mime_type,
-                    prepared_image_byte_size=prepared.byte_size,
-                    input_tokens=allocate(input_tokens, idx),
-                    output_tokens=allocate(output_tokens, idx),
-                    cached_input_tokens=allocate(cached_tokens, idx),
-                    cache_creation_input_tokens=allocate(written_tokens, idx),
-                    request_input_tokens=input_tokens,
-                    cost_usd=per_image_cost,
-                    is_boundary_between=fields["is_boundary_between"],
-                    policy_citations=fields["policy_citations"],
-                    policy_quotes=fields["policy_quotes"],
-                    justification_too_long=fields["justification_too_long"],
-                )
-            )
-        return responses
+        except (ValueError, TypeError):
+            parsed = None
+        items = parsed.get("items") if isinstance(parsed, dict) else None
+        return batch_results(requests, prepared_images, ontology, items, raw_payload,
+                             elapsed=elapsed, attempts=attempts_holder["n"],
+                             inputs=input_tokens, outputs=output_tokens, cached=cached_tokens,
+                             written=written_tokens)
 
     # ------------------------------------------------------------------
     # Response helpers
