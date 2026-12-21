@@ -96,6 +96,7 @@ async function adjustAxes(page, width) {
     const at = q => root.locator(q).first();
     const panel = at('.audit-scale');
     await at('.audit-hit').waitFor();
+    if (demo === 'genai') assert.equal(await page.locator('.digit-matrix').count(), 0);
     const ticks = () => root.locator('.audit-tt').allTextContents();
     const limits = await ticks();
     const hits = () => root.locator('.audit-hit').count();
@@ -157,6 +158,47 @@ async function adjustAxes(page, width) {
   }
 }
 
+// Run 13 is a validation example with two mistakes and several undecided votes.
+async function checkDigits(page, view, scope) {
+  await page.goto(origin + '/web/?demo=mnist&run=exp-20261220T210144-9cc0f1#' + view);
+  const chart = page.locator(scope);
+  const matrix = chart.locator('.digit-matrix');
+  const grid = matrix.locator('.dm-grid');
+  const step = k => matrix.locator('[data-story-step="' + k + '"]');
+  async function check(correct, wrong, undecided, eightAsSix = 1) {
+    await matrix.locator('[data-dm-correct]').filter({hasText: new RegExp('^\\s*' + correct + '\\s*$')}).waitFor();
+    const counts = await Promise.all(['correct', 'wrong', 'undecided'].map(async key =>
+      Number(await matrix.locator('[data-dm-' + key + ']').textContent())));
+    assert.deepEqual(counts, [correct, wrong, undecided]);
+    const cells = await grid.locator('tbody td').evaluateAll(elements => elements.map(e => [
+      e.dataset.true, e.dataset.pred, Number(e.dataset.count)
+    ]));
+    assert.equal(cells.length, 100);
+    assert.ok(await grid.evaluate(el => el.tBodies[0].offsetWidth >= el.clientWidth * .96),
+      'Digit columns should fill the matrix even on a phone');
+    let diagonal = 0, errors = 0;
+    cells.forEach(([truth, prediction, count], index) => {
+      assert.equal(truth, String(Math.floor(index / 10)));
+      assert.equal(prediction, String(index % 10));
+      assert.ok(Number.isInteger(count) && count >= 0);
+      if (truth === prediction) diagonal += count;
+      else errors += count;
+    });
+    assert.deepEqual([diagonal, errors, 100 - diagonal - errors], counts);
+    assert.equal(cells[17][2], 1, 'one 1 read as 7');
+    assert.equal(cells[86][2], eightAsSix, '8 read as 6');
+  }
+  await check(90, 2, 8);
+  await step(0).click();
+  await check(89, 2, 9);
+  await step(3).click();
+  await check(90, 2, 8);
+  await chart.locator('[data-trade-who="google/gemini-3.1-flash-lite"]').click();
+  await check(95, 5, 0, 2);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  console.log(view, 'MNIST first readings, undecided votes and digit pairs passed');
+}
+
 (async () => {
   const engine = process.env.RUSH_BROWSER || 'chromium';
   assert.ok(['chromium', 'webkit'].includes(engine));
@@ -169,6 +211,9 @@ async function adjustAxes(page, width) {
     }
     for (const width of [390, 320, 1440]) {
       await preview(browser, width, page => adjustAxes(page, width));
+      for (const [view, scope] of [['loop', '#experimentTrade'], ['lab-history', '#labAudit']]) {
+        await preview(browser, width, page => checkDigits(page, view, scope));
+      }
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

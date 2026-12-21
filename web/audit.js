@@ -762,6 +762,7 @@
         </div>
         <p class="audit-trade-key"></p>
         <p class="audit-trade-note">${esc(note)} <span class="audit-trade-missing"></span></p>
+        ${exp.area === 'MNIST_Digits' ? '<section class="digit-matrix" aria-label="Digit confusions on validation images"></section>' : ''}
       </section>`;
   }
 
@@ -902,6 +903,7 @@
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('height', String(height));
     const selectedK = a.selectedK() ?? cycles[cycles.length - 1].k;
+    RushDigitMatrix.render(ctx.root.querySelector('.digit-matrix'), a, exp, cycles, selectedK, ctx.st.tradeWho);
     const picked = cycles.find((c) => c.k === selectedK);
     const pickedPoint = picked ? [...steps, ...tries].find((p) => p.c.k === picked.k && p.from) : null;
     const pickedFrom = picked && picked.k > 0
