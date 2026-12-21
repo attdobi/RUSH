@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -85,6 +86,11 @@ class GeminiClient(LabelClient):
         super().__init__(config=config)
         self.config: GeminiClientConfig = config
         self._client = client
+        # One client per GeminiClient, built once even when several worker
+        # threads make their first call together: without the lock each built
+        # its own, and a replaced one could be closed by its finalizer while
+        # its request was under way ("the client has been closed").
+        self._client_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -93,13 +99,23 @@ class GeminiClient(LabelClient):
     def _ensure_client(self) -> Any:
         if self._client is not None:
             return self._client
-        try:
-            from google import genai  # type: ignore[import-not-found]
-        except ImportError as exc:  # pragma: no cover
-            raise ProviderError("google-genai SDK not installed") from exc
-        api_key = auth.get_secret(self.config.api_key_env_var)
-        self._client = genai.Client(api_key=api_key)
-        return self._client
+        with self._client_lock:
+            if self._client is not None:
+                return self._client
+            try:
+                from google import genai  # type: ignore[import-not-found]
+                from google.genai import types  # type: ignore[import-not-found]
+            except ImportError as exc:  # pragma: no cover
+                raise ProviderError("google-genai SDK not installed") from exc
+            api_key = auth.get_secret(self.config.api_key_env_var)
+            # The SDK takes its timeout in milliseconds. Without it a stalled
+            # connection could hang a run (OpenAI and Anthropic already pass
+            # request_timeout_s).
+            timeout_ms = int(float(self.config.request_timeout_s) * 1000)
+            self._client = genai.Client(
+                api_key=api_key, http_options=types.HttpOptions(timeout=timeout_ms)
+            )
+            return self._client
 
     def _build_contents(
         self,
@@ -175,9 +191,12 @@ class GeminiClient(LabelClient):
         )
         if isinstance(code, int) and (code == 429 or code >= 500):
             return True
-        # Connection / timeout style names.
+        # Connection / timeout style names, including httpx's transport
+        # errors (ConnectError, ReadError, WriteError, RemoteProtocolError),
+        # which the SDK lets through unwrapped.
         name = type(exc).__name__.lower()
-        if any(t in name for t in ("timeout", "connection", "unavailable")):
+        if any(t in name for t in ("timeout", "connect", "unavailable", "readerror",
+                                   "writeerror", "protocolerror")):
             return True
         return False
 
