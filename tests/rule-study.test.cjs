@@ -58,12 +58,13 @@ async function show(data, opts = {}) {
     location: { hash: opts.hash || '#findings' }, rushShowView: id => views.push(id),
     rushActiveDemo: () => ({ id: opts.demo || 'genai' })
   });
-  const anchor = { before: el => inserted.push(el) };
+  const anchor = { after: el => inserted.push(el) };
   const document = {
     currentScript: { src: 'https://example.org/ui/rule-study.js?v=test' },
     getElementById: id => id === 'rule-study' ? opts.mounted : !opts.missing && anchor,
     createElement: tag => tag === 'section' ? host : new Mock(),
-    querySelector: selector => selector === '#findingsContent .section-head' ? { append: link => links.push(link) } : null
+    querySelector: selector => selector === '#findingsContent > .fx-direct' ? !opts.missing && anchor
+      : selector === '#findingsContent .section-head' ? { append: link => links.push(link) } : null
   };
   const fetch = async (url, init) => {
     requests.push([url, init.mode]);

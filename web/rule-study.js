@@ -2,7 +2,9 @@
 (() => {
   'use strict';
   if (window.rushActiveDemo?.()?.id !== 'genai' || document.getElementById('rule-study')) return;
-  const anchor = document.getElementById('anchor-study') || document.getElementById('repeatability');
+  // Mount after the static baseline. A slower report above this section would
+  // move a deep link off screen when its data arrived on a small device.
+  const anchor = document.querySelector('#findingsContent > .fx-direct');
   if (!anchor) return;
   const script = new URL(document.currentScript.src);
   const report = new URL('rule-study.json', script);
@@ -11,7 +13,7 @@
   const host = document.createElement('section');
   host.id = 'rule-study';
   host.setAttribute('aria-labelledby', 'rule-study-title');
-  anchor.before(host);
+  anchor.after(host);
 
   const jump = () => {
     if (window.location.hash !== '#rule-study') return;
