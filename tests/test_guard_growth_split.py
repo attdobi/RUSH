@@ -39,3 +39,15 @@ def test_duplicate_file_cannot_move_into_gate_and_prior_benchmark_use_blocks():
         guarded(base, rows, {"m"}, set(), fit_n=2, gate_n=4)
     with pytest.raises(ValueError):
         guarded(base, rows, set(), set("abcd"), fit_n=2, gate_n=4)
+
+
+def test_two_schedules_share_one_order_and_never_reuse_training_images():
+    from pipeline.experiment.split_plan import development_batches
+
+    plan = {"fit_ids": [str(i) for i in range(80)], "seed": 42, "development_only": True}
+    small = development_batches(plan, batch_n=20, steps=4, seed=42)
+    large = development_batches(plan, batch_n=40, steps=2, seed=42)
+    assert [small[0] + small[1], small[2] + small[3]] == large
+    assert len(set(large[0] + large[1])) == 80
+    with pytest.raises(ValueError):
+        development_batches(plan, batch_n=40, steps=3, seed=42)

@@ -1,0 +1,54 @@
+/* Summary of policy edits on the same benchmark as the direct question. */
+#apo-comparison {
+  min-width:0;padding:clamp(14px,2.4vw,28px);border:1px solid var(--line);border-radius:var(--r-lg);
+  background:var(--panel);color:var(--text);font:inherit;font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;line-height:1.5
+}
+#apo-comparison:empty {display:none}
+#apo-comparison .apo-meta,#apo-comparison label {
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-width:0;font-size:15px;font-weight:600
+}
+#apo-comparison .apo-meta {justify-content:space-between;color:var(--nav-ink);margin-bottom:10px}
+#apo-comparison select {min-width:0;max-width:100%;width:auto;font-size:15px}
+#apo-comparison a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
+#apo-comparison h3 {font-size:clamp(20px,1.8vw,24px);line-height:1.28;font-weight:650;letter-spacing:-.015em;margin:0}
+#apo-comparison p {margin:7px 0 0;font-size:16px;color:var(--muted);text-wrap:pretty;line-height:1.5}
+#apo-comparison table {width:100%;table-layout:fixed;border-collapse:collapse;margin:14px 0}
+#apo-comparison caption {text-align:left;font-size:15px;font-weight:620;padding:4px 0;color:var(--text)}
+#apo-comparison .apo-tree {border-top:1px solid var(--line);padding-top:4px}
+#apo-comparison .apo-results > p:first-child {font-size:17px}
+#apo-comparison .apo-note {font-size:15px;padding:0 0 8px}
+#apo-comparison .apo-development {
+  margin:8px 0 14px;padding:5px clamp(10px,1.6vw,18px);
+  border-left:3px solid var(--nav-ink);background:var(--well)
+}
+#apo-comparison .apo-development[open] {padding-bottom:15px}
+#apo-comparison .apo-development summary {color:var(--nav-ink)}
+#apo-comparison th,#apo-comparison td {
+  text-align:right;vertical-align:middle;padding:8px 6px;border-bottom:1px solid var(--line);
+  font-size:16px;white-space:normal;font-weight:570;line-height:1.35
+}
+#apo-comparison th:first-child {width:24%;text-align:left;padding-left:0}
+#apo-comparison thead th {font-size:14px;vertical-align:bottom;color:var(--muted)}
+#apo-comparison small {display:block;color:var(--muted);font-size:14px}
+#apo-comparison b {color:var(--text);font-weight:650}
+#apo-comparison td:nth-child(4) {background:var(--well)}
+#apo-comparison td:nth-child(4) b {color:var(--nav-ink)}
+#apo-comparison summary {display:list-item;cursor:pointer;list-style-position:inside;min-height:40px;padding:6px 0;font-weight:620;font-size:16px}
+#apo-comparison summary::marker {color:var(--nav-ink)}
+#apo-comparison :is(a,summary,select):focus-visible {outline:2px solid var(--nav-ink);outline-offset:3px}
+#apo-comparison ol {list-style:none;padding:0;margin:12px 0}
+#apo-comparison li {border-top:1px solid var(--line);padding:10px 0;line-height:1.5;font-size:15px}
+#apo-comparison details p {font-size:15px}
+#apo-comparison li p {margin-top:3px}
+#apo-comparison code {white-space:normal;overflow-wrap:anywhere;font:500 14px/1.5 var(--mono)}
+@media(max-width:760px){
+  #apo-comparison table,#apo-comparison caption,#apo-comparison tbody {display:block}
+  #apo-comparison thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #apo-comparison tr {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-top:1px solid var(--line);padding:8px 0}
+  #apo-comparison th:first-child {grid-column:1/-1;width:auto;border:none;padding:3px 0 6px}
+  #apo-comparison td {display:flex;flex-direction:column;justify-content:space-between;gap:4px;grid-column:span 2;text-align:center;padding:6px 2px;border:none}
+  #apo-comparison td:nth-child(n+5) {grid-column:span 3}
+  #apo-comparison td::before {content:attr(data-col);color:var(--muted);font-size:14px;font-weight:490}
+  #apo-comparison details {border-top:1px solid var(--line)}
+}

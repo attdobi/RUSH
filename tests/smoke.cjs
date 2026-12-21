@@ -387,13 +387,49 @@ async function testScreen(browser, width, height) {
       if (name !== 'about') await shot(name);
     }
     await checkTheme('light');
+    const checkDirectNames = async () => {
+      const names = [
+        'Gemini Decision 2 · Decisions API', 'GPT-6 Luna · Decisions API',
+        'Gemini 3.1 Flash-Lite · standard API', 'GPT-6 Luna · standard API (low)'
+      ];
+      assert.deepEqual(await at('.fx-direct li > span:first-child').allTextContents(), names);
+      assert.deepEqual(await at('.fx-direct details p b').allTextContents(), names);
+      assert.deepEqual((await at('.fx-models tbody th').allTextContents()).slice(0, 4), names);
+    };
     await go('/web/?demo=genai#findings');
     await at('#findings-versus').waitFor();
     assert.match(await at('#findings-title').textContent(), /GenAI/);
     assert.deepEqual((await at('.fx-direct li b').allTextContents()).map(Number), [172, 174, 162, 167]);
     await at('.fx-direct summary').click();
-    assert.match(await at('.fx-direct details').textContent(), /Luna chat judge/);
+    await checkDirectNames();
     await fit('GenAI four direct baselines');
+    await at('#apo-run').waitFor();
+    const card = at('#apo-comparison');
+    await card.screenshot({ path: prefix + '-' + width + '-apo.png', animations: 'disabled' });
+    const options = await at('#apo-run option').allTextContents();
+    assert.ok(options.some(label => label.startsWith('Run 6 ')));
+    for (let index = 0; index < options.length; ++index) {
+      await at('#apo-run').selectOption({index});
+      await at('.apo-evidence > summary').click();
+      assert.equal(await at('.apo-rates tbody tr').count(), 2);
+      assert.doesNotMatch(await card.textContent(), /undefined|NaN|\[object Object\]/);
+      if (options[index].startsWith('Run 6 ')) {
+        assert.equal(await at('.apo-evidence li').count(), 6);
+        assert.match(await card.textContent(), /4 corrected, 7 newly wrong/);
+        assert.match(await card.textContent(), /5 corrected, 5 newly wrong/);
+      }
+      await fit('GenAI KG history ' + index);
+    }
+    for (const summary of await at('.apo-tree summary').all()) await summary.click();
+    assert.match(await card.textContent(), /34 candidate splits/);
+    await fit('GenAI tree history');
+    await at('.apo-development summary').click();
+    assert.equal(await at('.apo-development li').count(), 5);
+    assert.match(await at('.apo-development').textContent(), /4 of 5 passed training/);
+    assert.match(await at('.apo-development').textContent(), /12 earlier training images/);
+    assert.match(await at('.apo-development').textContent(), /protected test/);
+    assert.doesNotMatch(await card.textContent(), /undefined|NaN/);
+    await fit('GenAI development results');
     await at('#decisions-audit .da-runs > summary').click();
     assert.equal(await at('#decisions-audit .da-run').count(), 5);
     assert.match(await at('#da-title').textContent(), /GenAI/);
@@ -402,6 +438,7 @@ async function testScreen(browser, width, height) {
     await at('#decisions-audit .da-errors > summary').click();
     assert.equal(await at('#decisions-audit .da-errors tbody tr').count(), 14);
     assert.doesNotMatch(await at('#decisions-audit .da-errors').textContent(), /undefined/);
+    assert.deepEqual(await at('#decisions-audit .da-panes thead th:first-child').allTextContents(), ['Decisions API','Standard API']);
     assert.match(await at('#decisions-audit .da-panes').textContent(), /Cutoff tuned/);
     assert.match(await at('#decisions-audit .da-panes').textContent(), /prompts and rules stayed fixed/);
     assert.match(await at('#decisions-audit .da-vote').textContent(), /64 usable votes in 66 calls.*3.7 seconds/);
@@ -415,8 +452,14 @@ async function testScreen(browser, width, height) {
     assert.match(await at('#findings-title').textContent(), /MNIST/);
     assert.deepEqual((await at('.fx-direct li b').allTextContents()).map(Number), [185, 169, 187, 194]);
     await at('.fx-direct summary').click();
-    assert.match(await at('.fx-direct details').textContent(), /Luna chat judge/);
+    await checkDirectNames();
     await fit('MNIST four direct baselines');
+    await at('.apo-evidence > summary').click();
+    assert.match(await card.textContent(), /Macro recall/);
+    assert.match(await card.textContent(), /Run 13/);
+    assert.equal(await at('.apo-tree').count(), 0);
+    assert.equal(await at('.apo-development').count(), 0);
+    await fit('MNIST KG history');
     await at('#decisions-audit .da-runs > summary').click();
     assert.equal(await at('#decisions-audit .da-run').count(), 3);
     assert.match(await at('#da-title').textContent(), /MNIST/);

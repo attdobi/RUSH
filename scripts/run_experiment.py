@@ -856,6 +856,15 @@ def main(argv: list[str] | None = None) -> int:
         seed = int(split_plan["seed"])
     else:
         seed = _secrets.randbits(32)
+    fixed_batches = None
+    if split_plan and split_plan.get("development_only"):
+        from pipeline.experiment.split_plan import development_batches
+        try:
+            fixed_batches = development_batches(
+                split_plan, batch_n=args.batch_n, steps=args.k_max, seed=seed)
+        except ValueError as exc:
+            print(f"[experiment] {exc}", file=sys.stderr)
+            return 2
     experiment_id = exp.mint_experiment_id()
     exp_dir = exp.experiment_dir(ROOT, experiment_id)
     exp_dir.mkdir(parents=True, exist_ok=True)
@@ -1241,7 +1250,7 @@ def main(argv: list[str] | None = None) -> int:
                          f"edit{'s' if len(stack) != 1 else ''}")
 
             # 1. seeded train mini-batch under the current policy
-            train_ids = exp.sample_train_batch(
+            train_ids = fixed_batches[k - 1] if fixed_batches else exp.sample_train_batch(
                 train_pool, used_train_ids, seed=seed, k=k, batch_n=args.batch_n
             )
             used_train_ids.update(train_ids)
