@@ -56,6 +56,64 @@ class ProviderRateLimitError(ProviderError):
         self.retry_after_s: float | None = retry_after_s
 
 
+# A refusal for money or access (out of credit, billing off, a bad key) will
+# not go away on retry and must stop a paid run at once: Attila asked to hear
+# straight away if a provider's billing fails. Marked in a judge's error text
+# so a driver can see it in the stored votes.
+BILLING_REFUSAL_MARK: Final = "billing_refusal"
+_BILLING_CODES: Final = frozenset({
+    "insufficient_quota", "billing_not_active", "billing_hard_limit_reached",
+    "invalid_api_key", "account_deactivated",
+})
+_BILLING_TEXT: Final = (
+    "insufficient_quota", "billing_not_active", "billing_hard_limit_reached",
+    "credit balance is too low", "billing account", "billing is disabled",
+    "billing has not been enabled", "api key not valid", "invalid_api_key",
+    "incorrect api key",
+)
+_BILLING_STATUS_NAMES: Final = ("permission_denied", "unauthenticated")
+
+
+def is_billing_refusal(exc: BaseException) -> bool:
+    """True when ``exc`` is a provider refusing for money or access.
+
+    Reads the structured code first (OpenAI sends ``insufficient_quota`` as a
+    429, so the status alone would read as a rate limit), then HTTP 401, 402
+    and 403, then the error text. A plain 429 is never a billing refusal here,
+    even when its text mentions quota: Gemini words its rate limits that way.
+    """
+    codes: list[str] = []
+    for attr in ("code", "type", "status"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, str):
+            codes.append(value.lower())
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        err = body.get("error") if isinstance(body.get("error"), dict) else body
+        for key in ("code", "type", "status"):
+            value = err.get(key) if isinstance(err, dict) else None
+            if isinstance(value, str):
+                codes.append(value.lower())
+    if any(c in _BILLING_CODES for c in codes):
+        return True
+    status = (getattr(exc, "status_code", None) or getattr(exc, "http_status", None)
+              or getattr(exc, "code", None))
+    if isinstance(status, int) and status in (401, 402, 403):
+        return True
+    if any(name in c for c in codes for name in _BILLING_STATUS_NAMES):
+        return True
+    text = str(exc).lower()
+    if isinstance(status, int) and status == 429:
+        return "insufficient_quota" in text
+    return any(t in text for t in _BILLING_TEXT)
+
+
+def provider_error_text(exc: BaseException) -> str:
+    """``provider_error:<Type>``, plus the billing mark for a billing refusal."""
+    base = f"provider_error:{type(exc).__name__}"
+    return f"{base}:{BILLING_REFUSAL_MARK}" if is_billing_refusal(exc) else base
+
+
 @dataclass(frozen=True)
 class LabelRequest:
     """Single (image, model, policy) labeling request.

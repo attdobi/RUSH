@@ -42,7 +42,9 @@ from pipeline.providers.base import (
     ProviderRateLimitError,
     abstain_response,
     coerce_label_fields,
+    is_billing_refusal,
     parse_label_json,
+    provider_error_text,
     strip_image_bytes,
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
@@ -181,6 +183,8 @@ class GeminiClient(LabelClient):
 
     @staticmethod
     def _is_retryable(exc: BaseException) -> bool:
+        if is_billing_refusal(exc):
+            return False
         if isinstance(exc, ProviderRateLimitError):
             return True
         # google-genai raises ``google.genai.errors.APIError`` with a code.
@@ -265,7 +269,7 @@ class GeminiClient(LabelClient):
             return abstain_response(
                 image_id=request.image_id,
                 model_id=request.model_id,
-                error=f"provider_error:{type(exc).__name__}",
+                error=provider_error_text(exc),
                 latency_ms=elapsed,
                 attempts=attempts_holder["n"],
                 prepared=prepared,
@@ -433,7 +437,7 @@ class GeminiClient(LabelClient):
                 abstain_response(
                     image_id=request.image_id,
                     model_id=request.model_id,
-                    error=f"provider_error:{type(exc).__name__}",
+                    error=provider_error_text(exc),
                     latency_ms=elapsed,
                     attempts=attempts_holder["n"],
                     prepared=prepared,
