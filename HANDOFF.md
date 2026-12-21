@@ -20,13 +20,33 @@ The repository is public. Keep personal names, home folders, host names and mach
 - **Round one of the study is done:** the hand-written graph read by Gemini 3.1 Flash-Lite is the best arm; the gate is now a strict two-dimensional recall and FPR rule; the bottleneck has moved to the quality and size of proposed changes and to the two-judge vote. Details in the findings.
 - **In flight:** the rerun of the five MNIST trees and their merges (below).
 
+## Status at a glance
+
+**Live on the site** (PR 9, merged into `main` at `d787cdc`, live since 20 December 23:06 UTC): the new look; the Prompt lab (knowledge graph with its growth strip, decision tree, a view of many trees and their merged tree, learning sandbox, audit trail, judge prompt); the 2D plot of missed against false positives with a key-rule panel per step and "Iteration N" labels; the stove example on About; unfinished runs hidden; the December runs. Finished runs are being set up to publish to the site every 15 minutes.
+
+**Built, not live or not merged:**
+- PR 13: publish step and follow-ups from the live check (site; needs a release).
+- PR 7: tree arm, split plans, recall/FPR gate with flip check and re-ask, per-judge images per call, drafter fixes, stacked drafts, MNIST graph arm, Decisions API readout and cascade, routed sub-graph, Luna with reasoning off (`openai/gpt-6-luna-none`).
+- PR 10: node purity, impurity-guided growth, boosted question trees, tree drafter fixes, cue bank, shortcut check, many trees merged, one call shape from screen to gate (`--gate-shape shared`), per-judge call lanes for speed.
+- PR 12: the priors and fundamental rules design note (docs only).
+- Runs started from the site itself still use the older F1 gate; only the scripts on PR 7 and PR 10 use the recall/FPR gate.
+
+**Not built:**
+- A third judge or a confidence-weighted tie-break for the two-judge vote.
+- The cue bank for the graph arm (measure cues before they become nodes).
+- The cadence's missing parts: the first cycle's start as the anchor across chained cycles, crediting each rule inside a stack, a bigger training pool.
+- Validation sets of 500 to 1,000 images (needs newly labelled images).
+- A proposal funnel for the tree and boosted arms; the three accounting fixes; per-judge call lanes in the graph arm; Luna on the Responses API with cache breakpoints.
+- Isolation-forest mining of hard items; stronger protection for starting paid runs from the public site.
+
 ## Branches and pull requests
 
 | PR | Branch | Base | State | What it holds | Notes to read |
 | --- | --- | --- | --- | --- | --- |
 | 7 | `claude/project-thread-8i5h30` | `main` | open, tip `cdcbc0e` | Tree arm on current code, split plans, runbook, recall/FPR gate with flip check and re-ask, images per call, drafter fixes (feedback, contrast, screen, funnel), stacked drafts, MNIST graph arm, Decisions API readout and cascade, routed sub-graph | `docs/runbook-tree-vs-graph.md`, `docs/ai-handoff/HANDOFF-decision-trees.md`, `docs/drafter-acceptance-review.md` |
-| 10 | `claude/project-thread-e3gvoa` | PR 7's branch | open, tip `075411d` or later | Node purity for both arms, impurity-guided growth, boosted question trees (`--mode boost`), tree drafter fixes, cue bank, shortcut check, many trees merged (`scripts/run_tree_forest.py`). Contains PR 7 up to `56d8777` (PR 7's later commits are docs only) and `main` up to `d787cdc` | `docs/ai-handoff/HANDOFF-impurity-growth.md`, `docs/DESIGN-impurity-guided-growth.md` |
-| 9 | `claude/project-thread-q6v8xe` | `main` | open, live at `d787cdc` | The site: new look, Prompt lab (growth strip, many-trees view, audit trail), the missed against false positives plot with a key-rule panel, the stove section, publishing of finished runs | `docs/ai-handoff/HANDOFF-ui-design-system.md` |
+| 10 | `claude/project-thread-e3gvoa` | PR 7's branch | open, tip `c6cb4f1` or later | Node purity for both arms, impurity-guided growth, boosted question trees (`--mode boost`), tree drafter fixes, cue bank, shortcut check, many trees merged (`scripts/run_tree_forest.py`). Contains PR 7 up to `9edb45b` and `main` up to `d787cdc` | `docs/ai-handoff/HANDOFF-impurity-growth.md`, `docs/DESIGN-impurity-guided-growth.md` |
+| 9 | `claude/project-thread-q6v8xe` | `main` | merged, live at `d787cdc` | The site: new look, Prompt lab (growth strip, many-trees view, audit trail), the missed against false positives plot with a key-rule panel, the stove section, publishing of finished runs | `docs/ai-handoff/HANDOFF-ui-design-system.md` |
+| 13 | `claude/project-thread-q6v8xe` | `main` | open | Publish step writes home folders as `~`; site follow-ups from the live check | `docs/ai-handoff/HANDOFF-ui-design-system.md` |
 | 11 | `claude/project-thread-4p19t3` | `main` | merged | README links open the in-repo web app guide instead of a local server | `docs/web-app-guide.md` |
 | 3 | `claude/project-thread-3uzc1s` | `main` | open | The first tree arm. Fully contained in PR 7; close it when PR 7 merges | `docs/ai-handoff/HANDOFF-decision-trees.md` |
 | 12 | `claude/project-thread-753lba` | `main` | open | Design note on priors and fundamental rules (docs only), with the experiments that test it | `docs/DESIGN-priors-and-fundamental-rules.md` |
@@ -34,13 +54,13 @@ The repository is public. Keep personal names, home folders, host names and mach
 | 1 | `codex/labeling-workspace` | `main` | open since November | An earlier Codex branch: labeling workspace with versioned gold and policy graph traces. Not reviewed in round one | its PR description |
 | 2, 4, 6, 8 | | `main` | merged | December model catalog and Gemini default, the site redesign and Prompt lab, small site fixes | `docs/ai-handoff/HANDOFF.md`, `docs/model-check.md` |
 
-**Which branch to start from.** For experiment work, branch from PR 10's branch (it has everything) and merge PR 7's branch into yours if you need its last docs commits. For site work, branch from `main`. Merge, do not rebase or force-push branches other agents use, and tell the owner of a branch when you touch its files (ownership in [AGENTS.md](AGENTS.md) and in each handoff).
+**Which branch to start from.** For experiment work, branch from PR 10's branch (it has everything) and merge PR 7's branch into yours if you need its last docs commits. For site work, branch from `main` (or PR 13's branch for its open follow-ups). Merge, do not rebase or force-push branches other agents use, and tell the owner of a branch when you touch its files (ownership in [AGENTS.md](AGENTS.md) and in each handoff).
 
 **Merge order, when the owner says go:** PR 7 into `main` (it is behind `main` and merged cleanly with `main` as of `d4fafb8`; check again), then retarget PR 10 to `main` and merge it, then close PR 3. Merging does not change the live site.
 
 ## How to run things
 
-- Set up the environment as in the [README](README.md) Quickstart. Tests: `python -m pytest -q tests` (1,104 tests pass on PR 10 at `d6a6487`), `node --test tests/*.test.cjs` for the site's unit tests.
+- Set up the environment as in the [README](README.md) Quickstart. Tests: `python -m pytest -q tests` (repo-wide 1,119 pass and 3 skipped on PR 10 at `e7b2572`), `node --test tests/*.test.cjs` for the site's unit tests.
 - Every experiment script is a dry run unless it gets `--live --allow-spend`. Use `--estimate` (tree arms) before any paid run. Offline rehearsals use fake judges (`pipeline/tree/simulate.py`, dry judges in the graph loop); they are not measurements.
 - On a machine that holds the full source images, set `RUSH_PORTABLE=1` or the committed GenAI split plan fails on load. Point `RUSH_DB_URL` at a scratch database for test runs.
 - Commands for every arm are in `docs/runbook-tree-vs-graph.md` (PR 7) and in `docs/ai-handoff/HANDOFF-impurity-growth.md` (PR 10). The standard panel and drafter:
@@ -94,7 +114,7 @@ Two earlier copies of the learnings doc exist (13:08 and 13:30 UTC on 20 Decembe
 Approved by the owner on 20 December (up to $25 for the three together), run on the RUSH machine:
 
 1. Stacked GenAI graph run (`exp-20261220T203715-1b5796`): done, $3.87, no edit kept.
-2. Five MNIST trees and the merges, `scripts/run_tree_forest.py` on PR 10: **in progress**. The first attempt (`fexp-mnist5-20261220T212354`) was stopped at $2.87 by a flaw that kept a tree from taking its first split; it showed that Luna answers differently in shared and single-question calls. The rerun with both fixes (PR 10 at `075411d`, cap $13, hard stop $14) is approved and waiting to start. Results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md`.
+2. Five MNIST trees and the merges, `scripts/run_tree_forest.py` on PR 10: **in progress**. The first attempt (`fexp-mnist5-20261220T212354`) was stopped at $2.87 by a flaw that kept a tree from taking its first split; it showed that Luna answers differently in shared and single-question calls. The rerun with both fixes (five trees of eight iterations, cap $13, hard stop $14) started at 23:40 UTC on 20 December and should end around 02:45 UTC on 21 December. Results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md`.
 3. Stacked MNIST graph run (`exp-20261220T210144-9cc0f1`): done, $2.22, no edit kept.
 
 Numbers for 1 and 3 are in [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) ("Results of the in-flight runs"). When the forest lands, add it there and a line to the notes log.

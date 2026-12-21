@@ -163,7 +163,7 @@ Add their results below when they land, with run ids, spend, gate outcomes and b
 - **On digits the drafter does far better than on generated images:** a hit rate of 0.34 to 0.45 and a median separation near 0.6, against 3 hits in 18 and 0.16 on the Generative_AI tree run. On MNIST the bottleneck was the gate at the first split, not the drafter.
 - **The call shape changes Luna's answers.** Candidate questions are screened 8 or 9 to a call; the gate used to ask one per call. On the same root candidates Luna said yes 19% of the time in shared calls and 46% alone; Gemini barely moved (19% and 20%). A question that looks clean at screening could therefore split the judges at the gate. The gate now asks in the screen's shape (`--gate-shape shared`, PR 10 at `075411d`).
 - **100 training images are used up by iteration 5** with `--batch-n 20`, so later iterations of a 10-iteration run mostly do nothing. A 10 to 20 iteration cycle needs a bigger training pool or smaller batches.
-- The rerun of five trees with these fixes (seeds 102 to 106, cap $13, hard stop $14) is approved and waiting to start on the RUSH machine. Its results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md` on PR 10, and a summary here.
+- The rerun of five trees with these fixes (seeds 102 to 106, eight iterations each, cap $13, hard stop $14) started at 23:40 UTC and should end around 02:45 UTC on 21 December. Its results go to section 13.2 of `docs/DESIGN-impurity-guided-growth.md` on PR 10, and a summary here.
 
 ## Where else to read
 
