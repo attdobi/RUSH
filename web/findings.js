@@ -24,7 +24,7 @@
   const GENAI = 'Generative_AI';
   const MNIST = 'MNIST_Digits';
   const EXPERIMENTS = [
-    { group: 'held', title: 'One plain question, no policy', result: 'Asked once per image with no policy, a Decisions API got 172 to 174 of 200 GenAI images and 169 to 185 of 200 digits right: as good as the graph and better than every tree, for $0.02 to $0.13 per 1,000 images.',
+    { group: 'held', title: 'One plain question, no policy', result: 'Asked once per image with no policy, a Decisions API got 172 to 174 of 200 GenAI images and 169 to 185 of 200 digits right: as good as the graph and better than every tree grown from labels, for $0.02 to $0.13 per 1,000 images.',
       body: [
         'The control we should have run first. The model already knows what a digit is and roughly what an AI image looks like, so a written policy has to beat its own judgment, not only the other policy.',
         'The fair test of the graph keeps the reader fixed: the same two chat judges, in the same call shapes, with the policy text replaced by the one question. On GenAI the graph helps Gemini (174 against 162, mostly fewer false alarms) and hurts Luna (137 to 150 against 167, it calls far fewer images AI). On MNIST it adds nothing for either (Gemini 185 against 187, Luna 192 to 194 against 194).',
@@ -96,7 +96,7 @@
       body: [
         'Sending each image only the relevant part of the graph got 177 of 200, within noise of the whole graph, but the router cost more than it saved.',
         'A cascade (tree first, unsure images to Gemini with the whole graph) kept quality at $1.00 instead of $1.30 per 1,000, on 80 images.',
-        'The Decisions API on the seed tree got 152 at $0.15 per 1,000 once its cut was tuned, and 105 with the default cut.'
+        'The Decisions API on the seed tree got 152 at $0.164 per 1,000 once its cut was tuned, and 105 with the default cut.'
       ], untracked: 'The sub-graph router and the cascade were one-off tests with no run record, and the Decisions API read-out (texp-20261220T051030-63c5f0) has no iteration, which the site does not show yet.' },
 
   ];
@@ -147,11 +147,11 @@
       { name: 'One plain question, asked of Luna', model: M.luna, group: 'question', right: 194, rightNote: 'no policy, 10 images a call', usd: 0.082, wall: 41.9, untracked: NOT_SHOWN_ZSC },
       { name: 'Knowledge graph, read by Gemini', model: M.gem, group: 'graph', right: 185, rightNote: '1 image a call', usd: 1.22, wall: 84.8, run: ['graph', 'exp-20261220T184803-5751ee', MNIST], short: 'Graph' },
       { name: 'Knowledge graph, read by Luna', model: M.luna, group: 'graph', right: 194, rightNote: '10 images a call', usd: 0.14, wall: 54.8, run: ['graph', 'exp-20261220T184803-5751ee', MNIST], short: 'Graph' },
-      { name: 'Best tree, walked by Gemini', model: M.gem, group: 'tree', right: 153, rightNote: 'the model-written merge of five trees', usd: 1.04, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
-      { name: 'Best tree, walked by Luna', model: M.luna, group: 'tree', right: 134, rightNote: 'the same merge', usd: 0.50, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
-      { name: 'Best tree, Google Decisions API', model: M.gdec, group: 'tree', right: 120, rightNote: 'the same merge', usd: 0.161, wall: 9.2, untracked: NOT_SHOWN_DEC },
-      { name: 'Best tree, OpenAI Decisions API', model: M.odec, group: 'tree', right: 48, rightNote: 'the fitted merge; 34 on the model-written one', usd: 0.084, wall: 12.5, untracked: NOT_SHOWN_DEC },
-      { name: 'Tree grown from the plain question, Google Decisions API', model: M.gdec, group: 'tree', right: 177, rightNote: 'nine yes or no steps, no rule accepted; its time is inside the run’s 9.5 min', usd: 0.155, wall: null, run: ['tree', 'texp-20261221T043529-a24860', MNIST], short: 'Tree from the plain question' }
+      { name: 'Five trees merged, walked by Gemini', model: M.gem, group: 'tree', right: 153, rightNote: 'the model-written merge, the best of the five trees and two merges', usd: 1.04, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
+      { name: 'Five trees merged, walked by Luna', model: M.luna, group: 'tree', right: 134, rightNote: 'the same merge', usd: 0.50, wall: 482.7, est: true, run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Trees' },
+      { name: 'Five trees merged, Google Decisions API', model: M.gdec, group: 'tree', right: 120, rightNote: 'the same merge', usd: 0.161, wall: 9.2, untracked: NOT_SHOWN_DEC },
+      { name: 'Five trees merged, OpenAI Decisions API', model: M.odec, group: 'tree', right: 48, rightNote: 'the fitted merge, its best; 34 on the model-written one', usd: 0.084, wall: 12.5, untracked: NOT_SHOWN_DEC },
+      { name: 'Tree grown from the plain question, Google Decisions API', model: M.gdec, group: 'tree', right: 177, rightNote: 'nine yes or no steps, no rule accepted; its time is inside the 9.4 min run', usd: 0.155, wall: null, run: ['tree', 'texp-20261221T043529-a24860', MNIST], short: 'Tree from the plain question' }
     ] }
   ];
   const GROWING = [
@@ -164,24 +164,24 @@
     { name: 'Graph, MNIST, 2 iterations', group: 'graph', cost: 1.55, wall: 500, kept: 'kept 0 edits', run: ['graph', 'exp-20261220T184803-5751ee', MNIST], short: 'MNIST graph' },
     { name: 'Graph, MNIST, 3 iterations, stacked', group: 'graph', cost: 2.22, wall: 629, kept: 'kept 0 edits', run: ['graph', 'exp-20261220T210144-9cc0f1', MNIST], short: 'MNIST graph, stacked' },
     { name: 'Five trees and two merges, MNIST', group: 'tree', cost: 9.85, wall: 12751, kept: '12 splits in 39 iterations', run: ['forest', 'fexp-mnist5-20261220T234013', MNIST], short: 'Five trees' },
-    { name: 'Tree from the plain question, MNIST, 15 iterations, 1,000 validation', group: 'tree', cost: 3.07, wall: 567, kept: 'kept 0 splits (Google Decisions API reader)', run: ['tree', 'texp-20261221T043529-a24860', MNIST], short: 'Tree from the plain question' }
+    { name: 'Tree from the plain question, MNIST, 15 iterations, 1,000 validation', group: 'tree', cost: 3.07, wall: 566.3, kept: 'kept 0 splits (Google Decisions API reader)', run: ['tree', 'texp-20261221T043529-a24860', MNIST], short: 'Tree from the plain question' }
   ];
   const money = (v) => `$${v.toFixed(v < 1 ? 3 : 2).replace(/0$/, '')}`;
   const duration = (s) => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${(s / 60).toFixed(1)} min` : `${(s / 3600).toFixed(1)} h`;
   const METRICS_LABEL = [
-    ['right', 'Right of 200', 'higher is better', (v) => String(v), 200],
-    ['usd', 'Cost per 1,000 images', 'lower is better', money, null],
-    ['wall', 'Time for the 200', 'lower is better', duration, null]
+    ['right', 'Right of 200', 'higher is better', (v) => String(v), 200, 'Right of 200'],
+    ['usd', 'Cost per 1,000 images', 'lower is better', money, null, 'Per 1,000'],
+    ['wall', 'Time for the 200', 'lower is better', duration, null, 'Time for 200']
   ];
   const METRICS_GROW = [
-    ['cost', 'Cost of the run', 'lower is better', (v) => `$${v.toFixed(2)}`, null],
-    ['wall', 'Time of the run', 'lower is better', duration, null]
+    ['cost', 'Cost of the run', 'lower is better', (v) => `$${v.toFixed(2)}`, null, 'Run cost'],
+    ['wall', 'Time of the run', 'lower is better', duration, null, 'Run time']
   ];
   const STORY = [
-    ['Graph against tree', 'The hand-written graph read by Gemini got 174 of 200 GenAI images right; trees got 151 to 157. On MNIST the graph read by Luna got 194, the best tree 153.'],
+    ['Graph against tree', 'The hand-written graph read by Gemini got 174 of 200 GenAI images right; trees got 151 to 157. On MNIST the graph read by Luna got 194; trees grown from labels got 153 at best, and 177 when started from the plain question.'],
     ['Can either one learn?', 'Barely: six graph runs kept 1 edit in 26 iterations, two GenAI tree runs 2 splits in 10. With 100 to 200 validation images the gate cannot tell a small gain from reading noise.'],
-    ['Cost and speed of labeling', 'A tree is not cheaper to use. Walked by the chat judges it is the slowest and dearest way to label; walked by a Decisions API it costs about what Luna reading the whole graph does.'],
-    ['The control: one plain question', 'Asked once per image with no policy, a Decisions API matches the graph and beats every tree, at the lowest cost and in seconds. With the reader held fixed, the graph helps Gemini on GenAI (174 against 162), hurts Luna (137 to 150 against 167) and adds nothing on MNIST.'],
+    ['Cost and speed of labeling', 'A tree is not cheaper to use. Walked by the chat judges it is the slowest and dearest way to label; walked by a Decisions API it costs $0.14 to $0.16 per 1,000 images: about what Luna reading the whole MNIST graph does ($0.14), half of Luna on the GenAI graph ($0.29).'],
+    ['The control: one plain question', 'Asked once per image with no policy, a Decisions API matches the graph and beats every tree grown from labels, at the lowest cost and in seconds. With the reader held fixed, the graph helps Gemini on GenAI (174 against 162), hurts Luna (137 to 150 against 167) and adds nothing on MNIST.'],
     ['Grow from the prior', 'A tree that starts from the plain question (nine yes or no digit steps, 1,000 validation images) accepted no rule in 15 iterations: 177 of 200 against 185 for the one question. The model’s own judgment left little for a narrow visual rule to fix.']
   ];
   // A small-multiples table: one row per method, one bar cell per measure, each measure on its own
@@ -197,10 +197,10 @@
       ${rows.map(r => `
       <div class="fx-vs-row is-${r.group}" role="row">
         <span class="fx-vs-name" role="rowheader"><b>${r.name}</b>${r.model ? `<code class="fx-vs-model">${r.model}</code>` : ''}${r.rightNote ? `<small>${r.rightNote}</small>` : r.kept ? `<small>${r.kept}</small>` : ''}</span>
-        ${metrics.map(([key, title, , format]) => `
-        <span class="fx-vs-cell" role="cell"><small class="fx-vs-label">${title}</small>
+        ${metrics.map(([key, title, , format, , short]) => `
+        <span class="fx-vs-cell" role="cell" aria-label="${title}"><small class="fx-vs-label" aria-hidden="true">${short || title}</small>
           <span class="fx-bar-track" aria-hidden="true"><i style="width:${r[key] == null ? 0 : Math.max(1.5, r[key] / max[key] * 100).toFixed(1)}%"></i></span>
-          <span class="fx-vs-value">${r[key] == null ? '<small>not measured</small>' : `${r.est && key !== 'right' ? '≈ ' : ''}${format(r[key])}`}</span>
+          <span class="fx-vs-value">${r[key] == null ? '<small>not timed</small>' : `${r.est && key !== 'right' ? '≈ ' : ''}${format(r[key])}`}</span>
         </span>`).join('')}
       </div>`).join('')}
     </div>
@@ -215,7 +215,7 @@
     'A drafter that reasons more and tests its cues as yes or no questions before writing a rule.',
     'Our bet on priors, tested: does a graph that states the fundamental rule learn from fewer examples than a tree?',
     'Five trees on GenAI images too, a paid run that waits for a go-ahead.',
-    'Final numbers on the 200 benchmark images no arm has read yet.'
+    'Final numbers on the spare test set, 200 images per area that no run has read yet.'
   ];
 
   const runLink = ([kind, id, area], prefix = '') => {
@@ -254,7 +254,7 @@
     </ul>
     <section class="fx-story" aria-labelledby="findings-story">
       <h3 id="findings-story">The story so far</h3>
-      <ol>${STORY.map(([t, d]) => `<li><b>${t}.</b> ${d}</li>`).join('')}</ol>
+      <ol>${STORY.map(([t, d]) => `<li><b>${/[.?!]$/.test(t) ? t : `${t}.`}</b> ${d}</li>`).join('')}</ol>
     </section>
     <figure class="fx-chart fx-vs" id="findings-versus">
       <figcaption><b>Tree, knowledge graph or one plain question: quality, cost and time</b> <span>The same 200 benchmark images for every row of an area. Readers differ between rows, so compare rows with the same reader to see what a method adds.</span></figcaption>
@@ -270,7 +270,7 @@
           <div class="fx-table-wrap"><table class="fx-table fx-models"><caption>The exact models, checked on 21 December 2026</caption><thead><tr><th scope="col">Role</th><th>Model</th><th>Provider pages</th><th>Newest of its kind?</th></tr></thead>
           <tbody>${MODELS.map(([role, id, links, note]) => `<tr><th scope="row">${role}</th><td><code>${id}</code></td><td>${links.map(([href, text]) => `<a href="${href}" target="_blank" rel="noopener">${text} ${external}</a>`).join(' ')}</td><td>${note}</td></tr>`).join('')}</tbody></table></div>
           <p><b>Right of 200.</b> An unanswered image counts as wrong. “At a cut picked on validation” applies a probability threshold chosen on the 100 validation images, unchanged, to the benchmark. The best tree for each reader was picked on the benchmark itself, which flatters the trees.</p>
-          <p><b>Cost</b> is list price times the tokens each API returned, per 1,000 images; the providers’ billing pages are the invoice. Gemini’s graph cost relies on cache reads. <b>Time</b> is first request to last answer for the 200 images, as run: 4 calls in flight for the chat judges, plain question included, and 16 for the Decisions API runs (4 for OpenAI’s GenAI tree walks), so compare times within the same setting. ≈ marks an estimate: the forest read all its questions together, so a single tree’s own walk was never timed or priced.</p>
+          <p><b>Cost</b> is list price times the tokens each API returned, per 1,000 images; the providers’ billing pages are the invoice. Gemini’s graph cost relies on cache reads. <b>Time</b> is first request to last answer for the 200 images, as run; the Decisions API runs of 21 December (every Decisions API row but OpenAI’s GenAI tree walk) read 100 validation and 200 benchmark images in one go, so their time is that whole run’s, scaled to 200. Calls in flight: 4 for the chat judges, plain question included, and 16 for the Decisions API runs (4 for OpenAI’s GenAI tree walks), so compare times within the same setting. ≈ marks an estimate: the forest read all its questions together, so a single tree’s own walk was never timed or priced.</p>
           <p><b>Growing.</b> Whole learning runs as recorded, benchmark reading included. Runs differ in iterations and set size; the forest grew five trees one after another.</p>
           <p>Tables and every run id: <a href="https://github.com/attdobi/RUSH/pull/16" target="_blank" rel="noopener">the comparison and its write-up on GitHub ${external}</a></p>
         </div>

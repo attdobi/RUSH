@@ -195,3 +195,13 @@
   .fx-models th,.fx-models td {border:0;padding:1px 8px}
   .fx-models td:last-child {font-size:12px;color:var(--muted)}
 }
+/* One scale per column: the value takes a fixed width, so every bar track in a column is the same length. */
+.fx-vs-cell {grid-template-columns:minmax(0,1fr) 5.4em}
+.fx-vs-value {text-align:right}
+@media (max-width:440px) {
+  /* Narrow phones: the value sits beside its label and the bar takes the cell's full width. */
+  .fx-vs-cell {grid-template-columns:minmax(0,1fr) auto;align-items:end}
+  .fx-vs-cell .fx-vs-label {grid-column:1;grid-row:1}
+  .fx-vs-cell .fx-vs-value {grid-column:2;grid-row:1}
+  .fx-vs-cell .fx-bar-track {grid-column:1/-1;grid-row:2}
+}
