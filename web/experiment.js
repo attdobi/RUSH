@@ -1444,6 +1444,7 @@
       ? `It took ${plural(stackDrafts, 'draft')} to the gate in ${plural(stackGates.length, 'stack')} and kept ${keptStacks ? plural(keptStacks, 'stack') : 'none'}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
       : tried.length
       ? `It kept ${accepted.length} of ${plural(tried.length, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
+      : exp.k_max === 0 ? `It only read the starting policy, ${esc(exp.base_version)}.`
       : `No edit has been tried yet; the policy is ${esc(exp.base_version)}.`;
     const startScores = baseline?.metrics?.test?.system;
     const endScores = inForce?.metrics?.test?.system;

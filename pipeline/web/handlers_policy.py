@@ -18,6 +18,7 @@ from typing import Any
 from pipeline.policy_diff import (
     DEFAULT_POLICY_MODEL,
     DOMAIN,
+    _version_dir,
     accept_proposal,
     get_proposal,
     list_policy_versions,
@@ -417,7 +418,7 @@ def handle_policy_graph(
             return 404, {"error": f"unknown policy version: {selected}"}
 
         root = _root(repo_root)
-        source = root / "policy-graph" / domain / selected
+        source = _version_dir(root, selected, domain)
         nodes: list[dict[str, Any]] = []
         md_items: list[tuple[Path, dict[str, str], str, str]] = []
         for path in source.glob("*.md") if source.is_dir() else []:
