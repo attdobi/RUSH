@@ -1,6 +1,7 @@
-"""Audit the two MNIST development batches offline and export reviewed aggregates.
+"""Audit MNIST development batches offline and export reviewed aggregates.
 
 python -m scripts.build_digit_start local-notes/brief-20261221
+python -m scripts.build_digit_start local-notes/tree-20261221 --expanded
 
 The matrix is indexed by true digit, then predicted digit. A three-way tie
 sits outside the ten columns. The acceptance gate counts it as a miss, while
@@ -39,19 +40,45 @@ BASE = REPO_ROOT / "policy-graph" / AREA / "v0.0"
 DIGITS = TASK.classes
 PLAN = "58b1b99df4a91cee95a1ae73bfc8991dd6dff759bea936198ca8ecba9334298d"
 RUN = "exp-20261222T031536-3899d2"
+EXPANDED_PLAN = "9b26f17b1f022024944c946827c5bf81d8657caf5e726b58631cd4d0979390eb"
+EXPANDED_RUN = "exp-20261222T041315-4cb6a0"
 # Public export is closed until the full four-field response has been reviewed.
 REVIEWED = {
     (1, 1): "c093221212707073e1552970186dabab9159037ca58f42465d9ecbd78eb206a3",
     (2, 1): "4d9eb7b91bb34d2bc088f5b8a60f52026287bf4c3c47abe1c57401d56d7a08b9",
 }
+EXPANDED_REVIEWED = {
+    (1, 1): "f6799c3fe0d9dfe0911c82f735256f3e3adabfb06a4a55df255c986890b21359",
+    (2, 1): "2736da193df8950a02eaea978c12ab09275a9cb8b84caeecb9f2314ab8f61fc7",
+    (3, 1): "22eb77b21bb7ba5128b633a5a4cfd98c2d0f167ac38b6f04f20f02be3593dd2e",
+    (3, 2): "ba9aa35e1acac2e8ee3befa132d8f35dd5aa945a1122eb9a4cded923ea6d0fc6",
+    (4, 1): "10e01020a271cb03e611eb8608928817c8946643c212c2d26339810034d4057a",
+    (4, 2): "60787f4c25832f41d1a9ccdbb5873fb33b9e08fc890f8f3479bb2959d0439fc4",
+    (5, 1): "f45709e71df5c76178f19408838f54897f01403b42f4d7f97acdbc95e628a6e2",
+    (5, 2): "81adbf1db6f05d5cc4cd55d645f491c07820e2dc169bbe61d924f179338730c7",
+}
 TOLERANCE = dict(rel_tol=0, abs_tol=0, min_items=1, recall_tol=.03, fpr_tol=.03)
 
 
-def development_inputs(plan):
-    check(plan["fingerprint"] == PLAN and plan["development_only"] is True
+def check_plan(plan, *, expanded=False):
+    check(plan["fingerprint"] == (EXPANDED_PLAN if expanded else PLAN) and plan["development_only"] is True
           and plan["seed"] == 42 and plan["area"] == AREA and plan["pool_split"] == "dev_golden"
           and plan["leak_checks"]["sha256_disjoint"] is True, "Wrong MNIST development plan")
     validate_split_plan(plan)
+    if expanded:
+        # The fingerprint authenticates the three ID sets. The historical
+        # overlap checks are separate metadata and must also match.
+        history = plan["leak_checks"]
+        check(history.get("base") == PLAN and history.get("id_and_source_history") is True
+              and history.get("retained_gate") == 148 and history.get("retained_original_fit") == 38
+              and all(history.get(k) == 0 for k in ("historical_fit_in_gate", "historical_gate_in_fit",
+                                                    "protected_role_overlap")), "Historical role check failed")
+    check(len(plan["fit_ids"]) == (200 if expanded else 80) and len(plan["gate_ids"]) == 200
+          and len(plan["validation_ids"]) == 1000, "Unexpected split sizes")
+
+
+def development_inputs(plan, *, expanded=False):
+    check_plan(plan, expanded=expanded)
     fit, gate = set(plan["fit_ids"]), set(plan["gate_ids"])
     locked = set(plan["validation_ids"])
     # Only split membership and hashes from the locked split may enter this audit.
@@ -69,8 +96,8 @@ def development_inputs(plan):
                 records.append(_coerce(row))
     validate_split_plan(plan, records + integrity)
     check(len(integrity) == len(locked) and all(r.sha256 for r in integrity)
-          and len(records) == len({r.sha256 for r in records}) == 280, "Repeated or unverified image")
-    for ids, per_digit in ((fit, 8), (gate, 20)):
+          and len(records) == len({r.sha256 for r in records}) == len(fit) + len(gate), "Repeated or unverified image")
+    for ids, per_digit in ((fit, 20 if expanded else 8), (gate, 20)):
         check(Counter(r.sme_label for r in records if r.sample_id in ids) ==
               {d: per_digit for d in DIGITS}, "Unexpected class balance")
     hashes = {}
@@ -79,7 +106,7 @@ def development_inputs(plan):
         check(path.is_relative_to(MNIST_SAMPLE_MANIFEST.parents[1].resolve())
               and sha256(path.read_bytes()).hexdigest() == r.sha256, "Development image mismatch")
         hashes[r.sample_id] = prepare_image_for_labeling(path).sha256
-    check(len(set(hashes.values())) == 280, "Repeated model input")
+    check(len(set(hashes.values())) == len(records), "Repeated model input")
     return records, hashes
 
 
@@ -91,11 +118,12 @@ def seed_prompts(base):
     return dict(system=system, user=user, writer=start_digits.SYSTEM)
 
 
-def reviewed_rule(folder, base, k, attempt, reserved):
+def reviewed_rule(folder, base, k, attempt, reserved, *, expanded=False):
     transcript = read(folder / "agents" / f"k{k}-drafter.json")
     responses = [m["content"] for m in transcript["messages"] if m["role"] == "assistant"]
     responses.append(transcript["raw_response"])
-    check(1 <= attempt <= len(responses) and digest(responses[attempt - 1]) == REVIEWED.get((k, attempt)),
+    pins = EXPANDED_REVIEWED if expanded else REVIEWED
+    check(1 <= attempt <= len(responses) and digest(responses[attempt - 1]) == pins.get((k, attempt)),
           f"Unreviewed digit boundary at step {k}, attempt {attempt}")
     raw = responses[attempt - 1]
     files, removed, _ = start_digits.parse(raw, base_dir=base, reserved=reserved)
@@ -199,20 +227,24 @@ def child_pass(rid, groups, hashes, version, request):
 
 
 class DigitStart(Growth):
-    def __init__(self, home):
-        check((home / "digits" / "id").read_text().strip() == RUN, "Wrong experiment")
-        self.folder = DATA / "experiments" / RUN
+    def __init__(self, home, *, expanded=False):
+        self.expanded = expanded
+        self.run, self.number, self.planned_steps = (EXPANDED_RUN, 15, 5) if expanded else (RUN, 14, 2)
+        check((home / "digits" / "id").read_text().strip() == self.run, "Wrong experiment")
+        self.folder = DATA / "experiments" / self.run
         self.version = BASE
         self.prompts = seed_prompts(BASE)
         self.state = s = read(self.folder / "experiment.json")
         plan = load_split_plan(home / "digits-plan.json")
-        self.records, self.hashes = development_inputs(plan)
+        self.records, self.hashes = development_inputs(plan, expanded=expanded)
+        self.fingerprint = plan["fingerprint"]
         self.truth = {r.sample_id: r.sme_label for r in self.records}
-        self.training = [dict(train_ids=ids) for ids in development_batches(plan, batch_n=40, steps=2, seed=42)]
+        batches = development_batches(plan, batch_n=40, steps=self.planned_steps, seed=42)
+        self.training = [dict(train_ids=ids) for ids in batches]
         self.gate = set(plan["gate_ids"])
         self.validation = {r.sample_id: r.sme_label for r in _mixed_order(self.records) if r.sample_id in self.gate}
-        expected = dict(experiment_id=RUN, run_number=14, area=AREA, base_version=BASE.name, cold_start=True,
-                        k_max=2, batch_n=40, seed=42, test_n=200, test_mode="fixed", batch_size=10, batch_size_for={},
+        expected = dict(experiment_id=self.run, run_number=self.number, area=AREA, base_version=BASE.name, cold_start=True,
+                        k_max=self.planned_steps, batch_n=40, seed=42, test_n=200, test_mode="fixed", batch_size=10, batch_size_for={},
                         strategy="majority_first", judge_models=list(PANEL), judge_prompt=kg_label.BRIEF,
                         max_anchors=10, max_aligned_anchors=5, draft_attempts=2, draft_screen="on", aligned_mode="contrast",
                         single_rule=True, max_changes=1, stack_size=1, drafter_images="all", drafter_feedback="on",
@@ -223,7 +255,7 @@ class DigitStart(Growth):
         check(all(s[k] == v for k, v in expected.items()) and s["split_plan"] == plan_summary(plan)
               and not any(s.get(k) for k in ("benchmark", "holdout", "dry_run", "corrupt_labels", "label_cache",
                                             "focused_training_sha256", "contrastive_drafter", "compressed_models"))
-              and s["splits"]["holdout_locked"] and s["splits"]["train_pool_n"] == 80
+              and s["splits"]["holdout_locked"] and s["splits"]["train_pool_n"] == 40 * self.planned_steps
               and Counter(s["splits"]["test_ids"]) == Counter(self.gate), "Unexpected experiment settings or split")
         base = s["cycles"][0]
         check(base["status"] == "baseline" and base["k"] == 0 and base["generator_before"] == self.tag,
@@ -285,9 +317,9 @@ class DigitStart(Growth):
 
     def screen(self, cycle, train, before, entry):
         k, attempt = cycle["k"], entry["attempt"]
-        rule = reviewed_rule(self.folder, self.version, k, attempt, train)
+        rule = reviewed_rule(self.folder, self.version, k, attempt, train, expanded=self.expanded)
         after = self.read(entry["run_id"], k, f"Training with draft {attempt}", train=train,
-                          tag=f"{AREA}.{RUN}.k{k}.screen{attempt}")
+                          tag=f"{AREA}.{self.run}.k{k}.screen{attempt}")
         truth = {i: self.truth[i] for i in train}
         result = exp.screen_draft_rule(comparison(before, after, truth), **TOLERANCE)
         check(all(entry[k] == value for k, value in result.items())
@@ -298,6 +330,9 @@ class DigitStart(Growth):
         check((fixed, lost) == (entry["flips_good"], entry["flips_bad"]), "Changed training decisions")
         if result["pass"]:
             reason = "The draft passed the training checks and advanced to development validation."
+        elif baseline[0]["correct"] == len(train):
+            reason = (f"The panel started at {len(train)}/{len(train)} on this training batch. "
+                      "No draft could improve on that score, as required to reach validation.")
         elif fixed == lost == 0:
             reason = "The draft did not change which training digits the panel got right."
         elif fixed <= lost:
@@ -311,7 +346,7 @@ class DigitStart(Growth):
         k = c["k"]
         path = self.folder / "candidates" / f"k{k}"
         attempt = step["screens"][-1]["attempt"]
-        tag = f"{AREA}.{RUN}.k{k}"
+        tag = f"{AREA}.{self.run}.k{k}"
         check(not c["gate"].get("system_exclude") and gate["decided_by"] == "metric_rule"
               and c["candidate_generator"] == tag and graph_digest(path) == graph_digest(path.with_name(f"k{k}-screen{attempt}")),
               "Unexpected validation panel or rule")
@@ -351,7 +386,7 @@ class DigitStart(Growth):
         # remains the full original reading of the retained policy.
         self.feedback_row = (step["rows"] if step["kept"] else step["baseline"])[0]
         if step["kept"]:
-            check(c["new_version"] == f"v14.{k}", "Unexpected accepted version")
+            check(c["new_version"] == f"v{self.number}.{k}", "Unexpected accepted version")
             self.version = BASE.parent / c["new_version"]
             check(graph_digest(path) == graph_digest(self.version), "Installed policy differs from draft")
             self.current = candidate
@@ -372,7 +407,7 @@ class DigitStart(Growth):
 
     def report(self):
         s = self.state
-        check(s["status"] == "completed" and [c["k"] for c in s["cycles"]] == [0, 1, 2]
+        check(s["status"] == "completed" and [c["k"] for c in s["cycles"]] == list(range(self.planned_steps + 1))
               and all(j["compliant"] for c in s["cycles"] for j in c["judge_health"]),
               "Incomplete growth run or excluded judge")
         steps = [self.step(c) for c in s["cycles"][1:]]
@@ -381,7 +416,7 @@ class DigitStart(Growth):
               and Counter(ids) == Counter(r["run_id"] for r in s["judge_requests"]), "Missing or repeated child run")
         ledger = lines(self.folder / "costs.jsonl")
         check(Counter(v["batch_index"] for v in ledger) == Counter({r["iteration"]: r["attempts"] for r in steps})
-              and all(v["run_id"] == RUN and v["model_id"] == s["drafter_model"]
+              and all(v["run_id"] == self.run and v["model_id"] == s["drafter_model"]
                       and math.isfinite(v["cost_usd"]) and v["cost_usd"] >= 0 for v in ledger),
               "Invalid writer charge")
         for step in steps:
@@ -397,9 +432,9 @@ class DigitStart(Growth):
         start_nodes, start_edges = size(BASE)
         final_nodes, final_edges = size(self.version)
         check(final_nodes == start_nodes + sum(step["kept"] for step in steps), "Unexpected graph growth")
-        return dict(schema="rush.digit-start/1", area=AREA, experiment_id=RUN, run_number=14, train_batch=40,
-                    n=200, status=s["status"], planned_steps=2, digits=list(DIGITS), models=list(PANEL),
-                    plan=PLAN, order=digest("\n".join(self.validation)), policy=digest(load_policy_markdown(BASE)),
+        return dict(schema="rush.digit-start/1", area=AREA, experiment_id=self.run, run_number=self.number, train_batch=40,
+                    n=200, status=s["status"], planned_steps=self.planned_steps, digits=list(DIGITS), models=list(PANEL),
+                    plan=self.fingerprint, order=digest("\n".join(self.validation)), policy=digest(load_policy_markdown(BASE)),
                     prompts=self.prompts, judge_prompt=s["judge_prompt"], drafter_model=s["drafter_model"],
                     base_version=BASE.name, final_version=self.version.name,
                     start_nodes=start_nodes, start_edges=start_edges, final_nodes=final_nodes, final_edges=final_edges,
@@ -410,14 +445,16 @@ class DigitStart(Growth):
                                                       "fpr_tol", "min_items", "flip_alpha")})
 
 
-def build(home):
+def build(home, *, expanded=False):
     # tiktoken normally fetches the vocabulary on cache miss. Require a local copy.
     with patch("tiktoken.load.read_file", side_effect=RuntimeError("Offline audit requires the cached tokenizer")):
         kg_label.encoding()
-        return DigitStart(home).report()
+        return DigitStart(home, expanded=expanded).report()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    print(json.dumps(build(parser.parse_args().directory), indent=2, allow_nan=False))
+    parser.add_argument("--expanded", action="store_true", help="Audit run 15 with five batches of 40.")
+    args = parser.parse_args()
+    print(json.dumps(build(args.directory, expanded=args.expanded), indent=2, allow_nan=False))

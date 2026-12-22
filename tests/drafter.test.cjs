@@ -65,7 +65,7 @@ function wideStart() {
   return d;
 }
 
-async function load({demo = 'genai', cold = false, wide = false, published = false, alter = () => {}} = {}) {
+async function load({demo = 'genai', cold = false, wide = false, expanded = false, published = false, alter = () => {}} = {}) {
   const host = new Element(), button = new Element(), picker = new Element(), summary = new Element();
   const steps = new Element(), record = new Element(), instructions = new Element();
   const pilot = new Element();
@@ -85,9 +85,10 @@ async function load({demo = 'genai', cold = false, wide = false, published = fal
     const filename = new URL(url).pathname.split('/').pop();
     requests.push([url, opts.mode]);
     if (filename === 'cold-start.json' && !cold && !published) return {ok: false};
+    if (filename === 'cold-expanded.json' && !expanded && !published) return {ok:false};
     if (filename === 'cold-wide.json' && !wide && !published) return {ok: false};
     const data = published ? JSON.parse(read(filename)) : filename === 'cold-start.json' ? coldStart()
-      : filename === 'cold-wide.json' ? wideStart() : filename === 'brief-study.json' ? comparison() : JSON.parse(read(filename));
+      : filename === 'cold-expanded.json' ? {...coldStart(),run_number:21,train_batch:40} : filename === 'cold-wide.json' ? wideStart() : filename === 'brief-study.json' ? comparison() : JSON.parse(read(filename));
     alter(data, filename);
     return {ok: true, json: async () => data};
   };
@@ -145,7 +146,7 @@ test('GenAI drafter distinguishes attempted rules, validation and the unchanged 
   items[2].events.click();
   assert.match(record.innerHTML, /Luna/);
   await window.rushDrafter.show();
-  assert.deepEqual(requests, ['drafter', 'kg-growth', 'focused-batches', 'brief-study', 'cold-start', 'cold-wide'].map(name =>
+  assert.deepEqual(requests, ['drafter', 'kg-growth', 'focused-batches', 'brief-study', 'cold-start', 'cold-wide', 'cold-expanded'].map(name =>
     ['https://example.org/web/' + name + '.json?v=test', 'same-origin']));
 });
 
@@ -324,11 +325,11 @@ test('the current study owns its instructions even when the legacy archives are 
   assert.equal(unavailable.host.dataset.ready, undefined);
 });
 
-test('the two 40-image steps open first and only run 19 loads the feedback replay', async () => {
+test('the two 40-image steps open when the larger run is unavailable', async () => {
   const {host, picker, items, steps, instructions, record, pilot} = await load({cold: true, wide: true});
   assert.equal(picker.value, '20');
   assert.match(host.innerHTML, /Run 20 · 2 batches of 40/);
-  assert.doesNotMatch(host.innerHTML, /Legacy · Run (19|20)|on 16 images|unavailable/);
+  assert.doesNotMatch(host.innerHTML, /Legacy · Run (19|20)|on 16 images/);
   assert.match(instructions.innerHTML, /Wide &lt;prompt&gt;/);
   assert.equal(steps.querySelectorAll('button').length, 2);
   assert.equal(pilot.hidden, true);
@@ -369,9 +370,10 @@ test('an unavailable or malformed 40-image report leaves run 19 and legacy studi
 test('all available cold starts expose every scored proposal and validation', async () => {
   const wide = existsSync(join(__dirname, '..', 'web', 'cold-wide.json'));
   const {host, picker, instructions, items, record} = await load({published: true});
-  assert.equal(picker.value, wide ? '20' : '19');
-  if (wide) assert.doesNotMatch(host.innerHTML, /unavailable/);
-  for (const file of wide ? ['cold-wide.json', 'cold-start.json'] : ['cold-start.json']) {
+  const expanded = existsSync(join(__dirname, '..', 'web', 'cold-expanded.json'));
+  assert.equal(picker.value, expanded ? '21' : wide ? '20' : '19');
+  if (expanded) assert.doesNotMatch(host.innerHTML, /unavailable/);
+  for (const file of ['cold-expanded.json','cold-wide.json','cold-start.json'].filter(f => existsSync(join(__dirname,'..','web',f)))) {
     const d = JSON.parse(read(file));
     picker.value = String(d.run_number);
     picker.events.change();
@@ -383,4 +385,17 @@ test('all available cold starts expose every scored proposal and validation', as
       assert.doesNotMatch(record.innerHTML, /NaN|undefined|dev_golden_|sample_id/);
     }
   }
+});
+
+
+test('the 200-image training report opens ahead of the older runs', async () => {
+  const {host, picker, steps} = await load({cold:true,wide:true,expanded:true});
+  assert.equal(picker.value, '21');
+  assert.equal(steps.querySelectorAll('button').length,5);
+  assert.doesNotMatch(host.innerHTML, /unavailable/);
+  const broken = await load({cold:true,wide:true,expanded:true,alter(d,file) {
+    if (file === 'cold-expanded.json') d.steps.pop();
+  }});
+  assert.equal(broken.picker.value,'20');
+  assert.match(broken.host.innerHTML,/unavailable/);
 });

@@ -119,7 +119,7 @@ class Audit:
         plan = study.load_split_plan(study.PLAN, self.records)
         self.plan = plan
         self.fit, self.gate, sealed = (set(plan[k + "_ids"]) for k in ("fit", "gate", "validation"))
-        check(study.available("Generative_AI") and not self.fit & self.gate
+        check(study.archived_available("Generative_AI") and not self.fit & self.gate
               and not sealed & (self.fit | self.gate), "role overlap")
         self.truth = {r.sample_id: r.sme_label for r in self.records if r.sample_id in self.fit | self.gate}
         self.validation = {i: self.truth[i] for i in self.gate}

@@ -1,0 +1,1073 @@
+{
+  "schema": "rush.tree-study/1",
+  "studies": [
+    {
+      "area": "Generative_AI",
+      "train_n": 80,
+      "n": 200,
+      "batch": 20,
+      "fingerprint": "90e44963b5f71024ed9ab88b3cd5a2fa1223fe8925c582ea50ff7d5968ffb899",
+      "runs": [
+        {
+          "model": "decisions/gpt-6-luna",
+          "direct_id": "texp-20261222T040215-21aa16",
+          "final_id": "texp-20261222T040451-0c8ad9",
+          "direct_question": "Is this image AI-generated (made by a generative image model) rather than a real photograph?",
+          "direct": {
+            "correct": 164,
+            "recall": 0.64,
+            "fpr": 0.0,
+            "unanswered": 0,
+            "cost_usd": 0.0221306,
+            "wall_s": 13.187
+          },
+          "final": {
+            "correct": 127,
+            "recall": 0.45,
+            "fpr": 0.18,
+            "unanswered": 0,
+            "cost_usd": 0.00654274,
+            "wall_s": 12.401
+          },
+          "fixed": 11,
+          "lost": 48,
+          "nodes": [
+            {
+              "id": "r",
+              "label": null,
+              "question": "Does the main subject contain a region of sharply detailed texture directly beside a region of the same material where the texture becomes a smooth smear?"
+            },
+            {
+              "id": "r.n",
+              "label": "not_gen_ai",
+              "question": null
+            },
+            {
+              "id": "r.y",
+              "label": "gen_ai",
+              "question": null
+            }
+          ],
+          "steps": [
+            {
+              "k": 1,
+              "seen": 20,
+              "leaf": "r",
+              "examples": 8,
+              "status": "no_valid_split",
+              "chosen": null,
+              "candidates": [
+                {
+                  "question": "Is a human face shown close enough to see individual skin pores, fine creases, or small variations in skin pigmentation?",
+                  "gini": 0.136566,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 11,
+                  "no": 9,
+                  "missing": 0,
+                  "training_p": 0.029851,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Are there several individually distinguishable stray hairs extending beyond the main outline of the hair and curving in different directions?",
+                  "gini": 0.02,
+                  "reason": "Both branches predict the same label",
+                  "carried": false,
+                  "yes": 10,
+                  "no": 10,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Does the main subject have a sharply defined outline against a background that is blurred or nearly uniform across most of the image?",
+                  "gini": 0.106667,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 15,
+                  "no": 5,
+                  "missing": 0,
+                  "training_p": 0.099502,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Are multiple individual teeth visible with differences in their widths, spacing, or alignment?",
+                  "gini": 0.106374,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 7,
+                  "no": 13,
+                  "missing": 0,
+                  "training_p": 0.049751,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Is fine, irregular speckling visible across both a shaded area of the main subject and a relatively plain area of the background?",
+                  "gini": 0.026667,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 15,
+                  "no": 5,
+                  "missing": 0,
+                  "training_p": 0.626866,
+                  "alpha": 0.01
+                }
+              ],
+              "before": null,
+              "after": null,
+              "fixed": null,
+              "lost": null,
+              "p": null,
+              "cost_usd": 0.0197422,
+              "reason": "No question passed all training checks."
+            },
+            {
+              "k": 2,
+              "seen": 40,
+              "leaf": "r",
+              "examples": 8,
+              "status": "no_valid_split",
+              "chosen": null,
+              "candidates": [
+                {
+                  "question": "Is a human face shown close enough to see individual skin pores, fine creases, or small variations in skin pigmentation?",
+                  "gini": 0.012043,
+                  "reason": "Did not pass the training chance test",
+                  "carried": true,
+                  "yes": 19,
+                  "no": 21,
+                  "missing": 0,
+                  "training_p": 0.606965,
+                  "alpha": 0.0125
+                },
+                {
+                  "question": "Can you identify at least two distinct objects or parts of objects in the background by their visible outlines and internal details?",
+                  "gini": 0.06317,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 19,
+                  "no": 21,
+                  "missing": 0,
+                  "training_p": 0.024876,
+                  "alpha": 0.0125
+                },
+                {
+                  "question": "Are there bright, nearly white patches of reflected light on the main subject with clearly defined edges against darker surrounding areas?",
+                  "gini": 0.000128,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 13,
+                  "no": 27,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Do any visible lines or contours merge into a neighboring shape without a distinct endpoint or an intervening object covering them?",
+                  "gini": 0.0,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 40,
+                  "no": 0,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                }
+              ],
+              "before": null,
+              "after": null,
+              "fixed": null,
+              "lost": null,
+              "p": null,
+              "cost_usd": 0.10543526,
+              "reason": "No question passed all training checks."
+            },
+            {
+              "k": 3,
+              "seen": 60,
+              "leaf": "r",
+              "examples": 8,
+              "status": "accepted",
+              "chosen": "Does the main subject contain a region of sharply detailed texture directly beside a region of the same material where the texture becomes a smooth smear?",
+              "candidates": [
+                {
+                  "question": "Can you identify at least two distinct objects or parts of objects in the background by their visible outlines and internal details?",
+                  "gini": 0.038653,
+                  "reason": "Did not pass the training chance test",
+                  "carried": true,
+                  "yes": 26,
+                  "no": 34,
+                  "missing": 0,
+                  "training_p": 1.0,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Are small, bright reflections clearly visible within the dark part of both eyes?",
+                  "gini": 0.0075,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 36,
+                  "no": 24,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Is there a patch of shiny skin on the forehead where the reflected light breaks up into many tiny bright flecks?",
+                  "gini": 0.00125,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 12,
+                  "no": 48,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Are at least two adjacent, readable letters visible on a sign, garment, accessory, or other object?",
+                  "gini": 0.044619,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 9,
+                  "no": 51,
+                  "missing": 0,
+                  "training_p": 0.024876,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Does the main subject contain a region of sharply detailed texture directly beside a region of the same material where the texture becomes a smooth smear?",
+                  "gini": 0.093871,
+                  "reason": null,
+                  "carried": false,
+                  "yes": 21,
+                  "no": 39,
+                  "missing": 0,
+                  "training_p": 0.004975,
+                  "alpha": 0.01
+                }
+              ],
+              "before": {
+                "correct": 100,
+                "recall": 1,
+                "fpr": 1,
+                "unanswered": 0
+              },
+              "after": {
+                "correct": 127,
+                "recall": 0.45,
+                "fpr": 0.18,
+                "unanswered": 0
+              },
+              "fixed": 82,
+              "lost": 55,
+              "p": 0.012983,
+              "cost_usd": 0.17033206,
+              "reason": "Beat the constant prediction in the paired test. Later splits must protect both rates."
+            },
+            {
+              "k": 4,
+              "seen": 80,
+              "leaf": "r.n",
+              "examples": 8,
+              "status": "no_valid_split",
+              "chosen": null,
+              "candidates": [
+                {
+                  "question": "Do the lightest areas of the main subject and the shaded areas of that subject both have a yellow or orange tint?",
+                  "gini": 0.010869,
+                  "reason": "Both branches predict the same label",
+                  "carried": false,
+                  "yes": 16,
+                  "no": 36,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Does the background contain several irregular patches of contrasting colors with sharp edges that cannot be traced around a recognizable object?",
+                  "gini": 5e-06,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 3,
+                  "no": 49,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Is there a thin bright line following the outside contour of the main subject for at least a quarter of its visible outline?",
+                  "gini": 0.069255,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 12,
+                  "no": 40,
+                  "missing": 0,
+                  "training_p": 0.014925,
+                  "alpha": 0.0125
+                },
+                {
+                  "question": "Are there areas on the main subject where the shading goes from a bright orange or golden color to nearly black without passing through a gray or brown tone?",
+                  "gini": 0.00874,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 11,
+                  "no": 41,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                }
+              ],
+              "before": null,
+              "after": null,
+              "fixed": null,
+              "lost": null,
+              "p": null,
+              "cost_usd": 0.12259222,
+              "reason": "No question passed all training checks."
+            }
+          ],
+          "sampling": {
+            "scan_cost_usd": 0.00252586,
+            "scan_n": 80,
+            "arms": [
+              {
+                "method": "random",
+                "step": {
+                  "k": 1,
+                  "seen": 80,
+                  "leaf": "r",
+                  "examples": 12,
+                  "status": "accepted",
+                  "chosen": "Are fine surface details rendered as distinct, individually outlined strokes or repeated tapered shapes resembling brushwork?",
+                  "candidates": [
+                    {
+                      "question": "Is the main subject fully contained within the image, with visible background separating it from both the left and right edges?",
+                      "gini": 0.016129,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 18,
+                      "no": 62,
+                      "missing": 0,
+                      "training_p": 0.20398,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Are there fine, irregular grain-like speckles visible across otherwise smooth areas of both the main subject and the background?",
+                      "gini": 0.045,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 40,
+                      "no": 40,
+                      "missing": 0,
+                      "training_p": 0.0199,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Does the image contain areas of nearly solid black shadow directly beside brightly illuminated areas with sharply defined edges?",
+                      "gini": 0.001792,
+                      "reason": "Did not clear the training checks",
+                      "carried": false,
+                      "yes": 18,
+                      "no": 62,
+                      "missing": 0,
+                      "training_p": null,
+                      "alpha": null
+                    },
+                    {
+                      "question": "Are fine surface details rendered as distinct, individually outlined strokes or repeated tapered shapes resembling brushwork?",
+                      "gini": 0.097066,
+                      "reason": null,
+                      "carried": false,
+                      "yes": 19,
+                      "no": 61,
+                      "missing": 0,
+                      "training_p": 0.004975,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Is there a clearly readable printed word of at least four letters on a physical object in the scene?",
+                      "gini": 0.033333,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 5,
+                      "no": 75,
+                      "missing": 0,
+                      "training_p": 0.074627,
+                      "alpha": 0.01
+                    }
+                  ],
+                  "before": {
+                    "correct": 100,
+                    "recall": 1,
+                    "fpr": 1,
+                    "unanswered": 0
+                  },
+                  "after": {
+                    "correct": 135,
+                    "recall": 0.4,
+                    "fpr": 0.05,
+                    "unanswered": 0
+                  },
+                  "fixed": 95,
+                  "lost": 60,
+                  "p": 0.003066,
+                  "cost_usd": 0.07469468,
+                  "reason": "Beat the constant prediction in the paired test. Later splits must protect both rates."
+                },
+                "n": 12,
+                "mean_confidence": 0.903333,
+                "errors": 1,
+                "experiment_id": "texp-20261222T040542-a38309",
+                "cost_usd": 0.07469468,
+                "writer_usd": 0.0167492,
+                "companion_refusals": 0,
+                "final_id": "texp-20261222T040742-fc73e0",
+                "final": {
+                  "correct": 135,
+                  "recall": 0.4,
+                  "fpr": 0.05,
+                  "unanswered": 0,
+                  "cost_usd": 0.00638274,
+                  "wall_s": 14.994
+                }
+              },
+              {
+                "method": "uncertain",
+                "step": {
+                  "k": 1,
+                  "seen": 80,
+                  "leaf": "r",
+                  "examples": 12,
+                  "status": "accepted",
+                  "chosen": "Are there patches of fine texture that merge into short, curved brushstroke-like streaks on the main subject?",
+                  "candidates": [
+                    {
+                      "question": "Are there small, sharply defined white reflections in both eyes that match in shape and position within the eyes?",
+                      "gini": 0.011429,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 10,
+                      "no": 70,
+                      "missing": 0,
+                      "training_p": 0.293532,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Is fine, randomly scattered grain visible across both the main subject and a smooth area of the background?",
+                      "gini": 0.001792,
+                      "reason": "Did not clear the training checks",
+                      "carried": false,
+                      "yes": 18,
+                      "no": 62,
+                      "missing": 0,
+                      "training_p": null,
+                      "alpha": null
+                    },
+                    {
+                      "question": "Are there patches of fine texture that merge into short, curved brushstroke-like streaks on the main subject?",
+                      "gini": 0.097701,
+                      "reason": null,
+                      "carried": false,
+                      "yes": 51,
+                      "no": 29,
+                      "missing": 0,
+                      "training_p": 0.004975,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Does the lower lip show several distinct bright highlights separated by fine vertical creases?",
+                      "gini": 0.003472,
+                      "reason": "Did not clear the training checks",
+                      "carried": false,
+                      "yes": 8,
+                      "no": 72,
+                      "missing": 2,
+                      "training_p": null,
+                      "alpha": null
+                    },
+                    {
+                      "question": "Do any visible hair strands split into branches or merge together into a single thicker strand away from the scalp?",
+                      "gini": 0.0,
+                      "reason": "Did not clear the training checks",
+                      "carried": false,
+                      "yes": 0,
+                      "no": 80,
+                      "missing": 0,
+                      "training_p": null,
+                      "alpha": null
+                    }
+                  ],
+                  "before": {
+                    "correct": 100,
+                    "recall": 1,
+                    "fpr": 1,
+                    "unanswered": 0
+                  },
+                  "after": {
+                    "correct": 129,
+                    "recall": 0.74,
+                    "fpr": 0.45,
+                    "unanswered": 0
+                  },
+                  "fixed": 55,
+                  "lost": 26,
+                  "p": 0.000844,
+                  "cost_usd": 0.2000191,
+                  "reason": "Beat the constant prediction in the paired test. Later splits must protect both rates."
+                },
+                "n": 12,
+                "mean_confidence": 0.748333,
+                "errors": 2,
+                "experiment_id": "texp-20261222T040635-b00666",
+                "cost_usd": 0.2000191,
+                "writer_usd": 0.156784,
+                "companion_refusals": 5,
+                "final_id": "texp-20261222T040757-f57396",
+                "final": {
+                  "correct": 129,
+                  "recall": 0.74,
+                  "fpr": 0.45,
+                  "unanswered": 0,
+                  "cost_usd": 0.00644274,
+                  "wall_s": 15.813
+                }
+              }
+            ]
+          },
+          "experiment_id": "texp-20261222T040239-109fee",
+          "cost_usd": 0.41810174,
+          "writer_usd": 0.3482416,
+          "companion_refusals": 0
+        },
+        {
+          "model": "decisions/gemini-decision-2",
+          "direct_id": "texp-20261222T040215-e07720",
+          "final_id": "texp-20261222T040451-d6692a",
+          "direct_question": "Is this image AI-generated (made by a generative image model) rather than a real photograph?",
+          "direct": {
+            "correct": 177,
+            "recall": 0.82,
+            "fpr": 0.05,
+            "unanswered": 0,
+            "cost_usd": 0.0237492,
+            "wall_s": 38.104
+          },
+          "final": {
+            "correct": 100,
+            "recall": 1.0,
+            "fpr": 1.0,
+            "unanswered": 0,
+            "cost_usd": 0.0,
+            "wall_s": 0.004
+          },
+          "fixed": 18,
+          "lost": 95,
+          "nodes": [
+            {
+              "id": "r",
+              "label": "gen_ai",
+              "question": null
+            }
+          ],
+          "steps": [
+            {
+              "k": 1,
+              "seen": 20,
+              "leaf": "r",
+              "examples": 8,
+              "status": "no_valid_split",
+              "chosen": null,
+              "candidates": [
+                {
+                  "question": "Does a human face occupy at least half the image height, with both eyes and the mouth visible?",
+                  "gini": 0.100833,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 12,
+                  "no": 8,
+                  "missing": 0,
+                  "training_p": 0.064677,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Are there individual stray hairs extending beyond the main outline of the hair and visibly crossing the background?",
+                  "gini": 0.051717,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 11,
+                  "no": 9,
+                  "missing": 0,
+                  "training_p": 0.218905,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Does visible facial skin show fine pores, small spots, or shallow creases that vary across the cheeks or forehead?",
+                  "gini": 0.003232,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 9,
+                  "no": 11,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Is the main subject entirely contained within the image, with visible background separating it from all four edges?",
+                  "gini": 0.01125,
+                  "reason": "Both branches predict the same label",
+                  "carried": false,
+                  "yes": 4,
+                  "no": 16,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Are multiple individually distinguishable teeth visible with differences in their widths, spacing, or alignment?",
+                  "gini": 0.106374,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 7,
+                  "no": 13,
+                  "missing": 0,
+                  "training_p": 0.074627,
+                  "alpha": 0.01
+                }
+              ],
+              "before": null,
+              "after": null,
+              "fixed": null,
+              "lost": null,
+              "p": null,
+              "cost_usd": 0.1030771,
+              "reason": "No question passed all training checks."
+            },
+            {
+              "k": 2,
+              "seen": 40,
+              "leaf": "r",
+              "examples": 8,
+              "status": "skipped",
+              "chosen": "Does the background consist entirely of smooth color gradients or cloudy patches with no identifiable objects?",
+              "candidates": [
+                {
+                  "question": "Are multiple individually distinguishable teeth visible with differences in their widths, spacing, or alignment?",
+                  "gini": 0.041667,
+                  "reason": "Did not pass the training chance test",
+                  "carried": true,
+                  "yes": 10,
+                  "no": 30,
+                  "missing": 0,
+                  "training_p": 0.507463,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Does the background consist entirely of smooth color gradients or cloudy patches with no identifiable objects?",
+                  "gini": 0.106765,
+                  "reason": null,
+                  "carried": false,
+                  "yes": 6,
+                  "no": 34,
+                  "missing": 0,
+                  "training_p": 0.00995,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Are there patches of nearly white glare on the main subject with a clearly defined boundary against a darker area of the same surface?",
+                  "gini": 0.040022,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 7,
+                  "no": 33,
+                  "missing": 0,
+                  "training_p": 0.134328,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Does a visible row of repeated shapes contain an element that merges into its neighbor or has a broken outline while adjacent elements have complete outlines?",
+                  "gini": 0.02,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 4,
+                  "no": 36,
+                  "missing": 0,
+                  "training_p": 0.288557,
+                  "alpha": 0.01
+                },
+                {
+                  "question": "Is there a dark or light halo tracing the outside of the main subject's outline against the background for at least a quarter of that outline?",
+                  "gini": 0.031842,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 2,
+                  "no": 38,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                }
+              ],
+              "before": {
+                "correct": 100,
+                "recall": 1,
+                "fpr": 1,
+                "unanswered": 0
+              },
+              "after": {
+                "correct": 97,
+                "recall": 0.31,
+                "fpr": 0.34,
+                "unanswered": 0
+              },
+              "fixed": 66,
+              "lost": 69,
+              "p": 0.634605,
+              "cost_usd": 0.1739308,
+              "reason": "Did not beat the constant prediction in the paired test."
+            },
+            {
+              "k": 3,
+              "seen": 60,
+              "leaf": "r",
+              "examples": 8,
+              "status": "no_valid_split",
+              "chosen": null,
+              "candidates": [
+                {
+                  "question": "Are multiple individually distinguishable teeth visible with differences in their widths, spacing, or alignment?",
+                  "gini": 0.006111,
+                  "reason": "Did not clear the training checks",
+                  "carried": true,
+                  "yes": 16,
+                  "no": 44,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Are there at least two adjacent printed or handwritten letters that can each be identified clearly?",
+                  "gini": 0.035919,
+                  "reason": "Did not pass the training chance test",
+                  "carried": false,
+                  "yes": 8,
+                  "no": 52,
+                  "missing": 0,
+                  "training_p": 0.075,
+                  "alpha": 0.008333
+                },
+                {
+                  "question": "Does the main subject contain a shadowed area that is nearly black and shows no distinguishable surface detail beside a brightly lit area of the same material?",
+                  "gini": 0.009642,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 1,
+                  "no": 59,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Is fine irregular grain visible across both a smooth area of the main subject and a blurred area of the background?",
+                  "gini": 0.007061,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 23,
+                  "no": 37,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Are there sharply defined fine details that turn into broad, smeared strokes within the same continuous surface, without a change in its distance from the viewer?",
+                  "gini": 0.019617,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 2,
+                  "no": 58,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Are both pupils clearly visible with a small bright reflection in each at approximately the same position relative to the pupil center?",
+                  "gini": 0.000808,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 27,
+                  "no": 33,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                }
+              ],
+              "before": null,
+              "after": null,
+              "fixed": null,
+              "lost": null,
+              "p": null,
+              "cost_usd": 0.1280705,
+              "reason": "No question passed all training checks."
+            },
+            {
+              "k": 4,
+              "seen": 80,
+              "leaf": "r",
+              "examples": 8,
+              "status": "no_valid_split",
+              "chosen": null,
+              "candidates": [
+                {
+                  "question": "Are there at least two adjacent printed or handwritten letters that can each be identified clearly?",
+                  "gini": 0.03125,
+                  "reason": "Did not pass the training chance test",
+                  "carried": true,
+                  "yes": 8,
+                  "no": 72,
+                  "missing": 0,
+                  "training_p": 1.0,
+                  "alpha": 0.008333
+                },
+                {
+                  "question": "Are there at least two distinct background objects whose shapes can be recognized despite any blur?",
+                  "gini": 0.008658,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 14,
+                  "no": 66,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Are there several small, separate bright highlights scattered across the forehead, nose, or cheeks?",
+                  "gini": 0.0,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 0,
+                  "no": 80,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Are individual eyelashes sharply distinguishable while the skin immediately below the same eye lacks sharply defined fine lines or spots?",
+                  "gini": 0.004615,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 15,
+                  "no": 65,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Do at least three separate background highlights appear as round or oval discs with soft edges?",
+                  "gini": 0.0,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 6,
+                  "no": 74,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                },
+                {
+                  "question": "Does a visible eye have a sharply outlined dark iris while the adjacent edge of the nose or ear is visibly out of focus?",
+                  "gini": 0.0,
+                  "reason": "Did not clear the training checks",
+                  "carried": false,
+                  "yes": 0,
+                  "no": 80,
+                  "missing": 0,
+                  "training_p": null,
+                  "alpha": null
+                }
+              ],
+              "before": null,
+              "after": null,
+              "fixed": null,
+              "lost": null,
+              "p": null,
+              "cost_usd": 0.1382276,
+              "reason": "No question passed all training checks."
+            }
+          ],
+          "sampling": {
+            "scan_cost_usd": 0.0095056,
+            "scan_n": 80,
+            "arms": [
+              {
+                "method": "random",
+                "step": {
+                  "k": 1,
+                  "seen": 80,
+                  "leaf": "r",
+                  "examples": 12,
+                  "status": "no_valid_split",
+                  "chosen": null,
+                  "candidates": [
+                    {
+                      "question": "Does the main subject have sharply defined outer edges together with broad areas of smoothly blended shading that lack fine surface texture?",
+                      "gini": 0.003472,
+                      "reason": "Did not clear the training checks",
+                      "carried": false,
+                      "yes": 8,
+                      "no": 72,
+                      "missing": 0,
+                      "training_p": null,
+                      "alpha": null
+                    },
+                    {
+                      "question": "Is fine, irregular grain visible across both the main subject and an otherwise plain area of the background?",
+                      "gini": 0.044803,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 18,
+                      "no": 62,
+                      "missing": 0,
+                      "training_p": 0.014925,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Are there visible brushstroke-like marks or thin drawn outlines tracing the contours of objects?",
+                      "gini": 0.006579,
+                      "reason": "Did not clear the training checks",
+                      "carried": false,
+                      "yes": 4,
+                      "no": 76,
+                      "missing": 0,
+                      "training_p": null,
+                      "alpha": null
+                    },
+                    {
+                      "question": "Does the image contain at least two clearly readable words printed on a physical object in the scene?",
+                      "gini": 0.026316,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 4,
+                      "no": 76,
+                      "missing": 0,
+                      "training_p": 0.119403,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Are there regions of nearly solid black directly adjacent to brightly illuminated regions of the main subject, with little visible detail remaining in the black regions?",
+                      "gini": 0.019562,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 9,
+                      "no": 71,
+                      "missing": 0,
+                      "training_p": 0.129353,
+                      "alpha": 0.01
+                    }
+                  ],
+                  "before": null,
+                  "after": null,
+                  "fixed": null,
+                  "lost": null,
+                  "p": null,
+                  "cost_usd": 0.1482756,
+                  "reason": "No question passed all training checks."
+                },
+                "n": 12,
+                "mean_confidence": 0.876591,
+                "errors": 0,
+                "experiment_id": "texp-20261222T040542-be52b6",
+                "cost_usd": 0.1482756,
+                "writer_usd": 0.136954,
+                "companion_refusals": 0
+              },
+              {
+                "method": "uncertain",
+                "step": {
+                  "k": 1,
+                  "seen": 80,
+                  "leaf": "r",
+                  "examples": 12,
+                  "status": "no_valid_split",
+                  "chosen": null,
+                  "candidates": [
+                    {
+                      "question": "Is there a human face shown in close-up with visible pores, fine creases, or small skin blemishes?",
+                      "gini": 0.015556,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 45,
+                      "no": 35,
+                      "missing": 0,
+                      "training_p": 0.228856,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Are individual loose strands of human hair visible crossing the forehead or extending beyond the main outline of the hair?",
+                      "gini": 0.020833,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 32,
+                      "no": 48,
+                      "missing": 0,
+                      "training_p": 0.129353,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Does a single human face occupy more than half of the picture vertically, with both eyes and the mouth visible?",
+                      "gini": 0.031969,
+                      "reason": "Did not pass the training chance test",
+                      "carried": false,
+                      "yes": 46,
+                      "no": 34,
+                      "missing": 0,
+                      "training_p": 0.064677,
+                      "alpha": 0.01
+                    },
+                    {
+                      "question": "Is most of the main subject outlined by a thin bright or dark fringe that contrasts with both the subject and the adjacent background?",
+                      "gini": 0.006329,
+                      "reason": "Did not clear the training checks",
+                      "carried": false,
+                      "yes": 1,
+                      "no": 79,
+                      "missing": 0,
+                      "training_p": null,
+                      "alpha": null
+                    },
+                    {
+                      "question": "Does the main subject contain large patches of intensely saturated orange, electric blue, or purple alongside nearly black shadows?",
+                      "gini": 0.006579,
+                      "reason": "Did not clear the training checks",
+                      "carried": false,
+                      "yes": 4,
+                      "no": 76,
+                      "missing": 0,
+                      "training_p": null,
+                      "alpha": null
+                    }
+                  ],
+                  "before": null,
+                  "after": null,
+                  "fixed": null,
+                  "lost": null,
+                  "p": null,
+                  "cost_usd": 0.1413656,
+                  "reason": "No question passed all training checks."
+                },
+                "n": 12,
+                "mean_confidence": 0.637318,
+                "errors": 6,
+                "experiment_id": "texp-20261222T040635-ee70c7",
+                "cost_usd": 0.1413656,
+                "writer_usd": 0.130004,
+                "companion_refusals": 0
+              }
+            ]
+          },
+          "experiment_id": "texp-20261222T040239-eeddc3",
+          "cost_usd": 0.543306,
+          "writer_usd": 0.448046,
+          "companion_refusals": 0
+        }
+      ],
+      "cost_usd": 1.6030422
+    }
+  ]
+}

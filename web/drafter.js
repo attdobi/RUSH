@@ -12,7 +12,7 @@
   const panel = rows => Array.isArray(rows) ? rows.find(row => row?.model === 'panel') : undefined;
   const scored = rows => ['caught', 'false_alarms'].every(key => count(panel(rows)?.[key]) && panel(rows)[key] <= 100);
   const studies = new Map([
-    [20, '2 batches of 40'], [19, '5 batches of 16'],
+    [21, '5 batches of 40'], [20, '2 batches of 40'], [19, '5 batches of 16'],
     [18, 'Labels only'], [17, 'Labels and visual cues'],
     [16, 'Focused batches'], [15, 'Mixed batches'], [14, 'First growth trial']
   ]);
@@ -23,12 +23,12 @@
     const response = await fetch(url.href, {mode: 'same-origin'});
     if (!response.ok) throw new Error('Unavailable');
     const data = await response.json();
-    const schema = name === 'cold-wide' ? 'cold-start' : name;
+    const schema = ['cold-wide','cold-expanded'].includes(name) ? 'cold-start' : name;
     if (data?.schema !== `rush.${schema}/1` || data.area !== 'Generative_AI') throw new Error('Wrong report');
     return data;
   }
 
-  const coldStart = number => number === 19 || number === 20;
+  const coldStart = number => [19,20,21].includes(number);
   const paired = number => number === 17 || number === 18;
   const judges = new Map([
     ['openai/gpt-6-luna-low', 'GPT-6 Luna (low)'],
@@ -99,7 +99,7 @@
   // A stopped trial can expose its completed prefix only. Missing steps in a
   // finished trial are an incomplete record, never evidence of rejected edits.
   function valid(run, number) {
-    const batchSize = number === 20 ? 40 : 16;
+    const batchSize = number >= 20 ? 40 : 16;
     const stepCount = number === 20 ? 2 : 5;
     if (run?.run_number !== number || run.area !== 'Generative_AI' || run.train_batch !== batchSize
         || !Array.isArray(run.steps) || !text(run.final_version)) return false;
@@ -263,11 +263,12 @@
     host.innerHTML = '<p role="status">Loading the drafter instructions and training results…</p>';
     try {
       // One unavailable archive must not hide the current study or its own instructions.
-      const [prompts, growth, batches, brief, cold, wide] = await Promise.all(
-        ['drafter', 'kg-growth', 'focused-batches', 'brief-study', 'cold-start', 'cold-wide'].map(name => read(name).catch(() => null))
+      const [prompts, growth, batches, brief, cold, wide, expanded] = await Promise.all(
+        ['drafter', 'kg-growth', 'focused-batches', 'brief-study', 'cold-start', 'cold-wide', 'cold-expanded'].map(name => read(name).catch(() => null))
       );
       const arms = Array.isArray(batches?.arms) ? batches.arms : [];
       const runs = [];
+      if (valid(expanded, 21)) runs.push(expanded);
       if (valid(wide, 20)) runs.push(wide);
       if (valid(cold, 19)) runs.push(cold);
       if (brief?.n === 200 && text(prompts?.contrastive)) {

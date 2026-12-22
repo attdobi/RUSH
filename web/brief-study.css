@@ -76,3 +76,10 @@
   #coldGraph .cg-grid :is(td,th) {padding:5px 0;min-width:0}
   #coldGraph .cg-grid th:last-child {width:28px}
 }
+
+#coldGraph #cgImpact table {display:table; min-width:0; width:100%; max-width:42rem; border-collapse:collapse; font-size:clamp(13px,3.5vw,15px); font-variant-numeric:tabular-nums}
+#coldGraph #cgImpact table :is(th,td) {min-width:0; text-transform:none; letter-spacing:normal; font:inherit; font-weight:500; padding:7px 1px; text-align:right; border-bottom:1px solid var(--line)}
+#coldGraph #cgImpact table th:first-child {text-align:left}
+#coldGraph #cgImpact table thead th {font-weight:620}
+#cgImpact td:nth-child(4) {color:var(--good-ink)}
+#cgImpact td:last-child {color:var(--risk-ink)}

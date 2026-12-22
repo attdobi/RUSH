@@ -1,9 +1,11 @@
 """Exercise fixed development schedules without any image or provider access."""
 import hashlib
+import json
 
 import pytest
 
 from pipeline.runner import parse_batch_size_for
+from pipeline.experiment.split_plan import SCHEMA, plan_fingerprint
 from pipeline.web import _safety, run_registry, study
 from scripts.run_experiment import parse_args
 
@@ -24,7 +26,9 @@ def test_preset_plan(preset, batch, monkeypatch, tmp_path):
     args = parse_args(state["argv"][3:])
     assert state["experiment_config"]["study_batch_n"] == batch
     assert args.manifest == study.GENAI_PORTABLE_MANIFEST
-    assert args.split_plan == study.PLAN and args.seed == 42
+    assert args.split_plan == study.ACTIVE_PLAN and args.seed == 42
+    assert args.split_plan.name == "GenAI-strict-80-200.json"
+    assert str(study.PLAN) not in state["argv"]
     assert args.batch_n == batch and args.batch_n * args.k_max == 80
     assert args.test_n == 200 and args.test_mode == "fixed"
     assert args.drafter_context == "text_and_images"
@@ -73,23 +77,50 @@ def test_mismatched_controls_fail_closed(preset, change):
         _safety.validate_experiment_payload({**preset, **change})
 
 
+def test_study_identities_are_distinct():
+    assert study.PLAN.name == "GenAI-development-80-200.json"
+    assert study.FINGERPRINT == "a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9"
+    assert study.ACTIVE_FINGERPRINT == "90e44963b5f71024ed9ab88b3cd5a2fa1223fe8925c582ea50ff7d5968ffb899"
+
+
 def test_release_never_falls_back_to_a_different_split(monkeypatch, tmp_path):
-    monkeypatch.setattr(study, "PLAN", tmp_path / "missing.json")
+    monkeypatch.setattr(study, "PLAN", tmp_path / study.PLAN.name)
+    monkeypatch.setattr(study, "ACTIVE_PLAN", tmp_path / study.ACTIVE_PLAN.name)
     monkeypatch.setattr(study, "GENAI_PORTABLE_MANIFEST", tmp_path / "manifest")
-    assert not study.available("Generative_AI")
     study.GENAI_PORTABLE_MANIFEST.write_text("test")
     monkeypatch.setattr(study, "MANIFEST_HASH", hashlib.sha256(b"test").hexdigest())
-    plan = {"development_only": True, "fingerprint": study.FINGERPRINT}
-    monkeypatch.setattr(study, "load_split_plan", lambda *_: plan)
-    assert study.available("Generative_AI")
-    assert not study.available("MNIST_Digits")
-    plan["development_only"] = False
-    assert not study.available("Generative_AI")
-    plan.update(development_only=True, fingerprint="other")
-    assert not study.available("Generative_AI")
-    plan["fingerprint"] = study.FINGERPRINT
+    monkeypatch.setattr(_safety, "_dev_golden_pool_n", lambda area: 300)
+    area = "Generative_AI"
+    old = dict(schema=SCHEMA, area=area, seed=42, validation_split="holdout", development_only=True,
+               fit_ids=[f"old{i}" for i in range(80)], gate_ids=[f"gate{i}" for i in range(200)],
+               validation_ids=["locked"])
+    active = dict(old, fit_ids=[f"new{i}" for i in range(80)])
+    for plan in (old, active):
+        plan["fingerprint"] = plan_fingerprint(plan)
+    monkeypatch.setattr(study, "FINGERPRINT", old["fingerprint"])
+    monkeypatch.setattr(study, "ACTIVE_FINGERPRINT", active["fingerprint"])
+    study.PLAN.write_text(json.dumps(old))
+    assert study.archived_available(area)
+    assert not study.available(area) and not study.schedules(area)
+
+    study.ACTIVE_PLAN.write_text(json.dumps(active))
+    assert study.available(area) and not study.available("MNIST_Digits")
+    requests = [_safety.validate_experiment_payload(dict(area=area, study_batch_n=n, live=False))
+                for n in study.SCHEDULES]
+    registry = run_registry.RunRegistry(tmp_path)
+    monkeypatch.setattr(registry, "_spawn_and_monitor", lambda *_: pytest.fail("unexpected launch"))
+    for bad in (old, dict(active, development_only=False), dict(active, fit_ids=old["fit_ids"])):
+        study.ACTIVE_PLAN.write_text(json.dumps(bad))
+        assert study.archived_available(area) and not study.schedules(area)
+        for request in requests:
+            with pytest.raises(_safety.APIError):
+                registry.start_experiment_job(request)
+
+    study.ACTIVE_PLAN.write_text(json.dumps(active))
+    study.PLAN.unlink()
+    assert study.available(area) and not study.archived_available(area)
     study.GENAI_PORTABLE_MANIFEST.write_text("other")
-    assert not study.available("Generative_AI")
+    assert not study.available(area)
 
 
 def test_number_reserved_by_a_summary_only_run(preset, tmp_path, monkeypatch):

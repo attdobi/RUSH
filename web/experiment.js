@@ -2615,7 +2615,9 @@
     if (!anchors || !anchors.length) {
       return '<p class="hint">No anchor records stored for this iteration.</p>';
     }
+    const trace = window.rushTrace;
     const cards = anchors.map((a, i) => {
+      const info = trace?.stats(a.votes || [], a.sme_truth);
       evidenceIndex[String(a.image_id)] = a;
       const votes = (a.votes || []).map((v) => {
         const wrong = v.label !== a.sme_truth;
@@ -2629,7 +2631,9 @@
           <span class="hx-thumb-fallback" aria-hidden="true">${icon('image')}<small>No image</small></span>
         </button>`;
       const meta = [a.misalignment_type, a.severity].filter(Boolean).map((part) => String(part).replace(/_/g, ' ')).join(' · ');
-      return `<figure class="experiment-anchor-card">
+      return `<figure class="experiment-anchor-card" data-position="${i}"
+        data-difficulty="${info?.difficulty ?? ''}" data-confidence="${info?.confidence ?? ''}" data-consensus="${info?.consensus ?? ''}">
+        ${info?.n ? `<small class="hx-difficulty">Difficulty ${info.difficulty==null?'—':Math.round(info.difficulty)} · ${info.top}/${info.n} agree · ${info.confidence==null?'—':Math.round(100*info.confidence)+'%'} mean confidence</small>` : ''}
         ${thumb}
         <figcaption>
           <span class="hx-anchor-truth"><i>truth</i><strong>${esc(a.sme_truth)}</strong></span>
@@ -2640,8 +2644,22 @@
         <div class="experiment-anchor-votes">${votes}</div>
       </figure>`;
     }).join('');
-    return `<div class="experiment-anchor-grid">${cards}</div>`;
+    const sort = trace && anchors.length>1 ? `<label class="hx-sort">Sort images
+        <select data-sort-images>${['id','difficulty','consensus','confidence'].map(k=>`<option value="${k}">${trace.keys[k]}</option>`).join('')}</select></label>
+        <details class="hx-sort-help"><summary>How is difficulty measured?</summary><p>${trace.explanation} A dash means a score is missing.</p></details>` : '';
+    return `<div data-image-list>${sort}<div class="experiment-anchor-grid">${cards}</div></div>`;
   }
+
+  document.addEventListener('change', (event) => {
+    const select = event.target;
+    if (!select.matches?.('[data-sort-images]')) return;
+    const grid = select.closest('[data-image-list]').querySelector('.experiment-anchor-grid');
+    const rows = Array.from(grid.children, card => {
+      const read = key => card.dataset[key] === '' ? null : Number(card.dataset[key]);
+      return {card, id:read('position'), difficulty:read('difficulty'), confidence:read('confidence'), consensus:read('consensus')};
+    });
+    grid.append(...window.rushTrace.order(rows, select.value).map(row=>row.card));
+  });
 
   document.addEventListener('error', (event) => {
     const img = event.target;

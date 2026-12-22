@@ -9,8 +9,12 @@ from pipeline.experiment.split_plan import load_split_plan
 from pipeline.io_paths import GENAI_PORTABLE_MANIFEST, REPO_ROOT
 from pipeline.web.demo_area import DEFAULT_POLICY_AREA
 
+# Historical report builders reproduce their original roles. The hosted
+# presets use only the newer split checked against the role archive.
 PLAN = REPO_ROOT / "data/split-plans/local/GenAI-development-80-200.json"
 FINGERPRINT = "a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9"
+ACTIVE_PLAN = PLAN.with_name("GenAI-strict-80-200.json")
+ACTIVE_FINGERPRINT = "90e44963b5f71024ed9ab88b3cd5a2fa1223fe8925c582ea50ff7d5968ffb899"
 MANIFEST_HASH = "876e4a9c2cdea869b5066b3d9557f33184c736424e14a4ba53a85982d5352584"
 COLD_SEED = Path(__file__).resolve().parents[2] / "policy-graph/Generative_AI/v0.0"
 COLD_BATCH = 16
@@ -24,17 +28,26 @@ HAIKU = "anthropic/claude-haiku-5-5-low"
 PANEL = (LUNA, GEMINI_35, HAIKU)
 
 
-def available(area: str) -> bool:
-    """Hide a missing study. Never fall back to a fresh draw on launch."""
+def _verified(area: str, path: Path, fingerprint: str) -> bool:
     if area != DEFAULT_POLICY_AREA:
         return False
     try:
-        plan = load_split_plan(PLAN)
+        plan = load_split_plan(path)
         return (plan.get("development_only") is True
-                and plan.get("fingerprint") == FINGERPRINT
+                and plan.get("fingerprint") == fingerprint
                 and hashlib.sha256(GENAI_PORTABLE_MANIFEST.read_bytes()).hexdigest() == MANIFEST_HASH)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return False
+
+
+def available(area: str) -> bool:
+    """Hide missing hosted studies. Never fall back to a historical draw."""
+    return _verified(area, ACTIVE_PLAN, ACTIVE_FINGERPRINT)
+
+
+def archived_available(area: str) -> bool:
+    """Check the historical split independently for offline report rebuilds."""
+    return _verified(area, PLAN, FINGERPRINT)
 
 
 def schedules(area: str) -> tuple[int, ...]:
@@ -82,7 +95,7 @@ def worker_options(n: int) -> dict:
 
 
 def arguments(n: int) -> list[str]:
-    argv = ["--manifest", str(GENAI_PORTABLE_MANIFEST), "--split-plan", str(PLAN)]
+    argv = ["--manifest", str(GENAI_PORTABLE_MANIFEST), "--split-plan", str(ACTIVE_PLAN)]
     for name, value in worker_options(n).items():
         argv.append("--" + name.replace("_", "-"))
         if value is not True:

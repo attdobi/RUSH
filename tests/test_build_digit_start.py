@@ -168,3 +168,78 @@ def test_child_ledger_rejects_wrong_cost_group_image_and_study(tmp_path, monkeyp
         with pytest.raises(ValueError):
             collect()
         target[key] = old
+
+
+def expanded_plan():
+    from pipeline.experiment.split_plan import SCHEMA, plan_fingerprint
+
+    plan = dict(schema=SCHEMA, area=audit.AREA, development_only=True, seed=42,
+                pool_split="dev_golden", validation_split="validation",
+                fit_ids=[f"fit-{i}" for i in range(200)], gate_ids=[f"gate-{i}" for i in range(200)],
+                validation_ids=[f"locked-{i}" for i in range(1000)],
+                leak_checks=dict(sha256_disjoint=True, base=audit.PLAN, id_and_source_history=True,
+                                 retained_gate=148, retained_original_fit=38, historical_fit_in_gate=0,
+                                 historical_gate_in_fit=0, protected_role_overlap=0))
+    plan["fingerprint"] = plan_fingerprint(plan)
+    return plan
+
+
+def test_expanded_plan_checks_history_separately_from_role_membership(monkeypatch):
+    plan = expanded_plan()
+    monkeypatch.setattr(audit, "EXPANDED_PLAN", plan["fingerprint"])
+    audit.check_plan(plan, expanded=True)
+    groups = audit.development_batches(plan, batch_n=40, steps=5, seed=42)
+    assert [len(g) for g in groups] == [40] * 5
+    assert sorted(i for group in groups for i in group) == sorted(plan["fit_ids"])
+    with pytest.raises(ValueError, match="plan"):
+        audit.check_plan(plan)
+    for name, value in (("historical_fit_in_gate", 1), ("historical_gate_in_fit", 1),
+                        ("protected_role_overlap", 1), ("id_and_source_history", False), ("retained_gate", 200)):
+        invalid = dict(plan, leak_checks={**plan["leak_checks"], name: value})
+        with pytest.raises(ValueError, match="Historical"):
+            audit.check_plan(invalid, expanded=True)
+    plan["fit_ids"][0] = plan["gate_ids"][0]
+    with pytest.raises(ValueError, match="leaks"):
+        audit.check_plan(plan, expanded=True)
+
+
+def test_expanded_run_and_draft_pins_are_separate(tmp_path, monkeypatch):
+    (tmp_path / "digits").mkdir()
+    pointer = tmp_path / "digits" / "id"
+    for expanded, wrong in ((False, audit.EXPANDED_RUN), (True, audit.RUN)):
+        pointer.write_text(wrong)
+        with pytest.raises(ValueError, match="Wrong experiment"):
+            audit.DigitStart(tmp_path, expanded=expanded)
+    (tmp_path / "agents").mkdir()
+    raw = "synthetic response"
+    (tmp_path / "agents" / "k1-drafter.json").write_text(json.dumps(dict(messages=[], raw_response=raw)))
+    monkeypatch.setattr(audit, "REVIEWED", {(1, 1): audit.digest(raw)})
+    with pytest.raises(ValueError, match="Unreviewed"):
+        audit.reviewed_rule(tmp_path, tmp_path, 1, 1, [], expanded=True)
+
+
+def test_two_closed_steps_cannot_complete_five_step_run():
+    runner = object.__new__(audit.DigitStart)
+    runner.planned_steps = 5
+    runner.state = dict(status="completed", cycles=[dict(k=k) for k in range(3)])
+    with pytest.raises(ValueError, match="Incomplete"):
+        runner.report()
+
+
+def test_perfect_majority_cannot_pass_screen_even_when_one_judge_improves(monkeypatch):
+    runner = object.__new__(audit.DigitStart)
+    runner.expanded, runner.run = True, audit.EXPANDED_RUN
+    runner.version, runner.folder = audit.BASE, None
+    runner.truth = {str(i): str(i % 10) for i in range(40)}
+    before, after = readings(runner.truth), readings(runner.truth)
+    before[0]["label"] = "7"
+    runner.train_costs = None
+    runner.passes = [dict(cost_usd=.01, costs=None)]
+    runner.read = lambda *a, **kw: after
+    monkeypatch.setattr(audit, "reviewed_rule", lambda *a, **kw: {})
+    result = audit.exp.screen_draft_rule(audit.comparison(before, after, runner.truth), **audit.TOLERANCE)
+    entry = dict(run_id="test", attempt=1, cost_usd=.01, **result)
+    screen = runner.screen(dict(k=3), set(runner.truth), before, entry)
+    assert not screen["passed"] and screen["fixed"] == screen["newly_wrong"] == 0
+    assert screen["rows"][1]["fixed"] == 1
+    assert "40/40" in screen["reason"]

@@ -473,3 +473,9 @@ main #experiment .digit-matrix .dm-grid td.dm-hot {background:var(--risk-ink);co
   #experiment .dm-totals div {font-size:12px}
   main #experiment .digit-matrix table.dm-grid {border-spacing:1px}
 }
+
+.hx-sort {display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-weight:600}
+.hx-sort select {max-width:100%; padding:8px 12px; min-height:42px; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; font:inherit}
+.hx-sort-help {margin:8px 0 16px; font-size:15px; line-height:1.5}
+.hx-sort-help summary {color:var(--accent); cursor:pointer}
+.hx-difficulty {grid-column:1/-1; font-size:14px; line-height:1.4; font-variant-numeric:tabular-nums}

@@ -41,7 +41,7 @@ def records(path):
 
 def frozen_inputs(home):
     """Verify identity and label polarity before opening any study predictions."""
-    require(study.available(AREA), "The original development plan and manifest are required")
+    require(study.archived_available(AREA), "The original development plan and manifest are required")
     plan = study.load_split_plan(study.PLAN)
     fit, gate, protected = (set(plan[k + "_ids"]) for k in ("fit", "gate", "validation"))
     require(plan["area"] == AREA and plan["leak_checks"]["sha256_disjoint"]

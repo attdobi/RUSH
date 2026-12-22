@@ -152,7 +152,7 @@ def test_invalid_split_stops_before_loading_images(tmp_path, monkeypatch, overla
                 validation_ids=[300], leak_checks={"sha256_disjoint": overlap != "hash"})
     if overlap != "hash":
         plan[overlap + "_ids"][0] = 0
-    monkeypatch.setattr(audit.study, "available", lambda area: True)
+    monkeypatch.setattr(audit.study, "archived_available", lambda area: True)
     monkeypatch.setattr(audit.study, "load_split_plan", lambda path: plan)
     with pytest.raises(ValueError, match="split"):
         audit.frozen_inputs(tmp_path)

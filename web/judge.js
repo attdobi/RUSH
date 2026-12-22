@@ -54,7 +54,7 @@
   function render(host, t, data) {
     if (t.schema !== 'rush.judge-prompts/1') throw new Error('Unknown template');
     if (demo === 'mnist') {
-      host.innerHTML = '<h3>Digit judge</h3><p><strong>Simple base prompt · Run 14</strong></p><blockquote>Review the image and return the digit in the image (0–9).</blockquote><p>Each judge returned a digit, confidence and a short visual cue. <a href="#lab-graph">See the exact instructions, proposed rules and confusion matrix →</a></p><h4>Earlier digit policies</h4><p>The template marks where the chosen policy goes.</p>' +
+      host.innerHTML = '<h3>Digit judge</h3><p><strong>Simple base prompt · Run 15</strong></p><blockquote>Review the image and return the digit in the image (0–9).</blockquote><p>Each judge returned a digit, confidence and a short visual cue. <a href="#lab-graph">See the exact instructions, proposed rules and confusion matrix →</a></p><h4>Earlier digit policies</h4><p>The template marks where the chosen policy goes.</p>' +
         details('Read the batch instructions',t.mnist.system + '\n\n' + t.mnist.user);
       return;
     }
