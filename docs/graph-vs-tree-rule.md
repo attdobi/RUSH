@@ -15,13 +15,16 @@ One graph and one tree are named in advance. Both use the GenAI images, both are
 | Images | 400 training in 5 steps of 80, 1,000 validation | The same images in the same order |
 | What the drafter sees | Images, correct labels, and Luna's label, confidence and short reason | The same |
 | Drafts per step | Up to 3, one idea each, with feedback after each failure | The same |
-| Check before validation | All training images seen so far | The same |
+| Check before validation | On all training images seen so far, a draft must fix more images than it breaks and keep recall and FPR within the gate's 0.03 | The same check, after the tree's own test: the question must split the images better than shuffled labels would |
 | Gate | Recall and FPR, 0.03 each, only one may slip, sign test p ≤ 0.10 | The same |
-| Spend cap | Equal | Equal |
+| Spending | No cap of its own. All paid calls share a limit of $60 a day | The same |
 
 **Why Luna.** A gain needs mistakes to fix. Luna gets about 14% of the GenAI validation images wrong with the simple question. The three-judge panel gets 3% to 4% wrong. The graph would otherwise learn from the panel and the tree from a Decisions model, and a difference between them could come from the reader.
 
-**One difference stays.** A tree keeps the reader's first answer and asks follow-up questions on some images. A graph sends the question and its rules again for every image, so its answers also move by chance. For the final reading, both get a fresh reading of their own.
+**Two differences stay.** They belong to the methods.
+
+- **Reading.** A tree keeps the reader's first answer and asks follow-up questions on some images. A graph sends the question and its rules again for every image, so its answers also move by chance. For the final reading, both get a fresh reading of their own.
+- **One question at a time.** A graph rule can hold its own exception. A tree has to put both parts in one question, or pass the gate with the first part alone.
 
 ## The verdict
 
@@ -36,7 +39,7 @@ Three comparisons form one family: graph against simple question, tree against s
 | **No answer** | Everything else, including a gain on one rate paid for by the other |
 
 - **No growth.** If a run keeps no rule, its verdict is "did not grow" and it is not read again. If either run keeps no rule, there is no graph against tree verdict. The correction counts only the comparisons that are made.
-- **Missing answers** count as wrong for the policy that lost them. Failed calls are asked again first.
+- **Missing answers** count as wrong for the policy that lost them. Failed calls are asked again first. A photo that a provider refuses to read stays in the set, for every model. A growth run does not use a reading in which one model leaves out more than 2% of the images (three in a small set).
 - **Broken runs.** A run that dies for a technical reason starts again from the beginning with the same settings, and the notes log says so. A run that finishes is final, whatever it shows.
 - **The code** is [`pipeline/experiment/verdict.py`](../pipeline/experiment/verdict.py).
 
@@ -69,7 +72,9 @@ Labels follow a rule the judges are not told. The simple question, "Should this 
 - **Images.** Each rule gets 200 training, 200 validation and 200 final digits that nothing has used. Half of each set is flagged. For the second rule, only the thinnest and thickest 15% of each digit are used, so anyone can see the difference.
 - **Runs.** One graph and one tree per rule, both read by Luna, in 5 steps of 40 with up to 3 drafts each.
 - **Learned** means more of the 200 final images right than with the simple question, with p ≤ 0.05 after the same correction. The recall and FPR intervals are reported but not required, because 100 unflagged images are too few to rule out a slip of 0.03. **Solved** means at least 180 of 200 right. Each rule is judged by itself.
-- **Expected difficulty of the second rule.** "Flag 3, 5 and 8" alone would flag 40% of the other images, far beyond the 0.03 tolerance. The gate can only keep a rule that includes the strokes. A failure here may come from this gate and not from the graph or the tree.
+- **Expected difficulty of the second rule.** "Flag 3, 5 and 8" alone gets 80% right and flags 40% of the other images. "Flag thin strokes" alone gets 85% right and flags 30% of them. Both are far beyond the 0.03 tolerance, so the gate can only keep a rule that has the digits and the strokes. A failure here may come from this gate and not from the graph or the tree.
+- **What a pass shows.** The loop works when the reader lacks knowledge that a written rule can supply. The effect is about 50 points, so any check would see it. It says little about the growth runs. There a useful rule moves 1% to 3% of the images, while reading the same policy twice changes 5% to 8% of Luna's answers.
+- **Also reported.** The share of images Luna flags under the simple question, and how many of its answers change between the two readings.
 
 [`build_hidden_rule.py`](../scripts/build_hidden_rule.py) draws the images. [`start_flag.py`](../pipeline/experiment/start_flag.py) holds the question and the instructions.
 
