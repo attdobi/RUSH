@@ -67,8 +67,10 @@
     if (hash && inLab() && location.hash !== MODE_HASH[mode]) history.replaceState(null, '', MODE_HASH[mode]);
   }
 
-  // Which part holds the element an address points at.
+  // Which part holds the element an address points at. A dataset without a Drafter part has the
+  // drafter's instructions beside the judge's.
   function modeForHash(hash) {
+    if (HASH_MODE[hash] === 'drafter' && !MODES.includes('drafter')) return 'prompt';
     if (HASH_MODE[hash]) return HASH_MODE[hash];
     const target = hash.length > 1 ? byId(hash.slice(1)) : null;
     if (!target) return null;
@@ -232,8 +234,8 @@
       <div class="lab-prompt-card">
         <div class="lab-prompt-head">
           <div class="lab-prompt-heading">
-            <h3 id="labPromptTitle">Compiled policy</h3>
-            <p>Browse policy versions separately. Changing this version does not change the recorded checks above.</p>
+            <h3 id="labPromptTitle">Rules saved by earlier runs</h3>
+            <p>New runs do not use these. Pick a version to read every rule it held, as the judges received it. <span id="labPromptOrigin"></span></p>
           </div>
           <div class="lab-prompt-controls">
             <label class="lab-prompt-pick"><span class="ui-kicker">Version</span>
@@ -268,6 +270,7 @@
     };
     if (graphVersion) {
       new MutationObserver(() => { mirrorVersions(); if (state.mode === 'prompt') loadPrompt(); }).observe(graphVersion, { childList: true });
+      window.addEventListener('rush-version-dated', mirrorVersions);
       graphVersion.addEventListener('change', () => { versionMirror.value = graphVersion.value; if (state.mode === 'prompt') loadPrompt(); });
       versionMirror.addEventListener('change', () => {
         if (graphVersion.value === versionMirror.value) return;

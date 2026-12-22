@@ -448,6 +448,11 @@ async function testScreen(browser, width, height) {
     await at('#policyMode [data-policy-mode="prompt"]').click();
     await at('#judgeAudit[data-ready="true"]').waitFor();
     const judge = at('#judgeAudit');
+    assert.match(await at('#judgeCurrent').innerText(), /Is this image AI-generated/);
+    assert.match(await at('#judgeCurrent').innerText(), /195 of 200/);
+    await at('#judgeEarlier > summary').click();
+    assert.match(await judge.innerText(), /173 \/ 200 right/);
+    await at('#judgeRows [data-choice="apply"]').click();
     assert.match(await judge.innerText(), /174 \/ 200 right/);
     await page.waitForTimeout(350);
     await judge.evaluate(n => window.scrollBy(0, n.getBoundingClientRect().top - 70));

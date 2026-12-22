@@ -36,3 +36,14 @@
   #judgeDetail .ja-counts {grid-template-columns:repeat(2,1fr)}
   #judgeRows button.ja-cols {font-size:14px}
 }
+#judgeCurrent > blockquote {margin:12px 0;font-weight:550;font-size:17px;line-height:1.45;background:var(--well);border-left:3px solid var(--nav-ink);padding:14px 16px;border-radius:0 8px 8px 0}
+main #judgeCurrent .ja-start {display:table;width:100%;min-width:0;margin:4px 0 16px;border-collapse:collapse;background:none;font-variant-numeric:tabular-nums}
+main #judgeCurrent .ja-start :is(th,td) {padding:9px 0 9px 14px;border-bottom:1px solid var(--line);background:none;color:var(--text);font:450 15px/1.4 var(--font-sans);text-align:right;text-transform:none;letter-spacing:0;white-space:nowrap}
+main #judgeCurrent .ja-start :is(th,td):first-child {padding-left:0;text-align:left;white-space:normal}
+main #judgeCurrent .ja-start thead th {color:var(--muted);font-size:14px}
+main #judgeCurrent .ja-start .ja-panel :is(th,td) {font-weight:650}
+#judgeEarlier {margin-top:18px}
+#judgeEarlier .ja-head {margin-top:6px}
+@media(max-width:600px){
+  main #judgeCurrent .ja-start :is(th,td) {padding-left:10px;font-size:14px}
+}

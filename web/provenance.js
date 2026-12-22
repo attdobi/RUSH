@@ -1,5 +1,5 @@
 (() => {
-  const DEFAULT_GROW_MODEL = 'openai/gpt-5.5';
+  const DOCS = 'https://github.com/attdobi/RUSH/blob/main/docs/';
 
   const MNIST_PROMPT = `You are RUSH's policy-graph MNIST digit labeler.
 
@@ -69,27 +69,27 @@ Return EXACTLY this JSON shape and no extra text:
       <article class="provenance-card">
         <div class="provenance-card-head">
           <div>
-            <p class="provenance-kicker ui-kicker">Initial policy</p>
+            <p class="provenance-kicker ui-kicker">Round one draft</p>
             <h3>MNIST digits</h3>
           </div>
-          <span class="provenance-status ui-chip ui-chip--good">Version 0.1</span>
+          <span class="provenance-status ui-chip">v0.1 · retired December 22, 2026</span>
         </div>
         <div class="provenance-grid">
           <section class="provenance-subsection">
-            <h4 class="ui-kicker">Starting rules</h4>
-            <p>The first guidelines describe strokes, loops and pairs of digits that are easy to confuse, including 4 and 9, 3 and 5, 7 and 1, and 8 and 3.</p>
+            <h4 class="ui-kicker">Rules</h4>
+            <p>New runs start from one question with no rules. This draft stays for reading the runs that started from it. Its guidelines describe strokes, loops and pairs of digits that are easy to confuse, including 4 and 9, 3 and 5, 7 and 1, and 8 and 3.</p>
           </section>
           <section class="provenance-subsection">
             <h4 class="ui-kicker">Drafting model</h4>
-            <p>The original prompt specification credits an agent using <strong>Claude Opus 4-8</strong>. The agent used knowledge of digit shapes before image labeling began.</p>
+            <p>The original prompt specification credits an agent using <strong>Claude Opus 4-8</strong>. The agent used knowledge of digit shapes before any image was labeled.</p>
           </section>
         </div>
         <section class="provenance-subsection provenance-prompt-block">
           <div class="provenance-subsection-head">
-            <h4 class="ui-kicker">Initial labeling prompt</h4>
+            <h4 class="ui-kicker">Labeling prompt of round one</h4>
             <div class="provenance-actions">
               <button type="button" class="ui-btn ui-btn--sm provenance-copy" data-copy-prompt>${COPY}<span>Copy prompt</span></button>
-              <a class="ui-btn ui-btn--sm" href="../docs/mnist-prompt-v0.md">Read the specification${OUT}</a>
+              <a class="ui-btn ui-btn--sm" href="${DOCS}mnist-prompt-v0.md" target="_blank" rel="noopener">Read the specification${OUT}</a>
             </div>
           </div>
           <pre tabindex="0" aria-label="MNIST prompt text"><code>${esc(MNIST_PROMPT)}</code></pre>
@@ -102,24 +102,25 @@ Return EXACTLY this JSON shape and no extra text:
       <article class="provenance-card">
         <div class="provenance-card-head">
           <div>
-            <p class="provenance-kicker ui-kicker">Policy source</p>
+            <p class="provenance-kicker ui-kicker">Round one draft</p>
             <h3>GenAI image classification</h3>
           </div>
+          <span class="provenance-status ui-chip">v0.1 · retired December 22, 2026</span>
         </div>
         <div class="provenance-grid">
           <section class="provenance-subsection">
-            <h4 class="ui-kicker">Starting rules</h4>
-            <p>The original RUSH demo uses the Generative_AI policy graph. Choose a version in the knowledge graph to inspect the guidelines for that version.</p>
+            <h4 class="ui-kicker">Rules</h4>
+            <p>New runs start from one question with no rules. This draft of 17 guidelines was written by an AI model before any image was labeled. It stays for reading the runs that started from it.</p>
           </section>
           <section class="provenance-subsection">
-            <h4 class="ui-kicker">Default drafting model</h4>
-            <p>Policy proposals default to <strong>${esc(DEFAULT_GROW_MODEL)}</strong>. Check the run record for the model that drafted a specific edit.</p>
+            <h4 class="ui-kicker">Drafting model</h4>
+            <p>New runs use <strong>GPT-6.3 Astra (medium)</strong> to draft one rule per step. Older runs name their own drafter in the run record.</p>
           </section>
         </div>
         <section class="provenance-subsection provenance-reference-block">
-          <h4 class="ui-kicker">Labeling prompt</h4>
-          <p>The prompt template defines the two image classes and how judges should justify their decisions using policy evidence.</p>
-          <a class="ui-btn ui-btn--sm" href="../docs/llm-prompt-template.md">Read the prompt template${OUT}</a>
+          <h4 class="ui-kicker">Labeling prompt of round one</h4>
+          <p>The template defined the two image classes and asked judges to justify each answer with a rule.</p>
+          <a class="ui-btn ui-btn--sm" href="${DOCS}llm-prompt-template.md" target="_blank" rel="noopener">Read the prompt template${OUT}</a>
         </section>
       </article>`;
   }

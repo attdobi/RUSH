@@ -3760,22 +3760,33 @@
     if (token !== originToken || version !== $('#policyGraphVersion')?.value) return;
     const startOf = state.list.filter((e) => e.base_version === version).length;
     const selected = state.current?.area === activeArea() ? state.current : null;
-    let html;
+    let html, saved = '';
     if (found) {
       const otherRun = selected && found.exp.experiment_id !== selected.experiment_id;
       const start = found.exp.base_version;
-      const seed = start === 'v0.1' ? 'Round one v0.1' : start ? 'Start '+esc(start) : '';
-      const detail = found.exp.gate_mode === 'off' ? ' · gate off' : '';
-      html = `<span class="ui-chip ${otherRun ? 'ui-chip--warm' : 'ui-chip--good'}">${esc(runName(found.exp))}</span>`
-        + `<span>${seed ? seed+' → ' : ''}Kept ${esc(version)} at step ${esc(found.cycle.k)}${detail}</span>`;
+      const seed = start === 'v0.1' ? 'the round one draft, v0.1' : esc(start || '');
+      const detail = found.exp.gate_mode === 'off' ? ', with the gate off' : '';
+      const day = runDate(found.exp);
+      saved = day ? longDate(day) : '';
+      html = `<span class="ui-chip ${otherRun ? 'ui-chip--warm' : 'ui-chip--good'}">${esc(runName(found.exp))}${saved ? ` · ${esc(saved)}` : ''}</span>`
+        + `<span>Kept ${esc(version)} at step ${esc(found.cycle.k)}${detail}.${seed ? ` It started from ${seed}.` : ''}</span>`;
+      // The picker says when the version on screen was saved.
+      const option = [...$('#policyGraphVersion').options].find((o) => o.value === version);
+      if (option && day) {
+        option.textContent = `${version} · ${day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+        window.dispatchEvent(new CustomEvent('rush-version-dated'));
+      }
     } else if (startOf) {
       const unchanged = selected?.current_version === version && selected.base_version === version;
       const status = unchanged ? `${esc(runName(selected))} kept no edits${selected.status === 'running' ? ' yet' : ''}`
         : `Used to start ${startOf} ${startOf === 1 ? 'run' : 'runs'}`;
-      html = `<span class="ui-chip">${version === 'v0.1' ? 'Round one' : 'Start'} ${esc(version)}</span><span>${status}</span>`;
+      html = `<span class="ui-chip">${version === 'v0.1' ? 'Round one' : 'Start'} ${esc(version)}</span><span>${status}.</span>`;
     } else {
       html = `<span class="ui-chip">No run record</span><span>The source of ${esc(version)} is unknown.</span>`;
     }
+    const origin = $('#labPromptOrigin');
+    if (origin) origin.textContent = found ? `${version} was saved by ${runNameInline(found.exp)}${saved ? ` on ${saved}` : ''}.` : '';
+    if (version !== 'v0.0') html += '<span>New runs start from <a href="#lab-prompt">one question with no rules</a>, v0.0.</span>';
     host.innerHTML = html;
     host.hidden = false;
   }
