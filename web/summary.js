@@ -1,6 +1,4 @@
-// Run summary view — Attila 2026-07-06: "select a run number and the mini
-// batch k within the run … include the insights view where all of the LLM
-// responses per image" are shown. Pick a run, a cycle, and which evaluation
+// Pick a run, a cycle, and which evaluation
 // (train mini-batch / candidate test / baseline test); every image of that
 // child run renders with each judge's full response — label, confidence,
 // difficulty, justification, policy citations — ranked misaligned-first.
@@ -65,7 +63,17 @@
   const shortModel = (id) => String(id || '').split('/').pop();
   const judgeName = (id) => (window.rushRunPicker?.modelName ? window.rushRunPicker.modelName(String(id || ''))
     : window.RushCatalog?.displayName ? window.RushCatalog.displayName(String(id || '')) : shortModel(id));
-  const CYCLE_WORD = { accepted: 'kept', skipped: 'not kept', no_misalignments: 'nothing to fix', failed: 'failed', stopped: 'stopped', open: 'running' };
+  const CYCLE_WORD = { accepted: 'kept', skipped: 'not kept', no_misalignments: 'nothing to fix', failed: 'failed', stopped: 'stopped', open: 'running', stacked: 'waiting for the gate' };
+  // A cycle left open in a run that stopped without finishing did not finish (it is not running).
+  // A stacked draft (PR 7 --stack-size) carries its stack's verdict once a later cycle gated it.
+  const cycleWord = (c) => {
+    const status = c?.status;
+    if (status === 'open' && state.exp?.status === 'unfinished') return 'did not finish';
+    if (status === 'stacked' && c.stack_outcome) return `in a stack, ${c.stack_outcome}`;
+    return CYCLE_WORD[status] || status || '';
+  };
+  const stackKs = (c) => (Array.isArray(c?.stack_gate?.cycles) ? c.stack_gate.cycles.map(Number).filter(Number.isFinite) : []);
+  const listKs = (ks) => (ks.length < 2 ? String(ks[0] ?? '') : `${ks.slice(0, -1).join(', ')} and ${ks[ks.length - 1]}`);
 
   // ---- pickers --------------------------------------------------------------
 
@@ -84,7 +92,9 @@
       return;
     }
     const area = activeArea();
-    state.list = (payload?.experiments || []).filter((e) => e.area === area);
+    const settle = window.rushRunPicker?.settle || ((e) => e);
+    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settle)
+      .filter(window.rushRunPicker?.shown || (() => true));
     const select = $('#summaryRunSelect');
     const previous = preserve ? select.value : '';
     select.innerHTML = state.list.length
@@ -117,11 +127,11 @@
       return;
     }
     if (token !== state.expToken) return; // superseded by a newer selection
-    state.exp = exp;
+    state.exp = window.rushRunPicker?.settle ? window.rushRunPicker.settle(exp) : exp;
     const cycles = (state.exp.cycles || []).filter((c) => typeof c.k === 'number');
     const cycleSelect = $('#summaryCycleSelect');
     cycleSelect.innerHTML = cycles.map((c) => {
-      const label = c.k === 0 ? 'Start' : `Cycle ${c.k} · ${CYCLE_WORD[c.status] || c.status}`;
+      const label = c.k === 0 ? 'Start' : `Iteration ${c.k} · ${cycleWord(c)}`;
       return `<option value="${c.k}">${esc(label)}</option>`;
     }).join('') || '<option value="">—</option>';
     // Default to the last cycle with anything to show.
@@ -151,7 +161,7 @@
     }
     select.innerHTML = options.length
       ? options.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('')
-      : '<option value="">Nothing stored for this cycle</option>';
+      : '<option value="">Nothing stored for this iteration</option>';
   }
 
   // ---- records --------------------------------------------------------------
@@ -211,6 +221,24 @@
     return top[0][0];
   }
 
+  // Which run this is and how old.
+  // Shown for a run older than 30 days or one that stopped without finishing.
+  function runNote(exp) {
+    const rp = window.rushRunPicker;
+    const t = Date.parse(exp?.started_at || '');
+    if (!rp || !Number.isFinite(t)) return '';
+    const unfinished = exp.status === 'unfinished';
+    if (!unfinished && !rp.isOld(exp)) return '';
+    const last = rp.lastUpdate(exp);
+    const judges = rp.judgeNames ? rp.judgeNames(exp.judge_models || []) : '';
+    const when = rp.longDate(new Date(t));
+    const lead = unfinished
+      ? `<b>Run #${esc(exp.run_number)} stopped without finishing.</b> ${last && rp.longDate(last) !== when
+        ? `It started on ${esc(when)}; its last update was on ${esc(rp.longDate(last))}.` : `It started and stopped on ${esc(when)}.`}`
+      : `<b>An older run.</b> Run #${esc(exp.run_number)} ran on ${esc(when)}.`;
+    return `<p class="hx-old-note summary-run-note">${lead}${judges ? ` Its judges were ${esc(judges)}.` : ''} The newest runs are at the top of the run picker.</p>`;
+  }
+
   // The picked cycle in one or two sentences (2026-12-20: the tile grid read as a form).
   function renderCycleCard() {
     const host = $('#summaryCycleCard');
@@ -230,9 +258,20 @@
     };
     let head;
     if (cycle.k === 0) head = `<b>The start of run #${esc(exp.run_number)}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
-    else if (cycle.status === 'accepted') head = `<b>Cycle ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
-    else if (cycle.status === 'skipped') head = `<b>Cycle ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
-    else head = `<b>Cycle ${esc(cycle.k)}: ${esc(CYCLE_WORD[cycle.status] || cycle.status || '')}.</b>`;
+    else if (stackKs(cycle).length > 1 && (cycle.status === 'accepted' || cycle.status === 'skipped')) {
+      head = `<b>Iteration ${esc(cycle.k)} took the drafts of iterations ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy stayed ${before}.`}`;
+    } else if (cycle.status === 'stacked') {
+      head = `<b>Iteration ${esc(cycle.k)}’s draft passed its training check and joined a stack.</b> ${cycle.stack_outcome ? `The gate judged the stack${typeof cycle.stack_gated_at === 'number' ? ` in iteration ${esc(cycle.stack_gated_at)}` : ''}: ${esc(cycle.stack_outcome)}.` : 'It waits for the gate with the next drafts.'} The policy stayed ${before} in this iteration.`;
+    } else if (cycle.status === 'accepted') head = `<b>Iteration ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
+    else if (cycle.status === 'skipped' && !Object.keys(cycle.gate || {}).length) {
+      // No gate ran: say why, as the record has it, rather than "did not keep its edit".
+      const why = /^drafter_error:/.test(String(cycle.error || '')) ? 'the drafter’s answer could not be read'
+        : cycle.draft_screen?.screens && !cycle.draft_screen?.passed ? 'no draft passed the check on the training images'
+          : 'the drafter proposed no change';
+      head = `<b>Iteration ${esc(cycle.k)} sent nothing to the gate:</b> ${why}. The policy stayed ${before}.`;
+    } else if (cycle.status === 'skipped') head = `<b>Iteration ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
+    else if (cycle.status === 'open' && exp.status === 'unfinished') head = `<b>Iteration ${esc(cycle.k)} did not finish.</b> The run stopped before this iteration ended; these are the answers stored by then.`;
+    else head = `<b>Iteration ${esc(cycle.k)}: ${esc(cycleWord(cycle))}.</b>`;
     let scores = '';
     if (gate.objective === 'recall_fpr' && num(gate.recall_before)) {
       scores = ` On the validation images recall went from ${fmtPct(gate.recall_before)} to ${fmtPct(gate.recall_after)}${pts(gate.recall_before, gate.recall_after)} and false positives from ${fmtPct(gate.fpr_before)} to ${fmtPct(gate.fpr_after)}${pts(gate.fpr_before, gate.fpr_after)}.`;
@@ -243,7 +282,7 @@
     const wrong = num(cycle.n_misaligned)
       ? ` ${cycle.n_misaligned} training ${cycle.n_misaligned === 1 ? 'image was' : 'images were'} answered wrong${shown ? `; ${shown} went to the drafter` : ''}.` : '';
     const cost = num(cycle.cost_usd) ? ` It cost $${cycle.cost_usd.toFixed(2)}.` : '';
-    host.innerHTML = `<p class="summary-cycle-note">${head}${scores}${wrong}${cost}</p>`;
+    host.innerHTML = `${runNote(exp)}<p class="summary-cycle-note">${head}${scores}${wrong}${cost}</p>`;
   }
 
   function voteChip(vote, truth) {
@@ -423,15 +462,15 @@
       const toRun = '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>';
       if (!state.list.length) {
         host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
-          'Start a run on the Run page. Each judge’s votes will be listed here for every cycle.', toRun);
+          'Start a run on the Run page. Each judge’s votes will be listed here for every iteration.', toRun);
       } else if (!state.exp) {
         host.innerHTML = emptyState(ICON.pick, 'Select a run', 'Select a run to see its evaluations.');
       } else if (state.recordsRunId) {
         host.innerHTML = emptyState(ICON.file, 'No scoring file for this evaluation',
-          'The run record lists this evaluation, but no scoring artifact for that child run is available yet. Try another cycle or evaluation.');
+          'The run record lists this evaluation, but no scoring artifact for that child run is available yet. Try another iteration or evaluation.');
       } else {
-        host.innerHTML = emptyState(ICON.pick, 'Pick a cycle and evaluation',
-          'Pick a cycle and evaluation above. A cycle with no child runs has nothing to list.');
+        host.innerHTML = emptyState(ICON.pick, 'Pick an iteration and evaluation',
+          'Pick an iteration and evaluation above. An iteration with no child runs has nothing to list.');
       }
       return;
     }

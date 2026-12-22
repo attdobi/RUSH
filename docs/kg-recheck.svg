@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 306" role="img" aria-labelledby="headline detail">
+  <title id="headline">Run 12, step 2. Apparent improvement disappeared on recheck</title>
+  <desc id="detail">On the first reading, the proposed rule fixed eleven decisions and introduced four errors. After two extra readings per policy of those same 15 images, the two policies agreed on 14 and the proposal introduced one error.</desc>
+  <rect width="780" height="306" rx="14" fill="#f5f6fa"/>
+  <g font-family="system-ui, sans-serif" fill="#20253b">
+    <text x="26" y="38" font-size="22" font-weight="650">The rule about physical continuity</text>
+    <text x="26" y="66" font-size="16" fill="#49506b">Run 12 · Step 2 · The same 15 images under both policies</text>
+    <g font-size="16" font-weight="580">
+      <text x="26" y="120">First reading</text>
+      <text x="26" y="187">After rechecks</text>
+    </g>
+    <rect x="190" y="91" width="407" height="46" rx="5" fill="#146956"/>
+    <rect x="599" y="91" width="148" height="46" rx="5" fill="#a72b4e"/>
+    <rect x="190" y="158" width="518" height="46" rx="5" fill="#d9dfec"/>
+    <rect x="710" y="158" width="37" height="46" rx="5" fill="#a72b4e"/>
+    <g text-anchor="middle" font-size="17" font-weight="620">
+      <text x="393" y="120" fill="white">11 fixed</text>
+      <text x="673" y="120" fill="white">4 new errors</text>
+      <text x="449" y="187">14 same decisions</text>
+      <text x="728" y="187" fill="white">1</text>
+    </g>
+    <g font-size="16" fill="#49506b">
+      <text x="26" y="245">The panel initially changed 15 of 200 decisions. After two extra readings</text>
+      <text x="26" y="270">of each policy on those 15, only one difference remained, a new error.</text>
+    </g>
+  </g>
+</svg>

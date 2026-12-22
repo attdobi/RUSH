@@ -12,7 +12,10 @@ client never touches raw on-disk image bytes.
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -27,6 +30,8 @@ from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
 )
+from pipeline.providers import kg_label
+from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -36,7 +41,9 @@ from pipeline.providers.base import (
     ProviderRateLimitError,
     abstain_response,
     coerce_label_fields,
+    is_billing_refusal,
     parse_label_json,
+    provider_error_text,
     strip_image_bytes,
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
@@ -48,6 +55,50 @@ logger = logging.getLogger(__name__)
 DEFAULT_SYSTEM_PROMPT = LABELING_SYSTEM_PROMPT
 DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
 USER_INSTRUCTIONS = DEFAULT_USER_PROMPT
+
+
+def _haiku_format(ontology: Ontology, *, grouped: bool) -> dict[str, Any]:
+    """Translate the active rubric to Claude's constrained JSON subset.
+
+    The canonical schema also contains Gemini ordering, length hints and
+    legacy labels. Only the current task's classes are valid votes.
+    """
+    def field(spec):
+        result = {"type": spec["type"]}
+        if "enum" in spec:
+            result["enum"] = spec["enum"]
+        if "items" in spec:
+            result["items"] = field(spec["items"])
+        return result
+
+    spec = ontology.schema_copy()
+    props = {"image_id": {"type": "string"}} if grouped else {}
+    props.update({key: field(spec["properties"][key]) for key in ontology.response_keys})
+    props["label"]["enum"] = list(ontology.l1_classes)
+    schema = {"type": "object", "properties": props, "additionalProperties": False,
+              "required": (["image_id"] if grouped else []) + list(spec["required"])}
+    if grouped:
+        schema = {"type": "object", "additionalProperties": False, "required": ["items"],
+                  "properties": {"items": {"type": "array", "items": schema}}}
+    return {"type": "json_schema", "schema": schema}
+
+
+def _haiku_batch_items(response: Any, text: str, *, compact: bool = False) -> tuple[list | None, str | None]:
+    """Require a complete response. Never salvage a fragment of an interrupted turn."""
+    stop = response.get("stop_reason") if isinstance(response, dict) else getattr(response, "stop_reason", None)
+    if stop in ("max_tokens", "refusal", "model_context_window_exceeded"):
+        return None, stop
+    if stop not in (None, "end_turn"):
+        return None, "unexpected_stop"
+    if not text.strip():
+        return None, "empty_text"
+    try:
+        body = kg_label.parse(text) if compact else json.loads(text)
+    except ValueError:
+        return None, "invalid_json"
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return None, "wrong_envelope"
+    return body["items"], None
 
 
 @dataclass(frozen=True)
@@ -83,6 +134,8 @@ class AnthropicClient(LabelClient):
         super().__init__(config=config)
         self.config: AnthropicClientConfig = config
         self._client = client
+        # Built once even when worker threads make their first calls together.
+        self._client_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -91,13 +144,28 @@ class AnthropicClient(LabelClient):
     def _ensure_client(self) -> Any:
         if self._client is not None:
             return self._client
+        with self._client_lock:
+            if self._client is not None:
+                return self._client
+            return self._build_client()
+
+    def _build_client(self) -> Any:
         try:
             from anthropic import Anthropic  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover
             raise ProviderError("anthropic SDK not installed") from exc
         api_key = auth.get_secret(self.config.api_key_env_var)
-        self._client = Anthropic(api_key=api_key, timeout=self.config.request_timeout_s)
+        # RUSH's retry loop is the only one (see the OpenAI client).
+        self._client = Anthropic(api_key=api_key, timeout=self.config.request_timeout_s,
+                                 max_retries=0)
         return self._client
+
+    @staticmethod
+    def _policy_block(text: str) -> dict[str, Any]:
+        block: dict[str, Any] = {"type": "text", "text": text}
+        if os.environ.get("RUSH_ANTHROPIC_PROMPT_CACHE", "on") == "on":
+            block["cache_control"] = {"type": "ephemeral"}
+        return block
 
     def _build_messages(
         self,
@@ -122,11 +190,7 @@ class AnthropicClient(LabelClient):
             {
                 "role": "user",
                 "content": [
-                    {
-                        "type": "text",
-                        "text": user_text,
-                        "cache_control": {"type": "ephemeral"},
-                    },
+                    self._policy_block(user_text),
                     {
                         "type": "image",
                         "source": {
@@ -175,6 +239,8 @@ class AnthropicClient(LabelClient):
 
     @staticmethod
     def _is_retryable(exc: BaseException) -> bool:
+        if is_billing_refusal(exc):
+            return False
         try:
             from anthropic import (  # type: ignore[import-not-found]
                 APIConnectionError,
@@ -216,7 +282,78 @@ class AnthropicClient(LabelClient):
     # Public API
     # ------------------------------------------------------------------
 
+    def batch_label(self, requests: list[LabelRequest]) -> list[LabelResponse]:
+        """One Messages request with the policy once, then ID/image pairs."""
+        if not requests:
+            return []
+        compact = requests[0].prompt_version in kg_label.VERSIONS
+        if len(requests) == 1 and not compact:
+            return [self.label(requests[0])]
+        validate_group(requests)
+        first = requests[0]
+        ontology = get_ontology(first.area)
+        prepared = [
+            prepare_image_for_labeling(r.image_path, max_size=r.max_image_size,
+                                       jpeg_quality=r.jpeg_quality) for r in requests
+        ]
+        # Keep the instructions and policy before the variable image IDs.
+        system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version)
+        blocks = [self._policy_block(text)]
+        for i, image in enumerate(prepared, 1):
+            blocks.append({"type": "text", "text": batch_caption(i)})
+            blocks.append({"type": "image", "source": {
+                "type": "base64", "media_type": image.mime_type, "data": image.to_base64()}})
+        params = self._build_api_params(messages=[{"role": "user", "content": blocks}], ontology=ontology)
+        params["system"] = system
+        params["max_tokens"] = min(32_000, self.config.max_tokens * len(requests))
+        structured = self.config.model_name == "claude-haiku-5-5"
+        if structured:
+            params["output_config"] = {**params.get("output_config", {}),
+                                       "format": _haiku_format(ontology, grouped=True)}
+            if compact:
+                schema = params["output_config"]["format"]["schema"]
+                kg_label.restrict_schema(schema["properties"]["items"]["items"], first.prompt_version)
+        attempts = 0
+
+        def send():
+            nonlocal attempts
+            attempts += 1
+            return self._ensure_client().messages.create(**params)
+
+        start = time.monotonic()
+        try:
+            response = retry_call(send, is_retryable=self._is_retryable,
+                                  extract_retry_after=self._retry_after, label="anthropic.messages.batch")
+        except Exception as exc:
+            elapsed = int((time.monotonic() - start) * 1000)
+            return [abstain_response(
+                image_id=r.image_id, model_id=r.model_id, error=provider_error_text(exc),
+                latency_ms=elapsed, attempts=attempts, prepared=image,
+                raw_payload={"request_model": params["model"], "request_image_count": len(requests)},
+                justification="Anthropic could not complete the batch.")
+                for r, image in zip(requests, prepared, strict=True)]
+        elapsed = int((time.monotonic() - start) * 1000)
+        inputs, outputs = self._extract_usage_tokens(response)
+        cached, written = self._extract_cache_tokens(response)
+        raw = self._serialize_response(response, params)
+        text = self._extract_text(response)
+        if structured:
+            items, reason = _haiku_batch_items(response, text, compact=compact)
+            if reason:
+                raw["batch_parse_failure"] = reason
+        else:
+            try:
+                parsed = kg_label.parse(text) if compact else parse_label_json(text)
+                items = parsed.get("items") if isinstance(parsed, dict) else None
+            except (ValueError, TypeError):
+                items = None
+        return batch_results(requests, prepared, ontology, items, raw,
+                             elapsed=elapsed, attempts=attempts, inputs=inputs, outputs=outputs,
+                             cached=cached, written=written)
+
     def label(self, request: LabelRequest) -> LabelResponse:
+        if request.prompt_version in kg_label.VERSIONS:
+            return self.batch_label([request])[0]
         prepared = prepare_image_for_labeling(
             request.image_path,
             max_size=request.max_image_size,
@@ -229,6 +366,10 @@ class AnthropicClient(LabelClient):
             ontology=ontology,
         )
         api_params = self._build_api_params(messages=messages, ontology=ontology)
+
+        if self.config.model_name == "claude-haiku-5-5":
+            api_params["output_config"] = {**api_params.get("output_config", {}),
+                                           "format": _haiku_format(ontology, grouped=False)}
 
         attempts_holder = {"n": 0}
 
@@ -250,7 +391,7 @@ class AnthropicClient(LabelClient):
             return abstain_response(
                 image_id=request.image_id,
                 model_id=request.model_id,
-                error=f"provider_error:{type(exc).__name__}:{str(exc)[:200]}",
+                error=provider_error_text(exc),
                 latency_ms=elapsed,
                 attempts=attempts_holder["n"],
                 prepared=prepared,
@@ -295,6 +436,11 @@ class AnthropicClient(LabelClient):
                     "Anthropic returned non-JSON content; abstaining to keep "
                     "the vote out of consensus until the prompt is fixed."
                 ),
+                usage={
+                    "input_tokens": input_tokens, "output_tokens": output_tokens,
+                    "cached_input_tokens": cache_read_tokens,
+                    "cache_creation_input_tokens": cache_write_tokens, "cost_usd": cost_usd,
+                },
             )
 
         fields = coerce_label_fields(parsed, ontology)

@@ -47,7 +47,7 @@
 
   // One page of rows at a time: every row carries a thumbnail <img>, so an
   // unpaged 500-item queue means 500 image fetches on open. 100/page bounds it.
-  // 25 a page (Attila, 2026-12-20: a 100-card page was over 12,000 px tall on a phone).
+  // 25 a page.
   const PAGE_SIZE = 25;
   // Data split names in plain words; anything else shows as stored.
   const SPLIT_WORD = { dev_golden: 'development', golden: 'development', holdout: 'locked benchmark', validation: 'benchmark' };

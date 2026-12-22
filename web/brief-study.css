@@ -1,0 +1,85 @@
+#briefStudy {
+  color:var(--text);background:var(--panel);margin:0 0 20px;padding:clamp(14px,3vw,26px);
+  border:1px solid var(--line);border-radius:var(--r-lg);font-size:15px;line-height:1.5;min-width:0;
+}
+#briefStudy h3 {font-size:clamp(21px,3vw,27px);line-height:1.18;letter-spacing:-.025em;margin:4px 0 10px}
+#briefStudy h4 {font-size:17px;letter-spacing:normal;line-height:1.3;text-transform:none;margin:0 0 8px;color:var(--text)}
+#briefStudy p {font-size:15px;line-height:1.5;color:var(--muted);margin:6px 0 10px;max-width:72ch;overflow-wrap:anywhere}
+#briefStudy .bs-picker {display:flex;align-items:center;font-weight:600;gap:12px;margin:16px 0 6px}
+#briefStudy select {min-height:44px;max-width:100%;width:min(100%,320px);min-width:0;font-size:15px}
+#briefStudy .bs-line {
+  display:grid;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(54px,1fr));gap:12px;
+  align-items:center;font-size:15px;line-height:1.3;text-align:right;padding:9px 12px;font-variant-numeric:tabular-nums;
+}
+#briefStudy .bs-line {border-bottom:1px solid var(--line);padding-inline:0;grid-template-columns:minmax(0,2fr) repeat(2,minmax(54px,1fr))}
+#briefStudy .bs-line.bs-cols {color:var(--muted);font-size:14px;font-weight:600;padding-block:4px}
+#briefStudy .bs-line :first-child {text-align:left;font-weight:620}
+#briefStudy .bs-line small {display:block;font-weight:450;color:var(--muted);font-size:13px}
+#briefStudy blockquote {margin:14px 0 10px;border-left:3px solid var(--nav-ink);background:var(--well);padding:12px 16px;font-size:16px;font-weight:550;border-radius:0 9px 9px 0}
+#briefStudy h4 {margin-top:16px}
+#briefStudy .bs-outcome h4:first-child {margin-top:0}
+#coldSteps {display:grid;grid-template-columns:repeat(5,1fr);gap:6px;isolation:isolate;position:relative}
+#coldSteps:before {content:"";position:absolute;top:50%;left:4%;width:92%;z-index:-1;border-top:2px dashed var(--muted)}
+#coldSteps button {display:grid;justify-content:center;padding:7px 1px;min-width:0;background:var(--panel);font-weight:650}
+#coldSteps button[aria-pressed=true] {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
+#coldSteps button small {font-size:13px;font-weight:500}
+#coldDetail {padding:1px 0 10px}
+#coldProjection p {font-variant-numeric:tabular-nums}
+.bs-note {color:var(--muted);font-size:14px;line-height:1.45;margin:0 0 12px}
+#briefStudy .bs-line b {padding-bottom:7px;background:linear-gradient(to right,var(--good-ink) var(--score),var(--line) var(--score)) left bottom/100% 4px no-repeat}
+#briefStudy .bs-line b:last-child {background-image:linear-gradient(to right,var(--risk-ink,#b35136) var(--score),var(--line) var(--score))}
+#briefStudy .bs-help {font-size:14px}
+#briefStudy .bs-outcome {background:var(--well);padding:14px 16px;border-radius:12px;margin:16px 0}
+#briefStudy :is(a,summary) {color:var(--nav-ink);font-weight:600}
+#briefStudy details {border-top:1px solid var(--line);padding:0;min-width:0}
+#briefStudy summary {padding:12px 0;cursor:pointer;line-height:1.4}
+#briefStudy small {overflow-wrap:anywhere;font-size:14px}
+#briefStudy :is(pre,code) {white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 var(--mono,monospace)}
+#briefStudy pre {max-height:50vh;overflow:auto;padding:12px;background:var(--well);border-radius:8px}
+#briefStudy :is(button,summary,select,a):focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+@media(max-width:500px){
+  #briefStudy .bs-line {grid-template-columns:minmax(0,1.55fr) repeat(2,minmax(53px,.6fr));gap:8px;padding:8px 0}
+  #briefStudy .bs-picker {display:grid;gap:2px}
+  #briefStudy select {width:100%}
+}
+
+#policyEvolution:not([data-lab-mode="graph"]) #coldGraph {display:none}
+#coldGraph {font-size:15px;color:var(--text);line-height:1.45;min-width:0;margin:0 0 10px}
+#coldGraph h3 {font-size:clamp(21px,2.8vw,27px);line-height:1.2;letter-spacing:-.025em;margin:6px 0 14px}
+#coldGraph h4 {font-size:17px;text-transform:none;color:var(--text);letter-spacing:normal;line-height:1.3;margin:16px 0 6px}
+#coldGraph p {font-size:15px;line-height:1.5;margin:6px 0 10px;max-width:72ch;color:var(--muted);overflow-wrap:anywhere}
+#coldGraph select {max-width:100%;min-width:0;font-size:15px;min-height:44px}
+#coldGraph summary {cursor:pointer;font-weight:600;color:var(--nav-ink);padding:10px 0}
+#coldGraph details {border-top:1px solid var(--line);padding:0}
+#coldGraph pre {background:var(--well);padding:14px;max-height:48vh;overflow:auto}
+#coldGraph :is(pre,code) {white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.55 var(--mono,monospace)}
+#coldGraph .cg-root {padding:12px 14px;background:var(--active);border:1px solid var(--selected);color:var(--nav-ink);font-size:16px;line-height:1.35;font-weight:600;border-radius:10px}
+#coldGraph .cg-branches {display:grid;gap:8px;margin:14px 0 16px;padding-left:24px;position:relative}
+#coldGraph .cg-branches:before {position:absolute;content:"";top:0;bottom:0;left:4px;width:2px;background:var(--line)}
+#coldGraph .cg-branches button {font-size:14px;font-weight:550;text-align:left;white-space:normal;line-height:1.3;position:relative;display:grid;max-width:none;min-width:0;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;width:100%;align-items:center;padding:9px 11px;min-height:48px;border:1px solid var(--line);border-radius:9px;color:var(--text);background:var(--panel);box-shadow:none}
+#coldGraph .cg-branches button:before {position:absolute;content:"";top:50%;right:100%;width:20px;border-top:2px dashed var(--muted)}
+#coldGraph .cg-branches button.kept:before {border-top:2px solid var(--good-ink)}
+#coldGraph button[aria-pressed=true] {border-color:var(--selected);color:var(--nav-ink);background:var(--active)}
+#coldGraph button small {font-size:13px}
+#coldGraph #cgDetail {background:var(--well);padding:14px;border-radius:12px;margin:10px 0}
+#coldGraph #cgDetail h4 {margin-top:0}
+#coldGraph .cg-history {margin:22px 0 10px;padding-top:18px;border-top:1px solid var(--line)}
+#coldGraph .cg-grid {overflow-x:auto;margin:10px 0;max-width:100%}
+#coldGraph .cg-grid table {display:table;border-collapse:collapse;min-width:365px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+#coldGraph .cg-grid :is(td,th) {text-align:center;min-width:26px;padding:5px;color:var(--text);border:1px solid var(--line)}
+#coldGraph .cg-grid th {background:var(--well);position:sticky;left:0}
+#coldGraph .cg-grid .right {background:color-mix(in srgb,var(--good-ink) 16%,transparent);font-weight:700}
+#coldGraph .cg-grid .miss {background:color-mix(in srgb,var(--risk-ink,#b35136) 25%,transparent);font-weight:700}
+#coldGraph :is(button,summary,select,a):focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+@media(max-width:500px) {
+  #coldGraph .cg-grid table {min-width:264px;width:100%;table-layout:fixed;font-size:13px}
+  #coldGraph .cg-grid :is(td,th) {padding:5px 0;min-width:0}
+  #coldGraph .cg-grid th:last-child {width:28px}
+}
+
+#coldGraph #cgImpact table {display:table; min-width:0; width:100%; max-width:42rem; border-collapse:collapse; font-size:clamp(13px,3.5vw,15px); font-variant-numeric:tabular-nums}
+#coldGraph #cgImpact table :is(th,td) {min-width:0; text-transform:none; letter-spacing:normal; font:inherit; font-weight:500; padding:7px 1px; text-align:right; border-bottom:1px solid var(--line)}
+#coldGraph #cgImpact table th:first-child {text-align:left}
+#coldGraph #cgImpact table thead th {font-weight:620}
+#cgImpact td:nth-child(4) {color:var(--good-ink)}
+#cgImpact td:last-child {color:var(--risk-ink)}

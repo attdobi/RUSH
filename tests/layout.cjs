@@ -13,7 +13,11 @@ const assert = require('node:assert/strict');
   page.setDefaultTimeout(10000);
   await page.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url());
-    if(req.method()!=='GET'||url.origin!==base)return route.abort();
+    if(req.method()!=='GET'||url.pathname==='/api/insights'){
+      errors.push(req.method()+' '+url.pathname);
+      return route.abort();
+    }
+    if(url.origin!==base)return route.abort();
     if(url.pathname==='/api/runs') return new Promise(resolve=>setTimeout(resolve,850)).then(()=>route.continue());
     return route.continue();
   });
@@ -30,8 +34,11 @@ const assert = require('node:assert/strict');
   assert.equal(await page.locator('.model-select-input:checked').count(),5);
   assert.equal(await page.locator('.model-pick--local .model-select-input:checked').count(),0);
   await page.click('#resetPanel');
-  assert.equal(await page.locator('.model-select-input:checked').count(),3);
-  await page.waitForSelector('#experimentChart svg');
+  assert.deepEqual(await page.locator('.model-select-input:checked').evaluateAll(nodes => nodes.map(n => n.value).sort()),
+    ['anthropic/claude-haiku-5-5-low','google/gemini-3.1-flash-lite', 'openai/gpt-6-luna-low']);
+  assert.equal(await page.locator('#panelEstimate').textContent(),'3 selected · $4.275 per 1,000 items');
+  // The run's progress opens on recall against false positives; one metric over the cycles is the fallback.
+  await page.waitForSelector('#experimentTrade svg, #experimentChart svg');
   await snap('history','#run-history');await snap('ledger','#experimentLedger');
   // The policy graph is in the Prompt lab, which shows the Run section's policy block on its own.
   await page.click('button[data-view="lab"]');await page.waitForSelector('body.view-lab #policyGraphSvg g.policy-node');
@@ -42,9 +49,9 @@ const assert = require('node:assert/strict');
   await page.click('#themeToggle');await page.waitForSelector('html[data-theme="light"]');
   for(const w of [320,360,390,430,768,850,1024,1252,1280,1366]){
     await page.setViewportSize({width:w,height:910});
-    for(const view of ['about','loop','lab','summary','adjudicate','benchmarks']){
-     // Review and Benchmarks are reached from the row under Results, which opens on Summary.
-     if(['adjudicate','benchmarks'].includes(view)) await page.click('#resultsNav [data-view-link="'+view+'"]');
+    for(const view of ['about','loop','lab','findings','summary','adjudicate','benchmarks']){
+     // Summary, Review and Benchmarks are reached from the row under Results, which opens on Findings.
+     if(['summary','adjudicate','benchmarks'].includes(view)) await page.click('#resultsNav [data-view-link="'+view+'"]');
      else await page.locator('#viewSwitcher button[data-view="'+view+'"]').click();
      await page.waitForSelector('body.view-'+view);
      await fit(view);

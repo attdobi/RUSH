@@ -8,7 +8,7 @@
 .hero .run-jumps a {
   display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:0 13px 0 14px;border:1px solid var(--line);
   border-radius:var(--r-pill);background:color-mix(in srgb,var(--panel) 72%,transparent);color:var(--muted);
-  font:540 13px/1 var(--font-sans);letter-spacing:0;text-decoration:none;
+  font:540 14.5px/1 var(--font-sans);letter-spacing:0;text-decoration:none;
 }
 .hero .run-jumps a span {color:var(--nav-ink);font-size:14px;line-height:1}
 .hero .run-jumps a:hover {color:var(--text);border-color:var(--edge);background:var(--hover);text-decoration:none}
@@ -32,7 +32,7 @@ main #experiment .experiment-config {
 #experiment .run-step-num {
   grid-column:1;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;position:relative;z-index:1;
   border:1px solid color-mix(in srgb,var(--nav-ink) 42%,transparent);background:color-mix(in srgb,var(--nav-ink) 12%,var(--panel));
-  color:var(--nav-ink);font:600 12px/1 var(--mono);font-variant-numeric:tabular-nums;
+  color:var(--nav-ink);font:600 13.5px/1 var(--mono);font-variant-numeric:tabular-nums;
 }
 #experiment .run-step:not(:last-child)::after {
   content:'';position:absolute;left:calc(var(--card-pad) + 13.5px);width:1px;background:var(--line);
@@ -58,7 +58,7 @@ main #experiment .preset-actions button {
   min-height:36px;min-width:0;padding:0 16px;gap:9px;border-color:transparent;border-radius:calc(var(--r-md) - 3px);
   background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:560;
 }
-main #experiment .preset-actions button small {font:500 11px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:inherit}
+main #experiment .preset-actions button small {font:500 12.5px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:inherit}
 main #experiment .preset-actions button:hover:not(:disabled) {background:var(--hover);border-color:transparent;color:var(--text)}
 main #experiment .preset-actions button[aria-pressed=true],
 main #experiment .preset-actions button[aria-pressed=true]:hover:not(:disabled) {
@@ -94,22 +94,22 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
 }
 #experiment .panel-readout span {font-size:15px;font-weight:500;color:var(--text)}
 #experiment .panel-readout em {
-  align-self:center;display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:var(--r-pill);font:560 12px/1.6 var(--font-sans);
+  align-self:center;display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:var(--r-pill);font:560 13.5px/1.6 var(--font-sans);
   font-variant-numeric:tabular-nums;background:var(--active);color:var(--nav-ink);border:1px solid var(--selected);
 }
 #experiment .panel-readout em::before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
 #experiment .panel-readout[data-state=open] strong {font-size:clamp(19px,1.8vw,22px);line-height:1.3;letter-spacing:-.02em;color:var(--warm-ink)}
 #experiment .panel-readout[data-state=open] em {background:var(--warm-fill);color:var(--warm-ink);border-color:transparent}
-#experiment #panelBudget {font-size:12.5px;line-height:1.55;color:var(--muted);font-variant-numeric:tabular-nums}
+#experiment #panelBudget {font-size:14px;line-height:1.55;color:var(--muted);font-variant-numeric:tabular-nums}
 #experiment #panelBudget:empty {display:none}
-#experiment .panel-pricing-note {margin:0;font-size:12.5px;line-height:1.55;color:var(--muted)}
+#experiment .panel-pricing-note {margin:0;font-size:14px;line-height:1.55;color:var(--muted)}
 
 #experiment .panel-filter {display:flex;flex-wrap:nowrap;align-items:end;justify-content:flex-end;gap:10px;padding:0}
-#experiment .panel-filter label {display:grid;gap:7px;min-width:0;font-size:13px;font-weight:560;color:var(--muted)}
+#experiment .panel-filter label {display:grid;gap:7px;min-width:0;font-size:14.5px;font-weight:560;color:var(--muted)}
 #experiment .panel-filter select {margin:0;width:100%;min-width:176px}
 
 #experiment #panelScope {
-  display:flex;align-items:center;gap:8px;margin:-4px 0 -4px;font:450 12px/1.6 var(--mono);letter-spacing:.02em;color:var(--muted);
+  display:flex;align-items:center;gap:8px;margin:-4px 0 -4px;font:450 13.5px/1.6 var(--mono);letter-spacing:.02em;color:var(--muted);
   font-variant-numeric:tabular-nums;
 }
 #experiment #panelScope:empty {display:none}
@@ -118,7 +118,7 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
   border:1px solid color-mix(in srgb,var(--warm-ink) 28%,transparent);
 }
 #experiment #panelScope.has-hidden::before {content:'';flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
-#experiment .panel-compress-note {margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
+#experiment .panel-compress-note {margin:0;font-size:14.5px;line-height:1.55;color:var(--muted)}
 
 /* 4. Judge cards. One markup, two looks: tiles for the selected panel, rows while editing. */
 #experiment #runTriggerModels {display:grid;grid-template-columns:minmax(0,1fr);gap:22px;min-width:0}
@@ -129,7 +129,7 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
 #runTriggerModels .model-mark {
   flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:var(--r-sm);
   border:1px solid color-mix(in srgb,var(--prov) 40%,transparent);background:color-mix(in srgb,var(--prov) 15%,transparent);
-  color:var(--prov);font:650 12px/1 var(--mono);
+  color:var(--prov);font:650 13.5px/1 var(--mono);
 }
 #experiment #runTriggerModels .model-pick {
   position:relative;display:flex;flex-flow:column nowrap;align-items:stretch;gap:0;margin:0;padding:0;min-width:0;
@@ -138,17 +138,17 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
 #experiment #runTriggerModels .model-pick-select {width:auto;min-width:0;min-height:0;margin:0;padding:0;cursor:pointer}
 #runTriggerModels .model-pick-body {display:contents}
 #experiment #runTriggerModels .model-pick strong {font-size:15px;font-weight:620;line-height:1.3;letter-spacing:-.012em;color:var(--text);min-width:0;overflow-wrap:anywhere}
-#experiment #runTriggerModels .model-pick .model-provider {font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
-#experiment #runTriggerModels .model-pick .model-id {font:450 12px/1.4 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#experiment #runTriggerModels .model-pick .model-note {font-size:13px;line-height:1.4;color:var(--muted)}
+#experiment #runTriggerModels .model-pick .model-provider {font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+#experiment #runTriggerModels .model-pick .model-id {font:450 13.5px/1.4 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#experiment #runTriggerModels .model-pick .model-note {font-size:14.5px;line-height:1.4;color:var(--muted)}
 #experiment #runTriggerModels .model-pick .rough-estimate {
-  display:block;font-style:normal;font-size:13px;line-height:1.4;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;
+  display:block;font-style:normal;font-size:14.5px;line-height:1.4;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;
 }
 #experiment #runTriggerModels .model-pick .rough-estimate b {font-weight:620;color:var(--text);letter-spacing:-.01em}
 #experiment #runTriggerModels .model-pick .model-speed {
-  display:inline-block;width:fit-content;margin:0;padding:0;border:0;background:none;font:450 12px/1.4 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums;
+  display:inline-block;width:fit-content;margin:0;padding:0;border:0;background:none;font:450 13.5px/1.4 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums;
 }
-#experiment #runTriggerModels .model-pick .cost-badge {margin:0;flex:none;font:560 11.5px/1.55 var(--font-sans);letter-spacing:.005em;text-transform:none}
+#experiment #runTriggerModels .model-pick .cost-badge {margin:0;flex:none;font:560 13px/1.55 var(--font-sans);letter-spacing:.005em;text-transform:none}
 #experiment #runTriggerModels .model-pick .cost-badge::before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
 #experiment #runTriggerModels .model-pick:has(.model-select-input:focus-visible) {border-color:var(--nav-ink);box-shadow:var(--ring)}
 #experiment #runTriggerModels .model-pick .model-select-input:focus-visible {outline:none}
@@ -188,8 +188,7 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
   }
   #experiment #runTriggerModels.show-panel .model-pick .cost-badge {margin-top:8px}
 }
-/* Phones: a picked judge is a short row, mark at the left, name and price beside it
-   (Attila, 2026-12-20: simplify; the cards were about 200 px each). */
+/* Phones: a picked judge is a short row, mark at the left, name and price beside it. */
 @media(max-width:560px) {
   #experiment #runTriggerModels.show-panel .model-pick-select {
     grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto;
@@ -215,7 +214,7 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
   display:flex;align-items:center;gap:10px;margin:0;padding:0;border:0;color:var(--text);
   font:620 15px/1.3 var(--font-sans);letter-spacing:-.01em;text-transform:none;
 }
-#experiment #runTriggerModels .model-picker-provider-count {margin-left:auto;font:450 12px/1.3 var(--mono);letter-spacing:.03em;color:var(--muted);font-variant-numeric:tabular-nums}
+#experiment #runTriggerModels .model-picker-provider-count {margin-left:auto;font:450 13.5px/1.3 var(--mono);letter-spacing:.03em;color:var(--muted);font-variant-numeric:tabular-nums}
 #experiment #runTriggerModels:not(.show-panel) .model-picker-grid {
   display:grid;grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--well);overflow:hidden;
 }
@@ -254,13 +253,13 @@ main #experiment .preset-actions button:focus-visible {outline:none;border-color
 /* 4c. Switches: Compress and local Reasoning */
 #experiment #runTriggerModels .local-reasoning-control {
   display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;max-width:none;margin:0;padding:0;
-  color:var(--muted);font-size:12.5px;font-weight:500;
+  color:var(--muted);font-size:14px;font-weight:500;
 }
-#experiment #runTriggerModels .local-reasoning-label {font:500 12.5px/1.2 var(--font-sans);letter-spacing:0;text-transform:none;color:var(--muted);white-space:nowrap}
+#experiment #runTriggerModels .local-reasoning-label {font:500 14px/1.2 var(--font-sans);letter-spacing:0;text-transform:none;color:var(--muted);white-space:nowrap}
 #experiment #runTriggerModels .local-reasoning-label[title] {cursor:help;text-decoration:underline dotted color-mix(in srgb,var(--muted) 70%,transparent);text-underline-offset:4px}
 #experiment #runTriggerModels .local-reasoning-switch {
   position:relative;display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;
-  font:560 12px/1 var(--font-sans);color:var(--muted);
+  font:560 13.5px/1 var(--font-sans);color:var(--muted);
 }
 main #experiment #runTriggerModels .local-reasoning-switch input[type=checkbox] {
   position:absolute;inset:auto;width:1px;height:1px;margin:-1px;padding:0;border:0;opacity:0;overflow:hidden;clip-path:inset(50%);
@@ -276,13 +275,16 @@ main #experiment #runTriggerModels .local-reasoning-switch input[type=checkbox] 
 #experiment #runTriggerModels .model-pick input:checked + .local-reasoning-slider::after {transform:translateX(16px);background:var(--on-action)}
 #experiment #runTriggerModels .model-pick input:focus-visible + .local-reasoning-slider {outline:none;box-shadow:var(--ring);border-color:var(--nav-ink)}
 #experiment #runTriggerModels .local-reasoning-state {min-width:22px;color:var(--muted);font-variant-numeric:tabular-nums}
+html[data-theme] main #experiment #runTriggerModels select.local-reasoning-select {
+  width:auto;min-width:0;max-width:150px;min-height:36px;padding:4px 32px 4px 10px;font:560 13.5px/1.2 var(--font-sans);color:var(--nav-ink);
+}
 #experiment #runTriggerModels .model-pick input:checked ~ .local-reasoning-state {color:var(--nav-ink)}
 
 /* 5. Fields: loop settings and the fold grids */
 #experiment .experiment-config-row {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:0;align-items:start}
 #experiment .experiment-config-row[aria-label="Loop parameters"] {display:grid;grid-template-columns:minmax(0,1fr);border-top:0;padding-top:0}
 #experiment .experiment-config-row .experiment-group-label {
-  flex:none;align-self:auto;min-width:0;font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  flex:none;align-self:auto;min-width:0;font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
 }
 #experiment .experiment-config-row[aria-label="Loop parameters"] .experiment-group-label {display:none}
 #experiment .run-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 20px;align-items:start;min-width:0}
@@ -290,14 +292,33 @@ main #experiment #runTriggerModels .local-reasoning-switch input[type=checkbox] 
 #experiment .experiment-config-row :is(label:not(.checkbox-label),.run-field) {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;align-content:start;min-width:0;width:auto}
 #experiment .experiment-config-row :is(select,input:not([type=checkbox])) {width:100%;min-width:0;max-width:none;margin:0}
 #experiment .experiment-config-row input[type=number] {font-variant-numeric:tabular-nums}
-#experiment .experiment-config-row .run-field small {font:450 12.5px/1.45 var(--font-sans);letter-spacing:0;color:var(--muted)}
+#experiment .experiment-config-row .run-field small {font:450 14px/1.45 var(--font-sans);letter-spacing:0;color:var(--muted)}
 #experiment .experiment-config-row label[title] .field-label {
   width:fit-content;cursor:help;text-decoration:underline dotted color-mix(in srgb,var(--muted) 70%,transparent);text-underline-offset:4px;
 }
 #experiment .experiment-config-row .checkbox-label {align-self:center;gap:10px;min-height:var(--control-h);padding:0;color:var(--text);font-size:14px;font-weight:500}
 #experiment .experiment-config-row .checkbox-label[title] {cursor:help}
 #experiment .experiment-config-row--checks .run-fields {grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:2px 20px}
-#experiment .experiment-benchmark-note {grid-column:1/-1;max-width:none;margin:4px 0 0;font-size:12.5px;line-height:1.5}
+#experiment .experiment-benchmark-note {grid-column:1/-1;max-width:none;margin:4px 0 0;font-size:14px;line-height:1.5}
+
+/* The study schedule replaces the editable panel and settings as a unit. */
+#experiment #studySchedule {grid-template-columns:minmax(230px,1fr) minmax(0,2fr);align-items:center;gap:10px 20px;margin-bottom:18px}
+#experiment #gateControls .gate-heading {display:flex;align-items:center;justify-content:space-between;gap:10px}
+#experiment #gateControls .gate-heading + .run-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+#experiment #gateMetrics {margin-top:6px}
+#experiment .gate-notes {display:grid;gap:7px;min-width:0}
+#experiment .gate-note {margin:0;max-width:88ch;color:var(--muted);font:450 14.5px/1.5 var(--font-sans);overflow-wrap:anywhere}
+#experiment .gate-note strong {color:var(--text);font-weight:620}
+#experiment #gateModeHint:empty {display:none}
+#experiment #gateNotes {padding:12px 14px;border-inline-start:3px solid var(--nav-ink);background:var(--well);border-radius:0 var(--r-sm) var(--r-sm) 0}
+#experiment #gateSettings label:has(:disabled) {color:var(--muted);cursor:default}
+#experiment #gateSettings :is(input,select):disabled {opacity:.58;cursor:default}
+#experiment .study-record {margin-bottom:16px}
+#experiment #experimentKgCycles .kg-policy-links {display:inline-flex;flex-wrap:wrap;gap:4px 14px}
+#experiment .study-record code {white-space:normal;overflow-wrap:anywhere}
+@media(max-width:620px) {
+  #experiment #studySchedule, #experiment #gateControls .gate-heading + .run-fields, #experiment #gateControls #gateMetrics {grid-template-columns:minmax(0,1fr)}
+}
 
 /* 6. Folds */
 #experiment .run-folds {border:1px solid var(--line);border-radius:var(--r-lg);background:var(--well);overflow:hidden}
@@ -307,7 +328,7 @@ main #experiment #runTriggerModels .local-reasoning-switch input[type=checkbox] 
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:1px 16px;padding:13px 16px 13px 18px;min-height:44px;
 }
 #experiment .run-fold summary span {font-size:15px;font-weight:620;line-height:1.35;letter-spacing:-.01em;color:var(--text)}
-#experiment .run-fold summary small {grid-column:1;font-size:13px;line-height:1.5;color:var(--muted);min-width:0;overflow-wrap:anywhere}
+#experiment .run-fold summary small {grid-column:1;font-size:14.5px;line-height:1.5;color:var(--muted);min-width:0;overflow-wrap:anywhere}
 #experiment .run-fold summary:focus-visible {outline:2px solid var(--nav-ink);outline-offset:-3px;border-radius:var(--r-md)}
 #experiment .run-fold[open] > summary {border-bottom:1px solid var(--hairline)}
 #experiment .run-fold-body {display:grid;grid-template-columns:minmax(0,1fr);gap:22px;padding:20px 18px 22px;background:color-mix(in srgb,var(--panel) 60%,transparent)}
@@ -316,21 +337,21 @@ main #experiment #runTriggerModels .local-reasoning-switch input[type=checkbox] 
 }
 #experiment #genaiSplitsRow .run-fields {grid-template-columns:repeat(4,minmax(0,1fr))}
 #experiment #genaiSplitsRow #genaiSplitsMint {justify-self:start}
-#experiment #genaiSplitsRow .status-line {grid-column:2/-1;align-self:center;max-width:none;min-height:0;margin:0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+#experiment #genaiSplitsRow .status-line {grid-column:2/-1;align-self:center;max-width:none;min-height:0;margin:0;font-size:14px;line-height:1.5;color:var(--muted)}
 #experiment .run-help-steps {
   counter-reset:run-help;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;
 }
 #experiment .run-help-steps li {
   counter-increment:run-help;display:grid;gap:8px;align-content:start;padding:14px 14px 15px;border:1px solid var(--line);border-radius:var(--r-md);
-  background:var(--panel);color:var(--text);font-size:13.5px;line-height:1.5;
+  background:var(--panel);color:var(--text);font-size:15px;line-height:1.5;
 }
-#experiment .run-help-steps li::before {content:counter(run-help,decimal-leading-zero);font:600 11px/1 var(--mono);letter-spacing:.08em;color:var(--nav-ink)}
-#experiment .run-help p {margin:0;max-width:92ch;font-size:13.5px;line-height:1.6;color:var(--muted)}
+#experiment .run-help-steps li::before {content:counter(run-help,decimal-leading-zero);font:600 12.5px/1 var(--mono);letter-spacing:.08em;color:var(--nav-ink)}
+#experiment .run-help p {margin:0;max-width:92ch;font-size:15px;line-height:1.6;color:var(--muted)}
 
 /* 7. Launch */
 #experiment #fableNote {
   position:relative;margin:0 0 14px;padding:11px 14px 11px 32px;border-radius:var(--r-md);
-  border:1px solid color-mix(in srgb,var(--warm-ink) 30%,transparent);background:var(--warm-fill);color:var(--warm-ink);font-size:13.5px;line-height:1.5;
+  border:1px solid color-mix(in srgb,var(--warm-ink) 30%,transparent);background:var(--warm-fill);color:var(--warm-ink);font-size:15px;line-height:1.5;
 }
 #experiment #fableNote::before {content:'';position:absolute;left:14px;top:18px;width:7px;height:7px;border-radius:50%;background:currentColor}
 #experiment #fableNote .inline-link {color:inherit;font-weight:600}
@@ -348,7 +369,7 @@ main #experiment #runTriggerModels .local-reasoning-switch input[type=checkbox] 
 #experiment .experiment-start-row .experiment-spend-label input:focus-visible {outline:none}
 #experiment .spend-copy {display:grid;gap:3px;min-width:0}
 #experiment .spend-copy > span {font-size:14.5px;font-weight:600;line-height:1.35;color:var(--text)}
-#experiment .spend-copy > small {font-size:12.5px;font-weight:450;line-height:1.45;color:var(--muted)}
+#experiment .spend-copy > small {font-size:14px;font-weight:450;line-height:1.45;color:var(--muted)}
 #experiment .experiment-start-row .experiment-launch-pin-label {min-width:0}
 #experiment #experimentLaunchPin::placeholder {color:var(--muted);opacity:1}
 main #experiment .run-controls #experimentStart {min-height:48px;padding:0 26px;font-size:15.5px;border-radius:var(--r-md)}
@@ -363,11 +384,11 @@ main #experiment .experiment-start-row:has(#experimentAllowSpend:not(:checked),#
 }
 #experiment .experiment-start-row #experimentStartStatus {
   grid-column:1/-1;position:relative;min-height:0;margin:0;padding:10px 14px 10px 32px;border-radius:var(--r-md);
-  border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:13.5px;font-weight:500;line-height:1.5;
+  border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:15px;font-weight:500;line-height:1.5;
 }
 #experiment .experiment-start-row #experimentStartStatus:empty {display:none}
 #experiment .experiment-start-row #experimentStartStatus::before {content:'';position:absolute;left:14px;top:17px;width:7px;height:7px;border-radius:50%;background:var(--nav-ink)}
-#experiment #experimentPanelSummary {margin:16px 0 0;font:450 12px/1.7 var(--mono);letter-spacing:.01em;color:var(--muted);overflow-wrap:anywhere}
+#experiment #experimentPanelSummary {margin:16px 0 0;font:450 13.5px/1.7 var(--mono);letter-spacing:.01em;color:var(--muted);overflow-wrap:anywhere}
 
 /* 8. Live run card. experiment.js fills it while a run is in flight. */
 main #experiment .experiment-live-card {
@@ -381,11 +402,11 @@ main #experiment .experiment-live-card {
   content:'';flex:none;width:9px;height:9px;border-radius:50%;background:var(--nav-ink);
   box-shadow:0 0 0 4px color-mix(in srgb,var(--nav-ink) 22%,transparent);
 }
-#experiment .experiment-live-head .experiment-live-phase {flex:1 1 240px;min-width:0;margin:0;font:450 12.5px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+#experiment .experiment-live-head .experiment-live-phase {flex:1 1 240px;min-width:0;margin:0;font:450 14px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}
 #experiment .experiment-live-progress {font-size:14px;font-weight:560;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
 main #experiment .experiment-live-card .experiment-live-cancel {
   margin-left:auto;min-height:36px;padding:0 14px;border-radius:var(--r-md);background:none;box-shadow:none;
-  border-color:color-mix(in srgb,var(--risk-ink) 45%,var(--edge));color:var(--risk-ink);font-size:13px;
+  border-color:color-mix(in srgb,var(--risk-ink) 45%,var(--edge));color:var(--risk-ink);font-size:14.5px;
 }
 main #experiment .experiment-live-card .experiment-live-cancel:hover:not(:disabled) {background:var(--risk-fill);border-color:var(--risk-ink);color:var(--risk-ink)}
 #experiment .experiment-live-bar {height:8px;margin:14px 0 8px;border-radius:var(--r-pill);background:var(--well);border:1px solid var(--line);overflow:hidden}
@@ -394,13 +415,13 @@ main #experiment .experiment-live-card .experiment-live-cancel:hover:not(:disabl
   background:linear-gradient(90deg,var(--nav-ink),var(--blue));
 }
 #experiment .experiment-live-bar--idle > div {opacity:.45}
-main #experiment .experiment-live-card .experiment-live-table {width:100%;margin:6px 0 0;background:none;font-size:13px}
+main #experiment .experiment-live-card .experiment-live-table {width:100%;margin:6px 0 0;background:none;font-size:14.5px}
 main #experiment .experiment-live-card .experiment-live-table thead th {background:none;padding:10px 12px;border-bottom:1px solid var(--line)}
 main #experiment .experiment-live-card .experiment-live-table td {padding:11px 12px;border-bottom:1px solid var(--hairline);background:none;white-space:nowrap}
 main #experiment .experiment-live-card .experiment-live-table tr:last-child td {border-bottom:0}
 main #experiment .experiment-live-card .experiment-live-table :is(th,td):not(:first-child) {text-align:right}
-main #experiment .experiment-live-card .experiment-live-table td:first-child {font:500 12.5px/1.5 var(--mono);color:var(--text)}
-main #experiment .experiment-live-card .experiment-live-table .hint {font:450 12px/1.5 var(--font-sans);color:var(--muted)}
+main #experiment .experiment-live-card .experiment-live-table td:first-child {font:500 14px/1.5 var(--mono);color:var(--text)}
+main #experiment .experiment-live-card .experiment-live-table .hint {font:450 13.5px/1.5 var(--font-sans);color:var(--muted)}
 #experiment .experiment-live-row--done td {opacity:1}
 main #experiment .experiment-live-card .experiment-live-table .experiment-live-row--done td {color:var(--muted)}
 main #experiment .experiment-live-card .experiment-live-table .experiment-live-row--done td:first-child {color:var(--good-ink)}
@@ -511,3 +532,19 @@ main #experiment .experiment-live-card .experiment-live-table .experiment-live-r
   main #experiment .preset-actions button {min-height:44px}
   main #experiment .experiment-live-card .experiment-live-cancel {min-height:44px}
 }
+
+/* Keep provider request limits distinct from the number of training examples. */
+#experiment .judge-batches {margin-top:16px;border-top:1px solid var(--line);padding:14px 0 0}
+#experiment .judge-batches summary {cursor:pointer;font-size:16px;font-weight:650;line-height:1.6}
+#experiment #requestPreview {display:inline-block;margin-inline-start:.3em;color:var(--muted);font-size:15px;font-weight:500}
+#experiment .judge-batches .config-note {margin:10px 0;line-height:1.5;max-width:75ch}
+#experiment .request-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:16px;padding:10px 0}
+#experiment .request-fields label {display:grid;gap:6px;min-width:0;font:600 15px/1.4 var(--font-sans)}
+#experiment .request-fields select {width:100%;margin:0;max-width:none;min-height:44px;font-size:16px}
+#experiment .request-fields small {font:450 14px/1.4 var(--font-sans);color:var(--muted)}
+#experiment #requestTotals {font-weight:600;color:var(--text)}
+#experiment .judge-batches .checkbox-label {display:flex;align-items:center;gap:.65em;padding:8px 0;font-size:15px}
+#experiment .request-ledger {margin:14px 0;overflow-wrap:anywhere}
+#experiment .request-ledger summary {font-weight:600;cursor:pointer}
+#experiment .request-ledger article {padding:12px 0;border-top:1px solid var(--line)}
+#experiment .request-ledger p {font:450 15px/1.55 var(--font-sans);margin:6px 0}

@@ -95,6 +95,39 @@
       </div>`;
   }
 
+  // An illustrative thought experiment. Keep the exposure comparable across cases.
+  const stove = [
+    ['This stove, blue flame', 'The case it was learned from.',
+      ['Pain', 'The one case it saw.', 'right'],
+      ['Pain', 'Fire makes heat, and the hand is close.', 'right']],
+    ['The neighbor’s stove', 'A different stove with the same flame.',
+      ['Not sure', 'Another stove: it needs its own test.', 'test'],
+      ['Pain', 'The hand is still close to a hot flame.', 'right']],
+    ['Same flame, hand turned', 'The palm faces the other way.',
+      ['Not sure', 'A turned hand: it needs its own test.', 'test'],
+      ['Pain', 'The back of the hand is still exposed.', 'right']],
+    ['A red campfire', 'A different flame, still close enough to feel the heat.',
+      ['No pain', 'Red is not a blue ring, so it misses a real burn.', 'miss'],
+      ['Pain', 'The campfire also transfers heat to the hand.', 'right']],
+    ['A blue ring, gas off', 'The same ring, cold.',
+      ['Pain', 'It sees a blue ring: a false alarm.', 'false'],
+      ['No pain', 'This ring is cold.', 'right']]
+  ];
+  const STOVE_KIND = { right: 'Right', test: 'Needs a new test', miss: 'Missed', false: 'False alarm' };
+  const stoveTally = (col) => {
+    const kinds = stove.map((c) => c[col][2]);
+    const n = (k) => kinds.filter((x) => x === k).length;
+    const parts = [`${n('right')} of ${stove.length} right`];
+    if (n('test')) parts.push(`${n('test')} new tests`);
+    if (n('miss')) parts.push(`${n('miss')} missed`);
+    if (n('false')) parts.push(`${n('false')} false alarm`);
+    return parts.join(' · ');
+  };
+  const stoveAnswer = (i, col) => {
+    const [word, why, kind] = stove[i][col];
+    return `<p class="stove-verdict is-${kind}"><b>${word}</b><small>${STOVE_KIND[kind]}</small></p><p class="stove-why">${why}</p>`;
+  };
+
   host.innerHTML = `
     <div class="intro-spread">
       <div class="intro-copy">
@@ -103,6 +136,7 @@
         <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
         <div class="intro-actions">
           <a class="ui-btn ui-btn--primary intro-main" href="#lab">Open Prompt lab ${right}</a>
+          <a class="ui-btn intro-findings" href="#findings">What we found ${right}</a>
           <a class="demo-action ui-btn" href="https://judge-learning-loop.adobi.chatgpt.site/" target="_blank" rel="noopener noreferrer" aria-label="Watch a Judge Learn, interactive demo on ChatGPT, opens a new tab">
             <svg aria-hidden="true" viewBox="0 0 20 20" width="15" height="15"><path d="M4 2.8a1 1 0 0 1 1.5-.9l12 7.2a1 1 0 0 1 0 1.8l-12 7.2a1 1 0 0 1-1.5-.9z" fill="currentColor"/></svg>
             Watch a Judge Learn ${external}
@@ -114,10 +148,40 @@
     </div>
     <nav class="about-jumps" aria-label="On this page">
       <span class="ui-kicker" aria-hidden="true">On this page</span>
+      <a href="#about-rules">${icon('M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8Z')}The core idea ${down}</a>
       <a href="#about-example">${icon('M18 5a8 8 0 1 0 2 10M18 2v5h-5')}Review loop ${down}</a>
       <a href="#about-prices">${icon('M12 2v20m5-15H9a2.5 2.5 0 0 0 0 5h6a2.5 2.5 0 0 1 0 5H7')}Model costs ${down}</a>
       <a href="#about-details">${icon('M12 6C9 4 6 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-1.5-10 1v13')}Technical reference ${down}</a>
     </nav>
+    <section class="topic" id="about-rules" aria-labelledby="rules-title">
+      ${head('The core idea', 'How a rule <em>generalizes</em>', '', 'rules-title')}
+      <p class="topic-lede" data-reveal>Can a clearer policy help different people and AI models make better decisions? A useful edit defines a boundary, resolves an ambiguity or covers a case the policy missed. We test each reader separately because a group score can hide who improved and who lost ground.</p>
+      <p class="topic-lede" data-reveal>Imagine feeling pain near a blue gas flame. Was the blue ring the clue? Knowing that a flame transfers heat lets you predict what happens at a neighbor’s stove or a campfire. Try the five scenarios below and compare the two explanations.</p>
+      <div class="stove" data-reveal>
+        <div class="stove-cases" role="group" aria-label="Where the hand goes">
+          ${stove.map(([name], i) => `<button type="button" class="stove-case" data-stove="${i}" aria-pressed="${i === 0}">${name}</button>`).join('')}
+        </div>
+        <p class="stove-case-note" id="stoveCaseNote">${stove[0][1]}</p>
+        <div class="stove-rules">
+          <article class="stove-rule is-example">
+            <p class="overline">Learned from the example</p>
+            <h3>“The blue ring causes pain.”</h3>
+            <div class="stove-answer" data-stove-col="2" aria-live="polite">${stoveAnswer(0, 2)}</div>
+            <p class="stove-tally">Over all five: ${stoveTally(2)}</p>
+          </article>
+          <article class="stove-rule is-rule">
+            <p class="overline">The fundamental rule</p>
+            <h3>“Fire makes heat, and heat damages skin held close for too long.”</h3>
+            <div class="stove-answer" data-stove-col="3" aria-live="polite">${stoveAnswer(0, 3)}</div>
+            <p class="stove-tally">Over all five: ${stoveTally(3)}</p>
+          </article>
+        </div>
+        <div class="stove-priors">
+          <div><b>What we already know.</b> Prior knowledge about heat, distance and time helps us generalize from one experience. The five examples illustrate that idea. They are a thought experiment.</div>
+          <div><b>Our hypothesis.</b> A knowledge graph can explain why a cue matters and when to ignore it. That may help a judge learn from fewer labels. We test this by comparing a direct question, a tree of yes or no questions and the written graph on the same images. Any of them can pick up a shortcut such as image shape.</div>
+        </div>
+      </div>
+    </section>
     <section class="topic demo-showcase" aria-labelledby="demos-title">
       ${head('Hosted demos', 'See the loop in motion', '<p class="context-note">Two interactive demos. Each opens in a new tab.</p>', 'demos-title')}
       <div class="demo-cards" data-reveal>
@@ -160,7 +224,7 @@
           <label>Input tokens per call<input class="ui-field" type="number" id="input-size" min="1" max="32000" required value="${catalog.inputTokens}"></label>
           <label>Output tokens per call<input class="ui-field" type="number" id="output-size" min="1" max="8000" required value="450"></label>
           <label>Calls<input class="ui-field" type="number" id="volume" min="1" max="1000000000" required value="1000"></label>
-          <label>Show<select class="ui-field" id="selection"><option value="panel">Current picks</option><option value="default">Default · 3</option><option value="extended">Extended · 5</option><option value="frontier">Frontier · 3</option><option value="all">All models</option><option value="local">Local</option><option value="hosted">Hosted</option></select></label>
+          <label>Show<select class="ui-field" id="selection"><option value="panel">Current picks</option><option value="default">Default · ${catalog.panels.default.length}</option><option value="extended">Extended · ${catalog.panels.extended.length}</option><option value="frontier">Frontier · ${catalog.panels.frontier.length}</option><option value="all">All models</option><option value="local">Local</option><option value="hosted">Hosted</option></select></label>
           <button type="button" class="ui-btn" id="cost-reset">Reset</button>
         </div>
         <div class="price-summary" aria-live="polite" id="panel-cost"></div>
@@ -178,7 +242,7 @@
         </div>
       </div>
       <details class="hardware doc-fold" data-reveal><summary><span>Local model setup for two RTX 3090s</span><small>Benchmark candidates to compare before switching</small></summary>
-        <p>Try <a href="https://lmstudio.ai/models/qwen3.8">Qwen3.8 27B</a> on one card and keep Gemma 4 26B A4B QAT on the other. Compare against Qwen2.5 VL 7B with identical policy text. Try <a href="https://lmstudio.ai/models/qwen4">Qwen4 35B A3B</a> separately across both cards. Check peak memory, latency, invalid replies, recall and false positives before switching. These are benchmark candidates.</p>
+        <p>Try <a href="https://lmstudio.ai/models/qwen3.8">Qwen3.8 27B</a> on one card and keep Gemma 4 26B A4B QAT on the other, or put <a href="https://lmstudio.ai/models/thinkingmachines/inkling-2-mini">Inkling 2 Mini</a> there for a third model family. Compare against Qwen2.5 VL 7B with identical policy text. Try <a href="https://lmstudio.ai/models/qwen4">Qwen4 35B A3B</a> separately across both cards. Check peak memory, latency, invalid replies, recall and false positives before switching. These are benchmark candidates.</p>
       </details>
     </section>
     <section class="topic" id="about-details">
@@ -218,6 +282,15 @@
     if (walk.getBoundingClientRect().top < 0) walk.scrollIntoView({ block: 'start', behavior: gentle() });
   }
   buttons.forEach((b, i) => b.addEventListener('click', () => selectStep(i)));
+  const stoveBox = host.querySelector('.stove');
+  stoveBox?.addEventListener('click', (event) => {
+    const pick = event.target.closest('[data-stove]');
+    if (!pick) return;
+    const i = Number(pick.dataset.stove);
+    stoveBox.querySelectorAll('[data-stove]').forEach((b) => b.setAttribute('aria-pressed', String(b === pick)));
+    stoveBox.querySelector('#stoveCaseNote').textContent = stove[i][1];
+    stoveBox.querySelectorAll('[data-stove-col]').forEach((el) => { el.innerHTML = stoveAnswer(i, Number(el.dataset.stoveCol)); });
+  });
   next.addEventListener('click', () => stepFromButton((current + 1) % steps.length));
   previous.addEventListener('click', () => stepFromButton(Math.max(0, current - 1)));
   // Arrow keys move along the stages, as they would on a row of tabs.
@@ -243,8 +316,8 @@
   const comparison = new Set([
     ...catalog.panels.default,
     'openai/gpt-6.1-terra-low', 'openai/gpt-6.2-sol-medium', 'openai/gpt-6.3-astra-medium',
-    'anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-opus-5-5-medium', 'anthropic/claude-fable-5-2-high',
-    'google/gemini-3.5-flash-lite', 'google/gemini-helium-low', 'google/gemini-4-neon-medium', 'google/gemini-4-carbon-medium'
+    'anthropic/claude-haiku-5-5-low', 'anthropic/claude-sonnet-5-5-medium', 'anthropic/claude-opus-5-5-medium', 'anthropic/claude-fable-5-2-high',
+    'google/gemini-3.1-flash-lite', 'google/gemini-3.5-flash-lite', 'google/gemini-helium-low', 'google/gemini-4-neon-medium', 'google/gemini-4-carbon-medium'
   ]);
   const controls = [...host.querySelectorAll('.cost-controls input')];
   const choice = host.querySelector('#selection');

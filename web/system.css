@@ -130,9 +130,9 @@ main [id] {scroll-margin-top:calc(var(--topbar-h) + 18px)}
   .hero .view-switcher-option {flex:1 1 0;min-height:40px;padding:0 6px;font-size:14px;letter-spacing:-.01em}
 }
 
-/* Results holds three pages. This row picks one. It shows only on those pages. */
+/* Results holds four pages. This row picks one. It shows only on those pages. */
 .results-nav {display:none}
-body:is(.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {
+body:is(.view-findings,.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {
   display:inline-flex;gap:2px;margin:26px 0 0 max(0px,calc((100% - 1200px) / 2));padding:4px;
   border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);
 }
@@ -144,7 +144,7 @@ body:is(.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {
 .results-nav button[aria-pressed=true] {background:var(--panel);color:var(--text);font-weight:620;box-shadow:var(--shadow-1)}
 .results-nav button:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
 @media(max-width:560px) {
-  body:is(.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {display:flex;margin-top:16px}
+  body:is(.view-findings,.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {display:flex;margin-top:16px}
   .results-nav button {flex:1 1 0;padding:0 8px}
 }
 .hero .topbar .demo-menu select {
@@ -160,7 +160,7 @@ body:is(.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {
 .hero .hero-copy,.section .section-head.compact {display:grid;justify-items:start;gap:0}
 .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {
   display:flex;align-items:center;gap:12px;margin:0 0 14px;
-  font:600 12px/1.4 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--nav-ink);
+  font:600 13.5px/1.4 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--nav-ink);
 }
 .hero .hero-copy .eyebrow::before,.section .section-head.compact .eyebrow::before {content:'';width:26px;height:2px;background:currentColor}
 .hero .hero-copy h1,.section .section-head.compact h2 {
@@ -187,7 +187,7 @@ main {padding-bottom:0}
 .site-footer nav {display:grid;grid-template-columns:repeat(2,auto);gap:4px 44px}
 .site-footer nav a {display:inline-flex;align-items:center;gap:7px;min-height:32px;color:var(--muted);font-weight:500}
 .site-footer nav a:hover {color:var(--nav-ink)}
-.site-footer .foot-meta {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 18px;font:500 12px/1.6 var(--mono);letter-spacing:.02em;border-top:1px solid var(--hairline);padding-top:18px}
+.site-footer .foot-meta {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 18px;font:500 13.5px/1.6 var(--mono);letter-spacing:.02em;border-top:1px solid var(--hairline);padding-top:18px}
 .site-footer .foot-meta:empty {display:none}
 
 /* 4. Section titles in the tool views */
@@ -276,7 +276,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid 
   background:var(--panel);border:0;border-radius:0;padding:15px 17px 16px;display:grid;gap:7px;align-content:start;min-width:0;
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid > div > span,.ui-kicker {
-  font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid strong {
   font-size:17px;font-weight:620;line-height:1.3;letter-spacing:-.012em;color:var(--text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
@@ -287,7 +287,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) table {
   border-collapse:separate;border-spacing:0;background:var(--panel);font-size:13.5px;line-height:1.45;text-align:left;
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) table thead th {
-  background:var(--panel-2);color:var(--muted);font:500 11px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;
+  background:var(--panel-2);color:var(--muted);font:500 12.5px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;
   padding:12px 12px;border-bottom:1px solid var(--line);white-space:nowrap;
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) table td {
@@ -299,7 +299,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) table td {
 main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-chip,.cost-badge,.experiment-delta,.benchmarks-delta,.adjudicate-tier,.adjudicate-res,.adjudicate-run-chip,.summary-vote,.summary-citation,.summary-flag),
 .prices .default-badge,.ui-chip {
   display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:2px 8px;border:1px solid transparent;border-radius:var(--r-xs);
-  font:560 11.5px/1.55 var(--font-sans);letter-spacing:.005em;text-transform:none;white-space:nowrap;font-variant-numeric:tabular-nums;
+  font:560 13px/1.55 var(--font-sans);letter-spacing:.005em;text-transform:none;white-space:nowrap;font-variant-numeric:tabular-nums;
   background:var(--panel-2);color:var(--text);
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-chip--accepted,.cost-badge--low,.cost-badge--local,.experiment-delta--up,.benchmarks-delta--up,.adjudicate-tier--4,.adjudicate-res--confirmed,.adjudicate-res--done,.summary-vote--right),
@@ -327,7 +327,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) details > summary {cursor
 
 /* 9. Feedback */
 main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.status-line,.hint,.legend-note,.fineprint) {font-size:13.5px;line-height:1.55;color:var(--muted);font-weight:450}
-body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var(--edge);border-radius:var(--r-md);box-shadow:var(--shadow-pop);font-size:12.5px}
+body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var(--edge);border-radius:var(--r-md);box-shadow:var(--shadow-pop);font-size:14px}
 .ui-empty {
   display:grid;justify-items:center;text-align:center;gap:10px;padding:56px 24px;border:1px dashed var(--edge);border-radius:var(--r-lg);
   background:radial-gradient(420px 180px at 50% 0,var(--tint),transparent 70%),var(--panel);color:var(--muted);font-size:15px;line-height:1.6;
@@ -370,7 +370,7 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   main :is(#experiment,#summary,#adjudicate,#benchmarks) button.ui-btn--sm,.ui-btn--sm {min-height:44px;min-width:44px}
   .hero .hero-grid,.hero .hero-grid--compact {padding-top:26px}
   .section .section-head.compact {margin:6px 0 18px}
-  .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {margin-bottom:10px;font-size:11px}
+  .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {margin-bottom:10px;font-size:12.5px}
   main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h3.experiment-block-title) {margin-top:38px}
   main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(select,input:not([type=checkbox],[type=radio],[type=range])) {font-size:16px}
   .site-footer nav {gap:2px 28px}

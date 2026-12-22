@@ -9,9 +9,9 @@
   // already loaded. Set this to true to also request the preceding version's graph (one more
   // GET of /api/policy/graph) so that the marks are there on first load.
   const PREFETCH_BASELINE = false;
-  const LABEL_FONT = '560 12.5px "Geist Variable", system-ui, sans-serif';
-  const CALLOUT_FONT = '620 13px "Geist Variable", system-ui, sans-serif';
-  const CALLOUT_ID_FONT = '500 11px "Geist Mono Variable", ui-monospace, monospace';
+  const LABEL_FONT = '560 14px "Geist Variable", system-ui, sans-serif';
+  const CALLOUT_FONT = '620 14.5px "Geist Variable", system-ui, sans-serif';
+  const CALLOUT_ID_FONT = '500 12.5px "Geist Mono Variable", ui-monospace, monospace';
   const NODE_KINDS = ['root', 'positive', 'boundary', 'exception', 'negative', 'provenance', 'other'];
   const LINK_KINDS = [
     ['root-link', 'links to root'],
@@ -54,6 +54,7 @@
   let lineage = null;
   // The newest version the catalog named last, so a catalog refresh can tell whether the graph was on it.
   let catalogLatest = '';
+  const graphOrigin = document.getElementById('policyGraphOrigin');
   // Playback steps the version picker forward on a timer. internal marks the picker changes it makes itself.
   const play = { on: false, timer: 0, internal: false };
   const PLAY_STEP_MS = 1900;
@@ -286,11 +287,37 @@
       updatePlayButton();
       return;
     }
-    select.innerHTML = list.map(version => rushApiOptionHtml(version, version, version === selected)).join('');
+    select.innerHTML = list.map(version => rushApiOptionHtml(version, version===catalogLatest ? version+' · Saved' : version, version === selected)).join('');
     select.value = selected || list[list.length - 1];
     updateVersionStepper(select.value);
     updatePlayButton();
   }
+
+  // The run record is authoritative. A version number can also come from
+  // a manual edit or a name collision, so never infer ownership from its digits.
+  function updateReturnToRun() {
+    const run = window.rushRunAudit?.run();
+    const version = currentVersion;
+    let back = qs('#graphReturnToRun');
+    if (!back) {
+      const controls = qs('#graphProvenance');
+      if (!controls) return;
+      back = document.createElement('button');
+      back.id = 'graphReturnToRun';
+      back.type = 'button';
+      back.addEventListener('click', () => {
+        const audit = window.rushRunAudit;
+        const closed = (audit?.run()?.cycles || []).filter(c => Number.isInteger(c.k) && c.status !== 'open');
+        if (closed.length) audit.select(closed[closed.length - 1].k);
+      });
+      controls.append(back);
+    }
+    back.hidden = !run?.current_version || !version || run.current_version === version ||
+      !(run.cycles || []).some(c => Number.isInteger(c.k) && c.status !== 'open');
+    if (!back.hidden) back.textContent = `Show run #${run.run_number} · ${run.current_version}`;
+  }
+  window.addEventListener('rush-run-changed', updateReturnToRun);
+  window.addEventListener('rush-policy-graph-changed', updateReturnToRun);
 
   function setupVersionStepper() {
     const prev = qs('#policyGraphPrevVersion');
@@ -1189,6 +1216,7 @@
           <aside id="policyGraphPanel" class="policy-graph-panel" aria-live="polite"></aside>
         </div>
       </div>`;
+    if (graphOrigin) wrap.querySelector('.policy-graph-key').before(graphOrigin);
     const svgNode = wrap.querySelector('#policyGraphSvg');
     const svg = d3.select(svgNode);
     const viewport = svg.append('g').attr('class', 'policy-graph-viewport');
@@ -1380,10 +1408,12 @@
 
   function updateChrome(payload, model) {
     const v = view;
-    qs('#policyGraphTitle').textContent = payload.title || promptVersionLabel();
+    // A guideline title can still contain its seed version after several edits.
+    qs('#policyGraphTitle').textContent = isMnistDemo() ? 'MNIST digit rules' : 'GenAI image rules';
     // The hint about node keys only applies where the nodes show keys instead of titles.
     qs('#policyGraphBlurb').textContent = model.compact
-      ? 'Select a node to read its guideline. The node labels match the list. R marks the root.'
+      ? (isMnistDemo() ? 'Tap a digit to read its rule. R opens the main rule.'
+         : 'Tap a node to read its rule. R opens the main rule.')
       : 'Select a node to trace its connections and read the guideline.';
     v.svg.attr('aria-label', `Policy graph ${payload.version || ''}`.trim());
 
@@ -1438,7 +1468,7 @@
       edited ? `<span class="policy-legend-item is-grown is-grown-edited"><i aria-hidden="true"></i>${edited} edited</span>` : '',
       removed ? `<span class="policy-legend-item is-grown is-grown-removed" title="${esc(g.removed.join(', '))}"><i aria-hidden="true"></i>${removed} removed</span>` : ''
     ].join('');
-    return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Cycle ${esc(g.k)}${g.run ? ` of run #${esc(g.run)}` : ''}</span>${parts || '<span class="policy-legend-item">no guideline changed</span>'}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the audit trail of the cycle that made ${esc(g.version)}: the images, votes, edit and gate decision">Trace this change \u2192</button></div>`;
+    return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Iteration ${esc(g.k)}${g.run ? ` of run #${esc(g.run)}` : ''}</span>${parts || '<span class="policy-legend-item">no guideline changed</span>'}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the audit trail of the iteration that made ${esc(g.version)}: the images, votes, edit and gate decision">Trace this change \u2192</button></div>`;
   }
 
   function setGrowth(map, path = null) {
@@ -1461,7 +1491,7 @@
   }
 
   function nodeAria(node, model) {
-    const fresh = node.grown === 'edited' ? `, edited in cycle ${model.growth?.k}`
+    const fresh = node.grown === 'edited' ? `, edited in iteration ${model.growth?.k}`
       : node.isNew && model.baseline ? `, new since ${model.baseline}` : '';
     return `${node.title} (${node.id}), ${kindLabel(node.kind)}${fresh}`;
   }

@@ -265,6 +265,20 @@ def test_gate_truth_table():
     assert out["risk_flags"] == ["leak"]
 
 
+def test_gate_rationale_names_the_rule_that_decided():
+    # Under the recall/FPR rule the record must not claim F1 decided.
+    out = exp.resolve_gate_decision(
+        metric_pass=False, agent=None, rule_reason="FPR rose 0.0400, more than its tolerance 0.0100"
+    )
+    assert out["rationale"].startswith("FPR rose") and "F1" not in out["rationale"]
+    out = exp.resolve_gate_decision(
+        metric_pass=True, agent=None, rule_reason="neither rate regressed"
+    )
+    assert out["rationale"] == "neither rate regressed (metric_only gate)"
+    out = exp.resolve_gate_decision(metric_pass=False, agent=None)
+    assert "macro-F1" in out["rationale"]
+
+
 def test_gate_agent_only_verdict_decides_regardless_of_metric():
     accept = {"decision": "accept", "rationale": "sound boundary node", "risk_flags": []}
     veto = {"decision": "skip", "rationale": "overfits", "risk_flags": ["overfit"]}
@@ -1352,6 +1366,77 @@ def test_build_drafter_messages_carries_aligned_anchors_and_images():
     assert isinstance(only_aligned[1]["content"], list)
 
 
+def _cvote(label, cites=()):
+    return {"label": label, "policy_citations": list(cites)}
+
+
+def test_drafter_feedback_is_opt_in_per_packet_and_changes_nothing_without_it():
+    # docs/drafter-acceptance-review.md, steps A and B.
+    mis = [{"image_id": "a1", "sme_truth": "gen_ai", "misalignment_type": "consensus_wrong",
+            "votes": []}]
+    base = exp.build_drafter_messages(
+        policy_markdown="# p", base_version="v0.1", area="Generative_AI",
+        anchors=mis, max_changes=1, k=2)
+    assert base[0]["content"] == exp.drafter_system_prompt(area="Generative_AI", max_changes=1)
+    assert not {"gate_context", "edit_history", "error_mix"} & set(json.loads(base[1]["content"]))
+    fed = exp.build_drafter_messages(
+        policy_markdown="# p", base_version="v0.1", area="Generative_AI",
+        anchors=mis, max_changes=1, k=2,
+        gate_context={"rule": "Hard rule", "current_recall": 0.7, "current_fpr": 0.1},
+        edit_history=[{"cycle_k": 1, "outcome": "rejected"}],
+        error_mix={"misaligned_by_truth": {"gen_ai": 5}})
+    payload = json.loads(fed[1]["content"])
+    assert payload["gate_context"]["current_fpr"] == 0.1
+    assert payload["edit_history"][0]["outcome"] == "rejected"
+    assert fed[0]["content"].endswith(exp.DRAFTER_FEEDBACK_GUIDANCE)
+
+
+def test_drafter_edit_history_keeps_decided_cycles_with_gate_numbers():
+    cycles = [
+        {"k": 0, "status": "baseline"},
+        {"k": 1, "status": "skipped",
+         "learned": [{"kind": "node", "change": "modified", "node_id": "GA.x", "title": "X"}],
+         "gate": {"rule": {"reason": "FPR rose 0.06, more than its tolerance 0.03"},
+                  "recall_before": 0.7, "recall_after": 0.8, "fpr_before": 0.1,
+                  "fpr_after": 0.16, "flips": {"good": 9, "bad": 6}}},
+        {"k": 2, "status": "open"},
+    ]
+    rows = exp.drafter_edit_history(cycles)
+    assert len(rows) == 1 and rows[0]["outcome"] == "rejected"
+    assert rows[0]["nodes"] == ["modified GA.x (X)"]
+    assert rows[0]["fpr"] == [0.1, 0.16] and rows[0]["flips_bad"] == 6
+    assert rows[0]["reason"].startswith("FPR rose")
+
+
+def test_contrast_aligned_anchors_show_the_other_class_at_the_same_nodes():
+    # Most errors are AI images called real, citing GA.texture; the aligned
+    # anchors should be the real photos that also cite GA.texture first.
+    anchors = [
+        {"image_id": f"m{i}", "sme_truth": "gen_ai", "misalignment_type": "consensus_wrong",
+         "votes": [_cvote("not_gen_ai", ["GA.texture"])]} for i in range(3)
+    ]
+    right = [
+        {"image_id": "r_tex", "sme_truth": "not_gen_ai", "misalignment_type": "all_agree",
+         "votes": [_cvote("not_gen_ai", ["GA.texture"])]},
+        {"image_id": "r_other", "sme_truth": "not_gen_ai", "misalignment_type": "all_agree",
+         "votes": [_cvote("not_gen_ai", ["GA.light"])]},
+        {"image_id": "g_tex", "sme_truth": "gen_ai", "misalignment_type": "all_agree",
+         "votes": [_cvote("gen_ai", ["GA.texture"])]},
+        {"image_id": "g_other", "sme_truth": "gen_ai", "misalignment_type": "all_agree",
+         "votes": [_cvote("gen_ai", ["GA.light"])]},
+    ]
+    records = anchors + right
+    picked = exp.select_contrast_aligned_anchors(records, anchors, seed=1, k=1, max_aligned=2)
+    assert [r["image_id"] for r in picked] == ["r_other", "r_tex"]
+    picked = exp.select_contrast_aligned_anchors(records, anchors, seed=1, k=1, max_aligned=3)
+    assert "g_tex" in {r["image_id"] for r in picked}
+    assert exp.select_contrast_aligned_anchors(records, anchors, seed=1, k=1,
+                                               max_aligned=0) == []
+    mix = exp.drafter_error_mix(anchors, records)
+    assert mix["misaligned_by_truth"] == {"gen_ai": 3}
+    assert mix["batch_images_by_truth"] == {"gen_ai": 5, "not_gen_ai": 2}
+
+
 # ---------------------------------------------------------------------------
 # Wave 7: the importance formalism — SME alignment vs LLM consensus, 4 tiers
 
@@ -1618,6 +1703,21 @@ def test_judge_health_flows_into_drafter_packet_and_prompt():
         assert "non-compliant" in prompt
 
 
+def test_drafter_keeps_judge_diagnostics_out_of_policy_files():
+    # The only output channel is full policy files. A request for an operator
+    # rationale once led the writer to embed model notes in HTML comments.
+    for area in ("MNIST_Digits", "Generative_AI"):
+        prompt = exp.drafter_system_prompt(area=area, max_changes=1)
+        assert "note the non-compliant judge" not in prompt
+        assert "Use judge health only to weigh evidence" in prompt
+        assert "provider-neutral" in prompt
+        for item in ("provider or model names", "vote notes", "sample or run IDs",
+                     "experiment statistics", "operator notes", "hidden comments"):
+            assert item in prompt
+        assert "no duplicate keys" in prompt and "coverage_target" in prompt
+        assert "## Decision rule" in prompt and "## Boundary" in prompt
+
+
 def test_deweight_excludes_noncompliant_from_system_vote_only():
     # 3-judge panel: two compliant judges are right, the flatliner is wrong.
     # Deweighted, the system vote is unanimous-right; undeweighted, the
@@ -1689,3 +1789,536 @@ def test_gate_comparison_honors_system_exclude():
     )
     assert comparison["n_common"] == 2
     assert comparison["value_before"] == comparison["value_after"] == 1.0
+
+
+# ---------------------------------------------------------------------------
+# The 2D gate: recall and FPR (Attila, 2026-12-20)
+
+
+def _cmp(rb, ra, fb, fa, n=100):
+    return {"recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
+            "rates_basis": "positive class gen_ai", "n_common": n}
+
+
+def _rule(comparison, **kwargs):
+    """The rule with the 5% relative tolerance alone (the first setting,
+    04:40 UTC), so these tests keep checking the relative path. The flip
+    check is off here; its own tests are below."""
+    params = {"rel_tol": 0.05, "recall_tol": 0.0, "fpr_tol": 0.0, "flip_alpha": 1.0}
+    params.update(kwargs)
+    return exp.recall_fpr_rule(comparison, **params)
+
+
+def test_default_tolerance_is_a_fixed_amount_per_rate() -> None:
+    # Attila 05:56 UTC: "0.03 regression in FPR is ok as long as a gain in recall".
+    assert exp.DEFAULT_GATE_FPR_TOL == exp.DEFAULT_GATE_RECALL_TOL == 0.03
+    assert exp.DEFAULT_GATE_REL_TOL == 0.0
+    assert exp.recall_fpr_rule(_cmp(0.70, 0.75, 0.10, 0.13))["pass"]
+    rule = exp.recall_fpr_rule(_cmp(0.70, 0.75, 0.10, 0.14))
+    assert not rule["pass"] and rule["fpr_slack"] == pytest.approx(0.03)
+    assert exp.recall_fpr_rule(_cmp(0.70, 0.67, 0.10, 0.08))["pass"]
+    assert not exp.recall_fpr_rule(_cmp(0.70, 0.66, 0.10, 0.08))["pass"]
+    # The same fixed amount from a start at FPR 0.
+    assert exp.recall_fpr_rule(_cmp(0.40, 0.56, 0.0, 0.02))["pass"]
+    # Separate per rate: a strict FPR with a looser recall.
+    rule = exp.recall_fpr_rule(_cmp(0.70, 0.62, 0.10, 0.08), recall_tol=0.10, fpr_tol=0.0)
+    assert rule["pass"] and rule["recall_tol"] == 0.10 and rule["fpr_tol"] == 0.0
+    assert not exp.recall_fpr_rule(_cmp(0.70, 0.75, 0.10, 0.11), fpr_tol=0.0)["pass"]
+    with pytest.raises(ValueError):
+        exp.recall_fpr_rule(_cmp(0.7, 0.8, 0.1, 0.1), fpr_tol=-0.01)
+
+
+def test_recall_fpr_rule_accepts_a_tolerated_trade() -> None:
+    # Recall up 0.10, FPR up 0.004: within 5% of 0.10.
+    rule = _rule(_cmp(0.70, 0.80, 0.100, 0.104))
+    assert rule["pass"] and rule["improved"] and rule["fpr_slack"] == pytest.approx(0.005)
+    # The same trade with FPR up 0.02 is past the tolerance.
+    rule = _rule(_cmp(0.70, 0.80, 0.10, 0.12))
+    assert not rule["pass"] and rule["reason"].startswith("FPR rose")
+    # F1 might rise here; the 2D gate still refuses a recall drop past 5%.
+    rule = _rule(_cmp(0.80, 0.70, 0.20, 0.05))
+    assert not rule["pass"] and rule["reason"].startswith("recall fell")
+
+
+def test_recall_fpr_rule_needs_an_improvement_and_measurable_rates() -> None:
+    assert not _rule(_cmp(0.8, 0.8, 0.1, 0.1))["pass"]
+    assert _rule(_cmp(0.8, 0.8, 0.1, 0.1))["reason"] == \
+        "neither recall nor FPR improved"
+    assert not _rule(_cmp(0.8, None, 0.1, 0.1))["pass"]
+    # Zero FPR before: a relative tolerance allows no new false positive...
+    assert not _rule(_cmp(0.6, 0.9, 0.0, 0.02))["pass"]
+    # ...unless an absolute floor says one image of fifty is fine.
+    assert _rule(_cmp(0.6, 0.9, 0.0, 0.02), abs_tol=0.02)["pass"]
+    with pytest.raises(ValueError):
+        _rule(_cmp(0.6, 0.9, 0.0, 0.0), rel_tol=-0.1)
+
+
+def test_recall_fpr_rule_stops_drift_against_the_start() -> None:
+    step = _cmp(0.80, 0.85, 0.100, 0.104)              # fine on its own
+    drifted = _cmp(0.80, 0.85, 0.080, 0.104)           # start FPR 0.08: +0.024 overall
+    rule = _rule(step, anchor=drifted)
+    assert not rule["pass"] and rule["anchor"]["ok"] is False
+    assert rule["reason"].startswith("drifted")
+    assert _rule(step, anchor=step)["pass"]
+    # A step that fails twice names both checks (the replay of the first
+    # grown tree had FPR 0 -> 0.31 both on the step and against the start).
+    jump = _cmp(0.24, 0.71, 0.0, 0.31)
+    rule = _rule(jump, anchor=jump)
+    assert rule["reason"].startswith("FPR rose") and "drifted" in rule["reason"]
+
+
+def test_recall_fpr_rule_allows_one_dimension_worse_than_the_start() -> None:
+    # Attila 2026-12-20: "Hard gate for sure. Only allow regression in one
+    # dimension". Per step one rate must improve; against the start, the
+    # candidate may not be worse on both, even if each is within tolerance.
+    params = {"recall_tol": 0.03, "fpr_tol": 0.03, "rel_tol": 0.0, "flip_alpha": 1.0}
+    step = _cmp(0.70, 0.68, 0.10, 0.09)                 # FPR improves, recall -0.02
+    both_worse = _cmp(0.70, 0.68, 0.08, 0.09)           # vs start: recall -0.02, FPR +0.01
+    rule = exp.recall_fpr_rule(step, anchor=both_worse, **params)
+    assert not rule["pass"] and rule["anchor"]["both_worse"] is True
+    assert rule["reason"] == "both recall and FPR are worse than at the run's start"
+    one_worse = _cmp(0.70, 0.68, 0.09, 0.09)            # vs start: recall -0.02, FPR equal
+    rule = exp.recall_fpr_rule(step, anchor=one_worse, **params)
+    assert rule["pass"] and rule["anchor"]["both_worse"] is False
+    text = exp.gate_rule_text("recall_fpr", rel_tol=0.0, abs_tol=0.0, epsilon=0.0)
+    assert "may not both be worse than at the start" in text
+
+
+def test_gate_comparison_reports_recall_and_fpr_of_the_positive_class() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truth = {"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"}
+
+    def votes(labels):
+        return [{"image_id": i, "model_id": m, "label": lab}
+                for i, lab in labels.items() for m in ("j1", "j2", "j3")]
+
+    before = votes({"a": "gen_ai", "b": "not_gen_ai", "c": "gen_ai", "d": "not_gen_ai"})
+    after = votes({"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"})
+    cmp = exp.gate_comparison(before, after, truth, task=GENAI_BINARY)
+    assert cmp["rates_basis"] == "positive class gen_ai"
+    assert (cmp["recall_before"], cmp["recall_after"]) == (0.5, 1.0)
+    assert (cmp["fpr_before"], cmp["fpr_after"]) == (0.5, 0.0)
+    assert (cmp["recall_unit"], cmp["fpr_unit"]) == (0.5, 0.5)
+    assert _rule(cmp)["pass"]
+
+
+def test_learned_from_edit_names_nodes_and_titles() -> None:
+    clip = {"files": {"GA.new.md": "---\nid: GA.new\ntitle: Melted jewelry\n---\nbody"},
+            "changes": [{"change": "added", "path": "GA.new.md"},
+                        {"change": "removed", "path": "GA.old.md"}]}
+    rows = exp.learned_from_edit(clip, accepted=True)
+    assert rows[0] == {"kind": "node", "change": "added", "node_id": "GA.new",
+                       "title": "Melted jewelry", "accepted": True}
+    assert rows[1]["node_id"] == "GA.old" and rows[1]["title"] is None
+
+
+def test_rate_units_are_one_image_of_each_rate() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truths = ["gen_ai"] * 20 + ["not_gen_ai"] * 32
+    units = exp.rate_units(truths, GENAI_BINARY)
+    assert units["recall"] == pytest.approx(1 / 20) and units["fpr"] == pytest.approx(1 / 32)
+    assert exp.rate_units(["gen_ai"] * 3, GENAI_BINARY)["fpr"] is None
+
+
+def test_min_items_gives_one_image_of_room() -> None:
+    # FPR 0 before: 5% relative and abs 0 allow nothing, one image's worth allows 1/32.
+    one_more = {**_cmp(0.60, 0.70, 0.0, 1 / 32), "recall_unit": 1 / 20, "fpr_unit": 1 / 32}
+    assert not _rule(one_more, min_items=0)["pass"]
+    rule = _rule(one_more, min_items=1)
+    assert rule["pass"] and rule["fpr_slack"] == pytest.approx(1 / 32, abs=1e-6)
+    two_more = {**one_more, "fpr_after": 2 / 32}
+    assert not _rule(two_more, min_items=1)["pass"]
+    # The anchor gets the same one image, measured on its own items: two
+    # one-image steps in a row are stopped by the check against the start.
+    start = {**_cmp(0.60, 0.80, 0.0, 2 / 32), "recall_unit": 1 / 20, "fpr_unit": 1 / 32}
+    rule = _rule(one_more, min_items=1, anchor=start)
+    assert not rule["pass"] and "drifted" in rule["reason"]
+    # Without units (an old record) min_items changes nothing.
+    assert not _rule(_cmp(0.6, 0.7, 0.0, 0.03), min_items=1)["pass"]
+    with pytest.raises(ValueError):
+        _rule(one_more, min_items=-1)
+
+
+def test_gate_comparison_all_items_counts_undecided_as_not_flagged() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truth = {"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"}
+
+    def votes(per_judge):
+        return [{"image_id": i, "model_id": m, "label": lab}
+                for m, labels in per_judge.items() for i, lab in labels.items()]
+
+    # Before: the judges disagree on a and c (undecided), b right, d right.
+    before = votes({"j1": {"a": "gen_ai", "b": "gen_ai", "c": "gen_ai", "d": "not_gen_ai"},
+                    "j2": {"a": "not_gen_ai", "b": "gen_ai", "c": "not_gen_ai",
+                           "d": "not_gen_ai"}})
+    # After: they agree on a (flagged) and on c (not flagged).
+    after = votes({"j1": {"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"},
+                   "j2": {"a": "gen_ai", "b": "gen_ai", "c": "not_gen_ai", "d": "not_gen_ai"}})
+    common = exp.gate_comparison(before, after, truth, task=GENAI_BINARY)
+    assert common["n_common"] == 2 and common["recall_before"] == common["recall_after"] == 1.0
+    assert not exp.recall_fpr_rule(common)["pass"]  # the gain on a is invisible
+    every = exp.gate_comparison(before, after, truth, task=GENAI_BINARY, basis="all")
+    assert every["basis"] == "all" and every["n_common"] == 4
+    assert (every["recall_before"], every["recall_after"]) == (0.5, 1.0)
+    assert (every["fpr_before"], every["fpr_after"]) == (0.0, 0.0)  # undecided c: no alarm
+    assert every["recall_unit"] == 0.5 and every["fpr_unit"] == 0.5
+    assert every["flips"]["good"] == 1 and every["flips"]["bad"] == 0
+    assert exp.recall_fpr_rule(every, flip_alpha=1.0)["pass"]
+    # One good flip is a coin toss (p 0.5): the default flip check refuses it.
+    rule = exp.recall_fpr_rule(every)
+    assert not rule["pass"] and rule["reason"].startswith("could be chance")
+    with pytest.raises(ValueError):
+        exp.gate_comparison(before, after, truth, task=GENAI_BINARY, basis="some")
+
+
+def test_one_image_of_slack_survives_rounded_rates() -> None:
+    # 36 negatives: one false alarm is 1/36 = 0.027778 rounded, the unit is not.
+    cmp = {**_cmp(0.50, 0.60, 0.0, round(1 / 36, 6)), "recall_unit": 1 / 24,
+           "fpr_unit": 1 / 36}
+    assert _rule(cmp, min_items=1)["pass"]
+    cmp = {**_cmp(round(19 / 24, 6), round(18 / 24, 6), 0.10, 0.05),
+           "recall_unit": 1 / 24, "fpr_unit": 1 / 36}
+    assert _rule(cmp, min_items=1)["pass"]
+
+
+# ---------------------------------------------------------------------------
+# Paired flip check (2026-12-20): count the gate images an edit changed
+
+
+def test_sign_test_p_values() -> None:
+    assert exp.sign_test_p(0, 0) == 1.0
+    assert exp.sign_test_p(3, 0) == pytest.approx(0.125)
+    assert exp.sign_test_p(4, 0) == pytest.approx(0.0625)
+    assert exp.sign_test_p(5, 1) == pytest.approx(7 / 64)
+    assert exp.sign_test_p(6, 1) == pytest.approx(8 / 128)
+    assert exp.sign_test_p(0, 3) == 1.0
+    assert exp.DEFAULT_GATE_FLIP_ALPHA == 0.10
+
+
+def _flip_votes(labels):
+    return [{"image_id": i, "model_id": "j1", "label": lab} for i, lab in labels.items()]
+
+
+def test_gate_comparison_counts_flips_by_true_class() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truth = {f"p{i}": "gen_ai" for i in range(6)}
+    truth.update({f"n{i}": "not_gen_ai" for i in range(6)})
+    before = {i: "not_gen_ai" for i in truth}          # every positive missed
+    after = dict(before)
+    for i in ("p0", "p1", "p2", "p3", "p4"):
+        after[i] = "gen_ai"                              # five misses fixed
+    after["n0"] = "gen_ai"                               # one new false alarm
+    cmp = exp.gate_comparison(_flip_votes(before), _flip_votes(after), truth,
+                              task=GENAI_BINARY, basis="all")
+    flips = cmp["flips"]
+    assert (flips["good"], flips["bad"]) == (5, 1)
+    assert flips["by_truth"] == {"gen_ai": {"good": 5, "bad": 0},
+                                 "not_gen_ai": {"good": 0, "bad": 1}}
+    assert flips["good_ids"] == ["p0", "p1", "p2", "p3", "p4"] and flips["bad_ids"] == ["n0"]
+    assert flips["sign_p"] == pytest.approx(7 / 64, abs=1e-6)
+    # Recall +5/6 with FPR +1/6: the rates alone would pass with a big
+    # enough FPR tolerance; the flips (5 vs 1, p 0.109) are not past 0.10.
+    rule = exp.recall_fpr_rule(cmp, fpr_tol=0.2)
+    assert rule["recall_ok"] and rule["fpr_ok"] and rule["improved"]
+    assert rule["flip_checked"] and not rule["flip_ok"] and not rule["pass"]
+    assert (rule["flips_good"], rule["flips_bad"]) == (5, 1)
+    assert "5 image(s) went wrong to right and 1 right to wrong" in rule["reason"]
+    assert exp.recall_fpr_rule(cmp, fpr_tol=0.2, flip_alpha=0.15)["pass"]
+    assert exp.recall_fpr_rule(cmp, fpr_tol=0.2, flip_alpha=1.0)["flip_checked"] is False
+
+
+def test_flip_check_passes_four_clean_fixes_and_names_them() -> None:
+    from pipeline.scoring.tasks import GENAI_BINARY
+
+    truth = {f"p{i}": "gen_ai" for i in range(10)}
+    truth.update({f"n{i}": "not_gen_ai" for i in range(10)})
+    before = {i: ("gen_ai" if i in ("p8", "p9") else "not_gen_ai") for i in truth}
+    after = dict(before)
+    for i in ("p0", "p1", "p2", "p3"):
+        after[i] = "gen_ai"
+    cmp = exp.gate_comparison(_flip_votes(before), _flip_votes(after), truth,
+                              task=GENAI_BINARY, basis="all")
+    rule = exp.recall_fpr_rule(cmp)
+    assert rule["pass"] and rule["flip_p"] == pytest.approx(0.0625)
+    assert "4 image(s) went wrong to right and 0 right to wrong" in rule["reason"]
+    # Three are not enough at the default.
+    after["p3"] = "not_gen_ai"
+    cmp = exp.gate_comparison(_flip_votes(before), _flip_votes(after), truth,
+                              task=GENAI_BINARY, basis="all")
+    assert not exp.recall_fpr_rule(cmp)["pass"]
+    with pytest.raises(ValueError):
+        exp.recall_fpr_rule(cmp, flip_alpha=0.0)
+
+
+def test_flip_check_multiclass_counts_exact_matches() -> None:
+    from pipeline.scoring.tasks import MNIST_MULTICLASS as MNIST_TASK
+
+    truth = {"a": "1", "b": "2", "c": "3"}
+    before = {"a": "7", "b": "2", "c": "3"}
+    after = {"a": "1", "b": "2", "c": "8"}
+    cmp = exp.gate_comparison(_flip_votes(before), _flip_votes(after), truth,
+                              task=MNIST_TASK, basis="all")
+    assert (cmp["flips"]["good"], cmp["flips"]["bad"]) == (1, 1)
+    assert cmp["flips"]["sign_p"] == pytest.approx(0.75)
+
+
+def test_gate_rule_text_names_the_flip_check() -> None:
+    text = exp.gate_rule_text("recall_fpr", rel_tol=0, abs_tol=0, epsilon=0)
+    assert "sign test p <= 0.1" in text
+    off = exp.gate_rule_text("recall_fpr", rel_tol=0, abs_tol=0, epsilon=0, flip_alpha=1.0)
+    assert "sign test" not in off
+
+
+def test_majority_over_readings_smooths_only_the_named_images() -> None:
+    def v(image_id, model, label, **extra):
+        return {"image_id": image_id, "model_id": model, "label": label, **extra}
+
+    first = [v("a", "j1", "gen_ai", l2_label="x1"), v("a", "j2", "not_gen_ai"),
+             v("b", "j1", "gen_ai"), v("c", "j1", "not_gen_ai")]
+    again = [[v("a", "j1", "not_gen_ai", l2_label="x2"), v("a", "j2", "not_gen_ai"),
+              v("c", "j1", "gen_ai"), v("d", "j1", "gen_ai")],
+             [v("a", "j1", "not_gen_ai", l2_label="x3"), v("a", "j2", "gen_ai"),
+              v("c", "j1", "abstain"), v("d", "j1", "gen_ai")]]
+    out = exp.majority_over_readings(first, again, ["a", "c", "d"])
+    by = {(r["image_id"], r["model_id"]): r for r in out}
+    # j1 on a: gen_ai once, not_gen_ai twice -> not_gen_ai, from the earliest such reading.
+    assert by[("a", "j1")]["label"] == "not_gen_ai" and by[("a", "j1")]["l2_label"] == "x2"
+    assert by[("a", "j1")]["n_readings"] == 3
+    assert by[("a", "j2")]["label"] == "not_gen_ai"
+    assert by[("b", "j1")] == first[2]                      # not named: untouched
+    assert by[("c", "j1")]["label"] == "not_gen_ai"         # three-way tie keeps the first
+    assert by[("d", "j1")]["label"] == "gen_ai"             # no first reading: majority of repeats
+    assert len(out) == 5
+
+
+def test_flipped_ids_lists_good_then_bad() -> None:
+    cmp = {"flips": {"good_ids": ["p1", "p2"], "bad_ids": ["n1"]}}
+    assert exp.flipped_ids(cmp) == ["p1", "p2", "n1"]
+    assert exp.flipped_ids({}) == []
+    assert exp.DEFAULT_GATE_REASK == 2
+
+
+def test_graph_loop_reask_turns_a_noisy_flip_back() -> None:
+    """The graph loop's re-ask helper: a candidate 'fixes' two images on the
+    first reading only; the two extra readings outvote it, the flip check then
+    sees nothing, and every run and its cost are recorded."""
+    from pipeline.scoring.tasks import GENAI_BINARY
+    from scripts.run_experiment import reask_flipped_gate
+
+    truth = {"p1": "gen_ai", "p2": "gen_ai", "p3": "gen_ai", "n1": "not_gen_ai"}
+
+    def votes(labels):
+        return [{"image_id": i, "model_id": "j1", "label": lab} for i, lab in labels.items()]
+
+    before = votes({"p1": "not_gen_ai", "p2": "not_gen_ai", "p3": "gen_ai", "n1": "not_gen_ai"})
+    after = votes({"p1": "gen_ai", "p2": "gen_ai", "p3": "gen_ai", "n1": "not_gen_ai"})
+    compare = lambda b, a: exp.gate_comparison(b, a, truth, task=GENAI_BINARY, basis="all")
+    first = compare(before, after)
+    ids = exp.flipped_ids(first)
+    assert ids == ["p1", "p2"]
+    calls = []
+
+    def read(side, reading):
+        calls.append((side, reading))
+        # On a re-read the candidate misses p1 and p2 like the current version.
+        return {"run_id": f"{side}-{reading}", "cost_usd": 0.01, "errored_calls": 0,
+                "votes": votes({"p1": "not_gen_ai", "p2": "not_gen_ai"})}
+
+    new, vb, va, record = reask_flipped_gate(first, ids, repeats=2, votes_before=before,
+                                             votes_after=after, read=read, compare=compare)
+    assert calls == [("current", 2), ("candidate", 2), ("current", 3), ("candidate", 3)]
+    assert record["first_reading"]["good"] == 2 and record["after_reask"]["good"] == 0
+    assert new["recall_after"] == new["recall_before"] == pytest.approx(1 / 3, abs=1e-6)
+    assert record["cost_usd"] == pytest.approx(0.04) and len(record["runs"]) == 4
+    assert not exp.recall_fpr_rule(new)["pass"]
+
+
+def _screen_cmp(rb, ra, fb, fa, good, bad):
+    return {"recall_before": rb, "recall_after": ra, "fpr_before": fb, "fpr_after": fa,
+            "recall_unit": 0.1, "fpr_unit": 0.1, "n_common": 20, "rates_basis": "x",
+            "flips": {"good": good, "bad": bad, "sign_p": exp.sign_test_p(good, bad),
+                      "good_ids": [f"g{i}" for i in range(good)],
+                      "bad_ids": [f"b{i}" for i in range(bad)]}}
+
+
+def test_screen_draft_rule_needs_more_fixed_than_broken_within_tolerance():
+    # One image fixed, nothing broken: passes (no sign test on 20 images).
+    ok = exp.screen_draft_rule(_screen_cmp(0.5, 0.6, 0.1, 0.1, 1, 0))
+    assert ok["pass"] and ok["flips_good"] == 1 and ok["good_ids"] == ["g0"]
+    # Nothing moved.
+    none = exp.screen_draft_rule(_screen_cmp(0.5, 0.5, 0.1, 0.1, 0, 0))
+    assert not none["pass"]
+    assert none["reason"] == "the edit changed no answer on its own training images"
+    # As many broken as fixed, rates within one image of slack.
+    tie = exp.screen_draft_rule(_screen_cmp(0.5, 0.7, 0.1, 0.2, 2, 2))
+    assert not tie["pass"] and tie["reason"].startswith("2 training image(s) went wrong")
+    # More fixed than broken, but FPR rose two images' worth.
+    fpr = exp.screen_draft_rule(_screen_cmp(0.5, 0.8, 0.1, 0.3, 3, 2))
+    assert not fpr["pass"] and fpr["reason"].startswith("FPR rose")
+    assert fpr["fpr_ok"] is False and fpr["recall_ok"] is True
+
+
+def test_drafter_screen_message_is_a_json_packet_with_the_moved_images():
+    screen = exp.screen_draft_rule(_screen_cmp(0.5, 0.7, 0.1, 0.2, 2, 2))
+    msg = json.loads(exp.drafter_screen_message(screen, k=3, attempt=1, attempts=2))
+    assert msg["cycle_k"] == 3 and msg["redraft_attempt"] == 2
+    assert msg["screen_result"]["bad_ids"] == ["b0", "b1"]
+    assert "replaces your previous edit" in msg["instruction"]
+
+
+def test_drafter_edit_history_lists_failed_screens_with_training_numbers():
+    screen = {"pass": False, "reason": "the edit changed no answer on its own training "
+              "images", "recall_before": 0.4, "recall_after": 0.4, "fpr_before": 0.0,
+              "fpr_after": 0.0, "flips_good": 0, "flips_bad": 0}
+    cycles = [
+        {"k": 1, "status": "skipped", "error": "drafter_error: x"},
+        {"k": 2, "status": "skipped",
+         "learned": [{"kind": "node", "change": "modified", "node_id": "GA.y"}],
+         "draft_screen": {"passed": False, "screens": [screen, screen]}},
+    ]
+    rows = exp.drafter_edit_history(cycles)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "failed training screen"
+    assert rows[0]["measured_on"] == "training batch" and rows[0]["nodes"] == ["modified GA.y"]
+
+
+def test_drafter_funnel_sorts_cycles_by_where_they_stopped():
+    def gate(good, bad, **rule):
+        return {"flips": {"good": good, "bad": bad}, "rule": rule}
+    cycles = [
+        {"k": 0, "status": "baseline"},
+        {"k": 1, "status": "skipped", "error": "drafter proposed no effective changes"},
+        {"k": 2, "status": "skipped", "draft_screen": {"passed": False, "screens": [{}]}},
+        {"k": 3, "status": "skipped", "gate": gate(0, 0, improved=False)},
+        {"k": 4, "status": "skipped", "gate": gate(5, 1, recall_ok=True, fpr_ok=False)},
+        {"k": 5, "status": "skipped",
+         "gate": gate(3, 0, recall_ok=True, fpr_ok=True, flip_ok=False, improved=True)},
+        {"k": 6, "status": "skipped",
+         "gate": gate(4, 0, recall_ok=True, fpr_ok=True, flip_ok=True,
+                      anchor={"ok": False})},
+        {"k": 7, "status": "accepted", "gate": gate(6, 0)},
+        {"k": 8, "status": "open"},
+    ]
+    funnel = exp.drafter_funnel(cycles)
+    assert [r["stage"] for r in funnel["cycles"]] == [
+        "no_edit", "failed_screen", "moved_nothing", "rate_limit", "chance",
+        "rate_limit", "kept"]
+    assert funnel["n_cycles"] == 7 and funnel["counts"]["rate_limit"] == 2
+    assert exp.build_run_summary({"cycles": cycles})["drafter_funnel"] == funnel
+
+
+def test_policy_dir_changes_lists_added_changed_and_removed_files(tmp_path):
+    base, cand = tmp_path / "base", tmp_path / "cand"
+    base.mkdir()
+    (base / "a.md").write_text("same", encoding="utf-8")
+    (base / "b.md").write_text("old", encoding="utf-8")
+    (base / "gone.md").write_text("x", encoding="utf-8")
+    (base / "edges.json").write_text("[]", encoding="utf-8")
+    cand = exp.materialize_candidate(
+        base_dir=base, out_dir=cand,
+        files={"b.md": "new", "c.md": "added"}, removed=["gone.md"])
+    (cand / "edges.json").write_text("[{}]", encoding="utf-8")
+    files, removed = exp.policy_dir_changes(base, cand)
+    assert files == {"b.md": "new", "c.md": "added"}
+    assert removed == ["gone.md"]
+    assert exp.policy_dir_changes(base, base) == ({}, [])
+
+
+def test_stack_context_tells_the_drafter_which_edits_are_waiting():
+    assert exp.stack_context([], stack_size=3) is None
+    ctx = exp.stack_context(
+        [{"k": 1, "changes": [{"change": "modified", "path": "n1.md"}]},
+         {"k": 2, "changes": [{"change": "added", "path": "n9.md"}]}], stack_size=3)
+    assert ctx["stack_size"] == 3
+    assert ctx["edits_waiting"] == [{"cycle_k": 1, "changes": ["modified n1.md"]},
+                                    {"cycle_k": 2, "changes": ["added n9.md"]}]
+    assert "2 earlier edit(s)" in ctx["note"] and "do not undo" in ctx["note"]
+
+
+def test_resolve_stack_marks_every_member_and_its_learned_rows():
+    cycles = [
+        {"k": 1, "status": "stacked", "learned": [{"kind": "node", "accepted": False}]},
+        {"k": 2, "status": "skipped"},
+        {"k": 3, "status": "accepted", "learned": [{"kind": "node", "accepted": True}]},
+    ]
+    exp.resolve_stack(cycles, [1, 3], outcome="kept", gated_at=3)
+    assert cycles[0]["stack_outcome"] == "kept" and cycles[0]["stack_gated_at"] == 3
+    assert cycles[0]["learned"][0]["accepted"] is True
+    assert "stack_outcome" not in cycles[1]
+    exp.resolve_stack(cycles, [1, 3], outcome="rejected", gated_at=3)
+    assert cycles[0]["learned"][0]["accepted"] is False
+    assert cycles[2]["learned"][0]["accepted"] is False
+
+
+def test_funnel_and_edit_history_show_stacked_cycles_and_the_stack_gate():
+    screen = {"pass": True, "reason": "2 training image(s) went wrong to right and 0 "
+              "right to wrong", "recall_before": 0.4, "recall_after": 0.5,
+              "fpr_before": 0.0, "fpr_after": 0.0, "flips_good": 2, "flips_bad": 0}
+    cycles = [
+        {"k": 0, "status": "baseline"},
+        {"k": 1, "status": "stacked", "stack_outcome": "rejected", "stack_gated_at": 2,
+         "draft_screen": {"passed": True, "n_drafts": 1, "screens": [screen]},
+         "learned": [{"kind": "node", "change": "modified", "node_id": "n1",
+                      "title": "Hands", "accepted": False}]},
+        {"k": 2, "status": "skipped", "stack_gate": {"cycles": [1, 2], "n_changes": 2},
+         "gate": {"flips": {"good": 3, "bad": 2}, "rule": {
+             "recall_ok": True, "fpr_ok": True, "flip_ok": False, "improved": True,
+             "reason": "flip test"}, "recall_before": 0.4, "recall_after": 0.42,
+             "fpr_before": 0.0, "fpr_after": 0.0},
+         "learned": [{"kind": "node", "change": "added", "node_id": "n9",
+                      "accepted": False}]},
+        {"k": 3, "status": "stacked",
+         "draft_screen": {"passed": True, "n_drafts": 2, "screens": [screen]},
+         "learned": []},
+    ]
+    funnel = exp.drafter_funnel(cycles)
+    assert [r["stage"] for r in funnel["cycles"]] == ["stacked", "chance", "stacked"]
+    assert funnel["counts"]["stacked"] == 2
+    assert funnel["cycles"][0]["stack_outcome"] == "rejected"
+    assert funnel["cycles"][1]["stack_cycles"] == [1, 2]
+    rows = exp.drafter_edit_history(cycles)
+    assert [r["outcome"] for r in rows] == [
+        "stacked; the stack was rejected at cycle 2", "rejected",
+        "stacked, waiting for the gate"]
+    assert rows[0]["measured_on"] == "training batch" and rows[0]["flips_good"] == 2
+    assert rows[0]["nodes"] == ["modified n1 (Hands)"]
+    assert rows[1]["gated_together_with_cycles"] == [1]
+    assert "gated_together_with_cycles" not in rows[2]
+
+
+def test_next_run_number_passes_runs_and_versions_in_other_checkouts(tmp_path):
+    runs, site = tmp_path / "runs", tmp_path / "site"
+    for root, rid, number in ((runs, "exp-20261220T000000-aaaaaa", 3),
+                              (site, "exp-20260707T000000-bbbbbb", 4)):
+        d = exp.experiments_root(root) / rid
+        d.mkdir(parents=True)
+        (d / "experiment.json").write_text(json.dumps(
+            {"experiment_id": rid, "run_number": number, "area": "Generative_AI",
+             "cycles": []}), encoding="utf-8")
+    for name in ("v0.1", "v5.3", "v2.1", "notes"):
+        (site / "policy-graph" / "Generative_AI" / name).mkdir(parents=True)
+    assert exp.next_run_number(runs, "Generative_AI") == 4
+    assert exp.next_run_number(runs, "Generative_AI", also_count=[site]) == 6
+    assert exp.next_run_number(runs, "MNIST_Digits", also_count=[site]) == 1
+
+
+def test_mnist_drafter_and_gate_text_drop_the_genai_specific_advice():
+    mis = [{"image_id": "m1", "sme_truth": "4", "misalignment_type": "consensus_wrong",
+            "votes": []}]
+    fed = exp.build_drafter_messages(
+        policy_markdown="# p", base_version="v0.1", area="MNIST_Digits",
+        anchors=mis, max_changes=1, k=1, gate_context={"rule": "Hard rule"})
+    system = fed[0]["content"]
+    assert system.endswith(exp.MNIST_DRAFTER_FEEDBACK_GUIDANCE)
+    for genai_only in ("square-image", "generated images called authentic",
+                       "at least three"):
+        assert genai_only not in system
+    mnist = exp.gate_rule_text("recall_fpr", rel_tol=0, abs_tol=0, epsilon=0,
+                               area="MNIST_Digits")
+    genai = exp.gate_rule_text("recall_fpr", rel_tol=0, abs_tol=0, epsilon=0)
+    assert "trust and safety" in genai and "trust and safety" not in mnist
+    assert "ten digits" in mnist

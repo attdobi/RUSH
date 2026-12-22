@@ -1,0 +1,58 @@
+/* Keep both scales and labels visible, including on a narrow phone. */
+#repeatability {
+  container-type:inline-size;min-width:0;padding:clamp(14px,2.4vw,28px);
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);
+  font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#repeatability:empty {display:none}
+#repeatability .rp-meta {
+  display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;
+  font-size:15px;font-weight:620;color:var(--nav-ink)
+}
+#repeatability a {color:inherit;text-decoration:underline;text-underline-offset:3px}
+#repeatability h3 {font-size:clamp(20px,1.8vw,24px);font-weight:650;letter-spacing:-.015em;line-height:1.28;margin:10px 0 0}
+#repeatability h4 {font-size:17px;font-weight:650;line-height:1.35;margin:0 0 6px}
+#repeatability p {margin:8px 0 0;font-size:inherit;line-height:1.5;color:var(--muted);text-wrap:pretty}
+#repeatability .rp-lead,#repeatability b {color:var(--text);font-weight:620}
+#repeatability summary {display:list-item;list-style-position:inside;padding:11px 0;cursor:pointer;color:var(--nav-ink);font-weight:620}
+#repeatability details[open] {padding-bottom:12px}
+#repeatability details[open] > summary {padding-bottom:4px}
+#repeatability :is(summary,a):focus-visible {outline:2px solid var(--nav-ink);outline-offset:3px}
+#repeatability .rp-method ul {margin:10px 0;padding-left:22px}
+#repeatability .rp-method li+li {margin-top:6px}
+#repeatability .rp-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:12px;align-items:start}
+#repeatability :is(.rp-step,.rp-box) {
+  min-width:0;background:var(--well);border-radius:var(--r-md);padding:clamp(12px,1.6vw,20px);font-size:15px
+}
+#repeatability :is(.rp-step,.rp-box) details {border-top:1px solid var(--line)}
+#repeatability :is(.rp-step,.rp-box) > :last-child {padding-bottom:0}
+#repeatability .rp-pricing {margin-top:10px}
+#repeatability .rp-writer,#repeatability .rp-records {border-top:1px solid var(--line);margin-top:20px;padding-top:8px}
+#repeatability table {display:table;border-collapse:collapse;width:100%;min-width:0;font-size:15px;margin:6px 0 12px}
+#repeatability th,#repeatability td {padding:6px 0 6px 5px;text-align:right;font-weight:600}
+#repeatability thead th {border-bottom:1px solid var(--line);vertical-align:bottom}
+#repeatability tbody th {font-weight:480;color:var(--muted)}
+#repeatability th:first-child {padding-left:0;text-align:left}
+#repeatability .rp-step table {table-layout:fixed}
+#repeatability .rp-step th:first-child {width:37%}
+#repeatability .rp-bar {display:grid;grid-template-columns:minmax(0,1fr) 1.5em;align-items:center;column-gap:5px}
+#repeatability .rp-bar span {background:var(--line);overflow:hidden;border-radius:4px}
+#repeatability .rp-bar i {display:block;height:8px;border-radius:4px}
+#repeatability .rp-fixed i {background:var(--good-ink)}
+#repeatability .rp-errors i {background:var(--risk-ink)}
+#repeatability .rp-records ul {list-style:none;padding:0;margin:0;display:grid;gap:12px 18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))}
+#repeatability .rp-records li {font-size:15px}
+#repeatability code {font:500 14px/1.45 var(--mono);overflow-wrap:anywhere;white-space:normal}
+@container (max-width:320px) {
+  #repeatability :is(.rp-step,.rp-box) {padding-inline:9px}
+  #repeatability table {font-size:14px}
+  #repeatability th,#repeatability td {padding-left:3px}
+  #repeatability .rp-step th:first-child {width:39%}
+}
+@container (min-width:700px) {
+  #repeatability .rp-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+#repeatability :is(.rp-checks,.rp-writer) {scroll-margin-top:76px}
+#repeatability .rp-box td {overflow-wrap:normal;word-break:normal}
+#repeatability .rp-box th {overflow-wrap:normal;hyphens:auto}
+#repeatability .rp-box table:not([aria-label="Mean rates for each judge"]) td {white-space:nowrap}

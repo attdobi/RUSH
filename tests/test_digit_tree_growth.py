@@ -1,0 +1,121 @@
+"""End-to-end tree decisions from a controlled, offline ten-way task."""
+import json
+
+import pytest
+
+from pipeline.scoring.tasks import MNIST_MULTICLASS
+from pipeline.tree import trace
+from pipeline.tree.answers import Answer, FakeRouter
+from pipeline.tree.model import DecisionTree
+from scripts import run_tree_experiment as cli
+from tests.test_tree_crank import _crank, _scripted_drafter, _world
+
+DIGITS = tuple("0123456789")
+ROUTERS = ["decisions/gpt-6-luna", "decisions/gemini-decision-2"]
+QUESTION = "Does the ink form a closed loop?"
+
+
+def _study(tmp_path, strategy, **settings):
+    plan, truth, images = _world(classes=DIGITS, dev=30, fit_n=100, gate_n=100,
+                                 validation_n=20, area="MNIST_Digits")
+    plan["development_only"] = True
+    for sealed in plan["validation_ids"]:
+        del truth[sealed], images[sealed]
+
+    def respond(model, image, q):
+        # Synthetic answers only. A protected image lookup would fail.
+        return strategy(model, truth[image.image_id], q)
+
+    return _crank(tmp_path, plan=plan, truth=truth, images=images,
+                  routers=[FakeRouter(m, strategy=respond) for m in ROUTERS],
+                  drafter=_scripted_drafter(QUESTION), task=MNIST_MULTICLASS,
+                  init_tree=cli.simple_mnist_tree(), models=ROUTERS, candidates=1,
+                  k_max=1, batch_n=100, min_leaf=3, drafter_feedback="on",
+                  examples_mode="contrast", **settings)
+
+
+@pytest.mark.parametrize("scope", ["path", "tree"])
+def test_direct_digit_root_can_learn_a_binary_correction(tmp_path, scope):
+    def planted(model, label, question):
+        if question.options:
+            assert question.options == DIGITS
+            return "1" if label == "0" else label
+        assert question.text == QUESTION
+        return label == "0"
+
+    crank = _study(tmp_path, planted, ask_scope=scope, gate_reask=2)
+    result = crank.run()
+    assert result["status"] == "completed", result.get("error")
+    assert result["benchmark"] is None and crank.ledger["validation"]["calls"] == 0
+    baseline, final = result["cycles"]
+    assert baseline["validation_panel"]["correct"] == 90
+    assert baseline["validation_panel"]["recall"] == pytest.approx(.9)
+    assert result["n_accepted"] == 1 and crank.tree.n_leaves == 11
+    assert final["validation_panel"] == dict(correct=100, n=100, recall=1.0, fpr=0.0, undecided=0)
+    assert final["splits"][0]["gate_reask"]["repeats"] == 2
+    assert not set(crank.gate_ids).intersection(final["splits"][0]["example_ids"])
+    tree = DecisionTree.load(tmp_path / "run/tree.final.json")
+    assert tree.node("r.1").question == QUESTION
+    calls = [json.loads(line) for line in (tmp_path / "run/calls.jsonl").read_text().splitlines()]
+    digit_id = tree.node("r").question_id
+    direct = [c for c in calls if digit_id in c.get("question_ids", [])]
+    assert all(c["question_ids"] == [digit_id] for c in direct)
+    # Gate + training + two independent flip rechecks, once per router.
+    assert len(direct) == (100 + 100 + 2 * 10) * 2
+
+
+def test_panel_tie_does_not_improve_the_denominator(tmp_path):
+    def disagree(model, label, q):
+        return ("1" if model == ROUTERS[0] and label == "0" else label) if q.options else False
+
+    state = _study(tmp_path, disagree).run()
+    assert state["status"] == "completed"
+    score = state["cycles"][0]["validation_panel"]
+    assert (score["correct"], score["n"], score["undecided"]) == (90, 100, 10)
+    assert score["recall"] == pytest.approx(.9)
+    assert state["cycles"][1]["validation_panel"] == score
+
+
+def test_invalid_digit_cannot_receive_a_baseline_score(tmp_path):
+    crank = _study(tmp_path, lambda model, label, question: label)
+    image = crank.images[crank.gate_ids[0]]
+    crank.store.put(Answer(image.image_id, image.key, crank.tree.node("r").question_id,
+                           ROUTERS[0], "yes", source="dryrun"))
+    state = crank.run()
+    assert state["status"] == "stopped_router_errors" and not state["cycles"]
+    assert state["n_accepted"] == 0
+
+
+def test_trace_preserves_choice_mass_then_binary_probability():
+    tree = cli.simple_mnist_tree().split_leaf("r.1", question=QUESTION, yes_label="0", no_label="1")
+    root, binary = tree.node("r").question_id, tree.node("r.1").question_id
+    dist = {"0": .3, "1": .4, **{digit: .0375 for digit in DIGITS[2:]}}
+    rows = {root: Answer("sample", "key", root, ROUTERS[0], "1", .4,
+                         distribution=dist, provider_choice="1", confidence=.65)}
+    partial = trace.item_trace(tree, rows, image_id="sample", model_id=ROUTERS[0])
+    assert not partial["soft"]["complete"]
+    rows[binary] = Answer("sample", "key", binary, ROUTERS[0], "yes", .75)
+    detail = trace.item_trace(tree, rows, image_id="sample", model_id=ROUTERS[0])
+    assert detail["path_confidence"] == .3
+    assert not detail["path"][0]["inconsistent"]
+    assert detail["soft"]["complete"] and detail["soft"]["label_probs"]["0"] == .6
+    counts = trace.aggregate([detail], DIGITS)["models"][ROUTERS[0]]["nodes"][0]
+    assert counts["choices"]["1"] == 1 and "yes" not in counts
+
+
+def test_live_preflight_limits_the_router_and_seed(tmp_path):
+    flags = ["--area", "MNIST_Digits", "--models", ",".join(ROUTERS), "--split-plan", "unused",
+             "--live", "--allow-spend", "--max-cost-usd", "1"]
+    args = cli.parse_args(flags)
+    root, kind = cli.starting_tree(args)
+    assert kind == "simple_prompt" and args.batch_n == 40
+    cfg = cli.build_config(args, seed=42, models=ROUTERS, live=True)
+    cfg.max_leaves = 9
+    with pytest.raises(ValueError, match="ten leaves"):
+        cfg.validate_start(MNIST_MULTICLASS, root)
+    with pytest.raises(ValueError, match="Decisions routers"):
+        cli.starting_tree(cli.parse_args([*flags, "--models", "openai/gpt-6-luna-low"]))
+    path = tmp_path / "input.json"
+    root.split_leaf("r.0", question=QUESTION, yes_label="0", no_label="1").save(path)
+    with pytest.raises(ValueError, match="complete MNIST"):
+        cli.starting_tree(cli.parse_args([*flags, "--init-tree", str(path)]))

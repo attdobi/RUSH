@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 382" role="img" aria-labelledby="title desc">
+<title id="title">Using both rules reduced false alarms and recall</title>
+<desc id="desc">Two readings on the same 100 AI images and 100 real photos. Simple base prompt averaged 95 percent recall and 2 percent false positive rate. Draft rules averaged 89 percent and 0.5 percent. Neither rule was kept.</desc>
+<rect width="800" height="382" fill="#f9f8f4" rx="14"/>
+<g font-family="system-ui,sans-serif" fill="#222435">
+<text x="30" y="36" font-size="14" font-weight="700" fill="#5148c5" letter-spacing="1.6">GENAI   /   DEVELOPMENT REPLAY</text>
+<text x="30" y="76" font-size="27" font-weight="700">Fewer false alarms, more missed AI images</text>
+<text x="30" y="120" font-size="18" font-weight="650">Recall · higher is better</text>
+<path d="M42 170V287" stroke="#d5d5d2"/><text x="42" y="313" font-size="14" text-anchor="middle">85%</text>
+<path d="M140 170V287" stroke="#d5d5d2"/><text x="140" y="313" font-size="14" text-anchor="middle">90%</text>
+<path d="M238 170V287" stroke="#d5d5d2"/><text x="238" y="313" font-size="14" text-anchor="middle">95%</text>
+<path d="M336 170V287" stroke="#d5d5d2"/><text x="336" y="313" font-size="14" text-anchor="middle">100%</text>
+<text x="30" y="160" font-size="16" fill="#5644c6" font-weight="650">Simple base prompt</text><text x="358" y="160" text-anchor="end" font-size="16" fill="#5644c6" font-weight="700">95% avg.</text>
+<path d="M42 187h294" stroke="#d5d5d2" stroke-width="2"/>
+<circle cx="257.6" cy="181" r="5.5" stroke-width="2.4" fill="#5644c6" stroke="#5644c6"/>
+<circle cx="218.4" cy="193" r="5.5" stroke-width="2.4" fill="#f9f8f4" stroke="#5644c6"/>
+<text x="30" y="240" font-size="16" fill="#006853" font-weight="650">Both draft rules</text><text x="358" y="240" text-anchor="end" font-size="16" fill="#006853" font-weight="700">89% avg.</text>
+<path d="M42 267h294" stroke="#d5d5d2" stroke-width="2"/>
+<circle cx="120.4" cy="261" r="5.5" stroke-width="2.4" fill="#006853" stroke="#006853"/>
+<circle cx="120.4" cy="273" r="5.5" stroke-width="2.4" fill="#f9f8f4" stroke="#006853"/>
+<text x="418" y="120" font-size="18" font-weight="650">FPR · lower is better</text>
+<path d="M430 170V287" stroke="#d5d5d2"/><text x="430" y="313" font-size="14" text-anchor="middle">0%</text>
+<path d="M528 170V287" stroke="#d5d5d2"/><text x="528" y="313" font-size="14" text-anchor="middle">1%</text>
+<path d="M626 170V287" stroke="#d5d5d2"/><text x="626" y="313" font-size="14" text-anchor="middle">2%</text>
+<path d="M724 170V287" stroke="#d5d5d2"/><text x="724" y="313" font-size="14" text-anchor="middle">3%</text>
+<text x="418" y="160" font-size="16" fill="#5644c6" font-weight="650">Simple base prompt</text><text x="746" y="160" text-anchor="end" font-size="16" fill="#5644c6" font-weight="700">2% avg.</text>
+<path d="M430 187h294" stroke="#d5d5d2" stroke-width="2"/>
+<circle cx="626" cy="181" r="5.5" stroke-width="2.4" fill="#5644c6" stroke="#5644c6"/>
+<circle cx="626" cy="193" r="5.5" stroke-width="2.4" fill="#f9f8f4" stroke="#5644c6"/>
+<text x="418" y="240" font-size="16" fill="#006853" font-weight="650">Both draft rules</text><text x="746" y="240" text-anchor="end" font-size="16" fill="#006853" font-weight="700">0.5% avg.</text>
+<path d="M430 267h294" stroke="#d5d5d2" stroke-width="2"/>
+<circle cx="430" cy="261" r="5.5" stroke-width="2.4" fill="#006853" stroke="#006853"/>
+<circle cx="528" cy="273" r="5.5" stroke-width="2.4" fill="#f9f8f4" stroke="#006853"/>
+<circle cx="38" cy="352" r="5" fill="#454758"/><text x="52" y="357" font-size="14">Pass 1</text><circle cx="131" cy="352" r="5" fill="none" stroke="#454758" stroke-width="2"/><text x="145" y="357" font-size="14">Pass 2</text><text x="768" y="357" text-anchor="end" font-size="14">Same 200 images · separate scales · neither rule retained</text></g>
+</svg>

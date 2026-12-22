@@ -3,7 +3,7 @@
 
 Defaults are intentionally safe:
     * ``--dry-run`` is ON unless you pass ``--live`` AND ``--allow-spend``.
-    * ``--allow-holdout`` is required to touch the holdout split.
+    * ``--allow-holdout`` is required to touch a locked benchmark (test) split (holdout or validation).
     * Live mode requires X1's provider clients to be wired (currently NotImplemented).
 
 Examples
@@ -39,7 +39,9 @@ from pipeline.io_paths import (  # noqa: E402  (after sys.path edit)
 )
 from pipeline.manifest import HOLDOUT_SPLITS, load_records, select_samples  # noqa: E402
 from pipeline.policy_render import parse_compressed_models  # noqa: E402
+from pipeline.providers import kg_label  # noqa: E402
 from pipeline.providers._config import resolve_temperature  # noqa: E402
+from pipeline.runner import parse_batch_size_for  # noqa: E402
 from pipeline.runner import (  # noqa: E402
     DEFAULT_PROMPT_VERSION,
     ModelSpec,
@@ -80,7 +82,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Pre-minted run id (names data/runs/<id>). Lets a parent "
                              "process — e.g. the experiment driver — watch progress "
                              "live instead of waiting for the exit trailer.")
-    parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION)
+    parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION,
+                        help=f"Use {kg_label.VERSION} for label-only GenAI judgments with the policy. "
+                             f"Use {kg_label.BRIEF} for a score and a short cue. "
+                             "Other versions use the full evidence prompt.")
     parser.add_argument(
         "--policy-version",
         default="v0.1",
@@ -112,16 +117,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--concurrency", type=int, default=1,
                         help="In-flight provider calls per provider (default 1; max recommended: 4).")
-    parser.add_argument("--batch-size", type=int, default=20,
-                        help="Images per logical provider batch (default 20).")
+    parser.add_argument("--batch-size", type=int, default=None,
+                        help="Images per logical provider batch (10 for MNIST brief, otherwise 20).")
+    parser.add_argument("--batch-size-for", default="",
+                        help="Images per call for named judges, overriding --batch-size: "
+                             "model=N[,model=N]. Example: "
+                             "google/gemini-3.1-flash-lite=1 keeps Gemini at one image per "
+                             "call while the others batch.")
+    parser.add_argument("--batch-order", choices=["mixed", "id"], default="mixed",
+                        help="Which images share a multi-image call: mixed (default; a "
+                             "fixed hash of the id, so batches are not grouped by source "
+                             "or class) or id (sorted ids, the order before 2026-12-20).")
     parser.add_argument("--reasoning-effort", choices=["high", "xhigh"], default="xhigh",
                         help="OpenAI gpt-5.5 reasoning effort for this run (default: xhigh).")
     parser.add_argument(
         "--local-reasoning",
         default=None,
         help=(
-            "Comma-separated local model reasoning toggles, e.g. "
-            "local/qwen3.6-27b=on,local/gemma-4-26b-a4b-qat=off."
+            "Comma-separated local model reasoning settings, e.g. "
+            "local/qwen3.8-27b=off,local/inkling-2-mini=minimal. on and off "
+            "are the web toggle (off sends none; on sends low to Qwen and "
+            "medium to others); none, minimal, low, medium, high or xhigh "
+            "send that effort."
         ),
     )
     parser.add_argument(
@@ -146,7 +163,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--allow-holdout", action="store_true",
-                        help="Required to dispatch against the holdout split.")
+                        help="Required to dispatch against a locked benchmark (test) split (holdout or validation).")
     parser.add_argument("--live", action="store_true",
                         help="Use real provider clients (requires X1's pipeline.providers).")
     parser.add_argument("--allow-spend", action="store_true",
@@ -155,46 +172,67 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Print the dispatch plan and exit without touching disk.")
     parser.add_argument("--no-score", action="store_true",
                         help="Skip automatic scoring after a successful labeling run.")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.batch_size is None:
+        args.batch_size = 10 if args.area.strip() == MNIST_POLICY_AREA and args.prompt_version == kg_label.BRIEF else 20
+    return args
 
 
-def _parse_local_reasoning_arg(raw: str | None) -> dict[str, bool]:
-    """Parse ``model=on|off`` CSV into a local model reasoning map."""
+def _parse_local_reasoning_arg(raw: str | None) -> dict[str, bool | str]:
+    """Parse ``model=on|off|<effort>`` CSV into a local model reasoning map.
+
+    ``on``/``off`` become booleans (the web toggle); an explicit effort from
+    ``LOCAL_REASONING_EFFORTS`` stays a string.
+    """
     if raw is None or not raw.strip():
         return {}
 
     try:
-        from pipeline.providers.registry import MODEL_REGISTRY  # type: ignore
+        from pipeline.providers.registry import (  # type: ignore
+            LOCAL_REASONING_EFFORTS,
+            MODEL_REGISTRY,
+        )
     except Exception as exc:  # noqa: BLE001 - explicit operator-facing error
         raise ValueError(
             "local reasoning validation requires pipeline.providers.registry.MODEL_REGISTRY"
         ) from exc
 
-    out: dict[str, bool] = {}
+    out: dict[str, bool | str] = {}
     for item in raw.split(","):
         part = item.strip()
         if not part:
             continue
         if "=" not in part:
-            raise ValueError("--local-reasoning entries must use model=on|off")
+            raise ValueError("--local-reasoning entries must use model=on|off|<effort>")
         model_id, state = [s.strip() for s in part.split("=", 1)]
         if not model_id.startswith("local/"):
             raise ValueError("--local-reasoning model ids must start with local/")
         reg_spec = MODEL_REGISTRY.get(model_id)
         if reg_spec is None or reg_spec.provider != "local":
             raise ValueError(f"--local-reasoning unknown local model_id: {model_id}")
-        if state not in {"on", "off"}:
-            raise ValueError("--local-reasoning values must be on or off")
-        out[model_id] = state == "on"
+        state = state.lower()
+        if state in {"on", "off"}:
+            out[model_id] = state == "on"
+        elif state in LOCAL_REASONING_EFFORTS:
+            out[model_id] = state
+        else:
+            raise ValueError(
+                "--local-reasoning values must be on, off or one of "
+                + ", ".join(LOCAL_REASONING_EFFORTS)
+            )
     return out
 
 
-def _local_reasoning_runtime_params(model_id: str, enabled: bool) -> dict[str, int | str]:
-    if not enabled:
-        return {"reasoning_effort": "none", "max_completion_tokens": 4000}
-    if model_id.startswith("local/qwen"):
-        return {"reasoning_effort": "low", "max_completion_tokens": 6000}
-    return {"reasoning_effort": "medium", "max_completion_tokens": 6000}
+def _local_reasoning_runtime_params(model_id: str, setting: bool | str) -> dict[str, int | str]:
+    """Request params a local reasoning setting adds to the run's recorded spec.
+
+    Same mapping as the client (``registry.local_reasoning_params``), so the
+    run record says what was sent.
+    """
+    from pipeline.providers.registry import MODEL_REGISTRY, local_reasoning_params
+
+    effort, max_tokens = local_reasoning_params(MODEL_REGISTRY[model_id], setting)
+    return {"reasoning_effort": effort, "max_completion_tokens": max_tokens}
 
 
 def _resolve_sample_manifest(area: str, manifest: Path | None) -> Path:
@@ -210,7 +248,7 @@ def _resolve_factory(
     use_live: bool,
     *,
     reasoning_effort: str | None = None,
-    local_reasoning: dict[str, bool] | None = None,
+    local_reasoning: dict[str, bool | str] | None = None,
 ):
     """Return a client factory.
 
@@ -251,6 +289,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         area = normalize_policy_area(args.area)
+        if args.prompt_version == kg_label.VERSION and area != DEFAULT_POLICY_AREA:
+            raise ValueError(f"{args.prompt_version} requires {DEFAULT_POLICY_AREA}")
     except ValueError as exc:
         print(f"[X2] {exc}", file=sys.stderr)
         return 2
@@ -267,6 +307,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.batch_size < 1:
         print(f"[X2] --batch-size must be >= 1 (got {args.batch_size})", file=sys.stderr)
+        return 2
+    try:
+        batch_size_overrides = parse_batch_size_for(args.batch_size_for)
+    except ValueError as exc:
+        print(f"[X2] --batch-size-for: {exc}", file=sys.stderr)
         return 2
 
     if args.run_id is not None:
@@ -325,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
             "limit": args.limit,
             "area": area,
             "policy_version": args.policy_version,
+            "prompt_version": args.prompt_version,
             "batch_size": args.batch_size,
             "effective_batches": effective_batches,
             "n_samples": len(selected),
@@ -335,6 +381,13 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(plan, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
         return 0
+
+    if args.prompt_version == kg_label.BRIEF:
+        try:
+            kg_label.encoding()
+        except RuntimeError as exc:
+            print(f"[X2] {exc}. No judge calls made.", file=sys.stderr)
+            return 2
 
     if args.policy_dir is not None:
         # Experiment-crank path: evaluate a staged candidate bundle that is not
@@ -357,6 +410,14 @@ def main(argv: list[str] | None = None) -> int:
             f"{area}.{args.policy_version}" if area != DEFAULT_POLICY_AREA else args.policy_version
         )
 
+    if area == MNIST_POLICY_AREA and args.prompt_version == kg_label.BRIEF:
+        from pipeline.manifest import load_policy_markdown
+        try:
+            kg_label.mnist_start_prompt(load_policy_markdown(policy_graph_dir))
+        except (OSError, ValueError) as exc:
+            print(f"[X2] {exc}. No judge calls made.", file=sys.stderr)
+            return 2
+
     factory = _resolve_factory(
         use_live=args.live,
         reasoning_effort=args.reasoning_effort,
@@ -378,6 +439,8 @@ def main(argv: list[str] | None = None) -> int:
         client_factory=factory,
         concurrency=args.concurrency,
         batch_size=args.batch_size,
+        batch_order=args.batch_order,
+        batch_size_overrides=batch_size_overrides,
         allow_holdout=args.allow_holdout,
         dry_run=not args.live,
         reasoning_effort=args.reasoning_effort,
@@ -410,6 +473,7 @@ def main(argv: list[str] | None = None) -> int:
         "completed_with_errors": completed_with_errors,
         "fatal_error": fatal_error,
         "batch_size": summary.batch_size,
+        "prompt_version": args.prompt_version,
         "effective_batches": summary.effective_batches,
         "started_at": summary.started_at,
         "finished_at": summary.finished_at,

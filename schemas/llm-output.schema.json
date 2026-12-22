@@ -3,15 +3,55 @@
   "title": "RUSH LLMOutput v1.2",
   "$comment": "v1.2: adds policy_citations and policy_quotes (provenance for the labeler's policy-grounded justification). v1.1 added cold-start GenAI labels (gen_ai, not_gen_ai) alongside warm-start violative/non_violative labels, and prepared_image_* audit fields for the downsampled JPEG actually sent to the provider (see pipeline/labeling/image_prep.py).",
   "type": "object",
-  "required": [
-    "label",
-    "l2_label",
-    "justification",
-    "confidence",
-    "difficulty",
-    "is_boundary"
-  ],
+  "required": ["label", "confidence"],
+  "if": {"required": ["prompt_version"]},
+  "then": {
+    "properties": {
+      "l2_label": false,
+      "difficulty": false,
+      "is_boundary": false,
+      "is_boundary_between": false,
+      "policy_citations": false,
+      "policy_quotes": false
+    },
+    "allOf": [{
+      "if": {"required": ["area"], "properties": {"area": {"const": "MNIST_Digits"}}},
+      "then": {
+        "properties": {
+          "prompt_version": {"const": "kg-brief-v1"},
+          "label": {"enum": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]}
+        }
+      },
+      "else": {"properties": {"label": {"enum": ["gen_ai", "not_gen_ai"]}}}
+    }],
+    "if": {"properties": {"prompt_version": {"const": "kg-label-v1"}}},
+    "then": {
+      "properties": {
+        "confidence": {"type": "null"},
+        "justification": false,
+        "justification_too_long": false
+      }
+    },
+    "else": {
+      "required": ["justification"],
+      "properties": {"confidence": {"type": "number"}},
+      "if": {"required": ["justification_too_long"], "properties": {"justification_too_long": {"const": true}}},
+      "else": {"properties": {"justification": {"pattern": "\\S"}}}
+    }
+  },
+  "else": {
+    "required": ["l2_label", "justification", "difficulty", "is_boundary"],
+    "properties": {"justification": {"minLength": 10}}
+  },
   "properties": {
+    "area": {
+      "enum": ["Generative_AI", "MNIST_Digits"],
+      "description": "MNIST brief outputs carry an explicit area. Historical compact outputs are GenAI."
+    },
+    "prompt_version": {
+      "enum": ["kg-label-v1", "kg-brief-v1"],
+      "description": "Compact responses. Brief votes include chosen-class confidence and a visible cue."
+    },
     "label": {
       "enum": [
         "violative",
@@ -36,7 +76,6 @@
     },
     "justification": {
       "type": "string",
-      "minLength": 10,
       "description": "Policy-grounded argument. The v1.2 prompt caps justification at ~350 tokens (~1500 chars); longer responses still validate but get flagged in the run record as justification_too_long."
     },
     "policy_citations": {
@@ -57,7 +96,7 @@
     },
     "justification_too_long": {
       "type": "boolean",
-      "description": "Server-set flag (not labeler-set): true when justification exceeds the policy-grounded cap (~350 tokens / ~1500 chars)."
+      "description": "For kg-brief-v1, the server shortened an explanation to fit 25 o200k_base tokens. Full-evidence prompts instead flag responses over the original length limit."
     },
     "label_cache": {
       "type": "object",

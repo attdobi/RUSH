@@ -41,7 +41,10 @@ def test_web_roles_supported_and_priced():
     assert set(drafter) <= set(gate)
     assert {"agent_only:" + model for model in drafter} <= set(gate)
     assert "openai/gpt-6-luna-low" in drafter
-    assert "google/gemini-3.6-flash" in drafter
+    # The current Gemini drafter adapter is text only. The standard task
+    # requires training images for every draft, including custom runs.
+    assert "openai/gpt-6.3-astra-medium" in drafter
+    assert all(model.startswith(("openai/", "anthropic/")) for model in drafter)
 
 
 def test_about_examples_are_in_the_judge_picker():
@@ -52,9 +55,11 @@ def test_about_examples_are_in_the_judge_picker():
     about = (WEB / "about.js").read_text()
     examples = about.split("const comparison = new Set([", 1)[1].split("]);", 1)[0]
     featured = re.findall(r"'([^']+)'", examples)
-    # Eight alternatives plus 3.5 Flash-Lite and Helium, the other candidates
-    # for the Gemini default.
-    assert len(featured) == 10
+    # The three-judge panel includes Haiku in the picker and price comparison.
+    assert len(featured) == len(set(featured)) == 12
+    assert {"google/gemini-3.1-flash-lite", "google/gemini-3.5-flash-lite"} <= set(featured)
+    assert "anthropic/claude-haiku-5-5-low" in featured
+    assert "{ id: 'anthropic/claude-haiku-5-5-low', checked: true }" in picker
     assert set(featured) <= set(ids)
 
 

@@ -1,0 +1,811 @@
+{
+  "schema": "rush.repeatability/1",
+  "area": "Generative_AI",
+  "plan": "a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9",
+  "takeaway": "Neither edit cleared the evidence threshold. Keeping the original groups gave two net fixes for physical continuity and none for stylized images. The readings happened at different times, so grouping alone may not explain the difference.",
+  "draft_summary": "Images added about $0.11 per fresh draft. Across six pairs, average recall rose from 71.7% to 74.0% and the false positive rate fell from 2.0% to 1.7%. Most of the gain came from one pair.",
+  "writer": "openai/gpt-6.3-astra-medium",
+  "excluded": [
+    {
+      "id": "20261221T202845-c920e00b",
+      "role": "Run 12 step 1 \u00b7 text + images",
+      "cost_usd": 0.22827138,
+      "completed": 590,
+      "replacement": "20261221T203306-d37d4d14"
+    }
+  ],
+  "caution": "Both drafts in run 12 step 2 contained a model-specific comment visible to the judges. Without this pair, recall was 72.6% with text and 73.2% with images. False positives stayed at 1.8%. The same issue affects the original step 2 recheck.",
+  "original": {
+    "n": 6,
+    "images": 69,
+    "distinct_images": 56,
+    "cost_usd": 1.556798
+  },
+  "control": {
+    "changed": [
+      12,
+      16,
+      14
+    ],
+    "readings": [
+      {
+        "model": "panel",
+        "correct": 167,
+        "caught": 70,
+        "false_alarms": 3,
+        "unanswered": 0
+      },
+      {
+        "model": "panel",
+        "correct": 175,
+        "caught": 76,
+        "false_alarms": 1,
+        "unanswered": 0
+      },
+      {
+        "model": "panel",
+        "correct": 173,
+        "caught": 73,
+        "false_alarms": 0,
+        "unanswered": 0
+      }
+    ]
+  },
+  "rechecks": [
+    {
+      "step": 2,
+      "groups": 10,
+      "initial": {
+        "before": {
+          "caught": 70,
+          "false_alarms": 3
+        },
+        "after": {
+          "caught": 76,
+          "false_alarms": 2
+        },
+        "fixed": 11,
+        "newly_wrong": 4
+      },
+      "regrouped_usd": 0.0620097,
+      "preserved_subset_usd": 0.4052422,
+      "regrouped": {
+        "before": {
+          "caught": 74,
+          "false_alarms": 1
+        },
+        "after": {
+          "caught": 73,
+          "false_alarms": 1
+        },
+        "fixed": 0,
+        "newly_wrong": 1
+      },
+      "preserved": {
+        "before": {
+          "caught": 72,
+          "false_alarms": 1
+        },
+        "after": {
+          "caught": 74,
+          "false_alarms": 1
+        },
+        "fixed": 4,
+        "newly_wrong": 2
+      },
+      "full": {
+        "before": {
+          "caught": 73,
+          "false_alarms": 1
+        },
+        "after": {
+          "caught": 77,
+          "false_alarms": 1
+        },
+        "fixed": 6,
+        "newly_wrong": 2
+      },
+      "per_reading": [
+        {
+          "before": {
+            "caught": 70,
+            "false_alarms": 3
+          },
+          "after": {
+            "caught": 76,
+            "false_alarms": 2
+          },
+          "fixed": 11,
+          "newly_wrong": 4
+        },
+        {
+          "before": {
+            "caught": 76,
+            "false_alarms": 1
+          },
+          "after": {
+            "caught": 74,
+            "false_alarms": 1
+          },
+          "fixed": 3,
+          "newly_wrong": 5
+        },
+        {
+          "before": {
+            "caught": 73,
+            "false_alarms": 0
+          },
+          "after": {
+            "caught": 77,
+            "false_alarms": 1
+          },
+          "fixed": 8,
+          "newly_wrong": 5
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "groups": 8,
+      "initial": {
+        "before": {
+          "caught": 70,
+          "false_alarms": 3
+        },
+        "after": {
+          "caught": 71,
+          "false_alarms": 1
+        },
+        "fixed": 9,
+        "newly_wrong": 6
+      },
+      "regrouped_usd": 0.0620086,
+      "preserved_subset_usd": 0.3176221,
+      "regrouped": {
+        "before": {
+          "caught": 69,
+          "false_alarms": 1
+        },
+        "after": {
+          "caught": 71,
+          "false_alarms": 1
+        },
+        "fixed": 3,
+        "newly_wrong": 1
+      },
+      "preserved": {
+        "before": {
+          "caught": 73,
+          "false_alarms": 1
+        },
+        "after": {
+          "caught": 73,
+          "false_alarms": 1
+        },
+        "fixed": 2,
+        "newly_wrong": 2
+      },
+      "full": {
+        "before": {
+          "caught": 73,
+          "false_alarms": 1
+        },
+        "after": {
+          "caught": 73,
+          "false_alarms": 1
+        },
+        "fixed": 3,
+        "newly_wrong": 3
+      },
+      "per_reading": [
+        {
+          "before": {
+            "caught": 70,
+            "false_alarms": 3
+          },
+          "after": {
+            "caught": 71,
+            "false_alarms": 1
+          },
+          "fixed": 9,
+          "newly_wrong": 6
+        },
+        {
+          "before": {
+            "caught": 76,
+            "false_alarms": 1
+          },
+          "after": {
+            "caught": 74,
+            "false_alarms": 2
+          },
+          "fixed": 4,
+          "newly_wrong": 7
+        },
+        {
+          "before": {
+            "caught": 73,
+            "false_alarms": 0
+          },
+          "after": {
+            "caught": 69,
+            "false_alarms": 1
+          },
+          "fixed": 2,
+          "newly_wrong": 7
+        }
+      ]
+    }
+  ],
+  "drafts": [
+    {
+      "run": 12,
+      "step": 1,
+      "images": 9,
+      "errors": 4,
+      "correct": 5,
+      "majority_errors": 1,
+      "training_errors": 1,
+      "text": {
+        "input_tokens": 13376,
+        "output_tokens": 602,
+        "cached_tokens": 1887,
+        "written_tokens": 11486,
+        "cost_usd": 0.1397188,
+        "uncached_usd": 0.131088,
+        "new_draft_usd": 0.1397188,
+        "caught": 68,
+        "false_alarms": 2,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 141,
+            "caught": 42,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 154,
+            "caught": 74,
+            "false_alarms": 20,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 180,
+            "caught": 83,
+            "false_alarms": 3,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T202842-7b0c5a0b"
+      },
+      "visual": {
+        "input_tokens": 22694,
+        "output_tokens": 569,
+        "cached_tokens": 22691,
+        "written_tokens": 0,
+        "cost_usd": 0.0318604,
+        "uncached_usd": 0.204312,
+        "new_draft_usd": 0.2315788,
+        "caught": 69,
+        "false_alarms": 0,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 145,
+            "caught": 45,
+            "false_alarms": 0,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 157,
+            "caught": 74,
+            "false_alarms": 17,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 170,
+            "caught": 73,
+            "false_alarms": 3,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203306-d37d4d14"
+      }
+    },
+    {
+      "run": 12,
+      "step": 2,
+      "images": 13,
+      "errors": 8,
+      "correct": 5,
+      "majority_errors": 5,
+      "training_errors": 5,
+      "text": {
+        "input_tokens": 13768,
+        "output_tokens": 467,
+        "cached_tokens": 1887,
+        "written_tokens": 11878,
+        "cost_usd": 0.1382388,
+        "uncached_usd": 0.128824,
+        "new_draft_usd": 0.1382388,
+        "caught": 67,
+        "false_alarms": 3,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 134,
+            "caught": 37,
+            "false_alarms": 3,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 155,
+            "caught": 76,
+            "false_alarms": 21,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 170,
+            "caught": 72,
+            "false_alarms": 2,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203009-27523bba"
+      },
+      "visual": {
+        "input_tokens": 27208,
+        "output_tokens": 524,
+        "cached_tokens": 27205,
+        "written_tokens": 0,
+        "cost_usd": 0.031866,
+        "uncached_usd": 0.238624,
+        "new_draft_usd": 0.2749188,
+        "caught": 78,
+        "false_alarms": 1,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 145,
+            "caught": 47,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 155,
+            "caught": 73,
+            "false_alarms": 18,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 180,
+            "caught": 81,
+            "false_alarms": 1,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T202848-71aef255"
+      }
+    },
+    {
+      "run": 12,
+      "step": 3,
+      "images": 8,
+      "errors": 3,
+      "correct": 5,
+      "majority_errors": 2,
+      "training_errors": 2,
+      "text": {
+        "input_tokens": 12121,
+        "output_tokens": 493,
+        "cached_tokens": 1887,
+        "written_tokens": 10231,
+        "cost_usd": 0.1228088,
+        "uncached_usd": 0.116688,
+        "new_draft_usd": 0.1228088,
+        "caught": 74,
+        "false_alarms": 2,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 141,
+            "caught": 42,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 156,
+            "caught": 77,
+            "false_alarms": 21,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 174,
+            "caught": 79,
+            "false_alarms": 5,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203242-1a8c76aa"
+      },
+      "visual": {
+        "input_tokens": 19257,
+        "output_tokens": 482,
+        "cached_tokens": 19254,
+        "written_tokens": 0,
+        "cost_usd": 0.0270056,
+        "uncached_usd": 0.173336,
+        "new_draft_usd": 0.1937288,
+        "caught": 74,
+        "false_alarms": 2,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 142,
+            "caught": 44,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 150,
+            "caught": 75,
+            "false_alarms": 25,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 175,
+            "caught": 79,
+            "false_alarms": 4,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203245-488949c1"
+      }
+    },
+    {
+      "run": 12,
+      "step": 4,
+      "images": 9,
+      "errors": 4,
+      "correct": 5,
+      "majority_errors": 1,
+      "training_errors": 1,
+      "text": {
+        "input_tokens": 12913,
+        "output_tokens": 623,
+        "cached_tokens": 1887,
+        "written_tokens": 11023,
+        "cost_usd": 0.1359288,
+        "uncached_usd": 0.128224,
+        "new_draft_usd": 0.1359288,
+        "caught": 74,
+        "false_alarms": 2,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 145,
+            "caught": 46,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 158,
+            "caught": 78,
+            "false_alarms": 20,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 174,
+            "caught": 75,
+            "false_alarms": 1,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203415-32b0af1d"
+      },
+      "visual": {
+        "input_tokens": 21733,
+        "output_tokens": 603,
+        "cached_tokens": 21730,
+        "written_tokens": 0,
+        "cost_usd": 0.032836,
+        "uncached_usd": 0.197984,
+        "new_draft_usd": 0.2233288,
+        "caught": 73,
+        "false_alarms": 2,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 136,
+            "caught": 37,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 156,
+            "caught": 77,
+            "false_alarms": 21,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 173,
+            "caught": 76,
+            "false_alarms": 3,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203248-24a602de"
+      }
+    },
+    {
+      "run": 13,
+      "step": 1,
+      "images": 15,
+      "errors": 10,
+      "correct": 5,
+      "majority_errors": 3,
+      "training_errors": 4,
+      "text": {
+        "input_tokens": 16685,
+        "output_tokens": 620,
+        "cached_tokens": 1887,
+        "written_tokens": 14795,
+        "cost_usd": 0.1735288,
+        "uncached_usd": 0.15828,
+        "new_draft_usd": 0.1735288,
+        "caught": 73,
+        "false_alarms": 1,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 130,
+            "caught": 31,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 157,
+            "caught": 77,
+            "false_alarms": 20,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 177,
+            "caught": 79,
+            "false_alarms": 2,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203419-87597d26"
+      },
+      "visual": {
+        "input_tokens": 28786,
+        "output_tokens": 629,
+        "cached_tokens": 28783,
+        "written_tokens": 0,
+        "cost_usd": 0.0366972,
+        "uncached_usd": 0.255448,
+        "new_draft_usd": 0.2948988,
+        "caught": 73,
+        "false_alarms": 4,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 143,
+            "caught": 45,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 156,
+            "caught": 74,
+            "false_alarms": 18,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 169,
+            "caught": 74,
+            "false_alarms": 5,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203422-db919815"
+      }
+    },
+    {
+      "run": 13,
+      "step": 2,
+      "images": 15,
+      "errors": 10,
+      "correct": 5,
+      "majority_errors": 1,
+      "training_errors": 2,
+      "text": {
+        "input_tokens": 16724,
+        "output_tokens": 600,
+        "cached_tokens": 1887,
+        "written_tokens": 14834,
+        "cost_usd": 0.1731188,
+        "uncached_usd": 0.157792,
+        "new_draft_usd": 0.1731188,
+        "caught": 74,
+        "false_alarms": 2,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 142,
+            "caught": 44,
+            "false_alarms": 2,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 160,
+            "caught": 77,
+            "false_alarms": 17,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 175,
+            "caught": 79,
+            "false_alarms": 4,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203549-acd0f0e1"
+      },
+      "visual": {
+        "input_tokens": 31415,
+        "output_tokens": 627,
+        "cached_tokens": 31412,
+        "written_tokens": 0,
+        "cost_usd": 0.0376688,
+        "uncached_usd": 0.2764,
+        "new_draft_usd": 0.3211088,
+        "caught": 77,
+        "false_alarms": 1,
+        "judges": [
+          {
+            "model": "openai/gpt-6-luna-low",
+            "correct": 143,
+            "caught": 44,
+            "false_alarms": 1,
+            "unanswered": 0
+          },
+          {
+            "model": "google/gemini-3.1-flash-lite",
+            "correct": 159,
+            "caught": 76,
+            "false_alarms": 17,
+            "unanswered": 0
+          },
+          {
+            "model": "anthropic/claude-haiku-5-5-low",
+            "correct": 179,
+            "caught": 83,
+            "false_alarms": 4,
+            "unanswered": 0
+          }
+        ],
+        "validation_run": "20261221T203543-7ac435cc"
+      }
+    }
+  ],
+  "cost_usd": 5.1249982,
+  "writer_usd": 1.0812768,
+  "judges_usd": 4.0437214,
+  "passes": [
+    {
+      "id": "20261221T202524-cd998b59",
+      "role": "Starting KG \u00b7 reading 2",
+      "cost_usd": 0.21522549
+    },
+    {
+      "id": "20261221T202706-a9d9871a",
+      "role": "Starting KG \u00b7 reading 3",
+      "cost_usd": 0.187252025
+    },
+    {
+      "id": "20261221T202526-68288db7",
+      "role": "Run 12 step 2 \u00b7 reading 2",
+      "cost_usd": 0.221194445
+    },
+    {
+      "id": "20261221T202704-df35e89b",
+      "role": "Run 12 step 2 \u00b7 reading 3",
+      "cost_usd": 0.1885907
+    },
+    {
+      "id": "20261221T202528-8c21ba85",
+      "role": "Run 12 step 3 \u00b7 reading 2",
+      "cost_usd": 0.21460198
+    },
+    {
+      "id": "20261221T202702-1fc1e57a",
+      "role": "Run 12 step 3 \u00b7 reading 3",
+      "cost_usd": 0.1763069
+    },
+    {
+      "id": "20261221T202842-7b0c5a0b",
+      "role": "Run 12 step 1 \u00b7 text only",
+      "cost_usd": 0.217919935
+    },
+    {
+      "id": "20261221T203306-d37d4d14",
+      "role": "Run 12 step 1 \u00b7 text + images",
+      "cost_usd": 0.21051465
+    },
+    {
+      "id": "20261221T203009-27523bba",
+      "role": "Run 12 step 2 \u00b7 text only",
+      "cost_usd": 0.2240304
+    },
+    {
+      "id": "20261221T202848-71aef255",
+      "role": "Run 12 step 2 \u00b7 text + images",
+      "cost_usd": 0.217896765
+    },
+    {
+      "id": "20261221T203242-1a8c76aa",
+      "role": "Run 12 step 3 \u00b7 text only",
+      "cost_usd": 0.21649552
+    },
+    {
+      "id": "20261221T203245-488949c1",
+      "role": "Run 12 step 3 \u00b7 text + images",
+      "cost_usd": 0.21920339
+    },
+    {
+      "id": "20261221T203415-32b0af1d",
+      "role": "Run 12 step 4 \u00b7 text only",
+      "cost_usd": 0.21809729
+    },
+    {
+      "id": "20261221T203248-24a602de",
+      "role": "Run 12 step 4 \u00b7 text + images",
+      "cost_usd": 0.216729685
+    },
+    {
+      "id": "20261221T203419-87597d26",
+      "role": "Run 13 step 1 \u00b7 text only",
+      "cost_usd": 0.21569258
+    },
+    {
+      "id": "20261221T203422-db919815",
+      "role": "Run 13 step 1 \u00b7 text + images",
+      "cost_usd": 0.217849875
+    },
+    {
+      "id": "20261221T203549-acd0f0e1",
+      "role": "Run 13 step 2 \u00b7 text only",
+      "cost_usd": 0.22029392
+    },
+    {
+      "id": "20261221T203543-7ac435cc",
+      "role": "Run 13 step 2 \u00b7 text + images",
+      "cost_usd": 0.217554515
+    }
+  ]
+}

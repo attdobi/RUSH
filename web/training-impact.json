@@ -1,0 +1,335 @@
+{
+  "schema": "rush.training-impact/1",
+  "genai": {
+    "run": 21,
+    "all": [
+      {
+        "n": 153,
+        "shown": 25,
+        "correct": 153,
+        "fixed": 0,
+        "lost": 2
+      },
+      {
+        "n": 40,
+        "shown": 36,
+        "correct": 40,
+        "fixed": 0,
+        "lost": 4
+      },
+      {
+        "n": 7,
+        "shown": 7,
+        "correct": 0,
+        "fixed": 3,
+        "lost": 0
+      }
+    ],
+    "steps": [
+      {
+        "iteration": 1,
+        "bins": [
+          {
+            "n": 31,
+            "shown": 5,
+            "correct": 31,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 8,
+            "shown": 8,
+            "correct": 8,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 1,
+            "shown": 1,
+            "correct": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        ]
+      },
+      {
+        "iteration": 2,
+        "bins": [
+          {
+            "n": 30,
+            "shown": 5,
+            "correct": 30,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 7,
+            "shown": 7,
+            "correct": 7,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 3,
+            "shown": 3,
+            "correct": 0,
+            "fixed": 1,
+            "lost": 0
+          }
+        ]
+      },
+      {
+        "iteration": 3,
+        "bins": [
+          {
+            "n": 36,
+            "shown": 5,
+            "correct": 36,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 4,
+            "shown": 4,
+            "correct": 4,
+            "fixed": 0,
+            "lost": 1
+          },
+          {
+            "n": 0,
+            "shown": 0,
+            "correct": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        ]
+      },
+      {
+        "iteration": 4,
+        "bins": [
+          {
+            "n": 27,
+            "shown": 5,
+            "correct": 27,
+            "fixed": 0,
+            "lost": 2
+          },
+          {
+            "n": 12,
+            "shown": 9,
+            "correct": 12,
+            "fixed": 0,
+            "lost": 1
+          },
+          {
+            "n": 1,
+            "shown": 1,
+            "correct": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        ]
+      },
+      {
+        "iteration": 5,
+        "bins": [
+          {
+            "n": 29,
+            "shown": 5,
+            "correct": 29,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 9,
+            "shown": 8,
+            "correct": 9,
+            "fixed": 0,
+            "lost": 2
+          },
+          {
+            "n": 2,
+            "shown": 2,
+            "correct": 0,
+            "fixed": 2,
+            "lost": 0
+          }
+        ]
+      }
+    ],
+    "at25": 0,
+    "at50": 0,
+    "coverage": {
+      "misses": 7,
+      "unanimous": 4,
+      "lowest20": 3,
+      "shownErrors": 7
+    }
+  },
+  "mnist": {
+    "run": 15,
+    "all": [
+      {
+        "n": 171,
+        "shown": 29,
+        "correct": 171,
+        "fixed": 0,
+        "lost": 0
+      },
+      {
+        "n": 24,
+        "shown": 23,
+        "correct": 24,
+        "fixed": 0,
+        "lost": 0
+      },
+      {
+        "n": 5,
+        "shown": 5,
+        "correct": 0,
+        "fixed": 2,
+        "lost": 0
+      }
+    ],
+    "steps": [
+      {
+        "iteration": 1,
+        "bins": [
+          {
+            "n": 29,
+            "shown": 5,
+            "correct": 29,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 8,
+            "shown": 7,
+            "correct": 8,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 3,
+            "shown": 3,
+            "correct": 0,
+            "fixed": 1,
+            "lost": 0
+          }
+        ]
+      },
+      {
+        "iteration": 2,
+        "bins": [
+          {
+            "n": 35,
+            "shown": 7,
+            "correct": 35,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 4,
+            "shown": 4,
+            "correct": 4,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 1,
+            "shown": 1,
+            "correct": 0,
+            "fixed": 1,
+            "lost": 0
+          }
+        ]
+      },
+      {
+        "iteration": 3,
+        "bins": [
+          {
+            "n": 36,
+            "shown": 7,
+            "correct": 36,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 4,
+            "shown": 4,
+            "correct": 4,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 0,
+            "shown": 0,
+            "correct": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        ]
+      },
+      {
+        "iteration": 4,
+        "bins": [
+          {
+            "n": 34,
+            "shown": 5,
+            "correct": 34,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 5,
+            "shown": 5,
+            "correct": 5,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 1,
+            "shown": 1,
+            "correct": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        ]
+      },
+      {
+        "iteration": 5,
+        "bins": [
+          {
+            "n": 37,
+            "shown": 5,
+            "correct": 37,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 3,
+            "shown": 3,
+            "correct": 3,
+            "fixed": 0,
+            "lost": 0
+          },
+          {
+            "n": 0,
+            "shown": 0,
+            "correct": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        ]
+      }
+    ],
+    "at25": 1,
+    "at50": 0,
+    "coverage": {
+      "misses": 5,
+      "unanimous": 1,
+      "lowest20": 3,
+      "shownErrors": 5
+    }
+  }
+}

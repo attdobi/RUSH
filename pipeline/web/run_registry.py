@@ -20,10 +20,15 @@ from pipeline.io_paths import RUN_ID_PATTERN
 from pipeline.scoring import run_scoring
 from pipeline.scoring.cost_ledger import build_model_speed_summary
 
-from ._safety import APIError, utcnow_iso
+from ._safety import (
+    APIError, EXPERIMENT_IMAGES_PER_CALL, apply_study_schedule, experiment_launch_settings, utcnow_iso,
+)
 from .demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA
 
 _ARCHIVE_PREFIX = "_"
+EXPERIMENT_DRIVER = "scripts/run_experiment.py"
+# Read-only archives reserve run numbers even when only aggregates were published.
+EXPERIMENT_ARCHIVES: tuple[Path, ...] = ()
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -455,8 +460,8 @@ class RunRegistry:
         local_reasoning = dict(request.get("local_reasoning") or {})
         if local_reasoning:
             local_reasoning_arg = ",".join(
-                f"{model_id}={'on' if enabled else 'off'}"
-                for model_id, enabled in local_reasoning.items()
+                f"{model_id}={level if isinstance(level, str) else ('on' if level else 'off')}"
+                for model_id, level in local_reasoning.items()
             )
             argv.extend(["--local-reasoning", local_reasoning_arg])
         if request.get("compressed_models"):
@@ -583,12 +588,16 @@ class RunRegistry:
         log tail. ``models`` is the judge panel so live run inference resolves
         to whichever child is currently labeling.
         """
+        if request.get("live", True) and "study_batch_n" not in request:
+            raise APIError(400, "validation_error", "A verified simple-prompt study is required.")
+        request = apply_study_schedule(request, request.get("area") or DEFAULT_POLICY_AREA)
+        request = {**request, **experiment_launch_settings(request)}
         job_id = _job_id()
         area = str(request.get("area") or DEFAULT_POLICY_AREA)
         argv = [
             _runner_python(self.repo_root),
             "-u",
-            "scripts/run_experiment.py",
+            EXPERIMENT_DRIVER,
             "--area",
             area,
             "--models",
@@ -607,6 +616,12 @@ class RunRegistry:
             str(request["max_aligned_anchors"]),
             "--epsilon",
             str(request["epsilon"]),
+            "--gate-objective",
+            request["gate_objective"],
+            "--gate-recall-tol",
+            str(request["gate_recall_tol"]),
+            "--gate-fpr-tol",
+            str(request["gate_fpr_tol"]),
             "--gate-model",
             request["gate_model"],
             "--gate-mode",
@@ -622,6 +637,33 @@ class RunRegistry:
             "--concurrency",
             str(request["concurrency"]),
         ]
+        if request.get("judge_prompt", "v0.1") != "v0.1":
+            argv.extend(["--judge-prompt", request["judge_prompt"]])
+        for archive in EXPERIMENT_ARCHIVES:
+            argv.extend(["--count-runs-in", str(archive)])
+        if "study_batch_n" in request:
+            from . import study
+
+            argv.extend(study.arguments(request["study_batch_n"], area=area))
+        else:
+            # Only selected hosted judges receive per-model overrides. Local
+            # models retain the runner's single-image dispatch.
+            if request["single_rule"]:
+                argv.append("--single-rule")
+            if request["drafter_images"] != "all":
+                argv.extend(["--drafter-images", request["drafter_images"]])
+            sizes = request["images_per_call"]
+            overrides = []
+            for model in request["models"]:
+                size = sizes.get(model.split("/", 1)[0])
+                if size is not None and size != EXPERIMENT_IMAGES_PER_CALL:
+                    overrides.append(f"{model}={size}")
+            argv.extend(["--batch-size", str(EXPERIMENT_IMAGES_PER_CALL),
+                         "--anthropic-prompt-cache", "on" if request["anthropic_prompt_cache"] else "off"])
+            if overrides:
+                argv.extend(["--batch-size-for", ",".join(overrides)])
+            if request["gate_reask_original_groups"]:
+                argv.append("--gate-reask-original-groups")
         if request.get("seed") is not None:
             argv.extend(["--seed", str(request["seed"])])
         if request.get("compressed_models"):
@@ -641,10 +683,6 @@ class RunRegistry:
             argv.extend(["--compliance-deweight", "off"])
         if request.get("policy_version"):
             argv.extend(["--policy-version", request["policy_version"]])
-        if request.get("holdout_final"):
-            argv.append("--holdout-final")
-        if request.get("validation_final"):
-            argv.append("--validation-final")
         if request.get("live", True):
             argv.extend(["--live", "--allow-spend"])
 
@@ -669,22 +707,34 @@ class RunRegistry:
             "policy_graph_version": "",
             "sample_manifest_path": "",
             "allow_spend": bool(request.get("allow_spend")),
-            "allow_holdout": bool(request.get("holdout_final")) or bool(request.get("validation_final")),
+            "allow_holdout": False,
             "limit": None,
             "sample_ids": None,
             "batch_size": None,
             "experiment_config": {
                 key: request.get(key)
                 for key in (
-                    "seed", "k_max", "batch_n", "test_n", "max_changes",
+                    "seed", "k_max", "batch_n", "study_batch_n", "study_custom", "test_n", "max_changes",
+                    "images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups",
+                    "single_rule", "drafter_images", "judge_prompt",
                     "max_anchors", "max_aligned_anchors", "epsilon",
+                    "gate_objective", "gate_recall_tol", "gate_fpr_tol",
                     "gate_model", "gate_mode", "gate_persona", "drafter_model",
                     "drafter_context", "compressed_models", "label_cache",
                     "test_mode", "corrupt_labels", "corrupt_mode",
-                    "compliance_deweight", "live", "holdout_final",
+                    "compliance_deweight", "live", "holdout_final", "validation_final",
                 )
             },
         }
+        if "study_batch_n" in request:
+            options = study.worker_options(request["study_batch_n"])
+            state["experiment_config"].update(options)
+            state["batch_size"] = options["batch_size"]
+            state["mode"] = "cold_start"
+            state["experiment_config"]["policy_version"] = request["policy_version"]
+            state["experiment_config"]["split_fingerprint"] = (
+                study.DIGIT_FINGERPRINT if area == MNIST_POLICY_AREA else study.ACTIVE_FINGERPRINT
+            )
         return self._spawn_and_monitor(state, argv)
 
     def _spawn_and_monitor(self, state: dict[str, Any], argv: list[str]) -> dict[str, Any]:
@@ -713,7 +763,7 @@ class RunRegistry:
             raise APIError(
                 500,
                 "runner_spawn_failed",
-                f"could not launch labeling runner ({argv[0]}): {exc}",
+                "Could not start the labeling worker. Check the server configuration.",
             ) from exc
         state["pid"] = proc.pid
         self._write_state(state)

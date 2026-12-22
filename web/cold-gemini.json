@@ -1,0 +1,85 @@
+{
+  "schema": "rush.cold-gemini/1",
+  "area": "Generative_AI",
+  "n": 200,
+  "judge_prompt": "kg-brief-v1",
+  "question": "Is this image AI-generated (made by a generative image model) rather than a real photograph?",
+  "models": [
+    "google/gemini-3.1-flash-lite",
+    "google/gemini-3.5-flash-lite"
+  ],
+  "passes": [
+    {
+      "run_id": "20261222T025632-e450c589",
+      "repeat": 1,
+      "seconds": 32.302,
+      "rows": [
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 165,
+          "caught": 84,
+          "false_alarms": 19,
+          "unanswered": 0,
+          "recall": 0.84,
+          "fpr": 0.19,
+          "cost_usd": 0.0745165,
+          "cues": 200,
+          "shortened": 0,
+          "max_tokens": 15,
+          "cached_tokens": 0
+        },
+        {
+          "model": "google/gemini-3.5-flash-lite",
+          "correct": 173,
+          "caught": 82,
+          "false_alarms": 9,
+          "unanswered": 0,
+          "recall": 0.82,
+          "fpr": 0.09,
+          "cost_usd": 0.06282205,
+          "cues": 200,
+          "shortened": 0,
+          "max_tokens": 17,
+          "cached_tokens": 131935
+        }
+      ]
+    },
+    {
+      "run_id": "20261222T025705-546a1c26",
+      "repeat": 2,
+      "seconds": 27.249,
+      "rows": [
+        {
+          "model": "google/gemini-3.1-flash-lite",
+          "correct": 165,
+          "caught": 85,
+          "false_alarms": 20,
+          "unanswered": 0,
+          "recall": 0.85,
+          "fpr": 0.2,
+          "cost_usd": 0.03872275,
+          "cues": 200,
+          "shortened": 0,
+          "max_tokens": 16,
+          "cached_tokens": 159010
+        },
+        {
+          "model": "google/gemini-3.5-flash-lite",
+          "correct": 172,
+          "caught": 82,
+          "false_alarms": 10,
+          "unanswered": 0,
+          "recall": 0.82,
+          "fpr": 0.1,
+          "cost_usd": 0.05360882,
+          "cues": 200,
+          "shortened": 0,
+          "max_tokens": 21,
+          "cached_tokens": 166984
+        }
+      ]
+    }
+  ],
+  "order": "e946dff065fa0471b2e97bcde6aa0dad8fb63f55427ab00a1cbe6d0b47c8f038",
+  "cost_usd": 0.22967012
+}

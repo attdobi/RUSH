@@ -5,26 +5,14 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Default init = the cheapest judge per provider (Attila's 2026-07-06 rule,
-# reapplied to the December 2026 catalog): gpt-6-luna-low,
-# claude-haiku-5-5-low and gemini-3.1-flash-lite.
-# The Gemini slot moved twice in two days. The build that went live on
-# 18 December checked gemini-helium-low, which Attila called far too pricey
-# for a default. He first picked gemini-3.5-flash-lite, then on 2026-12-19
-# asked for gemini-3.1-flash-lite, "the bare minimum to start testing". It is
-# also the July Gemini default. Google shuts it down on 2027-05-07 and names
-# 3.5 Flash-Lite as the successor, so both stay in the picker, with Helium.
-# Attila 2026-07-07 dropped Haiku 4.5 for cost. Haiku 5.5 lists at a tenth of
-# that rate, so the Anthropic slot is back. The local pair is opt-in because
-# it needs LM Studio. The other July picks stay selectable for replays.
+# The default GenAI panel uses all three providers. MNIST stays on Flash-Lite 3.1.
 EXPECTED_DEFAULT_CHECKED = {
-    "openai/gpt-6-luna-low",
     "anthropic/claude-haiku-5-5-low",
-    "google/gemini-3.1-flash-lite",
+    "openai/gpt-6-luna-low",
+    "google/gemini-3.5-flash-lite",
 }
 
-# July defaults that are no longer checked. Gemini 3.1 Flash-Lite was the
-# fourth and is checked again.
+# July defaults that are no longer checked.
 JULY_DEFAULTS = {
     "openai/gpt-5.4-mini-low",
     "local/qwen2.5-vl-7b",
@@ -32,7 +20,7 @@ JULY_DEFAULTS = {
 }
 
 GEMINI_ALTERNATIVES = {
-    "google/gemini-3.5-flash-lite",
+    "google/gemini-3.1-flash-lite",
     "google/gemini-helium-low",
 }
 

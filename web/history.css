@@ -47,12 +47,14 @@ em.ui-chip {font-style:normal}
 }
 #experiment[data-run-busy] :is(#experimentSummary,[data-run-block],#experimentPolicyChanges) {opacity:.55}
 
-/* 3. Run picker and stat strip */
-#experiment #run-history + .run-controls {
+/* 3. Run picker and stat strip. A link to a run (?run=<id>#run-history) lands on the heading,
+      below the sticky top bar. */
+#experiment #run-history {scroll-margin-top:calc(var(--topbar-h) + 12px)}
+#experiment #previousRunRecords > .run-controls {
   display:grid;grid-template-columns:minmax(0,460px) auto minmax(0,1fr);align-items:end;gap:10px 12px;margin:0 0 16px;
 }
-#experiment #run-history + .run-controls label {min-width:0}
-#experiment #run-history + .run-controls #experimentSelect {width:100%;min-width:0;max-width:100%}
+#experiment #previousRunRecords > .run-controls label {min-width:0}
+#experiment #previousRunRecords > .run-controls #experimentSelect {width:100%;min-width:0;max-width:100%}
 #experiment #experimentStatusLine {
   display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 10px;min-height:var(--control-h);margin:0;
   text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;
@@ -73,11 +75,11 @@ main #experiment .hx-tiles .hx-judges {display:block;font-size:14.5px;line-heigh
 main #experiment .hx-tiles .hx-judges .hx-model {display:inline}
 main #experiment .hx-tiles .hx-kv {display:flex;flex-direction:column;align-items:flex-start;gap:2px;font-size:14.5px}
 main #experiment .hx-tiles strong {display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px}
-main #experiment .hx-tiles strong small {font-size:12.5px;font-weight:500;line-height:1.35;letter-spacing:0;color:var(--muted)}
+main #experiment .hx-tiles strong small {font-size:14px;font-weight:500;line-height:1.35;letter-spacing:0;color:var(--muted)}
 main #experiment .hx-tiles .experiment-cost-note {margin:0;text-transform:none;letter-spacing:0}
 main #experiment .hx-tiles .experiment-delta {align-self:center}
 .hx-kv b {font-weight:inherit;white-space:nowrap}
-.hx-kv i {font-style:normal;font-size:12.5px;font-weight:500;color:var(--muted)}
+.hx-kv i {font-style:normal;font-size:14px;font-weight:500;color:var(--muted)}
 .hx-pips {flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
 .hx-pip {width:16px;height:5px;border-radius:3px;background:var(--edge)}
 .hx-pip--accepted {background:var(--good-ink)}
@@ -90,6 +92,21 @@ main #experiment .hx-tiles .experiment-delta {align-self:center}
 #experiment .lc-card .experiment-chart-controls {display:flex;flex-wrap:wrap;align-items:end;gap:12px 14px;margin:0}
 #experiment .lc-card .experiment-chart-controls select {min-width:0}
 #experiment .lc-card .chart-train-toggle {min-height:var(--control-h);margin-left:4px}
+/* Chart view (2026-12-20): recall against false positives by default, one metric on request. */
+#experiment .lc-card .lc-views {display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--well);align-self:end}
+html[data-theme] main #experiment .lc-card .lc-view {
+  min-height:34px;padding:0 14px;border:0;border-radius:var(--r-pill);background:none;box-shadow:none;
+  color:var(--muted);font-size:14.5px;font-weight:580;cursor:pointer;white-space:nowrap;
+}
+html[data-theme] main #experiment .lc-card .lc-view[aria-pressed="true"] {background:var(--panel);color:var(--text);box-shadow:0 1px 2px color-mix(in srgb,var(--text) 14%,transparent)}
+html[data-theme] main #experiment .lc-card .lc-view:focus-visible {outline:none;box-shadow:var(--ring)}
+#experiment .lc-card [hidden] {display:none}
+#experiment .lc-card .lc-view-note {margin:0;font-size:14.5px;line-height:1.5;color:var(--muted)}
+#experiment #experimentTrade {min-width:0;padding-bottom:4px}
+#experiment #experimentTrade .audit-trade {padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+#experiment #experimentTrade .audit-trade h4 {font-size:17px}
+#experiment .hx-rec.is-picked > * {background:color-mix(in srgb,var(--nav-ink) 9%,transparent);transition:background .6s}
+@media (pointer:coarse) {html[data-theme] main #experiment .lc-card .lc-view {min-height:40px}}
 #experiment .experiment-chart {padding:0;overflow:visible;min-width:0;display:grid;gap:12px}
 #experiment .experiment-chart:empty {display:none}
 #experiment .experiment-chart svg {width:auto;height:auto;min-width:0;max-height:none}
@@ -97,7 +114,7 @@ main #experiment .hx-tiles .experiment-delta {align-self:center}
 .lc-legend {display:flex;flex-wrap:wrap;gap:8px}
 main #experiment .lc-chip {
   min-height:34px;min-width:0;padding:0 13px 0 10px;gap:8px;border:1px solid var(--line);border-radius:var(--r-pill);
-  background:var(--panel-2);color:var(--text);font:520 13px/1.2 var(--font-sans);box-shadow:none;
+  background:var(--panel-2);color:var(--text);font:520 14.5px/1.2 var(--font-sans);box-shadow:none;
 }
 main #experiment .lc-chip:hover:not(:disabled) {background:var(--hover);border-color:var(--edge);color:var(--text)}
 main #experiment .lc-chip[aria-pressed=true] {background:var(--panel-2);border-color:var(--line);color:var(--text)}
@@ -111,8 +128,8 @@ main #experiment .lc-chip[aria-pressed=false] {background:none;border-style:dash
 
 /* Narrow plot: the legend moves under the chart as a list and shows the values of the step being read. */
 .is-narrow > .lc-legend {display:grid;gap:0;border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden;background:var(--well)}
-.is-narrow .lc-readout {display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:40px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--panel-2);font-size:12.5px;line-height:1.35;color:var(--muted);font-variant-numeric:tabular-nums}
-.is-narrow .lc-readout b {font:600 12px var(--mono);color:var(--text)}
+.is-narrow .lc-readout {display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:40px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--panel-2);font-size:14px;line-height:1.35;color:var(--muted);font-variant-numeric:tabular-nums}
+.is-narrow .lc-readout b {font:600 13.5px var(--mono);color:var(--text)}
 .is-narrow .lc-readout .experiment-chip {margin-left:auto}
 main #experiment .is-narrow .lc-chip {
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;justify-content:stretch;justify-items:start;width:100%;min-height:44px;padding:0 12px;
@@ -123,17 +140,17 @@ main #experiment .is-narrow .lc-chip:hover:not(:disabled) {background:var(--hove
 main #experiment .is-narrow .lc-chip:focus-visible {outline-offset:-2px}
 .is-narrow .lc-chip-name {max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .is-narrow .lc-chip[aria-pressed=true] .lc-chip-val {display:inline-flex;align-items:baseline;gap:8px;justify-self:end}
-.is-narrow .lc-chip-val i {font-style:normal;font-weight:450;font-size:12px;color:var(--muted)}
+.is-narrow .lc-chip-val i {font-style:normal;font-weight:450;font-size:13.5px;color:var(--muted)}
 .is-narrow .lc-tip {display:none}
 
 .lc-plot {position:relative;min-width:0;border-radius:var(--r-sm);touch-action:pan-y;cursor:crosshair}
 #experimentChart .lc-svg {display:block;max-width:100%;overflow:visible;font-family:var(--font-sans);-webkit-user-select:none;user-select:none}
 #experimentChart .lc-grid {stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
 #experimentChart .lc-axis {stroke:var(--edge);stroke-width:1;shape-rendering:crispEdges}
-#experimentChart .lc-ytick,#experimentChart .lc-xsub {fill:var(--muted);font:500 11px var(--font-sans);font-variant-numeric:tabular-nums}
-#experimentChart .lc-xmain {fill:var(--text);font:560 11.5px var(--font-sans);font-variant-numeric:tabular-nums}
+#experimentChart .lc-ytick,#experimentChart .lc-xsub {fill:var(--muted);font:500 12.5px var(--font-sans);font-variant-numeric:tabular-nums}
+#experimentChart .lc-xmain {fill:var(--text);font:560 13px var(--font-sans);font-variant-numeric:tabular-nums}
 #experimentChart .lc-xsub--accepted {fill:var(--good-ink);font-weight:600}
-#experimentChart .lc-note {fill:var(--muted);font:500 12.5px var(--font-sans)}
+#experimentChart .lc-note {fill:var(--muted);font:500 14px var(--font-sans)}
 .lc-xmark--accepted {fill:var(--good-ink);stroke:var(--panel);stroke-width:2.5;paint-order:stroke;stroke-linejoin:round}
 .lc-key .lc-xmark--accepted {stroke:none}
 .lc-xmark--base {fill:var(--muted);stroke:var(--panel);stroke-width:2.5;paint-order:stroke}
@@ -149,8 +166,8 @@ main #experiment .is-narrow .lc-chip:focus-visible {outline-offset:-2px}
 .lc-area-bottom {stop-color:var(--text);stop-opacity:0}
 :root[data-theme="light"] .lc-area-top {stop-opacity:.08}
 .lc-leader {fill:none;stroke:var(--series);stroke-width:1.3;stroke-dasharray:1 4;stroke-linecap:round;opacity:.75}
-#experimentChart .lc-end-val {fill:var(--text);font:620 12.5px var(--font-sans);font-variant-numeric:tabular-nums}
-#experimentChart .lc-end-name {fill:var(--muted);font:500 12.5px var(--font-sans)}
+#experimentChart .lc-end-val {fill:var(--text);font:620 14px var(--font-sans);font-variant-numeric:tabular-nums}
+#experimentChart .lc-end-name {fill:var(--muted);font:500 14px var(--font-sans)}
 #experimentChart .lc-end--sys .lc-end-name {fill:var(--text);font-weight:620}
 .lc-plot [data-series].is-dim {opacity:.16}
 .lc-cursor {visibility:hidden}
@@ -162,30 +179,30 @@ main #experiment .is-narrow .lc-chip:focus-visible {outline-offset:-2px}
 .lc-tip {
   position:absolute;left:0;top:0;z-index:5;min-width:176px;max-width:calc(100% - 4px);padding:10px 12px 11px;
   border:1px solid var(--edge);border-radius:var(--r-md);background:var(--panel-2);box-shadow:var(--shadow-pop);
-  color:var(--text);font-size:12.5px;line-height:1.35;pointer-events:none;visibility:hidden;opacity:0;
+  color:var(--text);font-size:14px;line-height:1.35;pointer-events:none;visibility:hidden;opacity:0;
 }
 .lc-tip.is-on {visibility:visible;opacity:1}
 .lc-tip-head {display:flex;align-items:center;gap:8px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
-.lc-tip-head b {font:600 12px var(--mono)}
+.lc-tip-head b {font:600 13.5px var(--mono)}
 .lc-tip-head > span:not(.experiment-chip) {color:var(--muted);font-variant-numeric:tabular-nums}
 .lc-tip-head .experiment-chip {margin-left:auto}
 .lc-tip-rows {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 9px}
 .lc-tip-rows--train {grid-template-columns:auto minmax(0,1fr) auto auto}
 .lc-tip-row,.lc-tip-cols {display:contents}
-.lc-tip-cols span {font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;text-align:right;color:var(--muted)}
+.lc-tip-cols span {font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;text-align:right;color:var(--muted)}
 .lc-tip-name {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
 .lc-tip-row b {font-weight:620;font-variant-numeric:tabular-nums;text-align:right}
 .lc-tip-row--sys .lc-tip-name {color:var(--text);font-weight:600}
 .lc-tip-row b.lc-tip-train {font-weight:500;color:var(--muted)}
 
-#experiment #experimentChartLegend {display:flex;flex-wrap:wrap;gap:6px 20px;margin:0;font-size:12.5px;line-height:1.4;color:var(--muted)}
+#experiment #experimentChartLegend {display:flex;flex-wrap:wrap;gap:6px 20px;margin:0;font-size:14px;line-height:1.4;color:var(--muted)}
 #experimentChartLegend:empty {display:none}
 .lc-keyitem {display:inline-flex;align-items:center;gap:7px}
 
 .lc-data {margin:2px -20px 0;border-top:1px solid var(--line)}
 .lc-data > summary {
   display:flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;list-style:none;
-  font:560 13px/1.2 var(--font-sans);color:var(--muted);
+  font:560 14.5px/1.2 var(--font-sans);color:var(--muted);
 }
 .lc-data > summary::-webkit-details-marker {display:none}
 .lc-data > summary::before {content:'';width:16px;height:16px;background:var(--chevron) center/16px no-repeat;transform:rotate(-90deg)}
@@ -196,7 +213,7 @@ main #experiment .lc-data-table {display:table;width:100%;white-space:nowrap}
 main #experiment .lc-data-table thead th {position:sticky;top:0;z-index:1}
 main #experiment .lc-data-table thead th .lc-key {vertical-align:-1px;margin-right:7px}
 main #experiment .lc-data-table :is(td,tbody th) {padding:9px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-main #experiment .lc-data-table tbody th {font:600 12px var(--mono);text-align:left;color:var(--text)}
+main #experiment .lc-data-table tbody th {font:600 13.5px var(--mono);text-align:left;color:var(--text)}
 main #experiment .lc-data-table tbody tr:last-child :is(td,th) {border-bottom:0}
 
 @media(prefers-reduced-motion:no-preference) {
@@ -215,10 +232,10 @@ main #experiment .lc-data-table tbody tr:last-child :is(td,th) {border-bottom:0}
 .hx-tablecard {border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;background:var(--panel);box-shadow:var(--shadow-1)}
 main #experiment .experiment-judge-table {width:100%;margin:0}
 main #experiment .experiment-judge-table tbody tr:last-child td {border-bottom:0}
-main #experiment .experiment-judge-table td {vertical-align:middle;font-family:var(--font-sans);font-size:13.5px}
+main #experiment .experiment-judge-table td {vertical-align:middle;font-family:var(--font-sans);font-size:15px}
 main #experiment .experiment-judge-table :is(th,td):first-child {width:27%}
 main #experiment .experiment-judge-table .hx-n {white-space:nowrap}
-main #experiment .experiment-judge-table .hx-n .hint {display:block;font-size:12px;font-weight:450}
+main #experiment .experiment-judge-table .hx-n .hint {display:block;font-size:13.5px;font-weight:450}
 main #experiment .experiment-judge-table td:first-child {font:560 14px/1.4 var(--font-sans)}
 .hx-judge {display:inline-flex;align-items:center;gap:10px;min-width:0}
 .hx-judge .hx-model {overflow-wrap:anywhere}
@@ -269,38 +286,38 @@ main #experiment .hx-ledger .hx-rec > td::before {content:none}
 main #experiment .hx-ledger tbody tr.hx-rec:hover > td {background:none}
 main #experiment .hx-ledger .hx-rec > .hx-rec-k {grid-area:k;padding-right:4px}
 main #experiment .hx-ledger .hx-rec > .hx-rec-k b {font:650 14.5px/1.6 var(--font-sans);color:var(--text);white-space:nowrap}
-main #experiment .hx-ledger .hx-rec > .hx-rec-mis small {display:block;font-size:12.5px;font-weight:450}
+main #experiment .hx-ledger .hx-rec > .hx-rec-mis small {display:block;font-size:14px;font-weight:450}
 main #experiment .hx-ledger .hx-rec > .hx-rec-gate {grid-area:gate;display:grid;gap:5px;justify-items:start}
 main #experiment .hx-ledger .hx-rec > .hx-rec-f1 {grid-area:f1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-weight:620;font-size:15px}
 main #experiment .hx-ledger .hx-rec > .hx-rec-mis {grid-area:mis}
 /* Recall/FPR runs: the gate's two rates, one line each (r112). */
 main #experiment .hx-ledger .hx-rec > .hx-rec-f1 .hx-rec-rate {display:grid;gap:1px;width:100%;font-size:14px}
-main #experiment .hx-ledger .hx-rec > .hx-rec-f1 .hx-rec-rate-k {font:500 12px/1.3 var(--font-sans);color:var(--muted)}
+main #experiment .hx-ledger .hx-rec > .hx-rec-f1 .hx-rec-rate-k {font:500 13.5px/1.3 var(--font-sans);color:var(--muted)}
 main #experiment .hx-ledger .hx-rec > .hx-rec-f1 .hx-rec-rate-v {display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 main #experiment .hx-ledger .hx-rec > .hx-rec-edit {grid-area:edit;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-family:var(--font-sans);font-size:14px}
 main #experiment .hx-ledger .hx-rec > .hx-rec-cost {grid-area:cost}
-main #experiment .hx-ledger .hx-rec > .hx-rec-cost .hint {font-size:12.5px}
+main #experiment .hx-ledger .hx-rec > .hx-rec-cost .hint {font-size:14px}
 main #experiment .hx-ledger .hx-rec > .hx-rec-policy {grid-area:policy;padding-block:9px}
 main #experiment .hx-ledger .hx-rec > .hx-rec-more {grid-area:more}
 main #experiment .hx-ledger .hx-rec > .hx-rec-sme {grid-area:sme;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 12px}
 main #experiment .hx-ledger .hx-rec > :is(.hx-rec-more,.hx-rec-sme) {padding-block:10px;border-top:1px solid var(--hairline);align-self:stretch}
-main #experiment .hx-ledger .hx-rec > .hx-rec-sme::before {content:attr(data-heading);font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0}
-.hx-rec-by {font-size:12.5px;font-weight:450;color:var(--muted)}
-main #experiment .hx-ledger .hx-rec-error {max-width:72ch;margin:0 0 9px;font-size:13px;line-height:1.5;color:var(--risk-ink)}
+main #experiment .hx-ledger .hx-rec > .hx-rec-sme::before {content:attr(data-heading);font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0}
+.hx-rec-by {font-size:14px;font-weight:450;color:var(--muted)}
+main #experiment .hx-ledger .hx-rec-error {max-width:72ch;margin:0 0 9px;font-size:14.5px;line-height:1.5;color:var(--risk-ink)}
 .hx-discs {display:flex;flex-wrap:wrap;gap:6px}
-main #experiment .hx-ledger .experiment-kg-link {min-height:34px;padding:0 11px;font-size:13px;border-radius:var(--r-sm);gap:6px}
+main #experiment .hx-ledger .experiment-kg-link {min-height:34px;padding:0 11px;font-size:14.5px;border-radius:var(--r-sm);gap:6px}
 main #experiment .hx-ledger .experiment-kg-link .hx-icon {width:14px;height:14px}
 
 /* Evidence, Files and Reason: one kind of disclosure button, each opening its pane below the record. */
 main #experiment .hx-ledger .hx-disc {
   min-height:34px;min-width:0;margin:0;padding:0 12px 0 8px;gap:6px;border:1px solid var(--line);border-radius:var(--r-sm);
-  background:none;color:var(--text);font:560 13px/1.2 var(--font-sans);box-shadow:none;
+  background:none;color:var(--text);font:560 14.5px/1.2 var(--font-sans);box-shadow:none;
 }
 main #experiment .hx-ledger .hx-disc:hover {background:var(--hover);border-color:var(--edge)}
 main #experiment .hx-ledger .hx-disc[aria-expanded=true] {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
 .hx-disc .hx-icon {width:14px;height:14px;color:var(--muted);transform:rotate(-90deg)}
 .hx-disc[aria-expanded=true] .hx-icon {color:inherit;transform:none}
-.hx-disc i {min-width:18px;padding:1px 5px;border-radius:var(--r-pill);background:var(--panel-2);font:600 11px/1.45 var(--mono);font-style:normal;text-align:center;color:var(--muted)}
+.hx-disc i {min-width:18px;padding:1px 5px;border-radius:var(--r-pill);background:var(--panel-2);font:600 12.5px/1.45 var(--mono);font-style:normal;text-align:center;color:var(--muted)}
 .hx-disc[aria-expanded=true] i {background:none;color:inherit}
 @media(prefers-reduced-motion:no-preference) {
   .hx-disc .hx-icon {transition:transform var(--base) var(--ease)}
@@ -308,14 +325,14 @@ main #experiment .hx-ledger .hx-disc[aria-expanded=true] {background:var(--activ
 
 /* SME review: three labelled choices. A recorded verdict stays pressed and read-only. */
 .hx-review {display:inline-flex;flex-wrap:wrap;gap:6px}
-main #experiment .hx-review button {width:auto;height:auto;min-height:34px;min-width:0;padding:0 11px 0 9px;gap:6px;border-radius:var(--r-sm);font-size:13px}
+main #experiment .hx-review button {width:auto;height:auto;min-height:34px;min-width:0;padding:0 11px 0 9px;gap:6px;border-radius:var(--r-sm);font-size:14.5px}
 .hx-review button .hx-icon {width:14px;height:14px;stroke-width:2}
 main #experiment .hx-review button[data-verdict=correct]:is(:hover:not(:disabled),[aria-pressed=true]) {background:var(--good-fill);border-color:var(--good-ink);color:var(--good-ink)}
 main #experiment .hx-review button[data-verdict=incorrect]:is(:hover:not(:disabled),[aria-pressed=true]) {background:var(--risk-fill);border-color:var(--risk-ink);color:var(--risk-ink)}
 main #experiment .hx-review button[data-verdict=unsure]:is(:hover:not(:disabled),[aria-pressed=true]) {background:var(--warm-fill);border-color:var(--warm-ink);color:var(--warm-ink)}
 main #experiment .hx-review--recorded button:disabled {opacity:.4}
 main #experiment .hx-review--recorded button[aria-pressed=true] {opacity:1}
-.hx-review-note {font-size:12.5px;font-weight:450;color:var(--muted)}
+.hx-review-note {font-size:14px;font-weight:450;color:var(--muted)}
 
 main #experiment .hx-ledger tbody tr.hx-rec.is-open {margin-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0;box-shadow:none}
 main #experiment .hx-ledger tbody tr.experiment-detail-row {
@@ -326,22 +343,22 @@ main #experiment .hx-ledger .experiment-detail-row > td {display:block;padding:0
 main #experiment .hx-ledger .experiment-detail-row > td::before {content:none}
 .hx-pane {padding:16px 18px 18px;min-width:0}
 .hx-pane:not([hidden]) ~ .hx-pane {border-top:1px solid var(--line)}
-#experiment :is(.hx-pane,.hx-node-evidence,.experiment-cycle-detail) h4 {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 10px;font:620 13.5px/1.4 var(--font-sans);color:var(--text)}
-#experiment :is(.hx-pane,.hx-node-evidence,.experiment-cycle-detail) h4 .hint {font-size:12.5px;font-weight:450}
+#experiment :is(.hx-pane,.hx-node-evidence,.experiment-cycle-detail) h4 {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 10px;font:620 15px/1.4 var(--font-sans);color:var(--text)}
+#experiment :is(.hx-pane,.hx-node-evidence,.experiment-cycle-detail) h4 .hint {font-size:14px;font-weight:450}
 main #experiment .hx-pane .experiment-rationale {max-width:82ch;margin:0;font-size:14px;line-height:1.6;color:var(--text)}
-#experiment .experiment-risk-flags {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0 0;font-size:12.5px;font-weight:500;color:var(--muted)}
+#experiment .experiment-risk-flags {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 0 0;font-size:14px;font-weight:500;color:var(--muted)}
 #experiment .experiment-risk-flags > span {margin-right:4px}
 #experiment .hx-pane .experiment-risk-flags + .hint,#experiment .hx-pane .experiment-rationale + .hint {margin-top:10px}
 .hx-files {display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .hx-files li {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.hx-files code {font:560 12.5px var(--mono);overflow-wrap:anywhere}
+.hx-files code {font:560 14px var(--mono);overflow-wrap:anywhere}
 #experiment .experiment-cycle-detail {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:22px;padding:0;align-items:start}
 
 #experiment .experiment-holdout {margin:14px 0 0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-1)}
 .hx-holdout-head {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0 0 12px}
 .hx-holdout-head strong {font-size:15px;font-weight:630}
 .hx-holdout-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 24px;margin:0}
-.hx-holdout-grid dt {font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.hx-holdout-grid dt {font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
 .hx-holdout-grid dd {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0;font-size:16px;font-weight:620;font-variant-numeric:tabular-nums}
 
 /* 7. Evidence: anchor cards, vote chips and diffs (gate evidence and node changes share them) */
@@ -350,12 +367,12 @@ main #experiment .hx-pane .experiment-rationale {max-width:82ch;margin:0;font-si
   display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px 12px;margin:0;padding:12px;
   border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);
 }
-#experiment .experiment-anchor-card figcaption {display:grid;gap:2px;min-width:0;font-size:12.5px;line-height:1.45;color:var(--text)}
+#experiment .experiment-anchor-card figcaption {display:grid;gap:2px;min-width:0;font-size:14px;line-height:1.45;color:var(--text)}
 .hx-anchor-truth {display:flex;align-items:baseline;gap:7px}
-.hx-anchor-truth i {font:500 10.5px/1.3 var(--mono);font-style:normal;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.hx-anchor-truth i {font:500 12px/1.3 var(--mono);font-style:normal;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
 .hx-anchor-truth strong {font-size:17px;font-weight:650;line-height:1.2;overflow-wrap:anywhere}
-.hx-anchor-id {font:500 12px var(--mono);color:var(--text);overflow-wrap:anywhere}
-#experiment .experiment-anchor-card .hint {font-size:12px}
+.hx-anchor-id {font:500 13.5px var(--mono);color:var(--text);overflow-wrap:anywhere}
+#experiment .experiment-anchor-card .hint {font-size:13.5px}
 #experiment .experiment-anchor-votes {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px}
 main #experiment .hx-thumb {
   position:relative;display:block;width:64px;height:64px;min-width:0;min-height:0;padding:0;overflow:hidden;
@@ -367,13 +384,13 @@ body[data-rush-demo="mnist"] #experiment .experiment-anchor-card .hx-thumb img {
 #experiment .experiment-anchor-card .hx-thumb img:hover {outline:0}
 .hx-thumb-fallback {position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:3px;color:var(--muted)}
 .hx-thumb-fallback .hx-icon {width:20px;height:20px;stroke-width:1.3;opacity:0}
-.hx-thumb-fallback small {font:500 9.5px/1.2 var(--mono);letter-spacing:.04em;text-transform:uppercase;opacity:0}
+.hx-thumb-fallback small {font:500 12px/1.2 var(--mono);letter-spacing:.04em;text-transform:uppercase;opacity:0}
 .hx-thumb.is-missing {border-style:dashed;border-color:var(--edge);background:repeating-linear-gradient(135deg,transparent 0 7px,var(--hairline) 7px 8px),var(--well)}
 .hx-thumb.is-missing img {display:none}
 .hx-thumb.is-missing .hx-thumb-fallback :is(.hx-icon,small) {opacity:1}
 main #experiment .experiment-vote {
   display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 6px;border:1px solid transparent;border-radius:var(--r-xs);
-  font:560 11.5px/1.55 var(--font-sans);white-space:nowrap;
+  font:560 13px/1.55 var(--font-sans);white-space:nowrap;
 }
 .experiment-vote i {font-style:normal;font-weight:500}
 .experiment-vote b {font-weight:700;font-variant-numeric:tabular-nums}
@@ -385,17 +402,17 @@ main #experiment .experiment-vote--right {background:var(--good-fill);border-col
 #experiment .experiment-diff-block:last-child {margin-bottom:0}
 #experiment .experiment-diff-head {
   display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:9px 12px;border-bottom:1px solid var(--line);
-  background:var(--panel-2);font:500 12.5px/1.4 var(--font-sans);color:var(--muted);
+  background:var(--panel-2);font:500 14px/1.4 var(--font-sans);color:var(--muted);
 }
-#experiment .experiment-diff-head code {font:560 12px var(--mono);color:var(--text);overflow-wrap:anywhere}
-#experiment .experiment-diff-head .hx-flow {font:560 12px var(--mono);color:var(--text)}
-.hx-diffstat {display:inline-flex;gap:8px;margin-left:auto;font:600 12px var(--mono);font-variant-numeric:tabular-nums}
+#experiment .experiment-diff-head code {font:560 13.5px var(--mono);color:var(--text);overflow-wrap:anywhere}
+#experiment .experiment-diff-head .hx-flow {font:560 13.5px var(--mono);color:var(--text)}
+.hx-diffstat {display:inline-flex;gap:8px;margin-left:auto;font:600 13.5px var(--mono);font-variant-numeric:tabular-nums}
 .hx-diffstat b {font-weight:inherit}
 .hx-diffstat-add {color:var(--good-ink)}
 .hx-diffstat-del {color:var(--risk-ink)}
 #experiment .experiment-diff-pre {
   margin:0;padding:8px 0;max-height:336px;overflow:auto;background:var(--well);color:var(--muted);
-  font:450 12px/1.6 var(--mono);white-space:normal;tab-size:2;
+  font:450 13.5px/1.6 var(--mono);white-space:normal;tab-size:2;
 }
 .diff-line {display:grid;grid-template-columns:2.6ch minmax(0,1fr);padding:0 12px 0 4px}
 .diff-sign {font-style:normal;text-align:center;-webkit-user-select:none;user-select:none}
@@ -413,7 +430,7 @@ main #experiment .experiment-vote--right {background:var(--good-fill);border-col
 }
 #experiment #experimentKgCycles:empty {display:none}
 .hx-stepper {display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
-#experiment .experiment-kg-strip-label {flex:none;margin-right:6px;font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+#experiment .experiment-kg-strip-label {flex:none;margin-right:6px;font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
 main #experimentKgCycles .experiment-kg-step {flex:none;width:34px;min-width:34px;min-height:34px;padding:0;border-radius:var(--r-sm);background:none;border-color:var(--line);color:var(--muted);box-shadow:none}
 main #experimentKgCycles .experiment-kg-step:hover:not(:disabled) {background:var(--hover);border-color:var(--edge);color:var(--text)}
 main #experimentKgCycles .experiment-kg-step .hx-icon {transform:rotate(-90deg)}
@@ -421,7 +438,7 @@ main #experimentKgCycles .experiment-kg-step[data-kg-step="-1"] .hx-icon {transf
 #experiment .experiment-kg-chip-row {position:relative;display:flex;flex-wrap:nowrap;gap:0;min-width:0;overflow-x:auto;scrollbar-width:thin;padding:2px}
 main #experimentKgCycles .experiment-kg-chip {
   position:relative;flex:none;display:grid;justify-items:center;align-content:start;gap:3px;min-width:68px;min-height:58px;padding:6px 8px 5px;
-  border:0;border-radius:var(--r-sm);background:none;box-shadow:none;color:var(--muted);font:500 12px/1.25 var(--font-sans);white-space:nowrap;
+  border:0;border-radius:var(--r-sm);background:none;box-shadow:none;color:var(--muted);font:500 13.5px/1.25 var(--font-sans);white-space:nowrap;
 }
 main #experimentKgCycles .experiment-kg-chip::before {content:'';position:absolute;left:0;right:0;top:13px;height:2px;background:var(--line)}
 main #experimentKgCycles .experiment-kg-chip:first-child::before {left:50%}
@@ -431,12 +448,44 @@ main #experimentKgCycles .experiment-kg-chip:hover {background:var(--hover);bord
 .experiment-kg-chip--base .hx-node {background:var(--muted)}
 .experiment-kg-chip--accepted .hx-node {border-color:var(--good-ink);background:var(--good-ink)}
 .experiment-kg-chip--active .hx-node {box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--nav-ink)}
-main #experimentKgCycles .experiment-kg-chip b {font:600 12px/1.3 var(--mono);color:inherit}
-main #experimentKgCycles .experiment-kg-chip small {min-height:1.25em;font-size:11.5px;font-weight:500;font-variant-numeric:tabular-nums}
+main #experimentKgCycles .experiment-kg-chip b {font:600 13.5px/1.3 var(--mono);color:inherit}
+main #experimentKgCycles .experiment-kg-chip small {min-height:1.25em;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
 main #experimentKgCycles .experiment-kg-chip--accepted small {color:var(--good-ink)}
 main #experimentKgCycles .experiment-kg-chip--active {background:var(--active);color:var(--text)}
-.hx-stepper-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;font-size:13px;color:var(--muted)}
-#experiment .experiment-kg-note {font-size:13px;color:var(--muted)}
+/* How the graph grew: the cycle stepper's nodes are cards with a small drawing of the graph in
+   force after each cycle (new nodes filled, touched nodes ringed, red when the edit was dropped). */
+#experiment .experiment-kg-chip-row:has(.kgg-card) {gap:8px;padding:4px 2px 6px}
+main #experimentKgCycles .experiment-kg-chip.kgg-card {
+  justify-items:start;align-content:start;gap:3px;width:176px;min-width:176px;min-height:0;padding:9px 11px 10px;
+  border:1px solid var(--line);border-radius:var(--r-md,12px);background:var(--panel-2);color:var(--text);text-align:left;white-space:normal;
+}
+main #experimentKgCycles .experiment-kg-chip.kgg-card::before {display:none}
+main #experimentKgCycles .experiment-kg-chip.kgg-card:hover {border-color:color-mix(in srgb,var(--nav-ink) 40%,var(--line));background:var(--panel-2)}
+main #experimentKgCycles .experiment-kg-chip.kgg-card.is-dropped {border-style:dashed;background:var(--panel)}
+main #experimentKgCycles .experiment-kg-chip.kgg-card.experiment-kg-chip--active {border-color:var(--nav-ink);box-shadow:0 0 0 2px color-mix(in srgb,var(--nav-ink) 30%,transparent);background:var(--active)}
+.kgg-glyph {display:block;width:100%;height:auto;aspect-ratio:132/58;margin-bottom:4px}
+.kgg-glyph.is-missing text {font:500 12px/1 var(--mono);fill:var(--muted)}
+.kgg-links line {stroke:color-mix(in srgb,var(--muted) 45%,transparent);stroke-width:.8}
+.kgg-dots circle {fill:color-mix(in srgb,var(--muted) 70%,transparent)}
+.kgg-dots circle.is-root {fill:var(--text)}
+.kgg-dots circle.is-new {fill:var(--good-ink)}
+.kgg-dots circle.is-touched {fill:var(--panel);stroke:var(--good-ink);stroke-width:1.6}
+.kgg-dots circle.is-tried {fill:var(--panel);stroke:var(--risk-ink);stroke-width:1.6}
+.kgg-dots.is-dropped circle:not(.is-tried) {opacity:.55}
+main #experimentKgCycles .kgg-card .kgg-name {display:flex;align-items:baseline;gap:6px;min-width:0}
+main #experimentKgCycles .kgg-card .kgg-name b {font:640 14.5px/1.3 var(--font-sans);color:var(--text)}
+main #experimentKgCycles .kgg-card .kgg-name em {font:600 13.5px/1.3 var(--mono);font-style:normal;color:var(--nav-ink)}
+main #experimentKgCycles .kgg-card small {min-height:0;font-size:13px;line-height:1.35;font-weight:500;color:var(--muted)}
+main #experimentKgCycles .kgg-card .kgg-tag {font-weight:600}
+/* The two rates on their own lines, a label and its value. */
+main #experimentKgCycles .kgg-card .kgg-rates {display:grid;gap:1px;width:100%}
+main #experimentKgCycles .kgg-card .kgg-rates > span {display:flex;justify-content:space-between;align-items:baseline;gap:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+main #experimentKgCycles .kgg-card .kgg-rates i {font-style:normal}
+main #experimentKgCycles .kgg-card .kgg-rates b {font-weight:640;color:var(--text)}
+main #experimentKgCycles .kgg-card.experiment-kg-chip--accepted .kgg-tag {color:var(--good-ink)}
+main #experimentKgCycles .kgg-card.is-dropped .kgg-tag {color:var(--risk-ink)}
+.hx-stepper-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;font-size:14.5px;color:var(--muted)}
+#experiment .experiment-kg-note {font-size:14.5px;color:var(--muted)}
 #experiment .experiment-kg-note strong {color:var(--text);font-weight:620;font-variant-numeric:tabular-nums}
 #experiment .experiment-kg-artifact {display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
 #experiment #experimentKgCycles .experiment-kg-artifact a {display:inline-flex;align-items:center;gap:4px;min-height:32px;font-weight:560;color:var(--nav-ink);text-decoration:none}
@@ -448,12 +497,12 @@ main #experimentKgCycles .experiment-kg-chip--active {background:var(--active);c
 #experiment .experiment-node-stats .ui-kicker {margin-right:6px}
 #experiment .experiment-node-stat {
   display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px 7px;max-width:100%;padding:5px 11px;border:1px solid var(--line);border-radius:var(--r-sm);
-  background:var(--panel);font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;
+  background:var(--panel);font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums;
 }
 /* A long label such as a GenAI class does not fit a phone on one line. The chip
    wraps between its parts, and a part is never broken inside a word. */
 #experiment .experiment-node-stat > * {min-width:0;max-width:100%;white-space:nowrap;overflow-wrap:normal;word-break:normal;overflow:hidden;text-overflow:ellipsis}
-.experiment-node-stat i {font:500 10.5px/1.3 var(--mono);font-style:normal;letter-spacing:.08em;text-transform:uppercase}
+.experiment-node-stat i {font:500 12px/1.3 var(--mono);font-style:normal;letter-spacing:.08em;text-transform:uppercase}
 .experiment-node-stat > span + span::before {content:'·';margin-right:7px;opacity:.6}
 #experiment .experiment-node-stat strong {color:var(--text);font-weight:650}
 #experiment .experiment-node-card {margin:0 0 14px;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;background:var(--panel);box-shadow:var(--shadow-1)}
@@ -467,18 +516,18 @@ main #experimentKgCycles .experiment-kg-chip--active {background:var(--active);c
 /* 10. Classification errors: a heatmap of the confusion matrix */
 .cm-card {padding:18px 20px 20px;min-width:0}
 #experimentConfusion .cm-header h3 {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 6px;font-size:16px;font-weight:630;line-height:1.3;letter-spacing:-.01em;color:var(--text)}
-#experimentConfusion .cm-sub {max-width:86ch;margin:0 0 14px;font-size:13px;line-height:1.55;color:var(--muted)}
-#experimentConfusion .cm-sub code {font:500 12px var(--mono);overflow-wrap:anywhere}
+#experimentConfusion .cm-sub {max-width:86ch;margin:0 0 14px;font-size:14.5px;line-height:1.55;color:var(--muted)}
+#experimentConfusion .cm-sub code {font:500 13.5px var(--mono);overflow-wrap:anywhere}
 .cm-overall {display:flex;flex-wrap:wrap;gap:10px 28px;margin:0 0 18px;padding:12px 0 0;border-top:1px solid var(--line)}
-.cm-overall dt {font:500 10.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.cm-overall dt {font:500 12px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
 .cm-overall dd {margin:0;font-size:16px;font-weight:620;font-variant-numeric:tabular-nums}
 .cm-body {display:grid;grid-template-columns:minmax(0,auto) minmax(220px,1fr);align-items:start;gap:20px 32px}
 #experimentConfusion .cm-scroll {position:relative;max-width:100%;overflow-x:auto;border:0;border-radius:0;background:none;scrollbar-width:thin}
-main #experiment .cm-table {display:table;border-collapse:separate;border-spacing:3px;background:none;font-size:13px;font-variant-numeric:tabular-nums}
+main #experiment .cm-table {display:table;border-collapse:separate;border-spacing:3px;background:none;font-size:14.5px;font-variant-numeric:tabular-nums}
 main #experiment .cm-table :is(th,td) {width:36px;min-width:36px;height:34px;padding:0;border:0;background:none;text-align:center;white-space:nowrap}
-main #experiment .cm-table thead th {background:none;font:500 11.5px var(--mono);letter-spacing:0;text-transform:none;color:var(--muted)}
-main #experiment .cm-table .cm-row-head {position:sticky;left:0;z-index:1;border:0;background:var(--panel);font:500 11.5px var(--mono);color:var(--muted)}
-main #experiment .cm-table .cm-corner {position:sticky;left:0;z-index:2;min-width:74px;padding:0 6px 0 0;background:var(--panel);font:500 9.5px/1.25 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+main #experiment .cm-table thead th {background:none;font:500 13px var(--mono);letter-spacing:0;text-transform:none;color:var(--muted)}
+main #experiment .cm-table .cm-row-head {position:sticky;left:0;z-index:1;border:0;background:var(--panel);font:500 13px var(--mono);color:var(--muted)}
+main #experiment .cm-table .cm-corner {position:sticky;left:0;z-index:2;min-width:74px;padding:0 6px 0 0;background:var(--panel);font:500 12px/1.25 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 .cm-corner span {display:block;opacity:1}
 .cm-corner-pred {text-align:right}
 .cm-corner-pred::after {content:' \2192'}
@@ -497,11 +546,11 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
 }
 .cm-side {min-width:0}
 .cm-worst {display:grid;gap:9px;margin:10px 0 18px;padding:0;list-style:none;max-width:340px}
-.cm-worst li {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:5px 12px;font-size:13.5px;color:var(--muted)}
+.cm-worst li {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:5px 12px;font-size:15px;color:var(--muted)}
 .cm-worst b {font-weight:650;color:var(--text)}
 .cm-worst strong {font-weight:650;font-variant-numeric:tabular-nums;color:var(--text)}
 .cm-worst i {grid-column:1/-1;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--risk-ink) calc(var(--cm-share,0) * 100%),var(--panel-2) 0)}
-.cm-legend {display:flex;flex-wrap:wrap;gap:8px 18px;margin:0;font-size:12.5px;color:var(--muted)}
+.cm-legend {display:flex;flex-wrap:wrap;gap:8px 18px;margin:0;font-size:14px;color:var(--muted)}
 .cm-legend-item {display:inline-flex;align-items:center;gap:8px}
 .cm-swatch {width:16px;height:12px;border-radius:3px}
 .cm-swatch--correct {background:var(--good-fill);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--good-ink) 45%,transparent)}
@@ -521,8 +570,8 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
     border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;
   }
   main #experiment .experiment-judge-table tbody tr:last-child {border-bottom:0}
-  main #experiment .experiment-judge-table td {display:block;min-width:0;padding:0;border:0;background:none;font:500 13.5px/1.4 var(--font-sans);font-variant-numeric:tabular-nums}
-  main #experiment .experiment-judge-table td::before {content:attr(data-heading);display:block;margin:0 0 4px;font:500 10.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  main #experiment .experiment-judge-table td {display:block;min-width:0;padding:0;border:0;background:none;font:500 15px/1.4 var(--font-sans);font-variant-numeric:tabular-nums}
+  main #experiment .experiment-judge-table td::before {content:attr(data-heading);display:block;margin:0 0 4px;font:500 12px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
   main #experiment .experiment-judge-table td:first-child {grid-column:1/-1;width:auto;font-size:14.5px}
   main #experiment .experiment-judge-table td:first-child::before {content:none}
   main #experiment .experiment-judge-table .hx-n .hint {display:inline;margin-left:6px}
@@ -540,7 +589,7 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
     grid-template-areas:"k gate f1 f1 policy" "k mis edit cost cost" "k more more more more" "k sme sme sme sme";
   }
   main #experiment .hx-ledger .hx-rec > td:is(.hx-rec-f1,.hx-rec-mis,.hx-rec-edit,.hx-rec-cost)::before {
-    content:attr(data-heading);display:block;flex-basis:100%;margin:0 0 5px;font:500 10.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+    content:attr(data-heading);display:block;flex-basis:100%;margin:0 0 5px;font:500 12px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
   }
   main #experiment .hx-ledger .hx-rec > .hx-rec-policy {justify-self:end}
   main #experiment .hx-ledger .hx-rec > .hx-rec-policy--none {visibility:hidden}
@@ -548,8 +597,8 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   main #experiment .hx-ledger .hx-rec > :is(.hx-rec-mis,.hx-rec-edit,.hx-rec-cost) {padding-top:2px}
 }
 @media(max-width:760px) {
-  #experiment #run-history + .run-controls {grid-template-columns:minmax(0,1fr) auto}
-  #experiment #run-history + .run-controls label {grid-template-columns:minmax(0,1fr);width:auto}
+  #experiment #previousRunRecords > .run-controls {grid-template-columns:minmax(0,1fr) auto}
+  #experiment #previousRunRecords > .run-controls label {grid-template-columns:minmax(0,1fr);width:auto}
   #experiment #experimentStatusLine {grid-column:1/-1;justify-content:flex-start;min-height:0;text-align:left}
   .hx-skeleton {grid-template-columns:repeat(2,minmax(0,1fr))}
   main #experiment .hx-tiles > div {padding:13px 14px 14px}
@@ -559,6 +608,7 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   #experiment .lc-card .experiment-chart-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   #experiment .lc-card .experiment-chart-controls label:not(.checkbox-label) {width:auto;min-width:0}
   #experiment .lc-card .chart-train-toggle {grid-column:1/-1;margin:0}
+  #experiment .lc-card .lc-views {grid-column:1/-1;justify-self:start}
   .lc-legend {gap:6px}
   main #experiment .lc-chip {min-height:44px;padding:0 12px 0 9px}
   .lc-data {margin-inline:-14px}
@@ -603,6 +653,20 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   }
   main #experimentKgCycles .experiment-kg-step {width:44px;min-width:44px;min-height:44px}
   main #experimentKgCycles .experiment-kg-chip {min-width:62px}
+  /* One complete card between the arrows, even on a small phone. */
+  #experiment .experiment-kg-chip-row:has(.kgg-card) {
+    padding:4px;gap:10px;scroll-snap-type:x mandatory;-webkit-mask-image:none;mask-image:none;
+  }
+  main #experimentKgCycles .experiment-kg-chip.kgg-card {
+    flex:0 0 100%;width:100%;min-width:0;box-sizing:border-box;scroll-snap-align:center;
+    grid-template-columns:minmax(0,1fr);align-content:center;padding:10px 12px;row-gap:4px;
+  }
+  main #experimentKgCycles .kgg-card .kgg-glyph {height:44px;margin:0}
+  main #experimentKgCycles .kgg-card .kgg-name {flex-wrap:wrap}
+  main #experimentKgCycles .kgg-card small {font-size:14px}
+  main #experimentKgCycles .kgg-card .kgg-rates > span {flex-wrap:wrap;gap:0 4px}
+  #experiment #experimentKgCycles .hx-stepper-meta {font-size:15px;line-height:1.45}
+  #experiment #experimentKgCycles .experiment-kg-artifact {gap:0 12px}
   #experiment #experimentKgCycles .experiment-kg-artifact a {min-height:44px}
 
   #experiment .experiment-node-card-head {padding:12px 14px}
@@ -632,13 +696,13 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
 #experiment #experimentJudgeTable .hx-jt > tbody {display:table-row-group}
 #experiment .hx-jt {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #experiment .hx-jt th, #experiment .hx-jt td {padding:10px 12px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
-#experiment .hx-jt thead th {font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--muted);white-space:nowrap}
+#experiment .hx-jt thead th {font-size:13.5px;font-weight:600;letter-spacing:.02em;color:var(--muted);white-space:nowrap}
 #experiment .hx-jt thead th small {display:block;font-weight:500;letter-spacing:0;text-transform:none}
 #experiment .hx-jt th[scope="row"], #experiment .hx-jt thead th:first-child {text-align:left}
 #experiment .hx-jt th[scope="row"] {font-weight:500;min-width:0}
 #experiment .hx-jt tbody tr:last-child > * {border-bottom:0}
 #experiment .hx-jt .hx-judge {display:inline-flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
-#experiment .hx-jt .hx-jt-n {display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+#experiment .hx-jt .hx-jt-n {display:block;margin-top:2px;font-size:13.5px;color:var(--muted)}
 #experiment .hx-jt .experiment-chip {display:inline-block;margin-top:4px}
 #experiment .hx-jt-val {display:block;font-size:15px;font-weight:600;color:var(--text)}
 #experiment .hx-jt-chip {display:block;margin-top:3px}
@@ -646,7 +710,7 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
 #experiment .hx-jt .hx-jt-system > * {background:color-mix(in srgb,var(--accent) 6%,transparent)}
 @media (max-width:560px) {
   #experiment .hx-jt th, #experiment .hx-jt td {padding:9px 8px}
-  #experiment .hx-jt .hx-model {font-size:13.5px}
+  #experiment .hx-jt .hx-model {font-size:15px}
   #experiment .hx-jt-val {font-size:14px}
   #experiment .hx-jt thead th {white-space:normal}
 }
@@ -660,4 +724,66 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   #experiment .hx-jt .hx-judge {gap:6px}
   #experiment .hx-jt thead th {letter-spacing:0}
 }
-.is-narrow .lc-readout .lc-readout-held {flex-basis:100%;font-size:12px}
+.is-narrow .lc-readout .lc-readout-held {flex-basis:100%;font-size:13.5px}
+
+/* ---- why edits were kept or dropped (2026-12-20, from the learnings write-up) ---- */
+#experiment .hx-block[hidden] {display:none}
+#experiment .hx-why {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+#experiment .hx-why-lead {margin:0;max-width:80ch;font-size:15px;line-height:1.55;color:var(--text)}
+#experiment .hx-why-lead b {font-weight:650}
+#experiment .hx-why-tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;min-width:0}
+html[data-theme] main #experiment .hx-why-tile {
+  display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:3px;align-content:start;min-width:0;min-height:0;padding:10px 12px;text-align:left;white-space:normal;cursor:pointer;
+  border:1px solid var(--line);border-left:4px solid var(--line);border-radius:var(--r-md);background:var(--panel);box-shadow:none;color:var(--text);font:inherit;
+}
+html[data-theme] main #experiment .hx-why-tile:hover {background:var(--panel-2)}
+html[data-theme] main #experiment .hx-why-tile:focus-visible {outline:none;box-shadow:var(--ring)}
+#experiment .hx-why-tile .hx-why-k {font-size:13px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+#experiment .hx-why-tile b {font-size:14px;font-weight:620;line-height:1.3}
+#experiment .hx-why-tile small {font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+html[data-theme] main #experiment .hx-why-tile.is-good {border-left-color:var(--good-ink)}
+html[data-theme] main #experiment .hx-why-tile.is-risk {border-left-color:var(--risk-ink)}
+html[data-theme] main #experiment .hx-why-tile.is-warm {border-left-color:var(--warm-ink)}
+html[data-theme] main #experiment .hx-why-tile.is-cool {border-left-color:var(--cool-ink)}
+html[data-theme] main #experiment .hx-why-tile.is-flat {border-left-color:color-mix(in srgb,var(--muted) 55%,transparent)}
+#experiment .hx-flips {display:grid;gap:8px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-lg,14px);background:var(--panel)}
+#experiment .hx-flips h4 {margin:0;font-family:var(--font-display);font-size:17px;font-weight:620;letter-spacing:-.012em}
+#experiment .hx-why-sub {margin:0 0 4px;max-width:86ch;font-size:15px;line-height:1.5;color:var(--muted)}
+#experiment .hx-flip-axis {display:grid;grid-template-columns:72px minmax(0,1fr) minmax(0,1fr) 84px;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+#experiment .hx-flip-axis span:first-child {grid-column:2;text-align:right;padding-right:8px}
+#experiment .hx-flip-axis span:last-child {grid-column:3;padding-left:8px}
+#experiment .hx-flip-rows {display:grid;gap:4px;min-width:0}
+html[data-theme] main #experiment .hx-flip-row {
+  display:grid;grid-template-columns:72px minmax(0,2fr) 84px;justify-content:stretch;align-items:center;gap:0;min-width:0;min-height:34px;padding:2px 0;white-space:normal;
+  border:0;border-radius:var(--r-sm,8px);background:none;box-shadow:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;
+}
+html[data-theme] main #experiment .hx-flip-row:hover {background:var(--panel-2)}
+html[data-theme] main #experiment .hx-flip-row:focus-visible {outline:none;box-shadow:var(--ring)}
+#experiment .hx-flip-k {display:grid;padding-left:6px;font-size:14.5px;font-weight:600;white-space:nowrap;line-height:1.2}
+#experiment .hx-flip-k small {font-size:12.5px;font-weight:500;color:var(--muted)}
+#experiment .hx-flip-bars {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-width:0;height:22px;border-left:0}
+#experiment .hx-flip-side {position:relative;display:flex;align-items:center;min-width:0;height:100%}
+#experiment .hx-flip-side.is-bad {flex-direction:row-reverse;border-right:1.5px solid var(--text)}
+#experiment .hx-flip-side i {position:absolute;top:3px;bottom:3px;display:block;border-radius:4px}
+#experiment .hx-flip-side.is-bad i {right:0;border-top-right-radius:0;border-bottom-right-radius:0}
+#experiment .hx-flip-side.is-good i {left:0;border-top-left-radius:0;border-bottom-left-radius:0}
+#experiment .hx-flip-side i.is-now {z-index:1}
+#experiment .hx-flip-side.is-bad i.is-now {background:var(--risk-ink)}
+#experiment .hx-flip-side.is-good i.is-now {background:var(--good-ink)}
+#experiment .hx-flip-side i.is-first {top:1px;bottom:1px;background:none;border:1.5px dashed color-mix(in srgb,var(--muted) 80%,transparent)}
+#experiment .hx-flip-side em {position:absolute;z-index:2;top:50%;white-space:nowrap;transform:translateY(-50%);padding:0 5px;font-style:normal;font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+#experiment .hx-flip-side em.is-first {font-weight:500;color:var(--muted)}
+#experiment .hx-flip-p {display:grid;justify-items:end;padding-right:8px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15}
+#experiment .hx-flip-p small {font-size:12.5px;font-weight:500;color:var(--muted)}
+#experiment .hx-flip-p.is-pass small {color:var(--good-ink)}
+#experiment .hx-flip-p.is-fail small {color:var(--muted)}
+#experiment .hx-why-key {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:4px 0 0;font-size:14px;color:var(--muted)}
+#experiment .hx-why-key i {display:inline-block;width:22px;height:10px;margin-right:-8px;border-radius:3px;vertical-align:-1px}
+#experiment .hx-why-key i.is-now {background:linear-gradient(90deg,var(--risk-ink) 50%,var(--good-ink) 50%)}
+#experiment .hx-why-key i.is-first {border:1.5px dashed var(--muted)}
+@media (max-width:560px) {
+  #experiment .hx-flips {padding:12px}
+  html[data-theme] main #experiment .hx-flip-row, #experiment .hx-flip-axis {grid-template-columns:58px minmax(0,1fr) 64px}
+  #experiment .hx-flip-axis {grid-template-columns:58px minmax(0,1fr) minmax(0,1fr) 64px}
+  #experiment .hx-why-tiles {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

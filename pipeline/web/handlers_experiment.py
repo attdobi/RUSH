@@ -17,16 +17,97 @@ Endpoints (dispatched from handlers_runs.handle_api):
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable, Mapping
 
 from pipeline import experiment as exp
 
 from ._safety import APIError
+from . import study
 
 
-def handle_list_experiments(repo_root: Path | str) -> tuple[int, dict[str, Any]]:
-    return 200, {"experiments": exp.list_experiments(repo_root)}
+# A run whose record still says running can be one that stopped without
+# finishing: its job died with the server, or a command-line run was killed.
+# Mark a run stalled if its server job is no longer alive. For runs without
+# a known server job, use STALL_AFTER_S seconds without a record update.
+LIVE_STATUSES = ("running", "open")
+STALL_AFTER_S = 2 * 3600
+
+
+def _parse_utc(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def last_activity_at(state: Mapping[str, Any]) -> str | None:
+    """The newest time stamp in a run record (run level and every cycle)."""
+    stamps: list[Any] = [state.get("updated_at"), state.get("started_at")]
+    for cycle in state.get("cycles") or []:
+        if isinstance(cycle, Mapping):
+            stamps += [cycle.get("closed_at"), cycle.get("started_at")]
+    parsed = [(when, raw) for raw in stamps if (when := _parse_utc(raw)) is not None]
+    return max(parsed)[1] if parsed else None
+
+
+def annotate_liveness(
+    entry: dict[str, Any],
+    state: Mapping[str, Any],
+    jobs: Iterable[Mapping[str, Any]] | None,
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Add ``last_activity_at`` and ``stalled`` to a run that says it is running."""
+    if entry.get("status") not in LIVE_STATUSES:
+        return
+    last = last_activity_at(state)
+    entry["last_activity_at"] = last
+    exp_id = entry.get("experiment_id") or state.get("experiment_id")
+    job = next((j for j in (jobs or []) if j.get("experiment_id") == exp_id), None)
+    if job is not None:
+        entry["stalled"] = not bool(job.get("running"))
+        if entry["stalled"]:
+            _count_closed_cycles(entry, state)
+        return
+    when = _parse_utc(last)
+    now = now or datetime.now(timezone.utc)
+    entry["stalled"] = when is None or (now - when).total_seconds() > STALL_AFTER_S
+    if entry["stalled"]:
+        _count_closed_cycles(entry, state)
+
+
+def _count_closed_cycles(entry: dict[str, Any], state: Mapping[str, Any]) -> None:
+    """A stalled run's open cycle never tried its edit: count only the cycles that closed."""
+    if "cycles_done" not in entry:
+        return
+    cycles = state.get("cycles") or []
+    entry["cycles_done"] = sum(
+        1 for c in cycles
+        if isinstance(c, Mapping) and isinstance(c.get("k"), int) and c["k"] >= 1
+        and c.get("status") not in ("open", "stopped")
+    )
+
+
+def handle_list_experiments(
+    repo_root: Path | str,
+    jobs_fn: Callable[[], Iterable[Mapping[str, Any]]] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    entries = exp.list_experiments(repo_root)
+    live = [e for e in entries if e.get("status") in LIVE_STATUSES]
+    if live:
+        jobs = list(jobs_fn()) if jobs_fn else []
+        for entry in live:
+            try:
+                state = exp.load_state(repo_root, str(entry.get("experiment_id")))
+            except (FileNotFoundError, ValueError, OSError, json.JSONDecodeError):
+                state = entry
+            annotate_liveness(entry, state, jobs)
+    return 200, {"experiments": entries}
 
 
 def _genai_manifests_dir() -> Path:
@@ -145,10 +226,8 @@ def handle_area_stats(
 ) -> tuple[int, dict[str, Any]]:
     """Split sizes of the active area's manifest, for demo-aware form sizing.
 
-    The run form uses this to size Test/Train defaults to the dev_golden pool
-    and to enable the benchmark readout only when a fixed ``validation`` split
-    actually exists (the GenAI area ships without one until it is minted with
-    ``scripts/sample_genai_gold_sets.py --n-validation ...``). Counts reflect
+    The run form sizes training and validation from the dev_golden pool.
+    The benchmark stays closed in the launcher. Counts reflect
     whichever manifest :func:`genai_manifest_default` resolves on THIS host —
     portable sample on sparse clones, the full manifest where the source
     image tree exists.
@@ -186,10 +265,17 @@ def handle_area_stats(
             sampling_seed = json.loads(summary_path.read_text(encoding="utf-8")).get("seed")
         except (OSError, ValueError):
             sampling_seed = None
+    from .run_registry import EXPERIMENT_ARCHIVES
+
     return 200, {
         "area": area,
+        "next_run_number": exp.next_run_number(REPO_ROOT, area, also_count=EXPERIMENT_ARCHIVES),
         "manifest": _public_manifest_path(manifest, REPO_ROOT),
         "splits": splits,
+        "study_schedules": list(study.schedules(area)),
+        "default_gate_objective": exp.DEFAULT_GATE_OBJECTIVE,
+        "default_gate_recall_tol": exp.DEFAULT_GATE_RECALL_TOL,
+        "default_gate_fpr_tol": exp.DEFAULT_GATE_FPR_TOL,
         "total": sum(splits.values()),
         "sampling_seed": sampling_seed,
         "mint_running": (area != MNIST_POLICY_AREA) and _mint_status() is not None,
@@ -211,7 +297,9 @@ def _public_manifest_path(manifest: Path, repo_root: Path) -> str:
 
 
 def handle_get_experiment(
-    repo_root: Path | str, experiment_id: str
+    repo_root: Path | str,
+    experiment_id: str,
+    jobs_fn: Callable[[], Iterable[Mapping[str, Any]]] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     try:
         exp.validate_experiment_id(experiment_id)
@@ -223,6 +311,8 @@ def handle_get_experiment(
         raise APIError(
             404, "not_found", f"unknown experiment: {experiment_id}"
         ) from excinfo
+    if state.get("status") in LIVE_STATUSES:
+        annotate_liveness(state, state, list(jobs_fn()) if jobs_fn else [])
     return 200, state
 
 

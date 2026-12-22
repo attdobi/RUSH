@@ -1,0 +1,190 @@
+"""GenAI label-only and GenAI/MNIST brief bulk prompts. Keep the original prompt bytes stable."""
+import json
+import re
+from functools import lru_cache
+
+VERSION = "kg-label-v1"
+BRIEF = "kg-brief-v1"
+VERSIONS = (VERSION, BRIEF)
+MAX_REASON_TOKENS = 25
+MNIST_QUESTION = "Review the image and return the digit in the image (0–9)."
+_MNIST_ROOT = "<!-- MD.root.md -->\n---\nid: MD.root\nversion: MNIST_Digits.v0.0\n"
+COMPACT = (
+    'Classify each image independently. Return only JSON {"items":[{"image_id":"img001",'
+    '"label":"gen_ai"}]}. Give one item per image in input order, echoing its exact image_id. '
+    'Use gen_ai for yes and not_gen_ai for no. Never infer class balance or use other images '
+    'as examples.'
+)
+
+
+def task_with_rules(question: str, rules: list[str]) -> str:
+    """The initial user prompt is the question alone. Preserve it across additions."""
+    return question if not rules else question + "\n\nRules\n" + "\n".join("- " + r for r in rules)
+
+
+def empty_start_prompt(policy: str) -> str:
+    """Render only decision text, never graph headers, votes, labels or draft notes."""
+    from pipeline.experiment.start_empty import ROOT
+
+    question = ("Is this image AI-generated (made by a generative image model) "
+                "rather than a real photograph?")
+    rules = []
+    roots = 0
+    for node in policy.strip().split("<!-- ")[1:]:
+        name, _, body = node.partition(" -->\n")
+        if name == "GA.root.md" and body.strip() == ROOT.strip():
+            roots += 1
+            continue
+        if not re.fullmatch(r"GA\.learned\.rule_\d{3,}\.md", name):
+            raise ValueError("Unexpected node in a graph grown from zero")
+        rule = body.partition("\n## Decision rule\n")[2].strip()
+        if not rule or "\n" in rule:
+            raise ValueError("Expected one short rule per learned node")
+        rules.append(rule)
+    if roots != 1:
+        raise ValueError("Missing task root")
+    return task_with_rules(question, rules)
+
+
+def prompt(policy: str) -> tuple[str, str]:
+    if "<!-- GA.root.md -->\n---\nid: GA.root\nversion: Generative_AI.v0.0\n" in policy:
+        return COMPACT, empty_start_prompt(policy)
+    return COMPACT, ("Analyze this image and the knowledge graph. Assign a label, gen_ai or not_gen_ai."
+                     "\n\n[POLICY DOCUMENT]\n" + policy + "\n")
+
+
+def mnist_start_prompt(policy: str) -> str:
+    """Keep the task and learned boundaries. Digit labels live in the output schema."""
+    from pipeline.experiment.start_digits import SEED
+
+    if _MNIST_ROOT not in policy:
+        raise ValueError("MNIST brief judgments require a v0.0 task root")
+    seen, rules = set(), []
+    for node in policy.strip().split("<!-- ")[1:]:
+        name, _, body = node.partition(" -->\n")
+        if name in seen:
+            raise ValueError("Duplicate MNIST node")
+        seen.add(name)
+        if name in SEED and body.strip() == SEED[name].strip():
+            continue
+        pair = re.fullmatch(r"MD\.boundary\.([0-9])_vs_([0-9])\.md", name)
+        if not pair or pair[1] >= pair[2]:
+            raise ValueError("Unexpected node in the MNIST graph grown from zero")
+        rule = body.partition("\n## Decision rule\n")[2].strip()
+        if not rule or "\n" in rule:
+            raise ValueError("Expected one short rule per digit boundary")
+        rules.append(rule)
+    if "MD.root.md" not in seen:
+        raise ValueError("Missing MNIST task root")
+    return task_with_rules(MNIST_QUESTION, rules)
+
+
+def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
+    """Ask for one short piece of visible evidence after the chosen class."""
+    digits = area == "MNIST_Digits" or (area is None and _MNIST_ROOT in policy)
+    if not digits and _MNIST_ROOT in policy:
+        raise ValueError("MNIST policy requires the MNIST_Digits area")
+    labels = ('Use a single digit string "0" through "9" as the label. ' if digits
+              else 'Use gen_ai for yes and not_gen_ai for no. ')
+    system = (
+        'Classify each image independently. Choose the label first. ' + labels +
+        'Never infer class balance or use other images as examples. '
+        'Return only JSON with an items array in input order. Each item has exactly four fields. '
+        'Copy image_id exactly. Return label, then conf_score (a number from 0 to 1 giving your '
+        'confidence in the chosen label), then reasoning (one brief observable cue supporting '
+        'the label, linked to a relevant knowledge graph rule when applicable). '
+        'Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. '
+        'No reasoning steps, quotes or node IDs are needed.'
+    )
+    return system, mnist_start_prompt(policy) if digits else prompt(policy)[1]
+
+
+def restrict_schema(item: dict, version: str = VERSION) -> None:
+    """Narrow a per-request Gemini or Anthropic schema, preserving dialect and label enum."""
+    fields = ["image_id", "label"]
+    if version == BRIEF:
+        fields += ["conf_score", "reasoning"]
+        item["properties"].update(conf_score={"type": "number"}, reasoning={"type": "string"})
+    item["properties"] = {key: item["properties"][key] for key in fields}
+    item["required"] = fields
+    if "property_ordering" in item:
+        item["property_ordering"] = fields
+
+
+def parse(text: str) -> dict | None:
+    """Accept only a complete JSON reply. A duplicate key is ambiguous."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate key")
+        return obj
+
+    body = json.loads(text, object_pairs_hook=unique)
+    return body if isinstance(body, dict) and set(body) == {"items"} else None
+
+
+@lru_cache(maxsize=1)
+def encoding():
+    """Fail before calling a judge if the common evidence tokenizer cannot load."""
+    try:
+        import tiktoken
+        return tiktoken.get_encoding("o200k_base")
+    except Exception as exc:
+        raise RuntimeError(f"{BRIEF} requires tiktoken and its o200k_base encoding") from exc
+
+
+def short_reason(reason: str) -> tuple[str, bool]:
+    """Keep the longest complete-word prefix within the shared token allowance."""
+    encode = encoding().encode_ordinary
+    text = reason.strip()
+    tokens = encode(text)
+    if len(tokens) <= MAX_REASON_TOKENS:
+        return text, False
+    # Start at a UTF-8-safe prefix and retreat to a word boundary. Re-encode
+    # the substring because a different suffix can change token merges.
+    prefix = encoding().decode(tokens[:MAX_REASON_TOKENS], errors="ignore")
+    for match in reversed(list(re.finditer(r"\S+(?=\s|$)", text, flags=re.UNICODE))):
+        if match.end() <= len(prefix) and len(encode(text[:match.end()])) <= MAX_REASON_TOKENS:
+            return text[:match.end()], True
+    return "", True
+
+
+def label_fields(item: dict | None, version: str = VERSION) -> dict:
+    """Malformed answers must not acquire a default class or invented evidence."""
+    required = {"image_id", "label"}
+    if version == BRIEF:
+        required.update(("conf_score", "reasoning"))
+    if item is None or set(item) != required:
+        return {}
+    score, cue, shortened = None, "", False
+    if version == BRIEF:
+        score = item["conf_score"]
+        raw = item["reasoning"]
+        if (type(score) not in (int, float) or not 0 <= score <= 1
+                or not isinstance(raw, str) or not raw.strip()):
+            return {}
+        cue, shortened = short_reason(raw)
+    return dict(label=item["label"], l2_label="", justification=cue, confidence=score,
+                difficulty=None, is_boundary=None, is_boundary_between=[],
+                policy_citations=[], policy_quotes=[], justification_too_long=shortened)
+
+
+def finished(response, sequence: str) -> bool:
+    """Discard interrupted OpenAI/Gemini replies, even when a partial array parses."""
+    def get(obj, key):
+        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+
+    candidates = get(response, sequence)
+    if candidates is None and sequence == "candidates":
+        # Some Gemini SDK replies carry only text or parsed output.
+        return True
+    if not candidates or len(candidates) != 1:
+        return False
+    choice = candidates[0]
+    reason = get(choice, "finish_reason")
+    if reason is not None and str(getattr(reason, "value", reason)).lower() != "stop":
+        return False
+    if sequence == "choices":
+        message = get(choice, "message")
+        return bool(get(message, "content")) and not get(message, "refusal")
+    return True

@@ -8,6 +8,8 @@ works whether or not the tree package itself is importable, and it never
 starts a run.
 
 Endpoints (dispatched from handlers_runs.handle_api):
+    GET /api/tree-forests[?area=...]       many trees, merged: summaries
+    GET /api/tree-forests/{id}             one forest record (see the end of this file)
     GET /api/tree-experiments[?area=...]   newest-first summaries
     GET /api/tree-experiments/{id}         state, accepted trees and the
                                            knowledge-graph runs on the same
@@ -331,3 +333,193 @@ def handle_get_tree_experiment(
         "trees": _load_trees(run_dir),
         "graph_runs": matching_graph_runs(repo_root, state),
     }
+
+
+# ---- many trees, merged (PR 10's scripts/run_tree_forest.py) ---------------------------
+#
+#     GET /api/tree-forests[?area=...]   newest-first summaries
+#     GET /api/tree-forests/{id}         the forest record for the Prompt lab
+#
+# A forest is data/tree-forests/<forest-id>/forest.json (schema rush.tree_forest.v1): N trees
+# grown with different seeds, one shared readout, the rules grouped by their answers, the
+# convergence numbers and the merged trees. Built from an allowlist like the tree runs: the
+# runner's own arguments (tree_args) can hold local paths and never leave the machine.
+
+FOREST_SCHEMA = "rush.tree_forest.v1"
+_FOREST_ID_RE = re.compile(r"^fexp-[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+_MAX_FOREST_BYTES = 16 * 1024 * 1024
+_FOREST_FIELDS = (
+    "schema", "forest_id", "started_at", "finished_at", "live", "status", "area", "classes",
+    "positive_class", "models", "drafter_model", "merge_model", "k_max", "max_depth",
+    "max_leaves", "per_tree_max_cost_usd", "trees_requested", "seed_base", "max_cost_usd",
+    "cost_usd_total", "best_single_by_validation_accuracy",
+)
+_FOREST_RUN_FIELDS = ("tree", "experiment_id", "seed", "status", "cost_usd", "n_accepted")
+_GATE_FIELDS = ("pass", "recall_before", "recall_after", "fpr_before", "fpr_after", "reason")
+_SCORE_ROLES = ("training", "validation", "benchmark")
+_SCORE_FIELDS = ("n_samples", "accuracy", "accuracy_by_judge", "recall", "fpr", "mean_path_length")
+
+
+def tree_forests_root(repo_root: Path | str) -> Path:
+    return Path(repo_root) / "data" / "tree-forests"
+
+
+def validate_forest_id(forest_id: str) -> str:
+    if not _FOREST_ID_RE.match(forest_id or ""):
+        raise ValueError(f"invalid forest id: {forest_id!r}")
+    return forest_id
+
+
+def _load_forest(forest_dir: Path) -> dict[str, Any] | None:
+    record = _read_json(forest_dir / "forest.json", max_bytes=_MAX_FOREST_BYTES)
+    if not isinstance(record, dict) or record.get("schema") != FOREST_SCHEMA:
+        return None
+    return record
+
+
+def _tree_doc(tree: Any) -> dict[str, Any] | None:
+    return dict(tree) if isinstance(tree, Mapping) and tree.get("schema") == POLICY_TREE_SCHEMA else None
+
+
+def _scores(scores: Any) -> dict[str, Any]:
+    if not isinstance(scores, Mapping):
+        return {}
+    return {role: _pick(scores.get(role), _SCORE_FIELDS) for role in _SCORE_ROLES if isinstance(scores.get(role), Mapping)}
+
+
+def _gate(verdict: Any) -> dict[str, Any] | None:
+    if not isinstance(verdict, Mapping):
+        return None
+    out = _pick(verdict, _GATE_FIELDS)
+    flips = verdict.get("flips")
+    if isinstance(flips, Mapping):
+        out["flips"] = _pick(flips, ("good", "bad", "sign_p"))
+    return out
+
+
+def _public_merges(merges: Any) -> dict[str, Any]:
+    merges = merges if isinstance(merges, Mapping) else {}
+    out: dict[str, Any] = {}
+    fit = merges.get("fit")
+    if isinstance(fit, Mapping):
+        out["fit"] = {
+            "tree": _tree_doc(fit.get("tree")),
+            "scores": _scores(fit.get("scores")),
+            "gate_vs_best": _gate(fit.get("gate_vs_best")),
+            "splits": [
+                _pick(row, ("leaf_id", "question", "gain", "p_value", "yes_label", "no_label"))
+                for row in fit.get("splits") or [] if isinstance(row, Mapping)
+            ],
+        }
+    halves = merges.get("split_halves")
+    if isinstance(halves, Mapping):
+        out["split_halves"] = {
+            "trees": {str(k): list(v) for k, v in (halves.get("trees") or {}).items() if isinstance(v, list)},
+            "convergence": _pick(halves.get("convergence"), (
+                "mean_rule_jaccard", "mean_decision_agreement", "mean_path_agreement", "same_root_share")),
+            "scores": {str(k): _scores(v) for k, v in (halves.get("scores") or {}).items()},
+        }
+    llm = merges.get("llm")
+    if isinstance(llm, Mapping):
+        out["llm"] = {
+            **_pick(llm, ("model", "effort", "calls", "cost_usd", "skipped")),
+            "error": str(llm["error"])[:240] if llm.get("error") else None,
+            "tree": _tree_doc(llm.get("tree")),
+            "rationale": str(llm["rationale"])[:4000] if llm.get("rationale") else None,
+            "scores": _scores(llm.get("scores")),
+            "gate_vs_best": _gate(llm.get("gate_vs_best")),
+        }
+    return out
+
+
+def public_forest(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The part of a forest record that the browser may see."""
+    out = _pick(record, _FOREST_FIELDS)
+    out["development_only"] = record.get("development_only") is True
+    plan = record.get("split_plan")
+    out["split_plan"] = Path(str(plan)).name if plan else None
+    out["runs"] = [_pick(row, _FOREST_RUN_FIELDS) for row in record.get("runs") or [] if isinstance(row, Mapping)]
+    out["readout"] = _pick(record.get("readout"), ("calls", "errors", "cost_usd", "questions", "stopped"))
+    out["questions"] = [
+        _pick(row, ("question_id", "question", "rule", "sign"))
+        for row in record.get("questions") or [] if isinstance(row, Mapping)
+    ]
+    equivalence = record.get("equivalence")
+    out["equivalence"] = _pick(equivalence, ("min_agreement", "min_overlap"))
+    trees = record.get("trees") if isinstance(record.get("trees"), Mapping) else {}
+    out["trees"] = {
+        str(name): {"tree": _tree_doc(row.get("tree")), "scores": _scores(row.get("scores"))}
+        for name, row in trees.items() if isinstance(row, Mapping) and _tree_doc(row.get("tree"))
+    }
+    convergence = record.get("convergence")
+    if isinstance(convergence, Mapping):
+        out["convergence"] = {
+            **_pick(convergence, (
+                "n_trees", "n_questions", "n_rules", "rules_by_trees_using", "recurring_question_share",
+                "rules_in_every_tree", "root_rules", "mean_rule_jaccard", "mean_decision_agreement",
+                "mean_path_agreement", "same_root_share")),
+            "pairs": [
+                _pick(row, ("a", "b", "rule_jaccard", "decision_agreement", "path_agreement", "same_root_rule"))
+                for row in convergence.get("pairs") or [] if isinstance(row, Mapping)
+            ],
+        }
+    out["merges"] = _public_merges(record.get("merges"))
+    return out
+
+
+def _forest_summary(record: Mapping[str, Any], forest_id: str) -> dict[str, Any]:
+    trees = record.get("trees") if isinstance(record.get("trees"), Mapping) else {}
+    merges = record.get("merges") if isinstance(record.get("merges"), Mapping) else {}
+    return {
+        "forest_id": record.get("forest_id") or forest_id,
+        "area": record.get("area"),
+        "status": record.get("status"),
+        "live": bool(record.get("live")),
+        "started_at": record.get("started_at"),
+        "finished_at": record.get("finished_at"),
+        "trees_requested": record.get("trees_requested"),
+        "n_trees": len(trees),
+        "max_depth": record.get("max_depth"),
+        "models": list(record.get("models") or []),
+        "cost_usd_total": record.get("cost_usd_total"),
+        "best_single": record.get("best_single_by_validation_accuracy"),
+        "merged": sorted(k for k in ("fit", "llm") if isinstance(merges.get(k), Mapping) and merges[k].get("tree")),
+    }
+
+
+def list_tree_forests(repo_root: Path | str, area: str | None = None) -> list[dict[str, Any]]:
+    root = tree_forests_root(repo_root)
+    out: list[dict[str, Any]] = []
+    if not root.is_dir():
+        return out
+    for entry in root.iterdir():
+        if not entry.is_dir() or not _FOREST_ID_RE.match(entry.name):
+            continue
+        record = _load_forest(entry)
+        if record is None or (area and record.get("area") != area):
+            continue
+        out.append(_forest_summary(record, entry.name))
+    out.sort(key=lambda row: (str(row.get("started_at") or ""), str(row["forest_id"])), reverse=True)
+    return out
+
+
+def handle_list_tree_forests(
+    repo_root: Path | str, query: Mapping[str, list[str]] | None = None
+) -> tuple[int, dict[str, Any]]:
+    area = ((query or {}).get("area") or [""])[0].strip() or None
+    return 200, {"forests": list_tree_forests(repo_root, area)}
+
+
+def handle_get_tree_forest(repo_root: Path | str, forest_id: str) -> tuple[int, dict[str, Any]]:
+    try:
+        validate_forest_id(forest_id)
+    except ValueError as excinfo:
+        raise APIError(400, "validation_error", str(excinfo)) from excinfo
+    root = tree_forests_root(repo_root).resolve()
+    forest_dir = (root / forest_id).resolve()
+    if forest_dir.parent != root or not forest_dir.is_dir():
+        raise APIError(404, "not_found", f"unknown forest: {forest_id}")
+    record = _load_forest(forest_dir)
+    if record is None:
+        raise APIError(404, "not_found", f"unknown forest: {forest_id}")
+    return 200, {"forest": public_forest(record)}

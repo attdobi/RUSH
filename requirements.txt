@@ -10,3 +10,5 @@ reportlab>=4.0,<5
 pytest>=8.0,<9
 # Label store (rush schema in local Postgres; see pipeline/labelstore/).
 psycopg[binary]>=3.2,<4
+# Shared 25-token limit for the brief GenAI judge explanation.
+tiktoken>=0.12,<1

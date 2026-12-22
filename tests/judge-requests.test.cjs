@@ -1,0 +1,169 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {runInNewContext} = require('node:vm');
+
+const source = readFileSync(join(__dirname, '..', 'web/experiment.js'), 'utf8');
+const scope = {
+  modelName: name => name,
+  esc: value => String(value).replaceAll('<', '&lt;')
+};
+runInNewContext(source.slice(source.indexOf('  function studyRecordHtml'), source.indexOf('  // Who the panel')), scope);
+
+test('history distinguishes submitted limits from actual requests and reported usage', () => {
+  const run = {
+    judge_models: ['openai/luna', 'google/gemini', 'anthropic/claude'],
+    batch_size: 10, batch_size_for: {'google/gemini': 20}, anthropic_prompt_cache: 'off',
+    judge_requests: [{
+      run_id: 'sample', label: 'Validation <script>', models: {
+        'google/gemini': {physical_requests: 2, request_size_histogram: {'20': 1, '4': 1},
+          total_cost_usd: 0.07, priced_images: 24, total_cached_input_tokens: 712, total_cache_write_tokens: 0},
+        'openai/luna': {physical_requests: null, request_size_histogram: {}}
+      }
+    }]
+  };
+  assert.match(scope.studyRecordHtml(run), /openai\/luna × 10.*google\/gemini × 20.*off/);
+  const html = scope.requestLedgerHtml(run);
+  assert.match(html, /2 requests \(1 × 4 images, 1 × 20 images\)/);
+  assert.match(html, /712 cached tokens read · 0 written · \$0.0700 recorded/);
+  assert.match(html, /Request count incomplete/);
+  assert.doesNotMatch(html, /undefined|NaN|<script>/);
+});
+
+test('historical runs never acquire current request limits or inferred calls', () => {
+  assert.equal(scope.studyRecordHtml({}), '');
+  assert.equal(scope.requestLedgerHtml({}), '');
+  const prior = {split_plan: {development_only: true}, judge_models: ['google/gemini'],
+    batch_size: 10, batch_size_for: {'google/gemini': 1}};
+  assert.match(scope.studyRecordHtml(prior), /gemini × 1\b/);
+  assert.equal(scope.requestLedgerHtml(prior), '');
+});
+
+function launcher(demo = 'genai') {
+  const models = ['openai/gpt-6-luna-low', 'google/gemini-3.5-flash-lite', 'anthropic/claude-haiku-5-5-low'];
+  const options = {};
+  const sizes = ['openai', 'google', 'anthropic'].map(requestSize => ({dataset: {requestSize}, value: '10'}));
+  const fields = {
+    '#experimentTestN': {value: '200', dataset: {}},
+    '#experimentGateObjective': {value: 'recall_fpr'},
+    '#customStudyBatch': {value: '', options: ['16','20','40'].map(value=>({value}))},
+    '#experimentStudyBatch': {value: 'custom', dataset: {},
+      options: ['custom', '16', '20', '40'].map(value => ({value}))},
+    '#experimentStrategy': {value:'majority_first', querySelector: key => options[key] ??= {}},
+    '#judgePromptVersion': {value:'kg-label-v1', dataset:{}},
+
+  };
+  const $ = id => fields[id] ??= {checked: false, checkValidity: () => true, valueAsNumber: 3};
+  const form = {
+    $, models, sizes, panels: {default: [...models]}, selectedPanelModels: () => models, selectedCompressedModels: () => [],
+    activeDemoId: () => demo, describeRoles() {}, renderPanelSummary() { form.renderRequestCounts(); },
+    document: {querySelectorAll: s => s === '[data-request-size]' ? sizes : []},
+  };
+  runInNewContext(source.slice(source.indexOf('  function judgeTemplate'), source.indexOf('  function filterPanel'))
+    + source.slice(source.indexOf('  function imagesPerCall'), source.indexOf('  function renderPanelSummary'))
+    + source.slice(source.indexOf('  function studyBatch'), source.indexOf('  async function startExperiment')), form);
+  form.renderRequestCounts();
+  return form;
+}
+
+test('audit separates re-scored images from context and leaves historical groups unknown', () => {
+  const audit = readFileSync(join(__dirname, '..', 'web/audit.js'), 'utf8');
+  const view = {plural: (n, name) => n + ' ' + name + (n === 1 ? '' : 's')};
+  runInNewContext(audit.slice(audit.indexOf('  function reaskKv'), audit.indexOf('  function gateRule'))
+    + audit.slice(audit.indexOf('  function idsHtml'), audit.indexOf('  function caseHtml')), view);
+  const run = {gate_reask_original_groups: true};
+  const cycle = {gate_reask: {grouping: 'original_mixed', context_images_per_pass: 18, scored_images: 2,
+    repeats: 2, first_reading: {good: 2, bad: 0}}};
+  assert.match(scope.studyRecordHtml(run), /original image groups · on/);
+  assert.match(view.idsHtml(scope, run, cycle), /original image groups.*On/);
+  assert.match(view.reaskKv(cycle), /2 images scored again.*18 images for context only.*Per judge, per pass/);
+  cycle.gate_reask.context_images_per_pass = 0;
+  assert.match(view.reaskKv(cycle), /0 images for context only/);
+  assert.doesNotMatch(view.idsHtml(scope, {}, {}), /original image groups/);
+  assert.doesNotMatch(view.reaskKv({gate_reask: {first_reading: {good: 1, bad: 2}}}), /context|undefined|NaN/);
+});
+
+test('the audit separates structural rejections, retries and combined edits', () => {
+  const audit = readFileSync(join(__dirname, '..', 'web/audit.js'), 'utf8');
+  const view = {};
+  runInNewContext(audit.slice(audit.indexOf('  function structureCheck'), audit.indexOf('  // The recall and FPR gate')), view);
+  const cycle = {draft_validation: [{passed:false, errors:['metadata_changed']}, {passed:true}]};
+  assert.match(view.structureCheck(cycle), /rejected before scoring.*changed node metadata.*Draft 2 passed/);
+  assert.equal(view.structureCheck({}), '');
+  assert.match(view.structureCheck({stack_gate:{validation_errors:['dangling_link']}}), /Combined edit rejected.*missing node/);
+  assert.doesNotMatch(view.structureCheck({draft_validation:[{passed:false,errors:['<secret>']}]}), /secret/);
+  assert.equal(view.failure({error:'Draft failed structural validation (duplicate_key)'}).short, 'invalid structure');
+});
+
+test('picker and calculator match the three judges on both datasets', () => {
+  const catalog = readFileSync(join(__dirname, '..', 'web/run-trigger.js'), 'utf8');
+  for (const [id, flash, run, about] of [['genai', '3.5', 4.95, 5.325], ['mnist', '3.5', 4.95, 5.325]]) {
+    const window = {rushActiveDemo: () => ({id}), addEventListener() {}};
+    runInNewContext(catalog, {window, document: {getElementById() {}}, rushApiOnReady() {}});
+    const {panels, models, estimate, inputTokens} = window.RushCatalog;
+    const expected = ['openai/gpt-6-luna-low', 'anthropic/claude-haiku-5-5-low', `google/gemini-${flash}-flash-lite`];
+    assert.deepEqual([...panels.default], expected);
+    assert.deepEqual([...panels.extended.slice(0, 3)], expected);
+    assert.deepEqual([...models].filter(m => m.checked).map(m => m.id), expected);
+    assert.ok(['3.1', '3.5'].every(v => models.some(m => m.id === `google/gemini-${v}-flash-lite`)));
+    assert.equal(expected.reduce((cost, m) => cost + estimate(m), 0), run);
+    assert.equal(expected.reduce((cost, m) => cost + estimate(m, inputTokens, 450), 0), about);
+  }
+});
+
+for (const [demo, sizes, count] of [['genai',[16,20,40],80],['mnist',[40,20],200]]) {
+  test(demo+' always starts at the plain question in every schedule',()=>{
+    const form=launcher(demo);
+    assert.equal(form.experimentSettings(),null);
+    form.setStudySchedules(sizes);
+    const select=form.$('#experimentStudyBatch');
+    assert.equal(select.value,String(sizes[0]));
+    for (const n of sizes) {
+      select.value=String(n);
+      form.syncStudyControls();
+      assert.deepEqual({...form.experimentSettings()},{study_batch_n:n,policy_version:'v0.0',
+        judge_prompt:'kg-brief-v1',validation_final:false,holdout_final:false});
+      assert.match(form.$('#studyLoopSummary').textContent,new RegExp((count/n)+' batches of '+n));
+      assert.match(form.$('#studyScheduleHint').textContent,/one node and no rules/);
+      assert.match(form.$('#studyJudgeOutput').textContent,/confidence.*25 tokens/);
+      assert.match(form.$('#studyDraftSummary').textContent,/one rule.*two attempts/);
+      assert.match(form.$('#studyRecheckSummary').textContent,/twice.*original groups/);
+    }
+    assert.match(form.$('#studyQuestion').textContent,demo==='genai'?/AI-generated/:/digit/);
+  });
+
+  test(demo+' customizing the panel and tolerances retains the starting template',()=>{
+    const form=launcher(demo);
+    form.setStudySchedules(sizes);
+    form.$('#experimentStudyBatch').value='custom';
+    form.$('#customStudyBatch').value='20';
+    form.$('#experimentMaxAnchors').value='8';
+    form.$('#experimentMaxAlignedAnchors').value='4';
+    form.$('#experimentGateFprTol').valueAsNumber=1;
+    form.$('#experimentDrafterModel').value='openai/gpt-6.3-astra-medium';
+    form.$('#judgePromptVersion').value='v0.1';
+    form.setStudySchedules(sizes);
+    const req=form.experimentSettings();
+    assert.equal(req.study_custom,true);
+    assert.equal(req.study_batch_n,20);
+    assert.equal(req.policy_version,'v0.0');
+    assert.equal(req.judge_prompt,'kg-brief-v1');
+    assert.equal(req.max_anchors,8);
+    assert.equal(req.max_aligned_anchors,4);
+    assert.equal(req.gate_fpr_tol,.01);
+    assert.deepEqual(req.models,form.models);
+    assert.equal(req.validation_final,false);
+    assert.equal(req.holdout_final,false);
+  });
+
+  test(demo+' unavailable or stale plans cannot launch another template',()=>{
+    const form=launcher(demo);
+    form.setStudySchedules(sizes);
+    form.$('#experimentAllowSpend').checked=true;
+    form.setStudySchedules([]);
+    assert.equal(form.$('#experimentAllowSpend').checked,false);
+    assert.equal(form.$('#run-launch').hidden,true);
+    assert.equal(form.experimentSettings(),null);
+  });
+}

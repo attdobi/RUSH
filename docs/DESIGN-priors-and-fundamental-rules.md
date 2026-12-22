@@ -1,53 +1,138 @@
-# Learning the fundamental rule: priors and overfitting in RUSH
+# Learn the rule, not the example: priors and fundamental rules in RUSH
 
-Status: design note and hypothesis, 20 December 2026. No experiment in this note has been run or paid for. The project owner marked this idea as critical to the project; read it before changing how either arm drafts, checks or shows rules.
+**This is the core idea of the project. Read it before you change how RUSH drafts, checks or shows rules.** First written 20 December 2026, updated 22 December with the results so far.
 
-A living copy with charts is kept in the project's doc space; this file is the version agents read in the repository. When the two differ, update both.
+A person who burns a hand on a stove does not learn "blue rings cause pain". They already know that fire causes heat and that heat damages cells, so one burn is enough. RUSH asks whether an AI labeler can learn the same way: a few examples, read through strong prior knowledge, giving a rule that holds on images it has never seen.
 
-## Summary
+**What is principle and what is still a bet**
 
-A labeler that learns the fundamental rule behind a label, and not the surface cue that came with it, needs fewer examples and holds up on images it has never seen. Our working hypothesis is that this is why the knowledge graph beat the grown decision tree on the AI image benchmark. The graph starts from strong priors about what makes an image AI-generated; the tree starts from labels alone and grabs whatever separates the training images, such as a square image size.
+| | Status on 22 December 2026 |
+| --- | --- |
+| Learn the cause and the mechanism, not the surface cue | The project's guiding principle |
+| Strong priors prevent overfitting, so a few examples are enough | Hypothesis. Consistent with the results, not yet tested on its own |
+| A knowledge graph will beat a decision tree, because it can carry those priors | The project owner's hypothesis. The graph led in round one, but neither has beaten the simple question yet |
+| Human labelers, policy teams and Decisions APIs will prefer to move freely through the rules | The project owner's hypothesis. Not tested |
 
-This is a hypothesis, not a result. It makes three claims, and each one gets its own test below:
+**Contents.** [The stove](#the-stove-example) · [Working by this idea](#working-by-this-idea) · [Three questions](#three-questions-to-answer-first) · [Hypotheses and evidence](#hypotheses-next-to-the-evidence) · [What the results suggest](#what-the-results-suggest) · [Free traversal](#free-traversal) · [Rule levels](#fundamental-rules-versus-surface-cues) · [Why priors prevent overfitting](#why-strong-priors-prevent-overfitting) · [Experiments](#experiments) · [Changes to RUSH](#what-would-change-in-rush) · [Risks](#risks-and-confounds)
 
-1. Rules stated as a cause and a mechanism generalize; rules stated as a surface cue overfit.
-2. Strong priors are what let a labeler learn from a few examples, the way a person does.
-3. The knowledge graph won because of its priors, not because it is a graph. A tree given the same priors should close most of the gap.
+A living copy with charts is kept in the project's doc space. When the two differ, update both.
 
 ## The stove example
 
-A person who holds a hand over a lit stove once learns "fire causes heat, which causes cell damage when I hold my extremities nearby for too long." They do not learn "the blue ring causes pain." That one burn is enough because the rule was mostly in place before it happened.
+You hold a hand over a lit stove and it hurts. The overfit rule is "blue rings cause pain". Nobody learns that rule, because everyone arrives with near-perfect priors:
 
-Because they learned the mechanism, they never run the three tests a pure pattern learner would need:
+> Fire causes heat, and heat causes cell damage when I hold my extremities nearby for too long.
 
-| Test a pattern learner would need | Why a person skips it | The same thing in machine learning terms |
+Those priors already say what matters and what does not. So a person skips three tests that a pure pattern learner would need:
+
+| Test a pattern learner would need | Why a person skips it | The same thing in machine learning |
 | --- | --- | --- |
-| Try the neighbor's stove | The rule is about fire, not about this stove | Generalizing to new instances and new sources (distribution shift) |
-| Rotate the hand and try again | Burning does not depend on the angle of the hand; a person already knows that | Invariance to a nuisance change such as rotation |
-| Try a red campfire | Colour goes with temperature but does not cause the burn; red is a little cooler and still burns | A surface feature that correlates with the label but does not cause it (a shortcut) |
+| Go to the neighbor's house and try their stove | The rule is about fire, not about this stove | Generalizing to a new source |
+| Rotate the hand and try again | The rule does not depend on the angle of the hand. It is rotationally invariant, and a person knows that already | Invariance to a change that does not matter |
+| Try a red campfire | Red is a little cooler than blue and still burns. Color comes with the heat and does not cause the burn | A shortcut: a feature that goes with the label without causing it |
 
-The rule has three parts, and each carries knowledge from before the burn: a cause (fire), a mechanism (heat, then cell damage) and conditions (extremities, nearby, too long). The burn only had to confirm which known mechanism applied. That is what a prior is: knowledge that narrows the space of possible rules before any example arrives, so one example is enough to pick the right rule.
+The rule has a cause (fire), a mechanism (heat, then cell damage) and conditions (extremities, nearby, too long). The burn only confirmed which known mechanism applied. That is what a prior is: knowledge that narrows the possible rules before any example arrives.
 
-The conditions matter as much as the cause. The rule also says when nothing happens: a quick pass of the hand, a stove that is off. A surface rule cannot say that, because it does not know why it worked.
+The conditions matter as much as the cause. They also say when nothing happens: a quick pass of the hand, or a blue ring with the gas off. A surface rule cannot say that, because it does not know why it worked.
+
+## Working by this idea
+
+For anyone, person or agent, who works on RUSH:
+
+1. **Compare with the simple question first.** The judge brings its own priors, and the question alone already uses them. A graph or a tree has to beat that, not just beat the other one.
+2. **Ask for the why.** Write a rule as cause, mechanism, visible effect and exceptions. If the only support for a rule is that it separated the training images, record it as a surface cue.
+3. **Ask the three stove questions of every rule.** Would it hold on images from another source? On the same image mirrored, turned or saved again? When the cue appears without the cause, or the cause without the cue?
+4. **Never tell a judge to ignore what it knows**, unless that is the test. The round-one prompt did ("do not import outside priors about generative imagery"), and dropping that long prompt gave the largest gain so far.
+5. **Change one or two rules per step**, so each change in recall or false positive rate (FPR) has one main cause.
+6. **Keep the recall and FPR gate.** Priors can be wrong. The gate is how the data corrects them.
+7. **Keep a hypothesis a hypothesis.** Put each new result next to the claim it bears on, in the [table below](#hypotheses-next-to-the-evidence), also when it goes against the claim.
+
+## Three questions to answer first
+
+Every comparison starts from the simple question, measured in the same run, on the same images, with the same readers. Better means that recall rises or FPR falls, that neither slips by more than 0.03, and that the change passes the sign test ([the gate](TECHNICAL-REFERENCE.md#6-the-gate)).
+
+| Question | Compare | Answer so far |
+| --- | --- | --- |
+| Does growing a graph help? | The graph a run keeps, against the question it started from | **Not yet.** In 12 runs, 17 drafted rules improved their training batch and none passed validation. Together they fixed 28 panel decisions and broke 50 |
+| Does a tree improve decisions? | A grown tree, against its own model asked the question directly | **No.** Luna: 127 of 200 right with the tree, 164 without. Gemini Decision 2: 100 with, 177 without. Those trees grew from an empty start. GenAI trees now start from the question itself and have no paid result yet |
+| Which is better, the graph or the tree? | Both on the same images with the same reader | **Open.** In round one, with Gemini reading both, the graph got 173 and the tree 158. The simple question got 162 from that same judge and 172 to 174 through the Decisions APIs |
+
+Sources: [results for 20 to 22 December](RESULTS-2026-12-22.md), [tree growth](tree-growth.md), [round-one findings](FINDINGS-round-one.md). The December runs use development images and the round-one scores use an older benchmark that has been read many times, so all of this is exploratory.
+
+## Hypotheses next to the evidence
+
+H1 to H5 date from 20 December. H6 to H8 are the project owner's, recorded on 22 December.
+
+| | Hypothesis | What the results show so far | What would prove it wrong |
+| --- | --- | --- | --- |
+| **H1** | Rules that name a mechanism hold up when the source, angle or encoding changes. Surface cues do not | One case. Adding "Is the image square?" to the round-one tree raised recall from 7% to 87% and false alarms from 0% to 41%. Within groups of the same shape and source, its separation fell from 0.36 to 0.11. No mechanism rule has been through a shift test | Both kinds of rule lose the same amount under the same shift |
+| **H2** | Priors let a labeler learn from fewer examples | Indirect. The question alone, with no examples, gets about 97% right with three judges. That is the judges' own prior at work, not a learned rule | Learning curves with and without priors have the same shape |
+| **H3** | The graph led in round one because of its priors, not its format | Mixed. A tree compiled from the same graph still lost, 158 to 173, so format explains part of the gap | The graph keeps its lead whether or not either one has priors |
+| **H4** | Rules learned with priors converge on the same few rules | Only the version without priors has run. Five MNIST trees agreed little: 42% of questions recurred, and 1 of 10 pairs of trees shared a first question | Rules recur equally often with and without priors |
+| **H5** | The gate catches a wrong prior | Partly. It refused the square-image rule and all 17 drafts in December. No wrong prior has been planted on purpose | A planted wrong prior passes every check |
+| **H6** | **A knowledge graph will beat a decision tree**, because it can carry the priors: why a cue matters, and when to ignore it | For: the graph led in round one with the same reader, 173 to 158 (paired test, p 0.013), and no tree has beaten the direct question. Against: the graph has not beaten the direct question either, and in round one it helped Gemini and hurt Luna | On the same images and reader, a grown tree matches or beats the grown graph on recall and FPR |
+| **H7** | **The graph is the more natural form for people and AI** when a prompt is being optimized | Not measured. No study has given a drafter or a person the same mistakes in both forms | Drafters and policy reviewers write, find and fix rules as well or better in tree form |
+| **H8** | **Human labelers, policy teams and Decisions APIs (Jev, OpenAI, Gemini) will prefer free traversal** over one fixed path of questions | Not tested directly. See [free traversal](#free-traversal) for the nearest evidence | With the same rules and reader, the fixed path is as accurate, as fast and as well liked |
+
+## What the results suggest
+
+**The judge already holds the fundamental rule.** This is our reading, not a result. On AI images and handwritten digits, the simple question is right about 97% of the time with no rules at all. The model has seen countless hands, shadows and digits, as a person has met fire and heat. A rule learned from a few mistakes then has little to add and can get in the way, like telling someone who knows about fire to watch for blue rings.
+
+Three findings fit that reading:
+
+- **Letting judges use what they know helped more than any rule.** The round-one prompt told judges to use only the supplied policy and to import no outside priors. A short prompt with the same graph took the panel from 169 to 193 of 200 right, and a repeat got 188. The short prompt changed several things at once, so this does not isolate the ban. The closest single test lifted only the ban, on Luna: 138 to 144 right, 16 fixed and 10 broken, which is within chance (p 0.16). [Prompt audit](genai-judge-prompts.md)
+- **The written graph did not add to the question.** The question alone was ahead in all six paired readings, 192 to 194 right against 181 to 191.
+- **Naming a mechanism was not enough.** Many December drafts already read like mechanisms. One said to "favor photographs when smoothing reduces surface texture but preserves coherent fine contours and physical overlaps". It fixed four images and broke six. A sound reason does not help if the judge already knows it, or if the rule tips the balance between recall and FPR.
+
+**Where a written policy should matter.** Priors cover facts about the world: what fire does, what a hand looks like. They cannot cover a house rule, such as one site's own definition of racy content. No one can guess that, however good their priors. A task built on such a rule is the fairest test of whether RUSH can learn, and the [hidden-rule test](#experiments) is the first small version of it.
+
+## Free traversal
+
+**What it means here.** The reader can use whichever rules the item calls for, in any order, and weigh several together. A tree allows one path: each answer decides the next question, and a wrong answer near the top cannot be taken back.
+
+| Reader | Fixed path (tree) | Free traversal (graph) |
+| --- | --- | --- |
+| Human labeler | Answers the questions in order, also when the deciding cue is obvious | Goes straight to the rule that fits, then checks its exceptions |
+| Policy team | Has to place each new rule on a branch, and may need it on several | Adds a rule once and links it to its exceptions |
+| Decisions API | A question that depends on an earlier answer needs a separate request | All rule questions go in one request about the same item |
+
+**Why it is plausible.** The Decisions APIs are built for many independent questions about one input. OpenAI's guide puts independent questions in one request and asks for separate requests when a decision depends on an earlier answer ([guide](https://developers.openai.com/api/docs/guides/decisions)). Google describes asking hundreds of questions about one shared input ([Gemini Decision 2](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/)). That is about how they are used and priced. It says nothing yet about accuracy.
+
+**The nearest evidence, none of it a direct test:**
+
+- Decisions APIs did worse walking a tree than answering one direct question, on both datasets. On MNIST, Gemini Decision 2 got 185 right directly and 120 through the merged tree, and OpenAI's got 169 and 34.
+- That is not all the path's fault. Scored one question at a time, OpenAI's API answered the tree's compound shape questions worse than always saying "no" (326 against 340 right of 500).
+- Letting a Decisions router pick the relevant rules per image (12.9 of 17 on average) got 177 right against 173 with the whole graph. The difference is within noise, and it cost slightly more.
+
+**The test that would settle it (E6 below).** Write one set of rules. Let the same reader use it three ways on the same images: the question alone, the question with all rules read freely, and the rules as a fixed path. Compare recall, FPR, cost and time. Then repeat with people: labelers timed on both forms, and policy reviewers asked to find and fix a wrong rule in each. Hosted Jev took text only when last checked on 22 December, so it needs a text policy task.
 
 ## Fundamental rules versus surface cues
 
-A rule can sit on one of four levels, and only the top two survive a change in the data.
+A rule sits on one of four levels. Only the top two should survive a change in the data.
 
 | Level | What the rule says | Stove | AI images | MNIST digits | Holds when the data changes? |
 | --- | --- | --- | --- | --- | --- |
 | 1. Observation | This example had this label | "This stove hurt me" | "Image 123 is AI" | "This exact picture is an 8" | No |
-| 2. Surface cue | Something that came with the label in this data | "The blue ring causes pain" | "Square images are AI" (249 of 250 AI images in our set are square) | "Ink at the centre of the grid means 8" | Only in data collected the same way |
-| 3. Mechanism | Why the label happens, and when it does not | "Fire makes heat, heat damages cells, if the hand stays close too long" | "A generator draws hands as texture with no skeleton behind them, so finger counts and joints drift; not when blur, gloves or a prosthetic explain it" | "An 8 has two closed loops; a 3 leaves both open on the left" | Yes, across sources, angles and colours |
-| 4. Principle | The fundamental rule many mechanisms follow from | "Heat damages tissue" (also true of kettles, irons, the sun) | "A photo records light from a real scene, so it obeys physics, anatomy, optics and spelling; a generator has no scene behind it, so it fails where the whole image must agree" | "A digit is defined by how its strokes connect, not by where the ink lands" | Yes, also in areas never trained on, as long as the principle is true |
+| 2. Surface cue | Something that came with the label in this data | "Blue rings cause pain" | "Square images are AI" (249 of 250 AI images in the round-one set are square) | "Ink at the center of the grid means 8" | Only in data collected the same way |
+| 3. Mechanism | Why the label happens, and when it does not | "Fire makes heat, and heat damages cells if the hand stays close too long" | "A generator draws hands as texture with no skeleton behind them, so finger counts and joints drift; not when blur, gloves or a prosthetic explain it" | "An 8 has two closed loops; a 3 leaves both open on the left" | Yes, across sources, angles and colors |
+| 4. Principle | The fundamental rule that many mechanisms follow from | "Heat damages tissue" (also true of kettles, irons and the sun) | "A photo records light from a real scene, so it obeys physics, anatomy, optics and spelling; a generator has no scene behind it, so it fails where the whole image must agree" | "A digit is defined by how its strokes connect, not by where the ink lands" | Yes, also in new areas, as long as the principle is true |
 
-A learner that starts from labels alone climbs this ladder from the bottom and often stops at level 2, because a surface cue is the easiest thing that fits. A learner with strong priors starts at levels 3 and 4 and uses the examples to check which mechanism applies and where its edges are.
+A learner that starts from labels alone climbs from the bottom and often stops at level 2, because a surface cue is the easiest thing that fits. A learner with strong priors starts at levels 3 and 4 and uses the examples to find which mechanism applies and where its edges are.
 
-The hand-written v0.1 policy graph (`policy-graph/Generative_AI/v0.1`, `policy-graph/MNIST_Digits/v0.1`) is already written mostly at level 3. Its hands node names the mechanism and the exceptions; its MNIST 8 node calls "two enclosed regions" the decisive feature; and its boundary nodes say what is not evidence, such as compression, filters and game renders. Those boundary nodes are the red campfire: they tell the judge which look-alike cues to ignore.
+The round-one graph `v0.1` was an AI draft from a cold start, before any rule had been learned from labels. It sits mostly at level 3, and its boundary nodes say what is not evidence, such as compression, filters and game renders. Those nodes are the red campfire. It is retired, and every new run starts from the question with no rules (`v0.0`).
+
+**What the round-one tree learned from labels alone** sits at level 2 or below:
+
+| Question the tree arm proposed | Level | What happened |
+| --- | --- | --- |
+| "Are the image's width and height equal?" | Surface cue (file format) | Refused at the gate: recall rose from 0.07 to 0.87 and FPR from 0 to 0.41 |
+| "A thin bright outline tracing the main subject's edge" | Surface cue | Kept under the old F1 gate. Yes on 74 of 100 AI images and 60 of 100 photos |
+| "Is a person wearing eyeglasses or sunglasses?" | Subject proxy | Kept under the old F1 gate on 6 yes answers. Refused on replay under the recall and FPR gate |
+| "Is a nonhuman animal the main subject?" | Subject proxy | Proposed, not chosen |
 
 ## Why strong priors prevent overfitting
 
-With few examples, many rules fit the training data equally well, and a learner without priors picks whichever fits best, which is usually the shortcut. On 100 training images, "square", "thin bright outline" and "eyeglasses" all separated some AI images from real ones. Nothing in the labels alone says that these are worse rules than "hands with fused fingers".
+With few examples, many rules fit equally well. A learner without priors picks whichever fits best, which is usually the shortcut. On 100 training images, "square", "thin bright outline" and "eyeglasses" all separated some AI images from photos. Nothing in the labels says that these are worse rules than "hands with fused fingers".
 
 A prior ranks the candidate rules before any example arrives:
 
@@ -55,139 +140,80 @@ A prior ranks the candidate rules before any example arrives:
 p(rule | data) ∝ p(data | rule) · p(rule)
 ```
 
-When the data is small, the prior term decides. A rule that comes with a mechanism gets a high prior; a rule whose only support is that it fit this sample gets a low one, so it needs much more evidence before it is kept.
+When there is little data, the prior decides. A rule that comes with a mechanism gets a high prior. A rule whose only support is that it fit this sample gets a low one, and needs much more evidence.
 
-- **Less variance.** A prior acts as a regularizer. It accepts a little bias in exchange for a large cut in variance, and variance is what overfitting is.
-- **Fewer false discoveries.** A learner with no priors has to try many candidate rules, and each extra candidate is another chance to fit noise. Our chance test pays for that: the bar gets stricter with every candidate, and with 11 or more candidates per family, 200 permutations could never clear it. Priors shrink the search to a few plausible rules.
-- **Learning from few examples.** The judge model arrives with a world model of hands, light, text and strokes, as a person does. The policy's job is to point that knowledge at the right mechanism; the labeled examples only confirm it and set the thresholds.
+- **Less variance.** A prior accepts a little bias in exchange for a large cut in variance, and variance is what overfitting is.
+- **Fewer false discoveries.** Without priors, a learner tries many candidate rules, and each one is another chance to fit noise. Priors shrink the search to a few plausible rules.
+- **Few examples are enough.** The judge arrives knowing hands, light, text and strokes. The policy points that knowledge at the right mechanism, and the examples confirm it and set the limits.
 
-A strong prior is only an asset when it is right. A strong wrong prior ("smooth skin means AI", which would flag every beauty-filtered photo) is bias that a few examples cannot wash out. That is why the recall and FPR gate stays: it is how RUSH corrects a prior that the data contradicts.
-
-## What we have seen so far
-
-On the AI image benchmark (val200, 100 AI and 100 real images), the arm that carries the most prior knowledge to the judge wins, and the arm that learned from labels alone found shortcuts. Figures from `docs/FINDINGS-round-one.md`:
-
-| Arm | Judge | AI images missed | Real photos flagged | Right of 200 |
-| --- | --- | --- | --- | --- |
-| Graph v0.1, whole text | Gemini 3.1 Flash-Lite | 17% | 9% | 173 |
-| Seed tree, 4 questions compiled from v0.1 | Gemini 3.1 Flash-Lite | 39% | 3% | 158 |
-| Grown tree, 2 splits drafted from labels (old F1 gate) | Gemini 3.1 Flash-Lite | 12% | 36% | 152 |
-| Seed tree through the Decisions API, cut picked on validation | GPT-6 Luna | 19% | 29% | 152 |
-
-The graph is ahead of the seed tree and the grown tree beyond chance (paired tests, p 0.013 and 0.009). Growing the tree from labels traded 27 fewer misses for 33 more false alarms.
-
-Every question the tree arm drafted from labels sits at level 2 of the ladder or below:
-
-| Rule the tree arm proposed | Level | What happened |
-| --- | --- | --- |
-| "Are the image's width and height equal?" | Surface cue (file format) | At the gate, recall 0.07 to 0.87 and FPR 0 to 0.41; refused. Within groups of the same shape and source its separation falls from 0.36 to 0.11 |
-| "A thin bright outline tracing the main subject's edge" | Surface cue | Kept under the old F1 gate; yes on 74 of 100 AI and 60 of 100 real validation images; judges agreed on 53% |
-| "Is a person wearing eyeglasses or sunglasses?" | Subject proxy | Kept under the old F1 gate on 6 yes answers; refused on replay under the recall and FPR gate |
-| "Is a nonhuman animal the main subject?" | Subject proxy | Proposed, not chosen |
-
-This evidence fits the hypothesis but does not prove it. The seed tree was compiled from the same v0.1 graph and still lost, 158 to 173, so part of the gap comes from the format: four yes/no questions carry far less of the graph than its 17 nodes with their exceptions, and one wrong answer sends an image down the wrong branch for good. Both arms also share a blind spot, AI images that show none of the listed artifacts. MNIST cannot speak to priors yet: the judges are near the ceiling with the v0.1 graph, and the five-tree forest started on 20 December has not reported.
-
-## Hypotheses
-
-| | Hypothesis | Prediction | What would prove it wrong |
-| --- | --- | --- | --- |
-| H1 | Rule level predicts robustness | Rules at levels 3 and 4 keep their accuracy when the source, angle or encoding of the images changes; rules at level 2 lose it | Surface and mechanism rules lose the same amount under the same shift |
-| H2 | Priors buy sample efficiency | With priors, an arm trained on 10 to 25 images is already close to its accuracy at 100; without priors, it is far from it | The learning curves with and without priors have the same shape |
-| H3 | The graph won because of its priors, not its format | Giving the tree the same priors closes most of the gap; taking the priors out of the graph opens one | The graph keeps the same lead whether or not either has priors |
-| H4 | Fundamental rules converge | Trees and graphs grown with priors from different seeds and orders settle on the same rules more often than those grown from labels alone | Rule overlap across seeds is the same with and without priors |
-| H5 | The gate catches a wrong prior | A planted wrong prior looks good on training images but fails the shortcut check, the shift tests or the gate | A planted wrong prior passes every check and is kept |
+**A strong prior only helps when it is right.** "Smooth skin means AI" would flag every beauty-filtered photo, and a few examples would not wash it out. That is why the recall and FPR gate stays.
 
 ## Experiments
 
-Cheapest first. Costs are rough estimates from round one prices; confirm with `--estimate`. All read the working benchmark (val200); the final benchmark (test200) stays locked until the whole study ends. Paid runs follow the project's budget rule: the standing $10 a day, anything larger needs the owner's go.
+**Agreed on 22 December, in this order.** None had started when this was written. [EXPERIMENTS.md](../EXPERIMENTS.md) and [HANDOFF.md](../HANDOFF.md) hold the current state.
 
-The core test (E1) is a 2x2, each cell read once on the same images by the same two judges:
+| Run | What it does | What it says about this page |
+| --- | --- | --- |
+| 1. Baseline | Three judges answer the simple question twice, and two tree models once, on 1,000 GenAI and 1,000 MNIST validation images | The score every graph and tree must beat, and how much answers change between readings |
+| 2. Hidden-rule test | Digits get a label from a rule the judges are not told, such as "flag 3, 5 and 8" | Whether the loop can learn when priors cannot supply the answer |
+| 3. MNIST growth | One graph and two trees, 400 training and 1,000 validation images | H6, and the first two of the three questions |
+| 4. GenAI growth | The same on AI images | H6, and the first two of the three questions |
+
+Runs 3 and 4 settle graph against tree only if both are also read by the same model on the same images. Graph judges and tree models use different interfaces today, so report each against its own direct question first.
+
+**Proposed, not agreed or built.** Cheapest first. Costs are rough estimates from round-one prices.
+
+| Test | For | What it does | Cost |
+| --- | --- | --- | --- |
+| E0. Grade the rules we have | H1 | Two raters place the 17 `v0.1` nodes, the 34 December tree questions and the drafts that reached validation on the four levels, then compare how each level held up | No judge calls |
+| E1. Priors by format | H3, H6 | The 2x2 below plus the question alone, with the short judge prompt | $3 to $6 |
+| E5. Plant a wrong prior | H5 | Add "square images are AI" or "smooth skin means AI" and see which check stops it | About $1.50 |
+| E6. Free or fixed path | H8 | The same rules read freely and as a fixed path, against the question alone, with both Decisions APIs and one judge | A few dollars |
+| E7. People and drafters | H7, H8 | Labelers and policy reviewers use both forms. A drafter gets the same mistakes and writes a rule for each form | People's time, about $5 of drafting |
+| E2. Shift tests | H1 | Read the E1 policies on the three shifted sets below | $8 to $15 |
+| E3. Learning curves | H2 | Grow both forms with and without priors from 10, 25, 50 and 100 training images | $15 to $60 |
+| E4. Convergence | H4 | Two five-tree forests, with and without priors in the drafter | About $15 each |
+
+The 2x2 in E1 separates priors from format:
 
 | | Tree (yes/no questions) | Graph (whole text to the judge) |
 | --- | --- | --- |
-| **Rich priors** (why, mechanism, exceptions) | v0.1 compiled into questions that keep each exception (to build) | v0.1 as written (have: 173 of 200) |
-| **Poor priors** (cues only) | Questions drafted from labels alone (closest today: grown tree, 152) | The same cues with the why and the exceptions removed (to build) |
+| **Rich priors** (why, mechanism, exceptions) | The graph's rules as questions that keep each exception | `v0.1` as written |
+| **Poor priors** (cues only) | Questions drafted from labels alone | The same cues without the why and the exceptions |
 
-A fifth cell with no policy at all measures the judge's own prior. Prediction (H3): moving up a row changes the score more than moving across a column. Today's seed tree (158) sits between the two tree cells.
+Every cell is compared with the question alone, which measures the judge's own prior. H3 predicts that moving between rows changes the score more than moving between columns. Use the short prompt in every cell. The long one bans outside priors and would decide the test in advance.
 
-| Step | Tests | What it does | Data | Cost (estimate) | Needs |
-| --- | --- | --- | --- | --- | --- |
-| E0. Grade the rules we have | H1 | Place the 17 v0.1 nodes and the 34 questions of the December tree runs on the ladder with a written rubric and two raters; compare each level's separation overall and within shape and source groups | Answers already paid for | Under $0.10, no judge calls | Nothing |
-| E1. Priors by format, read only | H3 | Read the four cells plus the no-policy cell | val200 | $3 to $6 | Standing budget |
-| E5. Plant a wrong prior | H5 | Add "square images are AI" or "smooth skin means AI" to v0.1 and see which check stops it | val200 and the red campfire set | About $1.50 | Standing budget |
-| E2. Shift tests | H1 | Read the E1 cells on the three shifted sets below | Shifted copies of val200, selected pairs, a new-source set | $8 to $15 | Owner's OK to read unused source images |
-| E3. Learning curves | H2 | Grow both arms with and without priors from 10, 25, 50 and 100 training images | Training pool, same validation and benchmark | About $15 for the two ends on the graph arm; about $60 for the full grid | Owner's go |
-| E4. Convergence | H4 | Two 5-tree forests, with and without priors in the drafter; compare rule recurrence | MNIST first, then AI images | About $15 per forest | Owner's go |
+The three shifted sets in E2 are the stove's three tests:
 
-The three shifted sets are the stove's three tests:
+- **The neighbor's stove.** AI images from generators, and photos from cameras, that are not in the training data.
+- **The rotated hand.** The same images mirrored, turned 90 degrees and saved again as a lower-quality JPEG. Nothing is cropped.
+- **The red campfire.** Pairs where cue and cause come apart: AI images that are not square beside photos that are, and photos with beauty filters beside stylized AI art.
 
-- **The neighbor's stove (new source).** AI images from generators, and photos from cameras, not in the training data (about 19,000 unused images in the GenAI source tree).
-- **The rotated hand (nuisance change).** The same 200 images mirrored, turned 90 degrees and re-saved as a lower-quality JPEG. Nothing is cropped, per the standing rule.
-- **The red campfire (cue and cause come apart).** Pairs selected, not edited: AI images that are not square next to real photos that are; real photos with beauty filters; stylized AI art next to game renders.
+## What would change in RUSH
 
-In E3 and E4, "with priors" means the drafter gets the area's fundamental rule and must write every rule as cause, mechanism, visible effect and exceptions; "without" is today's prompt. In E4, two questions count as one rule when their answers agree on at least 90% of training images, as `pipeline/tree/forest.py` already does.
+Nothing in this list is built.
 
-## What changes in RUSH (none built yet)
+1. **A template for every rule:** cause, mechanism, visible effect, exceptions. A tree question carries its exceptions inside it: "Do the hands show extra or fused fingers that blur, gloves, a prosthetic or a crop cannot explain?"
+2. **The drafter gives the why.** A rule supported only by the training images is recorded as a surface cue and needs a larger effect before the gate sees it.
+3. **An invariance check:** score each candidate on mirrored and re-saved copies of its training images, and refuse it when its separation falls by more than half.
+4. **The rule level in the audit trail,** set by the drafter, checked by a rater and shown beside each rule.
 
-1. **A rule template for nodes and questions:** cause, mechanism, visible effect, exceptions. A tree question carries its exceptions inside it: "Do the hands show extra or fused fingers that blur, gloves, a prosthetic or a crop cannot explain?"
-2. **A fundamental rule at the root of each area**, in the root node and the drafter prompt (level 4 above). Working statements, to be refined as results come in.
-3. **The drafter must give the why.** A rule whose only support is that it separated the training images is recorded as a surface cue and needs a larger effect and a stricter chance test before the gate sees it. This extends PR 10's guidance (no subject proxies, no image-file questions) and its shortcut check.
-4. **An invariance check beside the shortcut check:** score each candidate on mirrored and re-encoded copies of its training images; refuse it when its separation falls by more than half, the shortcut check's threshold. Costs one more read of those images per candidate.
-5. **Rule level in the audit trail:** a `rule_level` field (observation, surface cue, mechanism, principle) on every node and question, set by the drafter, checked by a rater and shown in the Prompt lab beside node purity.
+Put each one behind a switch that is off by default, so earlier runs stay comparable. A principle written at the root (level 4) is a separate test: every run starts from the bare question, so a root principle is a policy that has to beat it.
 
-Put them behind switches, off by default, so earlier runs stay comparable.
-
-Suggested home page text (the site work owns the final wording):
-
-> If you hold your hand over a stove, you don't learn "blue rings cause pain"; you learn that fire makes heat and heat damages skin if you stay too long, and you never need to test your neighbor's stove. RUSH teaches AI labelers the same way: each rule in its policy says why a label applies and when it does not, not just which pixels came with it. Our bet, which we are testing, is that strong priors like these keep a labeler from overfitting, so it can learn from a handful of examples, as a person does.
-
-## How the policy grows: one or two rules per step
-
-The policy grows by one or two rules per iteration, so every change in recall and FPR can be traced to the rule that drove it. A full cycle is 10 or 20 iterations, and a run can have several cycles, each starting from the last accepted version (the project owner, 20 December 2026).
-
-| Term | Meaning | In the code today |
-| --- | --- | --- |
-| Iteration (step) | The drafter proposes one or two rules, as new or changed graph nodes or one tree split, and the gate keeps or rejects them | One "cycle" of the loop. The graph arm allows up to 3 changed node files per edit (`--max-changes`, cap 5); the tree arm grows at most one split |
-| Cycle | 10 or 20 iterations over the training pool | One run at `--k-max 10` or `20` (default 5) |
-| Multiple cycles | Further cycles start from the last accepted policy, like epochs | Not one command yet; a run can start from a later version with `--policy-version` |
-
-Why one or two rules at a time:
-
-- **Attribution.** A step's change in recall and FPR then has one primary driver, so the audit trail can say which rule did it and why. With many rules per step the credit is spread, and a shortcut can hide behind a good rule.
-- **A clean test of the priors hypothesis.** Each kept rule carries its own rule level, mechanism and recall and FPR change, so H1 can be read straight off the trail.
-- **The stove.** One experience confirms one rule.
-
-To match this, the graph arm's default should drop to `--max-changes 2`, and a stack of drafts (`--stack-size`) should hold at most two rules, or the record must split the gain per rule.
-
-Each accepted step records and shows:
-
-- The key rule: its text, rule level, mechanism and exceptions.
-- Its change in recall and FPR on validation, from the step before and from the start of the run.
-- The validation images it flipped, wrong to right and right to wrong.
-- When a step kept two rules, each rule's share. For a tree split this is exact, because the flipped images passed through it; for a graph, re-read only the flipped images with each rule alone, a few cents per step.
-
-On the site's 2D plot (misses against false alarms, bottom left better), choosing a step opens a panel on the right with this summary: the primary driver of the improvement, and why it moved recall and FPR. The owner's reference is a slide that plots each point as a change from a baseline, with the good quadrant (more recall, fewer false positives) shaded. The site owns the drawing; this note says what the record behind it must hold.
+**How the policy grows.** The owner's rule is one or two rules per iteration, 10 or 20 iterations in a full cycle, and several cycles if needed. The code calls an iteration a "cycle". Today a live run drafts one rule per step for five steps, and since 22 December runs are not chained: each one starts again from the question. Small steps give each change in recall and FPR one primary driver. The site shows that key rule beside the plot, so an accepted step should record the rule, its level and mechanism, its change in both rates, and the images it fixed and broke.
 
 ## Risks and confounds
 
-| Risk | Why it matters | How the plan handles it |
+| Risk | Why it matters | How to handle it |
 | --- | --- | --- |
-| The judge brings its own priors | No arm is prior-free; "poor priors" means the policy carries none | The no-policy cell measures the judge's own prior |
-| Authorship, not priors | v0.1 was written by a person who knew the task | Rich and poor cells share the same cues and author |
-| Format, not priors | The seed tree lost 158 to 173 with the same source | The 2x2 measures the format effect on its own |
-| A strong wrong prior | Raises FPR, the costly error in trust and safety | The hard recall and FPR gate stays; E5 tests it on purpose |
-| Generators improve | Artifact rules weaken as generators get better | State rules at the principle level, refresh the benchmark, keep provenance cues |
-| Small sets and noisy reads | Under about 10 images of 200 is noise; re-reading removed 69 of 115 first-reading flips | Paired tests, re-asks, 500 to 1,000 validation images next |
-| Benchmark reuse | Every arm has read val200 many times | Final claims only on test200, read once |
-| Rule level is a judgement call | Raters can disagree | Written rubric, two raters, agreement reported |
-
-## Next steps that need no spend
-
-1. Write the grading rubric and grade the 17 v0.1 nodes and 34 December tree questions (E0).
-2. Build the poor graph and the rich tree.
-3. Make the shifted copies of val200 and select the red campfire pairs.
-4. Add the rule template and `rule_level` to the drafter prompts behind a switch.
-5. Use the five-tree MNIST forest's rule overlap as the baseline for E4 when it reports.
+| The judge brings its own priors | No version is free of priors. "Poor priors" only means the policy carries none | Always measure the question alone |
+| Too little room to improve | At 97% right, 200 images leave about six mistakes to fix | 1,000 validation images, or a task with a house rule |
+| Format, not priors | The compiled tree lost with the same source | The 2x2 measures format on its own |
+| Different readers | Graph judges and tree models are different models and interfaces | Compare each with its own direct question, then use one reader for both |
+| Author, not priors | `v0.1` was written by an AI model with general knowledge of the task | Rich and poor versions share the same cues and author |
+| A strong wrong prior | It raises FPR, the costly error in trust and safety | The gate stays, and E5 tests it on purpose |
+| Generators improve | Artifact rules weaken over time | State rules as principles, and refresh the images |
+| Reused validation images | Every run reads the same set | Final claims only on the sealed benchmark, read once |
 
 ## References
 

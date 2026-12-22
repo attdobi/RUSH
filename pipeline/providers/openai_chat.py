@@ -52,6 +52,39 @@ def _effective_effort(model_id: str, requested: str) -> str:
     return requested
 
 
+def _extract_reasoning_tokens(response: Any) -> int | None:
+    """``usage.completion_tokens_details.reasoning_tokens`` (part of the output
+    total), or None when the API does not report it."""
+    usage = getattr(response, "usage", None)
+    if usage is None and isinstance(response, dict):
+        usage = response.get("usage")
+    if usage is None:
+        return None
+    details = getattr(usage, "completion_tokens_details", None)
+    if details is None and isinstance(usage, dict):
+        details = usage.get("completion_tokens_details")
+    if details is None:
+        return None
+    value = getattr(details, "reasoning_tokens", None)
+    if value is None and isinstance(details, dict):
+        value = details.get("reasoning_tokens")
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _extract_finish_reason(response: Any) -> str | None:
+    try:
+        reason = response.choices[0].finish_reason
+    except (AttributeError, IndexError, TypeError):
+        try:
+            reason = response["choices"][0].get("finish_reason")
+        except (KeyError, IndexError, TypeError, AttributeError):
+            return None
+    return None if reason is None else str(reason)
+
+
 def _extract_text(response: Any) -> str:
     try:
         content = response.choices[0].message.content
@@ -100,6 +133,7 @@ def policy_chat_callable(
         model_id: str = model_id,
         reasoning_effort: str = "high",
         prompt_cache_key: str | None = None,
+        reasoning_effort_override: str | None = None,
         **_: Any,
     ) -> str:
         provider_model_name = default_model_name
@@ -111,7 +145,10 @@ def policy_chat_callable(
             "model": provider_model_name,
             "messages": messages,
             "response_format": {"type": "json_object"},
-            "reasoning_effort": _effective_effort(model_id, reasoning_effort),
+            # An explicit override (the experiment's --drafter-effort) wins over
+            # the effort an id's suffix pins; persistence ids stay unchanged.
+            "reasoning_effort": (reasoning_effort_override
+                                 or _effective_effort(model_id, reasoning_effort)),
             "max_completion_tokens": max_completion_tokens,
         }
         if prompt_cache_key:
@@ -128,6 +165,12 @@ def policy_chat_callable(
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cached_input_tokens": OpenAIClient._extract_cached_tokens(response),
+                # Drafter review 2026-12-20 (fix F): whether the drafter
+                # reasons at all was unverified, so record what was asked for
+                # and what the API reports.
+                "reasoning_effort": params["reasoning_effort"],
+                "reasoning_tokens": _extract_reasoning_tokens(response),
+                "finish_reason": _extract_finish_reason(response),
             }
             writes = OpenAIClient._extract_cached_tokens(response, "cache_write_tokens")
             if writes is not None:

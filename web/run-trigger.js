@@ -5,10 +5,6 @@
   // (slow single-GPU models) routinely exceed 30 min, so keep it generous.
   const MAX_POLL_MS = 12 * 60 * 60 * 1000;
 
-  // The cheapest judge per provider. Keep earlier models available for replay.
-  // Attila 2026-12-19: Gemini 3.1 Flash-Lite by default, the bare minimum to start
-  // testing. 3.5 Flash-Lite is its named successor (3.1 shuts down on 2027-05-07)
-  // and Helium stays an option. Swap the checked flags to switch.
   const MODEL_LIST = [
     { id: 'openai/gpt-6.1-terra-low', checked: false },
     { id: 'openai/gpt-6.2-sol-medium', checked: false },
@@ -37,21 +33,21 @@
     { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
     { id: 'anthropic/claude-opus-5-5-medium', checked: false },
     { id: 'google/gemini-3.6-flash', checked: false },
-    { id: 'google/gemini-3.5-flash-lite', checked: false },
+    { id: 'google/gemini-3.5-flash-lite', checked: true },
     { id: 'local/qwen3.8-27b', checked: false },
     { id: 'local/qwen4-35b-a3b', checked: false },
+    { id: 'local/inkling-2-mini', checked: false },
     { id: 'google/gemini-3-flash-preview', checked: false },
-    // Attila 2026-07-07: haiku out of the defaults (too expensive per
-    // unit of quality on this task) — still selectable.
     { id: 'anthropic/claude-haiku-4-5-low', checked: false },
     { id: 'anthropic/claude-haiku-4-5-medium', checked: false },
-    { id: 'google/gemini-3.1-flash-lite', checked: true },
+    { id: 'google/gemini-3.1-flash-lite', checked: false },
     { id: 'local/qwen3.6-27b', checked: false },
     { id: 'local/qwen3.6-35b-a3b', checked: false },
     { id: 'local/qwen2.5-vl-7b', checked: false },
     { id: 'local/gemma-4-26b-a4b-qat', checked: false }
   ];
 
+  // Keep both run panels and cost previews aligned with the verified study.
   const defaults = MODEL_LIST.filter(entry => entry.checked).map(entry => entry.id);
   const panels = {
     default: defaults,
@@ -59,9 +55,6 @@
     frontier: ['openai/gpt-6.3-astra-medium', 'anthropic/claude-opus-5-5-medium', 'google/gemini-4-carbon-medium']
   };
 
-  // Ordered PROVIDER display groups (Attila's reorg): scan by family, not by
-  // cost tier. Each row still carries a cost-tier BADGE so relative price is
-  // never lost. Within each generation, rows sort by ascending cost.
   const PROVIDER_GROUP_ORDER = ['OpenAI', 'Anthropic', 'Gemini', 'Local / Open'];
 
   function providerGroupFor(modelId) {
@@ -92,7 +85,17 @@
   // Buckets on the real input-dominated scale: HIGH>=$20, MEDIUM>=$5, else LOW.
   const COST_TIER_THRESHOLDS = { high: 20.0, medium: 5.0 };
   const REASONING_SUFFIXES = ['xhigh', 'high', 'medium', 'low'];
-  const LOCAL_REASONING_SESSION_KEY = 'rush_local_reasoning_overrides_v1';
+  // v2 holds a reasoning level per local model; v1 held on/off booleans.
+  const LOCAL_REASONING_SESSION_KEY = 'rush_local_reasoning_overrides_v2';
+  // Reasoning levels offered per local model and the level it starts at.
+  // Only models that differ from LOCAL_REASONING_FALLBACK are listed. Mirrors
+  // local_reasoning_choices / local_reasoning_default in
+  // pipeline/providers/registry.py; tests/test_local_reasoning_levels.py
+  // keeps the two in step. Thinking is off by default;
+  // Inkling cannot switch it fully off, so it starts at its low end.
+  const LOCAL_REASONING_LEVELS = /* local-reasoning-levels:start */ {"local/inkling-2-mini": {"default": "low", "choices": ["none", "minimal", "low", "medium", "high"]}, "local/qwen3.6-27b-low": {"default": "low", "choices": ["none", "low", "medium", "high"]}} /* local-reasoning-levels:end */;
+  const LOCAL_REASONING_FALLBACK = { default: 'none', choices: ['none', 'low', 'medium', 'high'] };
+  const LOCAL_REASONING_LABELS = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
   const localReasoningOverrides = readLocalReasoningOverrides();
   // Per-judge policy render (the policy-rendering × judge-scale knob): judges
   // toggled "compressed" label under the deterministic structural digest of
@@ -133,6 +136,7 @@
     "google/gemini-4-neon-medium": {"input": 3.0, "output": 15.0},
     "google/gemini-helium-low": {"input": 1.5, "output": 7.5},
     "local/gemma-4-26b-a4b-qat": {"input": 0.0, "output": 0.0},
+    "local/inkling-2-mini": {"input": 0.0, "output": 0.0},
     "local/qwen2.5-vl-7b": {"input": 0.0, "output": 0.0},
     "local/qwen3.6-27b": {"input": 0.0, "output": 0.0},
     "local/qwen3.6-27b-low": {"input": 0.0, "output": 0.0},
@@ -150,6 +154,7 @@
     "openai/gpt-5.5-medium": {"input": 5.0, "output": 30.0},
     "openai/gpt-5.5-xhigh": {"input": 5.0, "output": 30.0},
     "openai/gpt-6-luna-low": {"input": 0.1, "output": 0.5},
+    "openai/gpt-6-luna-none": {"input": 0.1, "output": 0.5},
     "openai/gpt-6.1-terra-low": {"input": 1.0, "output": 5.0},
     "openai/gpt-6.2-sol-medium": {"input": 2.0, "output": 10.0},
     "openai/gpt-6.3-astra-medium": {"input": 8.0, "output": 40.0}
@@ -168,6 +173,7 @@
     "openai/gpt-5.5-medium": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-xhigh": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-6-luna-low": {"limit": 272000, "input": 0.2, "output": 0.75},
+    "openai/gpt-6-luna-none": {"limit": 272000, "input": 0.2, "output": 0.75},
     "openai/gpt-6.1-terra-low": {"limit": 272000, "input": 2.0, "output": 7.5},
     "openai/gpt-6.2-sol-medium": {"limit": 272000, "input": 4.0, "output": 15.0},
     "openai/gpt-6.3-astra-medium": {"limit": 272000, "input": 16.0, "output": 60.0}
@@ -531,12 +537,16 @@
     return activeDemo().policyGraph?.area || 'Generative_AI';
   }
 
-  function defaultLocalReasoningForArea(area = activePolicyArea()) {
-    // Same default on every demo (Attila 2026-07-09: GenAI defaulted On while
-    // MNIST defaulted Off — unify): local reasoning is opt-in per model via
-    // the toggle; session overrides still win.
-    void area;
-    return false;
+  function localReasoningLevels(modelId) {
+    return LOCAL_REASONING_LEVELS[modelId] || LOCAL_REASONING_FALLBACK;
+  }
+
+  function localReasoningLabel(modelId, level) {
+    // LM Studio calls Inkling's lowest level None, but measured in RUSH
+    // (2026-12-20) it reasons about twice as much there as on Minimal or Low
+    // and is slowest; for Qwen and the rest none means thinking off.
+    if (level === 'none' && localReasoningLevels(modelId).choices.includes('minimal')) return 'None (reasons more)';
+    return LOCAL_REASONING_LABELS[level] || level;
   }
 
   function readLocalReasoningOverrides() {
@@ -562,14 +572,15 @@
     return Object.prototype.hasOwnProperty.call(localReasoningOverrides, modelId);
   }
 
-  function localReasoningEnabled(modelId) {
-    if (hasLocalReasoningOverride(modelId)) return localReasoningOverrides[modelId] === true;
-    return defaultLocalReasoningForArea();
+  function localReasoningLevel(modelId) {
+    const { default: fallback, choices } = localReasoningLevels(modelId);
+    const picked = hasLocalReasoningOverride(modelId) ? localReasoningOverrides[modelId] : null;
+    return choices.includes(picked) ? picked : fallback;
   }
 
   function localReasoningForSelectedModels(models = selectedModels()) {
     return models.filter(isLocalModel).reduce((payload, modelId) => {
-      payload[modelId] = localReasoningEnabled(modelId);
+      payload[modelId] = localReasoningLevel(modelId);
       return payload;
     }, {});
   }
@@ -618,26 +629,23 @@
   }
 
   function renderLocalReasoningToggle(model) {
-    const enabled = localReasoningEnabled(model);
-    const stateText = enabled ? 'On' : 'Off';
+    const level = localReasoningLevel(model);
+    const { default: fallback, choices } = localReasoningLevels(model);
+    const options = choices.map(choice => {
+      const label = localReasoningLabel(model, choice) + (choice === fallback ? ' (default)' : '');
+      return `<option value="${attr(choice)}"${choice === level ? ' selected' : ''}>${esc(label)}</option>`;
+    }).join('');
     return `
       <div class="local-reasoning-control" data-local-reasoning-for="${attr(model)}">
-        <span class="local-reasoning-label">Reasoning</span>
-        <label class="local-reasoning-switch" aria-label="Reasoning for ${attr(model)}">
-          <input class="local-reasoning-input" type="checkbox" data-local-reasoning-model="${attr(model)}"${enabled ? ' checked' : ''} />
-          <span class="local-reasoning-slider" aria-hidden="true"></span>
-          <span class="local-reasoning-state">${esc(stateText)}</span>
-        </label>
+        <span class="local-reasoning-label" title="How much this local model thinks before it answers. Off (or the lowest level) is fastest and is the default for labeling.">Reasoning</span>
+        <select class="local-reasoning-select" data-local-reasoning-model="${attr(model)}" aria-label="Reasoning for ${attr(model)}">${options}</select>
       </div>`;
   }
 
   function syncLocalReasoningControls() {
-    document.querySelectorAll('.local-reasoning-input').forEach(input => {
-      const model = input.dataset.localReasoningModel || '';
-      const enabled = localReasoningEnabled(model);
-      input.checked = enabled;
-      const stateEl = input.closest('.local-reasoning-switch')?.querySelector('.local-reasoning-state');
-      if (stateEl) stateEl.textContent = enabled ? 'On' : 'Off';
+    document.querySelectorAll('.local-reasoning-select').forEach(select => {
+      const model = select.dataset.localReasoningModel || '';
+      select.value = localReasoningLevel(model);
     });
   }
 
@@ -771,9 +779,6 @@
     if (renderLink) {
       renderLink.href = `/api/policy/render?area=${encodeURIComponent(activePolicyArea())}&version=v0.1&render=compressed`;
     }
-    // Group every model by PROVIDER so a family is easy to scan (Attila's
-    // reorg). Within a group, sort by price high-to-low; each row still carries its
-    // computed $/1k estimate and a cost-tier badge.
     const groups = new Map(PROVIDER_GROUP_ORDER.map(group => [group, []]));
     for (const entry of MODEL_LIST) {
       const group = providerGroupFor(entry.id);
@@ -790,10 +795,6 @@
         (estimatePerThousandLabels(a.id) || 0) - (estimatePerThousandLabels(b.id) || 0));
       const localClass = group === 'Local / Open' ? ' model-picker-provider--local' : '';
       const provider = PROVIDER_MARKS[group];
-      // Each provider is a SELF-CONTAINED block: a full-width header sitting
-      // directly above a 2-up grid of ONLY that provider's model rows. Groups
-      // stack vertically so a header can never split away from its models
-      // across a column break (Attila's screenshot bug).
       const rows = entries.map(entry => renderModelPick(entry.id, selected.get(entry.id) ?? entry.checked, isLocalModel(entry.id))).join('');
       return `
       <div class="model-picker-group model-picker-group--${provider.slug}">
@@ -1180,6 +1181,7 @@
     ['anthropic/claude-opus-4-7', 'anthropic/claude-opus-4-7'],
     ['local/qwen3.8-27b', 'local/qwen3.8-27b'],
     ['local/qwen4-35b-a3b', 'local/qwen4-35b-a3b (two GPUs)'],
+    ['local/inkling-2-mini', 'local/inkling-2-mini (local GPU)'],
     ['local/qwen3.6-35b-a3b', 'local/qwen3.6-35b-a3b (local GPU)']
   ];
 
@@ -1281,10 +1283,13 @@
         if (stateEl) stateEl.textContent = input.checked ? 'On' : 'Off';
         return;
       }
-      if (!input.classList.contains('local-reasoning-input')) return;
-      const model = input.dataset.localReasoningModel || '';
+    });
+    $('#runTriggerModels')?.addEventListener('change', event => {
+      const select = event.target;
+      if (!(select instanceof HTMLSelectElement) || !select.classList.contains('local-reasoning-select')) return;
+      const model = select.dataset.localReasoningModel || '';
       if (!isLocalModel(model)) return;
-      localReasoningOverrides[model] = input.checked === true;
+      localReasoningOverrides[model] = select.value;
       writeLocalReasoningOverrides();
       syncLocalReasoningControls();
     });
@@ -1332,7 +1337,7 @@
   }
 
   // Display only. experiment.js writes one line of text into #panelEstimate, for example
-  // "3 selected · $16.575 per 1,000 items". Show the same words as a large readout beside it.
+  // "2 selected · $3.30 per 1,000 items". Show the same words as a large readout beside it.
   // #panelEstimate stays in the page as the live region that screen readers announce.
   function mirrorPanelEstimate() {
     const source = document.getElementById('panelEstimate');

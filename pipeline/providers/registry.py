@@ -33,6 +33,23 @@ def local_base_url() -> str:
     return os.environ.get("RUSH_LOCAL_BASE_URL", DEFAULT_LOCAL_BASE_URL)
 
 
+# Hosted calls keep the 120 s default. A local model on one consumer GPU can
+# need minutes per image (a reasoning model with an 8k-token policy prompt
+# measured 3.5 to 4.6 minutes on 2026-12-19), so local calls get a longer
+# limit, and a timed-out local call is not retried (see OpenAIClient).
+DEFAULT_LOCAL_TIMEOUT_S: Final[float] = 600.0
+
+
+def local_request_timeout_s() -> float:
+    """Seconds one local request may take (``RUSH_LOCAL_TIMEOUT_S``)."""
+    raw = os.environ.get("RUSH_LOCAL_TIMEOUT_S", "").strip()
+    try:
+        value = float(raw) if raw else DEFAULT_LOCAL_TIMEOUT_S
+    except ValueError:
+        return DEFAULT_LOCAL_TIMEOUT_S
+    return value if value > 0 else DEFAULT_LOCAL_TIMEOUT_S
+
+
 @dataclass(frozen=True)
 class ModelSpec:
     """Static metadata for a registered model.
@@ -208,6 +225,19 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         provider_model_name="gpt-6-luna",
         phase=2,
         params={"reasoning_effort": "low", "max_completion_tokens": 2000},
+    ),
+    # Luna with reasoning off (Attila, 21 December 2026: "for image
+    # classification turn off the reasoning or set to minimum"). The model
+    # page lists none, low, medium (default), high, xhigh and max; there is
+    # no "minimal". At low, Luna wrote about 730 output tokens per tree call,
+    # mostly reasoning, at 5.3 s median. Compare answers against -low before
+    # swapping it into a panel: call shape already moved Luna's answers once.
+    "openai/gpt-6-luna-none": ModelSpec(
+        model_id="openai/gpt-6-luna-none",
+        provider="openai",
+        provider_model_name="gpt-6-luna",
+        phase=2,
+        params={"reasoning_effort": "none", "max_completion_tokens": 2000},
     ),
     # RUSH appends the configured effort to the persistence ID only.
     "openai/gpt-6.1-terra-low": ModelSpec(
@@ -431,6 +461,19 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=2,
         params={"reasoning_effort": "none", "max_completion_tokens": 4000},
     ),
+    # Thinking Machines Lab, open weights, 2026-11-20: 26.4B MoE (3.4B active,
+    # looped middle layers), image input. Q4_K_M is about 17.5 GB plus a
+    # 0.64 GB projector, so it fits one 24 GB card. LM Studio offers its
+    # reasoning effort as None, Minimal, Low, Medium, High and Extra High
+    # (default High); reasoning does not switch fully off, so the default here
+    # is its low end (Attila, 2026-12-20: "Stick with low or minimal").
+    "local/inkling-2-mini": ModelSpec(
+        model_id="local/inkling-2-mini",
+        provider="local",
+        provider_model_name="thinkingmachines/inkling-2-mini",
+        phase=2,
+        params={"reasoning_effort": "low", "max_completion_tokens": 6000},
+    ),
     "local/qwen3.6-27b": ModelSpec(
         model_id="local/qwen3.6-27b",
         provider="local",
@@ -507,16 +550,67 @@ def list_models(*, phase: int | None = None) -> list[ModelSpec]:
     return sorted(specs, key=lambda s: (s.phase, s.model_id))
 
 
-def _apply_local_reasoning_toggle(
+# Reasoning efforts a local model can be given per run. LM Studio's chat
+# offers None, Minimal, Low, Medium, High and Extra High (0.4.31, December
+# 2026); "xhigh" is the API spelling of the last one.
+LOCAL_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
+# Efforts with little or no hidden reasoning keep the small output budget;
+# the rest need headroom so reasoning cannot crowd out the visible JSON.
+_LOCAL_SHORT_EFFORTS = {"none", "minimal"}
+
+
+def local_reasoning_params(
     spec: ModelSpec,
-    *,
-    local_reasoning_on: bool,
+    setting: bool | str,
 ) -> tuple[str, int]:
-    if not local_reasoning_on:
+    """Map a per-run local reasoning setting to ``(reasoning_effort, max_completion_tokens)``.
+
+    ``setting`` is the web toggle's boolean or an explicit effort from
+    :data:`LOCAL_REASONING_EFFORTS`. ``False`` means thinking off (``none``);
+    ``True`` means low for Qwen and medium for other local models.
+    """
+    if isinstance(setting, str):
+        effort = setting.strip().lower()
+        if effort not in LOCAL_REASONING_EFFORTS:
+            raise ValueError(
+                f"local reasoning effort must be one of {', '.join(LOCAL_REASONING_EFFORTS)}"
+            )
+        return effort, 4000 if effort in _LOCAL_SHORT_EFFORTS else 6000
+    if not setting:
         return "none", 4000
     if spec.provider_model_name.startswith("qwen/"):
         return "low", 6000
     return "medium", 6000
+
+
+# Reasoning levels the Run page offers per local model, keyed by LM Studio
+# model name. Qwen switches thinking off, or on at low, medium or high; that is
+# also the offer for any local model not listed. Inkling 2 Mini offers None
+# through High (Extra High left out: slow, and no use for one label).
+# The default is the registry entry's own ``reasoning_effort``.
+LOCAL_REASONING_CHOICES_DEFAULT = ("none", "low", "medium", "high")
+LOCAL_REASONING_CHOICES: dict[str, tuple[str, ...]] = {
+    "thinkingmachines/inkling-2-mini": ("none", "minimal", "low", "medium", "high"),
+}
+
+
+def local_reasoning_choices(model_id: str) -> tuple[str, ...]:
+    """Reasoning levels offered for a local model id (Run page and API)."""
+    spec = MODEL_REGISTRY[model_id]
+    return LOCAL_REASONING_CHOICES.get(spec.provider_model_name, LOCAL_REASONING_CHOICES_DEFAULT)
+
+
+def local_reasoning_default(model_id: str) -> str:
+    """The level a local model runs at when nobody picks one."""
+    return str(MODEL_REGISTRY[model_id].params.get("reasoning_effort") or "none")
+
+
+def _apply_local_reasoning_toggle(
+    spec: ModelSpec,
+    *,
+    local_reasoning_on: bool | str,
+) -> tuple[str, int]:
+    return local_reasoning_params(spec, local_reasoning_on)
 
 
 def build_client(
@@ -524,7 +618,7 @@ def build_client(
     *,
     client: Any | None = None,
     reasoning_effort: str | None = None,
-    local_reasoning_on: bool | None = None,
+    local_reasoning_on: bool | str | None = None,
 ) -> LabelClient:
     """Construct a configured :class:`LabelClient` for ``model_id``.
 
@@ -540,10 +634,11 @@ def build_client(
             historical ``openai/gpt-5.5``. Variant ids such as
             ``openai/gpt-5.5-high`` encode their reasoning level in the
             registry and should not be combined with this override.
-        local_reasoning_on: Optional per-run local-model reasoning toggle.
+        local_reasoning_on: Optional per-run local-model reasoning setting.
             ``False`` forces ``reasoning_effort="none"`` and a small completion
             budget; ``True`` overrides local registry defaults to enable
-            thinking with enough headroom for visible JSON.
+            thinking with enough headroom for visible JSON; a string from
+            :data:`LOCAL_REASONING_EFFORTS` sends that effort as is.
 
     Returns:
         A ready-to-call :class:`LabelClient` instance.
@@ -624,6 +719,7 @@ def build_client(
     if spec.provider == "local":
         # Local OpenAI-compatible endpoint (LM Studio). Reuse OpenAIClient with
         # a base_url override; auth is optional for local servers.
+        from pipeline.providers.auth import LOCAL_API_KEY_VAR
         from pipeline.providers.openai_client import (
             OpenAIClient,
             OpenAIClientConfig,
@@ -641,6 +737,9 @@ def build_client(
             reasoning_effort=configured_reasoning_effort,
             max_completion_tokens=max_completion_tokens,
             base_url=local_base_url(),
+            request_timeout_s=local_request_timeout_s(),
+            # Never the hosted OpenAI key (the config default): see auth.py.
+            api_key_env_var=LOCAL_API_KEY_VAR,
             # LM Studio rejects response_format={"type": "json_object"} with
             # HTTP 400 (only "json_schema" or "text" are accepted). Use "text";
             # the shared parse_label_json handles the fenced JSON these local
@@ -696,5 +795,7 @@ __all__ = [
     "build_client",
     "get_chat_callable",
     "local_base_url",
+    "local_request_timeout_s",
+    "DEFAULT_LOCAL_TIMEOUT_S",
     "DEFAULT_LOCAL_BASE_URL",
 ]

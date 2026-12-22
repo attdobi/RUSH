@@ -28,7 +28,7 @@
 /* workspace.css resets every label in #experiment, so the kicker's case is restated here. */
 #policyEvolution .pgx-size {
   display:inline-flex;align-items:center;gap:8px;margin:0;min-width:0;
-  font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);white-space:nowrap;
+  font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);white-space:nowrap;
 }
 html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:100%}
 #policyEvolution .pgx-explore-tools button {padding-inline:13px}
@@ -50,7 +50,7 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
     radial-gradient(circle,var(--grid-dot) 1px,transparent 1.6px) 0 0/22px 22px,
     var(--pg-canvas);
 }
-#policyGraphSvgWrap .pgx-hint {margin:0;font:500 11px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted)}
+#policyGraphSvgWrap .pgx-hint {margin:0;font:500 12.5px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted)}
 #policyGraphSvgWrap .pgx-hint:empty {display:none}
 #policyGraphSvgWrap .pgx-hint .for-touch {display:none}
 #policyGraphSvgWrap .pgx-hint .pgx-size-note {color:var(--nav-ink)}
@@ -75,12 +75,12 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
 #policyExploreSvg .pgx-glyph text {fill:var(--text);stroke:none;font:700 14px/1 var(--font-sans);font-variant-numeric:tabular-nums}
 #policyExploreSvg .pgx-new {fill:var(--good-ink);stroke:var(--pg-canvas);stroke-width:2;pointer-events:none}
 #policyExploreSvg .pgx-label {
-  font:560 12.5px/1 var(--font-sans);fill:var(--text);paint-order:stroke;stroke:var(--pg-canvas);stroke-width:4px;stroke-linejoin:round;
+  font:560 14px/1 var(--font-sans);fill:var(--text);paint-order:stroke;stroke:var(--pg-canvas);stroke-width:4px;stroke-linejoin:round;
   letter-spacing:0;pointer-events:none;
 }
 #policyExploreSvg .pgx-badge {cursor:pointer}
 #policyExploreSvg .pgx-badge rect {fill:var(--nav-ink);stroke:var(--pg-canvas);stroke-width:2}
-#policyExploreSvg .pgx-badge text {fill:var(--on-action);stroke:none;font:700 10.5px/1 var(--mono);pointer-events:none}
+#policyExploreSvg .pgx-badge text {fill:var(--on-action);stroke:none;font:700 12px/1 var(--mono);pointer-events:none}
 #policyExploreSvg .pgx-badge:hover rect {fill:var(--action)}
 #policyExploreSvg .pgx-node.is-dragging {cursor:grabbing}
 
@@ -94,7 +94,7 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
 #policyExploreSvg .pgx-node.selected .pgx-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--node-color) 42%,var(--panel))}
 #policyExploreSvg .pgx-node.selected .pgx-halo {opacity:.42}
 #policyExploreSvg .pgx-node.selected .pgx-label {font-weight:720}
-#policyExploreSvg.has-hover .pgx-node.hover-dim {opacity:.28}
+#policyExploreSvg.has-hover .pgx-node.hover-dim {opacity:.42}
 #policyExploreSvg.has-hover .pgx-node:not(.hover-dim) {opacity:1}
 #policyExploreSvg .pgx-node.is-lit .pgx-halo {opacity:.34}
 #policyExploreSvg .pgx-node.is-lit .pgx-shape {fill:color-mix(in srgb,var(--node-color) 34%,var(--panel))}
@@ -162,7 +162,7 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
 #policyGraphSvgWrap .pgx-card.is-docked .pgx-card-hint {margin-top:2px}
 #policyGraphSvgWrap .pgx-card p {margin:0}
 #policyGraphSvgWrap .pgx-card-kicker {
-  display:flex;align-items:center;gap:7px;font:500 10.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  display:flex;align-items:center;gap:7px;font:500 12px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
 }
 #policyGraphSvgWrap .pgx-card-kicker svg {flex:none;width:14px;height:14px;overflow:visible}
 #policyGraphSvgWrap .pgx-card-kicker b {margin-left:auto;padding-left:10px;font-weight:600;letter-spacing:.04em;color:var(--good-ink);white-space:nowrap}
@@ -170,13 +170,13 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
 #policyGraphSvgWrap .pgx-card-line.cross-family {border-top-style:dashed}
 #policyGraphSvgWrap .pgx-card-line.confused-with {border-top-style:dotted}
 #policyGraphSvgWrap .pgx-card-title {margin-top:6px;font:630 14.5px/1.3 var(--font-sans);letter-spacing:-.01em;color:var(--text);text-wrap:balance}
-#policyGraphSvgWrap .pgx-card-id {margin-top:2px;font:500 11px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+#policyGraphSvgWrap .pgx-card-id {margin-top:2px;font:500 12.5px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}
 #policyGraphSvgWrap .pgx-card-facts {display:grid;gap:5px;margin:9px 0 0;padding-top:9px;border-top:1px solid var(--line)}
 #policyGraphSvgWrap .pgx-card-facts > div {display:grid;grid-template-columns:74px minmax(0,1fr);gap:10px;align-items:baseline}
-#policyGraphSvgWrap .pgx-card-facts dt {font:500 10.5px/1.4 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
-#policyGraphSvgWrap .pgx-card-facts dd {margin:0;font-size:12.5px;line-height:1.45;color:var(--text);font-variant-numeric:tabular-nums}
-#policyGraphSvgWrap .pgx-card-facts dd span {display:block;font-size:12px;color:var(--muted)}
-#policyGraphSvgWrap .pgx-card-hint {margin-top:9px;font-size:12px;line-height:1.45;color:var(--nav-ink)}
+#policyGraphSvgWrap .pgx-card-facts dt {font:500 12px/1.4 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+#policyGraphSvgWrap .pgx-card-facts dd {margin:0;font-size:14px;line-height:1.45;color:var(--text);font-variant-numeric:tabular-nums}
+#policyGraphSvgWrap .pgx-card-facts dd span {display:block;font-size:13.5px;color:var(--muted)}
+#policyGraphSvgWrap .pgx-card-hint {margin-top:9px;font-size:13.5px;line-height:1.45;color:var(--nav-ink)}
 
 /* 7. Path bar */
 #policyGraphSvgWrap .pgx-path {
@@ -187,19 +187,19 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
 #policyGraphSvgWrap .pgx-path > .ui-kicker {flex:none;color:var(--nav-ink)}
 #policyGraphSvgWrap .pgx-path-steps {display:flex;flex:1 1 280px;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0;padding:0;min-width:0;list-style:none}
 #policyGraphSvgWrap .pgx-path-steps li {display:inline-flex;align-items:center;min-width:0}
-#policyGraphSvgWrap .pgx-path-link {gap:6px;font:500 11px/1.3 var(--mono);letter-spacing:.02em;color:var(--muted);white-space:nowrap}
+#policyGraphSvgWrap .pgx-path-link {gap:6px;font:500 12.5px/1.3 var(--mono);letter-spacing:.02em;color:var(--muted);white-space:nowrap}
 #policyGraphSvgWrap .pgx-path-link i {flex:none;width:18px;height:0;border-top:2px solid var(--link-color)}
 #policyGraphSvgWrap .pgx-path-link b {font-weight:500;color:var(--nav-ink)}
 #policyGraphSvgWrap .pgx-path-link:is(.cross-family) i {border-top-style:dashed}
 #policyGraphSvgWrap .pgx-path-link.confused-with i {border-top-style:dotted}
 #policyGraphSvgWrap .pgx-path-node {
   min-height:30px;min-width:0;max-width:100%;padding:3px 11px 3px 9px;gap:7px;border-color:var(--line);border-radius:var(--r-sm);
-  background:var(--panel);box-shadow:none;font:540 13px/1.35 var(--font-sans);white-space:normal;text-align:left;
+  background:var(--panel);box-shadow:none;font:540 14.5px/1.35 var(--font-sans);white-space:normal;text-align:left;
 }
 #policyGraphSvgWrap .pgx-path-node i {flex:none;width:7px;height:7px;border-radius:50%;background:var(--node-color)}
-#policyGraphSvgWrap .pgx-path-none {flex:1 1 280px;margin:0;font-size:13.5px;line-height:1.5;color:var(--text)}
+#policyGraphSvgWrap .pgx-path-none {flex:1 1 280px;margin:0;font-size:15px;line-height:1.5;color:var(--text)}
 #policyGraphSvgWrap .pgx-path-tools {display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
-#policyGraphSvgWrap .pgx-path-tools button {min-height:32px;padding:0 12px;font-size:13px;box-shadow:none}
+#policyGraphSvgWrap .pgx-path-tools button {min-height:32px;padding:0 12px;font-size:14.5px;box-shadow:none}
 
 /* 8. Records: every guideline as a table */
 #policyGraphSvgWrap .pgx-records {display:grid;gap:8px;min-width:0}
@@ -209,12 +209,12 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
   border:1px solid var(--line);border-radius:var(--r-md);background:var(--pg-canvas);
 }
 #policyGraphSvgWrap .pgx-table-wrap:focus-visible {outline:none;border-color:var(--nav-ink);box-shadow:var(--ring)}
-#policyGraphSvgWrap .pgx-table {width:100%;margin:0;border-collapse:collapse;font-size:13.5px;line-height:1.4;color:var(--text)}
+#policyGraphSvgWrap .pgx-table {width:100%;margin:0;border-collapse:collapse;font-size:15px;line-height:1.4;color:var(--text)}
 #policyGraphSvgWrap .pgx-table :is(th,td) {padding:9px 12px;border:0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400;background:none}
 #policyGraphSvgWrap .pgx-table thead th {position:sticky;top:0;z-index:1;padding:0;background:var(--panel-2);box-shadow:inset 0 -1px 0 var(--line)}
 #policyGraphSvgWrap .pgx-table thead button {
   justify-content:flex-start;gap:5px;width:100%;min-height:38px;min-width:0;padding:0 12px;border:0;border-radius:0;background:none;box-shadow:none;
-  font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
 }
 #policyGraphSvgWrap .pgx-table thead button:hover:not(:disabled) {background:var(--hover);color:var(--text)}
 #policyGraphSvgWrap .pgx-table thead button:focus-visible {outline:none;box-shadow:inset 0 0 0 2px var(--nav-ink)}
@@ -226,23 +226,23 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
 #policyGraphSvgWrap .pgx-table thead th[aria-sort=descending] button i::after {content:'↓'}
 #policyGraphSvgWrap .pgx-table :is(.pgx-col-links,.pgx-col-edits,.pgx-col-chars) {text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #policyGraphSvgWrap .pgx-table thead :is(.pgx-col-links,.pgx-col-edits,.pgx-col-chars) button {justify-content:flex-end}
-#policyGraphSvgWrap .pgx-table td.pgx-col-key {width:1%;font:600 12px/1.6 var(--mono);color:var(--muted);white-space:nowrap}
-#policyGraphSvgWrap .pgx-table td.pgx-col-since {font:500 12.5px/1.6 var(--mono);white-space:nowrap}
+#policyGraphSvgWrap .pgx-table td.pgx-col-key {width:1%;font:600 13.5px/1.6 var(--mono);color:var(--muted);white-space:nowrap}
+#policyGraphSvgWrap .pgx-table td.pgx-col-since {font:500 14px/1.6 var(--mono);white-space:nowrap}
 #policyGraphSvgWrap .pgx-table tbody tr {cursor:pointer}
 #policyGraphSvgWrap .pgx-table tbody tr:last-child :is(th,td) {border-bottom:0}
 #policyGraphSvgWrap .pgx-table tbody tr:hover {background:var(--hover)}
 #policyGraphSvgWrap .pgx-table tbody tr.is-selected {background:var(--active);box-shadow:inset 3px 0 0 var(--node-color)}
 #policyGraphSvgWrap .pgx-table .pgx-row-open {
   display:inline;min-height:0;min-width:0;padding:0;border:0;border-radius:3px;background:none;box-shadow:none;transform:none;
-  font:600 13.5px/1.4 var(--font-sans);letter-spacing:0;color:var(--text);white-space:normal;text-align:left;
+  font:600 15px/1.4 var(--font-sans);letter-spacing:0;color:var(--text);white-space:normal;text-align:left;
 }
 #policyGraphSvgWrap .pgx-table .pgx-row-open:hover {background:none;color:var(--nav-ink)}
 #policyGraphSvgWrap .pgx-table .pgx-row-open:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
-#policyGraphSvgWrap .pgx-table .pgx-col-title span {display:block;margin-top:1px;font:500 11px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+#policyGraphSvgWrap .pgx-table .pgx-col-title span {display:block;margin-top:1px;font:500 12.5px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}
 #policyGraphSvgWrap .pgx-kind {display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
 #policyGraphSvgWrap .pgx-kind i {flex:none;width:8px;height:8px;border-radius:50%;background:var(--node-color)}
 #policyGraphSvgWrap .pgx-table .pgx-empty {padding:28px 12px;text-align:center;color:var(--muted)}
-#policyGraphSvgWrap .pgx-records-note {margin:0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+#policyGraphSvgWrap .pgx-records-note {margin:0;font-size:14px;line-height:1.5;color:var(--muted)}
 /* On a narrow canvas the table keeps the key, the name and the links. The rest is in each record. */
 @container (max-width:600px) {
   #policyGraphSvgWrap .pgx-table :is(.pgx-col-kind,.pgx-col-since,.pgx-col-edits,.pgx-col-chars) {display:none}
@@ -259,7 +259,7 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
   border:1px solid var(--line);border-radius:var(--r-sm);background:var(--line);
 }
 #policyGraphPanel .pgx-facts > div {display:grid;gap:3px;align-content:start;min-width:0;padding:9px 11px;background:var(--panel)}
-#policyGraphPanel .pgx-facts dt {font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+#policyGraphPanel .pgx-facts dt {font:500 12px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 #policyGraphPanel .pgx-facts dd {margin:0;font:600 14px/1.35 var(--font-sans);font-variant-numeric:tabular-nums;color:var(--text);overflow-wrap:anywhere}
 #policyGraphPanel .pgx-actions {display:flex;flex-wrap:wrap;gap:8px;min-width:0}
 #policyGraphPanel .pgx-actions button {flex:1 1 150px;min-width:0;padding-inline:12px;color:var(--nav-ink)}
@@ -267,7 +267,7 @@ html[data-theme] main #experiment #pgxPathTo {flex:1 1 150px;width:auto;min-widt
 #policyGraphPanel .pgx-fold {min-width:0;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel)}
 #policyGraphPanel .pgx-fold > summary {
   display:flex;align-items:center;gap:9px;min-height:40px;padding:0 12px;cursor:pointer;list-style:none;border-radius:var(--r-sm);
-  font:600 13.5px/1.3 var(--font-sans);color:var(--text);
+  font:600 15px/1.3 var(--font-sans);color:var(--text);
 }
 #policyGraphPanel .pgx-fold > summary::-webkit-details-marker {display:none}
 #policyGraphPanel .pgx-fold > summary::before {
@@ -277,27 +277,27 @@ html[data-theme] main #experiment #pgxPathTo {flex:1 1 150px;width:auto;min-widt
 #policyGraphPanel .pgx-fold[open] > summary::before {transform:rotate(45deg)}
 #policyGraphPanel .pgx-fold > summary:hover {background:var(--hover)}
 #policyGraphPanel .pgx-fold > summary:focus-visible {outline:none;box-shadow:var(--ring)}
-#policyGraphPanel .pgx-fold > summary em {margin-left:auto;font:500 11.5px/1.3 var(--mono);font-style:normal;color:var(--muted)}
+#policyGraphPanel .pgx-fold > summary em {margin-left:auto;font:500 13px/1.3 var(--mono);font-style:normal;color:var(--muted)}
 #policyGraphPanel .pgx-fold-body {display:grid;gap:10px;min-width:0;padding:4px 12px 13px}
-#policyGraphPanel .pgx-quiet {margin:0;font-size:12.5px;line-height:1.5;color:var(--muted)}
-#policyGraphPanel .pgx-sub {margin:2px 0 -4px;font:500 10.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+#policyGraphPanel .pgx-quiet {margin:0;font-size:14px;line-height:1.5;color:var(--muted)}
+#policyGraphPanel .pgx-sub {margin:2px 0 -4px;font:500 12px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 #policyGraphPanel .pgx-conn {display:grid;margin:0;padding:0;list-style:none}
 #policyGraphPanel .pgx-conn li {display:grid;gap:6px;justify-items:start;min-width:0;padding:10px 0;border-top:1px solid var(--line)}
 #policyGraphPanel .pgx-conn li:first-child {padding-top:2px;border-top:0}
 #policyGraphPanel .pgx-conn-type {
-  display:flex;align-items:center;gap:8px;font:500 11px/1.3 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);
+  display:flex;align-items:center;gap:8px;font:500 12.5px/1.3 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);
 }
-#policyGraphPanel .pgx-conn-meta {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font:500 11.5px/1.45 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+#policyGraphPanel .pgx-conn-meta {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font:500 13px/1.45 var(--mono);color:var(--muted);overflow-wrap:anywhere}
 #policyGraphPanel .pgx-meter {display:inline-block;flex:none;width:44px;height:5px;overflow:hidden;border-radius:3px;background:var(--line)}
 #policyGraphPanel .pgx-meter i {display:block;height:100%;border-radius:3px;background:var(--nav-ink)}
 #policyGraphPanel .pgx-targets {display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:6px;margin:0}
 #policyGraphPanel .pgx-targets > div {display:grid;gap:2px;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--well)}
-#policyGraphPanel .pgx-targets dt {font:500 10.5px/1.3 var(--mono);letter-spacing:.04em;color:var(--muted)}
+#policyGraphPanel .pgx-targets dt {font:500 12px/1.3 var(--mono);letter-spacing:.04em;color:var(--muted)}
 #policyGraphPanel .pgx-targets dd {margin:0;font:600 14px/1.3 var(--font-sans);font-variant-numeric:tabular-nums;color:var(--text)}
-#policyGraphPanel .pgx-anchors {margin:0;padding-left:18px;font-size:13px;line-height:1.55;color:var(--text)}
+#policyGraphPanel .pgx-anchors {margin:0;padding-left:18px;font-size:14.5px;line-height:1.55;color:var(--text)}
 #policyGraphPanel .pgx-anchors li {margin:3px 0}
 #policyGraphPanel .pgx-anchors li::marker {color:var(--muted)}
-#policyGraphPanel .pgx-raw {max-height:240px;margin:0;padding:10px 12px;overflow:auto;font:400 12px/1.55 var(--mono);white-space:pre;color:var(--text);background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm)}
+#policyGraphPanel .pgx-raw {max-height:240px;margin:0;padding:10px 12px;overflow:auto;font:400 13.5px/1.55 var(--mono);white-space:pre;color:var(--text);background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm)}
 #policyGraphPanel .pgx-actions #pgxBack {flex:0 1 auto}
 #policyGraphPanel .pgx-spark {
   display:flex;align-items:flex-end;gap:3px;height:60px;padding:6px 6px 0;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--well);
@@ -314,17 +314,17 @@ html[data-theme] main #experiment #pgxPathTo {flex:1 1 150px;width:auto;min-widt
 #policyGraphPanel .pgx-spark-bar:focus-visible {outline:2px solid var(--nav-ink);outline-offset:1px}
 #policyGraphPanel .pgx-history {display:grid;gap:7px;margin:0;padding:0;list-style:none}
 /* A grid, so a long note wraps beside its version button and never drops below it. */
-#policyGraphPanel .pgx-history li {display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:4px 10px;font-size:13px;line-height:1.45;color:var(--muted)}
+#policyGraphPanel .pgx-history li {display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:4px 10px;font-size:14.5px;line-height:1.45;color:var(--muted)}
 #policyGraphPanel .pgx-history li b {font-weight:620;color:var(--text)}
 #policyGraphPanel .pgx-version {
   min-height:26px;min-width:0;padding:0 8px;border-color:var(--line);border-radius:var(--r-xs);background:var(--well);box-shadow:none;
-  font:600 12px/1 var(--mono);color:var(--nav-ink);
+  font:600 13.5px/1 var(--mono);color:var(--nav-ink);
 }
 #policyGraphPanel .pgx-version[aria-current=true] {background:var(--active);border-color:var(--selected)}
 /* The run trail: each cycle that changed this guideline opens its audit trail. */
 #policyGraphPanel .pgx-trail {
   min-height:26px;min-width:0;padding:0 9px;border:1px solid var(--selected);border-radius:var(--r-xs);background:var(--panel);box-shadow:none;
-  font:600 12px/1 var(--font-sans);color:var(--nav-ink);white-space:nowrap;cursor:pointer;
+  font:600 13.5px/1 var(--font-sans);color:var(--nav-ink);white-space:nowrap;cursor:pointer;
 }
 #policyGraphPanel .pgx-trail:hover {background:var(--active)}
 #policyGraphPanel .pgx-trail:focus-visible {outline:none;box-shadow:var(--ring)}

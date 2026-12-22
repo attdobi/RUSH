@@ -250,8 +250,12 @@ def _coerce_content(value: Any, *, filename: str) -> str:
     return strip_leading_markers(value)
 
 
-def _proposal_from_llm_json(raw: str) -> tuple[dict[str, str], list[str]]:
+def _proposal_from_llm_json(raw: str, *, body_base: Path | None = None) -> tuple[dict[str, str], list[str]]:
     """Parse and validate an LLM draft into proposed files + removals.
+
+    With body_base supplied, a modification may return only the Markdown
+    body. Attach the exact header from the active version before clipping.
+    A full-file edit still passes through the same structural checks.
 
     Accepted JSON shape is intentionally simple and full-content based::
 
@@ -292,6 +296,23 @@ def _proposal_from_llm_json(raw: str) -> tuple[dict[str, str], list[str]]:
         change = item.get("change") or item.get("status")
         if change not in {"modified", "added", "removed"}:
             raise ValueError(f"files[{idx}].change must be modified, added, or removed")
+        if body_base is not None and (filename in proposed or filename in removed):
+            raise ValueError("A node may appear only once per edit")
+        if "body" in item:
+            if (body_base is None or change != "modified" or "content" in item
+                    or "proposed_content" in item or not isinstance(item["body"], str)):
+                raise ValueError("Use body only for an existing node, without a content field")
+            path = body_base / filename
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("A body edit requires an existing policy node")
+            current = path.read_text(encoding="utf-8")
+            prefix, marker, _ = current.partition("\n---\n")
+            body = item["body"].lstrip()
+            if (not marker or not prefix.startswith("---\n") or "\nnode_type:" not in prefix
+                    or not body.startswith("# ") or re.search(r"(?m)^---\s*$", body)):
+                raise ValueError("Provide only the Markdown body starting with its title, without YAML")
+            proposed[filename] = prefix + marker + body
+            continue
         if change == "removed":
             removed.append(filename)
             continue
@@ -394,6 +415,7 @@ def _call_chat_with_retries(
     backoff_s: float = DEFAULT_LLM_BACKOFF_S,
     progress_callback: ProgressCallable | None = None,
     prompt_cache_key: str | None = None,
+    reasoning_effort_override: str | None = None,
 ) -> str:
     """Call the policy LLM with a per-attempt timeout and bounded retries."""
     attempts = max(1, int(retries) + 1)
@@ -416,7 +438,11 @@ def _call_chat_with_retries(
         # OpenAI cache-shard routing hint; the Anthropic transport ignores it
         # (its caching is the cache_control breakpoints). Forwarded only when
         # set so key-less calls keep working with strict-signature fakes.
-        extra_kwargs = {"prompt_cache_key": prompt_cache_key} if prompt_cache_key else {}
+        extra_kwargs: dict[str, Any] = (
+            {"prompt_cache_key": prompt_cache_key} if prompt_cache_key else {})
+        if reasoning_effort_override:
+            # Overrides the effort an id's suffix pins (OpenAI transport only).
+            extra_kwargs["reasoning_effort_override"] = reasoning_effort_override
         future = executor.submit(
             chat_callable,
             messages,
@@ -1327,9 +1353,16 @@ def get_proposal(*, repo_root: Path | str, proposal_id: str) -> dict[str, Any]:
     return out
 
 
+def candidate_contents(directory: Path) -> dict[str, bytes]:
+    """Capture the exact policy content about to be sent for judging."""
+    return {p.name: p.read_bytes() for p in directory.iterdir()
+            if p.is_file() and (p.suffix == ".md" or p.name == "edges.json")}
+
+
 def accept_proposal(
     *, repo_root: Path | str, proposal_id: str, allow_branch: bool = False,
     new_version: str | None = None,
+    expected_candidate: dict[str, bytes] | None = None,
 ) -> dict[str, Any]:
     """Accept a pending proposal and create the next policy version.
 
@@ -1344,6 +1377,9 @@ def accept_proposal(
     ``v<run_number>.<k>`` so a version reads as "run R accepted at cycle k").
     Must match ``vMAJOR.MINOR``; if the name is already taken the global
     ``_next_version`` fallback applies instead of failing the accept.
+
+    Existing graphs are validated again from the staged proposal, even for
+    manual approval. The worker also supplies the exact candidate it scored.
     """
     root = _repo_root(repo_root)
     prop_dir = _proposal_dir(root, proposal_id)
@@ -1374,6 +1410,8 @@ def accept_proposal(
     # after this proposal was drafted, accepting would silently revert it.
     latest = _latest_version(root, domain)
     if base_version is None:
+        if expected_candidate is not None:
+            raise ValueError("Scored edits require an existing base policy")
         # Cold-start only makes sense on an empty graph — its accept path copies
         # ONLY files_added, so accepting it over an existing version would drop
         # every node the latest version has (same silent data loss as a stale base).
@@ -1409,20 +1447,34 @@ def accept_proposal(
             shutil.rmtree(new_dir, ignore_errors=True)
             raise
     else:
+        from tempfile import TemporaryDirectory
+
+        from pipeline.draft_validation import sync_declared_edges, validate_candidate
+
         base_dir = _version_dir(root, base_version, domain)
-        shutil.copytree(base_dir, new_dir)
-        try:
-            for filename in meta.get("files_changed", []) + meta.get("files_added", []):
-                filename = _validate_md_filename(filename)
-                shutil.copyfile(prop_dir / "proposed" / filename, new_dir / filename)
-            for filename in meta.get("files_removed", []):
-                filename = _validate_md_filename(filename)
-                target = new_dir / filename
+        # Read staged content once so the files we validate are the ones we
+        # apply. A failed check must never expose a partial policy version.
+        files = {}
+        for name in meta.get("files_changed", []) + meta.get("files_added", []):
+            source = prop_dir / "proposed" / _validate_md_filename(name)
+            files[name] = source.read_bytes().decode("utf-8")
+        removed = [_validate_md_filename(name) for name in meta.get("files_removed", [])]
+        errors = validate_candidate(base_dir=base_dir, files=files, removed=removed)
+        if errors:
+            raise ValueError("Draft failed structural validation (" + ", ".join(errors) + ")")
+        with TemporaryDirectory(dir=new_dir.parent) as tmp:
+            built = Path(tmp) / "candidate"
+            shutil.copytree(base_dir, built)
+            for name, text in files.items():
+                (built / name).write_bytes(text.encode("utf-8"))
+            for filename in removed:
+                target = built / filename
                 if target.exists():
                     target.unlink()
-        except Exception:
-            shutil.rmtree(new_dir, ignore_errors=True)
-            raise
+            sync_declared_edges(base_dir=base_dir, out_dir=built, files=files)
+            if expected_candidate is not None and candidate_contents(built) != expected_candidate:
+                raise ValueError("Proposed policy differs from the scored candidate")
+            built.rename(new_dir)
 
     meta["status"] = "accepted"
     meta["accepted_into_version"] = new_version
@@ -1459,6 +1511,7 @@ __all__ = [
     "SME_TRUTH_POSITIVE_LABEL",
     "DEFAULT_GROW_BATCH_SIZE",
     "accept_proposal",
+    "candidate_contents",
     "get_proposal",
     "list_policy_versions",
     "list_proposals",

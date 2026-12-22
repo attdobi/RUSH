@@ -34,6 +34,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import json
 import logging
 from pathlib import Path
 from types import SimpleNamespace
@@ -1042,6 +1043,106 @@ class TestRegistry:
         assert gemma_on_params["reasoning_effort"] == "medium"
         assert gemma_on_params["max_completion_tokens"] == 6000
 
+    def test_local_reasoning_takes_an_explicit_effort(self) -> None:
+        """The speed test sets Inkling to none, minimal or low by name."""
+        for effort, budget in (("none", 4000), ("minimal", 4000), ("low", 6000)):
+            client = build_client(
+                "local/inkling-2-mini",
+                client=_RecordingOpenAIClient(_fake_openai_response()),
+                local_reasoning_on=effort,
+            )
+            params = client._build_api_params(messages=[])
+            assert params["reasoning_effort"] == effort
+            assert params["max_completion_tokens"] == budget
+        with pytest.raises(ValueError):
+            build_client(
+                "local/inkling-2-mini",
+                client=_RecordingOpenAIClient(_fake_openai_response()),
+                local_reasoning_on="maximum",
+            )
+
+    def test_local_endpoint_never_receives_the_hosted_openai_key(self, monkeypatch) -> None:
+        """A local server is another address, often over plain http. The
+        OpenAI key must not be sent to it as the bearer token."""
+        import openai
+
+        from pipeline.providers import auth as _auth
+        from pipeline.providers.openai_client import OpenAIClientConfig
+
+        seen: list[dict[str, Any]] = []
+
+        class _FakeSDK:
+            def __init__(self, **kwargs: Any) -> None:
+                seen.append(kwargs)
+
+        monkeypatch.setattr(openai, "OpenAI", _FakeSDK)
+        monkeypatch.setattr(_auth, "_loaded", True)  # keep any real .env out of the test
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-hosted-secret")
+        monkeypatch.setenv("RUSH_LOCAL_BASE_URL", "http://workstation.example:1234/v1")
+        monkeypatch.delenv("RUSH_LOCAL_API_KEY", raising=False)
+
+        client = build_client("local/qwen3.8-27b")
+        assert client.config.api_key_env_var == _auth.LOCAL_API_KEY_VAR
+        client._ensure_client()
+        assert seen[-1]["base_url"] == "http://workstation.example:1234/v1"
+        assert seen[-1]["api_key"] == _auth.LOCAL_API_KEY_PLACEHOLDER
+
+        # A token set for the local server is used, and only that one.
+        monkeypatch.setenv("RUSH_LOCAL_API_KEY", "lm-studio-token")
+        build_client("local/gemma-4-26b-a4b-qat")._ensure_client()
+        assert seen[-1]["api_key"] == "lm-studio-token"
+
+        # Even a config that names the OpenAI variable cannot leak it to a base_url.
+        monkeypatch.delenv("RUSH_LOCAL_API_KEY", raising=False)
+        OpenAIClient(config=OpenAIClientConfig(
+            model_name="any", base_url="http://workstation.example:1234/v1",
+        ))._ensure_client()
+        assert seen[-1]["api_key"] == _auth.LOCAL_API_KEY_PLACEHOLDER
+        assert all(kwargs["api_key"] != "sk-hosted-secret" for kwargs in seen)
+
+        # The hosted path is unchanged: it still gets the OpenAI key and no base_url.
+        build_client("openai/gpt-6-luna-low")._ensure_client()
+        assert seen[-1]["api_key"] == "sk-hosted-secret" and "base_url" not in seen[-1]
+
+    def test_local_calls_get_a_long_limit_and_no_retry_after_a_timeout(self, monkeypatch) -> None:
+        """A slow local model needs minutes per image. Its call gets a longer
+        limit than a hosted one, the SDK adds no silent retries, and a timed
+        out local call is not repeated (measured: 6 retries x 2 min = 37 min
+        per image with the old settings)."""
+        import httpx
+        import openai
+
+        from pipeline.providers import registry as _registry
+
+        seen: list[dict[str, Any]] = []
+
+        class _FakeSDK:
+            def __init__(self, **kwargs: Any) -> None:
+                seen.append(kwargs)
+
+        monkeypatch.setattr(openai, "OpenAI", _FakeSDK)
+        monkeypatch.delenv("RUSH_LOCAL_TIMEOUT_S", raising=False)
+        local = build_client("local/inkling-2-mini")
+        assert local.config.request_timeout_s == _registry.DEFAULT_LOCAL_TIMEOUT_S == 600.0
+        local._ensure_client()
+        assert seen[-1]["timeout"] == 600.0 and seen[-1]["max_retries"] == 0
+
+        monkeypatch.setenv("RUSH_LOCAL_TIMEOUT_S", "900")
+        assert build_client("local/qwen3.8-27b").config.request_timeout_s == 900.0
+        for bad in ("zero", "0", "-5"):
+            monkeypatch.setenv("RUSH_LOCAL_TIMEOUT_S", bad)
+            assert _registry.local_request_timeout_s() == 600.0
+
+        hosted = build_client("openai/gpt-6-luna-low")
+        assert hosted.config.request_timeout_s == 120.0
+
+        request = httpx.Request("POST", "http://127.0.0.1:1234/v1/chat/completions")
+        timeout = openai.APITimeoutError(request=request)
+        assert local._is_retryable(timeout) is False
+        assert hosted._is_retryable(timeout) is True
+        # A refused connection (server restarting) is still retried locally.
+        assert local._is_retryable(openai.APIConnectionError(request=request)) is True
+
     def test_local_base_url_env_override(self, monkeypatch) -> None:
         from pipeline.providers import registry as _registry
 
@@ -1324,12 +1425,24 @@ def test_adaptive_benchmark_requests(model, effort, label_request):
     request = fake.calls[0]
     assert request["model"] == model
     assert request["thinking"] == {"type": "adaptive"}
-    assert request["output_config"] == {"effort": effort}
+    if model == "claude-haiku-5-5":
+        assert request["output_config"]["effort"] == effort
+        fmt = request["output_config"]["format"]
+        assert fmt["type"] == "json_schema"
+        assert fmt["schema"]["properties"]["label"]["enum"] == ["gen_ai", "not_gen_ai"]
+        assert "image_id" not in fmt["schema"]["properties"]
+    else:
+        assert request["output_config"] == {"effort": effort}
     assert "temperature" not in request
 
 
-@pytest.mark.parametrize("name", ["qwen3.8-27b", "qwen4-35b-a3b"])
-def test_local_benchmarks_use_lm_studio(name, label_request):
+@pytest.mark.parametrize("name,lm_studio_id,effort", [
+    ("qwen3.8-27b", "qwen/qwen3.8-27b", "none"),
+    ("qwen4-35b-a3b", "qwen/qwen4-35b-a3b", "none"),
+    # Inkling cannot switch reasoning fully off; it starts at its low end.
+    ("inkling-2-mini", "thinkingmachines/inkling-2-mini", "low"),
+])
+def test_local_benchmarks_use_lm_studio(name, lm_studio_id, effort, label_request):
     from dataclasses import replace
 
     model_id = f"local/{name}"
@@ -1337,9 +1450,9 @@ def test_local_benchmarks_use_lm_studio(name, label_request):
     result = build_client(model_id, client=fake).label(replace(label_request, model_id=model_id))
     assert result.error is None and result.cost_usd == 0
     request = fake.calls[0]
-    assert request["model"] == "qwen/" + name
+    assert request["model"] == lm_studio_id
     assert request["response_format"] == {"type": "text"}
-    assert request["reasoning_effort"] == "none"
+    assert request["reasoning_effort"] == effort
 
 
 @pytest.mark.parametrize("name", ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"])
@@ -1361,7 +1474,8 @@ def test_luna_keeps_context_tier_and_cache_writes_in_batch(label_request):
     from dataclasses import replace
 
     model_id = "openai/gpt-6-luna-low"
-    answer = _fake_openai_response('{"items":[' + VALID_JSON_RESPONSE + ',' + VALID_JSON_RESPONSE + ']}')
+    items = [{**json.loads(VALID_JSON_RESPONSE), "image_id": key} for key in ("img001", "img002")]
+    answer = _fake_openai_response(json.dumps({"items": items}))
     answer.usage.prompt_tokens = 300001
     answer.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=5000, cache_write_tokens=1001)
     fake = _RecordingOpenAIClient(answer)
@@ -1369,11 +1483,41 @@ def test_luna_keeps_context_tier_and_cache_writes_in_batch(label_request):
     result = build_client(model_id, client=fake).batch_label(batch)
     assert fake.calls[0]["model"] == "gpt-6-luna"
     assert fake.calls[0]["reasoning_effort"] == "low"
+    assert [r.image_id for r in result] == ["0", "1"] and all(r.error is None for r in result)
     assert all(item.request_input_tokens == 300001 for item in result)
     assert sum(item.cache_creation_input_tokens for item in result) == 1001
     assert sum(item.input_tokens for item in result) == 300001
     expected = (294000 * .20 + 5000 * .02 + 1001 * .25 + 80 * .75) / 1e6
     assert sum(item.cost_usd for item in result) == pytest.approx(expected)
+
+
+def test_a_cut_off_reply_keeps_its_billed_usage(label_request):
+    """A reply that spent the whole output cap on reasoning has no JSON, but
+    it was billed: the abstains carry the usage so the runner can book it."""
+    from dataclasses import replace
+
+    model_id = "openai/gpt-6-luna-low"
+    cut = _fake_openai_response("")
+    cut.usage.prompt_tokens, cut.usage.completion_tokens = 8000, 2000
+    cut.usage.prompt_tokens_details = SimpleNamespace(cached_tokens=0, cache_write_tokens=8000)
+    batch = [replace(label_request, model_id=model_id, image_id=str(i)) for i in range(4)]
+    fake = _RecordingOpenAIClient(cut)
+    result = build_client(model_id, client=fake).batch_label(batch)
+    # The per-image cap (2,000 for Luna) is scaled with the batch.
+    assert fake.calls[0]["max_completion_tokens"] == 8000
+    assert {item.error for item in result} == {"parse_failed"}
+    assert sum(item.input_tokens for item in result) == 8000
+    assert sum(item.output_tokens for item in result) == 2000
+    assert all(item.request_input_tokens == 8000 for item in result)
+    expected = (8000 * 0.10 * 1.25 + 2000 * 0.50) / 1e6
+    assert sum(item.cost_usd for item in result) == pytest.approx(expected)
+
+    single = _fake_openai_response("")
+    single.usage.prompt_tokens, single.usage.completion_tokens = 2000, 2000
+    one = build_client(model_id, client=_RecordingOpenAIClient(single)).label(
+        replace(label_request, model_id=model_id))
+    assert one.error == "parse_failed" and one.output_tokens == 2000
+    assert one.cost_usd == pytest.approx((2000 * 0.10 + 2000 * 0.50) / 1e6)
 
 
 @pytest.mark.parametrize("name,effort", [
@@ -1419,3 +1563,39 @@ def test_gemini_4_requests_leave_room_for_thinking(name, level, cap, label_reque
     assert {"temperature", "top_p", "top_k"}.isdisjoint(config)
     # The drafter and gate transport never gets less room than the judge.
     assert gemini_chat._spec_for(model_id) == (name, max(cap, 8000))
+
+
+def test_gemini_batch_is_one_call_with_an_items_array(label_request):
+    """Gemini had no batch path, so --batch-size never reached it (2026-12-20)."""
+    from dataclasses import replace
+
+    model_id = "google/gemini-3.1-flash-lite"
+    one = json.loads(VALID_JSON_RESPONSE)
+    items = [{**one, "image_id": "img002", "label": "not_gen_ai"}, {**one, "image_id": "img001"}]
+    answer = _fake_gemini_response(json.dumps({"items": items}))
+    answer.usage_metadata.cached_content_token_count = 100
+    fake = _RecordingGeminiClient(answer)
+    batch = [replace(label_request, model_id=model_id, image_id=i) for i in ("a", "b")]
+    result = build_client(model_id, client=fake).batch_label(batch)
+    assert len(fake.calls) == 1
+    parts = fake.calls[0]["contents"][0]["parts"]
+    assert "BATCH MODE" in parts[0]["text"] and "[POLICY DOCUMENT]" in parts[0]["text"]
+    assert [p.get("text") for p in parts[1::2]] == ["IMAGE 1 image_id=img001", "IMAGE 2 image_id=img002"]
+    schema = fake.calls[0]["config"]["response_schema"]
+    assert schema["properties"]["items"]["items"]["required"][0] == "image_id"
+    assert [r.image_id for r in result] == ["a", "b"] and {r.error for r in result} == {None}
+    assert [r.label for r in result] == ["gen_ai", "not_gen_ai"]
+    assert sum(r.input_tokens for r in result) == 250
+    assert all(r.request_input_tokens == 250 for r in result)
+    assert sum(r.cost_usd for r in result) > 0
+
+
+def test_gemini_batch_without_items_abstains_but_keeps_usage(label_request):
+    from dataclasses import replace
+
+    model_id = "google/gemini-3.1-flash-lite"
+    fake = _RecordingGeminiClient(_fake_gemini_response(""))
+    batch = [replace(label_request, model_id=model_id, image_id=str(i)) for i in range(3)]
+    result = build_client(model_id, client=fake).batch_label(batch)
+    assert {r.error for r in result} == {"parse_failed"}
+    assert sum(r.input_tokens for r in result) == 250

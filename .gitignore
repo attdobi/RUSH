@@ -24,20 +24,8 @@ policy-graph/**/.obsidian/
 policy-graph/**/*.canvas
 policy-graph/Generative_AI/[0-9]*.md
 
-# Dataset image bytes are local-only: track manifests, never image files.
-# (docs/visuals/* architecture assets are intentionally NOT covered here.)
-data/images/**/*.png
-data/images/**/*.jpg
-data/images/**/*.jpeg
-data/images/**/*.webp
-data/images/**/*.gif
-!data/images/mnist-classification/mnist_full.npz
-!data/images/genai-classification/sample/**/*.png
-!data/images/genai-classification/sample/**/*.jpg
-!data/images/genai-classification/sample/**/*.jpeg
-!data/images/genai-classification/sample/**/*.JPEG
-!data/images/genai-classification/sample/**/*.webp
-!data/images/genai-classification/sample/**/*.gif
+# Keep new source images and manifests local. Files already tracked stay tracked.
+data/images/
 
 # Bulk-labeling run output (X2): per-run artifacts are not committed.
 data/runs/
@@ -45,8 +33,10 @@ data/runs/
 # Policy proposal staging (per-proposal verification artifacts).
 data/policy_proposals/
 
-# Attila's local notes drop-box for routing context between sessions.
-.attila-notes/
+# Private notes and local credentials
+.*-notes/
+*.pem
+*.key
 
 # Machine notes: absolute paths, user and host names, service labels and the
 # commands for operating a host. This repository is public, so they stay on
@@ -66,3 +56,14 @@ data/adjudication_reviews.jsonl
 
 # Screenshots that tests/layout.cjs writes when SCREENSHOT_DIR is not set.
 tests/detail-*.png
+
+# Local experiment traces, images and per-item scores.
+data/experiments/
+data/zero-shot/
+data/tree-experiments/
+data/tree-forests/
+data/kg-subgraph/
+data/tie-breaks/
+
+# Private role assignments and cross-run exclusion lists.
+data/split-plans/local/
