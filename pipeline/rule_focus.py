@@ -126,7 +126,7 @@ def parse_rule(raw: str, *, base_dir: Path, reserved: Iterable[str] = (),
     item, summary = doc["files"][0], doc["summary"]
     ids = {i for i in reserved if isinstance(i, str) and i}
     if (not _line(summary, 140) or _DIAGNOSTICS.search(summary)
-            or re.search(r"[<>\[\]{}@/`\\]|https?:|\b(?:GA|MD|FD)\.|\b\w+_\w+_\d+", summary, re.I)
+            or re.search(r"[<>\[\]{}@`\\]|https?:|\b(?:GA|MD|FD)\.|\b\w+_\w+_\d+", summary, re.I)
             or any(i in summary for i in ids)):
         raise ValueError("Use a brief plain-language rule summary without IDs, links or diagnostics")
     name = item.get("path")

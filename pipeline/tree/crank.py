@@ -35,7 +35,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Collection, Mapping, Sequence
 
 from pipeline import experiment as exp
 from pipeline.experiment import cue_bank
@@ -149,6 +149,8 @@ class TreeConfig:
     models: list[str]
     seed: int
     drafter_model: str = "openai/gpt-6.3-astra-medium"  # every tree run so far
+    # Reasoning effort sent instead of the one in the model id (OpenAI drafters).
+    drafter_effort: str | None = None
     k_max: int = 5
     batch_n: int = 20
     candidates: int = 3
@@ -238,9 +240,14 @@ class TreeConfig:
     #     (exp.screen_draft_rule). A question cannot be chosen if, on the
     #     training images seen so far, it breaks more than it fixes or moves
     #     recall or FPR past the tolerance. The step's next draft sees why.
+    #     The run then also reads the plan's training images in the graph's
+    #     order, applies the graph's wording rules and names no example cues.
+    #   redraft_images: training images a failed question broke that the next
+    #     draft of the step gets to see.
     shortcut_check: str = "off"
     question_bank: tuple[str, ...] = ()
     training_screen: str = "off"
+    redraft_images: int = 0
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -310,6 +317,8 @@ class TreeConfig:
             raise ValueError(f"shortcut_check must be one of {SHORTCUT_CHECK_MODES}")
         if self.training_screen not in ("off", "on"):
             raise ValueError("training_screen must be off or on")
+        if self.redraft_images < 0 or (self.redraft_images and self.training_screen != "on"):
+            raise ValueError("redraft_images must be >= 0 and needs training_screen")
         if len(self.question_bank) > MAX_QUESTION_BANK:
             raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
         if self.gate_shape not in ("alone", "shared"):
@@ -471,6 +480,12 @@ def _tree_info(tree: DecisionTree) -> dict[str, Any]:
         "n_questions": tree.n_questions,
         "max_depth": tree.max_depth,
     }
+
+
+def _only(check: Mapping[str, Any], shown: Collection[str]) -> dict[str, Any]:
+    """A training check that names only images the drafter has seen."""
+    return {**check, **{key: [i for i in check[key] if i in shown]
+                        for key in ("good_ids", "bad_ids")}}
 
 
 def stump_first_split(comparison: Mapping[str, Any]) -> tuple[bool, str]:
@@ -1321,6 +1336,8 @@ class TreeCrank:
                 self.drafter_chat, messages, parse=parse, parse_attempts=3,
                 model_id=self.config.drafter_model, reasoning_effort="high",
                 timeout_s=300.0, retries=2, backoff_s=2.0,
+                **({"reasoning_effort_override": self.config.drafter_effort}
+                   if self.config.drafter_effort else {}),
             )
         except Exception as exc:  # noqa: BLE001 - a bad draft skips the split
             error = f"drafter_error: {type(exc).__name__}: {exc}"[:400]
@@ -1362,6 +1379,9 @@ class TreeCrank:
             encoding="utf-8",
         )
         return parsed, {"model": self.config.drafter_model, "n_calls": n_calls,
+                        "reasoning_effort": sorted({str(r["reasoning_effort"]) for r in rows
+                                                    if r.get("reasoning_effort")}) or None,
+                        "reasoning_tokens": sum(int(r.get("reasoning_tokens") or 0) for r in rows),
                         "cost_usd": round(cost, USD_DIGITS), "error": error}
 
     # ------------------------------------------------------------------
@@ -1455,6 +1475,8 @@ class TreeCrank:
                     "the result for each question of this step (good_ids and bad_ids name the "
                     "shown examples it fixed and broke). After a failed check, keep what the "
                     "question fixed and narrow what it broke."
+                    + (" broken_examples shows more training images it broke. Say what sets "
+                       "them apart from the ones it fixed." if cfg.redraft_images else "")
                 )
         per_image = cfg.candidate_batching == "per_image"
         record["example_ids"] = [e["image_id"] for e in examples]
@@ -1466,6 +1488,11 @@ class TreeCrank:
         # own order, so a kept question is later asked the same way.
         screen_call: dict[str, list[Question]] = {}
         previous: list[dict[str, Any]] = []
+        # What the next draft of this step gets to see: questions refused for
+        # their wording, and training images a question broke.
+        turned_down: list[dict[str, Any]] = []
+        broken: list[dict[str, Any]] = []
+        shown = [str(i) for i in record["example_ids"]]
         from pipeline.tree.model import question_id as _qid
 
         record["carried_questions"] = [c[0] for c in carried]
@@ -1490,7 +1517,8 @@ class TreeCrank:
         for round_no in range(1 + cfg.refine_rounds):
             messages = build_question_messages(
                 tree=tree, leaf_id=leaf_id, class_counts=counts, examples=examples,
-                max_candidates=cfg.candidates, k=k, previous_attempts=previous or None,
+                max_candidates=cfg.candidates, k=k,
+                previous_attempts=[*previous, *turned_down] or None,
                 images=images or None, provider=self.drafter_provider,
                 tried_here=[*tried, *(q for q, _ in tested)],
                 gate_context=gate_context,
@@ -1498,7 +1526,9 @@ class TreeCrank:
                                  if feedback else None),
                 contrast_pairs=contrast_pairs or None,
                 question_bank=bank_rows or None,
+                broken_examples=broken or None, name_cues=not screened,
             )
+            refused: list[dict[str, str]] = []
             if cfg.binary_stump_bootstrap and gate_context:
                 messages[0]["content"] += (
                     "\n\nFor this run the first accepted split establishes the reference rates. "
@@ -1506,11 +1536,11 @@ class TreeCrank:
                 )
 
             def _parse(raw: str) -> Any:
-                return parse_candidates(
+                candidates, rejected = parse_candidates(
                     raw, tree=tree, leaf_id=leaf_id, max_candidates=cfg.candidates,
                     allow_label_questions=cfg.allow_label_questions,
                     already_tried=[*tried, *(q for q, _ in tested)],
-                    forbidden_terms=record["example_ids"],
+                    forbidden_terms=shown, wording_of=cfg.area if screened else None,
                     # With the shortcut check on, it decides about size and
                     # shape questions from the answers, not from the wording.
                     # Digits all share one image size: no file cue exists there,
@@ -1519,9 +1549,21 @@ class TreeCrank:
                                         and cfg.shortcut_check != "on"
                                         and cfg.area not in DIGIT_IMAGE_AREAS),
                 )
+                if screened and rejected and not candidates:
+                    # As for the graph: say what was wrong and ask again. This
+                    # does not use one of the step's drafts.
+                    refused.extend(rejected)
+                    raise ValueError("; ".join(r["reason"] for r in rejected)
+                                     + ". Ask a different question")
+                return candidates, rejected
 
             parsed, meta = self._draft(messages, _parse, k=k, tag=f"drafter-s{j}-r{round_no}")
             record["drafter"].append(meta)
+            record["rejected_questions"].extend(refused)
+            if parsed is None and refused:
+                # Its last reply was refused too. That draft is used up.
+                turned_down += [{"question": r["question"], "failed": r["reason"]} for r in refused]
+                continue
             if parsed is None:
                 break
             candidates, rejected = parsed
@@ -1546,18 +1588,32 @@ class TreeCrank:
                     self._ask_question(Question(cand.question_id, cand.question), pairs,
                                        phase="candidates", k=k)
                     tested.append((cand.question, cand.rationale))
-            # Feedback for a refinement round: measured, guard-free scores.
+            if screened:
+                scored, _ = self._evaluate(tested, leaf_id, members, seen,
+                                           seen_before=seen_before, k=k)
+                if any(ev.valid for ev in scored):
+                    break  # As for the graph: the first draft that passes goes to the gate.
+            else:
+                # Feedback for a refinement round: measured, guard-free scores.
+                scored = [self._score(q, r, leaf_id, members, n_candidates=1, alpha=0.0, k=k)
+                          for q, r in tested]
             previous = [
                 {
                     "question": ev.question, "gain": ev.gain,
                     "yes_class_counts": ev.counts_yes, "no_class_counts": ev.counts_no,
                     "router_agreement": ev.router_agreement,
-                    **({"training_check": self._training_check(
-                        ev, seen, shown=record["example_ids"])} if screened else {}),
+                    **({"failed": ev.reject_reason,
+                        "training_check": _only(ev.extra["training_check"], shown)}
+                       if screened else {}),
                 }
-                for ev in (self._score(q, r, leaf_id, members, n_candidates=1, alpha=0.0, k=k)
-                           for q, r in tested)
+                for ev in scored
             ]
+            if cfg.redraft_images and round_no < cfg.refine_rounds:
+                new = self._broken_by(scored[-1], shown=shown, k=k, attempt=round_no + 1)
+                record.setdefault("counterexample_ids", []).append([e["image_id"] for e in new])
+                shown += [e["image_id"] for e in new]
+                broken += new
+                images += self._example_images(new)
         if pending:
             # The drafter gave nothing new: the carried questions still get
             # their reading on today's members.
@@ -1566,59 +1622,7 @@ class TreeCrank:
             self._ask_questions(pending, pairs, phase="candidates", k=k)
         tried.extend(q for q, _ in tested)
 
-        # Final scoring: every question tested at this leaf in this attempt
-        # shares one Bonferroni family.
-        evals = [
-            self._score(
-                q, r, leaf_id, members, n_candidates=len(tested), alpha=cfg.chance_alpha,
-                k=k, test_members=(
-                    [m for m in members if m.pair not in seen_before[q]]
-                    if q in seen_before else None
-                ),
-            )
-            for q, r in tested
-        ]
-        qualities = [
-            drafter_quality.candidate_quality(
-                ev.counts_yes, ev.counts_no, positive_class=self.task.positive_class,
-                router_agreement=ev.router_agreement,
-            )
-            for ev in evals
-        ]
-        if cfg.screen_min_yes > 0 or cfg.screen_min_agreement > 0:
-            # The screen: too few yes answers, or judges who do not agree,
-            # cannot be chosen. A screened candidate was still tested, so it
-            # stays in the Bonferroni family above.
-            for ev, quality in zip(evals, qualities):
-                failed = drafter_quality.screen(
-                    quality, min_yes=cfg.screen_min_yes,
-                    min_agreement=cfg.screen_min_agreement,
-                )
-                if failed:
-                    ev.extra["screen"] = failed
-                    if ev.valid:
-                        ev.valid = False
-                        ev.reject_reason = failed
-        if cfg.shortcut_check == "on" and self.task.positive_class is not None:
-            for ev, quality in zip(evals, qualities):
-                score = cue_bank.score_cue(
-                    self._leaf_answers(ev.question_id, members), self.truth,
-                    positive_class=self.task.positive_class, meta=self.image_meta,
-                    image_ids={s.image_id for s in members})
-                quality["stratified_separation"] = score["stratified_separation"]
-                quality["stratified_coverage"] = score["stratified_coverage"]
-                failed = cue_bank.shortcut_reason(score)
-                if failed:
-                    # The more basic reason goes first, whatever else failed.
-                    ev.extra["shortcut"] = failed
-                    ev.reject_reason = (failed if ev.valid or not ev.reject_reason
-                                        else f"{failed}; {ev.reject_reason}")
-                    ev.valid = False
-        if screened:
-            for ev in evals:
-                check = ev.extra["training_check"] = self._training_check(ev, seen)
-                if ev.valid and not check["pass"]:
-                    ev.valid, ev.reject_reason = False, f"training check: {check['reason']}"
+        evals, qualities = self._evaluate(tested, leaf_id, members, seen, seen_before=seen_before, k=k)
         for question, _ in bank_tests:
             self._bank_seen[(leaf_id, question)] = frozenset(pairs)
         record["candidates"] = [ev.to_dict() for ev in evals]
@@ -1878,26 +1882,94 @@ class TreeCrank:
             seed=f"{cfg.seed}:{k}", rationale=rationale, test_members=test_members,
         )
 
-    def _training_check(self, ev: growth.SplitEval, seen: Sequence[str], *,
-                        shown: Sequence[str] | None = None) -> dict[str, Any]:
+    def _evaluate(self, tested: Sequence[tuple[str, str]], leaf_id: str,
+                  members: Sequence[growth.Sample], seen: Sequence[str], *,
+                  seen_before: Mapping[str, Collection[tuple[str, str]]], k: int,
+                  ) -> tuple[list[growth.SplitEval], list[dict[str, Any]]]:
+        """Score every question tested at this leaf in this attempt, with all guards.
+
+        The questions share one Bonferroni family. ``seen_before`` holds the
+        samples a question was already tested on: it is judged on new ones.
+        """
+        cfg = self.config
+        evals = [
+            self._score(
+                q, r, leaf_id, members, n_candidates=len(tested), alpha=cfg.chance_alpha,
+                k=k, test_members=(
+                    [m for m in members if m.pair not in seen_before[q]]
+                    if q in seen_before else None
+                ),
+            )
+            for q, r in tested
+        ]
+        qualities = [
+            drafter_quality.candidate_quality(
+                ev.counts_yes, ev.counts_no, positive_class=self.task.positive_class,
+                router_agreement=ev.router_agreement,
+            )
+            for ev in evals
+        ]
+        if cfg.screen_min_yes > 0 or cfg.screen_min_agreement > 0:
+            # The screen: too few yes answers, or judges who do not agree,
+            # cannot be chosen. A screened candidate was still tested, so it
+            # stays in the Bonferroni family above.
+            for ev, quality in zip(evals, qualities):
+                failed = drafter_quality.screen(
+                    quality, min_yes=cfg.screen_min_yes,
+                    min_agreement=cfg.screen_min_agreement,
+                )
+                if failed:
+                    ev.extra["screen"] = failed
+                    if ev.valid:
+                        ev.valid = False
+                        ev.reject_reason = failed
+        if cfg.shortcut_check == "on" and self.task.positive_class is not None:
+            for ev, quality in zip(evals, qualities):
+                score = cue_bank.score_cue(
+                    self._leaf_answers(ev.question_id, members), self.truth,
+                    positive_class=self.task.positive_class, meta=self.image_meta,
+                    image_ids={s.image_id for s in members})
+                quality["stratified_separation"] = score["stratified_separation"]
+                quality["stratified_coverage"] = score["stratified_coverage"]
+                failed = cue_bank.shortcut_reason(score)
+                if failed:
+                    # The more basic reason goes first, whatever else failed.
+                    ev.extra["shortcut"] = failed
+                    ev.reject_reason = (failed if ev.valid or not ev.reject_reason
+                                        else f"{failed}; {ev.reject_reason}")
+                    ev.valid = False
+        if cfg.training_screen == "on":
+            for ev in evals:
+                check = ev.extra["training_check"] = self._training_check(ev, seen)
+                if ev.valid and not check["pass"]:
+                    ev.valid, ev.reject_reason = False, f"training check: {check['reason']}"
+        return evals, qualities
+
+    def _training_check(self, ev: growth.SplitEval, seen: Sequence[str]) -> dict[str, Any]:
         """The graph drafter's training check, for the tree with this split.
 
         No call is made. A split changes only the images at its leaf, and those
-        have answered the question. ``shown`` keeps only those image ids.
+        have answered the question.
         """
         cfg = self.config
         before, after = (
             growth.votes_from_decisions(self._decide(tree, seen)[1])
             for tree in (self.tree, growth.apply_split(self.tree, ev, version="draft")))
-        out = exp.screen_draft_rule(
+        return exp.screen_draft_rule(
             exp.gate_comparison(before, after, {i: self.truth[i] for i in seen},
                                 task=self.task, basis=cfg.gate_basis),
             rel_tol=cfg.gate_rel_tol, abs_tol=cfg.gate_abs_tol, min_items=cfg.gate_min_items,
             recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol)
-        if shown is not None:
-            for key in ("good_ids", "bad_ids"):
-                out[key] = [i for i in out[key] if i in shown]
-        return out
+
+    def _broken_by(self, ev: growth.SplitEval, *, shown: Sequence[str], k: int, attempt: int
+                   ) -> list[dict[str, Any]]:
+        """Training images a failed question broke, for the drafter to see."""
+        ids = exp.pick_broken(
+            ev.extra["training_check"]["bad_ids"], self.truth, shown=shown,
+            limit=self.config.redraft_images, seed=self.config.seed, k=k, attempt=attempt)
+        return [{"image_id": i, "truth": self.truth[i], "broken_by": ev.question,
+                 **({"judges": self._judge_evidence.get(i, [])} if self._judge_evidence else {})}
+                for i in ids]
 
     # ------------------------------------------------------------------
     # Final readouts (validation is unlocked only here)
@@ -2085,6 +2157,19 @@ class TreeCrank:
         }
         self.base_tree.save(self.out_dir / "trees" / f"{self.base_tree.version}.json")
 
+    def _training_batch(self, k: int, seen: Sequence[str]) -> list[str]:
+        cfg = self.config
+        if cfg.training_screen == "on" and self.plan.get("development_only"):
+            from pipeline.experiment.split_plan import development_batches
+
+            return development_batches(self.plan, batch_n=cfg.batch_n, steps=cfg.k_max,
+                                       seed=cfg.seed)[k - 1]
+        fresh = sorted(set(self.fit_pool) - set(seen))
+        if not fresh:
+            return []
+        return exp.sample_train_batch(self.fit_pool, set(seen), seed=cfg.seed, k=k,
+                                      batch_n=min(cfg.batch_n, len(fresh)))
+
     def run(self) -> dict[str, Any]:
         cfg = self.config
         self._init_state()
@@ -2121,14 +2206,7 @@ class TreeCrank:
             for k in range(1, cfg.k_max + 1):
                 t_cycle = time.monotonic()
                 before = json.loads(json.dumps(self.ledger))
-                fresh = sorted(set(self.fit_pool) - set(fit_seen))
-                batch = (
-                    exp.sample_train_batch(
-                        self.fit_pool, set(fit_seen), seed=cfg.seed, k=k,
-                        batch_n=min(cfg.batch_n, len(fresh)),
-                    )
-                    if fresh else []
-                )
+                batch = self._training_batch(k, fit_seen)
                 fit_seen.extend(batch)
                 cycle: dict[str, Any] = {
                     "k": k, "status": "open", "tree_before": self.tree.version,

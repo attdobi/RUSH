@@ -16,8 +16,10 @@ from pipeline.providers.openai_client import OpenAIClient
 
 # Policy DRAFTING is a different workload than image LABELING: proposals can be
 # long, so this path keeps a generous combined budget and intentionally does NOT
-# inherit the (much lower) per-model labeling max_completion_tokens caps.
-_DEFAULT_MAX_COMPLETION_TOKENS = 10000
+# inherit the (much lower) per-model labeling max_completion_tokens caps. Hidden
+# reasoning counts against it. OpenAI advises to leave 25,000 for a reasoning
+# model, or a reply can end before its first visible word.
+_DEFAULT_MAX_COMPLETION_TOKENS = 25_000
 logger = logging.getLogger(__name__)
 
 

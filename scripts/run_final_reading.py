@@ -14,11 +14,18 @@ The readings, in this order, each an ordinary run with its own record:
 3. The judges walk the tree. Only its follow-up questions are asked.
 4. The Decisions models do the same three, one call per image.
 
+One reader is primary: only its answers decide who won. A judge changes some
+answers from one reading to the next, so with ``--readings N`` the primary
+reader repeats steps 1 to 3 on its own until it has read everything N times.
+Each image then counts by how often it was right, and the images of one request
+count together. In the hidden-rule test it also reads the true rule
+(``--true-rule``), which shows what a perfectly written rule could reach.
+
 An arm that kept no rule is not read. Images a judge left unanswered are asked
 once more, and count as wrong after that. The record,
 ``data/final-readings/<id>/final.json``, is rewritten after every reading, so a
 stopped run keeps what it has. A completed one also has ``answers.json``: every
-reader's answer to every image.
+reader's answer to every image, one column per reading.
 
     python scripts/run_final_reading.py --area Generative_AI --split-plan GenAI-1000.final.json \\
         --manifest GenAI-1000.manifest.jsonl --policy graph=exp-... --policy tree=texp-... \\
@@ -28,6 +35,7 @@ reader's answer to every image.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -43,7 +51,7 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
-from pipeline.experiment import judge_pass  # noqa: E402
+from pipeline.experiment import judge_pass, start_flag  # noqa: E402
 from pipeline.experiment.spend import Spend, direct_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
@@ -110,26 +118,39 @@ class Reading:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args, self.live, self.area = args, args.live, args.area
         self.task = task_for_area(args.area)
-        self.plan = load_split_plan(args.split_plan, load_records(args.manifest))
+        records = load_records(args.manifest)
+        self.plan = load_split_plan(args.split_plan, records)
         if self.plan["area"] != args.area or self.plan.get("gate_role") != "final":
             raise ValueError(f"{args.split_plan.name} is not a final plan for {args.area}")
         self.ids = sorted(self.plan["gate_ids"])
         self.truth = exp.load_truth_labels(args.manifest, task=self.task, restrict_ids=self.ids)
         self.judges = [m for m in args.judges.split(",") if m]
         self.apis = [m for m in args.apis.split(",") if m]
+        # A judge reads ten images at once, a Decisions model one.
+        final_images = set(self.ids)
+        self.requests = dict.fromkeys(
+            self.judges, judge_pass.requests([r for r in records if r.sample_id in final_images]))
+        if args.true_rule and args.area != start_flag.AREA:
+            raise ValueError("only the hidden-rule test has a true rule")
+        if (args.readings > 1 or args.true_rule) and args.primary not in self.judges:
+            raise ValueError("the primary reader must be one of the judges")
         self.policies = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
         self.scores = self._tuning_scores()
         self.readings: list[tuple[str, str, dict[str, str]]] = []
         self.child: subprocess.Popen | None = None
         self.stopping = False
-        self.pass_usd: float | None = None
+        # What one judge costs on these images: the dearest pass so far, per judge.
+        self.judge_usd: float | None = None
+        # The votes of each reading of the simple question.
+        self.simple_votes: list[list[dict]] = []
         self.spend = Spend()
         reading_id = f"final-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
         self.folder = args.out_dir / reading_id
         self.state = {
             "schema": SCHEMA, "reading_id": reading_id, "area": self.area, "live": self.live,
             "status": "running", "stop_reason": None, "started_at": _now(), "finished_at": None,
-            "primary_reader": args.primary, "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
+            "primary_reader": args.primary, "primary_readings": args.readings,
+            "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
             "policies": [{k: v for k, v in p.items() if k != "path"} for p in self.policies],
@@ -179,23 +200,25 @@ class Reading:
     def _done(self, policy: str, kind: str, ids: list[str], spend: Spend,
               answers: dict[str, dict[str, str]], readers: list[str]) -> None:
         self.spend.merge(spend.block())
-        self.state["runs"].append({"policy": policy, "kind": kind, "ids": ids,
+        self.state["runs"].append({"policy": policy, "kind": kind, "readers": readers, "ids": ids,
                                    "cost_usd": round(spend.split_usd, 6)})
         self.readings += [(policy, reader, answers.get(reader, {})) for reader in readers]
         self.write()
 
     # ---- one method per kind of reading ------------------------------------
 
-    def judges_read(self, policy: str, version: str) -> list[Path]:
-        """All judges on all images, then once more on what a judge left out."""
-        self._left(need=self.pass_usd if self.pass_usd is not None else
-                   FIRST_PASS_USD * len(self.judges) * len(self.ids) / 1000)
-        got = judge_pass.ask(self._call, ROOT, area=self.area, task=self.task, models=self.judges,
+    def judges_read(self, policy: str, readers: list[str], version: str,
+                    folder: Path | None = None) -> list[Path]:
+        """These judges on all images, then once more on what a judge left out."""
+        guess = FIRST_PASS_USD * len(self.ids) / 1000
+        self._left(need=len(readers) * (guess if self.judge_usd is None else self.judge_usd))
+        got = judge_pass.ask(self._call, ROOT, area=self.area, task=self.task, models=readers,
                              ids=self.ids, manifest=self.args.manifest, version=version,
-                             concurrency=self.args.concurrency, stage="final", paid=self._paid())
-        self.pass_usd = max(self.pass_usd or 0.0, got.spend.split_usd)
+                             folder=folder, concurrency=self.args.concurrency, stage="final",
+                             paid=self._paid())
+        self.judge_usd = max(self.judge_usd or 0.0, got.spend.split_usd / len(readers))
         self._done(policy, "judges", got.run_ids, got.spend,
-                   final.judge_answers(got.votes, self.task), self.judges)
+                   final.judge_answers(got.votes, self.task), readers)
         if any(len(left) == len(self.ids) for left in got.missing.values()):
             raise Stopped("a judge answered nothing")
         return judge_pass.vote_files(ROOT, got.run_ids)
@@ -222,6 +245,16 @@ class Reading:
         if code or state["status"] != "completed":
             raise Stopped(state["status"] if state["status"].startswith("stopped") else "step_failed")
 
+    def true_rule(self) -> Path:
+        """The rule behind the labels, written like a rule a graph has learned."""
+        rule = start_flag.TRUE_RULES[self.args.true_rule]
+        base = _version_dir(ROOT, "v0.0", self.area)
+        files, _, _ = start_flag.parse(json.dumps({
+            "summary": "The rule behind the labels.", "title": "Which digits are flagged",
+            "rule": rule, "polarity": "positive"}), base_dir=base)
+        return exp.materialize_candidate(base_dir=base, out_dir=self.folder / "true-rule",
+                                         files=files, removed=[])
+
     def apis_read(self, policy: str, folder: Path | None) -> None:
         out = ROOT / "data" / "zero-shot"
         before = {p.name for p in out.glob("zs-*")}
@@ -244,18 +277,17 @@ class Reading:
     # ---- the record --------------------------------------------------------
 
     def write(self) -> None:
-        tuned = None
+        tuned = []
         if self.scores is not None:
             self.state["cutoff"] = final.tune_cutoff(
                 self.scores, exp.load_truth_labels(self.args.manifest, task=self.task,
                                                    restrict_ids=self.plan["fit_ids"]), self.task)
-            if self.simple_votes:
-                tuned = final.at_cutoff(
-                    final.judge_scores(self.simple_votes, self.task, self.args.primary),
-                    self.state["cutoff"]["cutoff"], self.task)
+            tuned = [final.at_cutoff(final.judge_scores(votes, self.task, self.args.primary),
+                                     self.state["cutoff"]["cutoff"], self.task)
+                     for votes in self.simple_votes]
         self.state.update(final.summarize(
             self.truth, self.readings, task=self.task, primary=self.args.primary, tuned=tuned,
-            grew={p["name"]: p["learned"] > 0 for p in self.policies},
+            grew={p["name"]: p["learned"] > 0 for p in self.policies}, requests=self.requests,
             # The hidden-rule test asks only whether anything was learned.
             max_loss=1.0 if self.area == FLAG_POLICY_AREA else MAX_LOSS))
         self.state["cost_usd_total"] = round(self.spend.split_usd, 6)
@@ -270,27 +302,37 @@ class Reading:
 
     def write_answers(self) -> None:
         """Lets the site show which images a policy fixed or broke."""
+        columns, count = [], Counter()
+        for policy, reader, answers in self.readings:
+            count[policy, reader] += 1
+            columns.append({"policy": policy, "reader": reader, "reading": count[policy, reader],
+                            "answers": [answers.get(i) for i in self.ids]})
         self._save("answers.json", json.dumps({
             "schema": "rush.final-answers/1", "images": self.ids,
-            "truth": [self.truth[i] for i in self.ids],
-            "columns": [{"policy": policy, "reader": reader,
-                         "answers": [answers.get(i) for i in self.ids]}
-                        for policy, reader, answers in self.readings]}))
+            "truth": [self.truth[i] for i in self.ids], "columns": columns}))
 
-    simple_votes: list[dict] = []
+    def _judge_round(self, readers: list[str], grown: list[dict]) -> None:
+        """The simple question twice, then every grown policy."""
+        first = self.judges_read(final.SIMPLE, readers, "v0.0")
+        self.simple_votes.append([v for path in first for v in exp.load_votes(path.parent)])
+        again = self.judges_read(final.SIMPLE_AGAIN, readers, "v0.0")
+        for policy in grown:
+            if policy["kind"] == "graph":
+                self.judges_read(policy["name"], readers, policy["version"])
+            elif self.task.positive_class is not None:
+                # A ten-way first question needs a Decisions model.
+                self.walk_tree(policy, readers, again)
+        if self.args.true_rule:
+            self.judges_read(final.TRUE_RULE, [self.args.primary], "true-rule", self.true_rule())
 
     def _read_all(self) -> None:
         grown = [p for p in self.policies if p["learned"]]
         if self.judges:
-            first = self.judges_read(final.SIMPLE, "v0.0")
-            self.simple_votes = [v for path in first for v in exp.load_votes(path.parent)]
-            again = self.judges_read(final.SIMPLE_AGAIN, "v0.0")
-            for policy in grown:
-                if policy["kind"] == "graph":
-                    self.judges_read(policy["name"], policy["version"])
-                elif self.task.positive_class is not None:
-                    # A ten-way first question needs a Decisions model.
-                    self.walk_tree(policy, self.judges, again)
+            self._judge_round(self.judges, grown)
+            for _ in range(self.args.readings - 1):
+                # Only the policies that get a verdict are read again.
+                self._judge_round([self.args.primary],
+                                  [p for p in grown if p["name"] in (final.GRAPH, final.TREE)])
         if self.apis:
             self.apis_read(final.SIMPLE, None)
             for policy in grown:
@@ -333,7 +375,7 @@ def already_read(folder: Path, reading: Reading) -> str | None:
     return None
 
 
-def main(argv: list[str] | None = None) -> int:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--area", required=True)
@@ -346,6 +388,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="The primary reader's votes on the training images under the simple "
                          "question, for the cutoff control. Repeatable.")
     ap.add_argument("--primary", default=LUNA, help="The one reader whose verdict counts.")
+    ap.add_argument("--readings", type=int, default=1, metavar="N",
+                    help="How often the primary reader reads the simple question, the graph, the "
+                         "tree and the true rule (default 1). Everything else is read once.")
+    ap.add_argument("--true-rule", choices=sorted(start_flag.TRUE_RULES), default=None,
+                    help="The hidden-rule test: the primary reader also reads this rule.")
     ap.add_argument("--judges", default=",".join(PANEL))
     ap.add_argument("--apis", default=",".join(DECISIONS))
     ap.add_argument("--concurrency", type=int, default=8)
@@ -354,6 +401,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--allow-spend", action="store_true")
     args = ap.parse_args(argv)
+    if args.readings < 1:
+        ap.error("--readings must be 1 or more")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     if args.live != args.allow_spend or (args.live and not (args.max_cost_usd or 0) > 0):
         print(f"{TAG} --live, --allow-spend and --max-cost-usd go together", file=sys.stderr)
         return 2

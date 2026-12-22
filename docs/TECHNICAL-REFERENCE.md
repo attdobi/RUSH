@@ -28,7 +28,7 @@ The web server reads the run records back for the site's history, audit and grap
 | --- | --- | --- |
 | Judges | GPT-6 Luna (low), Gemini 3.5 Flash-Lite, Claude Haiku 5.5 (low) | A label for each image, with a confidence and a short visible cue |
 | Panel | Code, by majority | One label per image. Without a majority there is no decision. |
-| Drafter | GPT-6.3 Astra (medium) | The wording of one proposed rule. It never scores anything. |
+| Drafter | GPT-6.3 Astra (medium, high in the [growth studies](#studies)) | The wording of one proposed rule. It never scores anything. |
 | Gate | Code (`recall_fpr_rule`) | Whether the rule is kept |
 | Router (trees only) | GPT-6 Luna or Gemini Decision 2, through a Decisions API | Answers to the tree's questions. Code turns the answers into a label. |
 | People | Reviewers and the policy owner | Reference labels, and whether anything is released |
@@ -120,8 +120,8 @@ flowchart TD
 1. **Label.** The panel reads the training batch with the current policy.
 2. **Choose examples.** `majority_first` puts images where most judges agreed on the same wrong label first, then other disagreements. Up to ten of these go to the drafter with up to five images the panel got right.
 3. **Draft.** The drafter sees those images with their reference labels, votes, confidences and reasons, the current validation rates, and the outcome of earlier steps in this run. It never sees a validation image. It returns four short fields: a title, a summary, a rule of at most 60 words, and either the class the cue favors (GenAI) or the pair of digits it separates (MNIST).
-4. **Check the format.** Code rejects rules that mention file details, image size or shape, watermarks, dataset or image IDs, or scores, because those describe the files and not the picture. Code also writes the node's header and link, so the drafter cannot change the graph's structure.
-5. **Screen on training.** The panel relabels the same batch with the rule added. It must fix more images than it breaks, improve recall or FPR, and keep both within tolerance. A failed draft goes back once, with the reason.
+4. **Check the format.** Code rejects rules that mention file details, image size or shape, watermarks, dataset or image IDs, or scores, because those describe the files and not the picture. The drafter is told which word was the problem and answers again. Three refused replies use up one draft. Code also writes the node's header and link, so the drafter cannot change the graph's structure.
+5. **Screen on training.** The panel relabels the same batch with the rule added. It must fix more images than it breaks, improve recall or FPR, and keep both within tolerance. A failed draft goes back once, with the reason. With `--redraft-images N` the drafter also sees up to N training images that its draft broke.
 6. **Validate.** The panel reads the validation images with the rule added, and the gate decides.
 7. **Record.** Kept or not, the step stores the rule, the votes, the changed images, the reason and the cost.
 
@@ -186,7 +186,13 @@ A Decisions API returns a probability for each allowed answer and no written tex
 
 **Growing a tree.** Each step routes a training batch, picks the leaf with the most mistakes and asks the drafter for up to three yes/no questions. The routers answer them on the training images at that leaf. The question that separates the classes best wins (largest drop in Gini impurity), if each side keeps at least three images and the gain beats shuffled labels at 5%, corrected for the number of questions tried. The split then faces the same gate as a graph rule. The limits are a depth of four and 16 leaves, which leaves an MNIST tree at most six learned splits.
 
-With `--training-screen on`, a question must also pass the graph's training check before the gate: on all training images seen so far it fixes more than it breaks, and recall and FPR stay within tolerance. The next draft in the step sees why a question failed. The agreed studies turn it on, and it is off by default.
+**A tree that is compared with a graph.** `--training-screen on` gives the tree the graph's rules of growth. It is off by default, and the agreed studies turn it on.
+
+- A question must also pass the graph's check on the training images: over all of them seen so far it fixes more than it breaks, and recall and FPR stay within tolerance.
+- The step ends with the first question that passes. The next draft after a failure sees why it failed, and with `--redraft-images N` also pictures of images it broke.
+- With a development-only plan, each step reads the same training images as the graph's.
+- Questions obey the graph's wording rules. A refused one is asked again in the same way.
+- The drafter gets no list of example cues, because the graph's drafter gets none.
 
 **MNIST details.** The first question is always sent alone. An unusable digit is asked once more and never guessed. After that the image counts as wrong and reaches no leaf. The run stops if a router leaves out more than 2% of the images, or three in a small set. When two routers disagree, the panel has a tie.
 
@@ -240,7 +246,7 @@ The study appears only when the plan's fingerprint, the image list's hash and th
 - **Stopping and going on.** The first step that fails ends the study. `--resume` continues a stopped one: finished steps stand and the stopped step starts again. Its first try stays on the record with its cost.
 - **The studies.** `baseline` reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset. `hidden-rule`, `mnist-growth` and `genai-growth` each grow graphs and trees and end with a final reading.
 
-**Final reading.** [`run_final_reading.py`](../scripts/run_final_reading.py) takes finished growth runs and has all five models answer the final images under the simple question, the graph's rules and the tree. The simple question is read twice by the judges. The second reading gives the tree its first answers and shows how much answers move by chance. Missing answers are asked once more, then count as wrong. It refuses a run that chose its rules on the final images, and a second reading of the same policies. The record, `data/final-readings/<id>/final.json`, holds every score, the [verdicts](graph-vs-tree-rule.md) and the simple question with a cutoff tuned on training images. Once the reading is complete, `answers.json` beside it holds every answer.
+**Final reading.** [`run_final_reading.py`](../scripts/run_final_reading.py) takes finished growth runs and has all five models answer the final images under the simple question, the graph's rules and the tree. The simple question is read twice by the judges. The second reading gives the tree its first answers and shows how much answers move by chance. With `--readings 5` the primary reader, Luna, does all of this five times. Its verdict uses how often each image was right, and counts chance by request of ten images. In the hidden-rule test Luna also reads the true rule (`--true-rule`). Missing answers are asked once more, then count as wrong. It refuses a run that chose its rules on the final images, and a second reading of the same policies. The record, `data/final-readings/<id>/final.json`, holds every score, the [verdicts](graph-vs-tree-rule.md), the simple question against itself (`same_question_twice`) and the simple question with a cutoff tuned on training images. Once the reading is complete, `answers.json` beside it holds every answer.
 
 **Two separate releases.** Merging to `main` does not update the site. The site runs from its own checkout. `GET /api/build-id` says which build is live.
 
@@ -260,7 +266,7 @@ List prices in USD per million tokens, from [`pricing.py`](../pipeline/providers
 | GPT-6.3 Astra | Drafter | 8.00 | 40.00 |
 | Decisions APIs, both | Tree router | 0.10 | none |
 
-Costs in the records are computed from the token counts each provider reports, including cached tokens and failed replies that were billed. They are estimates and the provider's invoice is final. A five-step study on 200 training images cost $1.89 for GenAI and $1.11 for MNIST. In the GenAI run, about half went to the drafter.
+The drafter may use up to 25,000 tokens for one reply, reasoning included, so a long think does not cut the answer off. Costs in the records are computed from the token counts each provider reports, including cached tokens and failed replies that were billed. They are estimates and the provider's invoice is final. A five-step study on 200 training images cost $1.89 for GenAI and $1.11 for MNIST. In the GenAI run, about half went to the drafter.
 
 **Nothing is spent by default.** Both workers rehearse with offline stand-ins unless given `--live --allow-spend`. Trees and forests also require `--max-cost-usd`, which is checked before each call, and `--estimate` prints the worst case without calling anything. The graph worker takes the same option and checks it before each reading and each draft, so the last one can pass the cap. Without it, only the number of steps and images bounds the spend.
 
@@ -301,9 +307,9 @@ Tests that need the private plans are skipped in a public clone. After editing p
 
 ## 12. Known limits
 
-- **Too few validation images.** At about 97% correct, 200 images leave almost nothing to fix. The [results report](RESULTS-2026-12-22.md) recommends a task where a written policy matters, or about 1,000 validation images. Plans with 1,000 can be built, and no growth run has used them yet.
+- **Too few validation images.** At about 97% correct, 200 images leave almost nothing to fix. The [results report](RESULTS-2026-12-22.md) recommends a task where a written policy matters, or about 1,000 validation images. The [baseline](../EXPERIMENTS.md#baseline-on-1000-images--22-december-2026) has read 1,000. No growth run has used them yet.
 - **Repeated validation.** Every run reads the same 200 images. A fresh start stops rules carrying over, but the people and models designing the next study have still seen the earlier results. Final claims need untouched images.
-- **Noise.** Rereading an unchanged policy moves some answers. The second look covers only the images that changed, so noise on the others stays unmeasured.
+- **Noise.** Rereading an unchanged policy moves some answers. In the baseline, Luna changed 73 of 1,000 on the same photos and question. The checks on training images and at the gate can therefore pass a rule that does nothing. The gate's second look covers only the images that changed, so noise on the others stays unmeasured.
 - **Self-reported confidence.** Judges state their own confidence. It is used only to rank examples and is not a calibrated probability.
 - **Shared sources.** Training and validation images come from the same three GenAI collections. The results say nothing yet about a new image generator.
 - **Trees cannot be started from the site,** and the MNIST ten-way tree has no paid measurement yet.

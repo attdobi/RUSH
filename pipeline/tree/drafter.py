@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
 from pipeline.experiment import start_flag
+from pipeline.experiment.start_empty import wording_problem
 from pipeline.tree.drafter_quality import (
     QUESTION_BANK_GUIDANCE,
     feedback_guidance,
@@ -138,9 +139,14 @@ def label_leak_reason(question: str, *, area: str, classes: Sequence[str]) -> st
     return None
 
 
-def drafter_system_prompt(*, area: str, max_candidates: int, feedback: bool = False) -> str:
+def drafter_system_prompt(*, area: str, max_candidates: int, feedback: bool = False,
+                          name_cues: bool = True) -> str:
+    """``name_cues=False`` leaves out the example cues, which a graph drafter doesn't get."""
     guidance = {"MNIST_Digits": MNIST_QUESTION_GUIDANCE,
                 "Flagged_Digits": FLAG_QUESTION_GUIDANCE}.get(area, GENAI_QUESTION_GUIDANCE)
+    if not name_cues and area != "Flagged_Digits":
+        # Both arms read start_flag.TASK as it is. Its brackets hold the labels, not cues.
+        guidance = re.sub(r" \([^()]*\)\.", ".", guidance)
     if feedback:
         # With the drafter fixes on, questions about the image file are
         # refused at parse time, so the hint list must not suggest one.
@@ -174,6 +180,8 @@ def build_question_messages(
     tried_questions: Sequence[Mapping[str, Any]] | None = None,
     contrast_pairs: Sequence[Mapping[str, Any]] | None = None,
     question_bank: Sequence[Mapping[str, Any]] | None = None,
+    broken_examples: Sequence[Mapping[str, Any]] | None = None,
+    name_cues: bool = True,
 ) -> list[dict[str, Any]]:
     """The drafter packet for one leaf.
 
@@ -205,6 +213,10 @@ def build_question_messages(
     this leaf) adds ``question_bank_at_this_leaf`` and
     ``QUESTION_BANK_GUIDANCE``: the drafter is asked for what the bank
     misses.
+
+    ``broken_examples`` are training images that a question of this step broke
+    (``broken_by``). Their pictures are part of ``images``. ``name_cues`` is
+    for ``drafter_system_prompt``.
     """
     leaf = tree.node(leaf_id)
     payload: dict[str, Any] = {
@@ -236,6 +248,8 @@ def build_question_messages(
     }
     if any(e.get("judges") for e in examples):
         payload["judge_output"] = JUDGE_OUTPUT_NOTE
+    if broken_examples:
+        payload["broken_examples"] = [dict(e) for e in broken_examples]
     if tried_here:
         payload["questions_already_tried_at_this_leaf"] = list(dict.fromkeys(tried_here))
     if previous_attempts:
@@ -250,7 +264,7 @@ def build_question_messages(
     if contrast_pairs:
         payload["contrast_pairs"] = [dict(pair) for pair in contrast_pairs]
     system_text = drafter_system_prompt(area=tree.area, max_candidates=max_candidates,
-                                        feedback=feedback)
+                                        feedback=feedback, name_cues=name_cues)
     if feedback:
         system_text += "\n\n" + feedback_guidance(tree.area)
     if question_bank:
@@ -266,7 +280,8 @@ def build_question_messages(
         )},
     ]
     for image in images:
-        pair_note = f" (pair {image['pair']})" if image.get("pair") is not None else ""
+        pair_note = (f" (pair {image['pair']})" if image.get("pair") is not None else
+                     " (broken by an earlier question)" if image.get("broken_by") else "")
         parts.append({"type": "text", "text": (
             f"example {image.get('image_id')} — true label: {image.get('truth')}{pair_note}"
         )})
@@ -312,6 +327,7 @@ def parse_candidates(
     already_tried: Sequence[str] = (),
     forbidden_terms: Sequence[str] = (),
     reject_format_cues: bool = False,
+    wording_of: str | None = None,
 ) -> tuple[list[Candidate], list[dict[str, str]]]:
     """Parse the drafter's JSON into candidates.
 
@@ -321,7 +337,8 @@ def parse_candidates(
 
     ``forbidden_terms`` are strings a question must not contain: the caller
     passes the ids of the example items it showed the drafter, so a question
-    can never single out one training item by name.
+    can never single out one training item by name. ``wording_of`` applies
+    the graph's wording rules for that area (``start_empty.wording_problem``).
     """
     obj = _loads_object(raw)
     entries = obj.get("candidates") if isinstance(obj, dict) else obj
@@ -357,6 +374,8 @@ def parse_candidates(
             reason = "names a specific training item"
         elif reject_format_cues and format_cue_reason(text):
             reason = format_cue_reason(text)
+        elif wording_of and wording_problem(text, area=wording_of):
+            reason = wording_problem(text, area=wording_of)
         elif not allow_label_questions:
             reason = label_leak_reason(text, area=tree.area, classes=tree.classes)
         if reason:

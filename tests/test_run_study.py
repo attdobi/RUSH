@@ -127,6 +127,25 @@ def test_a_failed_step_or_a_spent_cap_ends_the_study(runner, change, reason, sta
     assert state["cost_usd_total"] == runner.graph_cost
 
 
+@pytest.mark.parametrize("kind, ending, reason", [
+    ("graph", dict(status="stopped", stop_reason="cost_cap"), "cost_cap"),
+    ("tree", dict(status="stopped_budget"), "cost_cap"), ("tree", dict(status="failed"), "step_failed"),
+    ("final", dict(status="stopped", stop_reason="cost_cap"), "cost_cap")])
+def test_a_step_that_ran_out_of_money_says_so(runner, monkeypatch, kind, ending, reason):
+    """The site then shows the day's limit as the reason, and not a fault."""
+    runner.study = {**runner.study, "steps": [
+        {**step, "kind": kind, "policies": {}} for step in runner.study["steps"]]}
+    ended = {**ending, "cycles": [], "spend": _spent(3.9).block(), "cost_usd_total": 3.9,
+             "primary_reader": None, "comparisons": {}, "same_question_twice": {}, "results": [], "reading_id": "r"}
+    monkeypatch.setattr(run_study, "_read", lambda _: ended)
+    monkeypatch.setattr(run_study, "mint_tree_experiment_id", lambda: "texp")
+    (run_study.tree_experiments_root(run_study.ROOT) / "texp").mkdir(parents=True)
+    (run_study.tree_experiments_root(run_study.ROOT) / "texp/experiment.json").write_text("{}")
+    runner._call = lambda argv: (1, json.dumps(dict(
+        experiment_id="exp-20261222T000000-aaaaaa", reading_id="final-1")))
+    assert runner.run() == 1 and runner.state["stop_reason"] == reason
+
+
 def test_unanswered_images_do_not_fail_a_direct_reading(runner):
     runner.codes = [0, run_study.DIRECT_UNANSWERED]
     assert runner.run() == 0
@@ -237,7 +256,7 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
         dict(kind="tree", id="tree", area=AREA, plan="p.json", title="c", evidence=["start"],
              start=["start", "graph"], models=PANEL[:1]),
         dict(kind="final", area=AREA, plan="p.json", title="d", group="Rule 1", tune=["start"],
-             policies=dict(graph="graph", tree="tree"))]
+             policies=dict(graph="graph", tree="tree"), options=["--readings", "5"])]
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)
     job._spent_today = lambda: 0
     commands = []
@@ -277,10 +296,12 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
         else:
             path = tmp_path / "data/final-readings/final-1/final.json"
             path.parent.mkdir(parents=True)
-            row = dict(reader=PANEL[0], n=10, missing=1, recall=.6, fpr=.1)
+            row = dict(reader=PANEL[0], n=10, missing=1, recall=.6, fpr=.1, readings=5)
             path.write_text(json.dumps(dict(
                 area=AREA, cost_usd_total=.5, spend=spend, primary_reader=PANEL[0], policies=[],
                 verdicts={"graph against tree": {"verdict": "better"}}, cutoff=None,
+                same_question_twice={PANEL[0]: {"p": .4}},
+                comparisons={PANEL[0]: {"graph against tree": {"fixed": 3}}, "other": {}},
                 changed_on_second_reading={PANEL[0]: 4}, results=[
                     {**row, "policy": "simple question", "right": 6},
                     {**row, "policy": "simple question, second reading", "right": 5},
@@ -306,6 +327,10 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
     assert growth["before"][PANEL[0]]["right"] == 5 and growth["after"][PANEL[0]]["right"] == 7
     assert "panel" not in growth["after"]
     assert state["steps"][3]["final"]["verdicts"]["graph against tree"]["verdict"] == "better"
+    assert state["steps"][3]["final"]["comparisons"] == {"graph against tree": {"fixed": 3}}
+    assert state["steps"][3]["final"]["same_question_twice"] == {"p": .4}
+    assert value(last, "--readings") == ["5"]
+    assert {r["readings"] for r in state["results"]} == {5}
     rows = [(r["policy"], r["reading"], r["changed"]) for r in state["results"]]
     assert rows == [("simple question", 1, None), ("simple question", 2, 4), ("graph", 1, None)]
     assert {(r["images"], r["group"], r["step"], r["unanswered"]) for r in state["results"]} == {
@@ -338,6 +363,12 @@ def test_every_listed_study_is_runnable():
             elif step["kind"] == "final":
                 assert set(step["policies"].values()) <= set(earlier)
                 assert run_final_reading.LUNA == PANEL[0]
+                args = run_final_reading.parse_args(run_study.final_command(
+                    step, *files, policies={}, tune=[], **common)[3:])
+                # Digits have no verdict, so one reading is enough there.
+                assert args.readings == (1 if step["area"] == AREA else 5)
+                assert (args.true_rule is not None) == (step["area"] == "Flagged_Digits")
+                assert args.true_rule is None or args.true_rule in step["plan"]
 
 
 def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
@@ -358,6 +389,9 @@ def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
                 tree, key="k", evidence=[], start=[], **files)[3:])
             assert (g.k_max, g.batch_n, g.seed) == (t.k_max, t.batch_n, t.seed)
             assert g.draft_attempts == t.refine_rounds + 1 and t.candidates == 1 and not t.carry_over
+            assert g.redraft_images == t.redraft_images == 4
+            assert g.drafter_model == t.drafter_model and g.drafter_effort == t.drafter_effort == "high"
+            assert g.gate_reask == t.gate_reask and g.gate_flip_alpha == t.gate_flip_alpha
             assert g.screen_scope == "seen" and g.drafter_feedback == t.drafter_feedback == "on"
             assert g.draft_screen == t.training_screen == "on"
             assert g.aligned_mode == t.examples_mode == "contrast"

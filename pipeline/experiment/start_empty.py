@@ -54,14 +54,56 @@ REPAIR = (
     "metadata, identifiers, filenames, scores, markup or formatting cues."
 )
 
-_FORBIDDEN = re.compile(
-    r"[<>\[\]{}@/\x60\\#%]|https?:|\b(?:GA|MD|FD)\.|\b(?:img|sample|anchor|image|item)[ _-]?\d+\b|"
+_HANDLE = re.compile(r"\b(?:GA|MD|FD)\.|\b(?:img|sample|anchor|image|item)[ _-]?\d+\b", re.I)
+_MARKUP = re.compile(r"[<>\[\]{}@\x60\\]|https?:", re.I)
+_FILE = re.compile(
     r"\b(?:metadata|exif|filename|file[ -]?(?:size|type|format|name)|pixels?|resolution|"
     r"dimensions?|aspect[ -]?ratio|jpeg|png|webp|watermark|conf_score|confidence score|"
     r"batch|dataset|sample id|image id)\b|\b\d+\s*[x×]\s*\d+|\b\d+\s*px\b|"
     r"\bsquare[ -](?:frame|framing|image|crop|format|canvas|photo|picture)s?\b|"
     r"\b(?:frame|image|photo|picture|crop|canvas)s?\s+(?:is|are)\s+(?:a\s+)?square\b|\b1\s*:\s*1\b", re.I,
 )
+# The hidden-rule digits are all cut the same way, so no word about the file can give a label away.
+_FILE_WORDS_ALLOWED = ("Flagged_Digits",)
+
+
+def wording_problem(text: str, *, area: str) -> str | None:
+    """Why a graph rule or a tree question may not say this, or ``None``. Both arms use it."""
+    if _HANDLE.search(text):
+        return "it names a single image or node"
+    if found := _MARKUP.search(text):
+        return f"it uses {found[0]!r}, and only plain sentences are allowed"
+    if area in _FILE_WORDS_ALLOWED:
+        return None
+    if found := _FILE.search(text):
+        return f"it says {found[0]!r}. Describe what the image shows, not its file or its batch"
+    if area == "Generative_AI":
+        from pipeline.tree.drafter_quality import format_cue_reason
+
+        return format_cue_reason(text)
+    return None
+
+
+def reply_problem(doc: dict[str, str], limits: dict[str, int], *, area: str,
+                  reserved: Iterable[str] = ()) -> str | None:
+    """What is wrong with the fields of a draft, in words its writer can act on.
+
+    A word may be quoted back. An image ID never is.
+    """
+    for key, limit in limits.items():
+        if not rule_focus._line(doc[key], limit):
+            return (f"{key} has {len(doc[key])} characters, the limit is {limit}"
+                    if isinstance(doc[key], str) and len(doc[key]) > limit
+                    else f"{key} must be one line of text")
+    if (words := len(doc["rule"].split())) > 60:
+        return f"the rule has {words} words, the limit is 60"
+    if doc["rule"].strip().startswith(("---", "~~~", "#")) or ":" in doc["title"]:
+        return "the title and the rule must be plain sentences without a colon in the title"
+    prose = {key: doc[key] for key in ("summary", "title", "rule")}
+    if any(i.casefold() in text.casefold() for i in reserved for text in prose.values()):
+        return "it names a single image"
+    return next((f"in the {key}, {why}" for key, text in prose.items()
+                 if (why := wording_problem(text, area=area))), None)
 
 
 def parse(raw: str, *, base_dir: Path, reserved: Iterable[str] = (), prefix: str = "GA",
@@ -75,19 +117,17 @@ def parse(raw: str, *, base_dir: Path, reserved: Iterable[str] = (), prefix: str
     except (TypeError, ValueError, RecursionError):
         raise ValueError(REPAIR) from None
     limits = {"summary": 140, "title": 80, "rule": 750, "polarity": 8}
-    if (not isinstance(doc, dict) or doc.keys() != limits.keys()
-            or any(not rule_focus._line(doc[k], n) for k, n in limits.items())):
+    if not isinstance(doc, dict) or doc.keys() != limits.keys():
         raise ValueError(REPAIR)
-    summary, title, rule, polarity = (doc[k].strip() for k in limits)
-    if (polarity not in ("positive", "negative") or len(rule.split()) > 60
-            or any(_FORBIDDEN.search(t) for t in (summary, title, rule))
-            or not title[0].isalpha() or ":" in title or rule.startswith(("---", "~~~"))):
-        raise ValueError(REPAIR)
-
     ids = {i for i in reserved if isinstance(i, str) and i}
-    prose = "\n".join((summary, title, rule)).casefold()
-    if any(i.casefold() in prose for i in ids):
-        raise ValueError(REPAIR)
+    problem = reply_problem(doc, limits, area=area, reserved=ids)
+    if not problem and doc["polarity"].strip() not in ("positive", "negative"):
+        problem = "polarity must be positive or negative"
+    if not problem and not doc["title"].strip()[0].isalpha():
+        problem = "the title must start with a letter"
+    if problem:
+        raise ValueError(f"{problem}. {REPAIR}")
+    summary, title, rule, polarity = (doc[k].strip() for k in limits)
 
     existing = {path.name.casefold() for path in base_dir.glob("*.md")}
     start = prefix.casefold()

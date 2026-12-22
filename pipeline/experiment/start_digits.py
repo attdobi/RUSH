@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from pipeline import rule_focus
-from pipeline.experiment.start_empty import _FORBIDDEN
+from pipeline.experiment.start_empty import reply_problem
 
 
 def _node(key, title, kind, parent, edges, polarity="mixed"):
@@ -57,18 +57,15 @@ def _fields(raw: str, reserved):
     except (TypeError, ValueError, RecursionError):
         raise ValueError(REPAIR) from None
     fields = {"pair": 2, "title": 80, "summary": 140, "rule": 750}
-    if (not isinstance(doc, dict) or doc.keys() != fields.keys()
-            or any(not rule_focus._line(doc[k], limit) for k, limit in fields.items())):
-        raise ValueError(REPAIR)
-    pair, title, summary, rule = (doc[k].strip() for k in fields)
-    if (not re.fullmatch("[0-9]{2}", pair) or pair[0] >= pair[1] or len(rule.split()) > 60
-            or any(not re.search(rf"\b{digit}\b", rule) for digit in pair)
-            or any(_FORBIDDEN.search(t) for t in (title, summary, rule))
-            or not title[0].isalnum() or ":" in title or rule.startswith(("---", "~~~"))):
+    if not isinstance(doc, dict) or doc.keys() != fields.keys():
         raise ValueError(REPAIR)
     ids = {i for i in reserved if isinstance(i, str) and i}
-    prose = "\n".join((summary, title, rule)).casefold()
-    if any(i.casefold() in prose for i in ids):
+    if problem := reply_problem(doc, fields, area="MNIST_Digits", reserved=ids):
+        raise ValueError(f"{problem}. {REPAIR}")
+    pair, title, summary, rule = (doc[k].strip() for k in fields)
+    if (not re.fullmatch("[0-9]{2}", pair) or pair[0] >= pair[1]
+            or any(not re.search(rf"\b{digit}\b", rule) for digit in pair)
+            or not title[0].isalnum()):
         raise ValueError(REPAIR)
     return pair, title, summary, rule, ids
 

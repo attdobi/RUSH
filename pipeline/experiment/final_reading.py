@@ -2,12 +2,14 @@
 
 Pure functions over answers that other runs already recorded. The runs are
 made by ``scripts/run_final_reading.py`` and the verdict comes from
-``pipeline.experiment.verdict``. A missing answer is wrong everywhere, as in
+``pipeline.experiment.verdict``. The primary reader may answer every image
+several times under each policy. A missing answer is wrong everywhere, as in
 the verdict: a missed positive, or a false alarm on a negative image.
 """
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from statistics import fmean
 from typing import Any
 
 from pipeline.experiment import verdict
@@ -20,10 +22,14 @@ from pipeline.tree.trace import hard_label
 SIMPLE, SIMPLE_AGAIN = "simple question", "simple question, second reading"
 TUNED = "simple question, tuned cutoff"
 GRAPH, TREE = "graph", "tree"
+# The hidden-rule test only: what the primary reader does when it is told the rule.
+TRUE_RULE = "the true rule, written by hand"
 # The three questions that get a verdict.
 MAIN = (f"{GRAPH} against {SIMPLE}", f"{TREE} against {SIMPLE}", f"{GRAPH} against {TREE}")
 
 Answers = dict[str, str]
+# The images of each request, together.
+Requests = Sequence[Sequence[str]]
 # A label no task has, so that a missing answer can never count as right.
 _MISSING = "__missing__"
 
@@ -88,6 +94,18 @@ def score(answers: Mapping[str, str], truth: Mapping[str, str], task: ScoringTas
             "fpr": round(alarms / len(negative), 6)}
 
 
+def average(readings: Sequence[Mapping[str, str]], truth: Mapping[str, str], task: ScoringTask
+            ) -> dict[str, Any]:
+    """The average reading. Counts stay whole images. The ``_each`` lists have one entry per reading."""
+    each = [score(answers, truth, task) for answers in readings]
+    row = {}
+    for key, first in each[0].items():
+        mean = fmean(one[key] for one in each)
+        row[key] = round(mean) if isinstance(first, int) else round(mean, 6)
+    return {**row, "readings": len(each),
+            **{f"{key}_each": [one[key] for one in each] for key in ("right", "recall", "fpr")}}
+
+
 def tune_cutoff(scores: Mapping[str, float], truth: Mapping[str, str], task: ScoringTask
                 ) -> dict[str, Any]:
     """The cutoff control. It must be tuned on training images, never on the ones it is scored on."""
@@ -102,54 +120,61 @@ def at_cutoff(scores: Mapping[str, float], cut: float, task: ScoringTask) -> Ans
     return {i: str(task.positive_class) if p >= cut else negative for i, p in scores.items()}
 
 
-def _compare(truth, before, after, task) -> dict[str, Any]:
-    if task.positive_class is not None:
-        return verdict.compare(truth, before, after, positive=task.positive_class)
-    ok = {i: (before.get(i) == label, after.get(i) == label) for i, label in truth.items()}
-    fixed, broken = (sum(pair == want for pair in ok.values())
-                     for want in ((False, True), (True, False)))
-    return {"n": len(truth), "right_before": sum(b for b, _ in ok.values()),
-            "right_after": sum(a for _, a in ok.values()), "fixed": fixed, "broken": broken,
-            "p": verdict.exact_p(fixed, broken)}
+def _compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence[Answers],
+             task: ScoringTask, requests: Requests | None) -> dict[str, Any]:
+    """A reading that was stopped can hold more readings of one policy. Compare as many of each."""
+    both = min(len(before), len(after))
+    return verdict.compare(truth, before[:both], after[:both], positive=task.positive_class,
+                           requests=requests)
 
 
-def comparisons(truth: Mapping[str, str], by_policy: Mapping[str, Mapping[str, str]],
-                task: ScoringTask) -> dict[str, dict[str, Any]]:
+def comparisons(truth: Mapping[str, str], by_policy: Mapping[str, Sequence[Answers]],
+                task: ScoringTask, requests: Requests | None = None) -> dict[str, dict[str, Any]]:
     """Every policy this reader has read against the simple question, and graph against tree."""
     pairs = {f"{policy} against {SIMPLE}": (SIMPLE, policy)
              for policy in by_policy if policy not in (SIMPLE, SIMPLE_AGAIN)}
     pairs[MAIN[-1]] = (TREE, GRAPH)
-    return {name: _compare(truth, by_policy[before], by_policy[after], task)
+    return {name: _compare(truth, by_policy[before], by_policy[after], task, requests)
             for name, (before, after) in pairs.items() if before in by_policy and after in by_policy}
 
 
-def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Mapping[str, str]]], *,
-              task: ScoringTask, primary: str | None = None, tuned: Answers | None = None,
-              grew: Mapping[str, bool] | None = None,
+def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answers]], *,
+              task: ScoringTask, primary: str | None = None, tuned: Sequence[Answers] = (),
+              grew: Mapping[str, bool] | None = None, requests: Mapping[str, Requests] | None = None,
               max_loss: float = verdict.MAX_LOSS) -> dict[str, Any]:
     """Rows, comparisons and verdicts for ``(policy, reader, answers)`` readings.
 
+    A policy and reader that come up again are a further reading. ``tuned`` holds
+    the primary reader's simple question at the tuned cutoff, one per reading.
     Only ``primary``, the reader named before the runs, gets verdicts, and only
     on a yes/no task. Everyone else's comparisons are secondary: counts and
     intervals. ``grew`` says whether each arm kept a rule. An arm that did not
-    is not read, and its verdict is "did not grow". ``max_loss`` is the largest
-    drop on one rate that a winner may have, and 1 leaves only the sign test.
+    is not read, and its verdict is "did not grow". ``requests`` has, for each
+    reader that reads several images at once, the images that go together.
+    ``max_loss`` is the largest drop on one rate that a winner may have, and 1
+    leaves only the p value.
+
+    ``same_question_twice`` puts the simple question against itself. A small p
+    value there means that whole readings drift, and then no verdict is safe.
     """
-    by_reader: dict[str, dict[str, Mapping[str, str]]] = {}
-    rows = []
+    requests = requests or {}
+    by_reader: dict[str, dict[str, list[Answers]]] = {}
+    rows = {}
     for policy, reader, answers in readings:
-        if policy in by_reader.setdefault(reader, {}):
-            raise ValueError(f"{reader} read the {policy} twice")
-        by_reader[reader][policy] = answers
-        rows.append({"policy": policy, "reader": reader, **score(answers, truth, task)})
-    if tuned is not None:
-        rows.append({"policy": TUNED, "reader": primary, **score(tuned, truth, task)})
+        by_reader.setdefault(reader, {}).setdefault(policy, []).append(answers)
+        rows[policy, reader] = by_reader[reader][policy]
+    if tuned:
+        rows[TUNED, primary] = tuned
     out: dict[str, Any] = {
-        "results": rows,
-        "comparisons": {reader: comparisons(truth, policies, task)
+        "results": [{"policy": policy, "reader": reader, **average(answers, truth, task)}
+                    for (policy, reader), answers in rows.items()],
+        "comparisons": {reader: comparisons(truth, policies, task, requests.get(reader))
                         for reader, policies in by_reader.items()},
         "changed_on_second_reading": {
-            reader: sum(p[SIMPLE].get(i) != p[SIMPLE_AGAIN].get(i) for i in truth)
+            reader: sum(p[SIMPLE][0].get(i) != p[SIMPLE_AGAIN][0].get(i) for i in truth)
+            for reader, p in by_reader.items() if SIMPLE in p and SIMPLE_AGAIN in p},
+        "same_question_twice": {
+            reader: _compare(truth, p[SIMPLE], p[SIMPLE_AGAIN], task, requests.get(reader))
             for reader, p in by_reader.items() if SIMPLE in p and SIMPLE_AGAIN in p},
         "verdicts": None,
     }
@@ -161,9 +186,9 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Mappi
             if not kept and arm in (GRAPH, TREE):
                 out["verdicts"][f"{arm} against {SIMPLE}"] = {
                     "verdict": "did not grow", "why": "the run kept no rule"}
-        if tuned is not None:
+        if tuned:
             # Not part of the family: could a cutoff alone have done it?
             out["against_tuned_cutoff"] = {
-                arm: _compare(truth, tuned, by_reader[primary][arm], task)
+                arm: _compare(truth, tuned, by_reader[primary][arm], task, requests.get(primary))
                 for arm in (GRAPH, TREE) if arm in by_reader.get(primary, {})}
     return out
