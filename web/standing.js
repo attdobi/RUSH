@@ -28,9 +28,17 @@
   const beaten = (won) => (won.length ? `A learned ${won.join(' and a learned ')} beat it in the newest test.` : 'No learned rule has beaten it yet.');
 
   function lineHtml(base, grown) {
-    if (!base) return '';
+    if (!base) return grown ? (grown.won.length ? `A learned ${grown.won.join(' and a learned ')} beat the simple question in the newest test.` : 'No learned rule has beaten the simple question yet.') : '';
     const { right, n } = base.panel;
     return `The simple question gets <b>${count(right)} of ${count(n)}</b> new ${noun} right. ${beaten(grown ? grown.won : [])}`;
+  }
+
+  // The newest final reading can belong to another dataset. It is named here, so it is not missed.
+  function elsewhereHtml(records) {
+    const record = records.find((r) => r.steps.some((s) => s.final));
+    const areas = (record?.steps || []).filter((s) => s.final).map((s) => s.area);
+    return !areas.length || areas.includes(here) ? ''
+      : `<p class="standing-elsewhere">Newest study, ${esc(day(record.started_at))}: <a href="?${window.rushAreaQuery(areas[0])}#findings">${esc(record.title)} <span aria-hidden="true">→</span></a></p>`;
   }
 
   function growthHtml({ record, steps, won }) {
@@ -59,9 +67,10 @@
     const done = (data?.records || []).filter((r) => r.status === 'completed');
     const base = baseline(done), grown = growth(done);
     const line = document.getElementById('introStanding'), top = document.getElementById('studyStanding');
-    if (line) { line.innerHTML = lineHtml(base, grown); line.hidden = !base; }
+    if (line) { line.innerHTML = lineHtml(base, grown); line.hidden = !line.innerHTML; }
     if (!top) return;
-    top.innerHTML = [grown && growthHtml(grown), base && baselineHtml(base)].filter(Boolean).map((part) => `<article>${part}</article>`).join('');
-    top.hidden = !base && !grown;
+    top.innerHTML = elsewhereHtml(done) + [grown && growthHtml(grown), base && baselineHtml(base)].filter(Boolean)
+      .map((part) => `<article>${part}</article>`).join('');
+    top.hidden = !top.innerHTML;
   });
 })();

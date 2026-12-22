@@ -13,7 +13,8 @@ const grown = (comparisons, extra = {}) => ({ study_id: 'study-2', title: 'Hidde
 
 async function page(records) {
   const line = { innerHTML: '', hidden: false }, top = { innerHTML: '', hidden: true };
-  const window = { rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushStudies: Promise.resolve(records && { records }) };
+  const window = { rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushAreaQuery: (area) => `area=${area}`,
+    rushStudies: Promise.resolve(records && { records }) };
   const scope = { window, Intl, document: { getElementById: (id) => ({ introStanding: line, studyStanding: top }[id]) } };
   for (const name of ['study-format.js', 'study-verdicts.js', 'standing.js']) runInNewContext(source(name), scope);
   await new Promise((resolve) => setImmediate(resolve));
@@ -43,7 +44,14 @@ test('a finished growth study leads, and only a win beyond chance counts as one'
 test('a study with several rules is headed by its question', async () => {
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 } } }, { group: 'Rule 1' })]);
   assert.match(top.innerHTML, /<h2>Hidden rule: can it be learned\?<\/h2>.*<h3>Rule 1<\/h3>/s);
-  assert.equal(line.hidden, true, 'no baseline, no number to beat');
+  assert.equal(line.innerHTML, 'A learned graph beat the simple question in the newest test.', 'no baseline, no number to beat');
+});
+
+test('a newer study of another dataset is named above the results of this one', async () => {
+  const other = grown({ verdicts: {} }, { area: 'Flagged_Digits' });
+  const { line, top } = await page([other, baseline]);
+  assert.match(top.innerHTML, /^<p[^>]*>Newest study, Dec 23, 2026: <a href="\?area=Flagged_Digits#findings">Hidden rule: can it be learned\?.*The number to beat/s);
+  assert.match(line.innerHTML, /No learned rule has beaten it yet/);
 });
 
 test('unfinished studies and a missing server leave both places empty', async () => {

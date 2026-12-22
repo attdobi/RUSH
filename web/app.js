@@ -1828,8 +1828,6 @@ function applyDemoChrome() {
   // Support the prominent segmented demo control.
   const selector = document.getElementById('demoSelector');
   if (selector) {
-    // The hidden-rule test is a second question on the digits, so it is named here while it is open.
-    if (demo.task && 'options' in selector) selector.add(new Option('Digits: hidden rule', demo.task));
     if ('value' in selector) selector.value = demo.task || demo.id;
     selector.querySelectorAll('[data-demo-id]').forEach(button => {
       const active = button.dataset.demoId === demo.id;
@@ -1860,13 +1858,16 @@ function bindDemoSelector() {
   if (!selector) return;
   // Segmented buttons are the primary UI; keep a select fallback for older
   // markup or test fixtures.
-  const activateDemo = id => {
+  const activateDemo = choice => {
+    // The hidden-rule test is a second question on the digits.
+    const [id, task] = choice === 'flag' ? ['mnist', 'flag'] : [choice];
     if (!window.RUSH_DEMOS || !window.RUSH_DEMOS[id]) return;
     try { window.localStorage.setItem('rush_active_demo', id); } catch (error) { /* ignore */ }
     const url = new URL(window.location.href);
     url.searchParams.set('demo', id);
     // These name a run or a question of the dataset being left.
     for (const name of ['task', 'run', 'tree']) url.searchParams.delete(name);
+    if (task) url.searchParams.set('task', task);
     window.location.href = url.toString();
   };
   selector.addEventListener('click', event => {
