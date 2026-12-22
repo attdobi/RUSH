@@ -7,7 +7,8 @@ from collections import Counter
 import pytest
 
 from pipeline import experiment as exp
-from pipeline.scoring.tasks import GENAI_BINARY
+from pipeline.experiment import judge_pass
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 from pipeline.tree import growth
 from pipeline.tree.answers import FakeRouter
 from pipeline.tree.model import DecisionTree, depth_of
@@ -230,28 +231,105 @@ def test_growth_stops_at_the_depth_limit_and_says_so(tmp_path):
     _, state, seen = _tree(tmp_path, (HINT,), (PIN,), k_max=3, max_depth=2, batch_n=30)
     one, *later = state["cycles"][1:]
     assert one["status"] == "stacked" and len(seen) == 1
-    assert {c["note"] for c in later} == {"every branch with 6 mistakes that repeat was already 2 questions deep"}
+    assert {c["note"] for c in later} == {
+        "every branch with repeated mistakes in 6 requests was already 2 questions deep"}
     assert state["growth_stopped"] == f"From iteration 2 on, {later[0]['note']}."
 
 
 def test_a_tree_without_enough_repeated_mistakes_costs_no_draft(tmp_path):
     _, state, seen = _tree(tmp_path, (PIN,), min_mistakes=100)
     assert not seen and not state["n_accepted"]
-    assert state["growth_stopped"] == ("From iteration 1 on, no branch held 100 mistakes that repeat "
-                                       "in every reading.")
+    assert state["growth_stopped"] == ("From iteration 1 on, no branch held repeated mistakes in 100 "
+                                       "requests of ten images.")
     assert state["cycles"][1]["repeated_mistakes_at"]["r.n"] < 100
+
+
+def test_mistakes_that_share_a_request_count_once(tmp_path):
+    # The chance test counts a request once, so 20 mistakes in 8 requests are 8 chances to show a gain.
+    _, state, seen = _tree(tmp_path, (PIN,), k_max=1, min_mistakes=9)
+    assert not seen and state["cycles"][1]["repeated_mistakes_at"]["r.n"] > 9
+    _, state, seen = _tree(tmp_path / "eight", (PIN,), k_max=1, min_mistakes=8)
+    assert len(seen) == 1 and state["cycles"][1]["splits"][0]["repeated_mistakes"]["in_requests"] == 8
+
+
+# Half of the eights are misread: some as a 0, some as a 2, some as a 9.
+LOOPS = "Does the ink form two closed loops?"
+MISREAD = {0: "0", 2: "2", 4: "9"}
+
+
+def _digits(tmp_path, *rounds, **settings):
+    plan, truth, images = _world(classes=tuple("0123456789"), dev=70, fit_n=300, gate_n=300,
+                                 validation_n=20, area="MNIST_Digits")
+    asked = Counter()
+
+    def says(model, image, question):
+        label = truth[image.image_id]
+        read = MISREAD.get(int(image.image_id[-3:]) % 6, label) if label == "8" else label
+        if question.options:
+            return read
+        asked[question.text, read] += 1
+        return label == "8"
+
+    drafter = _drafter_sequence(*rounds)
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, drafter=drafter, models=["m1"],
+                   routers=[FakeRouter("m1", strategy=says)], init_tree=cli.simple_mnist_tree(),
+                   task=MNIST_MULTICLASS, **{**GROWN, "k_max": 1, "batch_n": 300, "first_batch_n": 300,
+                                             "min_mistakes": 2, "refine_rounds": 0, **settings})
+    return crank, crank.run(), drafter.seen, asked
+
+
+def test_a_question_is_asked_in_every_branch_where_it_corrects_answers(tmp_path):
+    crank, state, seen, asked = _digits(tmp_path, (LOOPS,), every_branch=True)
+    (split,) = state["cycles"][1]["splits"]
+    first, *others = [split["leaf_id"], *split["chosen"]["also_at"]]
+    assert split["status"] == "accepted" and {first, *others} == {"r.0", "r.2", "r.9"}
+    assert split["learned"] == [{
+        "kind": "question", "question": LOOPS, "question_id": split["chosen"]["question_id"],
+        "leaf_id": first, "yes_label": "8", "no_label": first[-1], "also_at": others, "accepted": True}]
+    assert crank.tree.n_leaves == 13
+    for node_id in (first, *others):
+        node = crank.tree.node(node_id)
+        assert node.question == LOOPS and node.provenance.get("written_for") == (None if node_id == first else first)
+        assert [crank.tree.node(f"{node_id}.{branch}").label for branch in "yn"] == ["8", node_id[-1]]
+    # One check for all of them. Every misread eight is right now.
+    check = split["candidates"][0]["extra"]["training_check"]
+    wrong = [i for i in crank._seen if crank.truth[i] == "8" and int(i[-3:]) % 6 in MISREAD]
+    assert sorted(check["good_ids"]) == sorted(wrong) and not check["bad_ids"]
+    assert split["gate"]["recall_after"] == 1
+    # Branches without a misread eight were never asked, and the drafter knows the rule.
+    assert {read for _, read in asked} == {"0", "2", "9"}
+    assert "it is asked there too, and all its changes count together" in str(_payload(seen[0]))
+
+
+def test_one_branch_alone_holds_too_few_mistakes_to_prove_a_gain(tmp_path):
+    crank, state, _, asked = _digits(tmp_path, (LOOPS,))
+    (split,) = state["cycles"][1]["splits"]
+    assert split["status"] == "no_valid_split" and crank.tree.n_leaves == 10 and len(asked) == 1
+    check = split["candidates"][0]["extra"]["training_check"]
+    assert check["flips_good"] >= 4 and not check["flips_bad"] and "could be chance" in check["reason"]
+
+
+def test_a_question_that_all_branches_share_is_read_in_shared_requests(tmp_path):
+    crank, _, _, _ = _digits(tmp_path, (LOOPS,), every_branch=True)
+    reached = [i for i in crank.gate_ids if crank._decide(crank.tree, [i])[1][i, "m1"].leaf_id.count(".") > 1]
+    assert crank._draws(crank.base_tree, crank.tree, crank.gate_ids) == judge_pass.requests_of(reached)
+    # A draft goes to its own branch first and then to the others.
+    own = [i for i in reached if crank._decide(crank.tree, [i])[1][i, "m1"].leaf_id.startswith("r.2.")]
+    apart = crank._draws(crank.base_tree, crank.tree, crank.gate_ids, "r.2")
+    assert sorted(apart) == sorted([*judge_pass.requests_of(own),
+                                    *judge_pass.requests_of(set(reached) - set(own))])
 
 
 def test_the_first_batch_can_be_larger(tmp_path):
     _, state, _ = _tree(tmp_path, (PIN,))
     assert [len(c["train_ids"]) for c in state["cycles"][1:]] == [120, 60]
-    assert state["growth_stopped"].startswith("From iteration 2 on, no branch held 6 mistakes")
+    assert state["growth_stopped"].startswith("From iteration 2 on, no branch held repeated mistakes in 6 requests")
 
 
 @pytest.mark.parametrize("settings, message", [
     (dict(sum_readings=False), "need sum_readings"), (dict(carry_over=1), "without carry_over"),
     (dict(splits_per_cycle=2), "one question per step"), (dict(screen_alpha=0), "screen_alpha must be"),
-    (dict(screen_alpha=1.0), "waiting_questions needs screen_alpha"),
+    (dict(screen_alpha=1.0), "every_branch need screen_alpha"),
     (dict(first_batch_n=0), "first_batch_n must be"), (dict(min_mistakes=0), "min_mistakes")])
 def test_settings_that_do_not_fit_together_are_refused(tmp_path, settings, message):
     with pytest.raises(ValueError, match=message):

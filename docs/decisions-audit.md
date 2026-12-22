@@ -13,6 +13,8 @@ Each [Decisions request](../pipeline/providers/decisions.py) sent one image and 
 | GenAI images | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Count as 1 for yes when the yes probability is at least 0.50, otherwise 0. The API returned a probability. |
 | MNIST digits | Which handwritten digit, 0 to 9, does the image show? | Choose one of the ten digit options, each described by its numeral and name. Score the chosen digit. |
 
+Since 22 December the Decisions models get the judges' words for digits too: “Review the image and return the digit in the image (0–9).” Do not pool digit scores from the two questions.
+
 The separate direct **chat** comparisons from round one replaced policy text with a single question inside the usual labeling instructions. They are distinct controls for the graph runs. Gemini 3.1 Flash-Lite and GPT-6 Luna low scored 162 and 167 on GenAI images (`20261221T042653-41a64db9`) and 187 and 194 on MNIST (`20261221T042849-2a14a703`). Their costs sit outside this follow-up.
 
 ## Cutoff tuning and policy optimization

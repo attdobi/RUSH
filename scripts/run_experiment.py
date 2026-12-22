@@ -2082,6 +2082,7 @@ def main(argv: list[str] | None = None) -> int:
                         recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                         min_items=args.gate_min_items, basis=gate_basis,
                         flip_alpha=args.gate_flip_alpha, area=area, readings=readings,
+                        drafter=True,
                     ),
                     "validation_images": len(test_ids),
                     **starting_rates,
@@ -2404,7 +2405,11 @@ def main(argv: list[str] | None = None) -> int:
                     if screen["pass"] or attempt == draft_attempts:
                         break
                     broken = _broken_records(screen, attempt)
-                    feedback_text = exp.drafter_screen_message(
+                    feedback_text = exp.rule_redraft_message(
+                        screen, k=k, attempt=attempt, attempts=draft_attempts,
+                        every_image_so_far=args.screen_scope == "seen",
+                        seen_ids=_shown_so_far(), broken=broken, readings=readings,
+                    ) if cold_start and not args.contrastive_drafter else exp.drafter_screen_message(
                         screen, k=k, attempt=attempt, attempts=draft_attempts,
                         shown_ids=(set(cycle["anchor_ids"] + cycle["aligned_anchor_ids"])
                                    if args.contrastive_drafter else None),

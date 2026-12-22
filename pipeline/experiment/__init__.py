@@ -1586,9 +1586,10 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
                    recall_tol: float = DEFAULT_GATE_RECALL_TOL,
                    fpr_tol: float = DEFAULT_GATE_FPR_TOL,
                    flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA,
-                   area: str | None = None, readings: int = 1) -> str:
+                   area: str | None = None, readings: int = 1, drafter: bool = False) -> str:
     """One paragraph for the gate agent: which hard rule ``metric_pass`` applied.
     ``readings`` says how often each changed image is asked on both sides.
+    A ``drafter`` gets the rule alone, without the note on the agent's own packet.
     On MNIST the trust-and-safety sentence about false positives is left out
     (rates are macro averages over ten digits there)."""
     if objective == "macro_f1":
@@ -1612,8 +1613,9 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
            f"; and the edit must gain right answers. Each image whose answer changed is asked "
            f"{readings} times with and without the edit. The right answers gained, minus those "
            f"lost, must be more than chance explains (one-sided p <= {flip_alpha:g})")
-        + ". metric_pass already applies this rule; the F1 "
-        "values are context only. Read comparison_coverage for the numbers."
+        + ("." if drafter else
+           ". metric_pass already applies this rule; the F1 "
+           "values are context only. Read comparison_coverage for the numbers.")
         + (" Rates are macro averages over the ten digits." if area == "MNIST_Digits"
            else " Weigh a rising FPR heavily: in trust and safety work it is the "
                 "costly error.")
@@ -2212,7 +2214,7 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 12) -
                 "outcome": "failed training screen",
                 **tried(screen.get("learned")),
                 "reason": screen.get("reason"),
-                "measured_on": "training batch",
+                "measured_on": "training images",
                 "recall": [screen.get("recall_before"), screen.get("recall_after")],
                 "fpr": [screen.get("fpr_before"), screen.get("fpr_after")],
                 "flips_good": screen.get("flips_good"),
@@ -2230,7 +2232,7 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 12) -
                             + (f" at cycle {gated_at}" if gated_at else "")),
                 **tried(cycle.get("learned")),
                 "reason": last.get("reason"),
-                "measured_on": "training batch",
+                "measured_on": "training images",
                 "recall": [last.get("recall_before"), last.get("recall_after")],
                 "fpr": [last.get("fpr_before"), last.get("fpr_after")],
                 "flips_good": last.get("flips_good"),
@@ -2460,6 +2462,48 @@ def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
             + (" broken_samples are some of the bad_ids you have not seen yet, with the "
                "judges' answers under your edit. Their images follow. Say what sets them "
                "apart from the images your edit fixed." if broken else "")
+        ),
+        **({"broken_samples": [_anchor_sample_block(row, brief_evidence=True) for row in broken]}
+           if broken else {}),
+    }, sort_keys=True)
+
+
+def rule_redraft_message(screen: dict[str, Any], *, k: int, attempt: int, attempts: int,
+                         every_image_so_far: bool, seen_ids: set[str],
+                         broken: Iterable[dict[str, Any]] = (), readings: int = 1) -> str:
+    """The redraft request in a run that adds one rule at a time.
+
+    The check can cover many more images than the drafter has in front of it.
+    Its counts are over all of them, and only images in ``seen_ids`` are named.
+    ``broken`` and ``readings`` are as in :func:`drafter_screen_message`.
+    """
+    result = {key: screen[key] for key in (
+        "pass", "reason", "n_common", "flips_good", "flips_bad", "gain",
+        "recall_before", "recall_after", "fpr_before", "fpr_after") if key in screen}
+    for key in ("good_ids", "bad_ids"):
+        result[key] = [i for i in screen[key] if i in seen_ids]
+    broken = list(broken)
+    where = "every training image so far" if every_image_so_far else "this step's training images"
+    return json.dumps({
+        "cycle_k": k, "redraft_attempt": attempt + 1, "redraft_attempts": attempts,
+        "screen_result": result,
+        "instruction": (
+            f"Your rule was tried on {where} and did not pass. The counts in screen_result "
+            "cover all of them. good_ids and bad_ids name only images you have seen: the ones "
+            "that were right more often, or less often, with your rule. "
+            + ("" if readings == 1 else
+               f"Each image whose answer changed was asked {readings} times with and without it. ")
+            + "The right answers gained must outnumber those lost"
+            + (" by more than chance explains, on the training images you were not shown. "
+               "Recall and FPR are limited at validation only. " if "chance_p" in screen else
+               ", and recall and FPR must stay within their tolerances. ")
+            + "Write a better rule. Keep what helped, and narrow or drop what broke right "
+            "answers. If little changed, look for another difference between the misaligned and "
+            "the aligned samples. Reply with the complete rule in the same JSON format. It "
+            "replaces your last one."
+            + (" broken_samples are images your rule broke that you had not seen, with the "
+               "judges' answers under it. Their pictures follow. The new rule should tell them "
+               "apart from the images it is meant to fix." if broken else "")
         ),
         **({"broken_samples": [_anchor_sample_block(row, brief_evidence=True) for row in broken]}
            if broken else {}),

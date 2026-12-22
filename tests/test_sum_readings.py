@@ -5,6 +5,7 @@ import json
 import pytest
 
 from pipeline import experiment as exp
+from pipeline.experiment import judge_pass
 from pipeline.scoring.tasks import GENAI_BINARY
 from pipeline.tree import crank as tc
 from pipeline.tree.answers import FakeRouter
@@ -183,7 +184,7 @@ def test_a_lucky_draft_fails_the_graphs_training_check(noisy):
     assert first["first_reading"]["good"] > first["first_reading"]["bad"] == 0
     assert not first["pass"] and first["gain"] < 0 and "less often" in first["reason"] and second["pass"]
     told = json.loads(messages[1][-1]["content"])
-    assert "was asked 3 times with and without your edit" in told["instruction"]
+    assert "was asked 3 times with and without it" in told["instruction"]
     assert told["screen_result"]["gain"] == first["gain"]
 
 
@@ -266,8 +267,11 @@ def test_the_tree_adds_up_answers_and_shows_only_what_repeats(tmp_path):
     crank, state, seen = _tree(tmp_path, (LUCKY,), (GOOD,), refine_rounds=1)
     (split,) = state["cycles"][1]["splits"]
     missed = {i for i in crank.fit_pool if REAL not in i and int(i[-3:]) % 3 == 0}
+    at_leaf = {i for i in crank._seen if REAL in i or i in missed}
     assert split["repeated_mistakes"] == {
-        "readings": 3, "wrong_once": len(missed), "wrong_every_time": len(_lasting(missed))}
+        "readings": 3, "wrong_once": len(missed), "wrong_every_time": len(_lasting(missed)),
+        "in_requests": sum(any(i in _lasting(missed) for i in group)
+                           for group in judge_pass.requests_of(at_leaf))}
     shown = [i for i in split["example_ids"] if REAL not in i]
     assert shown and set(shown) <= _lasting(missed)
     lucky, good = (c["extra"]["training_check"] for c in split["candidates"])

@@ -2,14 +2,18 @@
 
 Compare the last policy kept in a run with its own step 0 on the same development validation images. **The saved graph in Prompt lab is for inspection.** Selecting a map there cannot seed a new live run. For the code, records and settings behind this protocol, see the [technical reference](TECHNICAL-REFERENCE.md).
 
+This page describes the runs that start from the Run page with 80 or 200 training images. The two growth studies of 22 December use the same loop with 1,920 training and 1,000 validation images and stricter checks: [how both arms grow](graph-vs-tree-rule.md#how-both-arms-grow).
+
+**One loop for every area.** An area supplies its question, its labels, its images and the rates that count. Nothing in the drafter's instructions says what to look for, and the form of a rule is the same everywhere.
+
 ## Step 0
 
 Each knowledge graph (KG) starts at `v0.0` with one task node, no edges and no visual rules. The judge sees the question plus the standard output instructions. The ten MNIST labels belong to the output format. They add no graph nodes.
 
 | Dataset | Question | First possible addition |
 | --- | --- | --- |
-| GenAI | Is this image AI-generated (made by a generative image model) rather than a real photograph? | One visible cue and its exception |
-| MNIST | Review the image and return the digit in the image (0–9). | One boundary separating a pair of digits |
+| GenAI | Is this image AI-generated (made by a generative image model) rather than a real photograph? | One visible rule and its exception |
+| MNIST | Review the image and return the digit in the image (0–9). | One visible rule and its exception |
 
 The [KG driver](../scripts/run_experiment.py) rejects live warm starts, altered templates, compressed policies and cached votes. Dry rehearsals also default to `v0.0`. To reproduce round one offline, name the historical version explicitly. The project owner identifies `v0.1` as an AI draft from round one. That graph already contains rules, so treating it as the starting question would give the new run a head start.
 
@@ -53,7 +57,7 @@ A tree and a KG can share the question while using different scoring interfaces.
 
 ### MNIST tree growth
 
-At `t0`, ask **“Which handwritten digit, 0 to 9, does the image show?”** This is the direct Decisions baseline. A single call for one image returns one choice from ten possible answers. The graph uses its own brief-output question. Compare each method to its own measured starting point.
+At `t0`, ask the judges' question: **“Review the image and return the digit in the image (0–9).”** For a Decisions router this is the direct baseline. A single call for one image returns one choice from ten possible answers. An ordinary judge can answer it too. The graph starts from the same question. Compare each method to its own measured starting point. Trees before 23:00 UTC on 22 December asked “Which handwritten digit, 0 to 9, does the image show?”, so their starting scores do not compare.
 
 * **Route.** Choose `decisions/gpt-6-luna` or `decisions/gemini-decision-2`. A paired panel is also supported. The ordered choices are `0` through `9`. The choice has its own cache key. In particular, `0` and `1` are literal digits. Never bundle the initial choice with the yes/no questions.
 * **Record.** Keep the supplied digit, distribution, probability for the chosen branch and provider confidence separately. If the choice is absent, only a unique probability maximum can supply it. A malformed or unresolved choice stops the reading. A valid disagreement between judges counts as a panel tie. The full validation denominator includes ties as misses for the true digit.

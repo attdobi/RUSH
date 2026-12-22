@@ -1,6 +1,7 @@
 """The question shape check asks the same questions in every shape and reports the noise of each."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -32,6 +33,16 @@ def test_every_shape_reads_the_same_images(tmp_path):
     for row in record["rows"]:
         assert row["answers"] == [20, 20] and len(row["yes_rate"]) == 10
         assert row["same_answer_on_reread"] == 1.0  # The made-up answers never change.
+
+
+def test_a_check_without_a_single_answer_ends_as_an_error(tmp_path, monkeypatch):
+    class Down(check.FakeRouter):
+        def ask(self, image, questions):
+            return dataclasses.replace(super().ask(image, questions), error="connection refused")
+
+    monkeypatch.setattr(check, "FakeRouter", Down)
+    code, record = _ask(tmp_path)
+    assert code == 1 and [row["answers"] for row in record["rows"]] == [[0, 0]] * 3
 
 
 def test_an_unknown_shape_is_refused(tmp_path):

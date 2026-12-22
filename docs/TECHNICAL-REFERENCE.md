@@ -56,17 +56,17 @@ The two hosted studies use private plans built by [`strict_role_plan.py`](../scr
 | Seed | 42 | 42 |
 | Steps × images per step | **5 × 16**, 4 × 20 or 2 × 40 | **5 × 40** or 10 × 20 |
 
-The 1,000-image plans for the [agreed studies](#studies) come from [`build_large_validation.py`](../scripts/build_large_validation.py), for GenAI and MNIST alike:
+The plans for the [agreed studies](#studies) come from [`build_large_validation.py`](../scripts/build_large_validation.py), for GenAI and MNIST alike:
 
 | Set | Images | Drawn from |
 | --- | ---: | --- |
-| Training | 400 | Earlier development images |
-| Validation | 1,000 | Images no run has used |
+| Training | 1,920 for the growth studies, 400 in the baseline's plans | Earlier development images, then images no run has used |
+| Validation | 1,000 | Images no run has used. The growth studies keep the baseline's, so its scores still compare |
 | Final | 1,000 | Images no run has used, read once after growth |
 
 Validation images choose the rules, so a score on them flatters the result. The final images take the validation role in a second plan, which lets the usual scripts read them. The new GenAI images exclude every image in a known manifest and any near-duplicate, and are balanced over source and class. The sealed benchmark is unchanged.
 
-The [hidden-rule test](graph-vs-tree-rule.md#the-hidden-rule-test) has its own dataset, `Flagged_Digits`, with labels `flag` and `no_flag`. [`build_hidden_rule.py`](../scripts/build_hidden_rule.py) draws 200 training, 200 validation and 200 final digits per rule. It has no default images, so every run names its image list.
+A third dataset, `Flagged_Digits`, belongs to the [hidden-rule test](graph-vs-tree-rule.md#the-hidden-rule-test), which the owner dropped on 22 December. No study in the list uses it. Its records stay readable, and [`build_hidden_rule.py`](../scripts/build_hidden_rule.py) made its image sets.
 
 Bold marks the default. `development_batches` shuffles the training list once and cuts it into steps, so no training image repeats and two steps of 20 cover the same images as one step of 40.
 
@@ -80,9 +80,10 @@ A graph policy is a folder, `policy-graph/<dataset>/<version>/`. It holds one Ma
 | --- | --- |
 | GenAI | Is this image AI-generated (made by a generative image model) rather than a real photograph? |
 | MNIST | Review the image and return the digit in the image (0–9). |
-| Hidden-rule test | Should this handwritten digit be flagged? |
 
-A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, or a boundary such as `MD.boundary.4_vs_9` for MNIST. The new version is named `v<run>.<step>`, so `v23.2` would be the rule kept in step 2 of run 23. Old versions are never edited.
+Both come from one place in the code (`GENAI_QUESTION` and `MNIST_QUESTION` in [`kg_label.py`](../pipeline/providers/kg_label.py)). The judges, the first question of a tree and the Decisions models get the same words.
+
+A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, `MD.learned.rule_001` for MNIST. Digit runs before 23:00 UTC on 22 December could only learn a boundary between two digits, named like `MD.boundary.4_vs_9`. The new version is named `v<run>.<step>`, so `v23.2` would be the rule kept in step 2 of run 23. Old versions are never edited.
 
 **A live graph run can only start from the unmodified `v0.0`.** The worker compares the seed files with the template in code and refuses anything else, including an earlier kept version. Runs are therefore not chained. An older version can be named only in an offline rehearsal. `v0.1` is an AI draft from round one, kept for its records.
 
@@ -118,8 +119,8 @@ flowchart TD
 ```
 
 1. **Label.** The panel reads the training batch with the current policy.
-2. **Choose examples.** `majority_first` puts images where most judges agreed on the same wrong label first, then other disagreements. Up to ten of these go to the drafter with up to five images the panel got right.
-3. **Draft.** The drafter sees those images with their reference labels, votes, confidences and reasons, the current validation rates, and the outcome of earlier steps in this run. It never sees a validation image. It returns four short fields: a title, a summary, a rule of at most 60 words, and either the class the cue favors (GenAI) or the pair of digits it separates (MNIST).
+2. **Choose examples.** `majority_first` puts images where most judges agreed on the same wrong label first, then other disagreements. Up to ten of these go to the drafter with up to five images the panel got right. The growth studies draw up to eight of each at random, from all training images read so far.
+3. **Draft.** The drafter sees those images with their reference labels, votes, confidences and reasons, the current validation rates, and the outcome of earlier steps in this run. It never sees a validation image. It returns four short fields: a title, a summary, a rule of at most 60 words, and the label the rule speaks for, or `several`. Its instructions are the same text in every area, with the area's question filled in, and name no cue to look for ([`rule_writer.py`](../pipeline/experiment/rule_writer.py)).
 4. **Check the format.** Code rejects rules that mention file details, image size or shape, watermarks, dataset or image IDs, or scores, because those describe the files and not the picture. The drafter is told which word was the problem and answers again. Three refused replies use up one draft. Code also writes the node's header and link, so the drafter cannot change the graph's structure.
 5. **Screen on training.** The panel relabels the same batch with the rule added. It must fix more images than it breaks, improve recall or FPR, and keep both within tolerance. A failed draft goes back once, with the reason. With `--redraft-images N` the drafter also sees up to N training images that its draft broke.
 6. **Validate.** The panel reads the validation images with the rule added, and the gate decides.
@@ -157,12 +158,12 @@ keep       = improved and within and anchor_ok and flip_ok
 
 **Adding up the readings.** Two readings of the same policy already differ on about 7% of Luna's photo answers, so a majority still lets chance through. `--sum-readings`, on for the MNIST and GenAI growth studies, counts answers instead of images, in both arms:
 
-- **A changed image scores** its right answers with the edit minus those without it. With `--gate-reask 2` that is three readings of each side, so between -3 and 3. The screen on training images needs a total above 0.
+- **A changed image scores** its right answers with the edit minus those without it. With `--gate-reask 2` that is three readings of each side, so between -3 and 3. The screen on training images needs a total above 0. With `--screen-alpha 0.05` that total must also be more than chance explains, on the images the drafter was not shown. The limit is 0.05 divided by the number of drafts the step has tried. Recall and FPR are then limited at the gate only.
 - **The chance check** at the gate replaces the sign test. The scores of images that shared a request are added up first, because judges lean the same way on all ten. If the edit did nothing, each request's total would be as likely up as down. The p value is the share of all ways to set those signs that gain at least as much (one-sided, exact), and the growth studies ask for `--gate-flip-alpha 0.05`.
 - **The gate's rates** start from the first reading of step 0 and move by the average change over the readings. So the drift check sees what the kept rules did, and little reading noise.
-- **The drafter** gets only mistakes that a judge made in every reading of the training batch. The batch is read twice more for this (`repeated_mistakes`). A tree leaf without such a mistake is left alone, and no draft is paid for.
+- **The drafter** gets only mistakes that a judge made in every reading of the training batch. The batch is read twice more for this (`repeated_mistakes`). A tree leaf without such a mistake is left alone, and no draft is paid for. `--min-mistakes 8` asks for such mistakes in at least eight requests of ten images, because the chance check counts a request once.
 
-[Why, with a simulation](graph-vs-tree-rule.md#the-main-comparison).
+[Why, with a simulation](graph-vs-tree-rule.md#how-both-arms-grow).
 
 **What the chance check asks for:**
 
@@ -184,18 +185,18 @@ This is why a strong starting question is hard to improve with 200 images. In Ge
 
 ## 7. Trees
 
-A tree asks questions one at a time and code follows the answers to a leaf, so the same answers always give the same label ([`model.py`](../pipeline/tree/model.py)). Trees run from the command line only.
+A tree asks questions one at a time and code follows the answers to a leaf, so the same answers always give the same label ([`model.py`](../pipeline/tree/model.py)). A tree grows as a step of an [agreed study](#studies) or from the command line.
 
 | | GenAI tree | MNIST tree |
 | --- | --- | --- |
-| First question | The same yes/no question as the graph | Which handwritten digit, 0 to 9, does the image show? |
+| First question | The judges' question, word for word | The same. Trees before 23:00 UTC on 22 December asked "Which handwritten digit, 0 to 9, does the image show?" |
 | Starting shape | Two leaves | Ten leaves, one per digit |
-| Who answers | A Decisions router or an ordinary judge | `decisions/gpt-6-luna` or `decisions/gemini-decision-2` |
+| Who answers | A Decisions router or an ordinary judge | The same |
 | Result so far | Worse than the direct question ([results](RESULTS-2026-12-22.md#5-growing-a-tree-lost-to-asking-the-question-directly)) | Not measured from this start. Only offline rehearsals exist. |
 
 A Decisions API returns a probability for each allowed answer and no written text. A yes/no answer of 0.5 or more takes the "yes" branch.
 
-**Growing a tree.** Each step routes a training batch, picks the leaf with the most mistakes and asks the drafter for up to three yes/no questions. The routers answer them on the training images at that leaf. The question that separates the classes best wins (largest drop in Gini impurity), if each side keeps at least three images and the gain beats shuffled labels at 5%, corrected for the number of questions tried. The split then faces the same gate as a graph rule. The limits are a depth of four and 16 leaves, which leaves an MNIST tree at most six learned splits.
+**Growing a tree.** Each step routes a training batch, picks the leaf with the most mistakes and asks the drafter for up to three yes/no questions. The routers answer them on the training images at that leaf. The question that separates the classes best wins (largest drop in Gini impurity), if each side keeps at least three images and the gain beats shuffled labels at 5%, corrected for the number of questions tried. The split then faces the same gate as a graph rule. By default a tree has at most four levels and 16 leaves, which leaves an MNIST tree six learned splits. The growth studies allow six levels and do not limit the leaves.
 
 **A tree that is compared with a graph.** `--training-screen on` gives the tree the graph's rules of growth. It is off by default, and the agreed studies turn it on.
 
@@ -203,8 +204,17 @@ A Decisions API returns a probability for each allowed answer and no written tex
 - The step ends with the first question that passes. The next draft after a failure sees why it failed, and with `--redraft-images N` also pictures of images it broke.
 - With a development-only plan, each step reads the same training images as the graph's.
 - Questions obey the graph's wording rules. A refused one is asked again in the same way.
-- The drafter gets no list of example cues, because the graph's drafter gets none.
+- No drafter gets a list of example cues, in any area.
+- `--contrast-pairs 8` shows eight pairs, whatever the number of classes: a mistake and a right answer from the same leaf.
 - `--sum-readings` counts changes as in [section 6](#6-the-gate). A tree read by a chat judge needs that judge's further answers to the simple question for this (`--root-answers-again`, once per further reading). A Decisions model answers it again in the run.
+
+**A deeper tree.** The growth studies also use these:
+
+- `--waiting-questions`: a question whose two branches predict the same label changes no answer yet. It stays in the tree until a question below it changes one, and the gate then decides on both. In the record such a step has the status `stacked`.
+- `--question-shape judge`: a chat judge reads ten images per request with the judges' instructions, one question at a time, and gives an answer, a confidence and a short reason. With one image and a bare question, Luna said yes to 8 of 100 digits where the answer was no. With ten it said yes to none.
+- `--every-branch`: a question that changes answers in its own branch is also asked in every other branch that holds at least `--min-leaf` images with the label it gives. It stays where it corrects more answers than it breaks, and the training check and the gate count all its changes together. In the record, `also_at` lists those branches, and such a node says which branch the question was `written_for`.
+- `--first-batch-n 1730`: the first step reads 1,730 training images, later ones 10 more each. The graph worker has the same option.
+- `grown_tree` in the record is the largest tree the run had, `growth_stopped` says why it stopped.
 
 **MNIST details.** The first question is always sent alone. An unusable digit is asked once more and never guessed. After that the image counts as wrong and reaches no leaf. The run stops if a router leaves out more than 2% of the images, or three in a small set. When two routers disagree, the panel has a tie.
 
@@ -253,22 +263,23 @@ The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with n
 
 The study appears only when the plan's fingerprint, the image list's hash and the `v0.0` files all match the values in code. They are checked again when the job starts. If one is missing or changed, the study is hidden and nothing is substituted.
 
-<a id="studies"></a>**Agreed studies.** A study is a fixed list of steps, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). A step is a judges' reading of the training images, a graph run, a tree run, a direct reading by the Decisions models, or a final reading. `GET /api/studies` lists the studies and their results. A study with a `waits_for` text is listed with it and cannot be started. `POST /api/studies/start` takes only the study's name, a yes to the spend and, to go on with a stopped run, the name of its newest record. `GET /api/studies/readings/<id>` lists the answers of one reading in a listed study.
+<a id="studies"></a>**Agreed studies.** A study is a fixed list of steps, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). A step is a judges' reading of the training images, a graph run, a tree run, a direct reading by the Decisions models, or a final reading. `GET /api/studies` lists the studies and their results. Studies of different datasets can run at the same time. A study is `blocked` while another run on its own dataset is not finished. `POST /api/studies/start` takes only the study's name, a yes to the spend and, to go on with a stopped run, the name of its newest record. `GET /api/studies/readings/<id>` lists the answers of one reading in a listed study.
 
 The pages read the study records and hold no result of their own. `web/studies.js` draws the Run page, `study-verdicts.js` the verdicts and tables, `study-readings.js` the answers image by image, and `standing.js` the line on the Overview and the top of Findings.
 
-- **Spending.** `cap_usd` is what all paid runs on the machine may cost in one day, the study included. Each step may spend what is left of it. `GET /api/studies` carries today's total, split by agent and model. `GET /api/spending` adds up every run on record for all datasets, with the published totals of runs made in other checkouts.
+- **One set of growth options.** `growth_options` in the list holds the settings of every graph and tree step, the same in every area. [How both arms grow](graph-vs-tree-rule.md#how-both-arms-grow) says what they do.
+- **Spending.** All paid runs on the machine share one limit a day, $60 ([`daily_limit.py`](../pipeline/experiment/daily_limit.py)). `run_study.py --set-daily-limit 130 --only-today` changes it on the machine, never from the site. Each step may spend what is left of the day. Studies that run at the same time get equal parts of it. `GET /api/studies` carries today's total, split by agent and model. `GET /api/spending` adds up every run on record for all datasets, with the published totals of runs made in other checkouts.
 - **Stopping and going on.** The first step that fails ends the study. `--resume` continues a stopped one: finished steps stand and the stopped step starts again. Its first try stays on the record with its cost.
 - **Further readings.** A judges' step with `further_readings: 2` reads the training and validation images twice more. A tree step names it in `start_again`.
-- **The studies.** `baseline` reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset. `hidden-rule`, `mnist-growth` and `genai-growth` each grow graphs and trees and end with a final reading.
+- **The studies.** `baseline` reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset. `genai-growth` and `mnist-growth` each grow one graph and one tree and end with a final reading. They are separate work streams with [results of their own](graph-vs-tree-rule.md#two-areas-two-work-streams).
 
-**Final reading.** [`run_final_reading.py`](../scripts/run_final_reading.py) takes finished growth runs and has all five models answer the final images under the simple question, the graph's rules and the tree. The simple question is read twice by the judges. The second reading gives the tree its first answers and shows how much answers move by chance. With `--readings 5` the primary reader, Luna, does all of this five times. Its verdict uses how often each image was right, and counts chance by request of ten images. In the hidden-rule test Luna also reads the true rule (`--true-rule`). On photos it reads two [controls](graph-vs-tree-rule.md#the-controls) as well (`--controls`): the simple question with a neutral rule, and asked once more on each branch the tree split. Missing answers are asked once more, then count as wrong. It refuses a run that chose its rules on the final images, and a second reading of the same policies. The record, `data/final-readings/<id>/final.json`, holds every score, the [verdicts](graph-vs-tree-rule.md), the simple question against itself (`same_question_twice`), the simple question with a cutoff tuned on training images (`against_tuned_cutoff`), the other controls (`against_control`), what each control reaches alone (`controls_against_simple`) and the words of every rule written by hand (`written`). Once the reading is complete, `answers.json` beside it holds every answer.
+**Final reading.** [`run_final_reading.py`](../scripts/run_final_reading.py) takes finished growth runs and has all five models answer the final images under the simple question, the graph's rules and the tree. The simple question is read twice by the judges. The second reading gives the tree its first answers and shows how much answers move by chance. With `--readings 5` the primary reader (`--primary`: Luna on photos, Haiku on digits) does all of this five times. Its verdict uses how often each image was right, and counts chance by request of ten images. On photos it reads two [controls](graph-vs-tree-rule.md#the-controls) as well (`--controls`): the simple question with a neutral rule, and asked once more on each branch the tree split. `--best-start` names the judge that did best on the simple question alone. Missing answers are asked once more, then count as wrong. It refuses a run that chose its rules on the final images, and a second reading of the same policies. The record, `data/final-readings/<id>/final.json`, holds every score, the [verdicts](graph-vs-tree-rule.md), the simple question against itself (`same_question_twice`), both policies against the area's best model with the simple question alone (`against_best_start`), the simple question with a cutoff tuned on training images (`against_tuned_cutoff`), the question asked twice (`against_asked_twice`), the other controls (`against_control`), what each control reaches alone (`controls_against_simple`) and the words of every rule written by hand (`written`). Once the reading is complete, `answers.json` beside it holds every answer.
 
 **Two separate releases.** Merging to `main` does not update the site. The site runs from its own checkout. `GET /api/build-id` says which build is live.
 
 **Publishing runs.** [`publish_runs.py`](../scripts/publish_runs.py) copies finished runs from a working checkout to the site's checkout. It only reports unless given `--apply`, never overwrites, checks text for private paths and writes a manifest that `--rollback` can undo.
 
-**Not on the site yet.** Tree and forest runs can be viewed after publishing but not started there.
+**Not on the site yet.** A tree starts from the site only as a step of an agreed study. Forests can be viewed after publishing but not started there.
 
 ## 10. Costs and spending
 
@@ -328,7 +339,7 @@ Tests that need the private plans are skipped in a public clone. After editing p
 - **Noise.** Rereading an unchanged policy moves some answers. In the baseline, Luna changed 73 of 1,000 on the same photos and question. The checks on training images and at the gate can therefore pass a rule that does nothing. The gate's second look covers only the images that changed, so noise on the others stays unmeasured.
 - **Self-reported confidence.** Judges state their own confidence. It is used only to rank examples and is not a calibrated probability.
 - **Shared sources.** Training and validation images come from the same three GenAI collections. The results say nothing yet about a new image generator.
-- **Trees cannot be started from the site,** and the MNIST ten-way tree has no paid measurement yet.
+- **The MNIST ten-way tree** has no paid measurement yet.
 - **Older docs disagree with each other.** See [section 14](#14-which-document-to-trust).
 
 ## 13. Settings checked by a test

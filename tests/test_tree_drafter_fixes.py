@@ -252,6 +252,11 @@ def test_contrast_pairs_put_a_wrong_image_next_to_a_right_one(tmp_path: Path) ->
     again = _run(tmp_path, "contrast-again", examples_mode="contrast", examples_per_class=3)
     assert again[1]["cycles"][1]["splits"][0]["contrast_pairs"] == pairs
 
+    # Their number can be set, so that ten digits get as many examples as two kinds of photos.
+    fewer = _run(tmp_path, "contrast-fewer", examples_mode="contrast", examples_per_class=3,
+                 contrast_pairs=len(pairs) - 1)
+    assert len(fewer[1]["cycles"][1]["splits"][0]["contrast_pairs"]) == len(pairs) - 1
+
 
 def plan_fit(crank: tc.TreeCrank) -> list[str]:
     return crank.fit_pool
@@ -401,7 +406,7 @@ def test_feedback_records_kept_and_gate_rejected_outcomes(tmp_path: Path) -> Non
     assert outcomes[NOISE] == "not chosen" or outcomes[NOISE].startswith("rejected: ")
 
 
-def test_feedback_gives_no_rates_without_a_positive_class(tmp_path: Path) -> None:
+def test_feedback_gives_the_average_rates_over_ten_digits(tmp_path: Path) -> None:
     from pipeline.scoring.tasks import MNIST_MULTICLASS
     from pipeline.tree.drafter import fake_question_drafter
 
@@ -421,7 +426,10 @@ def test_feedback_gives_no_rates_without_a_positive_class(tmp_path: Path) -> Non
     state = crank.run()
     assert state["status"] == "completed"
     gate = _payload(seen[0])["gate_context"]
-    assert gate["current_recall"] is None and gate["current_fpr"] is None
+    # One leaf calls every image the same digit: that digit is always found and always
+    # flagged wrongly, the nine others never.
+    assert (gate["current_recall"], gate["current_fpr"]) == (.1, .1)
+    assert "macro averages over the ten digits" in gate["rule"] and "F1" not in gate["rule"]
     rows = state["cycles"][1]["splits"][0]["candidates"]
     # Separation is one digit against the rest, and names its digit.
     assert rows and all("separation_class" in row["quality"] for row in rows)

@@ -18,33 +18,31 @@ The repository is public. Keep personal names, home folders, host names and mach
 6. Two notes that are only on open pull requests, not on `main`. [The tree versus graph story](https://github.com/attdobi/RUSH/blob/claude/project-thread-8i5h30/docs/tree-vs-graph-story.md) (PR 16) tells the round-one tests as one argument, with figures. [The impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm and `HANDOFF-ui-design-system.md` for the site.
 
-## Four agreed experiments · 22 December 2026
+## AI photos and digits, two separate growth studies · 22 December 2026
 
-The project owner approved four experiments, run in this order and shown on the site. All paid calls together may cost $60 a day. No run has a cap of its own.
+**Two work streams.** Each area has its own start, result and next step. No score or conclusion covers both, neither waits for the other, and they may run at the same time. They share the growth loop, which is generic: [how both arms grow and how the winner is decided](docs/graph-vs-tree-rule.md), written before either ran.
 
-1. **Baseline.** Three judges answer the simple question twice, and two Decisions models once, on 1,000 GenAI and 1,000 MNIST validation images.
-2. **Hidden rule.** Digits labeled by a rule the judges are not told, such as "flag 3, 5 and 8". The simple question cannot know the answer, so this tests whether learning works at all.
-3. **MNIST growth.** One graph and two trees, 400 training and 1,000 validation images.
-4. **GenAI growth.** The same on photos.
+| | AI photos | Digits |
+| --- | --- | --- |
+| Study in `scripts/studies.json` | `genai-growth` | `mnist-growth` |
+| Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
+| Who learns | GPT-6 Luna, 886 of 1,000 right with the question alone | Claude Haiku 5.5, 863 |
+| Also compared with | Haiku with the question alone, 950 | Luna with the question alone, 965 |
+| Images | 1,920 training, 1,000 validation, 1,000 final | The same |
+| Expected cost | About $50, up to $75 | About $15, up to $20 |
+| State | Agreed at 22:43 UTC, not started | Agreed at 22:43 UTC, not started |
 
-**Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
+**What each one must answer,** against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins. The benchmark stays sealed.
 
-**Status, 21:45 UTC on 22 December.**
+**The start.** A cold start is one simple question that shows a reasonable understanding of the area, and it is also the baseline. Judges, graph, tree and Decisions models get it word for word. The [baseline](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026) with these questions is done ($3.29). The hidden-rule test, which had another question, was [stopped and dropped](EXPERIMENTS.md#hidden-rule-test--stopped-on-22-december-2026).
 
-| Experiment | State |
-| --- | --- |
-| 1. Baseline | **Done** at 19:34 UTC for $3.29, and live on the site. [Results](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). On photos Luna got 886 of 1,000 right and the three-judge majority 947. Luna changed 73 answers when asked again |
-| 2. Hidden rule | **Running** since 21:24 UTC, `study-20261222T212455-a7f6e9`, on live build `20261222-2122-4241` (code `43510ea`) |
-| 3. MNIST growth | Waits. The owner wants deeper tree growth first, so `waits_for` in `scripts/studies.json` keeps it from starting. Remove the line in the commit that brings the new growth |
-| 4. GenAI growth | The same |
+**Spending.** All paid calls together may cost $60 a day. The owner raised it to $130 for 22 December only. No run has a cap of its own.
 
-Each study is one start with its steps in `scripts/studies.json`. It ends with a reading of fresh images by all five models (`scripts/run_final_reading.py`). All three growth studies ran to the end in a rehearsal of the paid path with stand-in models. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
+**Before they start.** The site needs a release with this code. So does the checkout that the judge worker runs from, because it must know the new names of digit rules (`MD.learned.rule_001`). The image sets `GenAI-1920.*` and `MNIST-1920.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
 
 **Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
 
-**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Priors and hypotheses: thread "Write priors and fundamental rules tech doc". Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
-
-**At release,** put the plans and manifests from `scripts/build_large_validation.py` and `scripts/build_hidden_rule.py` in the folder that holds `study.PLAN`, and the images in the data checkout. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The site's package carries its own copy of every worker and of each area's `v0.0` question. The first rule that a new area such as `Flagged_Digits` keeps creates that area's folder in the data checkout, so the checkout's `policy-graph/` must be writable by the site's user.
+**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
 ## MNIST trees enabled · 22 December 2026
 
@@ -254,6 +252,8 @@ Start new work from the latest `main`. Preserve other branches. A merge and a si
 ## Standing decisions (set by the project owner)
 
 - **Learn the rule, not the example (core principle, 20 and 22 December).** The [stove example](docs/DESIGN-priors-and-fundamental-rules.md#the-stove-example) is a core part of RUSH and stays documented for every handoff.
+- **The start of an area (22 December).** A baseline and a cold start are the same thing: one simple question that shows "a reasonable understanding of the domain or area", such as "what number is this, 0 to 9?" or "is this image AI-generated?". No made-up tests ahead of the real tasks. Show the exact starting question at the top of every plan.
+- **MNIST and GenAI are separate work streams (22 December).** No shared score, no ranking, and neither waits for the other. The optimization loop is generic. An area supplies its question, labels, images and the rates that count, and no drafter is told what to look for.
 - **Baseline first (22 December).** Compare with the simple question before anything else. Then answer, in order: does growing a graph help, does a tree improve recall and FPR within the tolerances, and which of the two is better.
 - **Everything through the site (first rule, 21 December).** Every experiment and finding, one-off checks included, is started from the web UI and leaves a run record that the site shows with its audit trail. A result that lives only in a command-line run folder or a chat message is not a finding yet. *Not met yet:* GenAI run 21, MNIST runs 14 and 15 and all the tree studies were started from the command line. Their aggregates are on the site.
 - **Gate:** recall and FPR are two gates with a fixed 0.03 tolerance each. One must improve and only one may get worse, per step and against the run's start. The gate is hard in every arm; a soft gate is opt-in for the boosted arm only. F1 stays only in the one-dimensional plots. In trust and safety work a rising FPR is the costly error.
@@ -262,8 +262,8 @@ Start new work from the latest `main`. Preserve other branches. A merge and a si
 - **Names:** training; validation (the gate set, part of development); benchmark, or test (locked and read once at the end). Never call the benchmark "validation".
 - **Judges.** The standard KG panel is GPT-6 Luna low, Gemini 3.5 Flash-Lite and Claude Haiku 5.5 low. The owner chose 3.5 over 3.1 on 22 December for its lower false positive rate (9.5% against 19.5% over two readings, [measurements](docs/cold-start.md#gemini-flash-lite-on-the-simple-base-prompt)). Earlier runs used 3.1, so label the version and never pool the two. Terra costs about ten times Luna and is not a default. Drafter: GPT-6.3 Astra at medium. Image labels use reasoning off or the lowest setting, but trees keep Luna at low (see the findings).
 - **No image cropping** unless an attention layer is added. A size or shape rule stays only if it really helps to classify; the shortcut check decides.
-- **Data:** validation of 100 to 200 images now, strictly separate from training, and 500 to 1,000 next. The final benchmark `test200` stays unread until the end.
-- **Trees:** depth, maximum leaves and split purity matter. Growing several trees and merging them is the planned convergence test for a paper.
+- **Data:** 1,000 validation images per dataset since 22 December, strictly separate from training, so that false alarms can be measured. Report every rate with its range. The final benchmark `test200` stays unread until the end.
+- **Trees:** depth, maximum leaves and split purity matter. Up to six levels (22 December), and every report says how deep a tree grew and why it stopped. Growing several trees and merging them is the planned convergence test for a paper.
 - **Write-ups** go to Google Docs in the owner's Drive; working notes go here.
 - **Pace:** few, bundled updates. Every status report labels each item as live on the site, built but not live, or not built.
 
@@ -443,7 +443,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. This finishes the design review's points for the MNIST and GenAI growth studies. The hidden-rule study keeps the earlier way of counting, because it was already packaged for release.
 
-- **Only what repeats counts** (`--only-repeated`, points 6 and 7, both arms). A change counts if the image is wrong in all three readings before the edit and right in all three with it, or the reverse. The drafter sees only mistakes made in all three readings. In a simulation with the baseline's noise (`scripts/simulate_reading_noise.py`), runs whose rules do nothing keep one in 3 of 100 cases instead of 22. A rule that repairs a tenth of the misses is kept in 99 instead of 88. A rule that also breaks 1% of the real photos is kept less often, 30 instead of 48. The numbers are on [the rule page](docs/graph-vs-tree-rule.md#the-main-comparison).
+- **Only what repeats counts** (`--only-repeated`, points 6 and 7, both arms). A change counts if the image is wrong in all three readings before the edit and right in all three with it, or the reverse. The drafter sees only mistakes made in all three readings. In a simulation with the baseline's noise (`scripts/simulate_reading_noise.py`), runs whose rules do nothing keep one in 3 of 100 cases instead of 22. A rule that repairs a tenth of the misses is kept in 99 instead of 88. A rule that also breaks 1% of the real photos is kept less often, 30 instead of 48. The numbers are on [the rule page](docs/graph-vs-tree-rule.md#how-both-arms-grow).
 - **Failed rules in full,** in every graph run. The graph's drafter used to get only the last failed draft of a step, by title. It now gets each one with its text and result, as the tree's drafter always did.
 - **The gate's rates** start from step 0 and move by counted changes only. Comparing first readings would have mixed the noise of two readings into the drift check.
 - **Two controls** (`--controls`, point 1). Luna also reads the simple question with a neutral rule, and a tree that only repeats the question on the branches the grown tree split. Each grown policy is tested against its own control.
@@ -460,7 +460,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. It changes how the MNIST and GenAI growth studies count, before either has run. The hidden-rule study is not affected.
 
 - **What was wrong.** The count "only changes that repeat in all three readings" is nearly blind to a gain that is spread thinly: every missed image caught a little more often, none for certain. The reviewer pointed this out in its second pass. Our simulation agrees: a rule that wins back 10% of the misses in this way was kept in 12 of 100 runs. So "the graph kept nothing" would have said little, after $42 of spending.
-- **The count now** (`--sum-readings` in both arms, `exp.summed_comparison`). A changed image is still asked three times on each side. It scores its right answers with the edit minus those without it. The training check needs a total above 0. The gate adds up the scores of each request of ten and asks for p ≤ 0.05 (one-sided, exact), and recall and FPR are averages over the readings. The same thin rule is kept in 73 of 100 runs, and a rule that does nothing in 12 instead of the majority's 22. No reading was added, so the cost stays the same. [All numbers](docs/graph-vs-tree-rule.md#the-main-comparison).
+- **The count now** (`--sum-readings` in both arms, `exp.summed_comparison`). A changed image is still asked three times on each side. It scores its right answers with the edit minus those without it. The training check needs a total above 0. The gate adds up the scores of each request of ten and asks for p ≤ 0.05 (one-sided, exact), and recall and FPR are averages over the readings. The same thin rule is kept in 73 of 100 runs, and a rule that does nothing in 12 instead of the majority's 22. No reading was added, so the cost stays the same. [All numbers](docs/graph-vs-tree-rule.md#how-both-arms-grow).
 - **What stays.** The drafter still sees only mistakes that Luna makes in all three readings, and the gate's rates still go on where the last kept rule left them.
 - **Looked at and not used.** Reading all 1,000 validation images three times on both sides sees thin gains better (67 instead of 48 of 100 at the same limit of 0.02) but asks the tree's questions about twice as often. A limit of 0.02 instead of 0.05 halves the chance keeps, and 15 to 20 more of 100 small gains are lost. We prefer the gains, because the final reading on fresh images catches a rule that does nothing.
 - **If whole readings drift,** every count that uses averages lets more chance through: in a trial with a made-up drift, a useless rule was kept in about 30 of 100 runs. The final reading tests the simple question against itself for this reason. Each growth run can also be checked for free, by scoring the second reading of the start as if it were a candidate.
@@ -502,3 +502,41 @@ Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1b
 - **Also fixed:** direct links to archived reports opened an empty page, the archived graph could belong to another run than the one picked, and Results was blank while it loaded.
 - **Tests.** `tests/two-experiments.test.cjs` and `tests/scope.cjs` are new. The browser suites check the current pages first and open older runs with `?archive=1`.
 - **Left.** The growth studies start after the owner's yes to the new plan. README still describes the older pages.
+
+### 22 December 2026 · One loop for every area, and deeper trees
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls, except $0.43 for the question format check. The branch includes the site thread's pages up to `7c712c5` (PR 46). Neither growth study has run.
+
+**What the owner decided**
+
+- MNIST and GenAI are two separate work streams, and the loop is generic. The hidden-rule test is out. Runs start from the simple question.
+- Trees may grow deeper, to at most six levels. Validation sets are large enough to measure false alarms.
+
+**What Claude Duet found, and what we did.** All five points are taken, the owner agrees with them.
+
+1. *The tree's drafter was still told what to look for* (hands, shadows, loops, stems). The lists are gone from its prompt and from the feedback text, in every area. `tests/test_equal_arms.py` checks both drafters' instructions for them.
+2. *The digit graph could only write rules about two digits.* It now has the general form that photos always had: one visible rule, its exception, and the label it speaks for, or `several` (`pipeline/experiment/rule_writer.py`). Rules are named `MD.learned.rule_001`. Older `MD.boundary…` nodes stay readable. Both drafters get one shared sentence on label names: say what to look for, the name of a label is no evidence.
+3. *The study list had to hold the agreed settings.* `growth_options` in `scripts/studies.json` holds one set for both areas, and tests check it.
+4. *Photos waited for digits.* They don't any more. Studies of two areas can run at the same time, on one spending limit.
+5. *A learner's own start is not the only bar.* Each result is also compared with the area's best model on the simple question alone, `--best-start` and `against_best_start`: Haiku for photos, Luna for digits.
+
+**What an area may supply:** its question, how its labels are named, its labels, its images and the rates that count. **What still differs:** the final test's controls need a yes/no question, so digits have none. The check that refuses a question which simply asks for the label knows each area's label words. One sentence on false alarms in the feedback is for photos only. Next: controls for digits, and one settings file per area.
+
+**Deeper trees.** Trees stopped at one or two levels because of five short steps, checks on a handful of images and a reader that got one image per request.
+
+- 1,920 training images in 20 steps, 1,730 of them from the first step on. Six levels, any number of leaves, up to three drafts a step.
+- A question is written for one branch and asked in every other branch where it corrects answers (`--every-branch`).
+- A branch needs repeated mistakes in eight requests of ten images (`--min-mistakes 8`).
+- A question that changes no answer by itself may wait in the tree for the one below it (`--waiting-questions`).
+- The training check asks for more than chance on images the drafter was not shown, and leaves the limits on recall and FPR to the gate (`--screen-alpha`, both arms).
+- A judge reads a tree's questions as it reads a policy, ten images per request (`--question-shape judge`).
+
+**The hidden-rule trees say nothing about trees.** Both runs of `study-20261222T212455-a7f6e9` refused good questions, among them "Is the handwritten digit one of 3, 5, or 8?". Luna misread single digits with a bare question, and the FPR limit applied to a few training images. Do not quote them as a loss for trees.
+
+**Rehearsed twice.** Both studies ran side by side to the end, with 1,920 made-up training images each. The real OpenAI, Anthropic and Gemini clients talked to stand-in servers that checked every request. What the first rehearsal found:
+
+- The digit tree kept nothing in 20 steps, and no question could have passed. The starting question splits digits into ten branches. In the first steps each held about 40 images in four requests, and the chance check counts by request. Haiku's mistakes are also spread: 40 of its 119 lasting mistakes in the baseline are eights, read as seven other digits. Hence `--every-branch`, the larger first step and the new minimum, for both areas. [Details](docs/graph-vs-tree-rule.md#how-both-arms-grow).
+- The graph's drafter was told, after a failed rule, to "edit the node the judges cite", although it may only add a rule. It also got the names of images it had never seen. Both are corrected (`exp.rule_redraft_message`).
+- The digit tree's drafter did not get the current recall and FPR, and the graph's did. Now both do.
+
+**Left.** The release with this code, on the site and in the checkout the judge worker runs from. Then both studies. `python -m scripts.summarize_study <study id>` prints a study as tables.

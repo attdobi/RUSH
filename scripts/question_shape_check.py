@@ -156,6 +156,9 @@ def main(argv: list[str] | None = None) -> int:
           f"record: {out / 'question_shape_check.json'}")
     if not live:
         print(f"{TAG} NOTE: these answers are made up. They measure nothing.")
+    if not any(sum(row["answers"]) for row in rows):
+        print(f"{TAG} no request was answered", file=sys.stderr)
+        return 1
     return 0
 
 

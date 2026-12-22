@@ -150,14 +150,14 @@ When there is little data, the prior decides. A rule that comes with a mechanism
 
 ## Experiments
 
-**Agreed on 22 December, in this order.** The [baseline is done](../EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). [HANDOFF.md](../HANDOFF.md) holds the current state of the others.
+**Agreed on 22 December.** The [baseline is done](../EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). The two growth studies are separate work streams, and neither waits for the other. [HANDOFF.md](../HANDOFF.md) holds their current state.
 
 | Run | What it does | What it says about this page |
 | --- | --- | --- |
 | 1. Baseline | Three judges answer the simple question twice, and two tree models once, on 1,000 GenAI and 1,000 MNIST validation images | The score every graph and tree must beat, and how much answers change between readings |
-| 2. Hidden-rule test | Digits get a label from a rule the judges are not told, such as "flag 3, 5 and 8" | Whether the loop can learn when priors cannot supply the answer |
-| 3. MNIST growth | One graph and two trees, 400 training and 1,000 validation images | H6, and the first two of the three questions |
-| 4. GenAI growth | The same on AI images | H6, and the first two of the three questions |
+| 2. GenAI growth | One graph and one tree, 1,920 training and 1,000 validation images | H6, and the first two of the three questions, for AI images |
+| 3. MNIST growth | The same on digits | The same for digits |
+| Hidden-rule test | Digits with a label from a rule the judges are not told | Nothing. [Dropped](graph-vs-tree-rule.md#the-hidden-rule-test) by the owner |
 
 The plan ends with the comparison that bears on H6: three judges and two Decisions APIs each read the simple question, the final graph and the final tree on 1,000 fresh images per dataset, used once. Compare the graph and the tree within one reader, and each with that reader's own answer to the question.
 
