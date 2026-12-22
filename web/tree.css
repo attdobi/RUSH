@@ -37,7 +37,7 @@
 #policy-tree {
   --tv-question:var(--blue); --tv-leaf:var(--green); --tv-canvas:var(--well);
   --tv-series-1:#338ced; --tv-series-2:#e76624;
-  display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow:hidden;overflow-wrap:anywhere;
+  display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow:clip;overflow-wrap:anywhere;
   background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-2);
 }
 #policy-tree[hidden] {display:none}
@@ -48,6 +48,8 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   display:flex;align-items:center;gap:10px;padding:16px 24px 0;min-width:0;
 }
 #policy-tree .tv-run-row {flex:1 1 0;max-width:440px}
+#policy-tree #tvSize[hidden] {display:none}
+#policy-tree #tvSize {margin-left:auto}
 #policy-tree #tvDepth {color:var(--muted);font-weight:600;font-size:14px;white-space:nowrap}
 #policy-tree :is(#tvArchive,#tvCost) {border-top:1px solid var(--line);min-width:0}
 #policy-tree :is(#tvArchive,#tvCost) summary {cursor:pointer}
@@ -97,6 +99,9 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-chip:hover:not(:disabled) {background:var(--hover);border-color:transparent;color:var(--text)}
 #policy-tree .tv-chip[aria-pressed=true],
 #policy-tree .tv-chip[aria-pressed=true]:hover:not(:disabled) {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
+#policy-tree .tv-chip.is-kept {color:var(--good-ink)}
+#policy-tree .tv-chip.is-dropped {color:var(--risk-ink)}
+#policy-tree .tv-chip.is-trial {color:var(--warm-ink)}
 #policy-tree .tv-version-note {flex:1 1 220px;margin:0;font-size:14.5px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}
 #policy-tree .tv-routes:empty {display:none}
 #policy-tree #tvDigitPanel:empty {display:none}
@@ -120,6 +125,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 
 /* 5. Stage and details */
 #policy-tree .tv-layout {display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:18px;align-items:stretch;min-width:0}
+#policy-tree .tv-layout.is-deep {grid-template-columns:minmax(0,1fr) 300px}
 #policy-tree .tv-stage {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;min-width:0}
 #policy-tree .tv-tools {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;min-width:0}
 #policy-tree .tv-walk {gap:8px;padding-inline:12px 15px;color:var(--nav-ink)}
@@ -156,6 +162,8 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #tvSvg .tv-node-hit {fill:transparent;stroke:none}
 #tvSvg .tv-node-shape, #policy-tree .tv-key .tv-node-shape {stroke-width:2;stroke-linejoin:round}
 #tvSvg .kind-question .tv-node-shape, #policy-tree .tv-key-q {fill:color-mix(in srgb,var(--tv-question) 16%,var(--panel));stroke:var(--tv-question)}
+#tvSvg .is-waiting .tv-node-shape, #policy-tree .tv-key-q.is-waiting {stroke-dasharray:5 4;fill:var(--panel)}
+#policy-tree .tv-ol-q.is-waiting b {border-style:dashed;background:none}
 #tvSvg .kind-leaf .tv-node-shape, #policy-tree .tv-key-leaf {fill:color-mix(in srgb,var(--tv-leaf) 16%,var(--panel));stroke:var(--tv-leaf)}
 #tvSvg .tv-node-text {font:650 14px/1 var(--font-sans);fill:var(--text);pointer-events:none;font-variant-numeric:tabular-nums}
 #tvSvg .tv-node-focus {fill:none;stroke:var(--nav-ink);stroke-width:2.5;opacity:0;pointer-events:none}
@@ -230,8 +238,8 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 /* 7. Details panel */
 #policy-tree .tv-panel {
   min-width:0;padding:18px 20px 22px;background:var(--well);border:1px solid var(--line);border-radius:var(--r-md);color:var(--text);
-  align-self:start;scroll-margin-top:96px;
-  max-height:640px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  align-self:start;scroll-margin-top:96px;position:sticky;top:96px;
+  max-height:min(640px,calc(100vh - 116px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
 }
 #policy-tree .tv-quiet {background:none;border-color:var(--line);box-shadow:none;color:var(--muted);font-size:15px}
 #policy-tree .tv-quiet:hover:not(:disabled) {background:var(--hover);border-color:var(--edge);color:var(--text)}
@@ -301,6 +309,26 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-answer-btn:hover:not(:disabled) {background:var(--active);border-color:var(--nav-ink);color:var(--nav-ink)}
 #policy-tree .tv-trace-controls {display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}
 #policy-tree .tv-trace-controls .glyph {width:16px;height:16px}
+
+/* The validation images at a question or a prediction, and the way of one image (tree-images.js). */
+#policy-tree .tv-images > .tv-fine {margin:0 0 10px}
+#policy-tree .tv-images ul {display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px;margin:0 0 10px;padding:0;list-style:none}
+#policy-tree .tv-images li button {display:block;width:100%;height:auto;min-height:0;min-width:0;padding:0;aspect-ratio:1;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--panel);box-shadow:none}
+#policy-tree .tv-images li button.is-wrong {border-color:var(--risk-ink);box-shadow:0 0 0 1px var(--risk-ink)}
+#policy-tree .tv-images li button:hover {border-color:var(--nav-ink)}
+#policy-tree .tv-images img, #policy-tree .tv-image-head img {display:block;width:100%;height:100%;object-fit:cover}
+#policy-tree .tv-image-head {display:grid;grid-template-columns:minmax(96px,132px) minmax(0,1fr);gap:14px;align-items:start;margin-top:12px}
+#policy-tree .tv-image-head img {height:auto;aspect-ratio:1;object-fit:contain;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel)}
+#policy-tree .tv-image-head dl {display:grid;gap:6px;margin:10px 0 0;font-size:14.5px}
+#policy-tree .tv-image-head dl > div {display:flex;flex-wrap:wrap;gap:0 8px}
+#policy-tree .tv-image-head dt {color:var(--muted)}
+#policy-tree .tv-image-head dd {margin:0;font-weight:600;color:var(--text)}
+#policy-tree .tv-image-path li {align-items:start}
+#policy-tree .tv-image-path .tv-answer {display:grid;gap:1px;min-width:52px}
+#policy-tree .tv-image-path .tv-answer small {font-size:11.5px;font-weight:500;color:var(--muted)}
+#policy-tree .tv-image-path .tv-answer.is-unknown {border-color:var(--risk-ink);color:var(--risk-ink)}
+#policy-tree .tv-image-path q {grid-column:1/-1;margin:0 0 6px;padding-left:11px;font-size:14.5px;line-height:1.5;color:var(--muted)}
+#policy-tree .tv-trace-controls > .tv-fine {margin:0 0 0 auto;align-self:center}
 
 /* 8. Readouts: convergence and value */
 #policy-tree .tv-readouts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:0 24px 22px;min-width:0}
@@ -414,8 +442,10 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 
 /* 10. Stack details below the tree so their height never moves the diagram. */
 @container (max-width:860px) {
-  #policy-tree .tv-layout {grid-template-columns:minmax(0,1fr);gap:12px}
-  #policy-tree .tv-panel {max-height:none;overflow:visible}
+  /* A deep tree is taller than the screen. The card of the chosen question stays in view below it. */
+  #policy-tree .tv-layout {display:flex;flex-direction:column;gap:12px}
+  #policy-tree .tv-panel {align-self:stretch;position:static;max-height:none;overflow:visible}
+  #policy-tree .tv-stage:has(>.tv-canvas:not([hidden])) + .tv-panel:not(:has(>.tv-hint)) {position:sticky;top:auto;bottom:10px;z-index:3;max-height:40vh;overflow:auto;background:var(--panel);box-shadow:var(--shadow-2)}
   #policy-tree .tv-panel:has(>.tv-hint) {background:none;border:none;padding:0}
   #policy-tree .tv-breakdown {display:none}
   #policy-tree .tv-key {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
@@ -428,7 +458,8 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #policyEvolution .policy-mode {width:100%}
   #policyEvolution .policy-mode button {padding:0 8px}
   #policy-tree {overflow:visible;background:none;border:0;border-radius:0;box-shadow:none}
-  #policy-tree .tv-head {gap:8px;padding:0 0 10px}
+  #policy-tree .tv-head {gap:8px;padding:0 0 10px;flex-wrap:wrap}
+  #policy-tree #tvSize {flex:1 1 100%}
   #policy-tree #tvDepth {font-size:13px}
   #policy-tree #tvArchive {margin-top:16px}
   #policy-tree :is(#tvArchive,#tvCost) > :is(summary,p,.tv-spend) {padding-inline:0}
@@ -473,6 +504,13 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tt-line {overflow-wrap:anywhere}
 #policy-tree .tt-row + .tt-row {border-top:1px solid var(--line)}
 #policy-tree .tt-row.is-shown {box-shadow:inset 3px 0 0 var(--nav-ink)}
+/* A validation check of several questions closes the rows above it. */
+#policy-tree .tt-check {background:var(--well)}
+@media (min-width:1101px) {
+  #policy-tree .tt-check .tt-q {grid-column:2/5}
+  #policy-tree .tt-check .tt-gate {grid-column:5/7}
+  #policy-tree .tt-check .tt-chev {grid-column:7}
+}
 html[data-theme] main #experiment #policy-tree .tt-sum {
   display:grid;grid-template-columns:86px 120px minmax(0,1fr) 120px 170px 70px 18px;align-items:center;gap:6px 16px;
   width:100%;min-height:60px;margin:0;padding:10px 16px;border:0;border-radius:0;background:none;box-shadow:none;

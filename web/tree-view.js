@@ -107,6 +107,26 @@
   };
   let els = null;
   let measureContext = null;
+  // The validation images on their way through the tree (tree-images.js).
+  const images = window.rushTreeImages({
+    esc, icons: ICONS,
+    label: value => fullLabel(value),
+    answer: value => answerName(value),
+    judge: id => modelLabel(id),
+    version: () => current(),
+    playing: () => state.playing,
+    number: id => state.qNumber.get(id),
+    question: id => current().tree.nodes.get(id)?.question || '',
+    changed: focus => {
+      const leaf = images.leaf();
+      if (leaf && unfoldTo(leaf)) renderTree(true);
+      renderPanel();
+      paint();
+      if (leaf) { els.panel.scrollTop = 0; scrollToNode(leaf); liftNode(leaf); }
+      if (focus) els.panel.querySelector(focus)?.focus({ preventScroll: true });
+    },
+    closed: from => select(current().tree.nodes.has(from) && from !== 'r' ? from : state.selected)
+  });
 
   // ---- helpers --------------------------------------------------------------
 
@@ -278,15 +298,17 @@
     };
   }
 
+  // A place in the tree can hold another question later in the run, so a number belongs to
+  // the place and its question. Kept versions count without gaps, and dropped questions follow.
   function numberQuestions(versions) {
     const numbers = new Map();
-    versions.forEach(version => {
-      [...version.tree.nodes.values()]
-        .filter(node => node.kind === 'question' && !numbers.has(node.id))
-        .sort((a, b) => a.depth - b.depth || (a.id < b.id ? 1 : -1))
-        .forEach(node => numbers.set(node.id, numbers.size + 1));
-    });
-    return numbers;
+    const key = node => `${node.id}|${node.question}`;
+    const asked = version => [...version.tree.nodes.values()].filter(node => node.kind === 'question')
+      .sort((a, b) => a.depth - b.depth || (a.id < b.id ? 1 : -1));
+    [...versions.filter(v => !v.working), ...versions.filter(v => v.working)].forEach(version =>
+      asked(version).forEach(node => { if (!numbers.has(key(node))) numbers.set(key(node), numbers.size + 1); }));
+    versions.forEach(version => { version.numbers = new Map(asked(version).map(node => [node.id, numbers.get(key(node))])); });
+    state.qNumber = current().numbers;
   }
 
   function leaveForest() {
@@ -314,7 +336,7 @@
     state.runId = digits ? DIGIT_PREVIEW : null;
     state.versions = [{ name: 'example', tree, cycle: null, added: new Set(), split: null, gate: null, validation: null }];
     state.index = 0;
-    state.qNumber = numberQuestions(state.versions);
+    numberQuestions(state.versions);
   }
 
   function useDetail(detail) {
@@ -355,10 +377,51 @@
     leaveForest();
     state.example = false;
     state.detail = detail;
+    state.versions = growthFrames(cycles, trees, state.versions) || state.versions;
     state.index = state.versions.length - 1;
-    state.qNumber = numberQuestions(state.versions);
+    numberQuestions(state.versions);
     return true;
   }
+
+  // Since 2026-12-22 a run can stack several questions between two validation checks. It saves the
+  // working tree of every iteration that added one (k3.json) beside the kept versions (t1.json).
+  // One frame for each addition and for each check, and the kept tree last.
+  function growthFrames(cycles, trees, kept) {
+    const saved = c => c.k && trees[`k${c.k}`]?.schema === TREE_SCHEMA;
+    if (!cycles.some(saved)) return null;
+    let base = { ...kept[0], traces: [kept[0].name] };
+    const frames = [];
+    const add = frame => {
+      const before = frames.at(-1)?.tree;
+      const nodes = [...frame.tree.nodes.values()];
+      const same = (tree, node) => tree.nodes.get(node.id)?.question === node.question;
+      frames.push({ ...frame,
+        added: new Set(before ? nodes.filter(n => !before.nodes.has(n.id) || (n.question && !same(before, n))).map(n => n.id) : []),
+        waiting: new Set(nodes.filter(n => n.question && !same(base.tree, n)).map(n => n.id)) });
+    };
+    add(base);
+    cycles.filter(c => c.k).forEach(c => {
+      if (saved(c)) {
+        const split = (c.splits || []).find(s => s.chosen);
+        add({ name: `k${c.k}`, traces: [`k${c.k}`], tree: normalizeTree(trees[`k${c.k}`]), working: true, cycle: c.k, split: split?.leaf_id || null });
+      }
+      const made = kept.find(v => v.name === (c.new_version || (c.splits || []).find(s => s.new_version)?.new_version));
+      const outcome = made ? 'kept' : c.stack_gate?.outcome;
+      if (!outcome || outcome === 'not gated') return;
+      const check = { outcome, cycles: c.stack_gate?.cycles || [c.k], gate: c.gate || null };
+      if (made) { base = { ...made, traces: [made.name, `k${c.k}`] }; add({ ...base, cycle: c.k, split: null, check }); return; }
+      // A stack on trial stays, and the next additions join it. A dropped one leaves the last kept tree.
+      const [tree, traces] = outcome === 'on trial' ? [frames.at(-1).tree, [`k${c.k}`]] : [base.tree, base.traces];
+      add({ name: `check${c.k}`, traces, tree, working: true, cycle: c.k, split: null, check });
+    });
+    if (frames.at(-1).name !== base.name) add({ ...base, working: true, split: null });
+    frames.at(-1).final = true;
+    return frames;
+  }
+
+  // The versions that validation kept, without the working trees between them.
+  const keptVersions = () => state.versions.filter(v => !v.working);
+  const isStacked = () => state.versions.some(v => v.working);
 
   // ---- many trees, merged ------------------------------------------------------
   // Grow trees from several seeds and compare decision paths after merging. The
@@ -415,7 +478,7 @@
     state.forest = forest;
     state.forestId = forest.forest_id;
     state.index = forestShownIndex(versions, forest);
-    state.qNumber = numberQuestions([versions[state.index]]);
+    numberQuestions([versions[state.index]]);
     return true;
   }
   function ruleNumber(rule) { return Number(String(rule).replace(/\D/g, '')) || 0; }
@@ -474,11 +537,12 @@
     section.innerHTML = `
       <div class="tv-head">
         <h3 id="treeViewTitle" class="ui-sr">Decision tree</h3>
-        <div class="tv-run-row">
+        <div class="tv-run-row" data-only="archive">
           <select id="tvRun" aria-label="Tree run"></select>
           <button type="button" id="tvReload" aria-label="Reload the tree runs" title="Reload the tree runs">${ICONS.reload}</button>
         </div>
         <span id="tvDepth"></span>
+        <div class="tv-seg" id="tvSize" role="group" aria-label="Which tree" hidden></div>
       </div>
       <div class="tv-body">
         <div class="tv-layout">
@@ -508,7 +572,7 @@
         <a id="tvReport" href="#treeReportMount" hidden>See results and split decisions →</a>
       </div>
       <details id="tvArchive">
-        <summary>Run record</summary>
+        <summary>Every question it tried</summary>
         <p class="tv-run-note" id="tvRunNote"></p>
         <section class="tv-trail" id="tvTrail" aria-labelledby="tvTrailTitle"></section>
         <div class="tv-readouts">
@@ -527,7 +591,7 @@
       versions: pick('#tvVersions'), digitPanel: pick('#tvDigitPanel'), routes: pick('#tvRoutes'), canvas: pick('#tvCanvas'), svg: pick('#tvSvg'), tip: pick('#tvTip'),
       outline: pick('#tvOutline'), key: pick('#tvKey'), panel: pick('#tvPanel'), walk: pick('#tvWalk'),
       convergence: pick('#tvConvergence'), value: pick('#tvValue'), status: pick('#tvStatus'),
-      title: pick('#treeViewTitle'), depth: pick('#tvDepth'), archive:pick('#tvArchive'), cost:pick('#tvCost'), spend:pick('#tvSpend'), report:pick('#tvReport')
+      title: pick('#treeViewTitle'), depth: pick('#tvDepth'), size: pick('#tvSize'), archive:pick('#tvArchive'), cost:pick('#tvCost'), spend:pick('#tvSpend'), report:pick('#tvReport')
     };
 
     els.archive.addEventListener('toggle', () => {
@@ -543,6 +607,10 @@
       renderTree(false);
       renderPanel();
     }));
+    els.size.addEventListener('click', event => {
+      const target = event.target instanceof Element ? event.target.closest('[data-tv-version]') : null;
+      if (target) { stopPlay(); showVersion(Number(target.dataset.tvVersion)); }
+    });
     els.versions.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target.closest('button') : null;
       if (!target) return;
@@ -634,7 +702,7 @@
     state.runId = item.id;
     state.versions = [{name:item.title, tree:item.tree, added:new Set()}];
     state.index = 0;
-    state.qNumber = numberQuestions(state.versions);
+    numberQuestions(state.versions);
   }
 
   async function loadRuns({ keep = false } = {}) {
@@ -653,11 +721,15 @@
       if (forestList.status === 'fulfilled') forests = Array.isArray(forestList.value?.forests) ? forestList.value.forests : [];
     }
     if (token !== state.token) return;
-    const study = await window.rushTreeStudy;
+    const study = window.rushArchive ? await window.rushTreeStudy : null;
+    // Outside the archive the lab's experiment says which tree to open (lab-experiments.js).
+    const chosen = await window.rushLabExperiment;
     if (token !== state.token) return;
     state.published = studyTrees(study);
     const exposed = id => state.published.some(item => item.id === id);
-    runs = runs.filter(run=>!exposed(run.experiment_id));
+    const scoped = id => window.rushIsArchived(id) === window.rushArchive;
+    runs = runs.filter(run => !exposed(run.experiment_id) && scoped(run.experiment_id));
+    forests = forests.filter(forest => scoped(forest.forest_id));
     state.runs = runs;
     state.forests = forests;
     state.listFailed = failed;
@@ -666,9 +738,9 @@
     // benchmark readout stopped), and the publish step copies it, so it counts as finished here too.
     const realForest = forests.find(f => f.live && (f.status === 'completed' || f.status === 'readout_incomplete') && f.n_trees >= 2);
     // A link with ?tree=<run or forest id> (from the Findings section) opens that one, on the first load.
-    const asked = state.askedTree;
+    const asked = state.askedTree || chosen?.tree;
     state.askedTree = null;
-    const preview = area() === 'MNIST_Digits' ? DIGIT_PREVIEW : null;
+    const preview = window.rushArchive && area() === 'MNIST_Digits' ? DIGIT_PREVIEW : null;
     const listed = id => id === preview || exposed(id) || runs.some(run => run.experiment_id === id);
     const askedPick = !asked ? null
       : listed(asked) ? asked
@@ -679,9 +751,10 @@
     // binary runs in the picker without confusing them with the new control.
     const direct = preview && runs.find(run => !run.dry_run && !run.simulated && run.status === 'completed'
       && run.base_tree?.n_questions === 1 && run.base_tree.n_leaves === 10 && run.base_tree.max_depth === 1);
+    const deep = runs.find(run => !run.dry_run && !run.simulated && run.status === 'completed' && run.grown_tree);
     const earlier = realForest ? `forest:${realForest.forest_id}` :
       (runs.find(run => !run.dry_run && !run.simulated && run.status === 'completed') || runs[0])?.experiment_id;
-    const wanted = previous || askedPick || direct?.experiment_id || preview || state.published.find(r=>!r.method && r.tree.questions)?.id
+    const wanted = previous || askedPick || deep?.experiment_id || direct?.experiment_id || preview || state.published.find(r=>!r.method && r.tree.questions)?.id
       || earlier || state.published[0]?.id;
     await selectRun(wanted || '');
   }
@@ -695,6 +768,7 @@
     state.graphPick = 0;
     state.folded.clear();
     state.lastPos = new Map();
+    images.reset(null);
     let ok = false;
     const item = state.published.find(r=>r.id===runId);
     els.archive.open=false;
@@ -727,7 +801,7 @@
         const detail = await window.rushApiGetJson(`/api/tree-experiments/${encodeURIComponent(runId)}`);
         if (token !== state.token) return;
         ok = useDetail(detail);
-        if (ok) state.runId = runId;
+        if (ok) { state.runId = runId; images.reset(runId, detail.traced); }
       } catch (error) {
         if (token !== state.token) return;
       }
@@ -737,7 +811,7 @@
     renderAll();
     if (state.runId === DIGIT_PREVIEW) setStatus('Preview of the starting question. No scores.');
     else if (state.example) setStatus(state.listFailed ? 'Tree runs could not be loaded. Showing the example.' : 'Showing the example tree.');
-    else setStatus(`Loaded ${plural(state.versions.length, 'version')} of ${runId}.`);
+    else setStatus('Loaded the tree.');
   }
 
   // ---- render: header, banner, versions --------------------------------------
@@ -776,7 +850,7 @@
   }
 
   function datasetName() {
-    return { MNIST_Digits: 'MNIST', Flagged_Digits: 'Digits, hidden rule' }[area()] || 'GenAI images';
+    return { MNIST_Digits: 'MNIST', Flagged_Digits: 'Digits with made-up labels' }[area()] || 'GenAI images';
   }
 
   function isStartingTree(version) {
@@ -788,7 +862,7 @@
     const group = (label,choices)=>choices ? `<optgroup label="${label}">${choices}</optgroup>` : '';
     const studies = trials=>state.published.filter(item=>Boolean(item.method)===trials)
       .map(item=>`<option value="${esc(item.id)}">${esc(item.title)}</option>`).join('');
-    const preview = area() === 'MNIST_Digits' ? `<option value="${DIGIT_PREVIEW}">Preview · One question</option>` : '';
+    const preview = window.rushArchive && area() === 'MNIST_Digits' ? `<option value="${DIGIT_PREVIEW}">Preview · One question</option>` : '';
     const options = preview + group('Tree growth',studies(false)) + group('First split',studies(true)) +
       group('Many trees, merged',state.forests.map(forestOption).join('')) +
       group(state.published.length?'Earlier runs':'Recorded runs',single) +
@@ -796,6 +870,7 @@
     const shown = current().tree;
     els.depth.textContent = `Depth ${shown.depth}`;
     els.depth.title = 'Most questions on any path to a prediction';
+    renderSizes();
     els.archive.hidden = Boolean(state.study || state.example);
     els.report.hidden = !state.study;
     const seedNote = section.querySelector('#tvStart');
@@ -826,16 +901,17 @@
     els.runNote.textContent = state.example
       ? (state.runs.length ? 'Choose a recorded run to see its tree.' : 'No tree run is recorded for this dataset yet.')
       : [
-        splits.length ? `${kept} of ${plural(splits.length, 'split')} kept in this tree run` : '',
-        experiment?.seed != null ? `Seed ${experiment.seed}` : '',
-        (experiment?.judge_models || []).length ? plural(experiment.judge_models.length, 'reader') : '',
-        experiment?.splits?.gate_n ? `${experiment.splits.gate_n} validation items` : '',
-        experiment?.benchmark?.n ? `${experiment.benchmark.n} benchmark (test) items` : ''
+        splits.length ? `${kept} of ${plural(splits.length, 'question')} kept` : '',
+        (experiment?.judge_models || []).length ? plural(experiment.judge_models.length, 'judge') : '',
+        experiment?.splits?.gate_n ? `${experiment.splits.gate_n} validation images` : '',
+        experiment?.benchmark?.n ? `${experiment.benchmark.n} benchmark (test) images` : '',
+        experiment?.seed != null ? `seed ${experiment.seed}` : ''
       ].filter(Boolean).join(' · ');
 
     const version = current();
     const stage = state.example ? 'Example tree'
-      : isStartingTree(version) ? `Starting tree ${version.name}` : `Grown tree ${version.name}`;
+      : version.working && !version.final ? `Working tree, iteration ${version.cycle}`
+      : isStartingTree(version) ? 'Starting tree' : 'Grown tree';
     els.title.textContent = `${datasetName()} · ${stage}`;
 
     const experimentState = state.detail?.experiment;
@@ -846,11 +922,30 @@
       banner = `<span class="ui-chip ui-chip--risk">Simulated</span><span>This is a dry run with answers synthesised from the reference labels. Every number below describes the simulator. None of it is a measurement.</span>`;
     } else if (experimentState?.dry_run) {
       banner = `<span class="ui-chip ui-chip--risk">Dry run</span><span>No model was called in this run. Its numbers come from offline placeholders and are not measurements.</span>`;
+    } else if (experimentState?.status === 'running') {
+      banner = '<span class="ui-chip ui-chip--cool">Growing</span><span>This run is still growing. Reload to see the newest questions.</span>';
     } else if (experimentState && experimentState.status !== 'completed') {
       banner = `<span class="ui-chip ui-chip--warm">${esc(String(experimentState.status || 'unfinished').replace(/_/g, ' '))}</span><span>This run did not complete, so its tree and scores are partial.</span>`;
     }
     els.banner.hidden = !banner;
     els.banner.innerHTML = banner;
+  }
+
+  // Validation can keep a smaller tree than the run grew. Both stay one tap away.
+  function renderSizes() {
+    const last = state.versions.length - 1;
+    const kept = state.versions[last].tree;
+    const most = isStacked() ? state.versions.reduce((best, v, i) => {
+      const [a, b] = [v.tree, state.versions[best].tree];
+      return a.depth > b.depth || (a.depth === b.depth && a.questions > b.questions) ? i : best;
+    }, last) : last;
+    const grown = state.versions[most].tree;
+    els.size.hidden = most === last;
+    if (els.size.hidden) { els.size.innerHTML = ''; return; }
+    const button = (at, words, title) => `<button type="button" data-tv-version="${at}" aria-pressed="${state.index === at}" title="${title}">${words}</button>`;
+    const size = tree => (kept.depth === grown.depth ? plural(tree.questions, 'question') : `depth ${tree.depth}`);
+    els.size.innerHTML = button(last, `Kept · ${size(kept)}`, `The tree that validation kept: ${treeSize(kept)}`)
+      + button(most, `Largest · ${size(grown)}`, `The largest tree this run grew, with questions that validation did not confirm: ${treeSize(grown)}`);
   }
 
   function renderForestHead() {
@@ -941,16 +1036,66 @@
       <p class="tv-fine">${first.tree_after === last.tree_after ? 'No splits kept. The starting score carries forward. ' : ''}Rates average all ten digits.${alone ? '' : ' Ties count as misses and flag no digit.'}</p>`;
   }
 
+  // "iterations 1 to 4", "iterations 5, 6 and 9"
+  function iterations(list) {
+    const ks = [...list].sort((a, b) => a - b);
+    const row = ks.length > 2 && ks.at(-1) - ks[0] === ks.length - 1;
+    const words = row ? `${ks[0]} to ${ks.at(-1)}` : ks.length > 1 ? `${ks.slice(0, -1).join(', ')} and ${ks.at(-1)}` : ks[0];
+    return `iteration${ks.length > 1 ? 's' : ''} ${words}`;
+  }
+
+  function rateMoves(gate) {
+    return isNum(gate?.recall_after) && isNum(gate.fpr_after)
+      ? `Recall ${pct(gate.recall_before)} → ${pct(gate.recall_after)}, FPR ${pct(gate.fpr_before)} → ${pct(gate.fpr_after)}.` : '';
+  }
+
+  function frameNote(version) {
+    const { check, final, tree } = version;
+    const size = treeSize(tree);
+    const stopped = state.detail.experiment.growth_stopped;
+    if (final) {
+      return [isStartingTree(version) ? 'Validation kept no question, so the starting tree is the result.' : 'The tree that was kept.',
+        `${size}.`, stopped ? `Growth stopped: ${String(stopped).replace(/^./, c => c.toLowerCase())}` : ''].filter(Boolean).join(' ');
+    }
+    if (check) {
+      const what = `the questions of ${iterations(check.cycles)}`;
+      return [{ kept: `Validation kept ${what}.`, rejected: `Validation dropped ${what}.` }[check.outcome]
+        || `Validation could not confirm ${what}. They stay on trial, and the next questions join them.`, rateMoves(check.gate), size].filter(Boolean).join(' ');
+    }
+    if (!version.working) return `Starting tree. ${size}`;
+    const question = tree.nodes.get(version.split)?.question;
+    return `Iteration ${version.cycle} added ${question ? `Q${state.qNumber.get(version.split)}, “${question}”` : 'a question'} ${size}`;
+  }
+
+  // Which iteration added a question, and what validation said about it.
+  function questionStory(node) {
+    const run = state.detail?.experiment;
+    if (!run || !isStacked() || !node.provenance) return null;
+    const c = run.cycles.find(x => x.k === node.provenance.cycle);
+    const split = c?.splits?.find(x => x.chosen?.question === node.question);
+    if (!split) return null;
+    const at = isNum(c.stack?.gated_at) ? ` in iteration ${c.stack.gated_at}` : '';
+    const end = split.status === 'cut' ? `Taken out before validation: ${split.cut_reason || 'it changed nothing'}`
+      : { kept: `Kept by validation${at}.`, rejected: `Dropped by validation${at}.`, 'on trial': 'Still on trial when growth ended.', 'not gated': 'Growth ended before validation checked it.' }[c.stack?.outcome]
+        || (split.status === 'accepted' ? `Kept by validation${at}.` : 'Waits for validation.');
+    return [c.k, end];
+  }
+
+  // A tree is named by how far it had grown, in a step of the row and in a sentence.
+  const growthOf = (version) => state.versions.filter(v => !v.working && !v.check).indexOf(version);
+  const stepName = (version) => (state.forest || state.study ? version.name : isStartingTree(version) ? 'Start' : growthOf(version) > 0 ? `Question ${growthOf(version)}` : version.name);
+
   function versionNote(version) {
     if (state.forest) return forestVersionNote(version);
+    if (isStacked()) return frameNote(version);
     const size = treeSize(version.tree);
     if (state.example) return size;
     const run = state.detail.experiment;
     if (run.k_max === 0) return `This run read the tree and grew nothing. ${size}`;
     if (isStartingTree(version)) {
       const kept = run.n_accepted;
-      const outcome = kept === 0 ? (run.status === 'completed' ? 'No new splits were kept.' : 'No new splits kept so far.')
-        : isNum(kept) ? `This run kept ${plural(kept, 'split')} after this version.` : '';
+      const outcome = kept === 0 ? (run.status === 'completed' ? 'No new question was kept.' : 'No new question kept so far.')
+        : isNum(kept) ? `This run went on to keep ${plural(kept, 'question')}.` : '';
       return [outcome, size].filter(Boolean).join(' ');
     }
     const number = state.qNumber.get(version.split);
@@ -980,6 +1125,14 @@
             <span>${esc(parent.question)}</span><small>Show full path →</small></button>`;
         }).join('')}</details>`
     ).join('');
+  }
+
+  function frameChip(item) {
+    if (item.check?.outcome === 'kept') return ['Kept', ' is-kept', `Validation kept ${iterations(item.check.cycles)}`];
+    if (item.final) return ['Result', ' is-kept', 'The tree that was kept'];
+    if (item.check?.outcome === 'rejected') return ['Dropped', ' is-dropped', `Validation dropped ${iterations(item.check.cycles)}`];
+    if (item.check) return ['On trial', ' is-trial', `Validation could not confirm ${iterations(item.check.cycles)}`];
+    return item.working ? [String(item.cycle), '', `Iteration ${item.cycle} added a question`] : ['Start', '', 'Starting tree'];
   }
 
   function renderVersions() {
@@ -1020,8 +1173,11 @@
       els.versions.innerHTML = `<p class="tv-version-note">${esc(versionNote(version))}</p>`;
       return;
     }
-    const chips = state.versions.map((item, position) =>
-      `<button type="button" class="tv-chip" data-tv-version="${position}" aria-pressed="${position === state.index}" title="${esc(item.name)}${item.cycle != null ? `, iteration ${item.cycle}` : ''}">${esc(item.name)}</button>`).join('');
+    const stacked = isStacked();
+    const chips = state.versions.map((item, position) => {
+      const [words, cls, title] = stacked ? frameChip(item) : [stepName(item), '', `${stepName(item)}${item.cycle != null ? `, iteration ${item.cycle}` : ''}`];
+      return `<button type="button" class="tv-chip${cls}" data-tv-version="${position}" aria-pressed="${position === state.index}" title="${esc(title)}"${stacked ? ` aria-label="${esc(title)}"` : ''}>${esc(words)}</button>`;
+    }).join('');
     els.versions.innerHTML = `
       <button type="button" class="tv-play" id="tvPlay" aria-pressed="${state.playing}">${state.playing ? ICONS.pause : ICONS.play}<span>${state.playing ? 'Pause' : 'Play growth'}</span></button>
       <div class="tv-stepper" role="group" aria-label="Tree version">
@@ -1054,14 +1210,40 @@
     els.walk.disabled = tree.root.kind !== 'question';
     els.walk.setAttribute('aria-pressed', String(!!state.trace));
     state.hover = null;
-    if (state.forest) state.qNumber = numberQuestions([current()]);
+    if (state.forest) numberQuestions([current()]);
+    state.qNumber = current().numbers;
     renderHead();
     renderVersions();
     renderTree(animate);
     renderPanel();
     if (state.forest) renderForestValue();
     else markChartVersion();
+    followSplit();
     window.dispatchEvent(new CustomEvent('rush-tree-rendered'));
+  }
+
+  // A deep tree is wider than a phone. Keep the question that was just added in view.
+  function followSplit() {
+    if (isStacked()) scrollToNode(current().split);
+  }
+
+  function scrollToNode(id) {
+    const at = state.lastPos.get(id);
+    const { canvas } = els;
+    if (!at || canvas.hidden || canvas.scrollWidth <= canvas.clientWidth) return;
+    canvas.scrollTo({ left: at.x - canvas.clientWidth / 2, behavior: motionOk() ? 'smooth' : 'auto' });
+  }
+
+  // On a phone the card lies over the lower part of the screen. Move the page so that the end of
+  // an image's path stands between the top bar and the card.
+  function liftNode(id) {
+    const at = state.lastPos.get(id);
+    const { canvas } = els;
+    const card = els.panel.getBoundingClientRect();
+    if (!at || canvas.hidden || card.left > canvas.getBoundingClientRect().left + 40) return;
+    const y = els.svg.getBoundingClientRect().top + at.y;
+    const top = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
+    if (y < top + 40 || y > card.top - 40) window.scrollBy({ top: y - (top + card.top) / 2, behavior: motionOk() ? 'smooth' : 'auto' });
   }
 
   function togglePlay() {
@@ -1074,7 +1256,7 @@
       if (!state.playing) return;
       if (state.index >= state.versions.length - 1) { stopPlay(); return; }
       showVersion(state.index + 1);
-      state.timer = window.setTimeout(step, 1150);
+      state.timer = window.setTimeout(step, state.versions.length > 12 ? 800 : 1150);
     };
     state.timer = window.setTimeout(step, 700);
   }
@@ -1084,7 +1266,7 @@
     state.playing = false;
     window.clearTimeout(state.timer);
     state.timer = null;
-    if (els) renderVersions();
+    if (els) { renderVersions(); renderPanel(); }
   }
 
   // ---- render: the tree ------------------------------------------------------
@@ -1201,7 +1383,9 @@
     const widest = Math.max(...widths.values());
     const minGap = Math.max(MIN_DX, widest + 14);
     const pad = Math.max(PAD, widest / 2 + 8);
-    const vertical = (ends - 1) * minGap + pad * 2 <= width;
+    // Growth keeps one direction from the first frame to the last.
+    const most = isStacked() ? Math.max(ends, ...state.versions.map(v => v.tree.leaves)) : ends;
+    const vertical = (most - 1) * minGap + pad * 2 <= width;
     let size;
     if (vertical) {
       const dx = Math.max(minGap, Math.min(MAX_DX, (width - pad * 2) / Math.max(1, ends - 1)));
@@ -1215,7 +1399,7 @@
     } else {
       // The digit tree has short Q1–Q10 labels. Keep the terminal digits in
       // view on phones while leaving a gap around each 44px touch target.
-      const spacing = area() === 'MNIST_Digits' && !state.folded.size ? 10 : 30;
+      const spacing = area() === 'MNIST_Digits' && !state.folded.size ? 10 : deep > 6 ? 26 : 30;
       const step = Math.max(widest + spacing, Math.min(132, (width - pad * 2) / Math.max(1, deep)));
       d3.tree().nodeSize([ROW, step]).separation(() => 1)(root);
       let min = Infinity;
@@ -1267,7 +1451,7 @@
     if (vertical) return { x: link.to.x + (link.from.x - link.to.x) * 0.12, y: (link.from.y + link.to.y) / 2 + 12 };
     const gap = link.to.x - link.to.w / 2 - (link.from.x + link.from.w / 2);
     // On a phone the columns sit close together, so the branch is a single letter tucked beside the child.
-    if (gap < 40) return { compact: true, x: link.to.x - link.to.w / 2 - 8, y: link.to.y + (link.branch === 'yes' ? -12 : 12) };
+    if (gap < 34) return { compact: true, x: link.to.x - link.to.w / 2 - 8, y: link.to.y + (link.branch === 'yes' ? -12 : 12) };
     return { x: (link.from.x + link.from.w / 2 + link.to.x - link.to.w / 2) / 2 + 6, y: link.to.y + (link.from.y - link.to.y) * 0.1 };
   }
 
@@ -1287,6 +1471,8 @@
   function drawDiagram(animate) {
     const d3 = window.d3;
     const version = current();
+    // A deep tree gets the wider column, so that all its levels fit on a desktop.
+    els.canvas.closest('.tv-layout').classList.toggle('is-deep', Math.max(...state.versions.map(v => v.tree.depth)) > 6);
     const width = Math.max(260, Math.round(els.canvas.clientWidth || 640));
     const geometry = computeGeometry(version.tree, width);
     state.geometry = geometry;
@@ -1357,7 +1543,7 @@
     const allNodes = nodeEnter.merge(node)
       .attr('class', d => {
         const rule = state.forest && d.node.kind === 'question' ? ruleOfNode(d.node) : null;
-        return `tv-node kind-${d.node.kind}${version.added.has(d.id) || version.split === d.id ? ' is-new' : ''}${d.folded ? ' is-folded' : ''}${rule ? ` has-rule ${toneClass(rule.rule)}` : ''}`;
+        return `tv-node kind-${d.node.kind}${version.added.has(d.id) || version.split === d.id ? ' is-new' : ''}${version.waiting?.has(d.id) ? ' is-waiting' : ''}${d.folded ? ' is-folded' : ''}${rule ? ` has-rule ${toneClass(rule.rule)}` : ''}`;
       })
       .attr('aria-label', d => nodeAria(d.node));
     allNodes.each(function(d) {
@@ -1398,7 +1584,12 @@
   }
 
   function focusId() {
-    return state.hover || (state.trace ? state.trace.path[state.trace.path.length - 1] : state.selected);
+    return state.hover || picked();
+  }
+
+  // The end of the walk, of the open image's path, or the chosen question or prediction.
+  function picked() {
+    return state.trace ? state.trace.path[state.trace.path.length - 1] : images.leaf() || state.selected;
   }
 
   function paint() {
@@ -1407,14 +1598,14 @@
     const lit = focusId();
     const tree = current().tree;
     const onPath = new Set(lit && tree.nodes.has(lit) ? pathTo(lit) : []);
-    const picked = state.trace ? state.trace.path[state.trace.path.length - 1] : state.selected;
-    const tabStop = picked && tree.nodes.has(picked) ? picked : 'r';
+    const chosen = picked();
+    const tabStop = chosen && tree.nodes.has(chosen) ? chosen : 'r';
     const svg = d3.select(els.svg);
     svg.classed('has-path', onPath.size > 0);
     svg.selectAll('g.tv-node')
       .classed('is-path', d => onPath.has(d.id))
-      .classed('is-selected', d => d.id === picked)
-      .attr('aria-pressed', d => String(d.id === picked))
+      .classed('is-selected', d => d.id === chosen)
+      .attr('aria-pressed', d => String(d.id === chosen))
       .attr('tabindex', d => (d.id === tabStop ? 0 : -1));
     svg.selectAll('g.tv-link').classed('is-path', d => onPath.has(d.id));
     showTip(state.hover);
@@ -1511,7 +1702,9 @@
   function renderKey() {
     const version = current();
     const fresh = !state.example && state.index > 0 && version.added.size
-      ? `<span class="tv-key-item"><i class="tv-key-new" aria-hidden="true"></i>new in ${esc(version.name)}</span>` : '';
+      ? `<span class="tv-key-item"><i class="tv-key-new" aria-hidden="true"></i>new here</span>` : '';
+    const waiting = version.waiting?.size
+      ? '<span class="tv-key-item"><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="tv-node-shape tv-key-q is-waiting" x="3" y="2" width="24" height="14" rx="5"/></svg>Not confirmed by validation</span>' : '';
     els.key.innerHTML = `
       ${state.geometry.width > els.canvas.clientWidth + 1 ? '<span class="tv-pan-note">Scroll sideways to see the full tree.</span>' : ''}
       <span class="tv-key-item"><svg viewBox="0 0 30 18" aria-hidden="true"><rect class="tv-node-shape tv-key-q" x="3" y="2" width="24" height="14" rx="5"/></svg>Question</span>
@@ -1521,14 +1714,14 @@
       <span class="tv-key-item"><svg class="tv-key-line" viewBox="0 0 30 8" aria-hidden="true"><path class="tv-key-no" d="M1,4H29"/></svg>No</span>`}
       ${version.tree.hasFlow ? `<span class="tv-key-item"><svg class="tv-key-line tv-key-flow" viewBox="0 0 30 8" aria-hidden="true"><path d="M3,4H27"/></svg>Thicker lines mean more training answers</span>
       <span class="tv-key-item"><i class="tv-key-meter" aria-hidden="true"><i></i></i>Share matching the predicted label</span>` : ''}
-      ${fresh}
+      ${waiting}${fresh}
       ${state.folded.size && [...state.folded].some(id => version.tree.nodes.get(id)?.kind === 'question') ? '<button type="button" class="tv-unfold" data-tv-action="unfold">Open all branches</button>' : ''}`;
   }
 
   // ---- render: outline -------------------------------------------------------
 
   function outlineNode(node, version, branch = '') {
-    const fresh = version.added.has(node.id) || version.split === node.id ? ' is-new' : '';
+    const fresh = (version.added.has(node.id) || version.split === node.id ? ' is-new' : '') + (version.waiting?.has(node.id) ? ' is-waiting' : '');
     // Keep the branch label inside this row so children inherit only the list indent.
     const badge = branch ? `<span class="tv-ol-branch is-${branch}">${answerName(branch)}</span>` : '';
     if (node.kind === 'leaf') {
@@ -1593,7 +1786,7 @@
     if (purity != null) cells.push(['Answers with this label', pct(purity, 0)]);
     const p = node.provenance;
     if (p) {
-      if (p.cycle != null) cells.push(['Accepted in', `iteration ${esc(p.cycle)}`]);
+      if (p.cycle != null) cells.push([isStacked() ? 'Added in' : 'Accepted in', `iteration ${esc(p.cycle)}`]);
       if (isNum(p.gain)) cells.push([`Impurity drop${p.criterion ? ` (${esc(p.criterion)})` : ''}`, p.gain.toFixed(3)]);
       if (isNum(p.p_value)) cells.push(['Permutation p-value', p.p_value < 0.001 ? 'below 0.001' : p.p_value.toFixed(3)]);
       if (isNum(p.router_agreement)) cells.push(['Routers giving the same answer', pct(p.router_agreement, 0)]);
@@ -1625,8 +1818,30 @@
     return steps.length ? `<ol class="tv-path">${steps.join('')}</ol>` : '';
   }
 
+  // While a stack grows, the card shows the question that was just added, or what a check decided.
+  function framePanel(version) {
+    const { check, tree } = version;
+    const node = tree.nodes.get(version.split);
+    if (node?.question) {
+      return `<span class="tv-kicker kind-question">Q${state.qNumber.get(node.id)} · Added in iteration ${version.cycle}</span>
+        <h4>${esc(node.question)}</h4>
+        ${nextChoices(node)}
+        <p class="tv-fine">${esc(questionStory(node)?.[1])}</p>`;
+    }
+    if (!check || version.final) return '';
+    const [word, cls] = { kept: ['Kept', 'good'], rejected: ['Dropped', 'risk'] }[check.outcome] || ['On trial', 'warm'];
+    const g = check.gate || {};
+    const row = (name, a, b) => (isNum(a) && isNum(b) ? `<div><dt>${name}</dt><dd>${pct(a)} → ${pct(b)}</dd></div>` : '');
+    return `<span class="tv-kicker">Validation check · Iteration ${version.cycle}</span>
+      <h4>${esc(iterations(check.cycles).replace(/^i/, 'I'))}</h4>
+      <span class="ui-chip ui-chip--${cls}">${word}</span>
+      <dl class="tv-meta">${row('Recall', g.recall_before, g.recall_after)}${row('<abbr title="False positive rate">FPR</abbr>', g.fpr_before, g.fpr_after)}</dl>`;
+  }
+
   function panelHint() {
     const root = current().tree.root;
+    const frame = isStacked() && framePanel(current());
+    if (frame) return frame;
     if (root.kind === 'leaf') {
       return `<h4>Every image gets the same prediction</h4><p class="tv-fine">This tree has no questions. Its only label is <b>${esc(fullLabel(root.label))}</b>.</p>`;
     }
@@ -1653,6 +1868,8 @@
     if (!els) return;
     const tree = current().tree;
     if (state.trace) { els.panel.innerHTML = tracePanel(); return; }
+    const image = images.card();
+    if (image) { els.panel.innerHTML = image; return; }
     const node = state.selected ? tree.nodes.get(state.selected) : null;
     if (!node) {
       if (state.study && tree.questions && !els.canvas.hidden) {
@@ -1665,7 +1882,7 @@
             <div class="tv-branch-counts"><span>${p.yes} yes</span><span>${p.no} no</span></div>
           </div>` : '';
         els.panel.innerHTML = sides+'<p class="tv-hint">Select a question or prediction to see its path.</p>';
-      } else els.panel.innerHTML = panelHint();
+      } else els.panel.innerHTML = panelHint() + images.block('r');
       return;
     }
     const parent = parentId(node.id);
@@ -1675,11 +1892,14 @@
     const evidence = `<details class="tv-evidence"><summary>Node details${node.flow ? ' and training answers' : ''}</summary>
         ${provenance(node)}${classMix(node)}</details>`;
     if (node.kind === 'question') {
+      const story = questionStory(node);
       els.panel.innerHTML = `${top}
         <h4>${esc(node.question)}</h4>
         ${nextChoices(node)}
         ${!els.canvas.hidden ? `<div class="tv-fold-row"><button type="button" class="tv-quiet" data-tv-action="fold" aria-pressed="${state.folded.has(node.id)}">${state.folded.has(node.id) ? `Open this branch (${plural(node.below.leaves, 'leaf', 'leaves')})` : 'Fold this branch'}</button></div>` : ''}
         ${node.defaultBranch ? `<p class="tv-fine">When a router gives no usable answer, the tree follows the <b>${esc(node.defaultBranch)}</b> branch.</p>` : ''}
+        ${story ? `<p class="tv-fine">Added in iteration ${esc(story[0])}. ${esc(story[1])}</p>` : ''}
+        ${images.block(node.id)}
         ${forestRuleNote(node)}
         ${node.depth ? `<details class="tv-evidence"><summary>How an image gets here</summary>${pathList(node.id)}</details>` : ''}
         ${evidence}`;
@@ -1687,6 +1907,7 @@
     }
     els.panel.innerHTML = `${top}
       <h4>${esc(fullLabel(node.label))}</h4>
+      ${images.block(node.id, true)}
       ${node.depth
         ? `<div class="tv-block"><h5>The decision path</h5>${pathList(node.id)}</div>`
         : '<p class="tv-fine">The tree has no question yet, so every image gets this label.</p>'}
@@ -1727,6 +1948,7 @@
     const target = event.target instanceof Element ? event.target.closest('button') : null;
     if (!target) return;
     const action = target.dataset.tvAction;
+    if (images.click(target)) return;
     if (target.dataset.tvNode) {
       select(target.dataset.tvNode);
       return;
@@ -1762,6 +1984,7 @@
     if (current().tree.root.kind !== 'question') return;
     stopPlay();
     state.selected = null;
+    images.leave();
     state.trace = { path: ['r'] };
     els.walk.setAttribute('aria-pressed', 'true');
     afterTrace();
@@ -1778,6 +2001,7 @@
   function select(id) {
     stopPlay();
     const tree = current().tree;
+    images.leave();
     if (state.trace) { state.trace = null; els.walk.setAttribute('aria-pressed', 'false'); }
     state.selected = id && tree.nodes.has(id) ? id : null;
     if (state.selected && unfoldTo(state.selected)) renderTree(true);
@@ -1801,6 +2025,7 @@
     const { quiet, total } = trailingQuietCycles(experiment);
     if (!total) return 'No learning iteration has finished yet.';
     if (experiment.status !== 'completed') return 'The run did not complete, so this record stops early.';
+    if (experiment.growth_stopped) return String(experiment.growth_stopped);
     if (quiet === total) return `No split passed the gate in any of the ${plural(total, 'iteration')}.`;
     if (quiet >= 2) return `No split passed the gate in the last ${quiet} iterations, so the tree had stopped growing before the run ended.`;
     if (quiet === 1) return 'The final iteration accepted no split. One quiet iteration is not enough to call the tree settled.';
@@ -1808,7 +2033,7 @@
   }
 
   function chartSvg(width) {
-    const versions = state.versions;
+    const versions = keptVersions();
     const series = [
       { key: 'gate', name: 'Validation items', values: versions.map(v => v.gate) },
       { key: 'validation', name: 'Benchmark (test)', values: versions.map(v => v.validation) }
@@ -1829,7 +2054,7 @@
     const every = Math.max(1, Math.ceil(versions.length / Math.max(2, Math.floor(plotW / 44))));
     const grid = ticks.map(t => `<line class="tvc-grid" x1="${m.left}" x2="${m.left + plotW}" y1="${y(t)}" y2="${y(t)}"/><text class="tvc-tick" x="${m.left - 8}" y="${y(t)}" text-anchor="end" dy=".32em">${Math.round(t * 100)}%</text>`).join('');
     const xTicks = versions.map((v, position) => (position % every === 0 || position === versions.length - 1)
-      ? `<text class="tvc-tick" x="${x(position)}" y="${m.top + plotH + 20}" text-anchor="middle">${esc(v.name)}</text>` : '').join('');
+      ? `<text class="tvc-tick" x="${x(position)}" y="${m.top + plotH + 20}" text-anchor="middle">${esc(stepName(v))}</text>` : '').join('');
     const marker = (key, cx, cy) => (key === 'gate'
       ? `<circle class="tvc-mark" cx="${cx}" cy="${cy}" r="4"/>`
       : `<path class="tvc-mark" d="M${cx},${cy - 5}L${cx + 5},${cy}L${cx},${cy + 5}L${cx - 5},${cy}Z"/>`);
@@ -2000,8 +2225,9 @@
     const summary = experiment.summary || {};
     const attempts = (experiment.cycles || []).reduce((sum, cycle) => sum + (cycle.splits || []).length, 0);
     const accepted = Number(experiment.n_accepted) || 0;
-    const final = state.versions[state.versions.length - 1].tree;
-    const lastCycle = state.versions.reduce((keep, version) => (version.cycle != null ? Math.max(keep, version.cycle) : keep), 0);
+    const versions = keptVersions();
+    const final = versions[versions.length - 1].tree;
+    const lastCycle = versions.reduce((keep, version) => (version.cycle != null ? Math.max(keep, version.cycle) : keep), 0);
     const cyclesDone = (experiment.cycles || []).filter(cycle => cycle.k).length;
     const width = Math.max(260, Math.round(els.convergence.clientWidth - 2 * 20) || 520);
     const chart = chartSvg(width);
@@ -2009,14 +2235,14 @@
     const flagged = experiment.simulated ? '<span class="ui-chip ui-chip--risk">Simulated</span>' : (experiment.dry_run ? '<span class="ui-chip ui-chip--risk">Dry run</span>' : '');
     const legend = chart ? `<div class="tvc-legend">${chart.geometry.series.map(s =>
       `<span class="tvc-key tvc-${s.key}"><svg viewBox="0 0 28 12" aria-hidden="true"><path class="tvc-line" d="M1,6H27"/>${s.key === 'gate' ? '<circle class="tvc-mark" cx="14" cy="6" r="4"/>' : '<path class="tvc-mark" d="M14,1L19,6L14,11L9,6Z"/>'}</svg>${esc(s.name)}${s.key === 'gate' && experiment.splits?.gate_n ? ` (${experiment.splits.gate_n})` : ''}${s.key === 'validation' && experiment.benchmark?.n ? ` (${experiment.benchmark.n})` : ''}</span>`).join('')}</div>` : '';
-    const rows = state.versions.map((version, position) => `<tr><th scope="row">${esc(version.name)}</th><td>${position === 0 ? 'start' : (version.cycle ?? '')}</td><td>${version.tree.leaves}</td><td>${isNum(version.gate) ? pct(version.gate) : ''}</td><td>${isNum(version.validation) ? pct(version.validation) : ''}</td></tr>`).join('');
+    const rows = versions.map((version, position) => `<tr><th scope="row">${esc(stepName(version))}</th><td>${position === 0 ? 'start' : (version.cycle ?? '')}</td><td>${version.tree.leaves}</td><td>${isNum(version.gate) ? pct(version.gate) : ''}</td><td>${isNum(version.validation) ? pct(version.validation) : ''}</td></tr>`).join('');
     els.convergence.innerHTML = `${head(flagged)}
       <p class="tv-card-lede">${esc(convergenceSentence(experiment))}</p>
       <div class="tv-tiles">
-        ${tile('Accepted splits', accepted, attempts ? `of ${attempts} tried` : '')}
+        ${tile('Questions kept', accepted, attempts ? `of ${attempts} tried` : '')}
         ${tile('Final tree', plural(final.leaves, 'leaf', 'leaves'), `depth ${final.depth}`)}
-        ${tile('Gate macro F1', isNum(summary.gate_macro_f1_final) ? pct(summary.gate_macro_f1_final) : 'Not recorded', isNum(summary.gate_macro_f1_start) ? `from ${pct(summary.gate_macro_f1_start)}` : '')}
-        ${tile('Last accepted split', lastCycle ? `Iteration ${lastCycle}` : 'None', cyclesDone ? `of ${plural(cyclesDone, 'iteration')}` : '')}
+        ${tile('F1 on validation', isNum(summary.gate_macro_f1_final) ? pct(summary.gate_macro_f1_final) : 'Not recorded', isNum(summary.gate_macro_f1_start) ? `from ${pct(summary.gate_macro_f1_start)}` : '')}
+        ${tile('Last question kept', lastCycle ? `Iteration ${lastCycle}` : 'None', cyclesDone ? `of ${plural(cyclesDone, 'iteration')}` : '')}
       </div>
       ${chart ? `<div class="tvc">
           <p class="tvc-title">System macro F1 after each accepted split</p>
@@ -2033,7 +2259,8 @@
     const plot = els?.convergence.querySelector('.tvc-plot');
     if (!plot || !state.chart) return;
     const now = plot.querySelector('.tvc-now');
-    const px = state.chart.x(state.index);
+    // A working tree has no score of its own. The mark stays on the last kept version.
+    const px = state.chart.x(state.versions.slice(0, state.index + 1).filter(v => !v.working).length - 1);
     now.setAttribute('x1', px);
     now.setAttribute('x2', px);
   }
@@ -2044,17 +2271,20 @@
     const cross = plot.querySelector('.tvc-cross');
     const tip = plot.querySelector('.tvc-tip');
     const geometry = state.chart;
+    const versions = keptVersions();
+    const open = position => { stopPlay(); showVersion(state.versions.indexOf(versions[position])); };
+    const now = () => Math.max(0, versions.indexOf(current()));
     const show = position => {
       state.chartIndex = position;
       if (position == null) { cross.style.display = 'none'; tip.hidden = true; return; }
-      const version = state.versions[position];
+      const version = versions[position];
       const px = geometry.x(position);
       cross.setAttribute('x1', px);
       cross.setAttribute('x2', px);
       cross.style.display = '';
       tip.replaceChildren();
       const head = document.createElement('b');
-      head.textContent = `${version.name}${position === 0 ? ', start' : (version.cycle != null ? `, iteration ${version.cycle}` : '')}`;
+      head.textContent = `${stepName(version)}${position === 0 ? '' : (version.cycle != null ? `, iteration ${version.cycle}` : '')}`;
       tip.append(head);
       geometry.series.forEach(s => {
         const row = document.createElement('span');
@@ -2084,7 +2314,7 @@
       const px = (event.clientX - rect.left) * scale;
       let best = 0;
       let bestGap = Infinity;
-      state.versions.forEach((version, position) => {
+      versions.forEach((version, position) => {
         const gap = Math.abs(geometry.x(position) - px);
         if (gap < bestGap) { bestGap = gap; best = position; }
       });
@@ -2092,16 +2322,16 @@
     };
     plot.addEventListener('pointermove', event => show(nearest(event)));
     plot.addEventListener('pointerleave', () => show(null));
-    plot.addEventListener('click', event => { stopPlay(); showVersion(nearest(event)); });
-    plot.addEventListener('focus', () => { if (plot.matches(':focus-visible')) show(state.index); });
+    plot.addEventListener('click', event => open(nearest(event)));
+    plot.addEventListener('focus', () => { if (plot.matches(':focus-visible')) show(now()); });
     plot.addEventListener('blur', () => show(null));
     plot.addEventListener('keydown', event => {
-      const at = state.chartIndex ?? state.index;
-      if (event.key === 'ArrowRight') { event.preventDefault(); show(Math.min(state.versions.length - 1, at + 1)); }
+      const at = state.chartIndex ?? now();
+      if (event.key === 'ArrowRight') { event.preventDefault(); show(Math.min(versions.length - 1, at + 1)); }
       else if (event.key === 'ArrowLeft') { event.preventDefault(); show(Math.max(0, at - 1)); }
       else if (event.key === 'Home') { event.preventDefault(); show(0); }
-      else if (event.key === 'End') { event.preventDefault(); show(state.versions.length - 1); }
-      else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); stopPlay(); showVersion(at); }
+      else if (event.key === 'End') { event.preventDefault(); show(versions.length - 1); }
+      else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(at); }
       else if (event.key === 'Escape') show(null);
     });
   }
@@ -2255,5 +2485,11 @@
     }
   }
 
-  window.rushTreeView = { setActive, state, showVersion: (index) => { stopPlay(); showVersion(index); } };
+  // The lab's experiment picker shows the tree of the experiment it is on.
+  function open(runId) {
+    if (!runId || !state.started) return;
+    if (state.runId !== runId) selectRun(runId);
+  }
+
+  window.rushTreeView = { setActive, open, state, iterations, showVersion: (index) => { stopPlay(); showVersion(index); } };
 })();

@@ -29,12 +29,12 @@ The project owner approved four experiments, run in this order and shown on the 
 
 **Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status, 21:15 UTC on 22 December.**
+**Status, 21:45 UTC on 22 December.**
 
 | Experiment | State |
 | --- | --- |
 | 1. Baseline | **Done** at 19:34 UTC for $3.29, and live on the site. [Results](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). On photos Luna got 886 of 1,000 right and the three-judge majority 947. Luna changed 73 answers when asked again |
-| 2. Hidden rule | Built on `claude/project-thread-whtpy4`, not live. The design review cleared it. It needs the next release, which the owner approves by build |
+| 2. Hidden rule | **Running** since 21:24 UTC, `study-20261222T212455-a7f6e9`, on live build `20261222-2122-4241` (code `43510ea`) |
 | 3. MNIST growth | Waits. The owner wants deeper tree growth first, so `waits_for` in `scripts/studies.json` keeps it from starting. Remove the line in the commit that brings the new growth |
 | 4. GenAI growth | The same |
 
@@ -469,7 +469,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 ### 22 December 2026 · Pages for the growth studies, and the package for the second release
 
-Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. Nothing here is live until the owner approves the build by name.
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls.
 
 - **Results on the site.** The Run page, the Overview and Findings read the verdicts, the controls and every other comparison from the study records. A gain says so when a control may explain it: the policy did not beat its control, or the control gets as far alone (`doubts` in `web/study-verdicts.js`). On ten digits a policy counts as better only if every reader shown gained beyond chance.
 - **Audit trail.** Each step shows its drafts or questions, what each fixed and broke, what the first reading alone showed, and which broken images the drafter saw next. A final reading opens image by image for every reader. The Prompt lab has an entry for the hidden-rule test (`?demo=mnist&task=flag`) and shows the exact prompt of every version (`render=judge`).
@@ -477,4 +477,28 @@ Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1b
 - **Final images** stay closed on the server until a completed reading has used them (`pipeline/web/study_images.py`).
 - **Rehearsed** on a copy of the live layout, with stand-ins for the providers and made-up images. The hidden-rule and MNIST growth studies ran to the end there, and a stopped one went on. It found two faults that a normal clone does not show: a new area had no folder for its first kept rule, and the `v0.0` files of a new area gave a 404. Both are handled in the package.
 - **This release starts only the hidden-rule study.** The two growth studies are shown as waiting, because their trees will grow deeper first.
-- **Left.** The owner's yes, the switch, then the hidden-rule study. The growth studies need another release. The server holds only totals for GenAI runs 8 and 11 to 21 and MNIST runs 14 and 15, because they ran in other checkouts.
+- **Live** since 21:22 UTC as build `20261222-2122-4241`. The hidden-rule study started at 21:24. The growth studies need another release. The server holds only totals for GenAI runs 8 and 11 to 21 and MNIST runs 14 and 15, because they ran in other checkouts.
+
+### 22 December 2026 · Pages for deeper trees
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. Not live: it goes out with the deeper growth of the two growth studies.
+
+- **Growth, question by question.** A run may stack several questions between two validation checks. `web/tree-view.js` (`growthFrames`) plays each addition and each check. It reads the working tree of an iteration from `trees/k<k>.json`, next to the kept versions `t<n>.json`. Without those files a run looks as before.
+- **What the page expects in the record:** `cycles[].stack_gate` {`cycles`, `outcome`}, `cycles[].gate`, `gate_reask` and `new_version` on the iteration that holds a check, `cycles[].stack` {`outcome`, `gated_at`} on each question's iteration, `splits[].status` with "stacked" and "cut" (`cut_reason`), and `grown_tree` and `growth_stopped` on the run.
+- **Study page.** A growth step says how far it is while it runs and links to the run. When it is done it says how deep the kept tree is and how large it had grown (`growth.depth`, `growth.grown`).
+- **Deep trees fit.** Eight levels fit on a desktop. On a phone the map scrolls sideways and the chosen question stays in view.
+- **Follow an image through the tree.** `web/tree-images.js` shows the validation images at a question or a prediction, and one image's whole path with every answer. It reads `traces/gate-<version>.jsonl` through `GET /api/tree-experiments/<id>/images/<version>`. An image that `pipeline/web/study_images.py` does not open is left out with its label and answers, so final images appear only after their paid reading. A run without these files shows nothing new. Two optional additions on the run side: `reason` in each step of `path`, and `gate-k<k>.jsonl` for the working tree of each check.
+- **Left.** Check against real records of the new growth, rehearse both growth studies in a copy of the live layout, release.
+
+### 22 December 2026 · Two experiments, plain names, one archive
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. A release of its own, ahead of the growth studies. The owner stopped all work at 22:08 UTC because the Prompt lab opened on a July graph called "v5.3".
+
+- **MNIST and GenAI are separate everywhere.** Each has its own question, result, spending and next step. The Overview shows both side by side (`experimentHtml` in `web/standing.js`), and Run, Results and Prompt lab show only the dataset that is open. No page gives a combined verdict or prefers one over the other. The archived findings lost their list "What both areas showed"; the same facts stand under each dataset.
+- **Three scopes** (`web/demos.js`): the current experiments (from 22 December, 17:00 UTC), the archive (`?archive=1`, or a link to an older run) and the hidden-rule side test (`?demo=mnist&task=flag`). `data-only="now"` and `data-only="archive"` mark what belongs to one of them. The menu always leads to the current experiments. Nothing was deleted.
+- **The hidden-rule test is out** at the owner's word: its question was a bad start. It is linked only from the archive, as a stopped side test, and `scripts/studies.json` keeps all three growth studies from starting (`waits_for`).
+- **Prompt lab opens on an experiment** (`web/lab-experiments.js`), not on a run or a version. With nothing learned yet it shows the exact question the judges get, read from the server's own render, and what each judge gets right with it. If the wording of the question changes, its baseline must be read again, or old numbers stand beside a new question.
+- **No version numbers or raw labels** on a current page. `versionName` in `web/policy-graph.js` and `policyName` name a version by what it is. Summary and Review say AI, Photo and "Most disagree" in place of field names.
+- **Also fixed:** direct links to archived reports opened an empty page, the archived graph could belong to another run than the one picked, and Results was blank while it loaded.
+- **Tests.** `tests/two-experiments.test.cjs` and `tests/scope.cjs` are new. The browser suites check the current pages first and open older runs with `?archive=1`.
+- **Left.** The growth studies start after the owner's yes to the new plan. README still describes the older pages.

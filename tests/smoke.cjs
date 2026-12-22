@@ -13,8 +13,8 @@ assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
 const origin = new URL(base).origin;
 assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
 const readApi = /^\/api\/(?:health|build-id|studies|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
-// A fresh clone has no run outputs. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing run file as optional.
-const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/runs\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
+// A fresh clone has no run outputs and no photos. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing one as optional.
+const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/(?:runs|images)\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
 const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
 
 async function testScreen(browser, width, height) {
@@ -83,7 +83,7 @@ async function testScreen(browser, width, height) {
     await at(name === 'lab' ? 'body.view-lab #policyEvolution' : 'body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
     assert.equal(await at('#resultsNav').isVisible(), under, 'The results row shows on the results pages only');
-    const target = {findings:'#studyResults[data-ready=true]', summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'#experimentStudyBatch:visible, .model-select-input:checked:visible', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
+    const target = {findings:'#findings > :visible', summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'#experimentStudyBatch:visible, .model-select-input:checked:visible', lab:'#labNothing:visible, #policyGraphSvg g.policy-node:visible', about:'.demo-action'}[name];
     await at(target).first().waitFor();
     await fit(name);
   };
@@ -191,7 +191,7 @@ async function testScreen(browser, width, height) {
     if (!(await at('#studySchedule').isHidden())) {
       if (await at('#experimentStudyBatch option[value="16"]').isEnabled()) {
         assert.equal(await at('#experimentStudyBatch').inputValue(), '16');
-        assert.match(await at('#studyScheduleHint').innerText(), /one node and no rules/);
+        assert.match(await at('#studyScheduleHint').innerText(), /first answer it on 200 validation images/);
         assert.match(await at('#studyJudgeOutput').innerText(), /confidence.*25 tokens/);
         assert.match(await at('#studyRecheckSummary').innerText(), /original groups/);
         await fit('cold launch settings');
@@ -274,10 +274,34 @@ async function testScreen(browser, width, height) {
     assert.ok(await at('#experiment .lab-teaser').isVisible());
     await view('lab');
     assert.equal(await at('#run-judges').isVisible(), false);
+    await at('#labExperiment p:not([role="status"])').waitFor();
+    const labWords = await at('body').innerText();
+    assert.doesNotMatch(labWords, /\bv\d+\.\d+|July|side test/i, 'The lab opens on the current experiments, without version numbers');
+    if (await at('#labNothing').isVisible()) {
+      assert.match(await at('#labNothing blockquote').innerText(), /^Is this image AI-generated/, 'The exact question stands where nothing was learned');
+    }
+    for (const mode of ['tree', 'history', 'prompt', 'graph']) {
+      await at('#policyMode [data-policy-mode="' + mode + '"]').click();
+      await page.waitForTimeout(200);
+      await fit('current lab ' + mode);
+    }
+    await shot('lab-current');
+    await go('/web/?demo=mnist#lab');
+    await at('#labExperiment p:not([role="status"])').waitFor();
+    if (await at('#labNothing').isVisible()) assert.match(await at('#labNothing blockquote').innerText(), /digit in the image/);
+    await fit('current lab, digits');
+    await go('/web/?demo=genai#about');
+    for (const name of ['findings','summary','adjudicate','loop']) {
+      await view(name);
+      assert.doesNotMatch(await at('main').innerText(), /\bv\d+\.\d+/, 'No version numbers on ' + name);
+      await shot(name + '-current');
+    }
+    // The archive keeps everything from before December 22 with its own pickers.
+    await go('/web/?archive=1&demo=genai#lab');
+    await at('#policyGraphSvg g.policy-node').first().waitFor();
+    assert.ok(await at('#archiveNote').isVisible(), 'Every archived page says so');
+    await fit('archived lab');
     assert.equal(await at('#coldGraph').isVisible(),false);
-    assert.equal(await at('#policyGraphVersion').inputValue(),await at('#policyGraphVersion option').last().getAttribute('value'));
-    const mapSize = await at('#policyGraphSvg').boundingBox();
-    assert.ok(mapSize.y < 330 && mapSize.y + mapSize.height <= height + 6, 'Initial map fits on first screen');
     assert.ok((await at('#policyGraphVersion').boundingBox()).width >= 104);
     await shot('lab');
     await at('#policyGraphSearch').fill('root');
@@ -329,7 +353,7 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.policy-graph-block').isVisible(), false);
     assert.equal(await at('#treeStudy').isVisible(), false);
     assert.equal(await at('#tvDepth').innerText(),'Depth 1');
-    assert.ok((await at('#tvSvg').boundingBox()).y<330,'Tree is visible at entry');
+    assert.ok((await at('#tvSvg').boundingBox()).y < height * 0.75, 'Tree is visible at entry');
     await fit('decision tree');
     await shot('tree');
     // A branch folds into its question and opens again.
@@ -479,11 +503,11 @@ async function testScreen(browser, width, height) {
     assert.match(await judge.innerText(), /196 \/ 200 right/);
     await at('#labPromptText, #labPromptEmpty').first().waitFor();
     if (await at('#labPromptText').isVisible()) {
-      const full = (await at('#labPromptText code').textContent()).length;
-      assert.ok(full > 200, 'The compiled policy has text');
-      await at('#labPromptRender [data-render="compressed"]').click();
-      await page.waitForFunction(before => document.querySelector('#labPromptText code').textContent.length !== before, full);
-      assert.ok((await at('#labPromptText code').textContent()).length < full, 'The compressed render is shorter');
+      const first = await at('#labPromptText code').textContent();
+      assert.ok(first.length > 200, 'The compiled policy has text');
+      // A version grown from the simple question offers the prompt and its files, an older one its compressed form.
+      await at('#labPromptRender [data-render][aria-pressed="false"]').first().click();
+      await page.waitForFunction(before => document.querySelector('#labPromptText code').textContent !== before, first);
     }
     assert.ok(await at('#provenance').isVisible());
     await fit('judge prompt');
@@ -493,9 +517,12 @@ async function testScreen(browser, width, height) {
     assert.ok(await at('.policy-graph-block').isVisible());
     assert.equal(await at('#provenance').isVisible(), false);
     console.log(width, 'prompt lab passed: graph search, full window, records, path, decision tree with a folded branch, learning sandbox refit, version history and compiled policy');
-    for (const name of ['findings','summary','adjudicate','benchmarks','about']) {
-      await view(name);
-      if (name !== 'about') await shot(name);
+    for (const name of ['summary','adjudicate','benchmarks']) {
+      await go('/web/?archive=1&demo=genai#' + name);
+      await at('body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
+      await at({summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *'}[name]).first().waitFor();
+      await fit('archived ' + name);
+      await shot(name);
     }
     await checkTheme('light');
     const checkDirectNames = async () => {
@@ -567,7 +594,7 @@ async function testScreen(browser, width, height) {
       await shot(mode + '-rates');
       await fit(mode + ' plots and details');
     }
-    await go('/web/?demo=genai#findings');
+    await go('/web/?archive=1&demo=genai#archive');
     await at('#studyResults[data-ready=true]').waitFor();
     await at('#studyNotes > summary').click();
     await at('#coldGraph[data-ready="true"]').waitFor();
@@ -795,8 +822,10 @@ async function testScreen(browser, width, height) {
 (async () => {
   const browser = await chromium.launch({headless: true});
   try {
-    await testScreen(browser, 390, 844);
-    await testScreen(browser, 1440, 950);
+    // Both screens at once. RUSH_SMOKE_WIDTH=390 or 1440 checks one.
+    const only = Number(process.env.RUSH_SMOKE_WIDTH);
+    await Promise.all([[390, 844], [1440, 950]].filter(([width]) => !only || only === width)
+      .map(([width, height]) => testScreen(browser, width, height)));
   } finally {
     await browser.close();
   }

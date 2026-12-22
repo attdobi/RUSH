@@ -3,8 +3,9 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
+const scoped = require('./scope.cjs');
 const d3 = require('../web/vendor/d3.v7.min.js');
-const source = readFileSync(join(__dirname, '../web/tree-view.js'), 'utf8');
+const source = ['tree-images.js', 'tree-view.js'].map(name => readFileSync(join(__dirname, '../web', name), 'utf8')).join('\n');
 
 const digits = [...'0123456789'];
 const question = 'Which handwritten digit, 0 to 9, does the image show?';
@@ -25,7 +26,7 @@ function recorded() {
 }
 
 // Use the built-in outline fallback to exercise the picker and walk without a browser.
-async function fixture({search='', rows=[]} = {}) {
+async function fixture({search='', rows=[], detail=recorded()} = {}) {
   class Element {
     constructor() { this.dataset={}; this.classList={toggle(){}}; this.listeners={}; }
     addEventListener(name, fn) { this.listeners[name]=fn; }
@@ -42,13 +43,13 @@ async function fixture({search='', rows=[]} = {}) {
     Element, URLSearchParams, CustomEvent:class {},
     document:{getElementById:()=>host, createElement:()=>({getContext:()=>null})},
     window:{
-      location:{search}, dispatchEvent(){},
+      ...scoped('?archive=1'), location:{search}, dispatchEvent(){},
       rushActiveDemo:()=>({policyGraph:{area:'MNIST_Digits'}}),
       rushApiGetJson:async url=>{
         calls.push(url);
         if (url.startsWith('/api/tree-experiments?')) return {experiments:rows};
         if (url.startsWith('/api/tree-forests?')) return {forests:[]};
-        if (url.endsWith('/texp-direct')) return recorded();
+        if (url.endsWith('/texp-direct')) return detail;
         throw Error('Unexpected request');
       }
     }
@@ -122,6 +123,78 @@ test('a recorded digit tree walks a digit first, then only its learned yes/no sp
   assert.equal(layout.links.find(d=>d.id==='r.1').branch,'1');
   assert.equal(layout.links.find(d=>d.id==='r.1.y').branch,'yes');
   assert.match(view.miniTreeSvg(tree),/tvf-leaf/);
+});
+
+// Three questions go to validation together, then two more. Only the first stack is kept.
+function stacked(last='rejected') {
+  const grow = (from, version, at, question, yes, no) => {
+    const tree = structuredClone(from);
+    tree.version = version;
+    tree.nodes = tree.nodes.filter(n => n.node_id !== at);
+    tree.nodes.push({node_id:at,kind:'question',question,default_branch:'no',provenance:{cycle:Number(version.slice(1))}},leaf(at+'.y',yes),leaf(at+'.n',no));
+    return tree;
+  };
+  const t0 = snapshot();
+  const k1 = grow(t0,'k1','r.1','Is there a long top bar?','7','1');
+  const k2 = grow(k1,'k2','r.1.n','Is there a base line?','2','1');
+  const k3 = grow(k2,'k3','r.4','Is the top closed?','9','9');
+  const k5 = grow(k2,'k5','r.4','Is there a loop?','9','4');
+  const split = (leaf_id, question, more={}) => ({status:'accepted',leaf_id,chosen:{question},...more});
+  const gate = {recall_before:.95,recall_after:.97,fpr_before:.005,fpr_after:.004};
+  return {trees:{t0,k1,k2,k3,k5,t1:{...structuredClone(k2),version:'t1'}},experiment:{...summary,n_accepted:2,growth_stopped:'No leaf had enough mistakes left.',cycles:[
+    {k:0},
+    {k:1,splits:[split('r.1','Is there a long top bar?')],stack:{outcome:'kept',gated_at:3}},
+    {k:2,splits:[split('r.1.n','Is there a base line?')],stack:{outcome:'kept',gated_at:3}},
+    {k:3,splits:[split('r.4','Is the top closed?',{status:'cut',cut_reason:'Both answers predict 9.'})],stack:{outcome:'kept',gated_at:3},
+      gate,stack_gate:{cycles:[1,2,3],outcome:'kept'},new_version:'t1'},
+    {k:4,splits:[{status:'no_valid_split',leaf_id:'r.8',chosen:null}]},
+    {k:5,splits:[split('r.4','Is there a loop?',{status:last === 'rejected' ? 'rejected' : 'stacked'})],stack:{outcome:last,gated_at:5},
+      gate,stack_gate:{cycles:[5],outcome:last}}
+  ]}};
+}
+
+test('a run that judges several questions together shows each addition and each check',async()=>{
+  const {view,ids}=await fixture({rows:[summary],detail:stacked()});
+  const versions=view.state.versions;
+  assert.deepEqual(versions.map(v=>v.name).join(' '),'t0 k1 k2 k3 t1 k5 check5 t1');
+  // Which record of image paths belongs to each frame. A dropped stack leaves the last kept tree.
+  assert.deepEqual(versions.map(v=>v.traces.join('+')).join(' '),'t0 k1 k2 k3 t1+k3 k5 t1+k3 t1+k3');
+  // The kept tree opens, and its question numbers have no gaps.
+  assert.equal(view.state.index,versions.length-1);
+  assert.equal(versions.at(-1).tree.questions,3);
+  assert.deepEqual([...versions.at(-1).numbers.values()].sort().join(' '),'1 2 3');
+  assert.match(ids['#tvVersions'].innerHTML,/The tree that was kept\. 3 questions .* Growth stopped: no leaf had enough mistakes left\./);
+  const note=(i)=>{ view.showVersion(i); return ids['#tvVersions'].innerHTML; };
+  assert.match(note(0),/>Starting tree\. 1 question/);
+  assert.match(note(3),/Iteration 3 added Q4, “Is the top closed\?”/);
+  assert.match(ids['#tvPanel'].innerHTML,/Added in iteration 3.*Taken out before validation: Both answers predict 9\./s);
+  assert.deepEqual([...versions[3].waiting].sort().join(' '),'r.1 r.1.n r.4');
+  assert.match(note(4),/Validation kept the questions of iterations 1 to 3\. Recall 95\.0% → 97\.0%, FPR 0\.5% → 0\.4%/);
+  assert.equal(versions[4].waiting.size,0);
+  // The same place asks another question later, so it has another number.
+  assert.match(note(5),/Iteration 5 added Q5, “Is there a loop\?”/);
+  assert.match(note(6),/Validation dropped the questions of iteration 5\./);
+  assert.equal(versions[6].tree,versions[4].tree);
+  assert.match(ids['#tvPanel'].innerHTML,/Validation check.*Dropped/s);
+  // The largest tree stays one tap away from the kept one.
+  assert.match(ids['#tvSize'].innerHTML,/data-tv-version="7" aria-pressed="false"[^>]*>Kept · 3 questions<.*data-tv-version="3"[^>]*>Largest · 4 questions</s);
+});
+
+test('questions on trial stay in the working tree, and the kept tree is still the result',async()=>{
+  const {view,ids}=await fixture({rows:[summary],detail:stacked('on trial')});
+  assert.equal(view.state.versions.at(-1).name,'t1');
+  view.showVersion(6);
+  assert.match(ids['#tvVersions'].innerHTML,/Validation could not confirm the questions of iteration 5\. They stay on trial/);
+  assert.equal(view.state.versions[6].tree.questions,4);
+  view.showVersion(5);
+  assert.match(ids['#tvPanel'].innerHTML,/Still on trial when growth ended\./);
+});
+
+test('the newest finished deep tree opens before older runs',async()=>{
+  const deep={...summary,experiment_id:'texp-direct',grown_tree:{n_questions:5,max_depth:3}};
+  const older={...summary,experiment_id:'texp-older'};
+  const {ids}=await fixture({rows:[{...deep,experiment_id:'texp-running',status:'running'},older,deep],detail:stacked()});
+  assert.equal(ids['#tvRun'].value,'texp-direct');
 });
 
 test('deep-linked preview fits a phone and desktop with 10 distinct touch targets',async()=>{

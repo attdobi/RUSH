@@ -128,18 +128,48 @@ window.rushActiveDemo = function rushActiveDemo() {
 // Resolve the id once at load so consumers can rely on window.RUSH_ACTIVE_DEMO.
 window.rushResolveActiveDemoId();
 
-// The hidden-rule test shows the same digit images but asks another question: should this digit be
-// flagged? Its runs have their own policy area and open on the digits page with &task=flag.
+// The side test with made-up labels, stopped on December 22, 2026: the same digit images with another
+// question. It is part of the archive and opens only from there, with &task=flag, so no page of the
+// current experiments names it or opens on it.
 (() => {
   let task = null;
   try { task = new URLSearchParams(window.location.search).get('task'); } catch (error) { /* keep the digits */ }
-  if (task !== 'flag' || window.RUSH_ACTIVE_DEMO !== 'mnist') return;
+  window.rushSideTest = task === 'flag' && window.RUSH_ACTIVE_DEMO === 'mnist';
+  if (!window.rushSideTest) return;
   Object.assign(window.RUSH_DEMOS.mnist, {
-    task: 'flag', title: 'Hidden-rule test on digits', kind: 'binary',
+    task: 'flag', title: 'Side test: digits with made-up labels', kind: 'binary',
     classes: ['flag', 'no_flag'], positiveClass: 'flag',
     policyGraph: { area: 'Flagged_Digits', version: 'v0.0', rootId: 'FD.root', path: 'policy-graph/Flagged_Digits/v0.0' }
   });
 })();
+
+// Runs from before the first agreed study (December 22, 2026, 17:00 UTC) are the archive. Most of them began with rules written by hand, so
+// their scores don't compare with the experiments that start from the simple question. The pages show
+// the archive only when asked: from the Archive page (?archive=1) or by a link to one of its runs.
+window.rushIsArchived = function rushIsArchived(runId) {
+  const began = /\d{8}T\d{6}/.exec(runId || '')?.[0];
+  return !began || began < '20261222T17';
+};
+// What a run began with, in words. A policy's version number is never shown.
+window.rushStartName = function rushStartName(version) {
+  return !version || version === 'v0.0' ? 'the simple question' : /^v0\./.test(version) ? 'rules written by hand' : 'the rules of an earlier run';
+};
+window.rushArchive = (() => {
+  try {
+    const asked = new URLSearchParams(window.location.search);
+    const run = asked.get('run') || asked.get('tree');
+    return !window.rushSideTest && (asked.get('archive') === '1' || Boolean(run && window.rushIsArchived(run)));
+  } catch (error) { return false; }
+})();
+// The address of a page in the archive, or back out of it, on the same dataset.
+window.rushScopeUrl = function rushScopeUrl(archive, hash) {
+  const url = new URL(window.location.href);
+  for (const name of ['run', 'tree', 'archive', 'task']) url.searchParams.delete(name);
+  if (archive) url.searchParams.set('archive', '1');
+  url.hash = hash;
+  return url.toString();
+};
+if (typeof document !== 'undefined') document.documentElement?.setAttribute('data-scope', window.rushArchive ? 'archive' : window.rushSideTest ? 'side' : 'now');
 
 // The part of an address that opens a run of this policy area.
 window.rushAreaQuery = function rushAreaQuery(area) {

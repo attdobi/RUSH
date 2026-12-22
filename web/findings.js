@@ -1,7 +1,6 @@
 // Findings: what round one of the tree versus knowledge graph study found (18 to 21 December 2026).
-// One page per area: it follows the area picker (GenAI images or MNIST digits), and a short summary
-// of what both areas showed opens each. Split the two experiments, say what
-// each variant means for a general audience, keep the text large enough to read.
+// One page per area, each with its own results: it follows the area picker (GenAI images or MNIST
+// digits). Say what each variant means for a general audience, and keep the text large enough to read.
 // GenAI Decisions tree thresholds use the matched replay in docs/zero-shot-baseline.md.
 // Other numbers come from docs/FINDINGS-round-one.md (PR 14) and
 // docs/data/tree-vs-graph.comparison.json (PR 16), which cite every run id and commit. Each
@@ -56,15 +55,6 @@
     [READERS.gem.name, 'gemini-3.1-flash-lite', [['https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/', 'model card']], 'Chosen over the newer 3.5 Flash-Lite'],
     [READERS.luna.name, 'gpt-6-luna, reasoning low', [['https://developers.openai.com/api/docs/models/gpt-6-luna', 'model page']], 'Newest'],
     ['Drafter (writes tree questions and graph edits)', 'gpt-6.3-astra, reasoning medium', [['https://developers.openai.com/api/docs/models/gpt-6.3-astra', 'model page']], 'Newest']
-  ];
-
-  // What both areas showed.
-  const COMMON = [
-    'Asking directly, with no rules, did as well as our round-one knowledge graph and better than every decision tree grown from labeled examples. The models already know what a digit is and roughly what an AI image looks like.',
-    'With the same model answering, the knowledge graph helped Gemini on GenAI images (174 against 162 right), hurt Luna (144 against 167) and changed nothing on digits.',
-    'Starting from a good policy, learning barely changed it: the knowledge graph kept 1 edit in 26 iterations, and the tree that starts from asking directly kept none in 15. Trees grown from nothing do grow, but stay well below asking directly.',
-    'Following a tree through the standard APIs was the slowest, most expensive way to label images. Using a Decisions API for the tree cost about as much as Luna reading the full graph through the standard API.',
-    'The Decisions APIs are the cheapest and fastest way to ask: $0.02 to $0.16 per 1,000 images, and seconds for 200.'
   ];
 
   // Headline numbers per area.
@@ -208,7 +198,7 @@
           { reader: 'gem', right: 162, caught: 88, flagged: 25, usd: 0.893, wall: 109.5, note: 'one image a call' },
           { reader: 'luna', right: 167, caught: 70, flagged: 3, usd: 0.199, wall: 54.4, note: 'ten images a call' }
         ] },
-        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The round-one graph (version 0.1) sent whole with each image.', rows: [
+        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The first graph, written by hand, sent whole with each image.', rows: [
           { reader: 'gem', right: 174, caught: 84, flagged: 9, usd: 1.31, wall: 115.7, note: 'one image a call', run: run('graph', 'exp-20261220T162612-9bb68d', GENAI), short: 'Graph' },
           { reader: 'luna', right: 144, caught: 45, flagged: 1, usd: 0.29, wall: 74.2, note: 'ten images a call', run: run('graph', 'exp-20261220T162612-9bb68d', GENAI), short: 'Graph' }
         ] },
@@ -229,7 +219,7 @@
           { reader: 'gem', right: 187, usd: 0.83, wall: 91.9, note: 'one image a call' },
           { reader: 'luna', right: 194, usd: 0.082, wall: 41.9, note: 'ten images a call' }
         ] },
-        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The round-one description of each digit (version 0.1), sent whole with each image.', rows: [
+        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'A description of each digit, written by hand, sent whole with each image.', rows: [
           { reader: 'gem', right: 185, usd: 1.22, wall: 84.8, note: 'one image a call', run: run('graph', 'exp-20261220T184803-5751ee', MNIST), short: 'Graph' },
           { reader: 'luna', right: 194, usd: 0.14, wall: 54.8, note: 'ten images a call', run: run('graph', 'exp-20261220T184803-5751ee', MNIST), short: 'Graph' }
         ] },
@@ -250,7 +240,7 @@
     genai: [
       { name: 'Knowledge graph, 5 iterations', way: 'graph', cost: 5.01, wall: 1472, note: 'kept 0 edits; 200 validation images', run: run('graph', 'exp-20261220T162612-9bb68d', GENAI), short: 'Graph' },
       { name: 'Knowledge graph, 6 iterations, drafts tested together', way: 'graph', cost: 3.87, wall: 956, note: 'kept 0 edits; 200 validation images', run: run('graph', 'exp-20261220T203715-1b5796', GENAI), short: 'Graph, drafts together' },
-      { name: 'Knowledge graph, 5 iterations', way: 'graph', cost: 2.53, wall: 729, note: 'kept 1 edit (version 2.3); 100 validation images', run: run('graph', 'exp-20261220T053027-ae3254', GENAI), short: 'Graph, kept version 2.3' },
+      { name: 'Knowledge graph, 5 iterations', way: 'graph', cost: 2.53, wall: 729, note: 'kept 1 edit; 100 validation images', run: run('graph', 'exp-20261220T053027-ae3254', GENAI), short: 'Graph, kept version 2.3' },
       { name: 'Decision tree, 5 iterations', way: 'tree', cost: 2.80, wall: 2945, note: 'kept 0 questions; 200 validation images', run: run('tree', 'texp-20261220T063458-d47958', GENAI), short: 'Tree' },
       { name: 'Decision tree, 5 iterations', way: 'tree', cost: 2.04, wall: 1951, note: 'kept 2 questions under the old F1 gate; 100 validation images', run: run('tree', 'texp-20261220T043111-6391ea', GENAI), short: 'Tree, 2 questions' }
     ],
@@ -279,7 +269,7 @@
 
   const NEXT = [
     'A bigger validation set, 500 to 1,000 images, so the gate can confirm small edits.',
-    'A third judge or a confidence tie-break, so ties stop hiding AI images.',
+    ...(AREA === 'genai' ? ['A third judge or a confidence tie-break, so ties stop hiding AI images.'] : []),
     'Faster runs: judges with reasoning at its lowest, and a separate lane of calls for each judge.',
     'A drafter that reasons more and tests its cues as yes or no questions before writing a rule.',
     'Our bet on priors, tested: does a knowledge graph that states the fundamental rule learn from fewer examples than a tree?',
@@ -362,7 +352,7 @@
       <p><b>What did the edits add?</b> ${AREA === 'genai'
         ? 'In run 8, four edits helped on training images. None cleared validation. The protected test remains reserved for the end.'
         : 'Run 13 kept the starting policy. The scores below describe the original rules and the direct question.'}</p>
-      <p class="fx-area-switch"><a href="?demo=${OTHER}#findings">See the findings for ${AREA_NAME[OTHER]} ${right}</a></p>
+      <p class="fx-area-switch"><a href="?demo=${OTHER}#historicalFindings">See the findings for ${AREA_NAME[OTHER]} ${right}</a></p>
       <p class="fx-trace-note">These exploratory results use a working benchmark reviewed across runs. Open December records below to find full runs, summaries and gaps in the study log.</p>
     </div>
     <section class="fx-direct" aria-labelledby="direct-title">
@@ -378,10 +368,6 @@
     <ul class="fx-tiles">
       ${TILES[AREA].map(([big, unit, text]) => `<li class="fx-tile"><p class="fx-big"><b>${big}</b>${unit ? ` <span>${unit}</span>` : ''}</p><p>${text}</p></li>`).join('')}
     </ul>
-    <section class="fx-common" aria-labelledby="findings-common">
-      <h3 id="findings-common">What both areas showed</h3>
-      <ul>${COMMON.map(c => `<li>${c}</li>`).join('')}</ul>
-    </section>
     <section class="fx-key" aria-labelledby="findings-key">
       <h3 id="findings-key">How to read this page</h3>
       <div class="fx-key-grid">
@@ -432,9 +418,10 @@
         </section>`).join('')}
     </div>
     <div class="fx-next">
-      <h3>What comes next</h3>
+      <h3>Ideas noted on December 21</h3>
+      <p>Older than the current experiments, which have their own plan.</p>
       <ol>${NEXT.map(n => `<li>${n}</li>`).join('')}</ol>
-      <p class="fx-foot">Round one cost about $43.50 across both areas, including $9.85 for the five MNIST trees. See the <a href="https://github.com/attdobi/RUSH/blob/main/EXPERIMENTS-AND-LEARNINGS.md" target="_blank" rel="noopener">full write-up on GitHub ${external}</a></p>
+      <p class="fx-foot">Round one cost about $43.50 in total${AREA === 'mnist' ? ', $9.85 of it for the five trees' : ''}. See the <a href="https://github.com/attdobi/RUSH/blob/main/EXPERIMENTS-AND-LEARNINGS.md" target="_blank" rel="noopener">full write-up on GitHub ${external}</a></p>
     </div>`;
 
   // Check each run link against the site's own lists: say so when a run is not on this site,

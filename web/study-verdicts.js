@@ -1,6 +1,7 @@
 // What a study found: its result tables, what its growth steps kept and which policy won its final
 // reading. Reads the study's `results` rows and two parts of a step: `growth` {steps, kept, before,
-// after} with validation scores per reader, and `final`, which is about the primary reader except for
+// after} with validation scores per reader, for a tree also its `depth` and the `grown` {kept, depth}
+// one that validation judged, and `final`, which is about the primary reader except for
 // `other_comparisons`. The rule for a verdict is in docs/graph-vs-tree-rule.md.
 // It weighs recall against FPR, so ten digits get comparisons without a verdict.
 (() => {
@@ -53,6 +54,14 @@
   // Those with a gain inside the tolerance that the strict test did not prove.
   const gains = (step) => against(step, (v) => v.verdict === 'better, not proven');
 
+  // The comparison behind the study's headline: the learned policy with the largest gain, among those
+  // that won or else those whose gain is not proven.
+  function best(step) {
+    const named = winners(step).length ? winners(step) : gains(step);
+    return compared(step).map(([name, v, reader = step.final.primary_reader]) => ({ arm: name.slice(0, -SIMPLE.length), v, reader, proven: winners(step).length > 0 }))
+      .filter(({ arm }) => named.includes(arm)).sort((a, b) => (b.v.right_after - b.v.right_before) - (a.v.right_after - a.v.right_before))[0];
+  }
+
   // The graph and the tree against one control. A cutoff is tried against both, a neutral rule
   // against the graph and a repeated question against the tree.
   const rivals = ({ against_tuned_cutoff: tuned, against_control: own }, control) => (control === TUNED ? tuned || {}
@@ -90,8 +99,9 @@
       ${facts.length ? `<small>${facts.join('. ')}.</small>` : ''}</li>`;
   }
   function verdict(step, [name, v, reader]) {
-    const doubt = name.endsWith(SIMPLE) ? doubts(step, name.slice(0, -SIMPLE.length)) : [];
-    return rowHtml(esc(question(name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [doubt.length && (v.verdict === 'better'
+    const arm = name.endsWith(SIMPLE) && name.slice(0, -SIMPLE.length);
+    const doubt = arm ? doubts(step, arm) : [];
+    return rowHtml(esc(question(name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [arm && step.remarks?.[arm] && esc(step.remarks[arm]), doubt.length && (v.verdict === 'better'
       ? `It did not surely beat ${list(doubt)}, so that may explain the gain.` : `${capital(list(doubt))} gets this far too, so the gain is no sign of learning.`)]);
   }
 
@@ -144,20 +154,38 @@
       ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step)}</div>`;
   }
 
-  function growth(step) {
-    const { steps, kept, before, after } = step.growth || {};
+  // What a growth step kept, in the drafter's words.
+  const words = (step, shown = Infinity) => {
+    const { learned = [] } = step.growth || {};
+    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text }) => `<li><q>${esc(text)}</q></li>`).join('')}</ul>${
+      learned.length > shown ? `<p>And ${count(learned.length - shown)} more.</p>` : ''}` : '';
+  };
+
+  // told: the verdict above already carries the remark on this step.
+  function growth(step, told = false) {
+    const { steps, kept, before, after, depth, grown } = step.growth || {};
     if (!steps) return '';
     const word = step.kind === 'tree' ? 'question' : 'rule';
+    const size = [kept && depth ? ` The tree is ${plural(depth, 'question')} deep.` : '',
+      grown?.kept > kept ? ` It had grown to ${plural(grown.kept, 'question')}${grown.depth ? `, ${grown.depth} deep` : ''}, but validation did not confirm ${kept ? 'the rest' : 'them'}.` : ''].join('');
     const rows = Object.entries(before || {}).map(([reader, a]) => {
       const b = after?.[reader] || a;
       return `<li>${esc(readerName(reader))}: ${kept
         ? `${count(a.right)} → ${count(b.right)} of ${count(a.n)} validation images right, recall ${pct(a.recall)} → ${pct(b.recall)}, FPR ${pct(a.fpr)} → ${pct(b.fpr)}`
         : `${count(a.right)} of ${count(a.n)} validation images right, recall ${pct(a.recall)}, FPR ${pct(a.fpr)}`}</li>`;
     }).join('');
-    return `<div class="study-growth"><p>${kept ? `Kept ${plural(kept, word)} in ${plural(steps, 'step')}.` : `Kept no ${word} in ${plural(steps, 'step')}.`}</p>
+    return `<div class="study-growth"><p>${kept ? `Kept ${plural(kept, word)} in ${plural(steps, 'iteration')}.` : `Kept no ${word} in ${plural(steps, 'iteration')}.`}${size}</p>
+      ${words(step)}${!told && step.remarks?.[step.kind] ? `<p>${esc(step.remarks[step.kind])}</p>` : ''}
       ${rows ? `<ul>${rows}</ul>` : ''}</div>`;
   }
 
+  const rate = (value, range) => `${pct(value)}${range ? `<small>${pct(range[0]).slice(0, -1)} to ${pct(range[1])}</small>` : ''}`;
+
+  const RATES = {
+    Generative_AI: 'Recall: how many of the AI images the reader caught. FPR, the false positive rate: how many real photos it wrongly called AI.',
+    MNIST_Digits: 'Recall: how often a digit was read as what it is. FPR, the false positive rate: how often it was seen where another digit stood. Both are averages over the ten digits.',
+    other: 'Recall: how many of the images to flag were flagged. FPR, the false positive rate: how many others were flagged by mistake.'
+  };
   // One table per dataset and image set, `here` first. The final images, read once, come before the rest.
   function tables(results, here) {
     const sets = [...new Set(results.map((r) => `${r.area}|${r.images || 'validation'}`))].map((key) => key.split('|'))
@@ -166,20 +194,23 @@
       const found = results.filter((r) => r.area === area && (r.images || 'validation') === images);
       const policies = [...new Set(found.map((r) => r.policy))];
       const several = policies.length > 1;
+      const ranged = found.some((r) => r.fpr_range);
       // With several policies each reader heads its own rows. The same question asked again sits
       // under its first answers.
       const name = (r) => esc(several ? capital(r.policy) : readerName(r.reader));
       const notes = (r) => [r.readings > 1 ? `average of ${count(r.readings)} readings` : Number.isInteger(r.changed) && `${plural(r.changed, 'answer')} changed`,
         r.unanswered && (r.reader === 'panel' ? plural(r.unanswered, 'tie') : `${count(r.unanswered)} not answered`)].filter(Boolean).join(', ');
       const row = (r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${name(r)}, </span>Asked again` : name(r)}${
-        notes(r) ? `<small>${notes(r)}</small>` : ''}</th><td>${esc(r.right)}</td><td>${pct(r.recall)}</td><td>${pct(r.fpr)}</td></tr>`;
-      const body = [...new Set(found.map((r) => r.reader))].map((reader) => `<tbody>${several ? `<tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}</th></tr>` : ''}${
+        notes(r) ? `<small>${notes(r)}</small>` : ''}</th><td>${esc(r.right)}</td><td>${rate(r.recall, r.recall_range)}</td><td>${rate(r.fpr, r.fpr_range)}</td></tr>`;
+      const readers = [...new Set(found.map((r) => r.reader))].sort((a, b) => (b === 'panel') - (a === 'panel'));
+      const body = readers.map((reader) => `<tbody>${several ? `<tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}</th></tr>` : ''}${
         found.filter((r) => r.reader === reader).sort((x, y) => policies.indexOf(x.policy) - policies.indexOf(y.policy) || x.reading - y.reading).map(row).join('')}</tbody>`).join('');
       return `<div class="study-table"><table><caption>${esc(areaName(area))} · ${count(found[0].n)} ${esc(images)} images</caption>
         <thead><tr><th scope="col">${several ? 'Reader and policy' : 'Reader'}</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th></tr></thead>
-        ${body}</table>${found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}</div>`;
+        ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range: where the true rate probably lies, given this many images.</p>' : ''}${
+        found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}</div>`;
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, tables, winners, gains, doubts };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, doubts, best };
 })();

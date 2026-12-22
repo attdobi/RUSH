@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {existsSync, readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
+const scoped = require('./scope.cjs');
 const read = name => readFileSync(join(__dirname, '..', 'web', name), 'utf8');
 
 class Element {
@@ -75,7 +76,7 @@ async function load({demo = 'genai', cold = false, wide = false, expanded = fals
   host.querySelector = selector => ({'#draftStudy': picker, '#draftSummary': summary,
     '#draftSteps': steps, '#draftRecord': record, '#draftInstructions': instructions, '#draftMemorySlot': pilot})[selector];
   const requests = [];
-  const window = {rushActiveDemo: () => ({id: demo}), rushDrafterMemory: (slot, run) => {slot.run = run.run_number;}};
+  const window = {...scoped('?archive=1'), rushActiveDemo: () => ({id: demo}), rushDrafterMemory: (slot, run) => {slot.run = run.run_number;}};
   const document = {
     getElementById: id => id === 'lab-drafter' ? host : null,
     querySelector: selector => selector.includes('drafter') ? button : null,
@@ -267,7 +268,7 @@ test('the empty graph starts first and shows the matching prompt, full rule and 
   assert.equal(picker.value, '19');
   assert.match(host.innerHTML, /Run 19 · 5 batches of 16/);
   assert.match(host.innerHTML, /Legacy · Run 18/);
-  assert.match(summary.innerHTML, /v0.0.*one question and no rules/);
+  assert.match(summary.innerHTML, /began with one question and no rules/);
   assert.match(summary.innerHTML, /href="#lab-prompt"/);
   assert.match(instructions.innerHTML, /draftCold/);
   assert.match(instructions.innerHTML, /Check &lt;visible&gt;/);

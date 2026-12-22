@@ -17,7 +17,7 @@
 
   const jump = () => {
     if (window.location.hash !== '#rule-study') return;
-    window.rushShowView?.('findings');
+    window.rushShowView?.('benchmarks');
     host.scrollIntoView({block: 'start'});
   };
   const link = document.createElement('a');

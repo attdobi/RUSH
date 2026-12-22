@@ -69,7 +69,7 @@
     host.innerHTML = `
       <div class="lh-stage">
         <svg class="lh-svg" viewBox="0 0 680 520" aria-hidden="true" focusable="false"></svg>
-        <div class="lh-core" aria-hidden="true"><span>Policy graph</span><strong class="lh-version">v0.0</strong></div>
+        <div class="lh-core" aria-hidden="true"><span>Policy graph</span><strong class="lh-version">no rules</strong></div>
         <div class="lh-stations" role="group" aria-label="Stages of the loop">
           ${STATIONS.map((s, i) => `
             <button type="button" class="lh-station lh-${s.corner} lh-tone-${s.tone}" data-station="${i}" aria-label="Step ${i + 1}: ${s.title}">
@@ -182,7 +182,7 @@
     };
     const setVersion = (next, flash) => {
       version = next;
-      ui.version.textContent = 'v0.' + next;
+      ui.version.textContent = next === 1 ? '1 rule' : next + ' rules';
       if (flash) restart(ui.coreBox, flash);
     };
     const setGrowth = (id, state) => {

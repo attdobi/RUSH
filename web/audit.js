@@ -88,8 +88,10 @@
       ? { recall: num(pc.recall), fpr: num(pc.fpr), n: num(scores.n), ties: Boolean(scores.n_decided) }
       : { recall: num(scores.macro_recall), fpr: num(scores.macro_fpr), n: num(scores.n), ties: Boolean(scores.n_decided) };
   }
+  // What a class holds, in words: “AI images”, not “gen ai”.
+  const classItems = (cls) => ({ gen_ai: 'AI images', not_gen_ai: 'real photos' }[cls] || `“${cls.replace(/_/g, ' ')}” items`);
   const rateNames = (cls) => (cls
-    ? { recall: `Recall of ${cls.replace(/_/g, ' ')}`, fpr: `False positive rate of ${cls.replace(/_/g, ' ')}`, short: cls.replace(/_/g, ' ') }
+    ? { recall: `Recall of ${classItems(cls)}`, fpr: `False positive rate of ${classItems(cls)}`, short: classItems(cls) }
     : { recall: 'Macro recall', fpr: 'Macro false positive rate', short: 'macro' });
 
   // A run can ask again about every image an edit changed and add up the right answers of all readings
@@ -351,23 +353,7 @@
     }
   }
 
-  function changes(c) {
-    const out = { added: 0, modified: 0, removed: 0 };
-    (c.edit_summary || []).forEach((e) => { if (out[e.change] !== undefined) out[e.change] += 1; });
-    return out;
-  }
-
-  function changeMarks(c, { tried = false } = {}) {
-    const n = changes(c);
-    const parts = [];
-    if (n.added) parts.push(`<em class="audit-n-add" title="${plural(n.added, 'guideline')} added">+${n.added}</em>`);
-    if (n.modified) parts.push(`<em class="audit-n-edit" title="${plural(n.modified, 'guideline')} edited">~${n.modified}</em>`);
-    if (n.removed) parts.push(`<em class="audit-n-del" title="${plural(n.removed, 'guideline')} removed">${MINUS}${n.removed}</em>`);
-    if (!parts.length) return '';
-    return `<span class="audit-marks${tried ? ' is-tried' : ''}">${parts.join('')}${tried ? '<small>tried</small>' : ''}</span>`;
-  }
-
-  // ---- policy size per version: guidelines and prompt length ------------------
+  // ---- prompt length per version ------------------
 
   function versionSize(area, version) {
     const key = `${area}/${version}`;
@@ -382,10 +368,9 @@
       const m = /\(~([\d,]+) tokens\)/.exec(String(text).slice(0, 400));
       (graph?.nodes || []).forEach((node) => { if (node?.id && node.title) state.titles.set(node.id, String(node.title)); });
       const size = {
-        nodes: Array.isArray(graph?.nodes) ? graph.nodes.length : null,
         tokens: m ? Number(m[1].replace(/,/g, '')) : (text ? Math.round(text.length / 4) : null)
       };
-      if (size.nodes === null && size.tokens === null) state.sizes.delete(key); // retry later
+      if (size.tokens === null) state.sizes.delete(key); // retry later
       return size;
     });
     state.sizes.set(key, promise);
@@ -448,8 +433,8 @@
     }
     const open = exp.status === 'running' ? (exp.cycles || []).filter((c) => c.k > 0 && c.status === 'open').length : 0;
     const title = grew
-      ? `The policy <em>grew</em> from ${esc(startVersion)} to ${esc(endVersion)} in ${plural(edits.length, 'iteration')}`
-      : `The policy <em>held</em> at ${esc(startVersion)} for ${plural(edits.length, 'iteration')}`;
+      ? `It <em>learned</em> ${esc(a.policyName(endVersion))} in ${plural(edits.length, 'iteration')}`
+      : `It kept <em>nothing</em> in ${plural(edits.length, 'iteration')}`;
     const gate = `${esc(gateRule(exp).sentence)}${open ? ` ${plural(open, 'iteration')} still running.` : ''}`;
     const flow = (name, b, v, lowerBetter, title) => (b === null ? ''
       : v === null ? `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}${grew ? '' : ' at the start'}</i><b>${fmtPct(b, rateDigits(b))}</b></span>`
@@ -458,7 +443,7 @@
       `<span class="audit-fact"><i>Kept</i><b>${kept}</b><small>of ${edits.length - idle}</small></span>`,
       dropped ? `<span class="audit-fact"><i>Not kept</i><b>${dropped}</b></span>` : '',
       waiting ? `<span class="audit-fact" title="Drafts that passed their training check and wait for the gate with the next drafts"><i>In a stack</i><b>${waiting}</b></span>` : '',
-      early ? `<span class="audit-fact" title="Iterations that stopped or failed before any gate judged their draft"><i>Ended early</i><b>${early}</b></span>` : '',
+      early ? `<span class="audit-fact" title="Iterations that stopped or failed before any gate judged their draft"><i>Dropped early</i><b>${early}</b></span>` : '',
       idle ? `<span class="audit-fact" title="Iterations where the judges got every training image right, so there was nothing to edit"><i>Nothing to fix</i><b>${idle}</b></span>` : '',
       flow('Recall', rStart.recall, rEnd.recall, false, `${names.recall} of the panel (majority vote) on the validation set${byGate}: higher is better`),
       flow('False positives', rStart.fpr, rEnd.fpr, true, `${names.fpr} of the panel (majority vote) on the validation set${byGate}: lower is better`),
@@ -467,9 +452,10 @@
     ].join('');
     return `<div class="audit-head">
         <div class="audit-head-copy">
-          <p class="ui-kicker">Audit trail · ${esc(window.rushRunPicker?.runName?.(exp) || `Run #${exp.run_number ?? ''}`)}${exp.dry_run ? ' · dry run' : ''}</p>
+          <p class="ui-kicker">Step by step${exp.dry_run ? ' · dry run' : ''}</p>
           <h3 class="audit-title" id="labAuditTitle">${title}</h3>
-          <p class="audit-sub">${gate} Pick an iteration to trace its change back to the images, the votes and the gate's decision.</p>
+          <p class="audit-sub">Each iteration, the drafter writes a change from the judges’ mistakes on training images. The change stays only if it also helps on validation images.</p>
+          <details class="audit-exact"><summary>The exact check</summary><p>${gate}</p></details>
           ${a.leftOutWords && a.leftOutWords(exp).length ? `<p class="audit-note audit-panel-note">${a.leftOutWords(exp).map(esc).join(' ')}</p>` : ''}
         </div>
         <div class="audit-head-side">
@@ -482,12 +468,11 @@
   // ---- the growth lanes -----------------------------------------------------------
 
   const LANES = [
-    ['policy', 'Policy', 'version in force'],
-    ['nodes', 'Guidelines', 'in the graph'],
+    ['policy', 'Policy', 'after the iteration'],
     ['size', 'Prompt', 'tokens'],
-    ['evidence', 'Evidence', 'images misread'],
-    ['gate', 'Gate', 'decision'],
-    ['cost', 'Cost', 'this iteration']
+    ['evidence', 'Mistakes', 'training images'],
+    ['gate', 'Check', 'the decision'],
+    ['cost', 'Cost', 'of the iteration']
   ];
 
   function columnHtml(a, exp, cycles, c, index, selectedK) {
@@ -503,11 +488,10 @@
     const f1 = inForce(c);
     const stop = base ? 'is-base' : kept ? 'is-kept' : 'is-dropped';
     const label = base
-      ? `Baseline, policy ${version}`
-      : `Iteration ${c.k}, ${decision ? decision.toLowerCase() : c.status}, policy ${version} in force afterwards`;
+      ? `Start, ${a.policyName(version)}`
+      : `Iteration ${c.k}, ${decision ? decision.toLowerCase() : c.status}, ${a.policyName(version)} afterwards`;
     const cells = {
-      policy: `<span class="audit-stop ${stop}" aria-hidden="true"></span><b>${esc(version)}</b>${!base && !kept ? '<small>same</small>' : ''}`,
-      nodes: `<b data-audit-size="nodes" data-version="${esc(version)}">…</b>${base ? '' : changeMarks(c, { tried: !kept })}`,
+      policy: `<span class="audit-stop ${stop}" aria-hidden="true"></span><b>${esc(a.policyName(version))}</b>${!base && !kept ? '<small>same</small>' : ''}`,
       size: `<b data-audit-size="tokens" data-version="${esc(version)}">…</b><small data-audit-size="delta" data-version="${esc(version)}" data-prev="${esc(index ? a.versionInForceAfter(cycles[index - 1].k) : '')}"></small>`,
       evidence: base ? '<small>before any edit</small>' : (batch && wrong !== null ? `<b>${esc(wrong)}</b><small>of ${esc(batch)}</small>` : '<small>—</small>'),
       gate: base ? '<small>—</small>' : `<b class="audit-decision ${decisionCls}">${esc(decision)}</b><small>${esc(gate.decided_by ? a.DECIDED_BY[gate.decided_by] || '' : failed?.short || '')}</small>`,
@@ -515,7 +499,7 @@
     };
     return `<button type="button" class="audit-col ${stop}" data-audit-k="${esc(c.k)}" aria-pressed="${c.k === selectedK}"
         aria-label="${esc(label)}${f1 !== null ? `, panel macro F1 ${fmtPct(f1)}` : ''}">
-        <span class="audit-col-head">${base ? 'Baseline' : `Iteration ${esc(c.k)}`}</span>
+        <span class="audit-col-head">${base ? 'Start' : `Iteration ${esc(c.k)}`}</span>
         <span class="audit-col-chart"></span>
         ${LANES.map(([key]) => `<span class="audit-cell audit-cell--${key}">${cells[key]}</span>`).join('')}
       </button>`;
@@ -539,7 +523,7 @@
     return `<div class="audit-lanes" style="--audit-cols:${cycles.length}">
         <div class="audit-labels" aria-hidden="true">
           <span class="audit-col-head"></span>
-          <span class="audit-col-chart"><b>Panel F1</b><small>validation set</small><i class="audit-axis-hi"></i><i class="audit-axis-lo"></i></span>
+          <span class="audit-col-chart"><b>F1 score</b><small>validation set</small><i class="audit-axis-hi"></i><i class="audit-axis-lo"></i></span>
           ${labels}
         </div>
         <div class="audit-track" role="group" aria-label="Iterations of run ${a.esc(exp.run_number ?? '')}. Pick one to read its trail.">
@@ -627,10 +611,9 @@
     drawTrade();
     cells.forEach((el) => {
       const size = sizes.get(el.dataset.version);
-      if (el.dataset.auditSize === 'nodes') el.textContent = size?.nodes ?? '—';
-      else if (el.dataset.auditSize === 'tokens') {
+      if (el.dataset.auditSize === 'tokens') {
         el.textContent = size?.tokens ? tokensShort(size.tokens) : '—';
-        if (size?.tokens) el.title = `About ${size.tokens.toLocaleString('en-US')} tokens in the full render of ${el.dataset.version}`;
+        if (size?.tokens) el.title = `About ${size.tokens.toLocaleString('en-US')} tokens in the question and all its rules`;
       } else if (el.dataset.auditSize === 'delta') {
         const prev = el.dataset.prev ? sizes.get(el.dataset.prev) : null;
         const diff = prev?.tokens && size?.tokens ? size.tokens - prev.tokens : 0;
@@ -838,7 +821,7 @@
     const tol = onlyStart ? '' : rg
       ? `<span class="audit-trade-tol" title="The tolerance this run's gate used">Gate tolerance: ${esc(tolLabel(rg))}</span>`
       : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === st.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} point${t === 0.01 ? '' : 's'}` : 'none'}</option>`).join('')}</select></label>`;
-    const what = cls ? `the share of “${cls.replace(/_/g, ' ')}” items it missed (1 − recall)` : 'the share of items it missed, averaged over the classes (1 − macro recall)';
+    const what = cls ? `the share of ${classItems(cls)} it missed (1 − recall)` : 'the share of items it missed, averaged over the classes (1 − macro recall)';
     const note = onlyStart ? 'This run read its starting policy and tried no edits, so its gate had nothing to decide.'
       : rg && !gateTrade(a, exp, cycles) ? 'No draft reached the gate, so only the start is plotted.'
       : rg ? `The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A judge's view uses that judge's own validation scores.`
@@ -862,8 +845,10 @@
           </div>
           <aside class="audit-story" aria-live="polite" aria-label="What led to the picked iteration"></aside>
         </div>
-        <p class="audit-trade-key"></p>
-        <p class="audit-trade-note">${esc(note)} <span class="audit-trade-missing"></span></p>
+        <details class="audit-more"><summary>How to read this plot</summary>
+          <p class="audit-trade-key"></p>
+          <p class="audit-trade-note">${esc(note)} <span class="audit-trade-missing"></span></p>
+        </details>
         ${exp.area === 'MNIST_Digits' ? '<section class="digit-matrix" aria-label="Digit confusions on validation images"></section>' : ''}
       </section>`;
   }
@@ -966,6 +951,8 @@
   // Rank only kept parent/child pairs. A gate can remeasure the parent on this
   // step's images, so p.from (not the previous plotted point) is the reference.
   // Raw judge scores need complete coverage of the same fixed validation set.
+  // An edit that improved one rate and left the other alone comes first. When there is none, the
+  // kept edits that gave up a little of one rate for the other are shown with both numbers.
   function largestGains(exp, cycles, steps) {
     const parents = new Map();
     let parentK = 0;
@@ -987,8 +974,11 @@
           !(p.n > 0) || p.n !== from.n || (n != null && p.n !== n))) continue;
       const recall = p.recall - from.recall;
       const fpr = from.fpr - p.fpr;
-      if (recall >= -eps && fpr >= -eps) pairs.push({ p, recall, fpr });
+      if (recall > eps || fpr > eps) pairs.push({ p, recall, fpr });
     }
+    const clean = pairs.filter(row => row.recall >= -eps && row.fpr >= -eps);
+    if (clean.length) pairs.splice(0, pairs.length, ...clean);
+    const size = v => Number((Math.abs(v) * 100).toPrecision(6));
     const gains = new Map();
     for (const metric of ['recall', 'fpr']) {
       const best = Math.max(0, ...pairs.map(row => row[metric]));
@@ -997,8 +987,10 @@
         if (row[metric] <= eps || best - row[metric] > eps) continue;
         const k = row.p.c.k;
         if (!gains.has(k)) gains.set(k, { p: row.p, labels: [] });
-        const points = Number((row[metric] * 100).toPrecision(6));
+        const points = size(row[metric]);
         gains.get(k).labels.push(metric === 'recall' ? `Largest recall gain +${points} pp` : `Largest FPR drop −${points} pp`);
+        if (row.recall < -eps) gains.get(k).cost = `Recall −${size(row.recall)} pp`;
+        if (row.fpr < -eps) gains.get(k).cost = `FPR +${size(row.fpr)} pp`;
       }
     }
     return gains;
@@ -1020,19 +1012,22 @@
 
   function gainsHtml(a, cycles, gains, selectedK) {
     if (!gains.size) return cycles.some(c => c.k > 0 && c.status === 'accepted')
-      ? '<p>No comparable kept edit improved one rate without worsening the other.</p>' : '';
-    const buttons = [...gains.values()].map(({ p, labels }) => {
+      ? '<p>No kept edit with comparable readings improved recall or FPR on validation.</p>' : '';
+    const buttons = [...gains.values()].map(({ p, labels, cost }) => {
       const { c } = p;
       const { stackKs, groups, summary } = stepRules(c, cycles);
       const title = stackKs ? `Shared result for iterations ${stackKs.join(', ')}`
         : groups.length > 1 ? `Shared result for ${groups.length} guidelines`
           : summary || groups[0]?.title || 'View the edit';
       return `<button type="button" data-story-step="${c.k}" aria-pressed="${c.k === selectedK}">
-        <span>Iteration ${c.k} · ${a.esc(p.from.version)} → ${a.esc(p.version)}</span>
+        <span>Iteration ${c.k} · ${a.esc(a.policyName(p.from.version))} → ${a.esc(a.policyName(p.version))}</span>
         ${labels.map(label => `<b>${a.esc(label)}</b>`).join('')}
+        ${cost ? `<span>${a.esc(cost)}</span>` : ''}
         <span>${a.esc(title)}</span></button>`;
     }).join('');
-    return `<p>These kept edits improved one validation rate without worsening the other. Changes are in percentage points (pp) from the previous policy. Select an edit to see its evidence.</p>${buttons}`;
+    const traded = [...gains.values()].some(({ cost }) => cost);
+    return `<p>${traded ? 'These kept edits improved one validation rate at some cost to the other, as shown.'
+      : 'These kept edits improved one validation rate without worsening the other.'} Changes are in percentage points (pp) from the previous policy. Select an edit to see its evidence.</p>${buttons}`;
   }
 
   // The band's half-widths for the picked cycle: the gate's recorded slack, else the what-if tolerance.
@@ -1239,7 +1234,7 @@
     }).join('');
     const hits = plotted.map(({ p, kind, px, py, hitR, offset }) => {
       const k = p.c.k;
-      const label = k === 0 ? `Start, ${p.version}` : `Iteration ${k}, ${kind === 'step' ? `kept as ${p.version}` : 'not kept'}`;
+      const label = k === 0 ? 'Start' : `Iteration ${k}, ${kind === 'step' ? `kept, ${a.policyName(p.version)}` : 'not kept'}`;
       return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}${gains.has(k) ? ', ' + gains.get(k).labels.join(', ') : ''}: missed ${pct(missOf(p))}, false positive rate ${pct(p.fpr)}${offset ? ', label connected to the measured point' : ''}. Shows what led to it.`)}"/>`;
     }).join('');
     // Text only where it helps: the start's name and each kept version, placed off the points and arrows.
@@ -1272,7 +1267,7 @@
       return '';
     };
     const labels = plotted.filter((item) => item.kind === 'step')
-      .map((item) => labelAt(item.p.c.k === 0 ? `Start · ${item.p.version}` : item.p.version, item, item.p.c.k === 0 ? 'audit-tl is-base' : 'audit-tl')).join('');
+      .map((item) => labelAt(item.p.c.k === 0 ? 'Start' : a.policyName(item.p.version), item, item.p.c.k === 0 ? 'audit-tl is-base' : 'audit-tl')).join('');
     // "Better" points to the bottom left from the first free corner.
     const betterSpots = [[left + 4, bottom - 6, 'start'], [right, top + 12, 'end'], [left + 4, top + 12, 'start'], [right, bottom - 6, 'end']];
     const betterAt = betterSpots.find(([bx, by, anchor]) => !overlaps(boxes, { x: anchor === 'start' ? bx : bx - 70, y: by - 12, w: 70, h: 16 }) && !overlaps(lineBoxes, { x: anchor === 'start' ? bx : bx - 70, y: by - 12, w: 70, h: 16 }));
@@ -1328,7 +1323,7 @@
     const kept = c.k > 0 && steps.includes(p);
     const { stackKs, groups, summary } = stepRules(c, cycles);
     const chip = c.k === 0 ? '<span class="ui-chip">start</span>'
-      : kept ? `<span class="ui-chip ui-chip--good">kept as ${esc(p.version)}</span>`
+      : kept ? `<span class="ui-chip ui-chip--good">kept</span>`
         : c.status === 'stacked' ? '<span class="ui-chip ui-chip--cool">in a stack</span>'
           : c.status === 'no_misalignments' ? '<span class="ui-chip">nothing to fix</span>'
             : '<span class="ui-chip ui-chip--risk">not kept</span>';
@@ -1365,7 +1360,7 @@
       if (typeof p.n === 'number') parts.push(`<p class="audit-story-small">${p.gate ? `As the gate measured them, on ${p.basis === 'all' ? `all ${esc(p.n)} validation images` : `the ${esc(p.n)} validation images both versions decided`}` : p.ties ? `On all ${p.n.toLocaleString('en-US')} validation images. A tie counts as a miss` : `On the ${p.n.toLocaleString('en-US')} validation images ${ctx.st.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}${from ? `, from ${kept || c.k === 0 ? 'the policy before it' : 'the policy it was tried on'}` : ''}.</p>`);
     }
     if (c.k === 0) {
-      parts.push(`<p>The policy the run started from${p?.version ? `, ${esc(p.version)}` : ''}.${cycles.length > 1 ? ' Every later point is measured against the step before it.' : ''}</p>`);
+      parts.push(`<p>What the run started from: ${esc(a.startName(exp))}.${cycles.length > 1 ? ' Every later point is measured against the step before it.' : ''}</p>`);
     } else {
       // What led to it: the training mistakes the drafter worked from.
       const nWrong = typeof c.n_misaligned === 'number' ? c.n_misaligned : null;
@@ -1545,7 +1540,7 @@
       return typeof b === 'number' && typeof v === 'number' && Math.abs(v - b) >= 0.005 ? [cls, b, v] : null;
     }).filter(Boolean).sort((x, y) => Math.abs(y[2] - y[1]) - Math.abs(x[2] - x[1]));
     const classes = moved.length
-      ? `<p class="audit-classes"><span class="ui-kicker">Classes that moved</span>${moved.map(([cls, b, v]) => `<span class="audit-class ${v > b ? 'is-up' : 'is-down'}" title="Panel F1 for ${esc(cls)}: ${fmtPct(b)} before, ${fmtPct(v)} after"><b>${esc(cls)}</b>${deltaChip(b, v)}</span>`).join('')}</p>`
+      ? `<p class="audit-classes"><span class="ui-kicker">F1 by label</span>${moved.map(([cls, b, v]) => `<span class="audit-class ${v > b ? 'is-up' : 'is-down'}" title="Panel F1 for ${esc(cls)}: ${fmtPct(b)} before, ${fmtPct(v)} after"><b>${esc(window.rushStudyFormat?.label(cls) || cls)}</b>${deltaChip(b, v)}</span>`).join('')}</p>`
       : '<p class="audit-classes hint">No class moved by half a point or more.</p>';
     return `${scoreTable(a, exp, before, after, scorers, 'Validation scores before and after this edit')}${note}${classes}`;
   }
@@ -1555,15 +1550,16 @@
     const files = c.edit_summary || [];
     if (!files.length) return '<p class="hint">The drafter proposed no change in this iteration.</p>';
     const kept = c.status === 'accepted';
+    const titles = new Map(learned(c).map((row) => [String(row.id).split('/').pop(), row.title]));
     const chips = files.map((e) => {
       const id = String(e.path || '').replace(/\.md$/, '');
       const open = kept && e.change !== 'removed'
-        ? `<button type="button" class="audit-node-open" data-audit-node="${esc(id)}" data-version="${esc(version)}" title="Open ${esc(id)} in the graph at ${esc(version)}">Open in graph</button>` : '';
-      return `<li class="audit-file is-${esc(e.change)}">${a.changeChip(e.change)}<code>${esc(id)}</code>${open}</li>`;
+        ? `<button type="button" class="audit-node-open" data-audit-node="${esc(id)}" data-version="${esc(version)}">Open in graph</button>` : '';
+      return `<li class="audit-file is-${esc(e.change)}">${a.changeChip(e.change)}<b>${esc(titles.get(id.split('/').pop()) || ruleName(id))}</b>${open}</li>`;
     }).join('');
     return `<ul class="audit-files">${chips}</ul>
       <details class="audit-diff" data-audit-diff>
-        <summary>${a.icon('chevron')}Read the ${files.length === 1 ? 'diff' : `${files.length} diffs`}</summary>
+        <summary>${a.icon('chevron')}Read the text${files.length === 1 ? '' : 's'}</summary>
         <div class="audit-diff-body"><p class="hint">Loading the text…</p></div>
       </details>`;
   }
@@ -1625,15 +1621,17 @@
     const rationale = g.rationale && agentWrote && g.rationale !== rule.reason
       ? `<blockquote class="audit-quote"><p>${esc(g.rationale)}</p><footer>Gate agent ${a.modelHtml(g.gate_model || '')}${g.decided_by === 'metric_rule' ? ', though the rule decided' : ''}</footer></blockquote>` : '';
     return `<div class="audit-kvs">
-        <span class="audit-kv"><i>Recall${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.recall_before, 1), fmtPct(g.recall_after, 1))} ${deltaChip(g.recall_before, g.recall_after)}</b><small title="${esc(slackTitle(g.recall_before, rule.recall_unit, 'recall'))}">may fall ${pts(rule.recall_slack)} ${mark(rule.recall_ok)}</small></span>
-        <span class="audit-kv"><i>False positives${basis ? ` · ${esc(basis)}` : ''}</i><b>${flowHtml(fmtPct(g.fpr_before, rateDigits(g.fpr_before, g.fpr_after)), fmtPct(g.fpr_after, rateDigits(g.fpr_before, g.fpr_after)))} ${deltaChip(g.fpr_before, g.fpr_after, { lowerBetter: true, digits: rateDigits(g.fpr_before, g.fpr_after) })}</b><small title="${esc(slackTitle(g.fpr_before, rule.fpr_unit, 'fpr'))}">may rise ${pts(rule.fpr_slack)} ${mark(rule.fpr_ok)}</small></span>
+        <span class="audit-kv"><i${basis ? ` title="${esc(basis)}"` : ''}>Recall</i><b>${flowHtml(fmtPct(g.recall_before, 1), fmtPct(g.recall_after, 1))} ${deltaChip(g.recall_before, g.recall_after)}</b><small title="${esc(slackTitle(g.recall_before, rule.recall_unit, 'recall'))}">may fall ${pts(rule.recall_slack)} ${mark(rule.recall_ok)}</small></span>
+        <span class="audit-kv"><i${basis ? ` title="${esc(basis)}"` : ''}>False positives</i><b>${flowHtml(fmtPct(g.fpr_before, rateDigits(g.fpr_before, g.fpr_after)), fmtPct(g.fpr_after, rateDigits(g.fpr_before, g.fpr_after)))} ${deltaChip(g.fpr_before, g.fpr_after, { lowerBetter: true, digits: rateDigits(g.fpr_before, g.fpr_after) })}</b><small title="${esc(slackTitle(g.fpr_before, rule.fpr_unit, 'fpr'))}">may rise ${pts(rule.fpr_slack)} ${mark(rule.fpr_ok)}</small></span>
         ${flipsKv(g, esc)}
+      </div>
+      <details class="audit-more"><summary>More numbers</summary><div class="audit-kvs">
         ${reaskKv(c, esc)}
         ${anchor ? `<span class="audit-kv" title="The same tolerance against the policy the run started from, so small allowed losses cannot add up"><i>Against the start</i><b>${flowHtml(fmtPct(anchor.recall_start, 1), fmtPct(anchor.recall_candidate, 1))} <span class="audit-kv-sub">recall</span></b><b>${flowHtml(fmtPct(anchor.fpr_start, rateDigits(anchor.fpr_start, anchor.fpr_candidate)), fmtPct(anchor.fpr_candidate, rateDigits(anchor.fpr_start, anchor.fpr_candidate)))} <span class="audit-kv-sub">false positives</span></b><small>${mark(anchor.ok)}</small></span>` : ''}
         ${comparedKv(a, g)}
         ${Array.isArray(g.system_exclude) && g.system_exclude.length ? `<span class="audit-kv" title="Judges the gate leaves out of the panel's vote, fixed when the run started"><i>Left out of the vote</i><b>${g.system_exclude.map((m) => esc(a.seriesName(m))).join(', ')}</b></span>` : ''}
         <span class="audit-kv"><i>Macro F1, for information</i><b>${flowHtml(fmtPct(g.value_before, 2), fmtPct(g.value_after, 2))} ${deltaChip(g.value_before, g.value_after, { digits: 2 })}</b></span>
-      </div>
+      </div></details>
       ${rule.reason ? `<p class="audit-rule${rule.pass ? ' is-pass' : ' is-fail'}"><b>${metricDecides ? 'The rule' : 'The rule, for information'}:</b> ${esc(ruleWords(rule.reason))}</p>` : ''}
       ${rationale}
       ${flags ? `<p class="audit-flags"><span class="ui-kicker">Risk flags</span>${flags}</p>` : ''}`;
@@ -1652,7 +1650,7 @@
       ['Policy before', c.generator_before],
       ['Policy after', c.generator_after]
     ].filter(([, v]) => v !== undefined && v !== null && v !== '');
-    return `<dl class="audit-ids">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd><code>${esc(v)}</code></dd></div>`).join('')}</dl>`;
+    return `<details class="audit-more"><summary>Record numbers</summary><dl class="audit-ids">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd><code>${esc(v)}</code></dd></div>`).join('')}</dl></details>`;
   }
 
   function caseHtml(a, exp, cycles, c) {
@@ -1664,21 +1662,21 @@
     const after = a.versionInForceAfter(c.k);
     const judges = (exp.judge_models || []).map((m) => a.modelHtml(m)).join(', ');
     const times = [when(c.started_at), duration(c) ? `took ${duration(c)}` : ''].filter(Boolean).join(' · ');
-    const versionFlow = base ? `<b>${esc(after)}</b>` : kept ? flowHtml(esc(before), esc(after)) : `<b>${esc(after)}</b> <small>unchanged</small>`;
+    const versionFlow = base ? '' : kept ? flowHtml(esc(a.policyName(before)), esc(a.policyName(after))) : `<b>${esc(a.policyName(after))}</b> <small>unchanged</small>`;
     const head = `<div class="audit-case-head">
         <div>
-          <p class="ui-kicker">${base ? 'Baseline' : `Iteration ${esc(c.k)}`} ${base ? '' : outcomeChip(c)}</p>
-          <h3 class="audit-case-title">${base ? 'The policy as written before the run' : kept ? 'An edit the run kept' : c.status === 'stopped' ? 'An iteration the run stopped in' : c.status === 'no_misalignments' ? 'An iteration with nothing to fix' : failure(c) && !c.gate ? 'An iteration that ended before the gate' : 'An edit the run tried and dropped'} <span class="audit-case-version">${versionFlow}</span></h3>
+          <p class="ui-kicker">${base ? 'Start' : `Iteration ${esc(c.k)}`} ${base ? '' : outcomeChip(c)}</p>
+          <h3 class="audit-case-title">${base ? `What the run began with: ${esc(a.startName(exp))}` : kept ? 'An edit the run kept' : c.status === 'stopped' ? 'An iteration the run stopped in' : c.status === 'no_misalignments' ? 'An iteration with nothing to fix' : failure(c) && !c.gate ? 'An iteration that ended before the gate' : 'An edit the run tried and dropped'} <span class="audit-case-version">${versionFlow}</span></h3>
           ${times ? `<p class="audit-case-time">${esc(times)}</p>` : ''}
         </div>
         <div class="audit-case-actions">
-          <button type="button" class="ui-btn" data-audit-graph="${esc(after)}">${a.icon('out')}Open ${esc(after)} in graph</button>
+          <button type="button" class="ui-btn" data-audit-graph="${esc(after)}">${a.icon('out')}Open in the graph</button>
           ${base ? '' : `<button type="button" class="ui-btn" data-audit-download="cycle" data-k="${esc(c.k)}" title="Save this iteration's record as a JSON file">${a.icon('down')}Iteration record</button>`}
         </div>
       </div>`;
     if (base) {
       return `${head}<ol class="audit-steps">
-        ${step(1, 'effect', 'Baseline scores', `Before any edit, ${judges || 'the judges'} labelled the validation set with ${esc(after)}.`, effectBaseline(a, exp, c))}
+        ${step(1, 'effect', 'Baseline scores', `Before any edit, ${judges || 'the judges'} labelled the validation set.`, effectBaseline(a, exp, c))}
       </ol>`;
     }
     const failed = failure(c);
@@ -1715,7 +1713,7 @@
         : failed && !(c.edit_summary || []).length
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
         : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.${thought ? ` It spent ${thought.toLocaleString('en-US')} tokens on reasoning.` : ''}`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + draftsHtml(c, esc) + editHtml(a, c, after))}
-      ${step(4, 'gate', 'Gate', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
+      ${step(4, 'gate', 'Check on validation images', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
       ${step(5, 'effect', 'Effect on each judge', kept ? 'Validation scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
       ${record(6)}
     </ol>`;
@@ -1759,7 +1757,7 @@
     const from = versionOf(c.generator_before);
     const to = c.status === 'accepted' ? (c.new_version || versionOf(c.generator_after)) : '';
     if (!from || !to || from === to) {
-      body.innerHTML = `<p class="hint">The proposed text was not kept as a policy version, and this server does not hold proposal <code>${a.esc(c.proposal_id || '')}</code>.</p>`;
+      body.innerHTML = `<p class="hint">The proposed text was not kept, and this site does not hold proposal <code>${a.esc(c.proposal_id || '')}</code>.</p>`;
       return;
     }
     const [before, after] = await Promise.all([a.fetchVersionBundle(from), a.fetchVersionBundle(to)]);
@@ -1771,8 +1769,8 @@
       if (!b || !v) lines = lines.filter(([tag, line]) => !(tag === (b ? '+' : '-') && line === ''));
       const added = lines.filter(([tag]) => tag === '+').length;
       const removed = lines.filter(([tag]) => tag === '-').length;
-      return a.diffBlock(`${a.changeChip(e.change)}${a.flowHtml(a.esc(from), a.esc(to))}<code>${a.esc(e.path)}</code>${a.diffStat(added, removed)}`,
-        a.renderCompactDiff(lines), `Diff of ${e.path} from ${from} to ${to}`);
+      return a.diffBlock(`${a.changeChip(e.change)}${a.flowHtml(a.esc(a.policyName(from)), a.esc(a.policyName(to)))}<code>${a.esc(e.path)}</code>${a.diffStat(added, removed)}`,
+        a.renderCompactDiff(lines), `How ${e.path} changed`);
     }).join('');
     body.innerHTML = blocks || '<p class="hint">No diff available.</p>';
   }

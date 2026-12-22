@@ -12,18 +12,19 @@ const grown = (comparisons, extra = {}) => ({ study_id: 'study-2', title: 'Hidde
   steps: [{ title: 'Final', kind: 'final', area: 'MNIST_Digits', final: { primary_reader: luna, policies: [{ name: 'graph', learned: 1 }], ...comparisons }, ...extra }] });
 
 async function page(records) {
-  const line = { innerHTML: '', hidden: false }, top = { innerHTML: '', hidden: true };
+  const line = { innerHTML: '', hidden: false }, top = { innerHTML: '', hidden: true }, card = { innerHTML: '', hidden: true };
   const window = { rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushAreaQuery: (area) => `area=${area}`,
     rushStudies: Promise.resolve(records && { records }) };
-  const scope = { window, Intl, document: { getElementById: (id) => ({ introStanding: line, studyStanding: top }[id]) } };
+  const scope = { window, Intl, document: { getElementById: (id) => ({ introStanding: line, studyStanding: top, introExperiments: card }[id]) },
+    fetch: async (url) => ({ ok: true, text: async () => `Instructions\n\nReply in JSON.\n\nQuestion\n\nQuestion of ${/area=(\w+)/.exec(url)[1]} <?>\n\nRules\n- One.` }) };
   for (const name of ['study-format.js', 'study-verdicts.js', 'standing.js']) runInNewContext(source(name), scope);
-  await new Promise((resolve) => setImmediate(resolve));
-  return { line, top };
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  return { line, top, card };
 }
 
 test('the number to beat comes from the finished baseline, best single reader included', async () => {
   const { line, top } = await page([baseline]);
-  assert.match(line.innerHTML, /The simple question gets <b>955 of 1,000<\/b> new digits right\. No learned rule has beaten it yet\./);
+  assert.match(line.innerHTML, /The simple question gets <b>955 of 1,000<\/b> new digits right\. No graph or tree has been grown from it yet\./);
   assert.match(top.innerHTML, /<h2>The number to beat is 955 of 1,000<\/h2>/);
   assert.match(top.innerHTML, /Asked again, they got 959, and 21 answers changed\. The best single reader was gpt-6-luna-low with 965\./);
   assert.equal(top.hidden, false);
@@ -76,17 +77,49 @@ test('a study with several rules is headed by its question and counts the rules 
   assert.equal((await page([two])).line.innerHTML, 'A learned graph beat the simple question on 2 of 2 rules, a learned tree on 1 of 2 rules in the newest test.');
 });
 
-test('a newer study of another dataset is named above the results of this one', async () => {
-  const other = grown({ verdicts: {} }, { area: 'Flagged_Digits' });
-  const { line, top } = await page([other, baseline]);
-  assert.match(top.innerHTML, /^<p[^>]*>Newest study, Dec 23, 2026: <a href="\?area=Flagged_Digits#findings">Hidden rule: can it be learned\?.*The number to beat/s);
-  assert.match(line.innerHTML, /No learned rule has beaten it yet/);
+test('the Overview shows both experiments, each with its exact question and its own numbers', async () => {
+  const photos = { ...baseline, results: baseline.results.map((r) => ({ ...r, area: 'Generative_AI', right: r.right - 8 })) };
+  const { card, line, top } = await page([{ ...baseline, results: [...baseline.results, ...photos.results] }]);
+  const [, digits, images] = card.innerHTML.split('<article');
+  assert.match(digits, /<h3>MNIST digits<\/h3>.*<blockquote>Question of MNIST_Digits &lt;\?&gt;<\/blockquote>.*<b>955<\/b> of 1,000 right<small>2 judges by majority/s);
+  assert.match(images, /<h3>GenAI images<\/h3>.*<blockquote>Question of Generative_AI &lt;\?&gt;<\/blockquote>.*<b>947<\/b> of 1,000 right.*No graph or tree has been grown from it yet\..*href="\?area=Generative_AI#lab"/s);
+  assert.doesNotMatch(card.innerHTML, /One\.|Reply in JSON/, 'the question alone, without rules or instructions');
+  assert.doesNotMatch(line.innerHTML + top.innerHTML, /947/);
 });
 
-test('unfinished studies and a missing server leave both places empty', async () => {
-  for (const records of [null, [], [{ ...baseline, status: 'stopped' }]]) {
+test('a side test with made-up labels appears on neither page', async () => {
+  const better = { verdict: 'better', n: 200, readings: 5, right_before: 99, right_after: 198 };
+  const side = grown({ verdicts: { 'graph against simple question': better } }, { area: 'Flagged_Digits', group: 'Rule 1: flag 3, 5 and 8' });
+  const { line, top, card } = await page([side, baseline]);
+  assert.doesNotMatch(line.innerHTML + top.innerHTML + card.innerHTML, /198|Rule 1|Flagged/);
+  assert.match(line.innerHTML, /955 of 1,000/);
+});
+
+test('a learned policy that gained shows in its experiment, in words that fit the verdict', async () => {
+  const v = { verdict: 'better', n: 1000, readings: 5, right_before: 965, right_after: 978, fixed: 16, broken: 3 };
+  const said = async (verdict) => (await page([grown({ verdicts: { 'graph against simple question': { ...v, verdict } } }), baseline])).card.innerHTML;
+  assert.match(await said('better'), /A learned graph took gpt-6-luna-low from 965 to <b>978 of 1,000<\/b> right\./);
+  assert.match(await said('better, not proven'), /<\/b> right, which is not proven\./);
+  assert.match(await said('no answer'), /No learned graph or tree has beaten it yet\./);
+});
+
+test('a study shows its finished readings while it runs, with remarks, and older studies are folded', async () => {
+  const tree = { 'tree against simple question': { verdict: 'did not grow', why: 'the run kept no rule' } };
+  const now = { ...grown({ verdicts: tree }, { group: 'Rule 1', remarks: { tree: 'A reading <problem>.' } }), status: 'running' };
+  now.steps.push({ title: 'Final', kind: 'final', area: 'MNIST_Digits', group: 'Rule 2', status: 'waiting' });
+  const { top, card } = await page([now, { ...grown({ verdicts: tree }), study_id: 'study-0', status: 'stopped', started_at: '2026-12-21T20:00:00Z' }]);
+  assert.match(top.innerHTML, /Dec 23, 2026, still running<.*<h3>Rule 1<\/h3>.*A reading &lt;problem&gt;\./s);
+  assert.doesNotMatch(top.innerHTML, /Rule 2/);
+  assert.match(top.innerHTML, /<summary>Earlier study, Dec 21, 2026: Hidden rule.*stopped early/s);
+  assert.match(card.innerHTML, /No learned graph or tree has beaten it yet/);
+});
+
+test('unfinished studies and a missing server are said on Results, and leave the Overview line empty', async () => {
+  for (const [records, words] of [[null, /could not be loaded/], [[], /No study has finished on MNIST digits yet\./], [[{ ...baseline, status: 'stopped' }], /No study has finished/]]) {
     const { line, top } = await page(records);
-    assert.equal(line.innerHTML + top.innerHTML, '');
-    assert.equal(line.hidden && top.hidden, true);
+    assert.equal(line.innerHTML, '');
+    assert.equal(line.hidden, true);
+    assert.equal(top.hidden, false);
+    assert.match(top.innerHTML, words);
   }
 });

@@ -3,7 +3,7 @@
   'use strict';
   const host = document.getElementById('lab-drafter');
   const button = document.querySelector('#policyMode [data-policy-mode="drafter"]');
-  if (!host || !button || window.rushActiveDemo?.()?.id !== 'genai') return;
+  if (!window.rushArchive || !host || !button || window.rushActiveDemo?.()?.id !== 'genai') return;
   button.hidden = false;
   const script = new URL(document.currentScript.src);
   const escape = v => String(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -161,11 +161,11 @@
       ? `<p><b>Stopped early by request</b> · ${steps.length} of ${run.planned_steps} steps completed. Counts exclude the interrupted step.</p>` : ''}
       <dl>${counts.map(([n, name]) =>
       `<div><dt>${name}</dt><dd>${n}</dd></div>`).join('')}</dl>
-      ${cold ? `<p><b>v0.0</b> began with one question and no rules. ${kept
+      ${cold ? `<p>The run began with one question and no rules. ${kept
         ? 'Each kept rule added a node to the graph.'
         : 'No rule passed both training and validation.'}</p>` : ''}
       ${cold || marked ? `<p>Judge feedback · <b>${votes}</b></p>` : ''}
-      <p>${stopped ? 'Policy at stop' : 'Final policy'} <b>${escape(run.final_version)}</b> · ${kept ? 'edited' : 'unchanged'} · <a href="${link}">${cold || marked ? 'Compare judge scores' : 'Full study'} →</a></p>`;
+      <p>${stopped ? 'Policy at stop' : 'Final policy'} <b>${kept ? 'edited' : 'unchanged'}</b> · <a href="${link}">${cold || marked ? 'Compare judge scores' : 'Full study'} →</a></p>`;
     const picker = host.querySelector('#draftSteps');
     picker.style.gridTemplateColumns = steps.length ? `repeat(${steps.length}, minmax(0,1fr))` : '';
     picker.innerHTML = steps.map(s =>

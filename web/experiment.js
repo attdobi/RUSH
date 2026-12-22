@@ -84,7 +84,7 @@
   // Anchors that belong to the Prompt lab. lab.js picks the part to show.
   function isLabAnchor(anchor) {
     if (!anchor) return false;
-    if (anchor.startsWith('lab-') || anchor === 'policy-tree' || anchor === 'prompt-lab') return true;
+    if (anchor.startsWith('lab-') || ['policy-tree', 'policy-graph', 'prompt-lab'].includes(anchor)) return true;
     return !!document.getElementById(anchor)?.closest('#policyEvolution, #provenance');
   }
 
@@ -118,28 +118,42 @@
       if (button && button.isConnected && document.activeElement !== button) button.focus({ preventScroll: true });
     }
     function route() {
-      const anchor = location.hash.slice(1);
-      const inArchive = ['rule-study','kg-growth','focused-batches','findings-versus'].includes(anchor) ||
+      // The archive took the place of the benchmark page, whose address still works.
+      const anchor = location.hash === '#archive' ? 'benchmarks' : location.hash.slice(1);
+      const archive = window.rushArchive;
+      const inOldest = ['rule-study','kg-growth','focused-batches','findings-versus'].includes(anchor) ||
         Boolean(anchor && document.getElementById(anchor)?.closest('#historicalFindings'));
-      const inStudy = ['studyNotes','treeReportMount','treeStudy','briefStudy','coldGraph','studyResults','evidenceReview'].includes(anchor);
-      if (inArchive) $('#historicalFindings').open=true;
-      if (inStudy && !['studyResults','evidenceReview'].includes(anchor)) $('#studyNotes').open=true;
-      const view = !anchor || anchor.startsWith('about-') ? 'about' :
-        (inStudy || inArchive) ? 'findings' :
+      const inStudies = ['studyNotes','treeReportMount','treeStudy','briefStudy','coldGraph','studyResults','evidenceReview'].includes(anchor);
+      if (inOldest) $('#historicalFindings').open=true;
+      if (inStudies && !['studyResults','evidenceReview'].includes(anchor)) $('#studyNotes').open=true;
+      const view = !anchor || anchor === 'home' || anchor.startsWith('about-') ? 'about' :
+        inStudies || inOldest ? 'benchmarks' :
         (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
+      // The current experiments are never on one page with the archive or the side test.
+      const elsewhere = archive ? ['about', 'findings'] : window.rushSideTest ? ['about', 'benchmarks'] : ['benchmarks'];
+      if (elsewhere.includes(view)) {
+        location.replace(window.rushScopeUrl(view === 'benchmarks', location.hash));
+        return;
+      }
       applyView(view);
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
       else if (view === 'loop') document.getElementById(anchor)?.scrollIntoView();
-      else if (inStudy || inArchive) requestAnimationFrame(() => {
+      else if (inStudies || inOldest) requestAnimationFrame(() => {
         if (location.hash === '#' + anchor) document.getElementById(anchor)?.scrollIntoView({block:'start'});
       });
       keepFocus();
     }
     const go = (view, button) => {
+      const address = view === 'benchmarks' ? 'archive' : view;
+      // The menu always leads to the current experiments. The archive has links of its own.
+      if (window.rushSideTest || window.rushArchive !== (view === 'benchmarks')) {
+        location.assign(window.rushScopeUrl(view === 'benchmarks', address));
+        return;
+      }
       refocus = button && document.activeElement === button ? button : null;
-      if (location.hash === '#' + view) route();
+      if (location.hash === '#' + address) route();
       else {
-        location.hash = view;
+        location.hash = address;
         if (refocus) refocus.focus({ preventScroll: true });
       }
     };
@@ -153,7 +167,7 @@
     window.addEventListener('hashchange', route);
     // A fragment matching the section's ID can otherwise hide the navigation.
     window.addEventListener('load', () => {
-      if (VIEWS.includes(location.hash.slice(1))) window.scrollTo({ top: 0, behavior: 'instant' });
+      if ([...VIEWS, 'archive'].includes(location.hash.slice(1))) window.scrollTo({ top: 0, behavior: 'instant' });
     });
   }
 
@@ -528,7 +542,7 @@
     document.querySelectorAll('[data-study-custom]').forEach(el=>{el.hidden=!custom;});
     document.querySelectorAll('[data-study-fixed]').forEach(el=>{el.hidden=custom || !batch;});
     $('#studyScheduleHint').textContent=batch
-      ? 'Step 0 scores this question on 200 validation images. Each new run starts with one node and no rules.'
+      ? 'The judges first answer it on 200 validation images. Then the run looks for rules that make them better.'
       : $('#experimentStudyBatch').disabled ? 'This server has no verified data split for this dataset, so it cannot start a run.'
         : 'Choose a schedule to run.';
     $('#studyLoopSummary').textContent=batch ? (count/batch)+' batches of '+batch+' training images · '+count+' total.' : '';
@@ -813,12 +827,16 @@
     return list;
   }
   function runName(e) {
+    const plain = window.rushLabNames?.(e?.experiment_id);
+    if (plain) return plain.name;
     const month = earlierCount.get(e?.experiment_id);
     return `${month ? `${month} run` : 'Run'} #${e?.run_number ?? '?'}`;
   }
   // The same name in the middle of a sentence.
   const runNameInline = (e) => runName(e).replace(/^Run/, 'run');
   function runOptionLabel(e, list) {
+    const plain = window.rushLabNames?.(e.experiment_id);
+    if (plain) return plain.label;
     const d = runDate(e);
     const day = d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'no date';
     const sameDay = d && list.some((o) => o !== e && runDate(o)?.toDateString() === d.toDateString());
@@ -826,13 +844,10 @@
     return `${runName(e)} · ${day}${time} · ${STATUS_WORD[e.status] || e.status || '—'}${e.dry_run ? ' · dry run' : ''}`;
   }
   function runOptionsHtml(list, escape = esc) {
-    const option = (e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`;
-    const recent = list.filter((e) => !isOldRun(e));
-    const older = list.filter(isOldRun);
-    if (!older.length) return recent.map(option).join('');
-    return (recent.length ? `<optgroup label="Last ${OLD_RUN_DAYS} days">${recent.map(option).join('')}</optgroup>` : '')
-      + `<optgroup label="Older runs">${older.map(option).join('')}</optgroup>`;
+    return list.map((e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`).join('');
   }
+  // Every page lists the current runs, or the archived ones when the archive is open (demos.js).
+  const inScope = (e) => window.rushIsArchived(e.experiment_id || e.forest_id) === window.rushArchive;
   const cycleName = (k) => (Number(k) === 0 ? 'Start' : `Iteration ${k}`);
 
   // What the run's gate weighed. Runs before PR 7's f6c3076 record no objective: the F1 rule.
@@ -856,9 +871,9 @@
   function studyRecordHtml(exp) {
     const plan = exp.split_plan;
     const grouped = exp.gate_reask_original_groups;
-    const prompt = exp.judge_prompt === 'kg-label-v1' ? 'Short KG, label only'
-      : exp.judge_prompt === 'kg-brief-v1' ? 'Short KG, label with confidence and a reason up to 25 tokens'
-      : exp.judge_prompt === 'v0.1' && exp.area === 'Generative_AI' ? 'Detailed, rules and reasons' : '';
+    const prompt = exp.judge_prompt === 'kg-label-v1' ? 'a label'
+      : exp.judge_prompt === 'kg-brief-v1' ? 'a label, how sure they are, and a reason of up to 25 tokens'
+      : exp.judge_prompt === 'v0.1' && exp.area === 'Generative_AI' ? 'a label and detailed reasons' : '';
     if (!prompt && !plan?.development_only && !exp.anthropic_prompt_cache && typeof grouped !== 'boolean' && !exp.single_rule && !exp.drafter_images) return '';
     const perCall = (exp.judge_models || []).map(model => {
       const width = model.startsWith('local/') ? 1 : exp.batch_size_for?.[model] ?? exp.batch_size;
@@ -878,16 +893,16 @@
       Number.isInteger(exp.draft_attempts) ? 'Draft attempts per iteration (maximum) · ' + exp.draft_attempts : ''
     ];
     const lines = [
-      exp.area === 'Generative_AI' && exp.base_version === 'v0.0' ? 'Starting KG · no rules (v0.0)' : '',
-      prompt ? 'Judge prompt · ' + prompt : '',
+      'Started from · ' + startName(exp),
+      prompt ? 'Judges are asked for · ' + prompt : '',
       perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
       ...learning,
       exp.anthropic_prompt_cache && (exp.judge_models || []).some(name => name.startsWith('anthropic/')) ?
         'Anthropic prompt caching · ' + esc(exp.anthropic_prompt_cache) : '',
       plan?.fingerprint ? 'Split fingerprint · <code>' + esc(plan.fingerprint) + '</code>' : ''
     ].filter(Boolean);
-    const scope = plan?.development_only ? '<strong>Development only.</strong> ' : '';
-    return '<p class="gate-note study-record">' + scope + lines.join('<br>') + '</p>';
+    const scope = plan?.development_only ? 'Development images only. The benchmark stays closed.<br>' : '';
+    return '<details class="request-ledger"><summary>Settings of this run</summary><p class="gate-note study-record">' + scope + lines.join('<br>') + '</p></details>';
   }
 
   function requestLedgerHtml(exp) {
@@ -977,7 +992,7 @@
     const names = (ids || []).map(modelName);
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
   };
-  window.rushRunPicker = { nameRuns, runName, runNameInline, optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, withEffort, panelLeftOut, leftOutWords, likeForLike, runObjective };
+  window.rushRunPicker = { inScope, nameRuns, runName, runNameInline, optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, withEffort, panelLeftOut, leftOutWords, likeForLike, runObjective };
 
   let askedRun = (() => {
     try { return new URLSearchParams(window.location.search).get('run'); } catch (err) { return null; }
@@ -985,6 +1000,8 @@
   let firstList = true;
   async function loadList(preserveSelection = true) {
     let payload;
+    const chosen = await window.rushLabExperiment; // It names the runs, and one of them opens first.
+    if (firstList && askedRun === null) askedRun = chosen?.graph || null;
     try {
       payload = await window.rushApiGetJson('/api/experiments');
     } catch (err) {
@@ -996,7 +1013,7 @@
       return;
     }
     const area = activeArea();
-    state.list = nameRuns(payload?.experiments || []).filter((e) => e.area === area).map(settleRun).filter(shownRun);
+    state.list = nameRuns(payload?.experiments || []).filter((e) => e.area === area && inScope(e)).map(settleRun).filter(shownRun);
     const select = $('#experimentSelect');
     const previous = preserveSelection ? select.value : '';
     select.innerHTML = state.list.length
@@ -1013,6 +1030,8 @@
       }
       askedRun = null;
     }
+    // The archive opens on its newest run, and its graph on the rules that run ended with.
+    if (firstList && window.rushArchive) state.followRun = true;
     // A page opened at #run-history (a Findings link, a bookmark) lands on the run once it is drawn.
     const landOnRun = firstList && location.hash === '#run-history';
     firstList = false;
@@ -1094,7 +1113,7 @@
       if (!Array.from(versionSelect.options).some((o) => o.value === version)) {
         const option = document.createElement('option');
         option.value = version;
-        option.textContent = version;
+        option.textContent = window.rushPolicyGraph?.versionName(version) || '';
         versionSelect.appendChild(option);
       }
       versionSelect.value = version;
@@ -1134,6 +1153,24 @@
     });
     return version;
   }
+
+  // What the policy holds at a version, in words: what the run began with, then what it had kept.
+  // Version numbers stay in the addresses and records, never on the page.
+  function policyName(version, exp = state.current) {
+    const cold = exp?.base_version === 'v0.0';
+    let rules = 0, changes = 0, onlyRules = cold;
+    for (const c of (exp?.cycles || []).filter((x) => x.k > 0 && x.status === 'accepted' && x.new_version)) {
+      const rows = learnedOf(c);
+      const added = rows.filter((row) => row.change === 'added').length;
+      onlyRules = onlyRules && added > 0 && added === rows.length;
+      rules += added;
+      changes += 1;
+      if (c.new_version === version) return onlyRules ? `${rules} rule${rules === 1 ? '' : 's'}` : `${changes} change${changes === 1 ? '' : 's'}`;
+    }
+    return cold ? 'no rules' : 'starting rules';
+  }
+
+  const startName = (exp = state.current) => window.rushStartName(exp?.base_version || 'v0.1');
 
   // The numbers a growth card shows: the gate's own after a recall and FPR gate (the candidate's,
   // kept or not), else the panel's stored scores. Missed is 1 − recall, as on the 2D plot.
@@ -1232,10 +1269,8 @@
   function keptPolicyNote(exp, version) {
     const edits = (exp.cycles || []).filter(c => c.k > 0 && c.status === 'accepted');
     const source = edits.find(c => c.new_version === version);
-    if (source) return 'Run ' + exp.run_number + ' · Edit kept at iteration ' + source.k;
-    const start = 'Started at ' + (exp.base_version || 'v0.1');
-    if (edits.length || (exp.base_version && exp.base_version !== version)) return start;
-    return start + (exp.status === 'running' ? ' · No edits kept yet' : ' · No edits kept');
+    if (source) return `The last one was kept in iteration ${source.k}.`;
+    return exp.status === 'running' ? 'No change kept yet.' : 'No change was kept.';
   }
 
   function droppedProposal(c) {
@@ -1265,11 +1300,11 @@
       const tag = c.k === 0 ? 'starting policy'
         : accepted ? `kept · ${plural(learnedOf(c).length || 1, 'change')}` : stageWord || c.status;
       const name = c.k === 0 ? 'Start' : `Iteration ${c.k}`;
-      const title = c.k === 0 ? `The policy the run started from, ${exp.base_version}`
-        : accepted ? `Iteration ${c.k} kept its edit: the policy became ${c.new_version}` : `Iteration ${c.k} did not keep its edit (${stageWord || c.status}); ${inForce} stayed in force`;
+      const title = c.k === 0 ? `What the run started from: ${startName(exp)}`
+        : accepted ? `Iteration ${c.k} kept its edit: ${policyName(inForce, exp)} so far` : `Iteration ${c.k} did not keep its edit (${stageWord || c.status}); ${policyName(inForce, exp)} stayed in force`;
       return `<button type="button" class="experiment-kg-chip kgg-card${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}${c.k === 0 ? ' experiment-kg-chip--base' : ''}${c.k > 0 && !accepted ? ' is-dropped' : ''}" data-kg-k="${c.k}" title="${esc(title)}" aria-pressed="${active}">`
         + `<svg class="kgg-glyph" viewBox="0 0 132 58" aria-hidden="true" data-kgg-version="${esc(inForce)}" data-kgg-before="${esc(before || '')}" data-kgg-k="${c.k}"></svg>`
-        + `<span class="kgg-name"><b>${esc(name)}</b>${c.k === 0 || accepted ? `<em>${esc(inForce)}</em>` : ''}</span>`
+        + `<span class="kgg-name"><b>${esc(name)}</b>${c.k === 0 || accepted ? `<em>${esc(policyName(inForce, exp))}</em>` : ''}</span>`
         + `<small class="kgg-rates">${r ? `<span><i>Missed</i> <b>${esc(fmtPct(r.miss, r.digits))}</b></span><span><i>False alarms</i> <b>${esc(fmtPct(r.fpr, r.fpd))}</b></span>` : '&nbsp;'}</small>`
         + `<small class="kgg-tag">${droppedProposal(c) && r && stage !== 'other' ? 'Rejected · ' : ''}${esc(tag)}</small></button>`;
     }).join('');
@@ -1280,18 +1315,18 @@
     // in force is announced: view, download, and the compressed digest.
     const finalVersion = versionInForceAfter(cycles, cycles[cycles.length - 1].k);
     const artifactBase = `/api/policy/render?area=${encodeURIComponent(exp.area || '')}&version=${encodeURIComponent(finalVersion)}`;
-    const policyLabel = exp.status === 'running' ? 'Current policy' : 'Final policy';
+    const policyLabel = exp.status === 'running' ? 'The policy so far' : 'The policy at the end';
     const selected = cycles.find(c => c.k === state.kgCycleK);
     const artifactLinks = `
       <span class="experiment-kg-note experiment-kg-artifact">
-        <span><strong>${esc(runName(exp))} · ${policyLabel} ${esc(finalVersion)}</strong><br>${esc(keptPolicyNote(exp, finalVersion))}</span>
+        <span><strong>${policyLabel}: ${esc(policyName(finalVersion, exp))}</strong><br>${esc(keptPolicyNote(exp, finalVersion))}</span>
         <span class="kg-policy-links">
           <a href="${artifactBase}&render=full" target="_blank" rel="noopener"
-             title="View the full policy in use for this run">View${icon('out')}</a>
+             title="The question and every rule, as the judges are given them">Read it${icon('out')}</a>
           <a href="${artifactBase}&render=full" download="${esc(exp.area || 'policy')}-${esc(finalVersion)}-policy.md"
              title="Download this policy as one Markdown file">Download${icon('down')}</a>
           <a href="${artifactBase}&render=compressed" target="_blank" rel="noopener"
-             title="View the shorter policy for judges using compression">Digest${icon('out')}</a>
+             title="The shorter text for judges with a small context">Short version${icon('out')}</a>
         </span>
       </span>`;
     const at = ks.indexOf(state.kgCycleK);
@@ -1305,7 +1340,7 @@
         <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next iteration"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
       </div>
       <div class="hx-stepper-meta">
-        ${droppedProposal(selected) && version !== finalVersion ? `<span>After iteration ${esc(selected.k)} the policy was <strong>${esc(version)}</strong>.</span>` : ''}
+        ${droppedProposal(selected) && version !== finalVersion ? `<span>After iteration ${esc(selected.k)} the policy held <strong>${esc(policyName(version, exp))}</strong>.</span>` : ''}
         ${artifactLinks}
       </div>`;
     // Keep the selected node in view inside its own scroller (never the page).
@@ -1478,12 +1513,12 @@
     const stackDrafts = tried.filter((c) => c.stack).length;
     const keptStacks = stackGates.filter((c) => c.status === 'accepted').length;
     const kept = stackGates.length
-      ? `It took ${plural(stackDrafts, 'draft')} to the gate in ${plural(stackGates.length, 'stack')} and kept ${keptStacks ? plural(keptStacks, 'stack') : 'none'}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
+      ? `It took ${plural(stackDrafts, 'draft')} to the gate in ${plural(stackGates.length, 'stack')} and kept ${keptStacks ? plural(keptStacks, 'stack') : 'none'}${policyMoved ? `, from ${esc(startName(exp))} to ${esc(policyName(exp.current_version, exp))}` : `, so the judges still get ${esc(startName(exp))}`}.`
       : tried.length
-      ? `It kept ${accepted.length} of ${plural(tried.length - idle, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.${idle ? ` ${plural(idle, 'iteration')} had nothing to fix.` : ''}`
+      ? `It kept ${accepted.length} of ${plural(tried.length - idle, 'edit')}${policyMoved ? `, from ${esc(startName(exp))} to ${esc(policyName(exp.current_version, exp))}` : `, so the judges still get ${esc(startName(exp))}`}.${idle ? ` ${plural(idle, 'iteration')} had nothing to fix.` : ''}`
       : exp.status === 'failed' && /judge votes/.test(exp.error || '') ? 'A judge left too many images without a usable answer.'
-      : exp.k_max === 0 ? `It only read the starting policy, ${esc(exp.base_version)}.`
-      : `No edit has been tried yet; the policy is ${esc(exp.base_version)}.`;
+      : exp.k_max === 0 ? `It only read ${esc(startName(exp))} and tried to learn nothing.`
+      : `No edit has been tried yet. The judges get ${esc(startName(exp))}.`;
     const startScores = baseline?.metrics?.test?.system;
     const endScores = inForce?.metrics?.test?.system;
     // Use the recorded objective, including the legacy option on new runs.
@@ -1872,10 +1907,10 @@
     const steps = [];
     const baselineCycle = cycles.find((c) => c.k === 0);
     if (baselineCycle) {
-      steps.push({ x: 0, k: 0, label: exp.base_version || 'v0.1', cycle: baselineCycle });
+      steps.push({ x: 0, k: 0, label: 'Start', cycle: baselineCycle });
     }
     cycles.filter((c) => c.k >= 1 && c.status === 'accepted').forEach((c) => {
-      steps.push({ x: steps.length, k: c.k, label: c.new_version || `k=${c.k}`, cycle: c });
+      steps.push({ x: steps.length, k: c.k, label: policyName(c.new_version, exp), cycle: c });
     });
     const ghostCycles = cycles.filter((c) => c.k >= 1 && c.status !== 'accepted' && c.status !== 'open');
     const ghostX = new Map();
@@ -2019,7 +2054,7 @@
         const accepted = c?.status === 'accepted';
         const closedFlat = c && k >= 1 && (c.status === 'skipped' || c.status === 'no_misalignments' || c.status === 'failed');
         xTicks.push({
-          px: x(k), main: `k=${k}`, sub: accepted && c.new_version ? c.new_version : (k === 0 ? (exp.base_version || '') : ''),
+          px: x(k), main: k === 0 ? 'Start' : String(k), sub: accepted && c.new_version ? policyName(c.new_version, exp) : '',
           kind: k === 0 ? 'base' : (accepted ? 'accepted' : (closedFlat ? 'flat' : 'none'))
         });
       }
@@ -2138,7 +2173,7 @@
       return { k: c.k, x: x(c.k), cycle: c, rows, candidate };
     }).filter((slot) => slot.rows.length || defined(slot.candidate)).sort((a, b) => a.x - b.x);
 
-    const versionAt = (c) => (c.k === 0 ? (exp.base_version || '') : (c.status === 'accepted' ? (c.new_version || '') : ''));
+    const versionAt = (c) => (c.k > 0 && c.status === 'accepted' && c.new_version ? policyName(c.new_version, exp) : '');
     const tipHtml = (slot) => {
       const version = versionAt(slot.cycle);
       const anyTrain = slot.rows.some((row) => defined(row.train));
@@ -2166,7 +2201,7 @@
     const systemSeries = series.find((s) => s.system);
     const sysPoints = (systemSeries?.test || []).filter((p) => defined(p.v));
     const summaryText = sysPoints.length
-      ? ` System majority ${fmt(sysPoints[0].v)} at k=${sysPoints[0].k}, ${fmt(sysPoints[sysPoints.length - 1].v)} at k=${sysPoints[sysPoints.length - 1].k}.`
+      ? ` System majority ${fmt(sysPoints[0].v)} at iteration ${sysPoints[0].k}, ${fmt(sysPoints[sysPoints.length - 1].v)} at iteration ${sysPoints[sysPoints.length - 1].k}.`
       : '';
     const chartName = `${metricLabel} on the validation set per ${xMode === 'steps' ? 'accepted policy step' : 'iteration'}, `
       + `${series.length} series.${summaryText}`;
@@ -2284,7 +2319,7 @@
       </tr></thead>
       <tbody>${cycles.map((c) => `<tr>
         <th scope="row">${esc(cycleName(c.k))}</th><td>${statusChip(c.status)}</td>
-        <td>${esc(versionInForceAfter(cycles, c.k))}</td>
+        <td>${esc(policyName(versionInForceAfter(cycles, c.k)))}</td>
         ${tableSeries.map((s) => `<td>${fmt(c.metrics?.test?.[s.scorer]?.[metricKey])}</td>`).join('')}
         ${anyGhost ? `<td>${c.status !== 'accepted' ? fmt(c.metrics?.test_candidate?.system?.[metricKey]) : '—'}</td>` : ''}
         ${showTrain ? tableSeries.map((s) => `<td>${fmt(c.metrics?.train?.[s.scorer]?.[metricKey])}</td>`).join('') : ''}
@@ -2341,7 +2376,7 @@
       <thead><tr><th scope="col">Iteration</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Missed</th><th scope="col">False positives</th><th scope="col">Recall</th></tr></thead>
       <tbody>${all.map(({ p, kept }) => `<tr>
         <th scope="row">${esc(cycleName(p.c.k))}</th><td>${p.c.k === 0 ? '<span class="hint">start</span>' : statusChip(p.c.status)}</td>
-        <td>${kept ? esc(p.version || '') : '<span class="hint">not kept</span>'}</td>
+        <td>${kept ? esc(p.version ? policyName(p.version) : '') : '<span class="hint">not kept</span>'}</td>
         <td>${cell(typeof p.recall === 'number' ? 1 - p.recall : null, rd)}</td><td>${cell(p.fpr, fd)}</td><td>${cell(p.recall, rd)}</td>
       </tr>`).join('')}</tbody></table>
       <p class="hint">${rows.who === 'system' ? 'The panel’s numbers are the gate’s own, before and after each step.' : 'A judge’s numbers are its own scores on the validation images it decided.'}</p>`;
@@ -2447,7 +2482,9 @@
     const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
     const stackLines = gates.map(({ c, stage }) => {
       const ks = stackOf(c);
-      const verdict = stage === 'kept' ? 'kept' : lower(word[stage] || stage);
+      // A stack that was better but not proven stays, and the next drafts join it.
+      const verdict = stage === 'kept' ? 'kept' : (c.stack_outcome || c.stack_gate.outcome) === 'on trial' ? 'not confirmed, so it stays on trial'
+        : lower(word[stage] || stage);
       return ks.length > 1
         ? `Iterations ${listK(ks)} went to the gate together in iteration ${c.k}: ${verdict}.`
         : `Iteration ${ks[0]}’s draft went to the gate alone in iteration ${c.k}: ${verdict}.`;
@@ -2615,19 +2652,20 @@
         ${cell(f1(a), f1(b), { noChip })}
       </tr>`;
     }).join('');
-    const which = pos ? ` <small>${esc(String(pos).replace(/_/g, ' '))}</small>` : ' <small>macro</small>';
+    const items = pos && ({ gen_ai: 'AI', not_gen_ai: 'real' }[pos] || String(pos).replace(/_/g, ' '));
+    const which = pos ? ` <small>${esc(items)} images</small>` : ' <small>average</small>';
     host.innerHTML = `
       <div class="hx-tablecard hx-jt-wrap"><table class="hx-jt">
         <thead><tr>
           <th scope="col">Judge</th>
-          <th scope="col" title="${pos ? `Share of the ${esc(pos)} images the judge flagged` : 'Average share of each class found'}: higher is better">Recall${which}</th>
-          <th scope="col" title="${pos ? `Share of the other images wrongly flagged as ${esc(pos)}` : 'Average share wrongly given each class'}: lower is better">False positives${which}</th>
+          <th scope="col" title="${pos ? `Share of the ${esc(items)} images the judge flagged` : 'Average share of each class found'}: higher is better">Recall${which}</th>
+          <th scope="col" title="${pos ? `Share of the other images wrongly flagged as ${esc(items)}` : 'Average share wrongly given each class'}: lower is better">False positives${which}</th>
           <th scope="col">Macro F1</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
       <p class="legend-note">${moved
-        ? `On the validation images, with the policy in force at the end (${esc(versionInForceAfter(cycles, endCycle.k) || exp.current_version || '')}). The chips are the change from the start, in points; green is better.`.replace(' ()', '')
+        ? `On the validation images, with the policy at the end (${esc(policyName(versionInForceAfter(cycles, endCycle.k), exp))}). The chips are the change from the start, in points; green is better.`
         + (panelSame ? '' : ` The panel’s row has no chips: its vote left out ${esc(judgeNames(panel.at(endCycle.k)))} partway through, so its start and end are not like for like.`)
         : `On the validation images, with the starting policy${keptAny || !endCycle || endCycle.k === 0 ? '. No later scores were stored.' : ', which no edit replaced.'}`}${countNote}</p>`;
   }
@@ -2651,13 +2689,14 @@
       return '<p class="hint">No anchor records stored for this iteration.</p>';
     }
     const trace = window.rushTrace;
+    const said = window.rushStudyFormat?.label || String;
     const cards = anchors.map((a, i) => {
       const info = trace?.stats(a.votes || [], a.sme_truth);
       evidenceIndex[String(a.image_id)] = a;
       const votes = (a.votes || []).map((v) => {
         const wrong = v.label !== a.sme_truth;
         return `<span class="experiment-vote ${wrong ? 'experiment-vote--wrong' : 'experiment-vote--right'}"
-          title="${esc(v.model)} · confidence ${v.confidence ?? '—'} · ${wrong ? 'differs from the SME label' : 'matches the SME label'}">${icon(wrong ? 'cross' : 'check')}<i>${esc(modelName(v.model || ''))}</i><b>${esc(v.label)}</b></span>`;
+          title="${esc(v.model)} · confidence ${v.confidence ?? '—'} · ${wrong ? 'differs from the SME label' : 'matches the SME label'}">${icon(wrong ? 'cross' : 'check')}<i>${esc(modelName(v.model || ''))} said</i><b>${esc(said(v.label))}</b>${typeof v.confidence === 'number' ? `<small>${Math.round(100 * v.confidence)}% sure</small>` : ''}</span>`;
       }).join('');
       const src = a.repo_rel_path ? thumbnailUrl(a.repo_rel_path) : '';
       const thumb = `<button type="button" class="hx-thumb${!src || missingThumbs.has(src) ? ' is-missing' : ''}" data-evidence-image="${esc(a.image_id)}"
@@ -2665,16 +2704,14 @@
           ${src ? `<img src="${esc(src)}" alt="" loading="lazy" class="experiment-anchor-thumb" />` : ''}
           <span class="hx-thumb-fallback" aria-hidden="true">${icon('image')}<small>No image</small></span>
         </button>`;
-      const meta = [a.misalignment_type, a.severity].filter(Boolean).map((part) => String(part).replace(/_/g, ' ')).join(' · ');
       return `<figure class="experiment-anchor-card" data-position="${i}"
         data-difficulty="${info?.difficulty ?? ''}" data-confidence="${info?.confidence ?? ''}" data-consensus="${info?.consensus ?? ''}">
-        ${info?.n ? `<small class="hx-difficulty">Difficulty ${info.difficulty==null?'—':Math.round(info.difficulty)} · ${info.top}/${info.n} agree · ${info.confidence==null?'—':Math.round(100*info.confidence)+'%'} mean confidence</small>` : ''}
+        ${info?.n > 1 ? `<small class="hx-difficulty">Difficulty ${info.difficulty==null?'—':Math.round(info.difficulty)} of 100 · ${info.top} of ${info.n} judges agree</small>` : ''}
         ${thumb}
         <figcaption>
-          <span class="hx-anchor-truth"><i>truth</i><strong>${esc(a.sme_truth)}</strong></span>
+          <span class="hx-anchor-truth"><i>right answer</i><strong>${esc(said(a.sme_truth))}</strong></span>
           ${Array.isArray(positions) ? `<span class="hint">${positions.includes(i) ? 'Image and text' : 'Text only'}</span>` : ''}
           <code class="hx-anchor-id">${esc(a.image_id)}</code>
-          ${meta ? `<span class="hint">${esc(meta)}</span>` : ''}
         </figcaption>
         <div class="experiment-anchor-votes">${votes}</div>
       </figure>`;
@@ -2682,7 +2719,9 @@
     const sort = trace && anchors.length>1 ? `<label class="hx-sort">Sort images
         <select data-sort-images>${['id','difficulty','consensus','confidence'].map(k=>`<option value="${k}">${trace.keys[k]}</option>`).join('')}</select></label>
         <details class="hx-sort-help"><summary>How is difficulty measured?</summary><p>${trace.explanation} A dash means a score is missing.</p></details>` : '';
-    return `<div data-image-list>${sort}<div class="experiment-anchor-grid">${cards}</div></div>`;
+    // A phone shows the first four. The rest open with one tap.
+    const more = anchors.length > 4 ? `<button type="button" class="ui-btn hx-more-images" data-more-images>Show all ${anchors.length} images</button>` : '';
+    return `<div data-image-list>${sort}<div class="experiment-anchor-grid${more ? ' is-short' : ''}">${cards}</div>${more}</div>`;
   }
 
   document.addEventListener('change', (event) => {
@@ -2694,6 +2733,13 @@
       return {card, id:read('position'), difficulty:read('difficulty'), confidence:read('confidence'), consensus:read('consensus')};
     });
     grid.append(...window.rushTrace.order(rows, select.value).map(row=>row.card));
+  });
+
+  document.addEventListener('click', (event) => {
+    const more = event.target instanceof Element && event.target.closest('[data-more-images]');
+    if (!more) return;
+    more.previousElementSibling.classList.remove('is-short');
+    more.remove();
   });
 
   document.addEventListener('error', (event) => {
@@ -3385,27 +3431,28 @@
     const baseVersion = exp.base_version || 'v0.1';
 
     const stats = anchorStatsByTruth(cycles);
+    const said = window.rushStudyFormat?.label || String;
     const statChips = Object.entries(stats)
       .sort((a, b) => b[1].count - a[1].count)
       .map(([truth, s]) => {
         const top = topConfusion(s.confusion);
-        return `<span class="experiment-node-stat" title="anchors with SME truth ${esc(truth)} across this run's iterations">
-          <i>truth</i><strong>${esc(truth)}</strong><span>${s.count} anchor${s.count === 1 ? '' : 's'}</span>${top ? `<span>misread as <strong>${esc(top[0])}</strong> ×${top[1]}</span>` : ''}</span>`;
+        return `<span class="experiment-node-stat" title="Images labelled ${esc(truth)} that the drafter was shown because a judge misread them">
+          <i>right answer</i><strong>${esc(said(truth))}</strong><span>${s.count} image${s.count === 1 ? '' : 's'} misread</span>${top ? `<span>mostly as <strong>${esc(said(top[0]))}</strong> (${top[1]})</span>` : ''}</span>`;
       }).join('');
     const healthByNode = nodeBlameStats(cycles);
     publishNodeHealth(healthByNode);
     const statsBlock = statChips
-      ? `<div class="experiment-node-stats" role="group" aria-label="Anchor evidence by class"><span class="ui-kicker">Anchors by class</span>${statChips}</div>`
+      ? `<div class="experiment-node-stats" role="group" aria-label="Mistakes by label"><span class="ui-kicker">The mistakes it learned from</span>${statChips}</div>`
       : '';
 
     if (shownVersion === baseVersion) {
       const later = cycles.find(c => c.k > 0 && c.status === 'accepted' && c.new_version);
       host.innerHTML = `${statsBlock}<div class="ui-empty hx-empty hx-empty--inline">
-        <strong>Starting policy ${esc(baseVersion)}</strong>
-        <p>${later ? `The first kept edit is at iteration ${esc(later.k)}.` : 'No edits kept. The audit shows each attempt.'}</p></div>`;
+        <strong>${exp.base_version === 'v0.0' ? 'Only the simple question' : 'Only the rules it started with'}</strong>
+        <p>${later ? `The first change was kept in iteration ${esc(later.k)}.` : 'No change was kept. Each attempt is shown above.'}</p></div>`;
       return;
     }
-    host.innerHTML = `${statsBlock}<p class="hint hx-loading"><i class="ui-skeleton"></i>Computing node diffs ${esc(baseVersion)} → ${esc(shownVersion)}…</p>`;
+    host.innerHTML = `${statsBlock}<p class="hint hx-loading"><i class="ui-skeleton"></i>Reading the rules…</p>`;
     const [baseBundle, currentBundle] = await Promise.all([
       fetchVersionBundle(baseVersion), fetchVersionBundle(shownVersion)
     ]);
@@ -3430,7 +3477,7 @@
       const cycleChips = touched.map((c) => {
         const accepted = c.status === 'accepted';
         return `<span class="experiment-chip ${accepted ? 'experiment-chip--accepted' : 'experiment-chip--neutral'}"
-          title="${esc(accepted ? `Kept as ${c.new_version}` : c.status)}">Iteration ${esc(c.k)} · ${accepted ? `kept as ${esc(c.new_version)}` : droppedProposal(c) ? 'proposal not kept' : esc(c.status)}</span>`;
+          >Iteration ${esc(c.k)} · ${accepted ? 'kept' : droppedProposal(c) ? 'not kept' : esc(String(c.status).replace(/_/g, ' '))}</span>`;
       }).join(' ');
       const evidence = acceptedTouches.flatMap((c) => c.anchors || []).slice(0, 6);
       const ops = change === 'modified'
@@ -3440,28 +3487,42 @@
       const lines = change === 'modified' ? ops : ops.filter(([tag, line]) => !(tag === (change === 'added' ? '-' : '+') && line === ''));
       const added = lines.filter(([tag]) => tag === '+').length;
       const removed = lines.filter(([tag]) => tag === '-').length;
+      // The rule in its own words comes first. How its file changed and the images behind it are a click away.
+      const { title, words } = ruleText(after ?? before, change === 'modified' ? before : null);
       cards.push(`
         <div class="experiment-node-card">
           <div class="experiment-node-card-head">
-            <code>${esc(id)}</code>
+            <strong>${esc(title || id)}</strong>
             ${changeChip(change)}
             ${nodeHealthChip(id, healthByNode[id])}
-            <span class="experiment-node-cycle-chips">${cycleChips || '<span class="hint">changed outside this run</span>'}</span>
+            ${cycleChips ? `<span class="experiment-node-cycle-chips">${cycleChips}</span>` : ''}
           </div>
-          <div class="experiment-node-card-body">
-            ${diffBlock(`${flowHtml(esc(baseVersion), esc(shownVersion))}<code>${esc(id)}.md</code>${diffStat(added, removed)}`,
-              renderCompactDiff(lines), `Diff of ${id}.md from ${baseVersion} to ${shownVersion}`)}
-            <div class="hx-node-evidence">
-              <h4>Image evidence <span class="hint">anchors behind the accepting iteration(s)</span></h4>
-              ${renderAnchorCards(evidence)}
+          ${words ? `<p class="experiment-node-rule">${esc(words)}</p>` : ''}
+          <details class="experiment-node-more">
+            <summary>${evidence.length ? 'The images behind it, and its file' : 'How its file changed'}</summary>
+            <div class="experiment-node-card-body">
+              ${diffBlock(`<span>${change === 'added' ? 'New file' : change === 'removed' ? 'Removed file' : 'Changed since the start'}</span><code>${esc(id)}.md</code>${diffStat(added, removed)}`,
+                renderCompactDiff(lines), `How ${id}.md changed`)}
+              ${evidence.length ? `<div class="hx-node-evidence">
+                <h4>Images a judge got wrong before this rule</h4>
+                ${renderAnchorCards(evidence)}
+              </div>` : ''}
             </div>
-          </div>
+          </details>
         </div>`);
     });
     host.innerHTML = statsBlock + (cards.length
       ? cards.join('')
-      : `<p class="hint">${esc(baseVersion)} → ${esc(shownVersion)}: no node-level differences found.</p>`);
-    fitDiffHeights();
+      : '<p class="hint">No rule changed.</p>');
+    host.querySelectorAll('.experiment-node-more').forEach((more) => more.addEventListener('toggle', fitDiffHeights));
+  }
+
+  // A rule file's title and its sentences, or only the new ones where an earlier text is given.
+  function ruleText(text, before) {
+    const lines = (t) => String(t || '').replace(/^---\n[\s\S]*?\n---\n/, '').split('\n').map((l) => l.replace(/^[-*]\s+/, '').trim()).filter((l) => l && !l.startsWith('#'));
+    const old = new Set(lines(before));
+    const words = lines(text).filter((l) => !old.has(l)).slice(0, 4).join(' ');
+    return { title: /^title:\s*["']?(.+?)["']?\s*$/m.exec(text || '')?.[1] || '', words };
   }
 
   // A node's diff scrolls inside a capped box. When it sits beside a taller
@@ -3814,35 +3875,13 @@
     host.hidden = true;
     const found = await versionOrigin(version);
     if (token !== originToken || version !== $('#policyGraphVersion')?.value) return;
-    const startOf = state.list.filter((e) => e.base_version === version).length;
-    const selected = state.current?.area === activeArea() ? state.current : null;
-    let html, saved = '';
-    if (found) {
-      const otherRun = selected && found.exp.experiment_id !== selected.experiment_id;
-      const start = found.exp.base_version;
-      const seed = start === 'v0.1' ? 'the round one draft, v0.1' : esc(start || '');
-      const detail = found.exp.gate_mode === 'off' ? ', with the gate off' : '';
-      const day = runDate(found.exp);
-      saved = day ? longDate(day) : '';
-      html = `<span class="ui-chip ${otherRun ? 'ui-chip--warm' : 'ui-chip--good'}">${esc(runName(found.exp))}${saved ? ` · ${esc(saved)}` : ''}</span>`
-        + `<span>Kept ${esc(version)} at step ${esc(found.cycle.k)}${detail}.${seed ? ` It started from ${seed}.` : ''}</span>`;
-      // The picker says when the version on screen was saved.
-      const option = [...$('#policyGraphVersion').options].find((o) => o.value === version);
-      if (option && day) {
-        option.textContent = `${version} · ${day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-        window.dispatchEvent(new CustomEvent('rush-version-dated'));
-      }
-    } else if (startOf) {
-      const unchanged = selected?.current_version === version && selected.base_version === version;
-      const status = unchanged ? `${esc(runName(selected))} kept no edits${selected.status === 'running' ? ' yet' : ''}`
-        : `Used to start ${startOf} ${startOf === 1 ? 'run' : 'runs'}`;
-      html = `<span class="ui-chip">${version === 'v0.1' ? 'Round one' : 'Start'} ${esc(version)}</span><span>${status}.</span>`;
-    } else {
-      html = `<span class="ui-chip">No run record</span><span>The source of ${esc(version)} is unknown.</span>`;
-    }
-    const origin = $('#labPromptOrigin');
-    if (origin) origin.textContent = found ? `${version} was saved by ${runNameInline(found.exp)}${saved ? ` on ${saved}` : ''}.` : '';
-    if (version !== 'v0.0') html += '<span>New runs start from <a href="#lab-prompt">one question with no rules</a>, v0.0.</span>';
+    const start = found?.exp.base_version || version;
+    const from = start === 'v0.0' ? 'the simple question alone' : 'rules written by hand';
+    const day = found && runDate(found.exp);
+    const name = window.rushPolicyGraph?.versionName(version) || '';
+    const html = found
+      ? `<span><b>${esc(name)}</b>, kept in iteration ${esc(found.cycle.k)}${found.exp.gate_mode === 'off' ? ' without a check' : ''}. The run began with ${from}${day ? ` on ${esc(longDate(day))}` : ''}.</span>`
+      : `<span>${version === 'v0.0' ? 'The question alone, with no rules yet.' : `<b>${esc(name)}</b>.`}</span>`;
     host.innerHTML = html;
     host.hidden = false;
   }
@@ -3854,6 +3893,8 @@
     selectedK: () => state.kgCycleK,
     select: (k) => selectPolicyCycle(k),
     showVersion: (version) => kgShowVersion(version, true),
+    policyName,
+    startName,
     area: activeArea,
     panelLeftOut,
     leftOutWords,
