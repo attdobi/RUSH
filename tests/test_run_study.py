@@ -31,6 +31,7 @@ def _metrics(accuracy, recall, fpr):
 def runner(tmp_path, monkeypatch):
     """Children are replaced by the records they would leave behind."""
     monkeypatch.setattr(run_study, "ROOT", tmp_path)
+    monkeypatch.setenv("RUSH_CODE_COMMIT", "abc1234")
     monkeypatch.setattr(run_study.signal, "signal", lambda *_: None)
     _plan(tmp_path / "plans", tmp_path)
     study = dict(id="x", title="X", asks="?", cap_usd=4.0, steps=[
@@ -90,6 +91,8 @@ def test_steps_share_one_cap_one_record_and_one_table(runner):
                      ("router", "decisions/gemini-decision-2"): .1}
     assert state["spend"]["unattributed_usd"] == 0
     assert all(len(s["manifest_sha256"]) == 64 for s in state["steps"])
+    assert state["git_commit"] == "abc1234"
+    assert {r["reader"] for r in state["steps"][1]["records"]} == set(run_study.DECISIONS)
 
 
 @pytest.mark.parametrize("change,reason,started", [

@@ -42,6 +42,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import secrets
 import subprocess
 import sys
@@ -99,6 +100,9 @@ def _public_path(path: Path | str | None) -> str | None:
 
 
 def _git_commit() -> str | None:
+    """The code that ran. A release is not a checkout, so it names its commit."""
+    if commit := os.environ.get("RUSH_CODE_COMMIT"):
+        return commit
     try:
         out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
                              capture_output=True, text=True, timeout=10)

@@ -1,12 +1,13 @@
 // Run page: studies agreed in advance. The server owns every setting (scripts/studies.json), so the
 // page only names a study, states its cap and shows what came back. GET /api/studies returns
-// {running, studies, records}.
+// {running, studies, records}. Every step links to its record. A direct reading has no page of its
+// own, so GET /api/studies/readings/<id> lists its answers here, wrong ones first.
 (() => {
   'use strict';
   const host = document.getElementById('agreedStudies');
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai', 'mnist'].includes(demo)) return;
-  const POLL_MS = 6000;
+  const POLL_MS = 6000, PAGE = 40;
   const AREAS = { Generative_AI: 'GenAI images', MNIST_Digits: 'MNIST digits' };
   const here = demo === 'mnist' ? 'MNIST_Digits' : 'Generative_AI';
   const STOPPED = {
@@ -19,7 +20,12 @@
   // A false alarm rate of 0.2% must not read as 0%.
   const pct = (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(1))}%` : '—');
   const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const clock = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const label = (value) => ({ gen_ai: 'AI', not_gen_ai: 'Photo' }[value] || value);
+  const count = (n) => Number(n).toLocaleString('en-US');
   let data = null, message = '', timer = 0, starting = false;
+  // The direct reading on screen: {id, study, run, error, every, shown}.
+  let reading = null;
   const opened = new Map();
 
   function readerName(id) {
@@ -60,21 +66,74 @@
     }).join('');
   }
 
+  function stepHtml(step, study, waiting) {
+    const word = { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
+    const area = step.area === 'MNIST_Digits' ? 'mnist' : 'genai';
+    const links = (step.records || []).map(({ kind, id, reader }) => {
+      if (kind === 'direct') {
+        return `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}" aria-expanded="${reading?.id === id}">Every answer: ${esc(readerName(reader).split(' · ')[0])}</button>`;
+      }
+      const to = `?demo=${area}&run=${encodeURIComponent(id)}`;
+      return `<a href="${to}#run-history">Run record</a><a href="${to}#summary">Every image and judge</a>`;
+    }).join('');
+    // Together these two say exactly which images were read.
+    const images = step.split_fingerprint && step.manifest_sha256
+      ? `<small>Image split <code>${esc(step.split_fingerprint.slice(0, 12))}</code>, image list <code>${esc(step.manifest_sha256.slice(0, 12))}</code></small>` : '';
+    return `<li><b>${esc(step.title)}</b><span>${esc(word)}${step.cost_usd ? ` · ${window.rushSpend.money(step.cost_usd, 1)}` : ''}</span>
+      ${links ? `<div>${links}</div>` : ''}${images}</li>`;
+  }
+
+  function answersHtml() {
+    const { run, id, every, shown } = reading;
+    const wrong = run.answers.filter((a) => a.answer !== a.truth);
+    const unanswered = wrong.filter((a) => a.answer === null).length;
+    const list = every ? [...wrong, ...run.answers.filter((a) => a.answer === a.truth)] : wrong;
+    const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
+    const facts = [
+      ['Model', run.provider_model], ['Asked', run.started_at && `${clock(run.started_at)} to ${clock(run.finished_at)}`],
+      ['Calls', Number.isInteger(run.calls) && `${count(run.calls)}, one image each`],
+      ['Cost', Number.isFinite(run.known_cost_usd) && `${window.rushSpend.money(run.known_cost_usd)} at $${run.price_input_per_mtok_usd} per million input tokens`],
+      ['Rule', run.plain_rule], ['Record', id]
+    ].filter(([, value]) => value);
+    return `<p>${count(run.answers.length - wrong.length)} right, ${count(wrong.length - unanswered)} wrong${unanswered ? `, ${count(unanswered)} without an answer` : ''}.</p>
+      <dl>${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+      ${run.question ? `<details><summary>The exact question</summary><p>${esc(run.question.instructions)}</p>
+        <ul>${(run.question.choices || []).map((c) => `<li><b>${esc(c.value)}</b> ${esc(c.description)}</li>`).join('')}</ul></details>` : ''}
+      <div class="reading-tools"><button type="button" class="ui-btn ui-btn--sm" data-reading-every aria-pressed="${every}">${every ? 'Show only wrong answers' : `Show all ${plural(run.answers.length, 'answer')}`}</button>
+        <a href="/api/studies/readings/${esc(id)}" download="${esc(id)}.json">Download as JSON</a></div>
+      ${list.length ? `<ul class="reading-answers">${list.slice(0, shown).map((a) => `<li${a.answer === a.truth ? '' : ' class="is-wrong"'}>
+        ${a.repo_rel_path ? `<img src="/api/thumbnail?path=${encodeURIComponent(a.repo_rel_path)}" alt="" loading="lazy">` : ''}
+        <span>${a.answer === null ? `No answer${a.error ? ` (${esc(String(a.error).replace(/_/g, ' '))})` : ''}` : `Said <b>${esc(label(a.answer))}</b>${Number.isFinite(a.confidence) ? `, ${pct(a.confidence)} sure` : ''}`}</span>
+        <span>Label <b>${esc(label(a.truth))}</b></span><small>${esc(a.image_id)}</small></li>`).join('')}</ul>` : '<p>Every answer is right.</p>'}
+      ${list.length > shown ? `<button type="button" class="ui-btn" data-reading-more>Show ${count(Math.min(PAGE, list.length - shown))} more of ${count(list.length)}</button>` : ''}`;
+  }
+
+  function readingHtml(record) {
+    if (reading?.study !== record.study_id) return '';
+    const entry = record.steps.flatMap((s) => (s.records || []).map((r) => ({ ...r, area: s.area }))).find((r) => r.id === reading.id);
+    if (!entry) return '';
+    return `<section class="study-reading" aria-labelledby="studyReadingTitle">
+      <header><h3 id="studyReadingTitle" tabindex="-1">${esc(readerName(entry.reader))} on ${esc(AREAS[entry.area] || entry.area)}</h3>
+        <button type="button" class="ui-btn ui-btn--sm" data-reading-close>Close</button></header>
+      ${reading.error ? `<p>${esc(reading.error)}</p>` : reading.run ? answersHtml() : '<p>Loading…</p>'}</section>`;
+  }
+
   function recordHtml(record, at) {
     const running = record.status === 'running';
     const step = record.steps.findIndex((s) => s.status === 'running');
     const state = running ? `Running, step ${Math.max(0, step) + 1} of ${record.steps.length}`
       : record.status === 'completed' ? 'Finished' : STOPPED[record.stop_reason] || 'Stopped';
     const open = opened.get(record.study_id) ?? (running || at === 0);
-    const word = { completed: 'done', running: 'running', waiting: running ? 'waiting' : 'not run', stopped: 'stopped' };
     return `<details class="study-record" data-study="${esc(record.study_id)}"${open ? ' open' : ''}>
       <summary><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
         <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)} of ${dollars(record.cap_usd)}</span></summary>
       <div class="study-body">
-        ${record.status === 'completed' ? '' : `<ol>${record.steps.map((s) => `<li>${esc(s.title)} · ${word[s.status] || esc(s.status)}</li>`).join('')}</ol>`}
         ${running ? '<button type="button" class="ui-btn" data-cancel-study>Cancel this study</button>' : ''}
         ${resultsHtml(record)}
+        <div class="study-steps"><h3>What ran</h3><ol>${record.steps.map((s) => stepHtml(s, record.study_id, running ? 'Waiting' : 'Not run')).join('')}</ol></div>
+        ${readingHtml(record)}
         ${window.rushSpend.html(record.spend)}
+        <p class="study-id">Record <code>${esc(record.study_id)}</code>${record.git_commit ? `, run by <a href="https://github.com/attdobi/RUSH/commit/${encodeURIComponent(record.git_commit)}" target="_blank" rel="noopener">code version <code>${esc(record.git_commit.slice(0, 7))}</code></a>` : ''}</p>
       </div></details>`;
   }
 
@@ -125,6 +184,20 @@
     timer = window.setTimeout(load, 1500);
   }
 
+  async function openReading(id, study) {
+    if (reading?.id === id) { reading = null; render(); return; }
+    const mine = reading = { id, study, run: null, error: '', every: false, shown: PAGE };
+    render();
+    try {
+      mine.run = await window.rushApiGetJson(`/api/studies/readings/${encodeURIComponent(id)}`);
+    } catch (error) {
+      mine.error = `The answers could not be loaded. ${error?.message || error}`;
+    }
+    if (reading !== mine) return;
+    render();
+    host.querySelector('#studyReadingTitle')?.focus();
+  }
+
   async function cancel() {
     try {
       const { jobs = [] } = await window.rushApiGetJson('/api/jobs?running=1');
@@ -140,9 +213,14 @@
   }
 
   host.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-start-study]');
-    if (button) start(button.dataset.startStudy);
-    else if (event.target.closest('[data-cancel-study]')) cancel();
+    const on = (name) => event.target.closest(`[data-${name}]`);
+    const study = on('start-study'), answers = on('reading');
+    if (study) start(study.dataset.startStudy);
+    else if (on('cancel-study')) cancel();
+    else if (answers) openReading(answers.dataset.reading, answers.dataset.studyId);
+    else if (on('reading-every')) { Object.assign(reading, { every: !reading.every, shown: PAGE }); render(); }
+    else if (on('reading-more')) { reading.shown += PAGE; render(); }
+    else if (on('reading-close')) { reading = null; render(); }
   });
   host.addEventListener('toggle', (event) => {
     if (event.target.matches?.('.study-record')) opened.set(event.target.dataset.study, event.target.open);

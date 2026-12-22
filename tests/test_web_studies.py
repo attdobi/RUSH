@@ -68,7 +68,7 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
         folder = tmp_path / f"data/studies/study-20261222T00000{number}-abcdef"
         folder.mkdir(parents=True)
         (folder / "study.json").write_text(json.dumps(dict(
-            study_id=folder.name, live=live, status="running", stop_reason=None)))
+            study_id=folder.name, live=live, status="running", stop_reason=None, steps=[])))
     status, body = _request(web_server, "GET", "/api/studies")
     assert status == 200 and body["running"] is False
     assert [s["id"] for s in body["studies"]][0] == "baseline" and body["studies"][0]["ready"]
@@ -76,3 +76,34 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
     # A record whose worker is gone must not read as running.
     assert [(r["study_id"], r["status"], r["stop_reason"]) for r in body["records"]] == [
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
+
+
+def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, plans, tmp_path):  # noqa: F811
+    listed, other = "zs-20261222T000000-aaaaaa", "zs-20261222T000000-bbbbbb"
+    study = tmp_path / "data/studies/study-20261222T000001-abcdef"
+    study.mkdir(parents=True)
+    (study / "study.json").write_text(json.dumps(dict(
+        study_id=study.name, live=True, status="completed", stop_reason=None,
+        steps=[dict(records=[dict(kind="direct", id=listed), dict(kind="graph", id=other)])])))
+    (plans / "m.jsonl").write_text(json.dumps(dict(sample_id="a", repo_rel_path="data/images/a.png")) + "\n")
+    call = dict(truth="1", pred_plain_rule="7", confidence=.8, cost_usd=.001, error=None, set="validation")
+    for name in (listed, other):
+        folder = tmp_path / "data/zero-shot" / name
+        folder.mkdir(parents=True)
+        (folder / "calls.jsonl").write_text("".join(json.dumps(row) + "\n" for row in (
+            {**call, "image_id": "b", "pred_plain_rule": None, "error": "refusal"}, {**call, "image_id": "a"},
+            {**call, "image_id": "sealed", "set": "benchmark"})))
+    run = tmp_path / "data/zero-shot" / listed / "run.json"
+    path = "/api/studies/readings/"
+    # Canceled before its summary was written: the answers are still there.
+    assert _request(web_server, "GET", path + listed)[1]["status"] == "canceled"
+    run.write_text(json.dumps(dict(run_id=listed, status="incomplete", manifest=str(plans / "m.jsonl"),
+                                   split_plan="private/p.json", known_cost_usd=.002,
+                                   scores=dict(validation=dict(n=2), benchmark=dict(n=1)))))
+    status, body = _request(web_server, "GET", path + listed)
+    assert status == 200 and body["known_cost_usd"] == .002 and body["scores"] == dict(n=2)
+    assert [(a["image_id"], a["answer"], a["error"], a["repo_rel_path"]) for a in body["answers"]] == [
+        ("a", "7", None, "data/images/a.png"), ("b", None, "refusal", None)]
+    assert "private" not in json.dumps(body) and str(plans) not in json.dumps(body)
+    for unknown in (other, "zs-1", "..", "%2e%2e"):
+        assert _request(web_server, "GET", path + unknown)[0] == 404

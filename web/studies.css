@@ -4,7 +4,7 @@
 #experiment #agreedStudies :is(h2,h3,p,ol) {margin:0}
 #experiment #agreedStudies h2 {font:650 20px/1.3 var(--font-sans);letter-spacing:-.02em}
 #experiment #agreedStudies h3 {font:650 17px/1.35 var(--font-sans);letter-spacing:-.01em}
-#experiment #agreedStudies :is(header p,.study-card p,.study-card ol,.study-body > ol) {color:var(--muted);font-size:15px}
+#experiment #agreedStudies :is(header p,.study-card p,.study-card ol) {color:var(--muted);font-size:15px}
 #experiment #agreedStudies ol {padding-left:20px}
 #experiment .study-card {display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,auto);gap:16px 32px;align-items:center;padding:16px 18px;border-radius:var(--r-md);background:var(--well)}
 #experiment .study-card > div:first-child {display:grid;gap:6px;max-width:72ch}
@@ -31,6 +31,29 @@ main #experiment .study-table tr:has(+ .is-again) :is(th,td) {border-bottom:0;pa
 main #experiment .study-table .is-again :is(th,td) {padding-top:2px}
 main #experiment .study-table .is-again th {color:var(--muted)}
 #experiment #agreedStudies .study-table p {margin-top:8px;color:var(--muted);font-size:14px}
+#experiment #agreedStudies .study-steps ol {display:grid;gap:12px;margin-top:10px;padding:0;list-style:none}
+#experiment .study-steps li {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#experiment .study-steps li b {font-weight:600}
+#experiment .study-steps li > span {margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+#experiment .study-steps li > div {display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;flex-basis:100%}
+#experiment #agreedStudies :is(.study-steps,.reading-tools,.study-id) a {color:var(--action);text-decoration:underline;text-underline-offset:3px}
+#experiment .study-steps li small {flex-basis:100%}
+#experiment #agreedStudies :is(small,.study-id) {color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+#experiment #agreedStudies code {padding:0;background:none;color:inherit;font:450 .95em/1.4 var(--mono)}
+#experiment .study-reading {display:grid;gap:14px;padding:16px 18px;border-radius:var(--r-md);background:var(--well)}
+#experiment .study-reading > header {display:flex;gap:12px;align-items:center;justify-content:space-between}
+#experiment .study-reading h3:focus {outline:none}
+#experiment .study-reading > button {justify-self:start}
+#experiment .study-reading dl {display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
+#experiment .study-reading dt {color:var(--muted);font-size:14px}
+#experiment .study-reading dd {margin:0;overflow-wrap:anywhere}
+#experiment .study-reading summary {cursor:pointer;font-weight:600}
+#experiment .study-reading details > :is(p,ul) {margin:8px 0 0;max-width:80ch}
+#experiment .reading-tools {display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+#experiment .study-reading .reading-answers {display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;margin:0;padding:0;list-style:none}
+#experiment .reading-answers li {display:grid;gap:2px;align-content:start;padding:10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel)}
+#experiment .reading-answers li.is-wrong {border-color:var(--risk-ink)}
+#experiment .reading-answers img {width:100%;aspect-ratio:1;margin-bottom:6px;border-radius:var(--r-sm);object-fit:contain;background:var(--well)}
 @media(max-width:720px) {
   #experiment .study-card {grid-template-columns:minmax(0,1fr);padding:14px}
   #experiment .study-start {max-width:none}
@@ -38,4 +61,6 @@ main #experiment .study-table .is-again th {color:var(--muted)}
   #experiment .study-record > summary .study-cost {margin-left:auto}
   main #experiment .study-table :is(th,td) {padding-left:10px;font-size:14px}
   main #experiment .study-table thead th {font-size:13px}
+  #experiment .study-reading {padding:14px}
+  #experiment .study-reading .reading-answers {grid-template-columns:repeat(2,minmax(0,1fr))}
 }

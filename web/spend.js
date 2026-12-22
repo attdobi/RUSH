@@ -6,7 +6,7 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const ROLES = {
-    judge: 'Judges', router: 'Decision router', drafter: 'Drafter',
+    judge: 'Judges', router: 'Decisions models', drafter: 'Drafter',
     gate_reviewer: 'Gate reviewer', merge: 'Tree merge'
   };
   const roleName = (role) => ROLES[role] || String(role || 'Other').replace(/_/g, ' ');

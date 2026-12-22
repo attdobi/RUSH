@@ -1,6 +1,7 @@
 """Agreed studies that start from the site. The server owns every setting."""
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 from pathlib import Path
 import re
@@ -12,6 +13,14 @@ from . import run_registry, study as standard
 from ._safety import APIError
 
 _STUDY_ID = re.compile(r"study-\d{8}T\d{6}-[0-9a-f]{6}")
+# What a direct reading shows. Everything else in its files stays private.
+_READING_FIELDS = (
+    "run_id", "status", "started_at", "finished_at", "git_commit", "area", "api", "provider_model",
+    "price_input_per_mtok_usd", "split_plan_fingerprint", "question", "input_text", "plain_rule",
+    "calls", "unpriced_calls", "cost_usd", "known_cost_usd", "wall_s", "pricing_note",
+)
+_ANSWER_FIELDS = ("image_id", "truth", "confidence", "probabilities", "input_tokens", "cost_usd",
+                  "latency_ms", "at")
 
 
 def definitions() -> list[dict[str, Any]]:
@@ -62,6 +71,39 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
                     for study in definitions()],
         "records": records(repo_root, running=running),
     }
+
+
+@lru_cache(maxsize=4)
+def _image_paths(manifest: Path, _mtime_ns: int) -> dict[str, str]:
+    rows = map(json.loads, manifest.read_text(encoding="utf-8").splitlines())
+    return {row["sample_id"]: row["repo_rel_path"] for row in rows}
+
+
+def reading(repo_root: Path, token: str) -> dict[str, Any]:
+    """One direct reading of a listed study: its question, settings and every answer.
+
+    Only validation images are listed. The call log is complete even when the
+    reading was canceled before it could write its summary.
+    """
+    listed = {item["id"] for state in records(repo_root, running=True) for step in state["steps"]
+              for item in step["records"] if item["kind"] == "direct"}
+    folder = Path(repo_root) / "data/zero-shot" / token
+    if token not in listed or not (folder / "calls.jsonl").is_file():
+        raise APIError(404, "not_found", "Unknown reading.")
+    run = (json.loads((folder / "run.json").read_text(encoding="utf-8"))
+           if (folder / "run.json").is_file() else {"run_id": token, "status": "canceled"})
+    manifest = standard.PLAN.parent / Path(str(run.get("manifest"))).name
+    paths = _image_paths(manifest, manifest.stat().st_mtime_ns) if manifest.is_file() else {}
+    answers = []
+    for line in (folder / "calls.jsonl").read_text(encoding="utf-8").splitlines():
+        call = json.loads(line)
+        if call["set"] == "validation":
+            answers.append({**{key: call.get(key) for key in _ANSWER_FIELDS},
+                            "answer": call["pred_plain_rule"], "error": call.get("error"),
+                            "repo_rel_path": paths.get(call["image_id"])})
+    return {**{key: run.get(key) for key in _READING_FIELDS},
+            "scores": (run.get("scores") or {}).get("validation"),
+            "answers": sorted(answers, key=lambda row: row["image_id"])}
 
 
 def start(body: dict[str, Any], registry: Any) -> dict[str, Any]:

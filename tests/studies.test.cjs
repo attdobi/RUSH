@@ -15,13 +15,13 @@ const record = { study_id: 'study-1', study: 'one', title: 'First study', status
     { area: 'MNIST_Digits', policy: 'simple question', reader: 'panel', reading: 2, n: 1000, right: 971, recall: 0.971, fpr: 0.0032, changed: 7 },
     { area: 'Generative_AI', policy: 'simple question', reader: 'decisions/gpt-6-luna', reading: 1, n: 1000, right: 900, recall: 0.9, fpr: 0, changed: null }] };
 
-async function page(answer, { code = 'typed', demo = 'genai' } = {}) {
+async function page(answer, { code = 'typed', demo = 'genai', readings = {} } = {}) {
   const posts = [], asked = [], events = {};
   const host = { dataset: {}, hidden: true, innerHTML: '', querySelectorAll: () => [], querySelector: () => null,
     addEventListener: (name, run) => { events[name] = run; } };
   const window = {
     rushActiveDemo: () => ({ id: demo }), setTimeout: () => 0, clearTimeout() {},
-    rushApiGetJson: async (path) => (path === '/api/studies' ? answer : { jobs: [{ kind: 'study', job_id: 'job-1' }] }),
+    rushApiGetJson: async (path) => (path === '/api/studies' ? answer : readings[path] || { jobs: [{ kind: 'study', job_id: 'job-1' }] }),
     rushApiPostJson: async (...args) => { posts.push(args); return {}; },
     rushAskLaunchCode: async (message) => { asked.push(message); return code; },
     rushApiOnReady: (run) => run({ available: true })
@@ -73,7 +73,7 @@ test('a record shows one table per dataset, this dataset first, with its spendin
   const html = host.innerHTML;
   assert.ok(html.indexOf('GenAI images · 1,000') < html.indexOf('MNIST digits · 1,000'));
   assert.match(html, /Stopped at its spending cap/);
-  assert.match(html, /Read again · not run/);
+  assert.match(html, /Read again<\/b><span>Not run/);
   assert.match(html, /\$1\.50 of \$4/);
   assert.match(html, /gpt-6-luna · Decisions API/);
   assert.match(html, /All judges, by majority, <\/span>Reading 2<\/th>/);
@@ -89,4 +89,28 @@ test('cancel stops the job that runs the study', async () => {
   await click('[data-cancel-study]');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(posts[0][0], '/api/runs/job-1/cancel');
+});
+
+test('every step links to its record, and a direct reading lists its wrong answers first', async () => {
+  const steps = [
+    { title: 'Judges', area: 'MNIST_Digits', status: 'completed', cost_usd: 1, split_fingerprint: 'f'.repeat(64), manifest_sha256: 'e'.repeat(64),
+      records: [{ kind: 'graph', id: 'exp-1' }] },
+    { title: 'Direct', area: 'Generative_AI', status: 'completed', cost_usd: 0.5, records: [{ kind: 'direct', id: 'zs-1', reader: 'decisions/gpt-6-luna' }] }];
+  const row = (image_id, answer, extra = {}) => ({ image_id, truth: 'gen_ai', answer, confidence: 0.9, error: null, repo_rel_path: `data/${image_id}.jpg`, ...extra });
+  const { host, click } = await page({ running: false, studies: [], records: [{ ...record, steps }] }, { readings: {
+    '/api/studies/readings/zs-1': { provider_model: 'luna', calls: 3, known_cost_usd: 0.5, price_input_per_mtok_usd: 1, answers: [
+      row('right', 'gen_ai'), row('wrong', 'not_gen_ai'), row('silent', null, { error: 'no_<answer>' })] } } });
+  assert.match(host.innerHTML, /href="\?demo=mnist&run=exp-1#run-history"/);
+  assert.match(host.innerHTML, /href="\?demo=mnist&run=exp-1#summary"/);
+  assert.match(host.innerHTML, /<code>ffffffffffff<\/code>, image list <code>eeeeeeeeeeee<\/code>/);
+  await click('[data-reading]', { reading: 'zs-1', studyId: 'study-1' });
+  assert.match(host.innerHTML, /1 right, 1 wrong, 1 without an answer/);
+  assert.match(host.innerHTML, /Said <b>Photo<\/b>, 90% sure/);
+  assert.match(host.innerHTML, /No answer \(no &lt;answer&gt;\)/);
+  assert.match(host.innerHTML, /href="\/api\/studies\/readings\/zs-1" download/);
+  assert.doesNotMatch(host.innerHTML, /data%2Fright\.jpg/);
+  await click('[data-reading-every]');
+  assert.ok(host.innerHTML.indexOf('data%2Fwrong.jpg') < host.innerHTML.indexOf('data%2Fright.jpg'));
+  await click('[data-reading-close]');
+  assert.doesNotMatch(host.innerHTML, /study-reading"/);
 });

@@ -19,6 +19,8 @@
     expToken: 0        // orders overlapping /api/experiments/<id> loads
   };
 
+  let askedRun = new URLSearchParams(window.location.search).get('run');
+
   function activeArea() {
     const demo = typeof window.rushActiveDemo === 'function' ? window.rushActiveDemo() : null;
     return demo?.policyGraph?.area || 'Generative_AI';
@@ -104,7 +106,10 @@
         return `<option value="${esc(e.experiment_id)}">${esc(label)}</option>`;
       }).join(''))
       : '<option value="">No runs yet</option>';
-    if (previous && state.list.some((e) => e.experiment_id === previous)) select.value = previous;
+    // A link with ?run=<id> opens that run once, on the first load.
+    const wanted = previous || askedRun;
+    askedRun = null;
+    if (wanted && state.list.some((e) => e.experiment_id === wanted)) select.value = wanted;
     if (select.value) await loadExperiment(select.value);
     else { state.exp = null; state.records = null; state.recordsRunId = null; renderAll(); }
   }
@@ -155,6 +160,9 @@
       // The validation images come first: they decide; the training batch is what the drafter learned from.
       if (cycle.candidate_run_id) options.push([cycle.candidate_run_id, cycle.status === 'accepted' ? 'Validation images · with the edit (kept)' : 'Validation images · with the edit (not kept)']);
       if (cycle.test_run_id) options.push([cycle.test_run_id, cycle.k === 0 ? 'Validation images · starting policy' : 'Validation images · policy before the edit']);
+      for (const again of cycle.start_readings?.readings || []) {
+        options.push([again.run_id, `Validation images · starting policy, reading ${again.reading}`]);
+      }
       if (cycle.train_run_id) {
         const n = (cycle.train_ids || []).length;
         options.push([cycle.train_run_id, `Training batch${n ? ` · ${n} images` : ''}`]);
