@@ -737,14 +737,17 @@ class RunRegistry:
             )
         return self._spawn_and_monitor(state, argv)
 
-    def start_study_job(self, study: dict[str, Any]) -> dict[str, Any]:
-        """Launch one agreed study. Its steps, models and spend cap live in
-        ``scripts/studies.json``, so the request only names the study."""
+    def start_study_job(self, study: dict[str, Any], *, resume: str | None = None) -> dict[str, Any]:
+        """Launch one agreed study, or go on with a stopped record of it. Its steps,
+        models and spend cap live in ``scripts/studies.json``, so the request only
+        names the study."""
         from . import study as standard
 
         driver = Path(EXPERIMENT_DRIVER).with_name("run_study.py")
         argv = [_runner_python(self.repo_root), "-u", str(driver), "--study", study["id"],
                 "--plans", str(standard.PLAN.parent), "--live", "--allow-spend"]
+        if resume:
+            argv.extend(["--resume", resume])
         for archive in EXPERIMENT_ARCHIVES:
             argv.extend(["--count-runs-in", str(archive)])
         state: dict[str, Any] = {
