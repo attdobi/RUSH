@@ -20,7 +20,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 ## Four agreed experiments · 22 December 2026
 
-The project owner approved four experiments, to be started from the site and run in this order. Spending on all paid calls may reach $60 a day.
+The project owner approved four experiments, run in this order and shown on the site. All paid calls together may cost $60 a day. No run has a cap of its own.
 
 1. **Baseline.** Three judges answer the simple question twice, and two Decisions models once, on 1,000 GenAI and 1,000 MNIST validation images.
 2. **Hidden rule.** Digits labeled by a rule the judges are not told, such as "flag 3, 5 and 8". The simple question cannot know the answer, so this tests whether learning works at all.
@@ -29,13 +29,18 @@ The project owner approved four experiments, to be started from the site and run
 
 **Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status.** Live since 18:39 UTC on 22 December (build `20261222-1839-191f`, code `5042feb`): the baseline study on the Run page, its audit trail and the spend split by agent and model. Its image sets and plans are in place. The baseline ran at 18:41 UTC and stopped at 18:47 in its photo step: Gemini refused two groups of ten photos, and that code ended the step on any missing answer. The digits are finished. A small release carries the fix and a **Continue** button, so the photos can be finished without paying for the digits again. Not live: the other three studies, the reading of final graphs and trees by all five models, and the judges' label, confidence and reason in the tree drafter's input. These need a later release. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
+**Status, 19:30 UTC on 22 December.**
 
-**Built on this branch, not live:** the shared start for the matched graph and tree (`--root-answers`), the judges' label, confidence and reason in the tree drafter's input (`--judge-evidence`), the graph draft check on all training images seen so far (`--screen-scope seen`), and the hidden-rule task (area `Flagged_Digits`, images from `scripts/build_hidden_rule.py`).
+| Experiment | State |
+| --- | --- |
+| 1. Baseline | Started at 18:41 UTC. The digits are done. The photos stopped at 18:47 because Gemini refused two of them. The fix is in the release that was approved at 19:24, and the same study continues with it |
+| 2. Hidden rule | Built on `claude/project-thread-whtpy4`, not live. It needs the next release |
+| 3. MNIST growth | Built there too, not live. Waits for the design review |
+| 4. GenAI growth | The same |
 
-The final reading by all five models with the verdicts and the cutoff control is `scripts/run_final_reading.py`, rehearsed offline from start to end.
+Each study is one start with its steps in `scripts/studies.json`. It ends with a reading of fresh images by all five models (`scripts/run_final_reading.py`). All three growth studies ran to the end in a rehearsal of the paid path with stand-in models. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
 
-**Not built yet:** the study steps that run these together, and the site's view of them.
+**Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
 
 **Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Priors and hypotheses: thread "Write priors and fundamental rules tech doc". Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
@@ -385,13 +390,23 @@ Claude Duet reviewed the plan at commit `9258e25`, read only. Its verdict: the b
 
 | Finding | What we do | Status |
 | --- | --- | --- |
-| 1. The graph learned from three judges and the trees from Decisions models, so a final reading could not separate the method from the reader | One graph and one tree on GenAI with Luna (low) as the only reader, starting from the same answers. The three-judge graph and the Decisions trees still run, as secondary results. MNIST is descriptive | Shared start built. The study that runs the pair is not |
+| 1. The graph learned from three judges and the trees from Decisions models, so a final reading could not separate the method from the reader | One graph and one tree on GenAI with Luna (low) as the only reader, starting from the same answers. The three-judge graph and the Decisions trees still run, as secondary results. MNIST is descriptive | Built. `hidden-rule` and `genai-growth` run the pair |
 | 2. Write the verdict rule first | [The rule](docs/graph-vs-tree-rule.md) and `pipeline/experiment/verdict.py`. One change from the proposal: all three tests are two-sided, so a loss is judged as strictly as a win | Done |
 | 3. A 40-image batch holds about 1.4 panel mistakes, so a useful graph rule rarely passes its training check | Graph drafts are checked on every training image seen so far, as tree drafts are | Built (`--screen-scope seen`) |
 | 4. A tree could win only by flagging more | The simple question is also scored with a cutoff tuned on training images | Built (`scripts/run_final_reading.py --tune-votes`) |
 | 5. In the hidden-rule test, the graph writer must name one digit pair and the tree writer may not ask which digit it is | Both get the same instructions without either limit, half of the images are flagged, and a second rule has an exception | Built (area `Flagged_Digits`) |
-| 6. Unequal tries | Three drafts of one idea per step for each, with the same evidence, feedback and cap | Evidence built. The settings go into the study |
+| 6. Unequal tries | Three drafts of one idea per step for each, with the same evidence, feedback and cap | Built. A test compares the settings of the pair |
 
 Also from the review: judges read the graph as a flat list of rules without links, so a graph win would not credit graph structure or priors. The results must say so.
 
-The review puts the added cost at about $11 on top of about $22. The limit for the four experiments is $60.
+The review puts the added cost at about $11 on top of about $22. The limit is $60 a day.
+
+### 22 December 2026 · Growth studies ready, and three faults found by rehearsing them
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. The three growth studies were run from start to end on the paid path, with stand-ins for the providers. No paid calls except a 2 cent check of the refused photos.
+
+- **Refused photos** ended the live baseline. Fixed on `main`'s code as two small commits, `bce75fb` and `5204329` (`--resume`).
+- **One refused digit** would have ended an MNIST tree run. It is now asked once more, then counts as wrong. The run still stops when a router leaves out more than 2% of the images.
+- **Unequal checks.** A design review found that graph drafts had to keep recall and FPR within tolerance on the training images, while tree questions only had to split them well. A broad tree question therefore reached the gate, failed there and used up its step. The trees in these studies now pass the same check (`--training-screen on`). This changed [the rule page](docs/graph-vs-tree-rule.md) before any growth run.
+- **Saved for the site.** A completed final reading writes every answer to `answers.json`.
+- **Left.** The second release, then the hidden-rule study. The two growth studies wait for the rest of the design review. Results go into EXPERIMENTS.md and the hypothesis table in the priors document.

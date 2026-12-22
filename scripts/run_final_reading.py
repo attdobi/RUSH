@@ -17,7 +17,8 @@ The readings, in this order, each an ordinary run with its own record:
 An arm that kept no rule is not read. Images a judge left unanswered are asked
 once more, and count as wrong after that. The record,
 ``data/final-readings/<id>/final.json``, is rewritten after every reading, so a
-stopped run keeps what it has.
+stopped run keeps what it has. A completed one also has ``answers.json``: every
+reader's answer to every image.
 
     python scripts/run_final_reading.py --area Generative_AI --split-plan GenAI-1000.final.json \\
         --manifest GenAI-1000.manifest.jsonl --policy graph=exp-... --policy tree=texp-... \\
@@ -259,10 +260,22 @@ class Reading:
             max_loss=1.0 if self.area == FLAG_POLICY_AREA else MAX_LOSS))
         self.state["cost_usd_total"] = round(self.spend.split_usd, 6)
         self.state["spend"] = self.spend.block()
+        self._save("final.json", json.dumps(self.state, indent=1))
+
+    def _save(self, name: str, text: str) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
-        draft = self.folder / "final.tmp"
-        draft.write_text(json.dumps(self.state, indent=1) + "\n", encoding="utf-8")
-        draft.replace(self.folder / "final.json")
+        draft = self.folder / f"{name}.tmp"
+        draft.write_text(text + "\n", encoding="utf-8")
+        draft.replace(self.folder / name)
+
+    def write_answers(self) -> None:
+        """Lets the site show which images a policy fixed or broke."""
+        self._save("answers.json", json.dumps({
+            "schema": "rush.final-answers/1", "images": self.ids,
+            "truth": [self.truth[i] for i in self.ids],
+            "columns": [{"policy": policy, "reader": reader,
+                         "answers": [answers.get(i) for i in self.ids]}
+                        for policy, reader, answers in self.readings]}))
 
     simple_votes: list[dict] = []
 
@@ -292,6 +305,7 @@ class Reading:
         self.write()
         try:
             self._read_all()
+            self.write_answers()
             self.state["status"] = "completed"
         except Stopped as exc:
             self.state.update(status="stopped", stop_reason=str(exc))

@@ -1,4 +1,6 @@
 """End-to-end tree decisions from a controlled, offline ten-way task."""
+from collections import Counter
+from dataclasses import replace
 import json
 
 import pytest
@@ -15,7 +17,7 @@ ROUTERS = ["decisions/gpt-6-luna", "decisions/gemini-decision-2"]
 QUESTION = "Does the ink form a closed loop?"
 
 
-def _study(tmp_path, strategy, **settings):
+def _study(tmp_path, strategy, models=ROUTERS, **settings):
     plan, truth, images = _world(classes=DIGITS, dev=30, fit_n=100, gate_n=100,
                                  validation_n=20, area="MNIST_Digits")
     plan["development_only"] = True
@@ -27,22 +29,43 @@ def _study(tmp_path, strategy, **settings):
         return strategy(model, truth[image.image_id], q)
 
     return _crank(tmp_path, plan=plan, truth=truth, images=images,
-                  routers=[FakeRouter(m, strategy=respond) for m in ROUTERS],
+                  routers=[FakeRouter(m, strategy=respond) for m in models],
                   drafter=_scripted_drafter(QUESTION), task=MNIST_MULTICLASS,
-                  init_tree=cli.simple_mnist_tree(), models=ROUTERS, candidates=1,
+                  init_tree=cli.simple_mnist_tree(), models=models, candidates=1,
                   k_max=1, batch_n=100, min_leaf=3, drafter_feedback="on",
                   examples_mode="contrast", **settings)
 
 
+def planted(model, label, question):
+    """Reads every 0 as a 1. The scripted question tells the two apart."""
+    if question.options:
+        assert question.options == DIGITS
+        return "1" if label == "0" else label
+    assert question.text == QUESTION
+    return label == "0"
+
+
+def refuse(crank, image_ids, times=99):
+    """The first router refuses the digit question on some images."""
+    router, asked = crank.routers[0], Counter()
+    answer = router.ask
+
+    def ask(image, questions):
+        call = answer(image, questions)
+        if questions[0].options and image.image_id in image_ids:
+            asked[image.image_id] += 1
+            if asked[image.image_id] <= times:
+                qid = questions[0].question_id
+                return replace(call, answers={qid: "unknown"}, error="no_usable_answers",
+                               question_errors={qid: "refusal"})
+        return call
+
+    router.ask = ask
+    return asked
+
+
 @pytest.mark.parametrize("scope", ["path", "tree"])
 def test_direct_digit_root_can_learn_a_binary_correction(tmp_path, scope):
-    def planted(model, label, question):
-        if question.options:
-            assert question.options == DIGITS
-            return "1" if label == "0" else label
-        assert question.text == QUESTION
-        return label == "0"
-
     crank = _study(tmp_path, planted, ask_scope=scope, gate_reask=2)
     result = crank.run()
     assert result["status"] == "completed", result.get("error")
@@ -76,14 +99,48 @@ def test_panel_tie_does_not_improve_the_denominator(tmp_path):
     assert state["cycles"][1]["validation_panel"] == score
 
 
-def test_invalid_digit_cannot_receive_a_baseline_score(tmp_path):
-    crank = _study(tmp_path, lambda model, label, question: label)
-    image = crank.images[crank.gate_ids[0]]
-    crank.store.put(Answer(image.image_id, image.key, crank.tree.node("r").question_id,
+def test_a_refused_digit_is_asked_once_more(tmp_path):
+    crank = _study(tmp_path, planted, models=ROUTERS[:1])
+    cached, refused = [i for i in crank.gate_ids if crank.truth[i] == "5"][:2]
+    image = crank.images[cached]
+    crank.store.put(Answer(cached, image.key, crank.tree.node("r").question_id,
                            ROUTERS[0], "yes", source="dryrun"))
+    asked = refuse(crank, {refused}, times=1)
+    state = crank.run()
+    assert state["status"] == "completed" and asked == {refused: 2}
+    assert state["cycles"][-1]["validation_panel"]["correct"] == 100
+
+
+def test_a_digit_without_an_answer_counts_as_wrong_and_growth_goes_on(tmp_path):
+    crank = _study(tmp_path, planted, models=ROUTERS[:1])
+    lost = {*[i for i in crank.gate_ids if crank.truth[i] == "5"][:2], crank.fit_pool[0]}
+    asked = refuse(crank, lost)
+    state = crank.run()
+    assert state["status"] == "completed" and state["n_accepted"] == 1
+    assert asked == dict.fromkeys(lost, 2)
+    first, last = (c["validation_panel"] for c in state["cycles"])
+    assert (first["correct"], first["undecided"], first["n"]) == (88, 2, 100)
+    assert (last["correct"], last["undecided"], last["n"]) == (98, 2, 100)
+    # No leaf holds the undecided training digit. The root counts it once.
+    grown = state["cycles"][1]
+    assert sum(leaf["n_samples"] for leaf in grown["leaves"]) == 99
+    root = next(n for n in grown["nodes"] if n["node_id"] == "r")
+    assert (root["n_samples"], root["decisions"]["n_decided"]) == (100, 99)
+    rows = trace.load_traces(tmp_path / "run" / state["traces"][-1]["file"])
+    unread = [r for r in rows if r["image_id"] in lost]
+    assert [(r["leaf_id"], r["correct"], trace.hard_label(r), trace.confidence_of(r),
+             r["path"][0]["error"]) for r in unread] == [("r", False, None, None, "refusal")] * 2
+    summary = state["traces"][-1]["aggregate"]["models"][ROUTERS[0]]
+    assert summary["unanswered"] == 2 and summary["hard"]["accuracy"] == pytest.approx(.98)
+    assert sum(summary["nodes"][0]["choices"].values()) == 98
+
+
+def test_too_many_digits_without_an_answer_stop_the_run(tmp_path):
+    crank = _study(tmp_path, planted)
+    asked = refuse(crank, set(crank.gate_ids[:4]))
     state = crank.run()
     assert state["status"] == "stopped_router_errors" and not state["cycles"]
-    assert state["n_accepted"] == 0
+    assert "4 of 100 images" in state["error"] and set(asked.values()) == {2}
 
 
 def test_trace_preserves_choice_mass_then_binary_probability():

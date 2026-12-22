@@ -266,11 +266,11 @@ def node_report(
         decision = decisions.get(sample.pair)
         if decision is None:
             continue
-        ev = Evidence(image_id=sample.image_id, model_id=sample.model_id,
-                      truth=sample.truth, decision=decision.label)
-        for step in decision.path:
-            through[step.node_id].append(ev)
-        through[decision.leaf_id].append(ev)
+        ev = Evidence(image_id=sample.image_id, model_id=sample.model_id, truth=sample.truth,
+                      decision=None if decision.label == ABSTAIN else decision.label)
+        # An undecided item ends at the root it started from.
+        for node_id in dict.fromkeys([*(s.node_id for s in decision.path), decision.leaf_id]):
+            through[node_id].append(ev)
     rows: list[dict[str, Any]] = []
     for node_id in sorted(tree.nodes):
         node = tree.nodes[node_id]

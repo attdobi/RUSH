@@ -142,7 +142,9 @@ def item_trace(
 ) -> dict[str, Any]:
     """The decision path of one (item, router), with confidence and cost."""
     answers = {qid: row.answer for qid, row in rows.items() if row is not None}
-    decision = tree.decide(answers)
+    root = tree.node("r")
+    unread = bool(root.options) and answers.get(str(root.question_id)) not in root.options
+    decision = tree.undecided() if unread else tree.decide(answers)
     steps: list[dict[str, Any]] = []
     for step in decision.path:
         row = rows.get(step.question_id)
@@ -151,7 +153,7 @@ def item_trace(
         if choice:
             # A winning digit can have less than half of the mass.
             # API confidence is a separate field from P(chosen digit).
-            scores = row.distribution or {}
+            scores = (row.distribution if row else None) or {}
             conf = scores.get(step.branch)
             inconsistent = bool(scores) and conf is not None and conf < max(scores.values())
         else:
@@ -164,8 +166,8 @@ def item_trace(
             "answer": step.answer,
             "branch": step.branch,
             "defaulted": step.defaulted,
-            **({"distribution": scores, "provider_choice": row.provider_choice,
-                "provider_confidence": row.confidence}
+            **({"distribution": scores, "provider_choice": row.provider_choice if row else None,
+                "provider_confidence": row.confidence if row else None}
                if choice else {"p_yes": _round(p_yes) if is_probability(p_yes) else None}),
             "branch_confidence": _round(conf),
             "inconsistent": inconsistent,
@@ -180,7 +182,7 @@ def item_trace(
     else:
         path_conf = math.prod(confs)  # type: ignore[arg-type]
         min_conf = min(confs)  # type: ignore[type-var]
-    label_probs, complete = soft_label_distribution(tree, rows)
+    label_probs, complete = (None, False) if unread else soft_label_distribution(tree, rows)
     if complete:
         top: float | None = max(label_probs.values()) if label_probs else 0.0
         leaders = sorted(k for k, v in label_probs.items() if v == top)
@@ -358,7 +360,8 @@ def aggregate(
                 if "distribution" in step:
                     node.pop("yes", None)
                     counts = node.setdefault("choices", dict.fromkeys(classes, 0))
-                    counts[step["branch"]] += 1
+                    if not step["defaulted"]:
+                        counts[step["branch"]] += 1
                 else:
                     node["yes"] += step["branch"] == YES
                 node["defaulted"] += bool(step["defaulted"])

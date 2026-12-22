@@ -214,6 +214,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Tree mode: refuse a candidate whose separation at the leaf vanishes "
                          "among images of the same shape and source (default off; "
                          "pipeline/experiment/cue_bank.py).")
+    ap.add_argument("--training-screen", choices=["off", "on"], default="off",
+                    help="Tree mode: before the gate, a question must fix more of the training "
+                         "images seen so far than it breaks and keep recall and FPR within the "
+                         "gate's tolerance, as a graph draft must (default off).")
     ap.add_argument("--question-bank", type=Path, default=None,
                     help="Tree mode: questions tested at every leaf next to the drafter's "
                          "(JSON list, cue_bank.json of an earlier run, a saved tree, or one "
@@ -396,6 +400,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
     if not boost_mode:
         drafter_fix["shortcut_check"] = getattr(args, "shortcut_check", None) or "off"
         drafter_fix["question_bank"] = tuple(getattr(args, "question_bank_texts", None) or ())
+        drafter_fix["training_screen"] = getattr(args, "training_screen", None) or "off"
     candidates = _mode_default(args.candidates, 3, 8)
     extra: dict[str, Any] = {}
     cls: type[TreeConfig] = TreeConfig

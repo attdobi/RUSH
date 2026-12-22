@@ -176,6 +176,18 @@ def test_five_readers_three_policies_one_verdict(world):
     assert str(world["root"]) not in json.dumps(state)
 
 
+def test_a_completed_reading_keeps_every_answer(world):
+    _, state = world["go"]("--max-cost-usd", "5")
+    folder = world["root"] / "out" / state["reading_id"]
+    saved = json.loads((folder / "answers.json").read_text())
+    assert saved["schema"] == "rush.final-answers/1"
+    assert len(saved["images"]) == len(saved["truth"]) == N
+    rows = {(r["policy"], r["reader"]): r["right"] for r in state["results"]
+            if r["policy"] != final.TUNED}
+    assert rows == {(c["policy"], c["reader"]): sum(a == t for a, t in zip(
+        c["answers"], saved["truth"], strict=True)) for c in saved["columns"]}
+
+
 def test_judges_start_the_tree_from_their_second_reading(world):
     world["go"]("--max-cost-usd", "5")
     walks = [c for c in world["calls"] if c[0].endswith("run_tree_experiment.py")]
@@ -204,6 +216,8 @@ def test_an_arm_that_kept_no_rule_is_not_read(world):
 def test_the_cap_stops_the_next_reading_and_keeps_the_record(world):
     code, state = world["go"]("--max-cost-usd", "0.5")
     assert code == 1 and (state["status"], state["stop_reason"]) == ("stopped", "cost_cap")
+    # Nobody looks at single final answers before the reading is done.
+    assert not list((world["root"] / "out").glob("*/answers.json"))
     assert {r["policy"] for r in state["results"]} >= {"simple question"}
 
 
