@@ -86,13 +86,14 @@ More in this repository: the [Prompt lab review guide](prompt-lab.md) has step b
 
 ## Run the loop
 
-Under **Custom settings → Images per API request**, optionally keep cases in their original groups for rechecks. Use fixed validation, recall and false positive rate, and 10 images per request for each hosted judge. Other images in those groups supply context. Only cases where the panel went from right to wrong or wrong to right get new scores. Rechecks can add four full passes of requests before retries. The fixed research schedules keep their original behavior.
+Choose the dataset and open **Run** (`#loop`). The question at the top is step 0. Each run starts from this one node even if a saved map is open in Prompt lab. Choose a verified training schedule. A missing data plan disables the study.
 
-**Menu:** Run. **Address:** `#loop`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#loop)
+| Dataset | Training batches | Validation |
+|---|---|---|
+| GenAI | 5 × 16 by default, 4 × 20 or 2 × 40 | 200 |
+| MNIST | 5 × 40 by default or 10 × 20 | 200 |
 
-Choose a knowledge graph experiment. In **Custom settings**, open **Evaluation and label noise** for the recall and false positive rate limits. The default metric rule uses three percentage points per rate, with at least one image of slack. Legacy macro F1 uses a single minimum gain instead. **Edit panel** lists every judge, including checked judges hidden by a filter. The panel estimate excludes drafting, screening and repeated calls. **Allow paid calls** starts unchecked.
-
-Open **Images per API request** to choose 2, 5, 10 or 20 independently for OpenAI, Google Gemini and Anthropic Claude. The default is 10. **Validation set size** counts all images in one pass. **Training batch** counts the examples for one learning step. The estimate updates as you change the panel, validation size or request limits. A warning appears if the development pool cannot supply that validation set and leave room for training.
+**Custom settings** lets you change the panel, image-capable drafter, example selection and recall and false positive rate tolerances. The default allows three percentage points for each rate, with at least one image of slack. The prompt, split and ten-image request size remain fixed. Rechecks preserve each changed image’s neighbors. Other images supply context and retain their first scores. Rechecks can add four full passes before retries. The panel estimate excludes drafting, screening and repeated calls. Paid calls start disabled.
 
 In **GenAI → Results → Findings**, open **Did editing the knowledge graph help?** to compare [four training batches of 20 against two of 40](kg-schedules.md). Each step shows how many decisions the draft fixed or made worse on its own training batch. Open the step to see what the writer proposed and whether it reached validation. The starting and final columns can show the very same reading if all the edits were declined. The judging pass list links the result to the local records by ID. Only aggregate results are public.
 
@@ -100,9 +101,9 @@ For the [GenAI comparison of 10 and 20](image-batching.md), open **Results → F
 
 For new runs, open **Judge requests, prompt caching and cost** to compare requested limits with actual request sizes, reported cache tokens and recorded spend per judge and pass. Provider caching can save work on the repeated instructions. Batched judges always produce new decisions. Historical records without request telemetry stay unlabeled.
 
-When the frozen GenAI development plan is installed, two study schedules appear. Each uses the same ordered 80 training images and 200 separate validation images. Choose four batches of 20 or two of 40. Each selection is a separate experiment. The benchmark stays closed.
+**Run history** (`#run-history`) compares the initial question with the last accepted edit. Open **Run records and gate decisions** for the run picker, curves and individual decisions. A direct run link opens its record. When no new hosted study is selected, the published comparison identifies its dataset and run number.
 
-**Run history** shows each proposal, its effect by reader, and why it was kept or dropped. Open **Prompt lab → Graph** to see the policy the selected run retained. For instance, MNIST v9.2 was accepted in run 9 at iteration 2. A larger number does not rank policy quality. Run 13 retained its handwritten starting policy v0.1. Browse an older version, then use **Back to Run** to restore the selected run’s final policy. **Audit** downloads the run or an iteration with its recorded settings.
+**Prompt lab → Graph** shows saved maps. MNIST v9.2 records an edit from run 9, iteration 2. Run 13 retained the older round-one v0.1. These version numbers identify history. See the [current experiment sheet](../EXPERIMENTS.md) for validation results and the [protocol](standard-growth.md) for how the question is scored.
 
 More in this repository: [What the loop learns](../README.md#what-the-loop-learns) in the README, the [experiment design](RESEARCH.md), and [one mini-batch, end to end](DESIGN-minibatch-gradient-descent.md).
 

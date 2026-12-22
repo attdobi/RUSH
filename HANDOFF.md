@@ -14,9 +14,21 @@ The repository is public. Keep personal names, home folders, host names and mach
 6. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm, `HANDOFF-ui-design-system.md` for the site, and `HANDOFF-impurity-growth.md` (on PR 10) for purity growth, boosting and forests.
 
+## Standard starts and the baseline comparison · 22 December 2026
+
+**Start every new study from the task.** [Current experiments](EXPERIMENTS.md) records the evidence. [Standard growth](docs/standard-growth.md) documents the data roles, diagram, defaults, checks and remaining limitations. This entry supersedes older guidance about chaining runs, warm starts and the first-split exception.
+
+* GenAI and MNIST KGs start from `v0.0`, one question with no edges. The ten digit options are outputs. The project owner identifies `v0.1` as a round-one AI draft. A saved version in Prompt lab is for inspection. Dry KG runs also default to the question. Specify an older version only to reproduce history offline.
+* The web launcher, dispatch guard and KG worker enforce the start. Hosted presets use 80 training images for GenAI or 200 for MNIST and 200 separate fixed validation images. Verified schedules also constrain custom settings. Missing or altered seed files and plans stop launch. Check the manifest and historical roles whenever extending the pool. Do not silently substitute another plan.
+* Record step 0 before any proposal. The brief judge response includes a label, confidence and a short visual cue. Each step tests one rule using up to ten misalignments and five correct training images. The drafter sees the prior outcomes within this run. The metric gate checks recall and FPR against the incumbent and start. Preserve ten-image groups on recheck. F1 alone can hide an increase in false alarms.
+* Run history reads first-pass `cycles[].validation_panel` on the same validation set and panel. Gate rechecks belong to the iteration record. No accepted edit means zero change by construction. The published GenAI 21 and MNIST 15 comparisons appear separately from older run records. Their historical scores remain development evidence. Neither establishes a gain from prompt optimization.
+* GenAI trees, boosted models and forests start with the direct Decisions question and require a development-only plan for live growth. The root has depth one and zero learned splits. Forest readout and reanalysis respect the plan. Live MNIST tree growth is blocked until a root can return all ten digits. The hosted Run tab starts KGs. Tree experiments use their own drivers.
+
+No new paid study ran. The protected benchmark remains unscored. A fresh start prevents a prior policy entering the next study. It cannot undo repeated validation selection. Freeze the method and use independent test data for final claims. The public merge and the hosted build are separate releases.
+
 ## Prompt lab and Results · 22 December 2026
 
-The graph opens the latest saved map unless the reader chooses a run. GenAI v5.3 came from run 5 and MNIST v9.2 from run 9. Both began at handwritten v0.1. The new simple-prompt runs (GenAI 21, MNIST 15) kept zero rules. Results separates their scores from the older maps. GenAI Tree opens the four-round Luna run. Its initial leaf predicted AI for every image. One split survived. Direct questions were scored separately.
+The graph opens the latest saved map unless the reader chooses a run. GenAI v5.3 came from run 5 and MNIST v9.2 from run 9. Both began at round-one v0.1. The new simple-prompt runs (GenAI 21, MNIST 15) kept zero rules. Results separates their scores from the older maps. GenAI Tree opens the four-round Luna run. Its initial leaf predicted AI for every image. One split survived. Direct questions were scored separately.
 
 Results shows the paired validation checks, training mistakes seen by the drafter, earlier outcomes included in each step and estimated costs. Open Study notes for the detailed plots. Traces uses the existing authenticated download account. Only the three training galleries can be served. Keep the files outside the web root and out of Git.
 
@@ -24,7 +36,7 @@ Results shows the paired validation checks, training mistakes seen by the drafte
 
 [Run card](docs/tree-growth.md) · [Tree comparisons](web/tree-study.json) · [GenAI 21](web/cold-expanded.json) · [MNIST 15](web/digit-expanded.json) · [Difficulty counts](web/training-impact.json).
 
-The direct Decisions question beat the learned tree for both routers on these development images. Choosing 12 uncertain examples surfaced more training errors. Luna's new split also produced 40 more false alarms than its random alternative. Gemini kept no split. Keep the direct baseline. The first-split exception is opt-in for a single binary tree and router. Later splits still face both rate gates. Both larger graph runs kept zero rules.
+The direct Decisions question beat the learned tree for both routers on these development images. Choosing 12 uncertain examples surfaced more training errors. Luna's new split also produced 40 more false alarms than its random alternative. Gemini kept no split. Keep the direct baseline. The historical first-split exception is restricted to offline comparisons. Later splits still face both rate gates. Both larger graph runs kept zero rules.
 
 Use the revised role plans. Prior image aliases crossed training and validation roles across historical runs. The hosted GenAI preset checks the strict 80/200 fingerprint and fails closed. The larger 200/200 studies used the offline driver. Development validation is reused. Leave the protected benchmark sealed. Training image traces remain private. Difficulty and observed fixes or losses are descriptive only. Golden labels and objective weights are unchanged.
 
@@ -280,3 +292,9 @@ A clean export passed 2,195 Python tests with four absent private fixtures skipp
 Branch `codex/visual-first-prompt-lab` from `eff1b48`, implementation `f2ef635`. Updated the web shell, graph, tree, audit and findings views, added study results and training traces, extended the tree and impact builders and refreshed their aggregate reports. Added the read-only route in `pipeline/web/handlers_runs.py` and `training_traces.py`, plus browser, authentication and result tests.
 
 A clean export passed 2,214 Python tests with four private fixture skips. All 136 JavaScript tests, foundation, sampler and both aggregate rebuilds passed. The read-only preview covered both datasets, phone and desktop diagrams, trace filtering and locking, tree taps, axis controls and digit matrices. One optional history file was absent. The hosted release is tracked separately. No model calls or protected benchmark reads were needed. The feedback comparison describes which outcomes were supplied. Its effect still needs a controlled test.
+
+### 22 December 2026 · One-question baseline and data separation
+
+Branch `codex/plain-start-baselines` from `3271b91`, implementation `f4bb386`. Changed the KG, tree and forest scripts, digit seed and replay builder, graph validation and rendering, hosted schedule and dispatch guards, Run controls, comparison card, history, findings, tests, README, experiments sheets and web guide. The original ten digit stubs now live in the offline report fixture. Both earlier MNIST aggregate reports reproduced byte for byte.
+
+A clean export passed 2,285 Python tests with four unavailable private fixtures skipped. All 139 JavaScript tests, foundation and sampler passed. Offline replay checked 8,640 saved votes across 44 passes. Read-only browser checks covered both datasets at 340, 390 and 1440 pixels for the start and comparison, plus phone and desktop navigation. One optional history file was absent. The hosted build ID belongs in the deployment handoff. No validation or benchmark images were sent to a provider during verification.

@@ -1,5 +1,7 @@
 # RUSH
 
+**Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
+
 **[Tree growth and larger cold starts](docs/tree-growth.md)** · Compare direct questions with learned splits. In Prompt Lab, open Graph for first-draft effects by difficulty or Tree for random and low-confidence examples.
 
 RUSH helps reviewers decide whether an AI judge made a mistake, a reference label needs correction, or a rule needs clarification. It compares judgments against a versioned policy graph and records the proposed edits and their effects. The name stands for Reinforcement learning Using SME feedback and High-reasoning models. The optimizer edits text. Model weights stay fixed.
@@ -10,9 +12,9 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 ## Which prompt are the judges using?
 
-**Prompt Lab → Graph** starts with the latest cold start for each dataset. [GenAI run 20](web/cold-wide.json) repeated the test on two batches of 40. The only rule to pass training lost five validation decisions. [MNIST run 14](web/digit-start.json) used the same training schedule with the digit question. Luna led at 193/200. The two proposed boundaries failed validation. Choose a proposed rule for the rechecked scores, or a judge for costs and digit errors. [Results and interpretation](docs/cold-start.md#larger-training-batches).
+**Run** starts both GenAI and MNIST knowledge graphs at `v0.0` with one task node and no rules. **Prompt lab → Graph** opens a saved map for inspection. Its version has no effect on a new run. **Results** shows [GenAI run 21](web/cold-expanded.json) and [MNIST run 15](web/digit-expanded.json). Neither kept a new rule. [Read the comparison](EXPERIMENTS.md).
 
-**[GenAI cold start · Run 19](docs/cold-start.md)** · [Plot](docs/cold-start.svg) · [Run record](web/cold-start.json). On installations with the verified development split, the GenAI launcher defaults to **Start empty**. It asks the **simple base prompt** with zero rules. Each judge returns a binary label, confidence and a short visual reason capped at 25 stored tokens. The initial panel caught 94 of 100 AI images and flagged 1 of 100 real photos.
+**[GenAI cold start · Run 19](docs/cold-start.md)** · [Plot](docs/cold-start.svg) · [Run record](web/cold-start.json). This historical run began with the task alone. It asks the **simple base prompt** with zero rules. Each judge returns a binary label, confidence and a short visual reason capped at 25 stored tokens. The initial panel caught 94 of 100 AI images and flagged 1 of 100 real photos.
 
 **Prompt Lab → Judge** shows the question, recall, false positive rate (FPR), cost and two matched readings of Gemini 3.1 and 3.5 Flash-Lite. **Prompt Lab → Drafter** shows the exact proposed rules, training evidence counts and gate results. The drafter sees up to 10 errors or disagreements and 5 correct examples with images and labels. Each step tests one rule at a time.
 
@@ -50,10 +52,10 @@ Both Decisions APIs answered one direct question more accurately than they follo
 
 ## Round one: tree versus graph (18 to 21 December 2026)
 
-- **Result so far.** One plain question per image, with no policy, scores as well as the hand-written policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 157 to 158 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy.
+- **Result so far.** One plain question per image, with no policy, scores as well as the round-one policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 157 to 158 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy.
 - **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md).
-- **Run a knowledge graph experiment.** The Run page starts the graph worker. Under **Evaluation and label noise**, set the permitted drop in recall and rise in false positive rate (FPR) separately. The default is three percentage points each, with a one-image floor. Legacy macro F1 can improve even when more legitimate content is flagged. In trust and safety, that can mean more wrongful removals. Cost and elapsed time are measured for future optimization. Benchmark scoring stays closed.
-- **Trace the evidence.** Prompt lab → Audit explains each proposed change and its outcome. Results → Findings → December records distinguishes full trails, summaries and gaps. Tree and forest growth and one-off comparisons still have separate entry points.
+- **Run a knowledge graph experiment.** The Run page starts the graph worker. Under **Custom settings → Recall and false positive rate**, set the permitted drop in recall and rise in false positive rate (FPR) separately. The default is three percentage points each, with a one-image floor. Legacy macro F1 can improve even when more legitimate content is flagged. In trust and safety, that can mean more wrongful removals. Cost and elapsed time are measured for future optimization. Benchmark scoring stays closed.
+- **Trace the evidence.** Prompt lab → Traces explains each proposed change and its outcome. Results → Findings → December records distinguishes full trails, summaries and gaps. Tree and forest growth and one-off comparisons still have separate entry points.
 
 ## Website and demos
 
@@ -74,8 +76,8 @@ Each link below opens a section of the [web app guide](docs/web-app-guide.md), w
 ## What the loop learns
 
 1. Two to five judges label a seeded batch. Each records a decision and confidence. The system compares agreement with the reference and consensus among models separately.
-2. A drafter reads selected examples and proposes one patch to the Markdown nodes in `policy-graph/`. The default limit is three files, with a maximum of five. The full and compressed renders can differ. Pin the exact render when comparing models.
-3. The default gate treats recall and false positive rate (FPR) as two separate gates on the run’s validation set (see [Names for the image sets](#names-for-the-image-sets) and [The gate](#the-gate-recall-and-fpr-not-f1)). The optional critic can veto a passing edit. Critic only and gate off are experimental alternatives. A selection win gives no guarantee of improvement on unseen data.
+2. The drafter uses the labeled examples and judges’ cues to propose a single rule. A training screen can send it back for one retry. Only retained rules carry forward to the next step in this run.
+3. The metric gate checks recall and false positive rate independently against the incumbent and step 0. [The gate](#the-gate-recall-and-fpr-not-f1) describes the tolerance and paired checks. Selection on development data cannot establish performance on unseen data.
 4. A reviewer can inspect the new version, examine residual disagreements and review the gate. Shared citations and near constant votes are diagnostic signals. Inspect prompt length and class balance before blaming a rule.
 
 ### Names for the image sets
@@ -92,11 +94,11 @@ RUSH splits labeled images into two pools, development and benchmark (test) (nam
 
 ### What the drafter sees
 
-Since 2026-12-20 the drafter sees the images by default (`--drafter-context text_and_images`): up to 10 images the panel got wrong (`--max-anchors 10`) and 5 it got right (`--max-aligned-anchors 5`), each with the judges’ labels and reasons. The mix is a hyperparameter to test (for example 10 and 0, 10 and 5, 10 and 10, 5 and 5). `--drafter-context text_only` sends only the judges’ text; a Gemini drafter defaults to it because its transport does not carry the images. The tree arm’s drafter also sees example images from the leaf by default.
+The graph drafter receives up to ten misaligned training examples and five correct examples with images, reference labels, votes, confidence and visual cues. The current Gemini drafting adapter carries text only, so the hosted drafter picker offers image-capable adapters. Gemini remains a judge. The tree splitter receives examples from the selected leaf.
 
 ### Images per call
 
-**Images per API request.** The KG loop uses 10 per judge. In **Run → Custom settings → Images per API request**, choose a different limit for each provider. The CLI equivalents are `--batch-size 10` and overrides such as `--batch-size-for google/gemini-3.1-flash-lite=20`. Keep the order mixed. The [200-image pilot](docs/FINDINGS-round-one.md#what-we-learned-about-batching-cost-and-noise) found that Gemini lost accuracy as requests got larger. Luna did best at 25 in that pilot. The [fixed-policy comparison](docs/image-batching.md) with all three judges found that 20 cost 22% less but the majority caught fewer AI images in both rounds. Keep 10 for now. See **Results → GenAI findings** for both rounds, unanswered cases and cache usage.
+**Images per API request.** Hosted graph studies use ten images per judge request. A training batch may span several requests. Rechecks preserve the original groups. The [fixed-policy comparison](docs/image-batching.md) found that twenty cost 22% less but the majority caught fewer AI images in both rounds.
 
 ### The gate: recall and FPR, not F1
 
@@ -113,7 +115,7 @@ The rule counts every validation (gate) item, with gen_ai as the positive class 
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--gate-objective` | `recall_fpr` | `macro_f1` brings back the old rule (F1 must rise by more than `--epsilon`). |
+| `--gate-objective` | `recall_fpr` | In offline replay, `macro_f1` brings back the old rule (F1 must rise by more than `--epsilon`). |
 | `--gate-fpr-tol` | `0.03` | How far FPR may rise per step, and over the run, while recall improves. |
 | `--gate-recall-tol` | `0.03` | How far recall may fall per step, and over the run, while FPR improves. |
 | `--gate-rel-tol` | `0.0` | Optional extra allowance as a share of the value before. The first setting was 0.05. |
@@ -122,13 +124,13 @@ The rule counts every validation (gate) item, with gen_ai as the positive class 
 | `--gate-min-items` | `1` | The tolerance is at least this many images’ worth of each rate on the compared items: 1 / positives for recall, 1 / negatives for FPR. `0` turns it off. |
 | `--gate-flip-alpha` | `0.10` | The paired flip check: good flips must outnumber bad flips with a one-sided sign test p at or below this. `1` turns it off. |
 | `--gate-reask` | `2` | Extra readings of the flipped gate images under both versions; the rule then uses each judge’s majority. `0` turns it off. |
-| `--gate-reask-original-groups` | off | Keep each changed case with its original neighbors. Only cases where panel correctness changed are rescored. Requires fixed recall/FPR validation and hosted judges at ten images per request. [Cost and repeatability](docs/repeatability.md). |
+| `--gate-reask-original-groups` | on for standard KG groups of ten | Keep each changed case with its original neighbors. Only cases where panel correctness changed are rescored. Requires fixed recall/FPR validation and hosted judges at ten images per request. [Cost and repeatability](docs/repeatability.md). |
 
 Why fixed amounts: the first setting, 5% relative, was very strict on a small gate set. With 50 negatives one extra false positive moves FPR by 0.02, while 5% of an FPR of 0.10 is only 0.005, and a start at FPR 0 has no relative slack at all. A fixed 0.03 means the same thing on every set: on 50 negatives it allows one extra false alarm, on 100 it allows three. On the first two runs (50 positives and 50 negatives on the gate) it made exactly the decisions the one-image rule made. Each cycle records `gate.objective`, `gate.rule` (pass, reason, both slacks, the anchor check, and `flips_good`, `flips_bad`, `flip_p`, `flip_ok`), `gate.flips` (the image ids each way and the counts by true class), `gate_reask` (the re-read ids, the flips before and after, the extra runs and their cost), `gate.recall_before/after`, `gate.fpr_before/after` and `learned` (the question or nodes the cycle tried, and whether it was kept). F1 is still recorded for the existing plots.
 
 ### The graph drafter (since 20 December 2026)
 
-Few drafted edits passed the gate on 20 December, so the graph loop's drafter changed ([review and plan](docs/drafter-acceptance-review.md)). Each change is on by default and has an off switch that brings back the old behaviour.
+The [December review](docs/drafter-acceptance-review.md) motivated these settings. Live graph growth requires feedback, a training screen and one proposal at a time. Options for reproducing older designs are included below.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -147,19 +149,9 @@ Why a tree run is slower than a graph run, call by call, what changed (`--concur
 
 ### Iterations, cycles and the size of each step
 
-Each iteration should address one or two rules so reviewers can attribute a change in errors to a specific edit.
+A run begins with a scored, rule-free question. Each graph iteration tests one rule. Each ordinary tree growth step tests one split. A retained change becomes the next iteration’s starting point. A new run resets to the question, including after a successful run. The launcher checks that its training schedule fits the frozen pool without repeats.
 
-| Name | What it is | How to set it |
-| --- | --- | --- |
-| Iteration | One draft, screen and gate step. The run records call it a cycle `k`. | One per `k`. |
-| Cycle (full cycle) | One run of 10 or 20 iterations. | `--k-max 10` or `--k-max 20`. |
-| Multiple cycles | Runs chained one after another, each starting from the previous run's final version. | Graph arm: `--policy-version v<run>.<k>` of the previous run's last accepted version. Tree arm: `--init-tree` with the previous run's final tree. |
-
-How big a step should be. Each iteration should add one or two rules, so that every accepted step has one primary driver that explains its change in recall and FPR. In the graph arm, use `--max-changes 1` or `2` (the experiment setting permits up to five changed files), and keep `--stack-size` at 1 or 2: the first stacked run of 20 December gated four file changes from three iterations at once, and when the gate rejected it nothing said which edit cost the images. The tree arm already adds one split per iteration.
-
-What each accepted step must show. Next to the 2D recall and FPR path (the gradient descent view), the site should show for every step the key rule learned (`cycle.learned` in the graph arm, the accepted question in the tree arm) and what it did: recall and FPR before and after on the validation set (`cycle.gate`), and the images it fixed and broke (`gate.flips`). The chart shows FPR and the miss rate (1 − recall). Lower left means fewer errors of both kinds.
-
-Known gaps for 10 or 20 iterations: the training pool has 100 images, so at `--batch-n 20` every image has been used by iteration 5 and later batches repeat them (`sample_train_batch` tops up from used images; the tree arm stops proposing at a leaf once its images are used). The start check (`anchor`) compares with the start of the current run only, so chained cycles can drift by one tolerance per cycle unless the next run's anchor is set to the first run's start (not built).
+Read the chart as false positive rate against missed positives (1 − recall). Lower left means fewer errors of both kinds. Open an iteration to see the rule, paired corrections and losses, and gate decision. The [standard protocol](docs/standard-growth.md) describes which scores belong in the step-zero comparison.
 
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 
