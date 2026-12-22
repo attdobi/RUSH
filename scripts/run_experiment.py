@@ -94,6 +94,8 @@ from pipeline.web.demo_area import (  # noqa: E402
 )
 
 CHILD = "scripts/run_bulk_labeling.py"
+# Replies the drafter may give before one draft counts as failed for its format or wording.
+DRAFT_REPLIES = 3
 
 _CURRENT_CHILD: subprocess.Popen | None = None
 _STOP_REQUESTED = False
@@ -788,6 +790,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Drafts per cycle with --draft-screen on (default 2: the draft "
                          "and one redraft). Structurally invalid drafts consume an attempt "
                          "but incur no additional training or validation calls.")
+    ap.add_argument("--redraft-images", type=int, default=0, metavar="N",
+                    help="After a draft fails its training screen, show the drafter up to N "
+                         "training images it broke and has not seen, with the judges' answers "
+                         "under that draft (default 0: their IDs only).")
     ap.add_argument("--screen-scope", choices=("batch", "seen"), default="batch",
                     help="Training images each draft is screened on: this cycle's batch "
                          "(default), or every training image read so far in the run, as "
@@ -1390,6 +1396,7 @@ def main(argv: list[str] | None = None) -> int:
         "draft_screen": args.draft_screen,
         "screen_scope": args.screen_scope,
         "draft_attempts": args.draft_attempts,
+        "redraft_images": args.redraft_images,
         "drafter_effort": args.drafter_effort,
         "stack_size": args.stack_size,
         "judge_models": models,
@@ -2009,6 +2016,8 @@ def main(argv: list[str] | None = None) -> int:
             aligned_images = (
                 _load_anchor_images(image_controls, train_ids=train_ids, root=ROOT) if live and with_images else []
             )
+            drafter_provider = ("anthropic" if args.drafter_model.startswith("anthropic/")
+                                else "openai")
             bundle = load_policy_markdown(draft_base)
             body_edits = "\nnode_type:" in bundle
             cycle["draft_format"] = ("single_rule" if args.single_rule else
@@ -2023,8 +2032,7 @@ def main(argv: list[str] | None = None) -> int:
                 k=k,
                 anchor_images=anchor_images or None,
                 aligned_images=aligned_images or None,
-                provider="anthropic" if args.drafter_model.startswith("anthropic/")
-                else "openai",
+                provider=drafter_provider,
                 policy_blame=blame or None,
                 judge_health=cycle["judge_health"] or None,
                 **feedback,
@@ -2047,7 +2055,7 @@ def main(argv: list[str] | None = None) -> int:
             if focus is not None or (live and (args.contrastive_drafter or cold_start)):
                 from pipeline.drafter_evidence import guard_drafter_retries
 
-                chat = guard_drafter_retries(chat, messages)
+                chat = guard_drafter_retries(chat, messages, train_ids=screen_ids)
             n_drafter_calls = len(usage_drafter)
 
             def _close_drafter_cost(cycle: dict[str, Any], n_before: int) -> float:
@@ -2126,9 +2134,21 @@ def main(argv: list[str] | None = None) -> int:
                         "n_changes": clip["n_applied"], "edit_summary": clip["changes"],
                         "learned": exp.learned_from_edit(clip, accepted=False), **rule}
 
+            def _broken_records(screen: dict[str, Any], attempt: int) -> list[dict[str, Any]]:
+                """The images this draft broke that the drafter gets to see, with the
+                judges' answers under the draft."""
+                shown = {i for earlier in screens for i in earlier.get("counterexample_ids") or []}
+                records = {str(r["image_id"]): r for r in _load_misalignment(screen["run_id"])}
+                screen["counterexample_ids"] = exp.pick_broken(
+                    records.keys() & screen["bad_ids"], train_truth, limit=args.redraft_images,
+                    shown=shown.union(cycle["anchor_ids"], cycle["aligned_anchor_ids"]),
+                    seed=seed, k=k, attempt=attempt)
+                return [records[i] for i in screen["counterexample_ids"]]
+
             clip: dict[str, Any] | None = None
             draft_exc: Exception | None = None
             draft_errors: list[str] = []
+            refused: list[str] = []
 
             def _parse_draft(text: str) -> tuple[dict[str, str], list[str]]:
                 if not args.single_rule:
@@ -2139,6 +2159,11 @@ def main(argv: list[str] | None = None) -> int:
                         text, base_dir=draft_base, reserved=(r.sample_id for r in records),
                     )
                 except ValueError as exc:
+                    if cold_start:
+                        # Say what was wrong and ask again. This does not use a draft.
+                        refused.append(str(exc))
+                        if len(refused) < DRAFT_REPLIES:
+                            raise
                     # Use the structural repair path with fixed hints and no
                     # rejected text echoed to the writer.
                     draft_errors.append(exc.code if isinstance(exc, rule_focus.StructuralError)
@@ -2151,12 +2176,13 @@ def main(argv: list[str] | None = None) -> int:
                     _check_cap(f"k{k} draft {attempt}")
                     cycle.pop("rule_focus", None)
                     draft_errors = []
+                    refused = []
                     try:
-                        # Single-rule drafts use only the configured draft attempts.
+                        # Other single-rule drafts use only the configured draft attempts.
                         # Legacy syntax retries stay unchanged.
                         raw, (proposed_files, removed), messages = call_and_parse_with_reask(
                             chat, messages, parse=_parse_draft,
-                            parse_attempts=1 if args.single_rule else 3,
+                            parse_attempts=1 if args.single_rule and not cold_start else DRAFT_REPLIES,
                             on_parse_retry=lambda attempt, exc: _phase(
                                 f"cycle {k}/{args.k_max}: drafter reply unparseable "
                                 f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
@@ -2191,6 +2217,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     cycle.setdefault("draft_validation", []).append({
                         "attempt": attempt, "passed": not draft_errors, "errors": draft_errors,
+                        **({"refused": refused} if refused else {}),
                     })
                     if draft_errors:
                         _phase(f"cycle {k}/{args.k_max}: draft {attempt} failed structural "
@@ -2204,7 +2231,8 @@ def main(argv: list[str] | None = None) -> int:
                             "instruction": "The previous edit failed structural validation. "
                                            "Draft a corrected change from the original policy. "
                                            "Return only JSON in the original format.",
-                            "repairs": [writer.REPAIR] if cold_start else _draft_repairs(draft_errors),
+                            "repairs": ([refused[-1] if refused else writer.REPAIR] if cold_start
+                                        else _draft_repairs(draft_errors)),
                         })}]
                         continue
                     if not screen_on:
@@ -2219,12 +2247,19 @@ def main(argv: list[str] | None = None) -> int:
                            f"{'passed' if screen['pass'] else 'failed'} ({screen['reason']})")
                     if screen["pass"] or attempt == draft_attempts:
                         break
+                    broken = _broken_records(screen, attempt)
+                    feedback_text = exp.drafter_screen_message(
+                        screen, k=k, attempt=attempt, attempts=draft_attempts,
+                        shown_ids=(set(cycle["anchor_ids"] + cycle["aligned_anchor_ids"])
+                                   if args.contrastive_drafter else None), broken=broken)
+                    parts = [{"type": "text", "text": feedback_text}]
+                    if live:
+                        exp.append_image_parts(
+                            parts, _load_anchor_images(broken, train_ids=screen_ids, root=ROOT),
+                            provider=drafter_provider, lead=exp.BROKEN_LEAD)
                     messages = messages + [
                         {"role": "assistant", "content": (raw or "")[:12000]},
-                        {"role": "user", "content": exp.drafter_screen_message(
-                            screen, k=k, attempt=attempt, attempts=draft_attempts,
-                            shown_ids=(set(cycle["anchor_ids"] + cycle["aligned_anchor_ids"])
-                                       if args.contrastive_drafter else None))},
+                        {"role": "user", "content": parts if len(parts) > 1 else feedback_text},
                     ]
             finally:
                 # Invalid edits and interrupted screens still incur writer charges.

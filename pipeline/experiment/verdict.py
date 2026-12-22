@@ -1,10 +1,16 @@
 """Decide which of two policies won, by a rule written down before the runs.
 
 The rule and its reasons are in ``docs/graph-vs-tree-rule.md``. One reader
-answers the same final images under two policies. ``compare`` counts the images
-one policy got right and the other wrong, and puts a 95% interval on the change
-in recall and in false alarms. ``decide`` corrects a family of comparisons for
-multiple testing (Holm) and gives each one a verdict.
+answers the same final images under two policies, once or several times.
+``compare`` looks at how often each image was right under each policy, and puts
+a 95% interval on the change in recall and in false alarms. ``decide`` corrects
+a family of comparisons for multiple testing (Holm) and gives each one a
+verdict. The images are the sample. Reading them again makes each image's
+result more exact and never adds to the count.
+
+A judge answers ten images in one request, and in the baseline its answers to
+those ten often changed together. So chance is judged by request: the images of
+one request count as one draw.
 
 A missing answer counts as wrong for the policy that lost it: a miss on a
 positive image, a false alarm on a negative one. Dropping it would let a policy
@@ -12,8 +18,10 @@ gain by failing on hard images.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 import math
+from statistics import fmean
 from typing import Any
 
 ALPHA = 0.05
@@ -23,66 +31,98 @@ _Z95 = 1.959963984540054
 BETTER, WORSE, NO_ANSWER = "better", "worse", "no answer"
 
 
-def exact_p(better: int, worse: int) -> float:
-    """Two-sided exact sign test on the images where the two policies differ."""
-    n = better + worse
-    if n == 0:
-        return 1.0
-    tail = sum(math.comb(n, i) for i in range(min(better, worse) + 1)) / 2**n
-    return min(1.0, 2 * tail)
+Answers = Mapping[str, str | None]
 
 
-def paired_interval(up: int, down: int, n: int) -> tuple[float, float, float]:
-    """The change in a paired rate with its 95% interval: ``(change, low, high)``.
+def flip_p(changes: Iterable[int]) -> float:
+    """Two-sided exact p value for changes that lean one way.
 
-    ``up`` and ``down`` count the images whose rate moved each way out of ``n``.
-    Half an image is added to each cell of the paired table (Agresti and Min,
-    2005), so that zero changes on few images don't give an interval of width 0.
+    If two policies are equally good, each change is as likely to be up as down.
+    The p value is the share of all ways to set the signs whose sum is at least
+    as far from zero as the one seen. For changes of 1 and -1 this is the sign
+    test.
     """
-    if n <= 0:
+    changes = [c for c in changes if c]
+    chance = {0: 1.0}
+    for size, n in Counter(map(abs, changes)).items():
+        grown: defaultdict[int, float] = defaultdict(float)
+        for up in range(n + 1):
+            share = math.comb(n, up) / 2**n
+            for total, p in chance.items():
+                grown[total + size * (2 * up - n)] += p * share
+        chance = grown
+    seen = abs(sum(changes))
+    return min(1.0, math.fsum(p for total, p in chance.items() if abs(total) >= seen))
+
+
+def paired_interval(groups: Iterable[Sequence[float]]) -> tuple[float, float, float]:
+    """The mean change per image with its 95% interval: ``(change, low, high)``.
+
+    Each group holds the changes of images that share a request. Two images are
+    added, half of one moved each way, so that no change on few images doesn't
+    give an interval of width 0. For changes of 1 and -1 on images that stand
+    alone this is Agresti and Min's interval for paired rates (2005).
+    """
+    groups = [group for group in groups if group]
+    n, moved = sum(map(len, groups)), math.fsum(c for group in groups for c in group)
+    if not n:
         raise ValueError("a rate needs at least one image")
-    total, b, c = n + 2, up + 0.5, down + 0.5
-    middle = (b - c) / total
-    half = _Z95 * math.sqrt(max(0.0, (b + c) - (b - c) ** 2 / total)) / total
-    return (up - down) / n, max(-1.0, middle - half), min(1.0, middle + half)
+    total = n + 2
+    middle = moved / total
+    spread = math.fsum((math.fsum(group) - len(group) * middle) ** 2 for group in groups)
+    half = _Z95 * math.sqrt(spread + 1 + 2 * middle**2) / total
+    return moved / n, max(-1.0, middle - half), min(1.0, middle + half)
 
 
-def compare(truth: Mapping[str, str], before: Mapping[str, str | None],
-            after: Mapping[str, str | None], *, positive: str) -> dict[str, Any]:
-    """Policy ``after`` against policy ``before`` on every image in ``truth``."""
+def compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence[Answers], *,
+            positive: str | None, requests: Iterable[Sequence[str]] | None = None) -> dict[str, Any]:
+    """Policy ``after`` against policy ``before`` on every image in ``truth``.
+
+    Each policy brings the same number of readings. ``requests`` lists the images
+    that were asked together. Without it every image stands alone. ``fixed`` and
+    ``broken`` count the images that were right more often and less often. The
+    ``right`` and ``missing`` counts are averages per reading, in whole images.
+    Recall and false alarms need a yes/no task: with ``positive=None`` they are
+    left out.
+    """
     if not truth:
         raise ValueError("no images to compare")
-    for answers in (before, after):
-        if extra := set(answers) - set(truth):
-            raise ValueError(f"{len(extra)} answer(s) are for images outside this set")
-    counts = {side: {"fixed": 0, "broken": 0, "n": 0} for side in ("positive", "negative")}
-    right = {"before": 0, "after": 0}
-    missing = {"before": 0, "after": 0}
-    for image_id, label in truth.items():
-        side = counts["positive" if label == positive else "negative"]
-        side["n"] += 1
-        ok_before, ok_after = before.get(image_id) == label, after.get(image_id) == label
-        right["before"] += ok_before
-        right["after"] += ok_after
-        missing["before"] += before.get(image_id) is None
-        missing["after"] += after.get(image_id) is None
-        side["fixed"] += ok_after and not ok_before
-        side["broken"] += ok_before and not ok_after
-    pos, neg = counts["positive"], counts["negative"]
-    if not pos["n"] or not neg["n"]:
-        raise ValueError("recall and false alarms need images of both kinds")
-    fixed, broken = pos["fixed"] + neg["fixed"], pos["broken"] + neg["broken"]
-    recall = paired_interval(pos["fixed"], pos["broken"], pos["n"])
-    # A negative image that goes wrong is a new false alarm.
-    fpr = paired_interval(neg["broken"], neg["fixed"], neg["n"])
-    keys = ("change", "low", "high")
-    return {
-        "n": len(truth), "right_before": right["before"], "right_after": right["after"],
-        "missing_before": missing["before"], "missing_after": missing["after"],
-        "fixed": fixed, "broken": broken, "p": exact_p(fixed, broken),
-        "recall": {k: round(v, 6) for k, v in zip(keys, recall)},
-        "fpr": {k: round(v, 6) for k, v in zip(keys, fpr)},
+    if not before or len(before) != len(after):
+        raise ValueError("compare the same number of readings of each policy")
+    if any(set(answers) - set(truth) for answers in (*before, *after)):
+        raise ValueError("some answers are for images outside this set")
+    groups = [[i] for i in truth] if requests is None else [list(group) for group in requests]
+    if sorted(i for group in groups for i in group) != sorted(truth):
+        raise ValueError("every image must be in exactly one request")
+    readings = len(before)
+
+    def right(answers: Sequence[Answers], image_id: str) -> int:
+        return sum(reading.get(image_id) == truth[image_id] for reading in answers)
+
+    def per_reading(answers: Sequence[Answers], ok: bool) -> int:
+        return round(fmean(sum((reading.get(i) == truth[i]) if ok else reading.get(i) is None
+                               for i in truth) for reading in answers))
+
+    changes = {i: right(after, i) - right(before, i) for i in truth}
+    out = {
+        "n": len(truth), "readings": readings,
+        "right_before": per_reading(before, True), "right_after": per_reading(after, True),
+        "missing_before": per_reading(before, False), "missing_after": per_reading(after, False),
+        "fixed": sum(c > 0 for c in changes.values()),
+        "broken": sum(c < 0 for c in changes.values()),
+        "gain": round(sum(changes.values()) / readings, 3), "requests": len(groups),
+        "p": flip_p(sum(changes[i] for i in group) for group in groups),
     }
+    if positive is None:
+        return out
+    if len({truth[i] == positive for i in truth}) != 2:
+        raise ValueError("recall and false alarms need images of both kinds")
+    # A negative image that goes wrong is a new false alarm.
+    for rate, kind, sign in (("recall", True, 1), ("fpr", False, -1)):
+        moved = [[sign * changes[i] / readings for i in group if (truth[i] == positive) is kind]
+                 for group in groups]
+        out[rate] = {k: round(v, 6) for k, v in zip(("change", "low", "high"), paired_interval(moved))}
+    return out
 
 
 def holm(p_values: Sequence[float]) -> list[float]:
@@ -99,8 +139,8 @@ def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA
            max_loss: float = MAX_LOSS) -> dict[str, dict[str, Any]]:
     """Give every comparison of one family its verdict, for the ``after`` policy.
 
-    ``better``: more images fixed than broken, adjusted p at or under ``alpha``,
-    and the 95% interval rules out losing ``max_loss`` or more on either rate.
+    ``better``: more images right, adjusted p at or under ``alpha``, and the 95%
+    interval rules out losing ``max_loss`` or more on either rate.
     ``worse``: the same test with the two policies swapped. Everything else is
     ``no answer``, with the reason.
     """
@@ -110,8 +150,8 @@ def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA
     for name, p in zip(names, adjusted):
         row = comparisons[name]
         recall, fpr = row["recall"], row["fpr"]
-        gains = row["fixed"] > row["broken"]
-        if row["fixed"] == row["broken"] or p > alpha:
+        gains = row["gain"] > 0
+        if not row["gain"] or p > alpha:
             verdict, why = NO_ANSWER, "the difference could be chance"
         elif gains and recall["low"] > -max_loss and fpr["high"] < max_loss:
             verdict, why = BETTER, "more images right, and neither rate can have slipped too far"
@@ -124,4 +164,4 @@ def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA
 
 
 __all__ = ["ALPHA", "MAX_LOSS", "BETTER", "WORSE", "NO_ANSWER", "compare", "decide",
-           "exact_p", "holm", "paired_interval"]
+           "flip_p", "holm", "paired_interval"]

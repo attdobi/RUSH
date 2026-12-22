@@ -59,6 +59,13 @@ SYSTEM = (
     "header."
 )
 REPAIR = start_empty.REPAIR
+# The rules behind the labels (scripts/build_hidden_rule.py). Only a finished run's final reading
+# uses them, to show how well a judge does once it is told. No judge or drafter sees them before.
+TRUE_RULES = {
+    "simple": "Flag the image if the digit is a 3, a 5 or an 8. Do not flag any other digit.",
+    "exception": "Flag the image if the digit is a 3, a 5 or an 8 drawn with thin strokes. Do not "
+                 "flag a 3, a 5 or an 8 drawn with thick strokes. Do not flag any other digit.",
+}
 
 
 def parse(raw: str, *, base_dir: Path, reserved: Iterable[str] = ()):

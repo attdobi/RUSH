@@ -53,7 +53,7 @@ Every comparison starts from the simple question, measured in the same run, on t
 
 | Question | Compare | Answer so far |
 | --- | --- | --- |
-| Does growing a graph help? | The graph a run keeps, against the question it started from | **Not yet.** In 12 runs, 17 drafted rules improved their training batch and none passed validation. Together they fixed 28 panel decisions and broke 50 |
+| Does growing a graph help? | The graph a run keeps, against the question it started from | **Not yet.** In 12 runs, 17 drafted rules passed the check on their training batch, most by one image, and none passed validation. Together they fixed 28 panel decisions and broke 50 |
 | Does a tree improve decisions? | A grown tree, against its own model asked the question directly | **No.** Luna: 127 of 200 right with the tree, 164 without. Gemini Decision 2: 100 with, 177 without. Those trees grew from an empty start. GenAI trees now start from the question itself and have no paid result yet |
 | Which is better, the graph or the tree? | Both on the same images with the same reader | **Open.** In round one, with Gemini reading both, the graph got 173 and the tree 158. The simple question got 162 from that same judge and 172 to 174 through the Decisions APIs |
 
@@ -150,7 +150,7 @@ When there is little data, the prior decides. A rule that comes with a mechanism
 
 ## Experiments
 
-**Agreed on 22 December, in this order.** None had started when this was written. [EXPERIMENTS.md](../EXPERIMENTS.md) and [HANDOFF.md](../HANDOFF.md) hold the current state.
+**Agreed on 22 December, in this order.** The [baseline is done](../EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). [HANDOFF.md](../HANDOFF.md) holds the current state of the others.
 
 | Run | What it does | What it says about this page |
 | --- | --- | --- |

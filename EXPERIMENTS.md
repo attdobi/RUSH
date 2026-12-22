@@ -4,6 +4,27 @@
 
 **[Results report for 20 to 22 December](docs/RESULTS-2026-12-22.md)** · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Standard growth protocol and diagram](docs/standard-growth.md) · [Round-one run log](EXPERIMENTS-AND-LEARNINGS.md) · [Handoff](HANDOFF.md)
 
+## Baseline on 1,000 images · 22 December 2026
+
+**The simple question alone, on 1,000 fresh validation images per dataset.** The three judges answered it twice, the two Decisions models once. This is the score a graph or a tree has to beat, for the same reader. Study `study-20261222T184124-daeee0`, on the site under Run, "Agreed studies". Cost $3.29.
+
+| Reader | Photos right, of 1,000 | AI images caught | Real photos flagged | Digits right, of 1,000 |
+|---|---:|---:|---:|---:|
+| Haiku 5.5 | 950, then 952 | 97.6% | 7.6% | 863, then 866 |
+| Majority of the three judges | 947, then 948 | 93.8% | 4.4% | 955, then 959 |
+| GPT-6 Luna | 886, then 867 | 81.4%, then 77.6% | 4.2% | 965, then 970 |
+| Gemini Decision 2 | 879 | 80.6% | 4.8% | 945 |
+| Gemini 3.5 Flash-Lite | 853, then 863 | 83.8% | 12.8% | 949, then 952 |
+| Luna through the Decisions API | 854 | 71.2% | 0.4% | 866 |
+
+Single rates are from the first reading.
+
+- **Answers move by chance.** Luna changed 73 of its 1,000 photo answers when it was asked again, 27 for the better and 46 for the worse. All of the imbalance was on AI images. The changes came in clusters: some requests of ten images had several, most had none or one. The final test of the growth studies is built around this ([how the winner is decided](docs/graph-vs-tree-rule.md)).
+- **There is something to learn for Luna.** It got 87 photos wrong both times, 72 of them AI images it missed. The three-judge majority got 40 wrong both times.
+- **Two photos have no Gemini answer.** Google refuses them. They count as wrong for Gemini.
+
+These are validation images, so later runs will choose rules on them. They are not a final test.
+
 ## MNIST tree status · 22 December 2026
 
 [Tree growth now supports a direct ten-way root](docs/standard-growth.md#mnist-tree-growth). Each of the ten answers can acquire a yes/no refinement. A five-step offline rehearsal used the strict 200 training and 200 validation roles and zero benchmark items. A separate planted-error test learned a split below one digit and exercised the gate and rechecks. These checks establish that routing and learning work on synthetic answers. Neither measures model quality.

@@ -61,6 +61,8 @@ SIMPLE = final_reading.SIMPLE
 DIRECT_UNANSWERED = 6
 # What a study repeats from its final reading. The rest is in the reading's own record.
 FINAL_FIELDS = ("primary_reader", "policies", "verdicts", "cutoff", "against_tuned_cutoff")
+# These have one entry per reader. The study keeps the primary reader's.
+PRIMARY_FIELDS = ("comparisons", "same_question_twice")
 
 
 class StudyStopped(RuntimeError):
@@ -152,6 +154,7 @@ def final_command(step: dict, plan: Path, manifest: Path, *, policies: dict[str,
         argv += ["--policy", f"{name}={key}"]
     for path in tune:
         argv += ["--tune-votes", str(path)]
+    argv += step.get("options", [])
     return argv + ([*_paid(live), "--max-cost-usd", f"{budget:.4f}"] if live else [])
 
 
@@ -159,12 +162,15 @@ def final_command(step: dict, plan: Path, manifest: Path, *, policies: dict[str,
 
 
 def _row(area: str, reader: str, rates: dict, *, n: int, right: int, unanswered: int,
-         reading: int = 1, changed: int | None = None, policy: str = SIMPLE,
+         reading: int = 1, readings: int = 1, changed: int | None = None, policy: str = SIMPLE,
          images: str = "validation") -> dict:
-    """An image without an answer is never right. In a graph run, a judge's rates leave it out."""
-    return {"area": area, "policy": policy, "reader": reader, "reading": reading, "n": n,
-            "right": right, "recall": rates["recall"], "fpr": rates["fpr"], "changed": changed,
-            "unanswered": unanswered, "images": images}
+    """An image without an answer is never right. In a graph run, a judge's rates leave it out.
+
+    ``readings`` says how many readings the numbers are the average of.
+    """
+    return {"area": area, "policy": policy, "reader": reader, "reading": reading,
+            "readings": readings, "n": n, "right": right, "recall": rates["recall"],
+            "fpr": rates["fpr"], "changed": changed, "unanswered": unanswered, "images": images}
 
 
 def _right(metrics: dict) -> int:
@@ -205,6 +211,7 @@ def final_rows(record: dict) -> list[dict]:
             record["area"], row["reader"], row, n=row["n"], right=row["right"],
             unanswered=row["missing"], images="final",
             policy=SIMPLE if again else row["policy"], reading=2 if again else 1,
+            readings=row["readings"],
             changed=record["changed_on_second_reading"].get(row["reader"]) if again else None))
     return rows
 
@@ -253,7 +260,7 @@ class Runner:
                  resume: str | None = None) -> None:
         self.study, self.plans, self.live, self.archives = study, plans, live, list(archives)
         self.child: subprocess.Popen | None = None
-        self.stopping = False
+        self.stopping = self.at_limit = False
         study_id = (resume
                     or f"study-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}")
         self.folder = ROOT / "data" / "studies" / study_id
@@ -374,7 +381,13 @@ class Runner:
         record["cost_usd"], record["spend"] = state["spend"]["total_usd"], state["spend"]
         if state["cycles"] and "id" in step:
             record["growth"] = growth_block(state)
+        self._note_limit(state)
         return code
+
+    def _note_limit(self, state: dict) -> None:
+        """Whether this step stopped because it had spent all it may. A tree says so in its status."""
+        self.at_limit = (state.get("stop_reason") == "cost_cap"
+                         or state.get("status") == "stopped_budget")
 
     def _judges(self, step: dict, budget: float, record: dict) -> int:
         plan, manifest = self._files(step)
@@ -436,8 +449,11 @@ class Runner:
         state = _read(ROOT / "data" / "final-readings" / key / "final.json")
         record["records"] = [{"kind": "final", "id": key}]
         record["cost_usd"], record["spend"] = state["cost_usd_total"], state["spend"]
-        record["final"] = {name: state.get(name) for name in FINAL_FIELDS}
+        record["final"] = {
+            **{name: state.get(name) for name in FINAL_FIELDS},
+            **{name: state[name].get(state["primary_reader"]) for name in PRIMARY_FIELDS}}
         self.state["results"] += final_rows(state)
+        self._note_limit(state)
         return code
 
     # ---- the whole study ---------------------------------------------------
@@ -465,7 +481,8 @@ class Runner:
                 for row in self.state["results"][rows:]:
                     row.update(step=index, **{key: step[key] for key in ("group",) if key in step})
                 if code:
-                    raise StudyStopped("canceled" if self.stopping else "step_failed")
+                    raise StudyStopped("canceled" if self.stopping else
+                                       "cost_cap" if self.at_limit else "step_failed")
                 record.update(status="completed", finished_at=_now())
                 self.write()
             self.state["status"] = "completed"

@@ -178,6 +178,29 @@ def test_reasks_allow_feedback_but_reject_swapped_pixels_and_new_attachments():
     assert len(seen) == 2
 
 
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_a_redraft_may_add_pictures_of_training_images_only(provider):
+    messages, _ = _messages(provider)
+    calls = []
+
+    def ask(rows, images=None, **written):
+        told = {"broken_samples": rows, **written}
+        parts = [{"type": "text", "text": json.dumps(told)}]
+        exp.append_image_parts(parts, [_image(r) for r in (rows if images is None else images)],
+                               provider=provider, lead=exp.BROKEN_LEAD)
+        checked = guard_drafter_retries(lambda turns, **_: calls.append(turns), messages, train_ids=TRAIN)
+        checked(messages + [{"role": "user", "content": parts}])
+
+    broken = ALIGNED[:2]
+    ask(broken)
+    assert len(calls) == 1
+    outside = _row("h", YES, [NO])
+    for rows, images in (([outside], None), (broken, broken[:1]), (broken, broken[::-1]), ([], [outside])):
+        with pytest.raises(ValueError, match="changed after packet validation"):
+            ask(rows, images)
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize("selection", ["focused", "scaled"])
 def test_cli_preserves_historical_default_and_rejects_incompatible_modes(capsys, monkeypatch, selection):
     monkeypatch.setattr(worker, "signal", Mock())

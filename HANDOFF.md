@@ -29,13 +29,13 @@ The project owner approved four experiments, run in this order and shown on the 
 
 **Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status, 19:30 UTC on 22 December.**
+**Status, 20:10 UTC on 22 December.**
 
 | Experiment | State |
 | --- | --- |
-| 1. Baseline | Started at 18:41 UTC. The digits are done. The photos stopped at 18:47 because Gemini refused two of them. The fix is in the release that was approved at 19:24, and the same study continues with it |
-| 2. Hidden rule | Built on `claude/project-thread-whtpy4`, not live. It needs the next release |
-| 3. MNIST growth | Built there too, not live. Waits for the design review |
+| 1. Baseline | **Done** at 19:34 UTC for $3.29, and live on the site. [Results](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). On photos Luna got 886 of 1,000 right and the three-judge majority 947. Luna changed 73 answers when asked again |
+| 2. Hidden rule | Built on `claude/project-thread-whtpy4`, not live. The design review cleared it. It needs the next release, which the owner approves by build |
+| 3. MNIST growth | Built there too, not live. Waits for the rest of the design review's points, listed in the notes log |
 | 4. GenAI growth | The same |
 
 Each study is one start with its steps in `scripts/studies.json`. It ends with a reading of fresh images by all five models (`scripts/run_final_reading.py`). All three growth studies ran to the end in a rehearsal of the paid path with stand-in models. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
@@ -410,3 +410,29 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Unequal checks.** A design review found that graph drafts had to keep recall and FPR within tolerance on the training images, while tree questions only had to split them well. A broad tree question therefore reached the gate, failed there and used up its step. The trees in these studies now pass the same check (`--training-screen on`). This changed [the rule page](docs/graph-vs-tree-rule.md) before any growth run.
 - **Saved for the site.** A completed final reading writes every answer to `answers.json`.
 - **Left.** The second release, then the hidden-rule study. The two growth studies wait for the rest of the design review. Results go into EXPERIMENTS.md and the hypothesis table in the priors document.
+
+### 22 December 2026 · Baseline done, design review in, graph and tree made equal
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. The only paid calls were the baseline's, $3.29.
+
+**The design review** ran in the thread "Review graph and tree growth design" and is a Claude Doc in the project's library, "RUSH design review before the growth runs". It read the code at `e7a7f5a` and recounted the December runs. Its main finding: the December drafts did not overfit. Over 84 checks on training images they fixed 39 and broke 35. Answers move by chance, the training check passes a one-image margin, and the three-judge panel had almost nothing left to learn. We take all its points.
+
+| Point | What we do | Status |
+| --- | --- | --- |
+| 1. Two controls in the GenAI final reading: a neutral rule, and a tree that repeats the question | Luna reads both five times | Before runs 3 and 4 |
+| 2. The tuned cutoff leaves the gate's FPR limit | Tune it within that limit, and test against it in writing | Before runs 3 and 4 |
+| 3. A gain in recall with a small rise in FPR ends as "no answer" | The owner decides how to report it | Asked |
+| 4. The rule page said "the same" where the code differed | Same training images in each step, same wording rules, 8 and 8 example images for the yes/no trees, and a tree step stops at its first question that passes | Built |
+| 5. Kept rules cannot be compared between the two | Said on the rule page | Done |
+| 6. Count a changed answer only when it repeats | In the training check and at the gate, for both | Before runs 3 and 4 |
+| 7. Show the drafter confirmed facts | Pictures of the images its draft broke are built. Only mistakes that repeat, and the text of earlier rules, come next | Partly built |
+| 8. The drafter hardly reasons | "medium" reaches the API, but the model spent about 8 reasoning tokens per draft. Both arms now send high effort, with room for 25,000 tokens | Built |
+
+**Also in this change.**
+
+- **Five readings.** Luna reads each policy five times in the final test, because it changes 7% of its answers from one reading to the next. Chance is counted by request of ten images: in the baseline, changes came in clusters. `pipeline/experiment/verdict.py` has the test, and [the rule page](docs/graph-vs-tree-rule.md) what it can detect.
+- **The true rule.** In the hidden-rule test Luna also reads the rule behind the labels. That separates "the loop did not find it" from "the reader cannot apply it".
+- **The simple question against itself.** Every final reading runs the same test on two readings of the same question. A small p value means that whole readings drift.
+- **A study that runs out of money** now says so (`cost_cap`), also when a tree or a final reading was the step that stopped.
+
+**Left.** The second release, then the hidden-rule study. Points 1, 2, 6 and 7 before the two growth studies.

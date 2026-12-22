@@ -215,9 +215,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "among images of the same shape and source (default off; "
                          "pipeline/experiment/cue_bank.py).")
     ap.add_argument("--training-screen", choices=["off", "on"], default="off",
-                    help="Tree mode: before the gate, a question must fix more of the training "
-                         "images seen so far than it breaks and keep recall and FPR within the "
-                         "gate's tolerance, as a graph draft must (default off).")
+                    help="Tree mode, on for a tree that is compared with a graph: before the "
+                         "gate, a question must fix more of the training images seen so far "
+                         "than it breaks and keep recall and FPR within the gate's tolerance, "
+                         "as a graph draft must. The steps also use the graph's training "
+                         "images and wording rules, and a reply refused for its wording is "
+                         "asked again without using a draft (default off).")
+    ap.add_argument("--redraft-images", type=int, default=0, metavar="N",
+                    help="With --training-screen on: after a question fails, show the drafter up "
+                         "to N training images it broke and has not seen (default 0).")
+    ap.add_argument("--examples-per-class", type=int, default=TreeConfig.examples_per_class,
+                    metavar="N", help="Tree mode: images shown to the drafter for each class at "
+                    "the leaf (default %(default)s).")
     ap.add_argument("--question-bank", type=Path, default=None,
                     help="Tree mode: questions tested at every leaf next to the drafter's "
                          "(JSON list, cue_bank.json of an earlier run, a saved tree, or one "
@@ -311,6 +320,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help=f"Writes the candidate questions (default {TREE_DRAFTER_MODEL}, "
                          "the drafter of every tree run so far; the graph loop's "
                          "default differs).")
+    ap.add_argument("--drafter-effort", choices=["low", "medium", "high", "xhigh"],
+                    default=None,
+                    help="Reasoning effort for an OpenAI drafter, overriding the effort its id "
+                         "pins (default: the id's).")
     ap.add_argument("--drafter-context", choices=["text_only", "text_and_images"],
                     default=None,
                     help="text_and_images (default since 2026-12-20; text_only for a "
@@ -401,6 +414,9 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["shortcut_check"] = getattr(args, "shortcut_check", None) or "off"
         drafter_fix["question_bank"] = tuple(getattr(args, "question_bank_texts", None) or ())
         drafter_fix["training_screen"] = getattr(args, "training_screen", None) or "off"
+        drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
+        drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
+                                             or TreeConfig.examples_per_class)
     candidates = _mode_default(args.candidates, 3, 8)
     extra: dict[str, Any] = {}
     cls: type[TreeConfig] = TreeConfig
@@ -415,6 +431,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
     return cls(
         **extra,
         area=args.area, models=models, seed=seed, drafter_model=args.drafter_model,
+        drafter_effort=getattr(args, "drafter_effort", None),
         **drafter_fix,
         k_max=args.k_max, batch_n=args.batch_n, candidates=candidates,
         refine_rounds=args.refine_rounds, carry_over=carry_over,

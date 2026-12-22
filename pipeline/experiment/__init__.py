@@ -41,6 +41,7 @@ vote), on both train and validation (gate): accuracy, F1, precision, recall, FPR
 """
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -2226,12 +2227,27 @@ def screen_draft_rule(
     }
 
 
+def pick_broken(bad_ids: Iterable[str], truth: dict[str, str], *, shown: Iterable[str],
+                limit: int, seed: int, k: int, attempt: int) -> list[str]:
+    """Up to ``limit`` training images a draft broke and its drafter has not seen.
+
+    A seeded draw that takes turns between the classes. Both arms use it.
+    """
+    fresh = sorted(set(bad_ids) - set(shown))
+    random.Random(f"{seed}:broken:{k}:{attempt}").shuffle(fresh)
+    by_class = [[i for i in fresh if truth[i] == label] for label in sorted({truth[i] for i in fresh})]
+    turns = itertools.chain.from_iterable(itertools.zip_longest(*by_class))
+    return [i for i in turns if i is not None][:limit]
+
+
 def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
-                           attempts: int, shown_ids: set[str] | None = None) -> str:
+                           attempts: int, shown_ids: set[str] | None = None,
+                           broken: list[dict[str, Any]] | None = None) -> str:
     """The redraft request after a draft failed its training screen: a JSON
     user turn (the drafter's packets are JSON) with the measured numbers and
     which images each way, so the drafter can keep what helped and narrow
-    what broke correct calls."""
+    what broke correct calls. ``broken`` holds the misalignment records, under
+    this draft, of images it broke that the drafter has not seen."""
     result = {
         key: screen.get(key) for key in (
             "pass", "reason", "flips_good", "flips_bad", "good_ids", "bad_ids",
@@ -2268,7 +2284,12 @@ def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
             "moved, make the boundary concrete and observable or edit the node "
             "the judges cite. Reply with the complete revised edit in the same "
             "JSON format as before; it replaces your previous edit."
+            + (" broken_samples are some of the bad_ids you have not seen yet, with the "
+               "judges' answers under your edit. Their images follow. Say what sets them "
+               "apart from the images your edit fixed." if broken else "")
         ),
+        **({"broken_samples": [_anchor_sample_block(row, brief_evidence=True) for row in broken]}
+           if broken else {}),
     }, sort_keys=True)
 
 
@@ -2326,7 +2347,10 @@ def _anchor_sample_block(anchor: dict[str, Any], *, label_only: bool = False,
     }
 
 
-def _append_image_parts(
+BROKEN_LEAD = "The images your edit broke follow, in the order of broken_samples."
+
+
+def append_image_parts(
     parts: list[dict[str, Any]], images: list[dict[str, Any]], *,
     provider: str, lead: str,
 ) -> None:
@@ -2513,7 +2537,7 @@ def build_drafter_messages(
         stable_part,
         {"type": "text", "text": json.dumps(volatile_payload, indent=2)},
     ]
-    _append_image_parts(
+    append_image_parts(
         parts, anchor_images or [], provider=provider,
         lead=("The MISALIGNED anchor images follow, in order. Check each image against the "
               "votes and reference label. Preserve correct votes." if label_only else
@@ -2521,7 +2545,7 @@ def build_drafter_messages(
               "wrong. Preserve any correct votes. Look at each: the visual evidence outranks any "
               "judge's justification."),
     )
-    _append_image_parts(
+    append_image_parts(
         parts, aligned_images or [], provider=provider,
         lead=("The ALIGNED anchor images follow — the panel classified these "
               "CORRECTLY. Use them as positive references; your edit must not "

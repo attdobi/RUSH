@@ -1,4 +1,6 @@
 """The winner rule for graph, tree and simple question."""
+from math import comb
+
 import pytest
 
 from pipeline.experiment import verdict as v
@@ -27,15 +29,24 @@ def make(n=500, fixed_pos=0, broken_pos=0, fixed_neg=0, broken_neg=0, wrong_pos=
 
 
 def one(**changes):
-    row = v.compare(*make(**changes), positive=AI)
-    return v.decide({"x": row})["x"]
+    truth, before, after = make(**changes)
+    return v.decide({"x": v.compare(truth, [before], [after], positive=AI)})["x"]
 
 
-def test_exact_p():
-    assert v.exact_p(0, 0) == 1
-    assert v.exact_p(5, 0) == pytest.approx(0.0625)
-    assert v.exact_p(0, 6) == pytest.approx(0.03125)
-    assert v.exact_p(4, 4) == 1
+def test_flip_p_is_the_sign_test_for_single_readings():
+    def sign_test(up, down):
+        n = up + down
+        return min(1, 2 * sum(comb(n, i) for i in range(min(up, down) + 1)) / 2**n)
+
+    for up, down in ((0, 0), (5, 0), (0, 6), (4, 4), (27, 46), (300, 240)):
+        assert v.flip_p([1] * up + [-1] * down + [0] * 9) == pytest.approx(sign_test(up, down))
+
+
+def test_flip_p_weighs_an_image_by_how_far_it_moved():
+    # Of the 8 ways to set the signs of 5, 1 and 1, only the two extremes reach 7.
+    assert v.flip_p([5, 1, 1]) == pytest.approx(2 / 8)
+    # 3 is reached or passed by every way to set these signs.
+    assert v.flip_p([5, -1, -1]) == 1
 
 
 def test_counts_and_rates():
@@ -49,7 +60,7 @@ def test_counts_and_rates():
 
 def test_swapping_the_policies_swaps_the_verdict():
     truth, before, after = make(fixed_pos=40, broken_pos=5, fixed_neg=3, broken_neg=1)
-    back = v.decide({"x": v.compare(truth, after, before, positive=AI)})["x"]
+    back = v.decide({"x": v.compare(truth, [after], [before], positive=AI)})["x"]
     assert back["verdict"] == v.WORSE
 
 
@@ -69,27 +80,78 @@ def test_missing_answers_count_as_wrong():
     truth, before, after = make()
     after["r400"] = None
     del after["a400"]
-    row = v.compare(truth, before, after, positive=AI)
+    row = v.compare(truth, [before], [after], positive=AI)
     assert row["broken"] == 2 and row["missing_after"] == 2
     assert row["fpr"]["change"] == pytest.approx(.002)
 
 
-def test_rejects_answers_from_another_set():
+def test_rejects_what_cannot_be_compared():
     truth, before, after = make()
-    with pytest.raises(ValueError):
-        v.compare(truth, before, {**after, "other": AI}, positive=AI)
-    with pytest.raises(ValueError):
-        v.compare({"a": AI}, {}, {}, positive=AI)
+    for wrong in (dict(after=[{**after, "other": AI}]), dict(after=[after, after]), dict(before=[]),
+                  dict(truth={"a": AI}, before=[{}], after=[{}]), dict(truth={})):
+        with pytest.raises(ValueError):
+            v.compare(**{**dict(truth=truth, before=[before], after=[after], positive=AI), **wrong})
+
+
+def test_more_readings_tell_a_lasting_change_from_chance():
+    """40 images waver in both policies. The new one also gets 12 images right that were always wrong."""
+    truth, before, after = make(wrong_pos=52, fixed_pos=12)
+    # Images 12 to 51 waver: right in half of the readings, each with its own turn.
+    def readings(answers):
+        return [{**answers, **{f"a{i}": AI if (i + turn) % 2 else REAL for i in range(12, 52)}}
+                for turn in range(4)]
+
+    row = v.compare(truth, readings(before), readings(after), positive=AI)
+    assert (row["readings"], row["fixed"], row["broken"], row["gain"]) == (4, 12, 0, 12)
+    assert row["right_after"] - row["right_before"] == 12 and row["p"] < .001
+    assert row["recall"]["change"] == pytest.approx(12 / 500)
+    # The number of readings is never taken for a number of images.
+    once = v.compare(truth, readings(before)[:1], readings(after)[:1], positive=AI)
+    assert once["p"] == pytest.approx(row["p"]) and once["recall"] == row["recall"]
+
+
+def test_images_of_one_request_are_one_draw():
+    """30 images fixed and 10 broken look sure if each stands alone, and not if they moved by tens."""
+    truth, before, after = make(fixed_pos=30, broken_pos=10)
+    names = sorted(truth, key=lambda i: (i[0], int(i[1:])))
+    tens = [names[i:i + 10] for i in range(0, len(names), 10)]
+    alone = v.compare(truth, [before], [after], positive=AI)
+    asked = v.compare(truth, [before], [after], positive=AI, requests=tens)
+    assert alone["p"] < .01 and asked["p"] == pytest.approx(10 / 16)
+    assert (alone["requests"], asked["requests"]) == (1000, 100) and asked["gain"] == alone["gain"] == 20
+    assert asked["recall"]["change"] == alone["recall"]["change"]
+    assert asked["recall"]["low"] < 0 < alone["recall"]["low"]
+    # Spread over the requests, the same changes are as sure as before.
+    spread = [names[i::100] for i in range(100)]
+    asked = v.compare(truth, [before], [after], positive=AI, requests=spread)
+    assert asked["p"] < .01
+    for wrong in (tens[1:], tens + [["a0"]]):
+        with pytest.raises(ValueError, match="exactly one request"):
+            v.compare(truth, [before], [after], positive=AI, requests=wrong)
+
+
+def test_digits_have_counts_and_no_rates():
+    row = v.compare({"a": "3", "b": "5"}, [{"a": "3"}], [{"a": "3", "b": "5"}], positive=None)
+    assert row["fixed"] == 1 and row["missing_before"] == 1 and "recall" not in row
 
 
 def test_holm():
     assert v.holm([.01, .04, .03]) == pytest.approx([.03, .06, .06])
     assert v.holm([]) == []
-    rows = {name: {"p": p, "fixed": 9, "broken": 1, "recall": {"low": 0, "high": .1},
+    rows = {name: {"p": p, "gain": 8, "recall": {"low": 0, "high": .1},
                    "fpr": {"low": -.1, "high": 0}} for name, p in (("a", .02), ("b", .03), ("c", .9))}
     assert [r["verdict"] for r in v.decide(rows).values()] == [v.NO_ANSWER] * 3
 
 
 def test_interval_has_width_without_changes():
-    change, low, high = v.paired_interval(0, 0, 500)
+    change, low, high = v.paired_interval([[0]] * 500)
     assert change == 0 and -.03 < low < 0 < high < .03
+
+
+def test_interval_for_images_that_stand_alone_is_agresti_and_mins():
+    up, down, n = 27, 9, 400
+    change, low, high = v.paired_interval([[1]] * up + [[-1]] * down + [[0]] * (n - up - down))
+    b, c, total = up + .5, down + .5, n + 2
+    half = 1.959964 * (b + c - (b - c) ** 2 / total) ** .5 / total
+    assert change == pytest.approx(18 / 400)
+    assert (low, high) == (pytest.approx((b - c) / total - half), pytest.approx((b - c) / total + half))

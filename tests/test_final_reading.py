@@ -8,6 +8,8 @@ import pytest
 from pipeline.experiment import final_reading as final
 from pipeline.experiment import judge_pass
 from pipeline.experiment import start_flag
+from pipeline.manifest import load_policy_markdown
+from pipeline.providers import kg_label
 from pipeline.experiment.spend import Spend
 from pipeline.experiment.split_plan import plan_fingerprint, plan_summary
 from pipeline.scoring.tasks import FLAG_BINARY, MNIST_MULTICLASS
@@ -17,7 +19,7 @@ from scripts.run_tree_experiment import simple_binary_tree
 
 LUNA, GEMINI, HAIKU = cli.PANEL
 AREA = start_flag.AREA
-N = 40
+N = 100
 
 
 def test_a_missing_answer_is_wrong_on_both_sides():
@@ -42,6 +44,37 @@ def test_cutoff_takes_the_best_balance_and_stays_near_the_middle():
     scores = final.judge_scores(votes, FLAG_BINARY, LUNA)
     assert scores == {"a": pytest.approx(.3)}
     assert final.at_cutoff(scores, .25, FLAG_BINARY) == {"a": "flag"}
+
+
+def test_a_row_is_the_average_of_its_readings():
+    truth = {"a": "flag", "b": "flag", "c": "no_flag", "d": "no_flag"}
+    right = dict(truth)
+    once = [("simple question", LUNA, right), ("graph", LUNA, right)]
+    again = [("simple question", LUNA, {**right, "a": "no_flag"}), ("graph", LUNA, right)]
+    out = final.summarize(truth, once + again, task=FLAG_BINARY, primary=LUNA)
+    simple, graph = out["results"]
+    assert (simple["readings"], simple["right_each"], simple["right"], simple["recall"]) == (2, [4, 3], 4, .75)
+    assert graph["right_each"] == [4, 4]
+    assert (simple["recall_each"], simple["fpr_each"]) == ([1, .5], [0, 0])
+    asked = out["comparisons"][LUNA]["graph against simple question"]
+    assert (asked["readings"], asked["fixed"], asked["broken"], asked["gain"]) == (2, 1, 0, .5)
+    # Stopped after the first graph reading: one reading of each is compared.
+    asked = final.summarize(truth, once + again[:1], task=FLAG_BINARY)["comparisons"][LUNA]
+    assert asked["graph against simple question"]["readings"] == 1
+
+
+def test_a_judges_changes_count_by_request_and_the_question_is_checked_against_itself():
+    truth = {"a": "flag", "b": "flag", "c": "no_flag", "d": "no_flag"}
+    missed = dict.fromkeys(truth, "no_flag")
+    readings = [(policy, reader, answers) for reader in (LUNA, "decisions/x") for policy, answers in (
+        (final.SIMPLE, missed), (final.SIMPLE_AGAIN, truth), ("graph", truth))]
+    out = final.summarize(truth, readings, task=FLAG_BINARY, primary=LUNA,
+                          requests={LUNA: [["a", "b"], ["c", "d"]]})
+    judge, api = (out["comparisons"][r]["graph against simple question"] for r in (LUNA, "decisions/x"))
+    assert (judge["requests"], judge["p"]) == (2, 1) and (api["requests"], api["p"]) == (4, .5)
+    twice = out["same_question_twice"][LUNA]
+    assert (twice["fixed"], twice["broken"], twice["requests"]) == (2, 0, 2)
+    assert out["changed_on_second_reading"][LUNA] == 2
 
 
 def test_a_walk_with_an_unanswered_question_has_no_label():
@@ -109,7 +142,7 @@ def world(tmp_path, monkeypatch):
             folder.mkdir(parents=True)
             wanted = arg(argv, "--sample-ids").split(",")
             rows = [dict(image_id=i, model_id=m, labeler_id=m, confidence=.8, justification="a cue",
-                         label=answer(i, arg(argv, "--policy-version") == "v1.1"),
+                         label=answer(i, arg(argv, "--policy-version") != "v0.0"),
                          prompt_version="kg-brief-v1",
                          policy_graph_version=f"{AREA}.{arg(argv, '--policy-version')}")
                     for m in models for i in wanted]
@@ -122,7 +155,7 @@ def world(tmp_path, monkeypatch):
             folder = tmp_path / "data/tree-experiments" / arg(argv, "--experiment-id")
             (folder / "traces").mkdir(parents=True)
             (folder / "traces/gate-t0.jsonl").write_text("".join(json.dumps(dict(
-                image_id=i, model_id=m, label=answer(i, int(i[-2:]) < 30), n_defaulted=0, path=[]))
+                image_id=i, model_id=m, label=answer(i, int(i[-2:]) < 75), n_defaulted=0, path=[]))
                 + "\n" for m in models for i in ids["final"]))
             spend = Spend()
             spend.add(step=0, stage="start", role="router", model_id=models[0], cost_usd=.2)
@@ -170,8 +203,12 @@ def test_five_readers_three_policies_one_verdict(world):
     assert state["cutoff"] == {"cutoff": pytest.approx(.4), "tuned_on": N,
                                "rule": "largest recall minus FPR on training images"}
     assert state["changed_on_second_reading"][LUNA] == 0
-    # Three judge passes at $0.30, two tree walks at $0.20, 160 direct calls.
-    assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .16)
+    # Judges read ten images in a request, Decisions models one.
+    assert {reader: rows["graph against simple question"]["requests"]
+            for reader, rows in state["comparisons"].items()} == {
+                **dict.fromkeys(cli.PANEL, N // 10), **dict.fromkeys(cli.DECISIONS, N)}
+    # Three judge passes at $0.30, two tree walks at $0.20, 400 direct calls.
+    assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4)
     assert {row["stage"] for row in state["spend"]["rows"]} == {"final"}
     assert str(world["root"]) not in json.dumps(state)
 
@@ -182,10 +219,46 @@ def test_a_completed_reading_keeps_every_answer(world):
     saved = json.loads((folder / "answers.json").read_text())
     assert saved["schema"] == "rush.final-answers/1"
     assert len(saved["images"]) == len(saved["truth"]) == N
-    rows = {(r["policy"], r["reader"]): r["right"] for r in state["results"]
+    rows = {(r["policy"], r["reader"]): r["right_each"] for r in state["results"]
             if r["policy"] != final.TUNED}
-    assert rows == {(c["policy"], c["reader"]): sum(a == t for a, t in zip(
-        c["answers"], saved["truth"], strict=True)) for c in saved["columns"]}
+    columns = {}
+    for c in saved["columns"]:
+        columns.setdefault((c["policy"], c["reader"]), []).append(
+            sum(a == t for a, t in zip(c["answers"], saved["truth"], strict=True)))
+        assert c["reading"] == len(columns[c["policy"], c["reader"]])
+    assert rows == columns
+
+
+def test_the_primary_reader_reads_again_and_starts_each_walk_afresh(world):
+    code, state = world["go"]("--max-cost-usd", "9", "--readings", "3", "--true-rule", "simple")
+    assert code == 0 and state["primary_readings"] == 3
+    readings = {(r["policy"], r["reader"]): r["readings"] for r in state["results"]}
+    mine = {policy: n for (policy, reader), n in readings.items() if reader == LUNA}
+    assert mine == dict.fromkeys((final.SIMPLE, final.SIMPLE_AGAIN, "graph", "tree", final.TUNED,
+                                  final.TRUE_RULE), 3)
+    assert {n for (_, reader), n in readings.items() if reader != LUNA} == {1}
+    assert all(row["readings"] == 3 for row in state["verdicts"].values())
+    assert set(state["verdicts"]) == set(final.MAIN)
+    # Each walk of the tree starts from its own second reading.
+    walks = [c[c.index("--root-answers") + 1] for c in world["calls"] if "--root-answers" in c]
+    seconds = [run["ids"][0] for run in state["runs"] if run["policy"] == final.SIMPLE_AGAIN]
+    assert [Path(path).parent.name for path in walks] == seconds and len(set(seconds)) == 3
+
+
+def test_the_true_rule_is_read_like_a_learned_rule_and_only_by_the_primary_reader(world):
+    _, state = world["go"]("--max-cost-usd", "5", "--true-rule", "exception")
+    (call,) = [c for c in world["calls"] if "--policy-dir" in c and c[0] == judge_pass.SCRIPT]
+    folder = Path(call[call.index("--policy-dir") + 1])
+    assert kg_label.learned_rules(load_policy_markdown(folder), AREA) == [start_flag.TRUE_RULES["exception"]]
+    assert call[call.index("--models") + 1] == LUNA and "--policy-version" not in call
+    assert call[call.index("--policy-graph-version-label") + 1] == f"{AREA}.true-rule"
+    assert [r["reader"] for r in state["results"] if r["policy"] == final.TRUE_RULE] == [LUNA]
+    assert final.TRUE_RULE not in " ".join(state["verdicts"])
+
+
+def test_only_a_judge_can_read_again(world):
+    assert world["go"]("--max-cost-usd", "5", "--readings", "2", "--primary", "someone")[0] == 2
+    assert not world["calls"]
 
 
 def test_judges_start_the_tree_from_their_second_reading(world):
