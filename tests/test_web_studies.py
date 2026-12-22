@@ -71,6 +71,11 @@ def test_not_ready_or_already_running(web_server, plans, launched, monkeypatch):
     monkeypatch.setattr(run_registry.RunRegistry, "list_jobs",
                         lambda self, running_only=False: [{"kind": "experiment"}])
     assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "run_in_flight"
+    held = [{**studies.definitions()[0], "waits_for": "the review"}]
+    with monkeypatch.context() as patch:
+        patch.setattr(studies, "definitions", lambda: held)
+        assert _request(web_server, "GET", PATH.removesuffix("/start"))[1]["studies"][0]["waits_for"] == "the review"
+        assert "waits for the review" in _start(web_server, study="baseline", allow_spend=True)[1]["error"]["message"]
     (plans / "m.jsonl").unlink()
     assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "study_not_ready"
     assert not launched and not studies.ready(studies.definitions()[0])

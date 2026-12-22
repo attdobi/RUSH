@@ -550,6 +550,7 @@ def _append_agent_cost(
                 cached_input_tokens=row.get("cached_input_tokens"),
                 cache_creation_input_tokens=row.get("cache_creation_input_tokens"),
             )
+            ledger["reasoning_effort"] = row.get("reasoning_effort")
             fh.write(json.dumps(ledger, sort_keys=True) + "\n")
 
 

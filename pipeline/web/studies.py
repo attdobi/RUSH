@@ -130,7 +130,8 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     return {
         "running": running,
         "day": today(repo_root),
-        "studies": [{**{key: study[key] for key in ("id", "title", "asks", "cap_usd", "estimate_usd")},
+        "studies": [{**{key: study.get(key) for key in (
+                         "id", "title", "asks", "cap_usd", "estimate_usd", "waits_for")},
                      "steps": [{key: step.get(key) for key in ("title", "group")} for step in study["steps"]],
                      "ready": ready(study),
                      "resume": _resumable(study, found)}
@@ -245,6 +246,8 @@ def start(body: dict[str, Any], registry: Any) -> dict[str, Any]:
     if body.get("allow_spend") is not True:
         raise APIError(402, "spend_not_allowed", "This study spends money. Confirm that first.",
                        details={"field": "allow_spend"})
+    if study.get("waits_for"):
+        raise APIError(409, "study_not_ready", f"This study waits for {study['waits_for']}.")
     if not ready(study):
         raise APIError(409, "study_not_ready", "The images for this study are not in place yet.")
     if _running(registry):

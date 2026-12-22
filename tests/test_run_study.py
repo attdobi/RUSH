@@ -371,6 +371,13 @@ def test_every_listed_study_is_runnable():
                 assert args.true_rule is None or args.true_rule in step["plan"]
 
 
+def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):
+    monkeypatch.setattr(run_study, "load_study", lambda _: {"id": "one", "waits_for": "the review"})
+    monkeypatch.setattr(run_study, "Runner", lambda *_, **__: pytest.fail("started"))
+    assert run_study.main(["--study", "one", "--live", "--allow-spend"]) == 2
+    assert "nothing was started: it waits for the review" in capsys.readouterr().err
+
+
 def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
     from scripts import run_experiment, run_tree_experiment
     for study in json.loads(run_study.STUDIES.read_text())["studies"]:

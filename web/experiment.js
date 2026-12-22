@@ -203,6 +203,8 @@
       .filter(Boolean).join(', ');
     return extra ? `${shown} (${extra})` : shown;
   }
+  // An id ends in the effort it sends by default. A run can ask its drafter for another one.
+  const withEffort = (id, effort) => (effort ? String(id).replace(EFFORT, `-${effort}`) : id);
   function modelHtml(id) {
     const text = String(id ?? '');
     const name = modelName(text);
@@ -975,7 +977,7 @@
     const names = (ids || []).map(modelName);
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
   };
-  window.rushRunPicker = { nameRuns, runName, runNameInline, optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
+  window.rushRunPicker = { nameRuns, runName, runNameInline, optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, withEffort, panelLeftOut, leftOutWords, likeForLike, runObjective };
 
   let askedRun = (() => {
     try { return new URLSearchParams(window.location.search).get('run'); } catch (err) { return null; }
@@ -1539,7 +1541,7 @@
       ${requestLedgerHtml(exp)}
       <div class="experiment-summary-grid hx-tiles">
         <div><span>Judges</span><strong class="hx-judges">${(exp.judge_models || []).map((m) => modelHtml(m)).join('<br>') || '—'}</strong></div>
-        ${onlyStart ? '' : `<div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
+        ${onlyStart ? '' : `<div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(withEffort(exp.drafter_model || 'openai/gpt-5.5', exp.drafter_effort))}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'Off <small>keeps every measurable edit</small>'
           : exp.gate_mode === 'metric_only' || !exp.gate_model
@@ -3849,6 +3851,7 @@
     leftOutWords,
     likeForLike,
     modelName,
+    withEffort,
     versionInForceAfter: (k) => versionInForceAfter(
       (state.current?.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open'), k),
     fetchAnchors,

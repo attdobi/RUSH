@@ -518,7 +518,10 @@ def main(argv: list[str] | None = None) -> int:
         print("[study] --live and --allow-spend go together", file=sys.stderr)
         return 2
     try:
-        runner = Runner(load_study(args.study), plans=args.plans, live=args.live,
+        study = load_study(args.study)
+        if args.live and study.get("waits_for"):
+            raise ValueError(f"it waits for {study['waits_for']}")
+        runner = Runner(study, plans=args.plans, live=args.live,
                         archives=args.count_runs_in, resume=args.resume)
         runner.check()
     except (KeyError, ValueError, OSError) as exc:

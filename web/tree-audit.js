@@ -142,6 +142,18 @@
       </div>`;
   }
 
+  // Questions turned down for their wording or as repeats, before any model answered them.
+  function refusedHtml({ rejected_questions: refused = [] }) {
+    return refused.length ? `<p class="tt-line">Turned down before any model answered:</p>
+        <ul class="tt-refused">${refused.map((r) => `<li><q>${esc(r.question)}</q> <small>${esc(r.reason)}</small></li>`).join('')}</ul>` : '';
+  }
+
+  // The run can ask for another reasoning effort than the one in the model's id.
+  function drafterName({ model, reasoning_effort: sent }) {
+    const { modelName, withEffort } = window.rushRunPicker;
+    return modelName(withEffort(model, sent?.[0]));
+  }
+
   function ledgerHtml(c) {
     const ledger = c.ledger || {};
     const known = new Set(PHASES.map(([key]) => key));
@@ -175,11 +187,12 @@
     const counts = split.class_counts ? Object.entries(split.class_counts).map(([name, n]) => `${esc(label(name))} ${count(n)}`).join(' · ') : '';
     const drafters = {};
     for (const d of split.drafter || []) {
-      const row = drafters[d.model] ??= { calls: 0, failed: false };
+      const row = drafters[drafterName(d)] ??= { calls: 0, thought: 0, failed: false };
       row.calls += d.n_calls || 0;
+      row.thought += d.reasoning_tokens || 0;
       row.failed ||= Boolean(d.error);
     }
-    const drafter = Object.entries(drafters).map(([model, d]) => `${esc(model.split('/').pop())} (${plural(d.calls, 'call')}${d.failed ? ', with an error' : ''})`).join(', ');
+    const drafter = Object.entries(drafters).map(([name, d]) => `${esc(name)} in ${plural(d.calls, 'call')}${d.thought ? ` with ${count(d.thought)} reasoning tokens` : ''}${d.failed ? ', with an error' : ''}`).join(', ');
     const rule = rateGate(gate) ? gate.rule || {} : null;
     const slack = (v) => (isNum(v) ? `${+(v * 100).toFixed(2)} points` : '—');
     const gateBlock = rule ? `<div class="audit-kvs">
@@ -203,6 +216,7 @@
         <p class="tt-line">Leaf <code>${esc(split.leaf_id)}</code> at depth ${esc(split.depth ?? '—')} labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}</p>
         <h5>Candidate questions</h5>
         ${candidatesHtml(split)}
+        ${refusedHtml(split)}
         <h5>Gate</h5>
         ${gateBlock}
         <h5>Calls and cost</h5>

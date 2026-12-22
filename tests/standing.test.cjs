@@ -39,12 +39,20 @@ test('a finished growth study leads, and only a win beyond chance counts as one'
   const lost = await page([grown({ verdicts: null, comparisons: { 'graph against simple question': close, 'tree against simple question': close } }), baseline]);
   assert.match(lost.line.innerHTML, /No learned rule has beaten it yet\./);
   assert.match(lost.top.innerHTML, /<h2>No learned rule beat the simple question<\/h2>/);
+  // The simple question differed from itself: whole readings drift, and a win proves nothing.
+  const drifted = await page([grown({ verdicts: null, comparisons: { 'graph against simple question': against }, same_question_twice: { right_before: 965, right_after: 940, p: 0.01 } }), baseline]);
+  assert.match(drifted.line.innerHTML, /No learned rule has beaten it yet\./);
+  assert.match(drifted.top.innerHTML, /Whole readings drift, so none of these results is safe\./);
 });
 
-test('a study with several rules is headed by its question', async () => {
+test('a study with several rules is headed by its question and counts the rules each policy won', async () => {
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 } } }, { group: 'Rule 1' })]);
   assert.match(top.innerHTML, /<h2>Hidden rule: can it be learned\?<\/h2>.*<h3>Rule 1<\/h3>/s);
   assert.equal(line.innerHTML, 'A learned graph beat the simple question in the newest test.', 'no baseline, no number to beat');
+  const better = { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 };
+  const two = grown({ verdicts: { 'graph against simple question': better, 'tree against simple question': better } }, { group: 'Rule 1' });
+  two.steps.push(...grown({ verdicts: { 'graph against simple question': better, 'tree against simple question': { verdict: 'did not grow' } } }, { group: 'Rule 2' }).steps);
+  assert.equal((await page([two])).line.innerHTML, 'A learned graph beat the simple question on 2 of 2 rules, a learned tree on 1 of 2 rules in the newest test.');
 });
 
 test('a newer study of another dataset is named above the results of this one', async () => {

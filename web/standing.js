@@ -19,18 +19,26 @@
     }
     return null;
   }
-  // The newest study with a final reading of this dataset, and what beat the simple question in it.
+  // The newest study with a final reading of this dataset.
   function growth(records) {
     const of = (r) => r.steps.filter((s) => s.area === here && s.final);
     const record = records.find((r) => of(r).length);
-    return record && { record, steps: of(record), won: [...new Set(of(record).flatMap(window.rushStudyVerdicts.winners))] };
+    return record && { record, steps: of(record) };
   }
-  const beaten = (won) => (won.length ? `A learned ${won.join(' and a learned ')} beat it in the newest test.` : 'No learned rule has beaten it yet.');
+  // What beat `it`, the simple question. A study with several hidden rules says on how many of them.
+  function beaten(steps, it) {
+    const won = steps.map(window.rushStudyVerdicts.winners), arms = [...new Set(won.flat())];
+    if (!arms.length) return '';
+    if (steps.length === 1) return `A learned ${arms.join(' and a learned ')} beat ${it}`;
+    return `A learned ${arms.map((arm, at) => `${arm}${at ? '' : ` beat ${it}`} on ${won.filter((w) => w.includes(arm)).length} of ${steps.length} rules`).join(', a learned ')}`;
+  }
 
   function lineHtml(base, grown) {
-    if (!base) return grown ? (grown.won.length ? `A learned ${grown.won.join(' and a learned ')} beat the simple question in the newest test.` : 'No learned rule has beaten the simple question yet.') : '';
-    const { right, n } = base.panel;
-    return `The simple question gets <b>${count(right)} of ${count(n)}</b> new ${noun} right. ${beaten(grown ? grown.won : [])}`;
+    if (!base && !grown) return '';
+    const it = base ? 'it' : 'the simple question';
+    const won = beaten(grown?.steps || [], it);
+    return `${base ? `The simple question gets <b>${count(base.panel.right)} of ${count(base.panel.n)}</b> new ${noun} right. ` : ''}${
+      won ? `${won} in the newest test.` : `No learned rule has beaten ${it} yet.`}`;
   }
 
   // The newest final reading can belong to another dataset. It is named here, so it is not missed.
@@ -41,10 +49,10 @@
       : `<p class="standing-elsewhere">Newest study, ${esc(day(record.started_at))}: <a href="?${window.rushAreaQuery(areas[0])}#findings">${esc(record.title)} <span aria-hidden="true">→</span></a></p>`;
   }
 
-  function growthHtml({ record, steps, won }) {
+  function growthHtml({ record, steps }) {
     // A study with several rules has no single outcome, so its question stands above them.
     const title = steps.some((s) => s.group) ? record.title
-      : won.length ? `A learned ${won.join(' and a learned ')} beat the simple question` : 'No learned rule beat the simple question';
+      : beaten(steps, 'the simple question') || 'No learned rule beat the simple question';
     return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}</div>
         <h2>${esc(title)}</h2></header>
       ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${window.rushStudyVerdicts.final(s)}`).join('')}

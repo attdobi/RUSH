@@ -54,7 +54,8 @@
     const button = (word, resume) => `<button type="button" class="ui-btn${resume || !study.resume ? ' ui-btn--primary' : ''}" data-start-study="${esc(study.id)}"${
       resume ? ` data-resume="${esc(resume)}"` : ''}${starting ? ' disabled' : ''}>${word}</button>`;
     const start = `${study.resume ? 'Start again' : 'Start'}, about ${dollars(study.estimate_usd)}`;
-    const note = !study.ready ? 'The images for this study are not on this server yet.'
+    const note = study.waits_for ? `This waits for ${esc(study.waits_for)}.`
+      : !study.ready ? 'The images for this study are not on this server yet.'
       : data.running ? 'A run is in progress. This can start when it ends.'
         : data.day.reached ? 'Today’s limit is reached. This can start after midnight.' : '';
     return `<article class="study-card" data-study="${esc(study.id)}">

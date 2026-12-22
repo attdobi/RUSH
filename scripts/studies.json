@@ -62,6 +62,7 @@
     },
     {
       "id": "mnist-growth",
+      "waits_for": "the last points of the design review",
       "title": "Digits: grow a graph and a tree",
       "asks": "Does either one beat the simple question on fresh digits?",
       "cap_usd": 60,
@@ -87,6 +88,7 @@
     },
     {
       "id": "genai-growth",
+      "waits_for": "the last points of the design review",
       "title": "AI images: grow a graph and a tree",
       "asks": "Does growing a graph help? Does a tree? Which one is better?",
       "cap_usd": 60,

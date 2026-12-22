@@ -14,7 +14,7 @@
 #studyStanding :is(.study-table,.study-verdicts) {max-width:900px}
 #studyStanding .study-verdicts p {color:var(--text)}
 #studyStanding .study-verdicts small {color:var(--muted);font-size:14px}
-#studyStanding .study-verdicts ul {margin:0}
+#studyStanding .study-verdicts :is(h4,ul) {margin:0}
 :is(#studyResults,#studyStanding) h2 {margin:7px 0 17px;font:var(--display-weight) clamp(27px,3.2vw,44px)/1.04 var(--font-display);color:var(--text);letter-spacing:var(--display-tracking);text-wrap:balance}
 :is(#studyResults,#studyStanding) h3 {font:650 18px/1.25 var(--font-sans);letter-spacing:-.02em;margin:0 0 5px;color:var(--text)}
 :is(#studyResults,#studyStanding) p {font:inherit;margin:0;color:var(--muted);text-wrap:pretty}

@@ -48,6 +48,8 @@ main :is(#experiment,#findings) .study-verdicts ul {display:grid;padding:0;list-
 main :is(#experiment,#findings) .study-verdicts li {display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 main :is(#experiment,#findings) .study-verdicts li > b {font-weight:650}
 main :is(#experiment,#findings) .study-verdicts li > :is(p,small) {flex-basis:100%}
+main :is(#experiment,#findings) .study-verdicts .study-checks {gap:6px;border:0}
+main :is(#experiment,#findings) .study-verdicts .study-checks li {padding:0;border:0}
 main :is(#experiment,#findings) .study-table {overflow-x:auto}
 main :is(#experiment,#findings) .study-table table {display:table;width:100%;margin:0;border-collapse:collapse;background:none;font-variant-numeric:tabular-nums}
 main :is(#experiment,#findings) .study-table caption {padding:0 0 8px;text-align:left;font:650 15px/1.4 var(--font-sans);color:var(--text)}

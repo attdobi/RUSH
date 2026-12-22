@@ -94,6 +94,7 @@ test('closing the password dialog spends nothing', async () => {
 
 test('no start button while a run is in progress or before the images are there', async () => {
   for (const [answer, words] of [
+    [{ running: false, studies: [{ ...study, waits_for: 'the review' }], records: [] }, /This waits for the review\./],
     [{ running: true, studies: [study], records: [] }, /A run is in progress/],
     [{ running: false, day: { spent_usd: 59.98, limit_usd: 60, reached: true }, studies: [study], records: [] }, /Today’s limit is reached/],
     [{ running: false, studies: [{ ...study, ready: false }], records: [] }, /not on this server yet/]]) {
@@ -112,7 +113,7 @@ test('a record shows one table per dataset, this dataset first, with its spendin
   assert.match(html, /Read again<\/b><span>Not run/);
   assert.match(html, /study-cost">\$1\.50</);
   assert.match(html, /gpt-6-luna · Decisions API/);
-  assert.match(html, /All judges, by majority, <\/span>Reading 2<small>7 answers changed<\/small><\/th>/);
+  assert.match(html, /All judges, by majority, <\/span>Asked again<small>7 answers changed<\/small><\/th>/);
   assert.match(html, /<td>970<\/td><td>97%<\/td><td>0\.33%<\/td><\/tr>/);
   assert.match(html, /<td>971<\/td><td>97\.1%<\/td><td>0\.32%<\/td><\/tr>/);
   assert.match(html, /Judges<\/b><span>\$1\.50 · 100%/);
@@ -195,6 +196,8 @@ const growth = { ...record, status: 'completed', stop_reason: null, steps: [
     growth: { steps: 5, kept: 2, before: scores(98, 0.05, 0.07), after: scores(195, 0.95, 0) } },
   { title: 'Final reading', kind: 'final', group: 'Rule 1', area: 'Flagged_Digits', status: 'completed', records: [{ kind: 'final', id: 'final-1' }],
     final: { primary_reader: luna, verdicts: { 'graph against simple question': comparison }, cutoff: { cutoff: 0.38 },
+      comparisons: { 'graph against simple question': comparison, 'the true rule, written by hand against simple question': { ...comparison, right_after: 199 } },
+      same_question_twice: { n: 200, right_before: 102, right_after: 101, p: 0.75 },
       against_tuned_cutoff: { graph: { right_before: 121, right_after: 197 } } } },
   { title: 'Grow a tree', kind: 'tree', group: 'Rule 2', area: 'Flagged_Digits', status: 'completed', records: [{ kind: 'tree', id: 'texp-1' }],
     growth: { steps: 5, kept: 0, before: scores(99, 0.04, 0.05), after: scores(99, 0.04, 0.05) } },
@@ -210,7 +213,10 @@ test('each rule of a growth study shows its verdicts, its results and what grew'
   assert.match(one, /gpt-6-luna-low read 200 final images that no earlier step had used/);
   assert.match(one, /<b>Graph against the simple question<\/b><span class="ui-chip ui-chip--good">Better<\/span>\s*<p>102 → 197 of 200 right\. 97 fixed, 2 newly wrong\./);
   assert.match(one, /More images right\. Recall \+95 points \(95% interval \+87\.9 to \+98\.4\), FPR −1 points \(95% interval −4\.3 to \+4\.3\), p &lt; 0\.001\./);
-  assert.match(one, /Moving the cutoff of the simple question to 0\.38 gets 121 right, the graph 197/);
+  assert.match(one, /Told the true rule: 199 right\./);
+  assert.match(one, /The simple question with its cutoff moved to 0\.38: 121 right\./);
+  assert.match(one, /The simple question against itself: 102 → 101 right, p = 0\.750\. No sign that whole readings drift\./);
+  assert.doesNotMatch(two, /Checks/);
   assert.match(one, /Digits, hidden rule · 200 final images/);
   assert.match(one, /class="is-reader"><th scope="rowgroup" colspan="4">gpt-6-luna-low<\/th><\/tr><tr><th scope="row">Simple question<\/th><td>102<\/td>.*<th scope="row">Graph<\/th><td>197<\/td>/s);
   assert.match(two, /<th scope="row">gpt-6-luna-low<\/th><td>99<\/td>/);
