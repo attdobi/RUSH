@@ -23,7 +23,8 @@ MNIST_THUMBNAIL_ROOT_REL = Path("data/images/mnist-classification/derived/thumbn
 GENAI_STUDY_ROOT_REL = Path("data/images/genai-classification/study-1000")
 MNIST_STUDY_ROOT_REL = Path("data/images/mnist-classification/study-1000")
 HIDDEN_RULE_ROOTS_REL = tuple(
-    Path(f"data/images/mnist-classification/hidden-rule-{rule}") for rule in ("simple", "exception"))
+    Path(f"data/images/mnist-classification/hidden-rule-{name}")
+    for name in ("simple", "exception", "simple-500", "exception-500"))
 
 # Back-compat aliases (GenAI was the original single-demo default).
 SOURCE_ROOT_REL = GENAI_SOURCE_ROOT_REL

@@ -19,9 +19,9 @@ LUNA = "openai/gpt-6-luna-low"
 def grow(sets, tmp_path, monkeypatch):  # noqa: F811
     """Run the graph arm on the hidden rule with a scripted drafter and a scripted judge."""
     plans = sets[0] / "plans"
-    files = ["--manifest", str(plans / "Flags-simple.manifest.jsonl"),
-             "--split-plan", str(plans / "Flags-simple.validation.json")]
-    truth = {r.sample_id: r.sme_label for r in load_records(plans / "Flags-simple.manifest.jsonl")}
+    files = ["--manifest", str(plans / "Flags-simple-500.manifest.jsonl"),
+             "--split-plan", str(plans / "Flags-simple-500.validation.json")]
+    truth = {r.sample_id: r.sme_label for r in load_records(plans / "Flags-simple-500.manifest.jsonl")}
     shutil.copytree(SEED, tmp_path / "policy-graph" / AREA / "v0.0")
     asked, runs = [], []
 

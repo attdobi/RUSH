@@ -21,8 +21,8 @@ FOLDERS = {
     **{root.as_posix(): FLAG_POLICY_AREA for root in HIDDEN_RULE_ROOTS_REL},
 }
 # Names from scripts/build_large_validation.py and scripts/build_hidden_rule.py.
-_OPEN = re.compile(r"(?:val1k_[0-9]{4}|hr[12]_(?:training|validation)_[0-9]{3})\.(?:jpg|png)")
-_FINAL = re.compile(r"(fin1k_[0-9]{4}|hr[12]_final_[0-9]{3})\.(?:jpg|png)")
+_OPEN = re.compile(r"(?:val1k_[0-9]{4}|hr[1-4]_(?:training|validation)_[0-9]{3})\.(?:jpg|png)")
+_FINAL = re.compile(r"(fin1k_[0-9]{4}|hr[1-4]_final_[0-9]{3})\.(?:jpg|png)")
 
 
 def is_open(repo_root: Path, folder: str, name: str) -> bool:

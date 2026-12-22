@@ -83,7 +83,7 @@ def test_schemas_keep_the_labels_of_each_area_apart():
 def sets(tmp_path_factory):
     """Synthetic digits: a bar of varying width, so stroke thickness is known."""
     root = tmp_path_factory.mktemp("sets")
-    labels = np.repeat(np.arange(10), 1500)
+    labels = np.repeat(np.arange(10), 2500)
     images = np.random.default_rng(0).integers(0, 100, (len(labels), 28, 28), dtype=np.uint8)
     widths = np.arange(len(labels)) % 10 + 1
     for image, width in zip(images, widths):
@@ -107,14 +107,14 @@ def test_sets_are_balanced_fresh_and_never_shared(sets):
         assert (item["label"] == "flag") == (special and not thick)
         assert item["strokes"] is None or (widths[item["index"]] >= 9 if thick else widths[item["index"]] <= 2)
     for rule in build.RULES:
-        records = load_records(root / f"plans/Flags-{rule}.manifest.jsonl")
+        records = load_records(root / f"plans/Flags-{rule}-500.manifest.jsonl")
         truth = {r.sample_id: r.sme_label for r in records}
-        plans = [load_split_plan(root / f"plans/Flags-{rule}.{use}.json", records)
+        plans = [load_split_plan(root / f"plans/Flags-{rule}-500.{use}.json", records)
                  for use in ("validation", "final")]
         assert plans[0]["fit_ids"] == plans[1]["fit_ids"]
         assert not set(plans[0]["gate_ids"]) & set(plans[1]["gate_ids"])
-        for ids in (plans[0]["fit_ids"], *(p["gate_ids"] for p in plans)):
-            assert Counter(truth[i] for i in ids) == {"flag": 100, "no_flag": 100}
+        for ids, half in ((plans[0]["fit_ids"], 200), *((p["gate_ids"], 250) for p in plans)):
+            assert Counter(truth[i] for i in ids) == {"flag": half, "no_flag": half}
         assert not any(word in i for i in truth for word in ("simple", "exception", "flag"))
 
 
@@ -128,8 +128,8 @@ def test_neither_the_digit_nor_the_strokes_give_the_second_rule_away(sets):
 def test_the_graph_run_keeps_a_rule_that_explains_the_flags(sets, tmp_path, monkeypatch):
     """A judge that says no to everything until the graph names the digits."""
     root, *_ = sets
-    plan = root / "plans/Flags-simple.validation.json"
-    manifest = root / "plans/Flags-simple.manifest.jsonl"
+    plan = root / "plans/Flags-simple-500.validation.json"
+    manifest = root / "plans/Flags-simple-500.manifest.jsonl"
     truth = {r.sample_id: r.sme_label for r in load_records(manifest)}
     graphs = tmp_path / "policy-graph" / AREA
     shutil.copytree(SEED, graphs / "v0.0")
@@ -164,8 +164,8 @@ def test_the_graph_run_keeps_a_rule_that_explains_the_flags(sets, tmp_path, monk
 def test_the_tree_run_accepts_the_area(sets, tmp_path):
     root, *_ = sets
     code = tree_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", "--k-max", "1",
-                          "--manifest", str(root / "plans/Flags-exception.manifest.jsonl"), "--batch-n", "40",
-                          "--split-plan", str(root / "plans/Flags-exception.validation.json"),
+                          "--manifest", str(root / "plans/Flags-exception-500.manifest.jsonl"), "--batch-n", "40",
+                          "--split-plan", str(root / "plans/Flags-exception-500.validation.json"),
                           "--drafter-feedback", "on", "--out-root", str(tmp_path)])
     state = json.loads(next(tmp_path.glob("*/experiment.json")).read_text())
     assert code == 0 and state["area"] == AREA and state["cycles"][0]["status"] == "baseline"
@@ -174,4 +174,4 @@ def test_the_tree_run_accepts_the_area(sets, tmp_path):
 def test_images_must_be_named(sets):
     ask = ["--area", AREA, "--models", "openai/gpt-6-luna-low"]
     assert graph_cli.main([*ask, "--policy-version", "v0.0"]) == 2
-    assert tree_cli.main([*ask, "--split-plan", str(sets[0] / "plans/Flags-simple.validation.json")]) == 2
+    assert tree_cli.main([*ask, "--split-plan", str(sets[0] / "plans/Flags-simple-500.validation.json")]) == 2

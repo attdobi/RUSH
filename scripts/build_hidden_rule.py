@@ -6,15 +6,19 @@
                image is clearly thin or clearly thick for its digit, and
                neither the digit nor the strokes alone give the answer.
 
-Half of each set is flagged. A rule gets 200 training images, 200 validation
-images, 200 final images read once after growth, and a small reserve that
+Half of each set is flagged. A rule gets 400 training images, 500 validation
+images, 500 final images read once after growth, and a small reserve that
 nothing reads, because a split plan must seal a benchmark. No image is shared
 between sets or rules, and every image in a known manifest is excluded. IDs and
 file names say nothing about the label. Nothing here calls a model.
 
+These are the second sets. With 250 images that must not be flagged, a method
+that flags 3 of them by mistake has an FPR between 0.4% and 3.5%. The first
+sets had 100 (``hidden-rule-v1``, 200 images per use, this script at 825978f).
+
 Outputs are private::
 
-    python -m scripts.build_hidden_rule --known-manifest MNIST_1000 --out-dir DIR
+    python -m scripts.build_hidden_rule --known-manifest USED_BEFORE ... --out-dir DIR
 """
 from __future__ import annotations
 
@@ -35,12 +39,12 @@ from pipeline.experiment.start_flag import AREA
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, REPO_ROOT
 from pipeline.manifest import load_records
 
-VERSION = "hidden-rule-v1"
+VERSION = "hidden-rule-v2"
 SEED = 42
-SETS = {"training": 200, "validation": 200, "final": 200, "reserve": 20}
+SETS = {"training": 400, "validation": 500, "final": 500, "reserve": 20}
 RESERVE_SPLIT = "holdout"
 # The drafters see image IDs, so an ID must not hint at the rule.
-PREFIXES = {"simple": "hr1", "exception": "hr2"}
+PREFIXES = {"simple": "hr3", "exception": "hr4"}
 FLAGGED = (3, 5, 8)
 OTHERS = tuple(d for d in range(10) if d not in FLAGGED)
 THIN, THICK = "thin", "thick"
@@ -130,7 +134,7 @@ def freeze(rule: str, chosen: list[dict], images: np.ndarray, *, root: Path, ima
                 "source_index": item["index"], "source_split": "train",
                 "digit": item["digit"], "strokes": item["strokes"],
             })
-    manifest = out_dir / f"Flags-{rule}.manifest.jsonl"
+    manifest = out_dir / f"Flags-{rule}-500.manifest.jsonl"
     manifest.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
                         encoding="utf-8")
     records = load_records(manifest)
@@ -145,7 +149,7 @@ def freeze(rule: str, chosen: list[dict], images: np.ndarray, *, root: Path, ima
         plan["counts"] = {role: len(plan[f"{role}_ids"]) for role in ("fit", "gate", "validation")}
         plan["fingerprint"] = plan_fingerprint(plan)
         validate_split_plan(plan, records)
-        save_split_plan(plan, out_dir / f"Flags-{rule}.{use}.json")
+        save_split_plan(plan, out_dir / f"Flags-{rule}-500.{use}.json")
         summary[use] = {"fingerprint": plan["fingerprint"], **plan["counts"]}
     return summary
 
@@ -162,8 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = args.root.resolve()
     data = root / "data/images/mnist-classification"
-    folders = {rule: data / f"hidden-rule-{rule}" for rule in RULES}
-    if any(path.exists() for path in folders.values()) or list(args.out_dir.glob("Flags-*")):
+    folders = {rule: data / f"hidden-rule-{rule}-500" for rule in RULES}
+    if any(path.exists() for path in folders.values()) or list(args.out_dir.glob("Flags-*-500.*")):
         raise SystemExit("This set already exists. A frozen set is never replaced.")
     used = {int(row["source_index"])
             for path in (MNIST_SAMPLE_MANIFEST, *args.known_manifest)
