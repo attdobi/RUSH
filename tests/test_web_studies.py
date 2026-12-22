@@ -1,4 +1,5 @@
 """Starting an agreed study from the site."""
+from datetime import datetime, timedelta, timezone
 import json
 import os
 
@@ -15,6 +16,7 @@ def plans(tmp_path, monkeypatch):
     """Private plans for every listed study."""
     folder = tmp_path / "plans"
     folder.mkdir()
+    studies._spent_since.cache_clear()
     monkeypatch.setattr(standard, "PLAN", folder / standard.PLAN.name)
     monkeypatch.setattr(studies, "load_split_plan", lambda path: json.loads(path.read_text()))
     (folder / "m.jsonl").write_text("")
@@ -46,7 +48,7 @@ def _record(root, number, **state):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "study.json").write_text(json.dumps(dict(
         study_id=folder.name, study="baseline", live=True, status="stopped", stop_reason="step_failed",
-        cap_usd=4.0, cost_usd_total=1.766913, steps=[]) | state))
+        cap_usd=60, cost_usd_total=1.766913, steps=[]) | state))
     return folder.name
 
 
@@ -80,18 +82,35 @@ def test_a_stopped_study_goes_on_from_its_newest_record(web_server, plans, launc
 
     assert resume() is None
     old, new = _record(tmp_path, 1), _record(tmp_path, 2)
-    assert resume() == dict(study_id=new, left_usd=2.23)
+    assert resume() == new
     for wrong in (old, "study-1", "../x", 5, True, ""):
         assert _start(web_server, study="baseline", allow_spend=True, resume=wrong)[1]["error"]["code"] == "not_resumable"
     assert not launched
     assert _start(web_server, study="baseline", allow_spend=True, resume=new)[0] == 202
     argv = launched[0][1]
     assert argv[argv.index("--resume") + 1] == new and argv[argv.index("--study") + 1] == "baseline"
-    # Nothing to go on with once the newest record finished or spent its cap.
-    for state in (dict(status="completed", stop_reason=None), dict(cost_usd_total=3.96)):
-        _record(tmp_path, 2, **state)
-        assert resume() is None
-        assert _start(web_server, study="baseline", allow_spend=True, resume=new)[0] == 409
+    # Nothing to go on with once the newest record finished.
+    _record(tmp_path, 2, status="completed", stop_reason=None)
+    assert resume() is None
+    assert _start(web_server, study="baseline", allow_spend=True, resume=new)[0] == 409
+
+
+def test_todays_spending_stands_next_to_its_limit_and_ends_the_day(web_server, plans, launched, tmp_path):  # noqa: F811
+    now = datetime.now(timezone.utc)
+
+    def paid(at, usd):
+        folder = tmp_path / f"data/runs/{at:%Y%m%dT%H%M%S}-abcdef12"
+        folder.mkdir(parents=True)
+        (folder / "run_manifest.json").write_text(json.dumps(dict(
+            finished_at="now", cost=dict(per_model={"x/one": dict(total_cost_usd=usd, physical_requests=1)}))))
+        studies._spent_since.cache_clear()
+        return _request(web_server, "GET", "/api/studies")[1]["day"]
+
+    assert paid(now - timedelta(days=2), 50) == dict(spent_usd=0, limit_usd=60, reached=False)
+    assert paid(now, 1.5) == dict(spent_usd=1.5, limit_usd=60, reached=False)
+    assert paid(now + timedelta(seconds=1), 58.46)["reached"] is True
+    assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "day_limit"
+    assert not launched
 
 
 def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  # noqa: F811
@@ -147,18 +166,22 @@ def test_a_step_that_stopped_still_shows_what_its_judges_answered(web_server, pl
         folder = tmp_path / "data/experiments" / name
         folder.mkdir(parents=True)
         (folder / "experiment.json").write_text(json.dumps(dict(
-            experiment_id=name, status="failed", area="Generative_AI", judge_models=["x/one", "x/two"],
-            passes=[dict(run_id="first"), dict(run_id="last")])))
+            experiment_id=name, status="failed", area="Generative_AI",
+            passes=[dict(run_id="first"), dict(run_id="last", step=2, stage="validation")])))
     path = "/api/studies/readings/"
     assert _request(web_server, "GET", path + key)[0] == 404  # nothing was answered yet
     folder = tmp_path / "data/runs/last"
     folder.mkdir(parents=True)
+    (folder / "run_manifest.json").write_text(json.dumps(dict(
+        status="failed", sample_manifest_path=str(plans / "m.jsonl"),
+        models=[dict(model_id="x/one"), dict(model_id="x/two")])))
     vote = dict(confidence=.9, justification="Smooth skin.", cost_usd=.1, prepared_image_sha256="f" * 64)
     (folder / "label_votes.jsonl").write_text("".join(json.dumps(
         {**vote, "image_id": image, "model_id": judge, "labeler_id": judge, "label": label}) + "\n"
         for image, judge, label in (("b", "x/one", "gen_ai"), ("a", "x/one", "gen_ai"), ("a", "x/two", "not_gen_ai"))))
     status, body = _request(web_server, "GET", path + key)
     assert status == 200 and body["judges"] == ["x/one", "x/two"] and body["run_id"] == "last"
+    assert body["last_pass"] == dict(step=2, stage="validation") and str(plans) not in json.dumps(body)
     said = dict(confidence=.9, justification="Smooth skin.")
     assert body["answers"] == [
         dict(image_id="a", truth="gen_ai", repo_rel_path="data/images/a.jpg",
@@ -166,3 +189,37 @@ def test_a_step_that_stopped_still_shows_what_its_judges_answered(web_server, pl
         dict(image_id="b", truth="not_gen_ai", repo_rel_path="data/images/b.jpg",
              judges={"x/one": dict(label="gen_ai", **said)})]
     assert _request(web_server, "GET", path + other)[0] == 404
+
+
+def test_the_judges_training_answers_and_a_completed_final_reading_are_listed(web_server, plans, tmp_path):  # noqa: F811
+    judged, final = "20261222T000000-abcdef12", "final-20261222T000000-abcdef"
+    step = dict(area="Flagged_Digits", plan="Flags-simple.final.json", status="completed")
+    _record(tmp_path, 1, status="completed", stop_reason=None, steps=[
+        {**step, "records": [dict(kind="judges", id=judged)]}, {**step, "records": [dict(kind="final", id=final)]}])
+    (plans / "m.jsonl").write_text("".join(json.dumps(dict(
+        sample_id=image, label=label, truth_tier="gold_candidate", split="dev_golden", repo_rel_path=f"{image}.png"))
+        + "\n" for image, label in (("a", "flag"), ("b", "no_flag"))))
+    path = "/api/studies/readings/"
+    for name in (judged, final):
+        assert _request(web_server, "GET", path + name)[0] == 404
+    run = tmp_path / "data/runs" / judged
+    run.mkdir(parents=True)
+    (run / "run_manifest.json").write_text(json.dumps(dict(status="completed", models=[dict(model_id="x/one")])))
+    (run / "label_votes.jsonl").write_text(json.dumps(dict(
+        image_id="a", model_id="x/one", labeler_id="x/one", label="no_flag", confidence=.9, justification="A 3.")) + "\n")
+    body = _request(web_server, "GET", path + judged)[1]
+    assert [(a["image_id"], a["truth"], a["judges"]["x/one"]["label"]) for a in body["answers"]] == [("a", "flag", "no_flag")]
+    # The final images stay unlisted until every reader has read them.
+    folder = tmp_path / "data/final-readings" / final
+    folder.mkdir(parents=True)
+    column = dict(policy="graph", reader="x/one", answers=["flag", None])
+    (folder / "answers.json").write_text(json.dumps(dict(images=["a", "b"], truth=["flag", "no_flag"], columns=[column])))
+    for state, found in (("stopped", 404), ("completed", 200)):
+        (folder / "final.json").write_text(json.dumps(dict(
+            reading_id=final, status=state, area="Flagged_Digits", primary_reader="x/one", manifest_sha256="0" * 64)))
+        status, body = _request(web_server, "GET", path + final)
+        assert status == found
+    assert body["columns"] == [dict(policy="graph", reader="x/one")] and body["primary_reader"] == "x/one"
+    assert body["answers"] == [
+        dict(image_id="a", truth="flag", repo_rel_path="a.png", said=["flag"]),
+        dict(image_id="b", truth="no_flag", repo_rel_path="b.png", said=[None])]

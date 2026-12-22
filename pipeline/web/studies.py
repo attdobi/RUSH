@@ -1,6 +1,7 @@
 """Agreed studies that start from the site. The server owns every setting."""
 from __future__ import annotations
 
+from datetime import datetime
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -8,15 +9,16 @@ import re
 from typing import Any
 
 from pipeline import experiment as exp
+from pipeline.experiment.spend import spent_since
 from pipeline.experiment.split_plan import load_split_plan
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
+from pipeline.scoring._common import labeler_id_for
+from pipeline.scoring.tasks import task_for_area
 
 from . import run_registry, study as standard
 from ._safety import APIError
-from .demo_area import MNIST_POLICY_AREA
 
 _STUDY_ID = re.compile(r"study-\d{8}T\d{6}-[0-9a-f]{6}")
-# With less than this left of its cap, a stopped study cannot finish another step.
+# The worker starts no step with less than this left for the day.
 _MIN_LEFT_USD = 0.05
 # What a direct reading shows. Everything else in its files stays private.
 _READING_FIELDS = (
@@ -67,13 +69,27 @@ def records(repo_root: Path, *, running: bool) -> list[dict[str, Any]]:
     return out
 
 
-def _resumable(study: dict[str, Any], found: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The study's newest record, if it stopped early with money left."""
+def _resumable(study: dict[str, Any], found: list[dict[str, Any]]) -> str | None:
+    """The study's newest record, if it stopped early."""
     newest = next((state for state in found if state["study"] == study["id"]), None)
-    if newest is None or newest["status"] != "stopped":
-        return None
-    left = round(newest["cap_usd"] - newest["cost_usd_total"], 2)
-    return {"study_id": newest["study_id"], "left_usd": left} if left >= _MIN_LEFT_USD else None
+    return newest["study_id"] if newest and newest["status"] == "stopped" else None
+
+
+@lru_cache(maxsize=1)
+def _spent_since(data: Path, start: datetime, _minute: int) -> float:
+    return spent_since(data, start).split_usd
+
+
+def today(repo_root: Path) -> dict[str, float]:
+    """What all paid runs on this computer cost since its midnight, and what they may cost in a day.
+
+    The page that follows a study asks every few seconds, so this is counted once a minute.
+    """
+    now = datetime.now().astimezone()
+    spent = _spent_since(Path(repo_root) / "data", now.replace(hour=0, minute=0, second=0, microsecond=0),
+                         int(now.timestamp() // 60))
+    limit = min(study["cap_usd"] for study in definitions())
+    return {"spent_usd": round(spent, 6), "limit_usd": limit, "reached": limit - spent < _MIN_LEFT_USD}
 
 
 def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
@@ -81,6 +97,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     found = records(repo_root, running=running)
     return {
         "running": running,
+        "day": today(repo_root),
         "studies": [{**{key: study[key] for key in ("id", "title", "asks", "cap_usd", "estimate_usd")},
                      "steps": [step["title"] for step in study["steps"]], "ready": ready(study),
                      "resume": _resumable(study, found)}
@@ -95,56 +112,81 @@ def _image_paths(manifest: Path, _mtime_ns: int) -> dict[str, str]:
     return {row["sample_id"]: row["repo_rel_path"] for row in rows}
 
 
+def _json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def _manifest(step: dict[str, Any]) -> Path:
+    plans = standard.PLAN.parent
+    return plans / str(load_split_plan(plans / step["plan"])["manifest"])
+
+
 def reading(repo_root: Path, token: str) -> dict[str, Any]:
-    """One reading of a listed study, answer by answer. Final and benchmark images are never listed."""
+    """One reading of a listed study, answer by answer. Benchmark images are never listed, and
+    final ones only once their reading is complete."""
     listed = {item["id"]: (item["kind"], step) for state in records(repo_root, running=True)
               for step in state["steps"] for part in (step, *step.get("earlier_tries", []))
               for item in part["records"]}
     kind, step = listed.get(token, ("", {}))
-    found = (_direct(Path(repo_root), token) if kind == "direct"
-             else _judged(Path(repo_root), token, step) if kind == "graph" else None)
-    if found is None:
+    read = {"direct": _direct, "graph": _graph, "judges": _judges, "final": _final}.get(kind)
+    found = read and read(Path(repo_root), token, step)
+    if not found:
         raise APIError(404, "not_found", "Unknown reading.")
     return found
 
 
-def _judged(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any] | None:
-    """What each judge answered in a graph run's last reading, from its vote file.
+def _graph(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any] | None:
+    """A graph run's last reading. A run that stopped early has no scores, but the answers it
+    paid for are on record."""
+    passes = _json(repo_root / "data/experiments" / token / "experiment.json").get("passes")
+    found = passes and _judges(repo_root, passes[-1]["run_id"], step)
+    return found and {**found, "last_pass": {key: passes[-1].get(key) for key in ("step", "stage")}}
 
-    A run that stopped early has no scores, but the answers it paid for are on record.
-    """
-    record = repo_root / "data/experiments" / token / "experiment.json"
-    run = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
-    if not run.get("passes"):
-        return None
-    folder = repo_root / "data/runs" / run["passes"][-1]["run_id"]
+
+def _judges(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any] | None:
+    """What each judge answered in one pass over the images, from its vote file."""
+    folder = repo_root / "data/runs" / token
     if not (folder / "label_votes.jsonl").is_file():
         return None
-    plans = standard.PLAN.parent
-    manifest = plans / str(load_split_plan(plans / step["plan"])["manifest"])
-    task = MNIST_MULTICLASS if step["area"] == MNIST_POLICY_AREA else GENAI_BINARY
-    truth = exp.load_truth_labels(manifest, task=task)
+    run, manifest = _json(folder / "run_manifest.json"), _manifest(step)
+    truth = exp.load_truth_labels(manifest, task=task_for_area(step["area"]))
     paths = _image_paths(manifest, manifest.stat().st_mtime_ns)
     answers: dict[str, dict[str, Any]] = {}
     for vote in exp.load_votes(folder):
         image = vote["image_id"]
         row = answers.setdefault(image, {"image_id": image, "truth": truth.get(image),
                                          "repo_rel_path": paths.get(image), "judges": {}})
-        row["judges"][vote["model_id"]] = {
+        row["judges"][labeler_id_for(vote)] = {
             key: vote.get(key) for key in ("label", "confidence", "justification")}
-    return {**{key: run.get(key) for key in ("status", "started_at", "finished_at", "area")},
-            "run_id": folder.name, "judges": run["judge_models"],
+    return {**{key: run.get(key) for key in ("status", "started_at", "finished_at")},
+            "area": step["area"], "run_id": token,
+            "judges": [model["model_id"] for model in run["models"]],
             "answers": sorted(answers.values(), key=lambda row: row["image_id"])}
 
 
-def _direct(repo_root: Path, token: str) -> dict[str, Any] | None:
+def _final(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any] | None:
+    """Every reader's answer to every final image. ``said`` follows ``columns``."""
+    folder = repo_root / "data/final-readings" / token
+    run, saved = _json(folder / "final.json"), _json(folder / "answers.json")
+    if run.get("status") != "completed" or not saved:
+        return None
+    manifest, columns = _manifest(step), saved["columns"]
+    paths = _image_paths(manifest, manifest.stat().st_mtime_ns)
+    return {**{key: run.get(key) for key in (
+                "reading_id", "status", "started_at", "finished_at", "area", "primary_reader")},
+            "columns": [{key: column[key] for key in ("policy", "reader")} for column in columns],
+            "answers": [{"image_id": image, "truth": truth, "repo_rel_path": paths.get(image),
+                         "said": [column["answers"][at] for column in columns]}
+                        for at, (image, truth) in enumerate(zip(saved["images"], saved["truth"]))]}
+
+
+def _direct(repo_root: Path, token: str, _step: dict[str, Any]) -> dict[str, Any] | None:
     """A Decisions model's reading: its question, settings and answers. The call log is
     complete even when the reading was canceled before it could write its summary."""
     folder = repo_root / "data/zero-shot" / token
     if not (folder / "calls.jsonl").is_file():
         return None
-    run = (json.loads((folder / "run.json").read_text(encoding="utf-8"))
-           if (folder / "run.json").is_file() else {"run_id": token, "status": "canceled"})
+    run = _json(folder / "run.json") or {"run_id": token, "status": "canceled"}
     manifest = standard.PLAN.parent / Path(str(run.get("manifest"))).name
     paths = _image_paths(manifest, manifest.stat().st_mtime_ns) if manifest.is_file() else {}
     answers = []
@@ -160,22 +202,22 @@ def _direct(repo_root: Path, token: str) -> dict[str, Any] | None:
 
 
 def start(body: dict[str, Any], registry: Any) -> dict[str, Any]:
-    """The request names a study and accepts its cap. With ``resume`` it also names
-    the stopped record to go on with. Nothing else is read."""
+    """The request names a study and accepts that it costs money. With ``resume`` it also
+    names the stopped record to go on with. Nothing else is read."""
     study = next((s for s in definitions() if s["id"] == body.get("study")), None)
     if study is None:
         raise APIError(400, "validation_error", "Unknown study.", details={"field": "study"})
     if body.get("allow_spend") is not True:
-        raise APIError(402, "spend_not_allowed", "This study spends money. Confirm the cap first.",
+        raise APIError(402, "spend_not_allowed", "This study spends money. Confirm that first.",
                        details={"field": "allow_spend"})
     if not ready(study):
         raise APIError(409, "study_not_ready", "The images for this study are not in place yet.")
     if _running(registry):
         raise APIError(409, "run_in_flight", "Another experiment is running. Wait for it to finish.")
+    if today(registry.repo_root)["reached"]:
+        raise APIError(409, "day_limit", "Today's spending limit is reached. It starts again at midnight.")
     resume = body.get("resume")
-    if resume is not None:
-        stopped = _resumable(study, records(registry.repo_root, running=False))
-        if stopped is None or stopped["study_id"] != resume:
-            raise APIError(409, "not_resumable", "This run cannot go on. Start the study again instead.",
-                           details={"field": "resume"})
+    if resume is not None and resume != _resumable(study, records(registry.repo_root, running=False)):
+        raise APIError(409, "not_resumable", "This run cannot go on. Start the study again instead.",
+                       details={"field": "resume"})
     return registry.start_study_job(study, resume=resume)

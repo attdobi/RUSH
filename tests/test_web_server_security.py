@@ -4,9 +4,11 @@ import http.client
 import json
 import threading
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
+from pipeline.web import study_images
 from pipeline.web.server import create_server
 
 
@@ -132,20 +134,43 @@ def test_job_state_and_logs_are_not_served_as_files(secure_web_server, tmp_path:
         assert status == 200, path
 
 
-def test_study_images_are_served_but_final_ones_are_not(secure_web_server, tmp_path: Path) -> None:
+def test_study_images_are_served_but_final_ones_only_after_their_reading(secure_web_server, tmp_path: Path) -> None:
     """Final images are read once, at the end. Nobody can look at one before that."""
-    folder = tmp_path / "data/images/genai-classification/study-1000"
+    photos, digits, flags = (f"/data/images/{name}/" for name in (
+        "genai-classification/study-1000", "mnist-classification/study-1000",
+        "mnist-classification/hidden-rule-simple"))
+    # A file system may take other spellings for the same name, so each one exists here.
+    spellings = ("fin1k_0001.jpg", "FIN1K_0001.jpg", "\ufb01n1k_0001.jpg", "Val1k_0001.jpg", "notes.jpg")
+    images = {photos: ("val1k_0001.jpg", *spellings), digits: ("val1k_0001.png", "fin1k_0001.png"),
+              flags: ("hr1_training_001.png", "hr1_validation_001.png", "hr1_final_001.png", "hr1_reserve_001.png")}
+    for url, names in images.items():
+        folder = tmp_path / url.strip("/")
+        folder.mkdir(parents=True)
+        for name in names:
+            (folder / name).write_bytes(b"image")
+    (tmp_path / photos.strip("/") / "val1k_0002.jpg").symlink_to("fin1k_0001.jpg")
+
+    def is_served(address):
+        found = {_request(secure_web_server, method, address)[0] for method in ("GET", "HEAD")}
+        assert found in ({200}, {404}), address
+        return found == {200}
+
+    def served():
+        return [name for url, names in images.items() for name in names if is_served(url + quote(name))]
+
+    always = ["val1k_0001.jpg", "val1k_0001.png", "hr1_training_001.png", "hr1_validation_001.png"]
+    assert served() == always
+    for name in ("%66in1k_0001.jpg", "val1k_0002.jpg", "", "x/val1k_0001.jpg"):
+        assert not is_served(photos + name), name
+    folder = tmp_path / "data/final-readings/final-20261222T000000-abcdef"
     folder.mkdir(parents=True)
-    for name in ("val1k_0001.jpg", "fin1k_0001.jpg"):
-        (folder / name).write_bytes(b"image")
-    (folder / "val1k_0002.jpg").symlink_to(folder / "fin1k_0001.jpg")
-    url = "/data/images/genai-classification/study-1000/"
-    status, body, _headers = _request(secure_web_server, "GET", url + "val1k_0001.jpg")
-    assert status == 200 and body == b"image"
-    # Some file systems ignore case, so another spelling must not open the file either.
-    for name in ("fin1k_0001.jpg", "FIN1K_0001.jpg", "%66in1k_0001.jpg", "val1k_0002.jpg", ""):
-        for method in ("GET", "HEAD"):
-            assert _request(secure_web_server, method, url + name)[0] == 404, (method, name)
+    (folder / "answers.json").write_text(json.dumps(dict(images=["fin1k_0001"])))
+    for live, status in ((True, "stopped"), (False, "completed"), (True, "completed")):
+        (folder / "final.json").write_text(json.dumps(dict(area="MNIST_Digits", live=live, status=status)))
+        study_images._images_of.cache_clear()
+        # The same ID in another dataset is another image, and stays closed.
+        opened = ["fin1k_0001.png"] if live and status == "completed" else []
+        assert sorted(served()) == sorted([*always, *opened])
 
 
 def test_whitelisted_policy_graph_file_served(secure_web_server) -> None:
