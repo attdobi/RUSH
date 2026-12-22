@@ -4,18 +4,18 @@
     "texp-20261222T213119-fd40d5": "The drafter asked the right question, “Is the handwritten digit one of 3, 5, or 8?”, but the training check refused it. Luna saw one digit per request there and said yes to some digits it should not. In a test on 200 training digits it wrongly said yes to 8 of 100 that way, and to none with ten digits per request. So this is a reading problem and not a result about trees."
   },
   "growth_options": {
-    "graph": ["--k-max", "20", "--first-batch-n", "400", "--batch-n", "80",
+    "graph": ["--k-max", "20", "--first-batch-n", "1730", "--batch-n", "10",
               "--strategy", "random_misalignment", "--max-anchors", "8", "--max-aligned-anchors", "8",
               "--draft-attempts", "3", "--redraft-images", "4", "--drafter-effort", "high",
               "--screen-scope", "seen", "--draft-scope", "seen", "--screen-alpha", "0.05",
               "--sum-readings", "--gate-flip-alpha", "0.05", "--compliance-deweight", "off"],
-    "tree": ["--k-max", "20", "--first-batch-n", "400", "--batch-n", "80",
+    "tree": ["--k-max", "20", "--first-batch-n", "1730", "--batch-n", "10",
              "--examples-mode", "contrast", "--contrast-pairs", "8", "--drafter-feedback", "on",
              "--candidates", "1", "--refine-rounds", "2", "--carry-over", "0", "--redraft-images", "4",
              "--drafter-effort", "high", "--training-screen", "on", "--screen-alpha", "0.05",
              "--sum-readings", "--gate-flip-alpha", "0.05", "--question-shape", "judge",
-             "--max-depth", "6", "--max-leaves", "32", "--min-leaf", "5", "--min-gain", "0.0005",
-             "--min-mistakes", "6", "--waiting-questions", "--concurrency", "24"]
+             "--max-depth", "6", "--max-leaves", "320", "--min-leaf", "5", "--min-gain", "0.0005",
+             "--min-mistakes", "8", "--waiting-questions", "--every-branch", "--concurrency", "24"]
   },
   "studies": [
     {

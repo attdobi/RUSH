@@ -1,5 +1,7 @@
 # Can a knowledge graph improve the simple base prompt?
 
+**What a cold start is here.** One simple question that a person with a reasonable understanding of the area would ask, such as "what number is this, 0 to 9?" or "is this image AI-generated?". There are no rules yet, and nobody pretends to know nothing about the area. The same question is the baseline (project owner, 22 December 2026).
+
 **Historical development runs.** The [follow-up](tree-growth.md) replaces images that crossed roles in earlier experiments and increases training to 200. Compare scores within each split.
 
 **No repeatable gain yet.** The three-judge panel caught 94 of 100 AI images and flagged 1 of 100 real photos on its first reading. Two rules passed training. Neither survived development validation. The final policy has the original question and zero rules.

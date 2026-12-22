@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Print one study as Markdown tables: spending, every growth step and the final reading.
+
+It only reads records, so it is free and safe to run next to a live site. A study that is
+still running shows what it has so far::
+
+    python -m scripts.summarize_study study-20261222T184124-daeee0 --root PATH_WITH_DATA
+
+``--plans`` names the private folder of the image sets. With it, a graph also shows what the
+gate's test makes of two readings of the same question.
+
+The numbers for ``EXPERIMENTS.md`` and the write-ups come from here.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+import json
+from pathlib import Path
+import sys
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pipeline import experiment as exp  # noqa: E402
+from pipeline.experiment import final_reading, judge_pass  # noqa: E402
+from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
+from pipeline.scoring.tasks import task_for_area  # noqa: E402
+
+FOLDERS = {"graph": "experiments", "tree": "tree-experiments", "final": "final-readings"}
+FILES = {"graph": "experiment.json", "tree": "experiment.json", "final": "final.json"}
+GROWTH = ["Step", "Draft", "Training images", "Validation: right more, less often", "p", "Recall", "FPR",
+          "Result"]
+COMPARED = ["Comparison", "Reader", "Images right more, less often", "Net images", "Recall, points (95%)",
+            "FPR, points (95%)", "p", "p, corrected", "Verdict"]
+
+
+def table(head: Sequence[str], rows: Iterable[Sequence[Any]]) -> str:
+    lines = [head, ["---"] * len(head), *rows]
+    return "\n".join("| " + " | ".join(str(cell).replace("|", "/") for cell in line) + " |" for line in lines)
+
+
+def _pct(value: float | None, limits: Sequence[float] | None = None) -> str:
+    if value is None:
+        return ""
+    return f"{100 * value:.1f}%" + (f" ({100 * limits[0]:.1f} to {100 * limits[1]:.1f})" if limits else "")
+
+
+def _short(model: str) -> str:
+    kind, _, name = model.rpartition("/")
+    return f"{name} (Decisions)" if kind == "decisions" else name
+
+
+def spending(spend: Mapping[str, Any]) -> str:
+    """Cost by agent and model, largest first."""
+    sums: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0, 0, 0, 0.0])
+    for row in spend.get("rows") or []:
+        total = sums[row["role"], row["model_id"]]
+        for i, key in enumerate(("calls", "input_tokens", "output_tokens", "cost_usd")):
+            total[i] += row.get(key) or 0
+    return table(["Agent", "Model", "Calls", "Input tokens", "Output tokens", "Cost"],
+                 [(role, _short(model), f"{calls:,}", f"{read:,}", f"{written:,}", f"${cost:.2f}")
+                  for (role, model), (calls, read, written, cost)
+                  in sorted(sums.items(), key=lambda item: -item[1][3])])
+
+
+# ---- growth ----------------------------------------------------------------
+
+
+def _moved(good: int, bad: int, gain: int | None) -> str:
+    return f"+{good} / -{bad}" + ("" if gain is None else f", {gain:+d} answers")
+
+
+def _tested(check: Mapping[str, Any]) -> str:
+    counts = _moved(check.get("flips_good", 0), check.get("flips_bad", 0), check.get("gain"))
+    if check.get("chance_p") is not None:
+        counts += f", p {check['chance_p']:.3f} of {check['chance_level']:.3f}"
+    return f"{'passed' if check.get('pass') else 'failed'} ({counts})"
+
+
+def _gated(gate: Mapping[str, Any]) -> list[str]:
+    flips = gate.get("flips") or {}
+    return [_moved(flips.get("good", 0), flips.get("bad", 0), flips.get("gain")), f"{flips.get('sign_p', 1):.3f}",
+            *(f"{_pct(gate.get(f'{rate}_before'))} to {_pct(gate.get(f'{rate}_after'))}" for rate in ("recall", "fpr"))]
+
+
+def _graph_drafts(cycle: Mapping[str, Any]) -> list[tuple]:
+    """The text of each draft, its training check and, for the one that passed, the gate."""
+    screens = (cycle.get("draft_screen") or {}).get("screens") or []
+    return [("; ".join(rule.get("rule") or rule.get("title") or rule["node_id"]
+                       for rule in screen.get("learned") or []),
+             _tested(screen), cycle.get("gate") if screen["pass"] else None, False) for screen in screens]
+
+
+def _tree_drafts(cycle: Mapping[str, Any]) -> list[tuple]:
+    rows = []
+    for split in cycle.get("splits") or []:
+        chosen = (split.get("chosen") or {}).get("question")
+        for draft in split.get("candidates") or []:
+            check = (draft.get("extra") or {}).get("training_check")
+            mine = draft["question"] == chosen
+            where = ", ".join([split["leaf_id"], *(other["leaf_id"] for other in draft.get("also") or [])])
+            rows.append((f"{draft['question']} (at {where})", _tested(check) if check else "",
+                         (split.get("gate") or cycle.get("gate")) if mine else None,
+                         mine and split["status"] == "stacked"))
+    return rows
+
+
+def steps_of(kind: str, state: Mapping[str, Any]) -> list[list[Any]]:
+    """One row per draft: what it said, how it did on training images and at the gate."""
+    rows = []
+    for cycle in state["cycles"]:
+        if not cycle.get("k"):
+            continue
+        drafts = (_graph_drafts if kind == "graph" else _tree_drafts)(cycle)
+        for text, tested, gate, waits in drafts:
+            rows.append([cycle["k"], text, tested, *(_gated(gate) if gate else [""] * 4),
+                         "kept" if gate and gate.get("decision") == "accept" else
+                         "waits for a question below it" if waits else "not kept"])
+        if not drafts:
+            rows.append([cycle["k"], f"no draft ({cycle['status'].replace('_', ' ')})", *[""] * 6])
+    return rows
+
+
+def grown(kind: str, state: Mapping[str, Any]) -> str:
+    """How large the result is, and why growth ended."""
+    kept = sum(cycle["status"] == "accepted" for cycle in state["cycles"])
+    done = f"{len(state['cycles']) - 1} of {state['k_max']} steps, "
+    if kind == "graph":
+        return f"{done}{kept} rules kept."
+    size = lambda tree: f"{tree['max_depth']} levels and {tree['n_leaves']} predictions"  # noqa: E731
+    largest = state.get("grown_tree")
+    return (f"{done}{kept} checks passed. The kept tree has {size(state['current_tree'])}"
+            + (f", the largest had {size(largest)}" if largest else "") + ". "
+            + (f"Why it stopped: {state['growth_stopped'].rstrip('.')}." if state.get("growth_stopped") else ""))
+
+
+def chance_check(area: str, truth: Mapping[str, str], first: list[dict], again: list[dict]) -> str:
+    """The start's second reading on the validation images, scored as if it were a new policy.
+
+    Nothing changed between the two, so whatever this finds is chance or a drift
+    of the whole reading. It is shown both ways, with the gate's test.
+    """
+    truth, task = dict(truth), task_for_area(area)
+    requests = judge_pass.requests_of(truth)
+    out = []
+    for before, after, name in ((first, again, "second against first"), (again, first, "first against second")):
+        flips = exp.gate_comparison(before, after, truth, task=task, basis="all").get("flips") or {}
+        found = exp.summed_comparison([before], [after], exp.flipped_ids({"flips": flips}), truth, task=task,
+                                      requests=requests, basis="all")["flips"]
+        out.append([name, _moved(found["good"], found["bad"], None), found["requests"], f"{found['sign_p']:.3f}"])
+    return table(["Reading", "Right more, less often", "Requests that moved", "p, one-sided"], out)
+
+
+# ---- the final reading -----------------------------------------------------
+
+
+def _pairs(reading: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The primary reader's comparisons, each named after both of its sides."""
+    simple, best = final_reading.SIMPLE, reading.get("best_start")
+    against = {"against_best_start": f"{_short(best)} with the {simple}" if best else "",
+               "against_tuned_cutoff": final_reading.TUNED, "against_asked_twice": final_reading.TWICE,
+               "controls_against_simple": simple}
+    out = list((reading.get("verdicts") or {}).items())
+    for block, other in against.items():
+        out += [(f"{name} against {other}", c) for name, c in (reading.get(block) or {}).items()]
+    return out + [(f"{arm} against {final_reading.CONTROL_OF[arm]}", c)
+                  for arm, c in (reading.get("against_control") or {}).items()]
+
+
+def _compared(found: Iterable[tuple[str, Mapping[str, Any]]], reader: str) -> list[list[Any]]:
+    rows = []
+    for name, c in found:
+        if "fixed" not in c:        # An arm that did not grow has nothing to compare.
+            rows.append([name, _short(reader), *[""] * 6, c["verdict"]])
+            continue
+        rates = (c[rate] for rate in ("recall", "fpr"))
+        rows.append([
+            name, _short(reader), _moved(c["fixed"], c["broken"], None), f"{c['gain']:+g}",
+            *(f"{100 * r['change']:+.1f} ({100 * r['low']:+.1f} to {100 * r['high']:+.1f})" for r in rates),
+            f"{c['p']:.3g}", f"{c['p_adjusted']:.3g}" if "p_adjusted" in c else "", c.get("verdict", "not judged")])
+    return rows
+
+
+def final(reading: Mapping[str, Any]) -> list[str]:
+    """Quality of each policy and reader, the comparisons and the verdicts."""
+    primary = reading["primary_reader"]
+    parts = [
+        table(["Policy", "Reader", "Right", "Recall (95%)", "FPR (95%)", "Readings", "No answer"],
+              [[r["policy"], _short(r["reader"]), f"{r['right']} of {r['n']}", _pct(r["recall"], r.get("recall_range")),
+                _pct(r["fpr"], r.get("fpr_range")), r["readings"], r["missing"]] for r in reading["results"]]),
+        table(COMPARED, _compared(_pairs(reading), primary))]
+    others = [row for reader, found in reading["comparisons"].items() if reader != primary
+              for row in _compared(found.items(), reader)]
+    twice = [row for reader, c in (reading.get("same_question_twice") or {}).items()
+             for row in _compared([("the simple question against itself", c)], reader)]
+    return parts + [table(COMPARED, rows) for rows in (others, twice) if rows]
+
+
+# ---- the study -------------------------------------------------------------
+
+
+def summarize(root: Path, study_id: str, plans: Path | None = None) -> str:
+    data = root / "data"
+
+    def read(*path: str) -> Any:
+        return json.loads(data.joinpath(*path).read_text(encoding="utf-8"))
+
+    def votes(run_id: str) -> list[dict]:
+        path = data / "runs" / run_id / "label_votes.jsonl"
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    study = read("studies", study_id, "study.json")
+    parts = [f"# {study['title']}", (
+        f"`{study_id}`, {study['status']}{' (' + study['stop_reason'] + ')' if study.get('stop_reason') else ''}, "
+        f"{study['started_at']} to {study.get('finished_at') or 'now'}, code `{study['git_commit']}`, "
+        f"**${study['cost_usd_total']:.2f}**"), "## Spending", spending(study.get("spend") or {})]
+    # Further readings of the start, for the chance check of the graph they belong to.
+    again = [(record["reading"], record["id"]) for step in study["steps"] if step["kind"] == "judges"
+             for record in step["records"] if record.get("reading")]
+    for step in study["steps"]:
+        records = [(r["kind"], r["id"]) for r in step["records"]]
+        if step["status"] == "running" and step.get("run_id"):
+            records.append((step["kind"], step["run_id"]))
+        parts.append(f"## {step['title']}\n\n{step['status']}, ${step.get('cost_usd') or 0:.2f}, records "
+                     + (", ".join(f"`{name}`" for _, name in records) or "none yet"))
+        for kind, name in records:
+            if kind not in FOLDERS or not (data / FOLDERS[kind] / name / FILES[kind]).is_file():
+                continue
+            state = read(FOLDERS[kind], name, FILES[kind])
+            if kind == "final":
+                parts += final(state) if state.get("results") else []
+                continue
+            parts += [grown(kind, state), table(GROWTH, steps_of(kind, state))]
+            if kind == "graph" and again and plans and len(state["judge_models"]) == 1:
+                plan = load_split_plan(plans / step["plan"])
+                labels = exp.load_truth_labels(plans / plan["manifest"], task=task_for_area(step["area"]),
+                                               restrict_ids=plan["gate_ids"])
+                second = [vote for n, run_id in again if n == min(again)[0] for vote in votes(run_id)
+                          if vote["image_id"] in labels]
+                parts += ["Two readings of the starting question against each other:", chance_check(
+                    step["area"], labels, votes(state["cycles"][0]["test_run_id"]), second)]
+    return "\n\n".join(parts) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    ap.add_argument("study_id")
+    ap.add_argument("--root", type=Path, default=ROOT, help="The folder that holds data/ (default: this checkout).")
+    ap.add_argument("--plans", type=Path, help="The private folder of the image sets, for the check against chance.")
+    args = ap.parse_args(argv)
+    print(summarize(args.root, args.study_id, args.plans), end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

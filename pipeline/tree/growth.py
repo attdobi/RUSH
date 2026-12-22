@@ -358,6 +358,8 @@ class SplitEval:
     reject_reason: str | None = None
     rationale: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+    # The same question at the other leaves where it corrects answers.
+    also: list[SplitEval] = field(default_factory=list)
 
     @property
     def error_reduction(self) -> float:
@@ -599,8 +601,8 @@ def apply_split(
     tree: DecisionTree, chosen: SplitEval, *, version: str,
     provenance: Mapping[str, Any] | None = None,
 ) -> DecisionTree:
-    """The candidate tree: ``chosen`` applied to its leaf."""
-    return tree.split_leaf(
+    """The candidate tree: ``chosen`` applied to its leaf, and to those of ``chosen.also``."""
+    grown = tree.split_leaf(
         chosen.leaf_id,
         question=chosen.question,
         yes_label=chosen.yes_label,
@@ -617,6 +619,10 @@ def apply_split(
         },
         version=version,
     )
+    for other in chosen.also:
+        grown = apply_split(grown, other, version=version,
+                            provenance={**dict(provenance or {}), "written_for": chosen.leaf_id})
+    return grown
 
 
 def votes_from_decisions(

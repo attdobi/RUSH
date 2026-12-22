@@ -250,7 +250,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Training images of the first step (default: --batch-n).")
     ap.add_argument("--min-mistakes", type=int, default=TreeConfig.min_mistakes, metavar="N",
                     help="With --sum-readings: ask a new question only where at least N mistakes "
-                         "repeat in every reading, and first where most do (default 1).")
+                         "repeat in every reading, and first where most do (default 1). Several "
+                         "in one request of ten images count once.")
+    ap.add_argument("--every-branch", action="store_true",
+                    help="With --screen-alpha: ask a question that changes answers at its branch "
+                         "also at every other branch where it corrects answers, and check all "
+                         "its changes together.")
     ap.add_argument("--waiting-questions", action="store_true",
                     help="With --screen-alpha: a question whose two branches predict the same "
                          "label may stay in the tree until a question below it changes an answer. "
@@ -452,7 +457,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
         drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
         for name in ("screen_alpha", "first_batch_n", "min_mistakes", "waiting_questions",
-                     "question_shape", "contrast_pairs"):
+                     "every_branch", "question_shape", "contrast_pairs"):
             drafter_fix[name] = getattr(args, name, getattr(TreeConfig, name))
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)
@@ -556,7 +561,8 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     fit_seen = 0
     fit_calls = candidate_calls = gate_calls = 0
     for k in range(1, config.k_max + 1):
-        batch = min(config.batch_n, fit_n - fit_seen)
+        size = config.first_batch_n if k == 1 and config.first_batch_n else config.batch_n
+        batch = min(size, fit_n - fit_seen)
         fit_seen += batch
         depth_k = max(d0, min(config.max_depth, d0 + (k - 1) * config.splits_per_cycle))
         if tree_scope:
