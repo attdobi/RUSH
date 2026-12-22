@@ -1,0 +1,84 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+
+const web = (name) => join(__dirname, '../web', name);
+const study = (name) => require(web(`${name}.json`));
+const list = study('study-runs');
+const row = (area, number) => list.runs.find((r) => r.area === area && r.run_number === number);
+
+function spend(shown = {}) {
+  const window = { rushRunPicker: shown };
+  runInNewContext(readFileSync(web('spend.js'), 'utf8'), { window, Intl });
+  return window.rushSpend;
+}
+
+test('every run after the archived ones is listed once', () => {
+  const numbers = (area) => list.runs.filter((r) => r.area === area).map((r) => r.run_number);
+  assert.deepEqual(numbers('Generative_AI'), [21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 8]);
+  assert.deepEqual(list.rehearsals.Generative_AI, [7, 9, 10]);
+  assert.deepEqual(numbers('MNIST_Digits'), [15, 14]);
+});
+
+test('the list repeats the published scores, sizes and costs', () => {
+  const brief = study('brief-study');
+  const published = [...study('kg-schedules').runs, study('kg-growth'), ...study('focused-batches').arms,
+    brief.growth, brief.labels_growth, study('cold-start'), study('cold-wide'), study('cold-expanded'),
+    study('digit-start'), study('digit-expanded')];
+  for (const run of published) {
+    const shown = row(run.area || 'Generative_AI', run.run_number);
+    const panel = run.start.find((r) => r.model === 'panel');
+    assert.equal(shown.experiment_id, run.experiment_id);
+    assert.equal(shown.panel.correct, panel.correct);
+    if (shown.area === 'Generative_AI') {
+      assert.equal(shown.panel.recall, panel.caught / 100);
+      assert.equal(shown.panel.fpr, panel.false_alarms / 100);
+    }
+    assert.equal(shown.steps, run.steps.length);
+    assert.equal(shown.kept, run.steps.filter((s) => s.kept).length);
+    assert.equal(shown.train_batch, run.train_batch);
+    assert.ok(Math.abs(shown.spend.total_usd - run.cost_usd) < 1e-4, `run ${run.run_number} cost`);
+    const drafter = shown.spend.rows.filter((r) => r.role === 'drafter').reduce((sum, r) => sum + r.cost_usd, 0);
+    assert.ok(Math.abs(drafter - run.drafter_cost_usd) < 1e-4, `run ${run.run_number} drafter`);
+  }
+});
+
+test('each run total is fully split by agent and model', () => {
+  for (const run of list.runs) {
+    const sum = run.spend.rows.reduce((total, r) => total + r.cost_usd, 0);
+    assert.ok(Math.abs(sum + run.spend.unattributed_usd - run.spend.total_usd) < 1e-4, run.experiment_id);
+    assert.ok(run.spend.rows.every((r) => r.role && r.model_id && Number.isInteger(r.step)));
+  }
+});
+
+test('the list holds no image, folder or answer', () => {
+  const text = JSON.stringify(list);
+  assert.doesNotMatch(text, /golden|\/Users|\/home|\.png|\.jpg|rationale|reason/);
+});
+
+test('spending adds up by agent, then by model', () => {
+  const block = { total_usd: 1, unattributed_usd: 0.1, rows: [
+    { step: 1, role: 'drafter', model_id: 'a/writer', calls: 1, input_tokens: 10, output_tokens: 5, cost_usd: 0.4 },
+    { step: 0, role: 'judge', model_id: 'b/small', calls: 2, input_tokens: 1000, output_tokens: 0, cost_usd: 0.1 },
+    { step: 0, role: 'judge', model_id: 'b/large', calls: 2, input_tokens: 1000, output_tokens: 0, cost_usd: 0.2 },
+    { step: 1, role: 'judge', model_id: 'b/large', calls: 1, input_tokens: 500, output_tokens: 0, cost_usd: 0.2 }] };
+  const ui = spend();
+  const sums = ui.summarize([block]);
+  assert.deepEqual([...sums.roles].map((r) => r.role), ['judge', 'drafter']);
+  assert.deepEqual([...sums.roles[0].models].map((m) => [m.id, Number(m.cost.toFixed(2)), m.calls]), [['b/large', 0.4, 3], ['b/small', 0.1, 2]]);
+  const html = ui.html(block);
+  assert.match(html, /Judges<\/b><span>\$0\.50 · 50%/);
+  assert.match(html, /\$0\.10 has no record of which model spent it/);
+  assert.match(html, /Spending by step/);
+  assert.equal(ui.html({ total_usd: 0, unattributed_usd: 0, rows: [] }), '');
+  assert.equal(ui.money(0.0001, 0.02), '<$0.001');
+});
+
+test('names and models are escaped', () => {
+  const html = spend({ modelName: () => '<img src=x>' }).html({ total_usd: 1, rows: [
+    { step: 0, role: '<b>', model_id: 'x', calls: 1, cost_usd: 1 }] });
+  assert.doesNotMatch(html, /<img|<b><\/b>/);
+});

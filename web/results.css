@@ -257,6 +257,7 @@ main #adjudicate .result-id-name {color:var(--text)}
   /* Heads wrap to two lines (cells pad 4 px, below): the column heads, not the cells, set most widths. */
   main #adjudicate .adjudicate-table th {white-space:normal;vertical-align:bottom}
   main #adjudicate .adjudicate-table td[data-col=image] .result-id-name {white-space:normal;overflow-wrap:anywhere}
+  main #adjudicate .adjudicate-table td[data-col=image] {min-width:172px}
   main #adjudicate .adjudicate-table .result-ratio {white-space:nowrap}
 }
 main #adjudicate .result-id .hint {font:450 11px/1.35 var(--font-sans)}
@@ -533,6 +534,7 @@ main #benchmarks td[data-col=cost] {font-weight:600}
   main #benchmarks .result-entry > td[data-col=status] {grid-column:span 2;justify-self:end;text-align:right}
   main #benchmarks .result-entry > td[data-col=status] .experiment-chip {margin-left:auto}
   main #benchmarks .result-entry > td:is([data-col=benchmark],[data-col=holdout]) {grid-column:span 3}
+  main #benchmarks .result-entry > td[data-col=benchmark]:not(:has(+ [data-col=holdout])) {grid-column:1/-1}
   main #benchmarks .result-entry > td[data-col=policy] {grid-column:1/-1}
   main #benchmarks .result-entry > td:is([data-col=gate],[data-col=setup]) {grid-column:span 2}
   main #benchmarks .result-entry > td[data-col=setup]:has(details[open]) {grid-column:1/-1}
@@ -653,5 +655,5 @@ main #benchmarks td:is([data-col=run],[data-col=status]) .hint {white-space:nowr
 main #adjudicate .adjudicate-stat-line {margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);font-size:15px;line-height:1.5;color:var(--text)}
 main #adjudicate .adjudicate-stat-line strong {font-weight:650;font-variant-numeric:tabular-nums}
 @media(max-width:560px) {
-  main #adjudicate .adjudicate-pager .adjudicate-page-btn[data-page]:not(.adjudicate-page-btn--active) {display:none}
+  main #adjudicate .adjudicate-pager .adjudicate-page-btn[data-page]:not(.adjudicate-page-btn--active),main #adjudicate .adjudicate-page-gap {display:none}
 }

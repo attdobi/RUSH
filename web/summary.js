@@ -93,7 +93,8 @@
     }
     const area = activeArea();
     const settle = window.rushRunPicker?.settle || ((e) => e);
-    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settle)
+    const nameRuns = window.rushRunPicker?.nameRuns || ((list) => list);
+    state.list = nameRuns(payload?.experiments || []).filter((e) => e.area === area).map(settle)
       .filter(window.rushRunPicker?.shown || (() => true));
     const select = $('#summaryRunSelect');
     const previous = preserve ? select.value : '';
@@ -222,6 +223,8 @@
   }
 
   // Which run this is and how old.
+  const runNameInline = (exp) => window.rushRunPicker?.runNameInline?.(exp) || `run #${exp.run_number}`;
+
   // Shown for a run older than 30 days or one that stopped without finishing.
   function runNote(exp) {
     const rp = window.rushRunPicker;
@@ -233,9 +236,9 @@
     const judges = rp.judgeNames ? rp.judgeNames(exp.judge_models || []) : '';
     const when = rp.longDate(new Date(t));
     const lead = unfinished
-      ? `<b>Run #${esc(exp.run_number)} stopped without finishing.</b> ${last && rp.longDate(last) !== when
+      ? `<b>${esc(rp.runName(exp))} stopped without finishing.</b> ${last && rp.longDate(last) !== when
         ? `It started on ${esc(when)}; its last update was on ${esc(rp.longDate(last))}.` : `It started and stopped on ${esc(when)}.`}`
-      : `<b>An older run.</b> Run #${esc(exp.run_number)} ran on ${esc(when)}.`;
+      : `<b>An older run.</b> ${esc(rp.runName(exp))} ran on ${esc(when)}.`;
     return `<p class="hx-old-note summary-run-note">${lead}${judges ? ` Its judges were ${esc(judges)}.` : ''} The newest runs are at the top of the run picker.</p>`;
   }
 
@@ -257,7 +260,7 @@
       return Math.abs(d) < 0.05 ? ' (no change)' : ` (${d > 0 ? '+' : '\u2212'}${Math.abs(d).toFixed(1)} points)`;
     };
     let head;
-    if (cycle.k === 0) head = `<b>The start of run #${esc(exp.run_number)}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
+    if (cycle.k === 0) head = `<b>The start of ${esc(runNameInline(exp))}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
     else if (stackKs(cycle).length > 1 && (cycle.status === 'accepted' || cycle.status === 'skipped')) {
       head = `<b>Iteration ${esc(cycle.k)} took the drafts of iterations ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy stayed ${before}.`}`;
     } else if (cycle.status === 'stacked') {

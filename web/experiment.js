@@ -769,12 +769,30 @@
   }
   const lastUpdate = (e) => { const t = Date.parse(e?.last_activity_at || e?.finished_at || e?.started_at || ''); return Number.isFinite(t) ? new Date(t) : null; };
   const longDate = (d) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  // Run numbers restarted in December, so a number can belong to two runs. The one from the
+  // earlier count carries its month: "July run #3" beside "Run #3".
+  const earlierCount = new Map();
+  function nameRuns(list) {
+    for (const e of list) {
+      const n = Number(e.run_number), t = Date.parse(e.started_at || '');
+      const restarted = Number.isFinite(t) && list.some((o) => o.area === e.area
+        && Number(o.run_number) <= n && Date.parse(o.started_at || '') > t);
+      earlierCount.set(e.experiment_id, restarted ? new Date(t).toLocaleDateString('en-US', { month: 'long' }) : '');
+    }
+    return list;
+  }
+  function runName(e) {
+    const month = earlierCount.get(e?.experiment_id);
+    return `${month ? `${month} run` : 'Run'} #${e?.run_number ?? '?'}`;
+  }
+  // The same name in the middle of a sentence.
+  const runNameInline = (e) => runName(e).replace(/^Run/, 'run');
   function runOptionLabel(e, list) {
     const d = runDate(e);
     const day = d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'no date';
     const sameDay = d && list.some((o) => o !== e && runDate(o)?.toDateString() === d.toDateString());
     const time = sameDay ? `, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '';
-    return `Run #${e.run_number ?? '?'} · ${day}${time} · ${STATUS_WORD[e.status] || e.status || '—'}${e.dry_run ? ' · dry run' : ''}`;
+    return `${runName(e)} · ${day}${time} · ${STATUS_WORD[e.status] || e.status || '—'}${e.dry_run ? ' · dry run' : ''}`;
   }
   function runOptionsHtml(list, escape = esc) {
     const option = (e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`;
@@ -923,7 +941,7 @@
     const names = (ids || []).map(modelName);
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
   };
-  window.rushRunPicker = { optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
+  window.rushRunPicker = { nameRuns, runName, runNameInline, optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
 
   let askedRun = (() => {
     try { return new URLSearchParams(window.location.search).get('run'); } catch (err) { return null; }
@@ -942,7 +960,7 @@
       return;
     }
     const area = activeArea();
-    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settleRun).filter(shownRun);
+    state.list = nameRuns(payload?.experiments || []).filter((e) => e.area === area).map(settleRun).filter(shownRun);
     const select = $('#experimentSelect');
     const previous = preserveSelection ? select.value : '';
     select.innerHTML = state.list.length
@@ -1230,7 +1248,7 @@
     const selected = cycles.find(c => c.k === state.kgCycleK);
     const artifactLinks = `
       <span class="experiment-kg-note experiment-kg-artifact">
-        <span><strong>Run #${esc(exp.run_number)} · ${policyLabel} ${esc(finalVersion)}</strong><br>${esc(keptPolicyNote(exp, finalVersion))}</span>
+        <span><strong>${esc(runName(exp))} · ${policyLabel} ${esc(finalVersion)}</strong><br>${esc(keptPolicyNote(exp, finalVersion))}</span>
         <span class="kg-policy-links">
           <a href="${artifactBase}&render=full" target="_blank" rel="noopener"
              title="View the full policy in use for this run">View${icon('out')}</a>
@@ -1472,8 +1490,9 @@
       ? `<p class="hx-old-note"><b>An older run.</b> It ran on ${esc(started.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))} with ${esc(judgeNames(exp.judge_models))} as judges. The models on offer have changed since; start a run above for results with today’s judges.</p>`
       : '';
     const sees = exp.drafter_context === 'text_and_images' ? 'images requested' : exp.drafter_context === 'text_only' ? 'text only' : '';
+    window.rushSpend?.render($('#experimentSpend'), exp.spend, { title: 'Spending in this run' });
     summary.innerHTML = `${oldNote}
-      <p class="hx-headline"><b>Run #${esc(exp.run_number)} ${esc(ran)}.</b> ${kept} ${exp.cold_start ? '' : scored}${cost}${exp.dry_run ? ' <em class="ui-chip">dry run</em>' : ''}</p>
+      <p class="hx-headline"><b>${esc(runName(exp))} ${esc(ran)}.</b> ${kept} ${exp.cold_start ? '' : scored}${cost}${exp.dry_run ? ' <em class="ui-chip">dry run</em>' : ''}</p>
       ${leftOut.length ? `<p class="hx-panel-note"><b>The panel changed.</b> ${leftOut.map(esc).join(' ')}</p>` : ''}
       ${studyRecordHtml(exp)}
       ${requestLedgerHtml(exp)}
@@ -3631,8 +3650,6 @@
     }
     $('#experimentXAxis')?.addEventListener('change', renderChart);
     $('#experimentShowTrain')?.addEventListener('change', renderChart);
-    const growthLink = $('#growthRunLink');
-    if (growthLink) growthLink.hidden = activeDemoId() !== 'genai';
     $('#experimentSelect').addEventListener('change', (event) => {
       state.followRun = true;
       state.expandedCycles.clear();
@@ -3749,11 +3766,11 @@
       const start = found.exp.base_version;
       const seed = start === 'v0.1' ? 'Round one v0.1' : start ? 'Start '+esc(start) : '';
       const detail = found.exp.gate_mode === 'off' ? ' · gate off' : '';
-      html = `<span class="ui-chip ${otherRun ? 'ui-chip--warm' : 'ui-chip--good'}">Run #${esc(found.exp.run_number)}</span>`
+      html = `<span class="ui-chip ${otherRun ? 'ui-chip--warm' : 'ui-chip--good'}">${esc(runName(found.exp))}</span>`
         + `<span>${seed ? seed+' → ' : ''}Kept ${esc(version)} at step ${esc(found.cycle.k)}${detail}</span>`;
     } else if (startOf) {
       const unchanged = selected?.current_version === version && selected.base_version === version;
-      const status = unchanged ? `Run #${esc(selected.run_number)} kept no edits${selected.status === 'running' ? ' yet' : ''}`
+      const status = unchanged ? `${esc(runName(selected))} kept no edits${selected.status === 'running' ? ' yet' : ''}`
         : `Used to start ${startOf} ${startOf === 1 ? 'run' : 'runs'}`;
       html = `<span class="ui-chip">${version === 'v0.1' ? 'Round one' : 'Start'} ${esc(version)}</span><span>${status}</span>`;
     } else {

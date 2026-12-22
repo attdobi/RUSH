@@ -399,7 +399,7 @@
     ].join('');
     return `<div class="audit-head">
         <div class="audit-head-copy">
-          <p class="ui-kicker">Audit trail · Run #${esc(exp.run_number ?? '')}${exp.dry_run ? ' · dry run' : ''}</p>
+          <p class="ui-kicker">Audit trail · ${esc(window.rushRunPicker?.runName?.(exp) || `Run #${exp.run_number ?? ''}`)}${exp.dry_run ? ' · dry run' : ''}</p>
           <h3 class="audit-title" id="labAuditTitle">${title}</h3>
           <p class="audit-sub">${gate} Pick an iteration to trace its change back to the images, the votes and the gate's decision.</p>
           ${a.leftOutWords && a.leftOutWords(exp).length ? `<p class="audit-note audit-panel-note">${a.leftOutWords(exp).map(esc).join(' ')}</p>` : ''}
