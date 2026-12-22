@@ -195,6 +195,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "The tree starts from those answers and asks only follow-up questions, "
                          "so a graph and a tree with one judge share the same start. Yes/no "
                          "tasks and the simple starting question only.")
+    ap.add_argument("--root-answers-again", type=Path, action="append", nargs="+", default=[],
+                    metavar="FILE",
+                    help="The files of one more reading of the same questions by the same judges, "
+                         "once for each reading that --gate-reask adds. Needed for "
+                         "--only-repeated with --root-answers.")
     ap.add_argument("--examples-mode", choices=["random", "contrast"], default=None,
                     help="contrast: drafter examples come as pairs, a wrongly decided "
                          "image next to one of the other class decided the same way "
@@ -224,6 +229,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--redraft-images", type=int, default=0, metavar="N",
                     help="With --training-screen on: after a question fails, show the drafter up "
                          "to N training images it broke and has not seen (default 0).")
+    ap.add_argument("--only-repeated", action="store_true",
+                    help="With --training-screen on: count a change only when it repeats, wrong in "
+                         "every reading before the question and right in every reading with it, or "
+                         "the reverse. Applies to the training check and the gate, with "
+                         "--gate-reask further readings. The drafter sees only mistakes that "
+                         "repeat. The graph worker has the same option.")
     ap.add_argument("--examples-per-class", type=int, default=TreeConfig.examples_per_class,
                     metavar="N", help="Tree mode: images shown to the drafter for each class at "
                     "the leaf (default %(default)s).")
@@ -415,6 +426,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["question_bank"] = tuple(getattr(args, "question_bank_texts", None) or ())
         drafter_fix["training_screen"] = getattr(args, "training_screen", None) or "off"
         drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
+        drafter_fix["only_repeated"] = getattr(args, "only_repeated", False)
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)
     candidates = _mode_default(args.candidates, 3, 8)
@@ -1098,6 +1110,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     evidence = first_answers = None
+    answers_again: list[dict] = []
     if args.judge_evidence or args.root_answers:
         from pipeline.tree import judge_votes
 
@@ -1109,12 +1122,17 @@ def main(argv: list[str] | None = None) -> int:
             if args.judge_evidence:
                 evidence = judge_votes.drafter_evidence(
                     judge_votes.read_votes(args.judge_evidence, live=live), plan["fit_ids"])
+            if config.only_repeated and args.root_answers and (
+                    len(args.root_answers_again) != config.gate_reask):
+                raise ValueError(f"--only-repeated needs --root-answers-again {config.gate_reask} "
+                                 "times, once for each further reading")
             if args.root_answers:
-                first_answers = judge_votes.root_answers(
-                    judge_votes.read_votes(args.root_answers, live=live),
+                first_answers, *answers_again = (judge_votes.root_answers(
+                    judge_votes.read_votes(files, live=live),
                     # A finished tree reads the gate images only.
                     image_ids=plan["gate_ids"] if reading else planned,
                     models=models, task=task, **({"max_missing": 1.0} if reading else {}))
+                    for files in (args.root_answers, *args.root_answers_again))
         except (OSError, ValueError) as exc:
             print(f"{tag} judge votes: {exc}", file=sys.stderr)
             return 2
@@ -1141,6 +1159,9 @@ def main(argv: list[str] | None = None) -> int:
                         ("root_answer_runs", args.root_answers)):
         if files:
             notes[name] = [path.resolve().parent.name for path in files]
+    if args.root_answers_again:
+        notes["root_answer_again_runs"] = [[path.resolve().parent.name for path in files]
+                                           for files in args.root_answers_again]
     drafter_provider = "openai"
     if live:
         missing = [i for i in planned if not images[i].path.is_file()]  # type: ignore[union-attr]
@@ -1219,6 +1240,7 @@ def main(argv: list[str] | None = None) -> int:
         init_tree=init_tree, image_loader=_image_loader, drafter_usage=usage,
         drafter_provider=drafter_provider, notes=notes,
         root_examples=root_examples, judge_evidence=evidence, root_answers=first_answers,
+        **({"root_answers_again": answers_again} if answers_again else {}),
         image_meta=_image_meta(manifest, planned, images, by_id),
     )
     state = crank.run()

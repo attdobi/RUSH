@@ -301,7 +301,8 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
                 area=AREA, cost_usd_total=.5, spend=spend, primary_reader=PANEL[0], policies=[],
                 verdicts={"graph against tree": {"verdict": "better"}}, cutoff=None,
                 same_question_twice={PANEL[0]: {"p": .4}},
-                comparisons={PANEL[0]: {"graph against tree": {"fixed": 3}}, "other": {}},
+                comparisons={PANEL[0]: {"graph against tree": {"fixed": 3}}, PANEL[1]: {},
+                             run_study.DECISIONS[0]: {"tree against simple question": {"fixed": 1}}},
                 changed_on_second_reading={PANEL[0]: 4}, results=[
                     {**row, "policy": "simple question", "right": 6},
                     {**row, "policy": "simple question, second reading", "right": 5},
@@ -328,6 +329,8 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
     assert "panel" not in growth["after"]
     assert state["steps"][3]["final"]["verdicts"]["graph against tree"]["verdict"] == "better"
     assert state["steps"][3]["final"]["comparisons"] == {"graph against tree": {"fixed": 3}}
+    assert state["steps"][3]["final"]["other_comparisons"] == {
+        run_study.DECISIONS[0]: {"tree against simple question": {"fixed": 1}}}
     assert state["steps"][3]["final"]["same_question_twice"] == {"p": .4}
     assert value(last, "--readings") == ["5"]
     assert {r["readings"] for r in state["results"]} == {5}
@@ -337,6 +340,63 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
         ("final", "Rule 1", 3, 1)}
 
 
+def test_a_tree_gets_the_answers_of_every_further_reading(runner, monkeypatch):
+    """One step reads the simple question twice more. The tree gets each reading as its own set."""
+    runner.study["steps"] = [
+        dict(kind="judges", id="again", area=AREA, plan="p.json", title="a", models=PANEL[:1],
+             further_readings=2),
+        dict(kind="tree", area=AREA, plan="p.json", title="b", models=PANEL[:1],
+             start_again="again")]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today = lambda: 0
+    asked, trees = [], []
+
+    def ask(run, root, *, ids, **options):
+        asked.append(ids)
+        run_id = f"reading-{len(asked) + 1}"
+        path = root / "data/runs" / run_id / "label_votes.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}\n")
+        return run_study.judge_pass.JudgePass(run_ids=[run_id], missing={PANEL[0]: []}, spend=_spent(.5))
+
+    def tree(argv):
+        trees.append(argv)
+        path = run_study.ROOT / "data/tree-experiments" / argv[argv.index("--experiment-id") + 1]
+        path.mkdir(parents=True)
+        (path / "experiment.json").write_text(json.dumps(dict(
+            area=AREA, status="completed", spend=_spent(.25).block(), cost_usd_total=.25, cycles=[])))
+        return 0, ""
+
+    monkeypatch.setattr(run_study.judge_pass, "ask", ask)
+    monkeypatch.setattr(job, "_call", tree)
+    assert job.run() == 0
+    # Training and validation images, so that the gate can count what repeats too.
+    assert asked == [["s0", "s1"]] * 2
+    first = _record(job)["steps"][0]
+    assert first["records"] == [dict(kind="judges", id=f"reading-{n}", reading=n) for n in (2, 3)]
+    assert first["cost_usd"] == 1 and _record(job)["cost_usd_total"] == 1.25
+    (argv,) = trees
+    flags = [i for i, x in enumerate(argv) if x == "--root-answers-again"]
+    assert [Path(argv[i + 1]).parent.name for i in flags] == ["reading-2", "reading-3"]
+    assert "--root-answers" not in argv
+
+
+def test_a_further_reading_without_any_answer_ends_the_step(runner, monkeypatch):
+    runner.study["steps"] = [dict(kind="judges", id="again", area=AREA, plan="p.json", title="a",
+                                  models=PANEL[:1], further_readings=2)]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today, asked = (lambda: 0), []
+
+    def ask(*_, ids, **options):
+        asked.append(ids)
+        return run_study.judge_pass.JudgePass(
+            run_ids=[f"r{len(asked)}"], missing={PANEL[0]: list(ids)}, spend=_spent(.5))
+
+    monkeypatch.setattr(run_study.judge_pass, "ask", ask)
+    assert job.run() != 0
+    assert len(asked) == 1 and _record(job)["cost_usd_total"] == .5
+
+
 def test_every_listed_study_is_runnable():
     """Each step's settings parse in its worker, and refer to earlier steps only."""
     from scripts import run_experiment, run_final_reading, run_tree_experiment
@@ -344,8 +404,9 @@ def test_every_listed_study_is_runnable():
         assert study["estimate_usd"] < study["cap_usd"]
         earlier, files, common = {}, (Path("p"), Path("m")), dict(budget=1, live=True)
         for step in study["steps"]:
+            again = step.get("start_again")
             for name in [*step.get("evidence", []), *step.get("start", []), *step.get("tune", []),
-                         *step.get("policies", {}).values()]:
+                         *step.get("policies", {}).values(), *([again] if again else [])]:
                 source = earlier[name]
                 assert source["area"] == step["area"]
                 # Trained on the same images. A final step has a plan of its own.
@@ -360,6 +421,11 @@ def test_every_listed_study_is_runnable():
                                               start=[Path("s")], **common)
                 args = run_tree_experiment.parse_args(argv[3:])
                 assert run_tree_experiment.starting_tree(args)[1] == "simple_prompt"
+                # A chat judge's own first answers come from outside, one set per further
+                # reading. A Decisions model answers the starting question in the run itself.
+                needs = args.gate_reask if args.only_repeated and PANEL[0] in step["models"] else 0
+                assert (earlier[again]["further_readings"] if again else 0) == needs
+                assert not again or earlier[again]["models"] == step["models"]
             elif step["kind"] == "final":
                 assert set(step["policies"].values()) <= set(earlier)
                 assert run_final_reading.LUNA == PANEL[0]
@@ -379,8 +445,9 @@ def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
             if step["kind"] != "final" or "graph" not in step["policies"]:
                 continue
             graph, tree = (steps[step["policies"][name]] for name in ("graph", "tree"))
-            if graph["area"] == AREA:
-                continue            # Digits: different readers, a descriptive comparison.
+            if graph["area"] == AREA:           # Different readers, a descriptive comparison.
+                assert "--only-repeated" in graph["options"] and "--only-repeated" in tree["options"]
+                continue
             assert graph["models"] == tree["models"] == list(PANEL[:1])
             assert graph["plan"] == tree["plan"] and tree["start"][-1] == graph["id"]
             files = dict(plan=Path("p"), manifest=Path("m"), budget=1, live=True)
@@ -392,6 +459,8 @@ def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
             assert g.redraft_images == t.redraft_images == 4
             assert g.drafter_model == t.drafter_model and g.drafter_effort == t.drafter_effort == "high"
             assert g.gate_reask == t.gate_reask and g.gate_flip_alpha == t.gate_flip_alpha
+            # The hidden-rule test keeps the majority of three. It was released before this check.
+            assert g.only_repeated == t.only_repeated == (study["id"] != "hidden-rule")
             assert g.screen_scope == "seen" and g.drafter_feedback == t.drafter_feedback == "on"
             assert g.draft_screen == t.training_screen == "on"
             assert g.aligned_mode == t.examples_mode == "contrast"

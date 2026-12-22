@@ -52,7 +52,7 @@ import tempfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Sequence
 
 from pipeline.scoring import _common
 from pipeline.scoring.decision_quality import _majority_vote
@@ -384,6 +384,32 @@ def drafting_records(records: list[dict[str, Any]], *, train_ids: Iterable[str],
                 "consensus_wrong" if not correct else "model_vs_sme")
         out.append({**row, "misalignment_type": kind,
                     "decision_counts": {"right": correct, "wrong": len(votes) - correct}})
+    return out
+
+
+def wrong_votes(record: dict[str, Any], abstain: str = "abstain") -> list[dict[str, Any]]:
+    """The votes of a misalignment record that name another label than the reference."""
+    return [v for v in record.get("votes") or []
+            if v.get("label") not in (None, "", abstain, record.get("sme_truth"))]
+
+
+def drop_wavering(records: list[dict[str, Any]], readings: Sequence[list[dict[str, Any]]],
+                  abstain: str = "abstain") -> list[dict[str, Any]]:
+    """``records`` without the wrong votes that a judge did not repeat.
+
+    ``readings`` hold the votes of further readings under the same policy. A
+    vote stays when the judge was wrong about the image in each of them. An
+    answer that comes and goes is chance, and no rule can explain it.
+    """
+    again = [{(str(v.get("image_id")), _common.labeler_id_for(v)): v.get("label") for v in votes}
+             for votes in readings]
+    out = []
+    for record in records:
+        lost = [v for v in wrong_votes(record, abstain) if any(
+            votes.get((str(record.get("image_id")), _common.labeler_id_for(v)))
+            in (None, "", abstain, record.get("sme_truth")) for votes in again)]
+        out.append({**record, "votes": [v for v in record.get("votes") or [] if v not in lost]}
+                   if lost else record)
     return out
 
 
@@ -1072,6 +1098,40 @@ def majority_over_readings(
     return out
 
 
+def repeated_changes(
+    before: Sequence[list[dict[str, Any]]],
+    after: Sequence[list[dict[str, Any]]],
+    image_ids: Iterable[str],
+    truth_labels: dict[str, str],
+    *,
+    task: ScoringTask,
+    system_exclude: frozenset[str] | set[str] = frozenset(),
+) -> list[str]:
+    """The images whose change lasts: wrong in every reading before the edit
+    and right in every reading with it, or the other way round.
+
+    Answers move by chance, so one reading of each side cannot tell an edit's
+    work from noise. ``before`` and ``after`` hold the votes of all readings.
+    """
+    def right(readings: Sequence[list[dict[str, Any]]]) -> dict[str, set[bool]]:
+        decided = [system_decisions(votes, truth_labels, task=task, system_exclude=system_exclude)
+                   for votes in readings]
+        return {i: {_item_correct(d.get(i, UNDECIDED), truth_labels[i], task) for d in decided}
+                for i in ids}
+
+    ids = list(image_ids)
+    was, now = right(before), right(after)
+    return [i for i in ids if len(was[i]) == len(now[i]) == 1 and was[i] != now[i]]
+
+
+def with_changes(votes_before: list[dict[str, Any]], votes_after: list[dict[str, Any]],
+                 image_ids: Iterable[str]) -> list[dict[str, Any]]:
+    """The votes before an edit, with those on ``image_ids`` as they are after it."""
+    changed = {str(i) for i in image_ids}
+    return [*(v for v in votes_before if str(v.get("image_id")) not in changed),
+            *(v for v in votes_after if str(v.get("image_id")) in changed)]
+
+
 def flipped_ids(comparison: dict[str, Any]) -> list[str]:
     """The gate images whose right/wrong status changed, good flips first."""
     flips = comparison.get("flips") or {}
@@ -1450,8 +1510,10 @@ def learned_from_edit(clip: dict[str, Any], *, accepted: bool) -> list[dict[str,
         match = re.search(r"^title:\s*(.+?)\s*$", str(texts.get(path) or ""), re.MULTILINE)
         if match:
             title = match.group(1).strip().strip('"').strip("'")
+        rule = re.search(r"^## Decision rule\s*\n+(.+)$", str(texts.get(path) or ""), re.MULTILINE)
         rows.append({"kind": "node", "change": change.get("change"), "node_id": node_id,
-                     "title": title, "accepted": accepted})
+                     "title": title, "accepted": accepted,
+                     **({"rule": rule.group(1).strip()} if rule else {})})
     return rows
 
 
@@ -1461,8 +1523,9 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
                    recall_tol: float = DEFAULT_GATE_RECALL_TOL,
                    fpr_tol: float = DEFAULT_GATE_FPR_TOL,
                    flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA,
-                   area: str | None = None) -> str:
+                   area: str | None = None, readings: int = 1) -> str:
     """One paragraph for the gate agent: which hard rule ``metric_pass`` applied.
+    ``readings`` says in how many readings a change had to repeat to be counted.
     On MNIST the trust-and-safety sentence about false positives is left out
     (rates are macro averages over ten digits there)."""
     if objective == "macro_f1":
@@ -1482,6 +1545,8 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
         + (f"; and the gate images the edit changed must lean right: more went wrong to "
            f"right than right to wrong, with a one-sided sign test p <= {flip_alpha:g}"
            if flip_alpha < 1 else "")
+        + (f". Only changes that repeat count: an image wrong in all {readings} readings before "
+           f"the edit and right in all {readings} with it, or the reverse" if readings > 1 else "")
         + ". metric_pass already applies this rule; the F1 "
         "values are context only. Read comparison_coverage for the numbers."
         + (" Rates are macro averages over the ten digits." if area == "MNIST_Digits"
@@ -2049,16 +2114,24 @@ def drafter_feedback_guidance(area: str) -> str:
             else DRAFTER_FEEDBACK_GUIDANCE)
 
 
-def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) -> list[dict[str, Any]]:
-    """This run's earlier edits and what the gate measured, newest last.
+def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 12) -> list[dict[str, Any]]:
+    """This run's earlier edits and what was measured, newest last.
 
-    One row per decided cycle (accepted, skipped or stacked) whose edit
-    reached the gate, joined a stack (``--stack-size``) or failed the training
-    screen: the nodes the edit touched, the
-    decision and its reason, recall and FPR before and after (on the gate, or
-    on the training batch for a failed screen), and the good and bad flips.
-    Compact on purpose: it goes into every later drafter packet.
+    One row per draft that failed the training screen and one per decided
+    cycle (accepted, skipped or stacked) whose edit reached the gate or joined
+    a stack (``--stack-size``): the nodes the edit touched, the text of a new
+    rule, the decision and its reason, recall and FPR before and after (on the
+    gate, or on the training batch for a failed screen), and the good and bad
+    flips. Compact on purpose: it goes into every later drafter packet.
     """
+    def tried(learned: Iterable[dict[str, Any]] | None) -> dict[str, Any]:
+        nodes = [row for row in learned or [] if row.get("kind") == "node"]
+        rules = [row["rule"] for row in nodes if row.get("rule")]
+        return {"nodes": [f"{row.get('change')} {row.get('node_id')}"
+                          + (f" ({row.get('title')})" if row.get("title") else "")
+                          for row in nodes],
+                **({"rules": rules} if rules else {})}
+
     rows: list[dict[str, Any]] = []
     for cycle in cycles:
         if (int(cycle.get("k") or 0) <= 0
@@ -2066,11 +2139,20 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) ->
             continue
         gate = cycle.get("gate") or {}
         screens = (cycle.get("draft_screen") or {}).get("screens") or []
-        nodes = [
-            f"{row.get('change')} {row.get('node_id')}"
-            + (f" ({row.get('title')})" if row.get("title") else "")
-            for row in cycle.get("learned") or [] if row.get("kind") == "node"
-        ]
+        for screen in screens:
+            if screen.get("pass"):
+                continue
+            rows.append({
+                "cycle_k": cycle.get("k"),
+                "outcome": "failed training screen",
+                **tried(screen.get("learned")),
+                "reason": screen.get("reason"),
+                "measured_on": "training batch",
+                "recall": [screen.get("recall_before"), screen.get("recall_after")],
+                "fpr": [screen.get("fpr_before"), screen.get("fpr_after")],
+                "flips_good": screen.get("flips_good"),
+                "flips_bad": screen.get("flips_bad"),
+            })
         if cycle.get("status") == "stacked":
             # Passed its own screen and joined a stack; the gate numbers sit on
             # the cycle that took the stack to the gate.
@@ -2081,7 +2163,7 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) ->
                 "outcome": ("stacked, waiting for the gate" if not cycle.get("stack_outcome")
                             else f"stacked; the stack was {cycle.get('stack_outcome')}"
                             + (f" at cycle {gated_at}" if gated_at else "")),
-                "nodes": nodes,
+                **tried(cycle.get("learned")),
                 "reason": last.get("reason"),
                 "measured_on": "training batch",
                 "recall": [last.get("recall_before"), last.get("recall_after")],
@@ -2091,23 +2173,6 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) ->
             })
             continue
         if not gate:
-            # A cycle that never reached the gate: list it only when its last
-            # draft failed the training screen (a drafter error or an empty
-            # edit tried nothing). Its numbers are the training batch's.
-            if not screens or screens[-1].get("pass"):
-                continue
-            last = screens[-1]
-            rows.append({
-                "cycle_k": cycle.get("k"),
-                "outcome": "failed training screen",
-                "nodes": nodes,
-                "reason": last.get("reason"),
-                "measured_on": "training batch",
-                "recall": [last.get("recall_before"), last.get("recall_after")],
-                "fpr": [last.get("fpr_before"), last.get("fpr_after")],
-                "flips_good": last.get("flips_good"),
-                "flips_bad": last.get("flips_bad"),
-            })
             continue
         rule = gate.get("rule") or {}
         flips = (gate.get("comparison") or {}).get("flips") or gate.get("flips") or {}
@@ -2116,7 +2181,7 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 8) ->
         row = {
             "cycle_k": cycle.get("k"),
             "outcome": "kept" if cycle.get("status") == "accepted" else "rejected",
-            "nodes": nodes,
+            **tried(cycle.get("learned")),
             "reason": reason or gate.get("rationale") or gate.get("decided_by"),
             "recall": [gate.get("recall_before"), gate.get("recall_after")],
             "fpr": [gate.get("fpr_before"), gate.get("fpr_after")],
@@ -2189,6 +2254,7 @@ def screen_draft_rule(
     min_items: int = DEFAULT_GATE_MIN_ITEMS,
     recall_tol: float = DEFAULT_GATE_RECALL_TOL,
     fpr_tol: float = DEFAULT_GATE_FPR_TOL,
+    first: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Pass a draft to the gate when, on its own training batch, more images
     went wrong to right than right to wrong, and recall and FPR each stay
@@ -2196,7 +2262,8 @@ def screen_draft_rule(
     for one, and no anchor check: the batch has no start reading).
 
     ``comparison`` is :func:`gate_comparison` of the batch under the current
-    policy against the batch under the draft."""
+    policy against the batch under the draft. When it counts only changes that
+    repeat, ``first`` is the comparison of the first readings alone."""
     rule = recall_fpr_rule(comparison, rel_tol=rel_tol, abs_tol=abs_tol,
                            min_items=min_items, recall_tol=recall_tol,
                            fpr_tol=fpr_tol, flip_alpha=1.0)
@@ -2208,7 +2275,9 @@ def screen_draft_rule(
         reason = (f"{good} training image(s) went wrong to right and {bad} right to "
                   "wrong, rates within tolerance")
     elif good + bad == 0:
-        reason = "the edit changed no answer on its own training images"
+        moved = len(flipped_ids(first or {}))
+        reason = (f"{moved} answer(s) on its own training images changed, and no change repeated"
+                  if moved else "the edit changed no answer on its own training images")
     else:
         reasons = [] if more_good else [
             f"{good} training image(s) went wrong to right and {bad} right to wrong"]
@@ -2220,6 +2289,8 @@ def screen_draft_rule(
         "pass": passed, "reason": reason, "flips_good": good, "flips_bad": bad,
         "good_ids": list(flips.get("good_ids") or []),
         "bad_ids": list(flips.get("bad_ids") or []),
+        **({"first_reading": {key: (first.get("flips") or {}).get(key) for key in ("good", "bad")}}
+           if first else {}),
         "n_common": comparison.get("n_common"),
         **{key: rule.get(key) for key in (
             "recall_before", "recall_after", "fpr_before", "fpr_after",
@@ -2242,12 +2313,14 @@ def pick_broken(bad_ids: Iterable[str], truth: dict[str, str], *, shown: Iterabl
 
 def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
                            attempts: int, shown_ids: set[str] | None = None,
-                           broken: list[dict[str, Any]] | None = None) -> str:
+                           broken: list[dict[str, Any]] | None = None,
+                           readings: int = 1) -> str:
     """The redraft request after a draft failed its training screen: a JSON
     user turn (the drafter's packets are JSON) with the measured numbers and
     which images each way, so the drafter can keep what helped and narrow
     what broke correct calls. ``broken`` holds the misalignment records, under
-    this draft, of images it broke that the drafter has not seen."""
+    this draft, of images it broke that the drafter has not seen. ``readings``
+    says in how many readings a change had to repeat to be counted."""
     result = {
         key: screen.get(key) for key in (
             "pass", "reason", "flips_good", "flips_bad", "good_ids", "bad_ids",
@@ -2278,8 +2351,13 @@ def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
             "Your edit was tried on this batch's training images before the "
             "validation gate. It did not pass the screen (screen_result). An edit "
             "that cannot fix the samples it was drafted from will not pass the "
-            "gate. good_ids went from wrong to right under your edit; bad_ids "
-            "went from right to wrong. Revise the edit: keep the wording that "
+            "gate. " + (
+                "good_ids went from wrong to right under your edit; bad_ids "
+                "went from right to wrong. " if readings == 1 else
+                f"good_ids were wrong in {readings} of {readings} readings without your edit "
+                f"and right in {readings} of {readings} with it; bad_ids are the reverse. "
+                "Answers that changed only in some readings moved by chance and are not counted. ")
+            + "Revise the edit: keep the wording that "
             "fixed good_ids, narrow or drop what broke bad_ids, and if nothing "
             "moved, make the boundary concrete and observable or edit the node "
             "the judges cite. Reply with the complete revised edit in the same "
@@ -2823,7 +2901,8 @@ def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
                 "dry_run", "aligned_mode", "drafter_feedback", "draft_screen",
                 "draft_attempts", "stack_size", "gate_objective", "gate_basis",
                 "gate_recall_tol", "gate_fpr_tol", "gate_flip_alpha", "gate_min_items",
-                "gate_reask", "batch_size", "batch_size_for", "anthropic_prompt_cache", "split_plan",
+                "gate_reask", "only_repeated", "batch_size", "batch_size_for",
+                "anthropic_prompt_cache", "split_plan",
             )
         },
         "policy": {

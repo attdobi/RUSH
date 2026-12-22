@@ -153,6 +153,14 @@ keep       = improved and within and anchor_ok and flip_ok
 
 **Second look at changed images.** Before the rule is applied, every image whose panel result changed between right and wrong is read twice more under both policies, in its original group of ten. Each judge's answer for that image becomes its majority over the three readings. Unchanged images keep their first reading.
 
+**Only what repeats.** Two readings of the same policy already differ on about 7% of Luna's photo answers, so a majority still lets chance through. `--only-repeated`, on for the MNIST and GenAI growth studies, is stricter in both arms:
+
+- **A change counts** only if the image is wrong in every reading before the edit and right in every reading with it, or the reverse. With `--gate-reask 2` that is three readings of each side. It applies to the screen on training images and to the gate.
+- **The gate's rates** start from the first reading of step 0 and move only by counted changes. So the drift check sees what the kept rules did, and no reading noise.
+- **The drafter** gets only mistakes that a judge made in every reading of the training batch. The batch is read twice more for this (`repeated_mistakes`). A tree leaf without such a mistake is left alone, and no draft is paid for.
+
+[Why, with a simulation](graph-vs-tree-rule.md#the-main-comparison).
+
 **What the chance check asks for:**
 
 | Images broken | Fixes needed to pass | p |
@@ -193,6 +201,7 @@ A Decisions API returns a probability for each allowed answer and no written tex
 - With a development-only plan, each step reads the same training images as the graph's.
 - Questions obey the graph's wording rules. A refused one is asked again in the same way.
 - The drafter gets no list of example cues, because the graph's drafter gets none.
+- `--only-repeated` counts changes as in [section 6](#6-the-gate). A tree read by a chat judge needs that judge's further answers to the simple question for this (`--root-answers-again`, once per further reading). A Decisions model answers it again in the run.
 
 **MNIST details.** The first question is always sent alone. An unusable digit is asked once more and never guessed. After that the image counts as wrong and reaches no leaf. The run stops if a router leaves out more than 2% of the images, or three in a small set. When two routers disagree, the panel has a tie.
 
@@ -220,7 +229,8 @@ To audit a decision, open `experiment.json` and read one entry of `cycles`. In t
 | `validation_panel` | What did the first reading of this policy score? |
 | `train_ids`, `anchor_ids`, `aligned_anchor_ids` | Which images were labeled, and which did the drafter see? |
 | `drafter`, `edit_summary`, `draft_screen` | What was proposed, and how did it do on training? |
-| `gate`, `gate_reask` | Both rates before and after, the fixed and broken images, p, and the reason |
+| `gate`, `gate_reask` | Both rates before and after, the fixed and broken images, p, and the reason. `counts` says whether a majority or only repeated changes decided |
+| `repeated_mistakes` | With `--only-repeated`: how many training mistakes the first reading had, and how many came back every time |
 | `learned`, `status`, `new_version` | Was it kept, and as which version? |
 | `cost_usd` | What did the step cost? |
 | `spend` (on the run, not the step) | What did each step, agent and model cost? |
@@ -244,9 +254,10 @@ The study appears only when the plan's fingerprint, the image list's hash and th
 
 - **Spending.** `cap_usd` is what all paid runs on the machine may cost in one day, the study included. Each step may spend what is left of it.
 - **Stopping and going on.** The first step that fails ends the study. `--resume` continues a stopped one: finished steps stand and the stopped step starts again. Its first try stays on the record with its cost.
+- **Further readings.** A judges' step with `further_readings: 2` reads the training and validation images twice more. A tree step names it in `start_again`.
 - **The studies.** `baseline` reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset. `hidden-rule`, `mnist-growth` and `genai-growth` each grow graphs and trees and end with a final reading.
 
-**Final reading.** [`run_final_reading.py`](../scripts/run_final_reading.py) takes finished growth runs and has all five models answer the final images under the simple question, the graph's rules and the tree. The simple question is read twice by the judges. The second reading gives the tree its first answers and shows how much answers move by chance. With `--readings 5` the primary reader, Luna, does all of this five times. Its verdict uses how often each image was right, and counts chance by request of ten images. In the hidden-rule test Luna also reads the true rule (`--true-rule`). Missing answers are asked once more, then count as wrong. It refuses a run that chose its rules on the final images, and a second reading of the same policies. The record, `data/final-readings/<id>/final.json`, holds every score, the [verdicts](graph-vs-tree-rule.md), the simple question against itself (`same_question_twice`) and the simple question with a cutoff tuned on training images. Once the reading is complete, `answers.json` beside it holds every answer.
+**Final reading.** [`run_final_reading.py`](../scripts/run_final_reading.py) takes finished growth runs and has all five models answer the final images under the simple question, the graph's rules and the tree. The simple question is read twice by the judges. The second reading gives the tree its first answers and shows how much answers move by chance. With `--readings 5` the primary reader, Luna, does all of this five times. Its verdict uses how often each image was right, and counts chance by request of ten images. In the hidden-rule test Luna also reads the true rule (`--true-rule`). On photos it reads two [controls](graph-vs-tree-rule.md#the-controls) as well (`--controls`): the simple question with a neutral rule, and asked once more on each branch the tree split. Missing answers are asked once more, then count as wrong. It refuses a run that chose its rules on the final images, and a second reading of the same policies. The record, `data/final-readings/<id>/final.json`, holds every score, the [verdicts](graph-vs-tree-rule.md), the simple question against itself (`same_question_twice`), the simple question with a cutoff tuned on training images (`against_tuned_cutoff`), the other controls (`against_control`), what each control reaches alone (`controls_against_simple`) and the words of every rule written by hand (`written`). Once the reading is complete, `answers.json` beside it holds every answer.
 
 **Two separate releases.** Merging to `main` does not update the site. The site runs from its own checkout. `GET /api/build-id` says which build is live.
 

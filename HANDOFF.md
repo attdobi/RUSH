@@ -29,13 +29,13 @@ The project owner approved four experiments, run in this order and shown on the 
 
 **Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status, 20:10 UTC on 22 December.**
+**Status, 20:50 UTC on 22 December.**
 
 | Experiment | State |
 | --- | --- |
 | 1. Baseline | **Done** at 19:34 UTC for $3.29, and live on the site. [Results](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). On photos Luna got 886 of 1,000 right and the three-judge majority 947. Luna changed 73 answers when asked again |
 | 2. Hidden rule | Built on `claude/project-thread-whtpy4`, not live. The design review cleared it. It needs the next release, which the owner approves by build |
-| 3. MNIST growth | Built there too, not live. Waits for the rest of the design review's points, listed in the notes log |
+| 3. MNIST growth | Built there too, not live. All of the design review's points for it are in |
 | 4. GenAI growth | The same |
 
 Each study is one start with its steps in `scripts/studies.json`. It ends with a reading of fresh images by all five models (`scripts/run_final_reading.py`). All three growth studies ran to the end in a rehearsal of the paid path with stand-in models. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
@@ -415,13 +415,13 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 | Point | What we do | Status |
 | --- | --- | --- |
-| 1. Two controls in the GenAI final reading: a neutral rule, and a tree that repeats the question | Luna reads both five times | Before runs 3 and 4 |
-| 2. The tuned cutoff leaves the gate's FPR limit | Tune it within that limit, and test against it in writing | Before runs 3 and 4 |
-| 3. A gain in recall with a small rise in FPR ends as "no answer" | The owner decides how to report it | Asked |
+| 1. Two controls in the GenAI final reading: a neutral rule, and a tree that repeats the question | Luna reads both five times | Built, see the next entry |
+| 2. The tuned cutoff leaves the gate's FPR limit | Tune it within that limit, and test against it in writing | Built, see the next entry |
+| 3. A gain in recall with a small rise in FPR ends as "no answer" | The owner chose a middle result, "better, not proven" | Built, see the next entry |
 | 4. The rule page said "the same" where the code differed | Same training images in each step, same wording rules, 8 and 8 example images for the yes/no trees, and a tree step stops at its first question that passes | Built |
 | 5. Kept rules cannot be compared between the two | Said on the rule page | Done |
-| 6. Count a changed answer only when it repeats | In the training check and at the gate, for both | Before runs 3 and 4 |
-| 7. Show the drafter confirmed facts | Pictures of the images its draft broke are built. Only mistakes that repeat, and the text of earlier rules, come next | Partly built |
+| 6. Count a changed answer only when it repeats | In the training check and at the gate, for both | Built, see the next entry |
+| 7. Show the drafter confirmed facts | Pictures of the images its draft broke, only mistakes that repeat, and the text of earlier rules with their results | Built, see the next entry |
 | 8. The drafter hardly reasons | "medium" reaches the API, but the model spent about 8 reasoning tokens per draft. Both arms now send high effort, with room for 25,000 tokens | Built |
 
 **Also in this change.**
@@ -431,4 +431,19 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **The simple question against itself.** Every final reading runs the same test on two readings of the same question. A small p value means that whole readings drift.
 - **A study that runs out of money** now says so (`cost_cap`), also when a tree or a final reading was the step that stopped.
 
-**Left.** The second release, then the hidden-rule study. Points 1, 2, 6 and 7 before the two growth studies.
+**Left.** The second release, then the hidden-rule study.
+
+### 22 December 2026 · Controls, and only changes that repeat
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. This finishes the design review's points for the MNIST and GenAI growth studies. The hidden-rule study keeps its earlier path, because it was already packaged for release.
+
+- **Only what repeats counts** (`--only-repeated`, points 6 and 7, both arms). A change counts if the image is wrong in all three readings before the edit and right in all three with it, or the reverse. The drafter sees only mistakes made in all three readings, and the full text of every rule that failed before. In a simulation with the baseline's noise, runs whose rules do nothing keep one in 6 of 100 cases instead of 33. A rule that repairs a tenth of the misses is kept in 97 instead of 84. A rule that also breaks 1% of the real photos is kept less often, 30 instead of 50. The numbers are on [the rule page](docs/graph-vs-tree-rule.md#the-main-comparison).
+- **The gate's rates** start from step 0 and move by counted changes only. Comparing first readings would have mixed the noise of two readings into the drift check.
+- **Two controls** (`--controls`, point 1). Luna also reads the simple question with a neutral rule, and a tree that only repeats the question on the branches the grown tree split. Each grown policy is tested against its own control.
+- **The cutoff** (point 2) is tuned with FPR at most 0.03 above the plain answer, and both grown policies are tested against it.
+- **More readings in a study.** A judges' step can ask for `further_readings`, and a tree step names it in `start_again`.
+- **Rejected on the way.** Counting repeats at the gate alone. A useless draft would still pass the training check 47% of the time instead of 22%, and use up its step.
+- **A middle result** (point 3, the owner's decision at 20:32 UTC). "Better, not proven" stands for a gain inside the tolerance: one rate is better by its own test, and the other slipped by less than 0.03 in the average reading. It works in both directions and for the controls too (`controls_against_simple`), so a grown policy's result can be set beside what its control reaches alone. It is not a win.
+- **Open.** Points 9 and 10 of the review are optional and not built.
+
+**Left.** The release, then the hidden-rule study, then the two growth studies.

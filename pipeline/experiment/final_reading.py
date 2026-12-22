@@ -24,6 +24,13 @@ TUNED = "simple question, tuned cutoff"
 GRAPH, TREE = "graph", "tree"
 # The hidden-rule test only: what the primary reader does when it is told the rule.
 TRUE_RULE = "the true rule, written by hand"
+# What each arm must also beat before its gain counts as learned. Any added rule changes some
+# answers, and so does any second look at an image.
+NEUTRAL = "simple question with a neutral rule"
+ASKED_AGAIN = "simple question, asked again where the tree asks"
+NEUTRAL_RULE = ("Consider the whole image before you choose the label, from the main subject to the "
+                "background and the edges.")
+CONTROL_OF = {GRAPH: NEUTRAL, TREE: ASKED_AGAIN}
 # The three questions that get a verdict.
 MAIN = (f"{GRAPH} against {SIMPLE}", f"{TREE} against {SIMPLE}", f"{GRAPH} against {TREE}")
 
@@ -108,11 +115,18 @@ def average(readings: Sequence[Mapping[str, str]], truth: Mapping[str, str], tas
 
 def tune_cutoff(scores: Mapping[str, float], truth: Mapping[str, str], task: ScoringTask
                 ) -> dict[str, Any]:
-    """The cutoff control. It must be tuned on training images, never on the ones it is scored on."""
+    """The cutoff control. It must be tuned on training images, never on the ones it is scored on.
+
+    It keeps to the gate's limit, as every learned rule has to. A cutoff that
+    may raise FPR further would be a different trade, not a control.
+    """
     ids = sorted(set(scores) & set(truth))
     cut = pick_recall_fpr_cut([scores[i] for i in ids],
-                              [truth[i] == task.positive_class for i in ids])
-    return {"cutoff": cut, "tuned_on": len(ids), "rule": "largest recall minus FPR on training images"}
+                              [truth[i] == task.positive_class for i in ids],
+                              max_extra_fpr=verdict.MAX_LOSS)
+    return {"cutoff": cut, "tuned_on": len(ids),
+            "rule": "largest recall minus FPR on training images, with FPR at most "
+                    f"{verdict.MAX_LOSS} above the plain answer"}
 
 
 def at_cutoff(scores: Mapping[str, float], cut: float, task: ScoringTask) -> Answers:
@@ -186,9 +200,17 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
             if not kept and arm in (GRAPH, TREE):
                 out["verdicts"][f"{arm} against {SIMPLE}"] = {
                     "verdict": "did not grow", "why": "the run kept no rule"}
-        if tuned:
-            # Not part of the family: could a cutoff alone have done it?
-            out["against_tuned_cutoff"] = {
-                arm: _compare(truth, tuned, by_reader[primary][arm], task, requests.get(primary))
-                for arm in (GRAPH, TREE) if arm in by_reader.get(primary, {})}
+        # Not part of the family. Could a cutoff alone have done it? Any extra
+        # rule, or any second look? Each question is a family of its own. The
+        # last one is what the controls reach alone, by the same rule.
+        mine = by_reader.get(primary, {}) | ({TUNED: tuned} if tuned else {})
+        grown = [arm for arm in (GRAPH, TREE) if arm in mine]
+        for name, pairs in (
+                ("against_tuned_cutoff", {arm: (TUNED, arm) for arm in grown}),
+                ("against_control", {arm: (CONTROL_OF[arm], arm) for arm in grown}),
+                ("controls_against_simple", {c: (SIMPLE, c) for c in (TUNED, NEUTRAL, ASKED_AGAIN)})):
+            found = {key: _compare(truth, mine[before], mine[after], task, requests.get(primary))
+                     for key, (before, after) in pairs.items() if before in mine and after in mine}
+            if found:
+                out[name] = verdict.decide(found, max_loss=max_loss)
     return out

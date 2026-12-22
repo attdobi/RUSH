@@ -14,6 +14,7 @@ from pipeline.experiment.spend import Spend
 from pipeline.experiment.split_plan import plan_fingerprint, plan_summary
 from pipeline.scoring.tasks import FLAG_BINARY, MNIST_MULTICLASS
 from pipeline.scoring.thresholds import pick_recall_fpr_cut
+from pipeline.tree.model import DecisionTree
 from scripts import run_final_reading as cli
 from scripts.run_tree_experiment import simple_binary_tree
 
@@ -39,6 +40,12 @@ def test_cutoff_takes_the_best_balance_and_stays_near_the_middle():
     assert pick_recall_fpr_cut([.1, .2, .3, .4], [False, False, True, True]) == .3
     with pytest.raises(ValueError):
         pick_recall_fpr_cut([.1, .2], [True, True])
+    # Half the AI images need a cutoff that also flags 5 of 100 real ones. Within 0.03 that is out.
+    scores = [.9] * 50 + [.3] * 50 + [.35] * 5 + [.1] * 95
+    positives = [True] * 100 + [False] * 100
+    assert pick_recall_fpr_cut(scores, positives) == .3
+    assert pick_recall_fpr_cut(scores, positives, max_extra_fpr=.03) == .5
+    assert pick_recall_fpr_cut(scores, positives, max_extra_fpr=.05) == .3
     votes = [dict(image_id="a", labeler_id=LUNA, label="no_flag", confidence=.7),
              dict(image_id="a", labeler_id=HAIKU, label="flag", confidence=.9)]
     scores = final.judge_scores(votes, FLAG_BINARY, LUNA)
@@ -201,7 +208,8 @@ def test_five_readers_three_policies_one_verdict(world):
     assert verdicts["graph against simple question"] == "better"
     assert set(verdicts) == set(final.MAIN)
     assert state["cutoff"] == {"cutoff": pytest.approx(.4), "tuned_on": N,
-                               "rule": "largest recall minus FPR on training images"}
+                               "rule": "largest recall minus FPR on training images, with FPR at "
+                                       "most 0.03 above the plain answer"}
     assert state["changed_on_second_reading"][LUNA] == 0
     # Judges read ten images in a request, Decisions models one.
     assert {reader: rows["graph against simple question"]["requests"]
@@ -254,6 +262,41 @@ def test_the_true_rule_is_read_like_a_learned_rule_and_only_by_the_primary_reade
     assert call[call.index("--policy-graph-version-label") + 1] == f"{AREA}.true-rule"
     assert [r["reader"] for r in state["results"] if r["policy"] == final.TRUE_RULE] == [LUNA]
     assert final.TRUE_RULE not in " ".join(state["verdicts"])
+
+
+def test_each_arm_has_a_control_that_only_the_primary_reader_reads(world):
+    code, state = world["go"]("--max-cost-usd", "9", "--readings", "2", "--controls")
+    assert code == 0
+    controls = {r["reader"]: r["readings"] for r in state["results"] if r["policy"] in
+                (final.NEUTRAL, final.ASKED_AGAIN)}
+    assert controls == {LUNA: 2}
+    # The graph's control has one rule that points at nothing.
+    call = next(c for c in world["calls"] if "--policy-dir" in c and c[0] == judge_pass.SCRIPT)
+    folder = Path(call[call.index("--policy-dir") + 1])
+    assert kg_label.learned_rules(load_policy_markdown(folder), AREA) == [final.NEUTRAL_RULE]
+    # The tree's control repeats the question on the one branch the grown tree has split.
+    tree = DecisionTree.load(folder.parent / "asked-again.json")
+    root, again = tree.node("r"), tree.node("r.n")
+    assert again.question == f"Look at the image once more. {root.question}" and tree.n_questions == 2
+    assert [tree.node(f"r.n.{branch}").label for branch in "yn"] == ["flag", "no_flag"]
+    assert state["written"] == {final.NEUTRAL: final.NEUTRAL_RULE, final.ASKED_AGAIN: again.question}
+    # Each of its walks starts from that round's second reading, as the grown tree's does.
+    walks = [c[c.index("--root-answers") + 1] for c in world["calls"] if "--root-answers" in c]
+    assert len(walks) == 4 and walks[0] == walks[1] != walks[2] == walks[3]
+    # The stand-in is right about everything under any rule, so the graph has shown nothing.
+    assert state["verdicts"]["graph against simple question"]["verdict"] == "better"
+    assert {arm: row["verdict"] for arm, row in state["against_control"].items()} == {
+        "graph": "no answer", "tree": "no answer"}
+    assert state["against_tuned_cutoff"]["graph"]["p_adjusted"] >= state["against_tuned_cutoff"]["graph"]["p"]
+    # What the controls reach alone, so that a gain can be set beside it.
+    assert {name: row["verdict"] for name, row in state["controls_against_simple"].items()} == {
+        final.TUNED: "no answer", final.NEUTRAL: "better", final.ASKED_AGAIN: "better"}
+
+
+def test_an_arm_that_did_not_grow_needs_no_control(world):
+    world["growth"](version="v0.0")
+    _, state = world["go"]("--max-cost-usd", "9", "--controls")
+    assert list(state["written"]) == [final.ASKED_AGAIN] and list(state["against_control"]) == ["tree"]
 
 
 def test_only_a_judge_can_read_again(world):

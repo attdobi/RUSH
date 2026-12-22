@@ -60,8 +60,10 @@ SIMPLE = final_reading.SIMPLE
 # Exit code of a direct reading that finished but left some images unanswered.
 DIRECT_UNANSWERED = 6
 # What a study repeats from its final reading. The rest is in the reading's own record.
-FINAL_FIELDS = ("primary_reader", "policies", "verdicts", "cutoff", "against_tuned_cutoff")
-# These have one entry per reader. The study keeps the primary reader's.
+FINAL_FIELDS = ("primary_reader", "policies", "written", "verdicts", "cutoff",
+                "against_tuned_cutoff", "against_control", "controls_against_simple")
+# These have one entry per reader. The study keeps the primary reader's here,
+# and every other reader's comparisons under "other_comparisons".
 PRIMARY_FIELDS = ("comparisons", "same_question_twice")
 
 
@@ -130,13 +132,15 @@ def graph_command(step: dict, plan: Path, manifest: Path, *, budget: float, live
 
 
 def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: float, live: bool,
-                 evidence: list[Path], start: list[Path]) -> list[str]:
+                 evidence: list[Path], start: list[Path], again: list[list[Path]] = ()) -> list[str]:
     argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
             "--max-cost-usd", f"{budget:.4f}"]
     for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start)):
         for path in paths:
             argv += [flag, str(path)]
+    for paths in again:
+        argv += ["--root-answers-again", *map(str, paths)]
     return argv + step.get("options", []) + _paid(live)
 
 
@@ -367,6 +371,13 @@ class Runner:
         at = next(i for i, s in enumerate(self.study["steps"]) if s.get("id") == name)
         return self.state["steps"][at]
 
+    def _further_votes(self, name: str | None) -> list[list[Path]]:
+        """The answers of a step that read the simple question more than once, by reading."""
+        readings: dict[int, list[str]] = {}
+        for record in self._record_of(name)["records"] if name else []:
+            readings.setdefault(record["reading"], []).append(record["id"])
+        return [judge_pass.vote_files(ROOT, runs) for _, runs in sorted(readings.items())]
+
     def _votes(self, names: list[str]) -> list[Path]:
         """The answers to the simple question that these steps recorded."""
         runs = []
@@ -390,15 +401,27 @@ class Runner:
                          or state.get("status") == "stopped_budget")
 
     def _judges(self, step: dict, budget: float, record: dict) -> int:
+        """Judges answer the simple question on the training images.
+
+        ``further_readings`` asks about the training and validation images that
+        often. A tree needs them to tell a change that repeats from chance.
+        """
         plan, manifest = self._files(step)
-        ids = sorted(load_split_plan(plan)["fit_ids"])
-        got = judge_pass.ask(lambda argv: self._call([sys.executable, "-u", *argv]), ROOT,
-                             area=step["area"], task=task_for_area(step["area"]),
-                             models=_readers(step), ids=ids, manifest=manifest, stage="training",
-                             paid=_paid(self.live))
-        record["records"] = [{"kind": "judges", "id": run_id} for run_id in got.run_ids]
-        record["cost_usd"], record["spend"] = round(got.spend.split_usd, 6), got.spend.block()
-        return int(any(len(left) == len(ids) for left in got.missing.values()))
+        doc, further = load_split_plan(plan), step.get("further_readings", 0)
+        ids = sorted([*doc["fit_ids"], *(doc["gate_ids"] if further else [])])
+        spend = Spend()
+        for reading in range(2, further + 2) if further else (1,):
+            got = judge_pass.ask(lambda argv: self._call([sys.executable, "-u", *argv]), ROOT,
+                                 area=step["area"], task=task_for_area(step["area"]),
+                                 models=_readers(step), ids=ids, manifest=manifest,
+                                 stage="training", paid=_paid(self.live))
+            record["records"] += [{"kind": "judges", "id": run_id,
+                                   **({"reading": reading} if further else {})} for run_id in got.run_ids]
+            spend.merge(got.spend.block())
+            record["cost_usd"], record["spend"] = round(spend.split_usd, 6), spend.block()
+            if any(len(left) == len(ids) for left in got.missing.values()):
+                return 1
+        return 0
 
     def _graph(self, step: dict, budget: float, record: dict) -> int:
         code, last = self._call(graph_command(step, *self._files(step), budget=budget,
@@ -417,7 +440,8 @@ class Runner:
         key = mint_tree_experiment_id()
         code, _ = self._call(tree_command(
             step, *self._files(step), key=key, budget=budget, live=self.live,
-            evidence=self._votes(step.get("evidence", [])), start=self._votes(step.get("start", []))))
+            evidence=self._votes(step.get("evidence", [])), start=self._votes(step.get("start", [])),
+            again=self._further_votes(step.get("start_again"))))
         path = tree_experiments_root(ROOT) / key / "experiment.json"
         return self._grown(step, record, "tree", _read(path), key, code) if path.is_file() else code or 1
 
@@ -449,9 +473,12 @@ class Runner:
         state = _read(ROOT / "data" / "final-readings" / key / "final.json")
         record["records"] = [{"kind": "final", "id": key}]
         record["cost_usd"], record["spend"] = state["cost_usd_total"], state["spend"]
+        primary = state["primary_reader"]
         record["final"] = {
             **{name: state.get(name) for name in FINAL_FIELDS},
-            **{name: state[name].get(state["primary_reader"]) for name in PRIMARY_FIELDS}}
+            **{name: state[name].get(primary) for name in PRIMARY_FIELDS},
+            "other_comparisons": {reader: rows for reader, rows in state["comparisons"].items()
+                                  if reader != primary and rows}}
         self.state["results"] += final_rows(state)
         self._note_limit(state)
         return code
