@@ -31,12 +31,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline.code_version import code_commit  # noqa: E402
 from pipeline.experiment.spend import Spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
 from pipeline.web import study as standard  # noqa: E402
 from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
-from scripts.run_zero_shot_baseline import _git_commit  # noqa: E402
 
 SCHEMA = "rush.study/1"
 STUDIES = Path(__file__).with_name("studies.json")
@@ -180,7 +180,7 @@ class Runner:
         self.state = {
             "schema": SCHEMA, "study_id": study_id, "study": study["id"], "title": study["title"],
             "asks": study["asks"], "live": live, "status": "running", "stop_reason": None,
-            "started_at": _now(), "finished_at": None, "git_commit": _git_commit(),
+            "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
             "cap_usd": study["cap_usd"],
             "cost_usd_total": 0.0, "results": [],
             "steps": [{"title": s["title"], "kind": s["kind"], "area": s["area"],
