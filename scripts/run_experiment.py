@@ -54,6 +54,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
@@ -586,14 +587,23 @@ def _persist_agent_exchange(
     )
 
 
+# Images one judge may leave unanswered in a pass. More than this means that
+# something is wrong with the judge or the request.
+MAX_UNANSWERED_SHARE = 0.02
+MIN_UNANSWERED = 3
+
+
 def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None:
-    """Reject incomplete or mismatched judge batches before they change a rule."""
+    """Reject incomplete or mismatched judge batches before they change a rule.
+
+    A judge may leave a few images unanswered, for example photos that Gemini
+    refuses to read. Each was asked again and has an error on file. They stay
+    undecided, and the gate counts them against the policy.
+    """
     run_id = result["run_id"]
     pairs = {(model, image) for model in request["models"] for image in request["sample_ids"]}
     version = request.get("policy_label") or _gen_id(request["area"], request["policy_version"])
     try:
-        if result.get("errored_calls"):
-            raise ValueError
         for vote in exp.load_votes(_run_dir(run_id)):
             score = vote.get("confidence")
             if (vote.get("run_id") != run_id or vote.get("prompt_version") != kg_label.BRIEF
@@ -603,7 +613,10 @@ def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None
                     or not (vote.get("justification") or "").strip()):
                 raise ValueError
             pairs.remove((vote["model_id"], vote["image_id"]))
-        if pairs:
+        unanswered = Counter(model for model, _ in pairs)
+        allowed = max(MIN_UNANSWERED, MAX_UNANSWERED_SHARE * len(request["sample_ids"]))
+        if (len(pairs) != (result.get("errored_calls") or 0)
+                or any(n > allowed for n in unanswered.values())):
             raise ValueError
     except (ValueError, TypeError, KeyError, AttributeError, OSError):
         raise LabelPassFailed(f"{request['label']}: missing, duplicate or invalid judge votes", run_id) from None
