@@ -2588,9 +2588,10 @@
         : '';
       const name = isSystem ? '<b class="hx-model">Panel <i>majority vote</i></b>' : modelHtml(scorer);
       const { n, n_decided: decided } = b || a || {};
+      const open = !isSystem && n && Number.isInteger(exp.test_n) ? exp.test_n - n : 0;
       const noChip = isSystem && !panelSame;
       return `<tr class="${isSystem ? 'hx-jt-system' : ''}">
-        <th scope="row"><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${flag}${n ? `<small class="hx-jt-n">${thousands(n)} images${decided ? `, ${thousands(n - decided)} tied, counted as missed` : ''}</small>` : ''}</th>
+        <th scope="row"><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${flag}${n ? `<small class="hx-jt-n">${thousands(n)} images${decided ? `, ${thousands(n - decided)} tied, counted as missed` : open > 0 ? `, ${thousands(open)} unanswered` : ''}</small>` : ''}</th>
         ${cell(rate(a, 'recall'), rate(b, 'recall'), { noChip })}
         ${cell(rate(a, 'fpr'), rate(b, 'fpr'), { lowerBetter: true, digits: fd, noChip })}
         ${cell(f1(a), f1(b), { noChip })}
