@@ -2376,7 +2376,7 @@
     failed_screen: 'No draft passed the check on the training images, so nothing went to the gate.',
     no_edit: 'The drafter proposed no change.',
     no_errors: 'The judges got every training image of this iteration right.',
-    drafter_error: 'The drafter’s answer could not be read, so the iteration was skipped.',
+    drafter_error: 'No answer of the drafter could be used, so the iteration was skipped.',
     stopped: 'The run was stopped after this iteration drafted its edit, before the gate judged it.',
     other: 'Rejected by another rule, such as an F1 gate or the gate agent.'
   };
@@ -2393,7 +2393,9 @@
       if (c.status === 'stopped') return 'stopped';
       if (/^drafter_error:/.test(String(c.error || ''))) return 'drafter_error';
       const screen = c.draft_screen || {};
-      return screen.screens && !screen.passed ? 'failed_screen' : 'no_edit';
+      if (screen.screens?.length && !screen.passed) return 'failed_screen';
+      // Every draft broke a rule of the format or the wording, so none was tried on an image.
+      return c.draft_validation?.length ? 'drafter_error' : 'no_edit';
     }
     const flips = gateFlips(c) || {};
     if (Object.keys(flips).length && (Number(flips.good) || 0) + (Number(flips.bad) || 0) === 0) return 'moved_nothing';
@@ -2524,7 +2526,7 @@
           <p class="hx-why-sub">For each edit${gates.length ? ' or stack of edits' : ''} the gate saw: validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}). ${passed} of ${rows.length} passed.${esc(insight)}</p>
           <div class="hx-flip-axis" aria-hidden="true"><span>turned wrong</span><span>turned right</span></div>
           <div class="hx-flip-rows">${rowHtml}</div>
-          ${reasked ? '<p class="hx-why-key"><i class="is-first"></i>first reading <i class="is-now"></i>after asking again</p>' : ''}
+          ${reasked ? '<p class="hx-why-key"><i class="is-first"></i>first reading <i class="is-now"></i>' + (rows.some((r) => r.c.gate_reask?.counts === 'repeated') ? 'repeated in every reading' : 'after asking again') + '</p>' : ''}
         </div>`;
     }
     host.innerHTML = `${lead}<div class="hx-why-tiles" role="list">${tiles}</div>${flipsHtml}`;

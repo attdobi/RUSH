@@ -44,7 +44,7 @@ Each study is one start with its steps in `scripts/studies.json`. It ends with a
 
 **Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Priors and hypotheses: thread "Write priors and fundamental rules tech doc". Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
-**At release,** put the plans and manifests from `scripts/build_large_validation.py` and `scripts/build_hidden_rule.py` in the folder that holds `study.PLAN`, and the images in the data checkout. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The workers start `scripts/run_bulk_labeling.py` from the data checkout, so a new area such as `Flagged_Digits` has to exist in that checkout's code and `policy-graph/` as well.
+**At release,** put the plans and manifests from `scripts/build_large_validation.py` and `scripts/build_hidden_rule.py` in the folder that holds `study.PLAN`, and the images in the data checkout. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The site's package carries its own copy of every worker and of each area's `v0.0` question. The first rule that a new area such as `Flagged_Digits` keeps creates that area's folder in the data checkout, so the checkout's `policy-graph/` must be writable by the site's user.
 
 ## MNIST trees enabled · 22 December 2026
 
@@ -451,3 +451,14 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Open.** Points 9 and 10 of the review are optional and not built.
 
 **Left.** The release, then the hidden-rule study, then the two growth studies.
+
+### 22 December 2026 · Pages for the growth studies, and the package for the second release
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. Nothing here is live until the owner approves the build by name.
+
+- **Results on the site.** The Run page, the Overview and Findings read the verdicts, the controls and every other comparison from the study records. A gain says so when a control may explain it: the policy did not beat its control, or the control gets as far alone (`doubts` in `web/study-verdicts.js`). On ten digits a policy counts as better only if every reader shown gained beyond chance.
+- **Audit trail.** Each step shows its drafts or questions, what each fixed and broke, what the first reading showed before repeats were counted, and which broken images the drafter saw next. A final reading opens image by image for every reader. The Prompt lab has an entry for the hidden-rule test (`?demo=mnist&task=flag`) and shows the exact prompt of every version (`render=judge`).
+- **Spending** has one place: today against the shared $60, and all time, by agent and model.
+- **Final images** stay closed on the server until a completed reading has used them (`pipeline/web/study_images.py`).
+- **Rehearsed** on a copy of the live layout, with stand-ins for the providers and made-up images. All three studies ran to the end there, and a stopped one went on. It found two faults that a normal clone does not show: a new area had no folder for its first kept rule, and the `v0.0` files of a new area gave a 404. Both are handled in the package.
+- **Left.** The owner's yes, the switch, then the three studies in order. The server holds only totals for GenAI runs 8 and 11 to 21 and MNIST runs 14 and 15, because they ran in other checkouts.

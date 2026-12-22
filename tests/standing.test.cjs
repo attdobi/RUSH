@@ -39,6 +39,10 @@ test('a finished growth study leads, and only a win beyond chance counts as one'
   const lost = await page([grown({ verdicts: null, comparisons: { 'graph against simple question': close, 'tree against simple question': close } }), baseline]);
   assert.match(lost.line.innerHTML, /No learned rule has beaten it yet\./);
   assert.match(lost.top.innerHTML, /<h2>No learned rule beat the simple question<\/h2>/);
+  // A tree on ten digits has two readers. A gain for one of them alone is no win.
+  const readers = (gemini) => ({ verdicts: null, comparisons: {}, other_comparisons: { 'decisions/gpt-6-luna': { 'tree against simple question': against }, 'decisions/gemini-decision-2': { 'tree against simple question': gemini } } });
+  assert.match((await page([grown(readers(close)), baseline])).line.innerHTML, /No learned rule has beaten it yet\./);
+  assert.match((await page([grown(readers(against)), baseline])).line.innerHTML, /A learned tree beat it in the newest test\./);
   // The simple question differed from itself: whole readings drift, and a win proves nothing.
   const drifted = await page([grown({ verdicts: null, comparisons: { 'graph against simple question': against }, same_question_twice: { right_before: 965, right_after: 940, p: 0.01 } }), baseline]);
   assert.match(drifted.line.innerHTML, /No learned rule has beaten it yet\./);
@@ -51,6 +55,15 @@ test('a gain inside the tolerance is named, and named as not proven', async () =
   assert.match(line.innerHTML, /right\. A learned graph did better than it in the newest test, but that is not proven\.$/);
   assert.match(top.innerHTML, /<h2>A learned graph did better than the simple question, not proven<\/h2>/);
   assert.match(top.innerHTML, /<span class="ui-chip ui-chip--cool">Better, not proven<\/span>/);
+});
+
+test('a win that a control may explain is not called learning', async () => {
+  const better = { verdict: 'better', why: 'more', right_before: 886, right_after: 910, n: 1000, readings: 5, fixed: 60, broken: 30 };
+  const final = (tuned) => ({ verdicts: { 'graph against simple question': better }, against_tuned_cutoff: { graph: { ...better, p_adjusted: 0.3, verdict: tuned } } });
+  const doubted = await page([grown(final('no answer')), baseline]);
+  assert.match(doubted.line.innerHTML, /A learned graph beat it in the newest test, but a simpler change may explain it\./);
+  assert.match(doubted.top.innerHTML, /<h2>A learned graph beat the simple question, but a simpler change may explain it<\/h2>/);
+  assert.match((await page([grown(final('better')), baseline])).line.innerHTML, /A learned graph beat it in the newest test\.$/);
 });
 
 test('a study with several rules is headed by its question and counts the rules each policy won', async () => {

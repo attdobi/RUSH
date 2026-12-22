@@ -50,6 +50,11 @@ main :is(#experiment,#findings) .study-verdicts li > b {font-weight:650}
 main :is(#experiment,#findings) .study-verdicts li > :is(p,small) {flex-basis:100%}
 main :is(#experiment,#findings) .study-verdicts .study-checks {gap:6px;border:0}
 main :is(#experiment,#findings) .study-verdicts .study-checks li {padding:0;border:0}
+main :is(#experiment,#findings) .study-fold > summary {width:fit-content;color:var(--action);font-weight:600;cursor:pointer}
+main :is(#experiment,#findings) .study-fold[open] {padding:14px 18px 18px;border-radius:var(--r-md);background:var(--well)}
+main :is(#experiment,#findings) .study-fold[open] > * + * {margin-top:14px}
+main :is(#experiment,#findings) .study-fold h4 {font:650 15px/1.4 var(--font-sans)}
+main :is(#experiment,#findings) .study-fold h4 + ul {margin-top:8px}
 main :is(#experiment,#findings) .study-table {overflow-x:auto}
 main :is(#experiment,#findings) .study-table table {display:table;width:100%;margin:0;border-collapse:collapse;background:none;font-variant-numeric:tabular-nums}
 main :is(#experiment,#findings) .study-table caption {padding:0 0 8px;text-align:left;font:650 15px/1.4 var(--font-sans);color:var(--text)}

@@ -112,7 +112,7 @@
   // Since 2026-12-22 a question must also help on the training images before it goes to the gate.
   function trainingCheck({ extra, saw }) {
     const check = extra?.training_check;
-    return check ? `<small>On training: ${count(check.flips_good)} turned right, ${count(check.flips_bad)} wrong.${saw ? ` The drafter then saw ${count(saw)} of those it broke.` : ''}</small>` : '';
+    return check ? `<small>On training: ${count(check.flips_good)} turned right${check.first_reading ? ' in every reading' : ''}, ${count(check.flips_bad)} wrong.${window.rushAudit?.firstLook?.(check) || ''}${saw ? ` The drafter then saw ${count(saw)} of those it broke.` : ''}</small>` : '';
   }
 
   function candidatesHtml(split) {
@@ -202,6 +202,7 @@
           ? `<span class="audit-kv" title="Every validation item counts. One the routers left undecided counts as not flagged."><i>Counted</i><b>all ${count(gate.comparison.n_common)} items</b></span>`
           : `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)}${gate.comparison.n_expected ? ` of ${count(gate.comparison.n_expected)}` : ''} items</b></span>`) : ''}
         ${window.rushAudit?.flipsKv ? window.rushAudit.flipsKv(gate, esc).replace(/validation images/g, 'validation items') : ''}
+        ${window.rushAudit?.reaskKv ? window.rushAudit.reaskKv(split, esc) : ''}
         <span class="audit-kv"><i>F1, for information</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)}</b></span>
         <span class="audit-kv"><i>Decided</i><b>${esc(label(gate.decision))}</b></span>
       </div>${rule.reason ? `<p class="tt-line"><b>The rule:</b> ${esc((window.rushAudit?.ruleWords || String)(rule.reason))}</p>` : ''}` : gate ? `<div class="audit-kvs">
@@ -213,7 +214,7 @@
       </div>` : '<p class="hint">No gate record: the split was not put to the gate.</p>';
     const made = split.status === 'accepted' ? split.new_version : '';
     return `<div class="tt-detail-grid">
-        <p class="tt-line">Leaf <code>${esc(split.leaf_id)}</code> at depth ${esc(split.depth ?? '—')} labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}</p>
+        <p class="tt-line">Leaf <code>${esc(split.leaf_id)}</code> at depth ${esc(split.depth ?? '—')} labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}${split.repeated_mistakes ? ` ${plural(split.repeated_mistakes.wrong_once, 'training image')} wrong here in the first reading, ${count(split.repeated_mistakes.wrong_every_time)} in all ${count(split.repeated_mistakes.readings)}. The drafter saw only mistakes that repeated.` : ''}</p>
         <h5>Candidate questions</h5>
         ${candidatesHtml(split)}
         ${refusedHtml(split)}

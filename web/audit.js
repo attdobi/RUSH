@@ -92,6 +92,10 @@
     ? { recall: `Recall of ${cls.replace(/_/g, ' ')}`, fpr: `False positive rate of ${cls.replace(/_/g, ' ')}`, short: cls.replace(/_/g, ' ') }
     : { recall: 'Macro recall', fpr: 'Macro false positive rate', short: 'macro' });
 
+  // A run can count only the changes that repeat in every reading (--only-repeated). What the first
+  // reading showed on its own.
+  const firstLook = ({ first_reading: first }) => (first ? ` The first reading alone showed ${first.good} and ${first.bad}.` : '');
+
   // Every draft of one iteration, how its check on the training images went, and what the drafter was
   // shown before it wrote the next one.
   function draftsHtml(c, esc) {
@@ -102,7 +106,7 @@
       const names = (s.learned || []).map((l) => l.title).filter(Boolean).join(', ');
       const saw = s.counterexample_ids?.length;
       return `<li><b>Draft ${esc(s.attempt)}${names ? `: ${esc(names)}` : ''}</b> <span class="ui-chip${s.pass ? ' ui-chip--good' : ''}">${s.pass ? 'passed training' : 'failed training'}</span>
-        <small>${plural(s.flips_good || 0, 'training image')} turned right, ${s.flips_bad || 0} turned wrong.${saw ? ` The drafter then saw ${saw === 1 ? 'the one it broke' : `${saw} of those it broke`}: ${s.counterexample_ids.map(esc).join(', ')}.` : ''}</small></li>`;
+        <small>${plural(s.flips_good || 0, 'training image')} turned right${s.first_reading ? ' in every reading' : ''}, ${s.flips_bad || 0} turned wrong.${firstLook(s)}${saw ? ` The drafter then saw ${saw === 1 ? 'the one it broke' : `${saw} of those it broke`}: ${s.counterexample_ids.map(esc).join(', ')}.` : ''}</small></li>`;
     }).join('')}${refused.map((why) => `<li><b>Reply turned down and asked again</b><small>${esc(why)}</small></li>`).join('')}</ul>`;
   }
 
@@ -271,8 +275,9 @@
     if (!first || typeof first.good !== 'number' || typeof first.bad !== 'number') return groups;
     const p = typeof first.sign_p === 'number' ? ` · sign test p ${pText(first.sign_p)}` : '';
     const reads = typeof r.repeats === 'number' ? `${r.repeats} more reading${r.repeats === 1 ? '' : 's'}` : 'more readings';
-    const detail = n === null ? reads : `${plural(n, 'image')} scored again, ${reads} per policy`;
-    return `<span class="audit-kv" title="Judges can change their answers. The gate rechecked changed answers under both policies and counted each judge’s majority answer.">
+    const repeated = r.counts === 'repeated';
+    const detail = `${n === null ? reads : `${plural(n, 'image')} scored again, ${reads} per policy`}${repeated ? '. Only changes in every reading count' : ''}`;
+    return `<span class="audit-kv" title="Judges can change their answers. The gate rechecked changed answers under both policies and counted ${repeated ? 'a change only if every reading repeated it' : 'each judge’s majority answer'}.">
       <i>First reading, before asking again</i><b>${first.good} wrong → right</b><b>${first.bad} right → wrong</b>
       <small>${esc(detail + p)}</small></span>${groups}`;
   }
@@ -285,7 +290,7 @@
     const rg = runRateGate(exp);
     if (rg && exp.gate_mode !== 'off' && exp.gate_mode !== 'agent_only') {
       return {
-        sentence: `An edit was kept when ${(() => { const t = tolWords(rg); const w = (x) => x.replace(/, whichever is more$/, ' (whichever is more)'); return t.both ? `recall fell and false positives rose by no more than ${w(t.both)}` : `recall fell by no more than ${w(t.recall)} and false positives rose by no more than ${w(t.fpr)}`; })()}, one of the two got better, and the same held against the policy the run started from${(() => { const f = closed(exp).map((c) => flipFacts(c.gate)).find(Boolean); return f && f.checked && f.alpha !== null ? `; the images it changed also had to lean right, more from wrong to right than chance would give (sign test p ${pText(f.alpha)} or less)` : ''; })()}${exp.gate_mode === 'agent' ? `, and ${agent} agreed` : ''}.`,
+        sentence: `An edit was kept when ${(() => { const t = tolWords(rg); const w = (x) => x.replace(/, whichever is more$/, ' (whichever is more)'); return t.both ? `recall fell and false positives rose by no more than ${w(t.both)}` : `recall fell by no more than ${w(t.recall)} and false positives rose by no more than ${w(t.fpr)}`; })()}, one of the two got better, and the same held against the policy the run started from${(() => { const f = closed(exp).map((c) => flipFacts(c.gate)).find(Boolean); return f && f.checked && f.alpha !== null ? `; the images it changed also had to lean right, more from wrong to right than chance would give (sign test p ${pText(f.alpha)} or less)` : ''; })()}${exp.gate_mode === 'agent' ? `, and ${agent} agreed` : ''}.${exp.only_repeated ? ` A change counted only if all ${exp.gate_reask + 1} readings showed it.` : ''}`,
         metricDecides: true
       };
     }
@@ -833,7 +838,7 @@
     }
     const reask = p.c?.gate_reask;
     if (reask && Array.isArray(reask.ids) && reask.ids.length) {
-      why.push(`the gate asked the judges again about the ${reask.ids.length} images this edit changed and took the majority answer, for both versions`);
+      why.push(`the gate asked the judges again about the ${reask.ids.length} images this edit changed and ${reask.counts === 'repeated' ? 'counted only changes in every reading' : 'took the majority answer, for both versions'}`);
     }
     const nNow = p.c?.gate?.comparison?.n_common;
     const nBefore = p.prev?.n;
@@ -1320,7 +1325,9 @@
       const shown = Array.isArray(c.anchors) ? c.anchors.length : Array.isArray(c.anchor_ids) ? c.anchor_ids.length : null;
       const cause = [];
       const packet = c.drafter_evidence;
-      if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} had an error or split vote.`);
+      const lasting = c.repeated_mistakes;
+      if (lasting) cause.push(`${plural(lasting.wrong_once, 'training image')} got a wrong answer in the first reading, ${lasting.wrong_every_time} in all ${lasting.readings}. The drafter saw only mistakes that repeated.`);
+      else if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} had an error or split vote.`);
       if (shown) cause.push(`The drafter received ${plural(shown, 'written example')} from those cases.`);
       if (packet?.mode === 'text_only') cause.push('This draft used text alone.');
       if (packet?.mode === 'text_and_images') {
@@ -1646,7 +1653,7 @@
       </ol>`;
     }
     return `${head}<ol class="audit-steps">
-      ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label.`}`, '')}
+      ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label${c.repeated_mistakes ? ` in all ${c.repeated_mistakes.readings} readings. The first reading alone had ${c.repeated_mistakes.wrong_once}` : ''}.`}`, '')}
       ${step(2, 'evidence', 'Evidence', `The wrong answers the edit had to fix${stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
         `<div class="audit-anchors" data-audit-anchors><p class="hint">Loading the evidence…</p></div>
          ${aligned.length ? `<details class="audit-aligned"><summary>${a.icon('chevron')}${plural(aligned.length, 'agreed example')} kept in view, so the edit would not break them</summary><div class="audit-aligned-body">${a.renderAnchorCards(aligned)}</div></details>` : ''}`)}
@@ -2008,7 +2015,7 @@
     };
   }
 
-  window.rushAudit = { render: () => render({ force: true }), open, touches, ruleWords, flipsKv, mountTrade };
+  window.rushAudit = { render: () => render({ force: true }), open, touches, ruleWords, flipsKv, reaskKv, firstLook, mountTrade };
   window.dispatchEvent(new CustomEvent('rush-audit-ready'));
   render();
 })();

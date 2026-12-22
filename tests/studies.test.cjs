@@ -198,7 +198,10 @@ const growth = { ...record, status: 'completed', stop_reason: null, steps: [
     final: { primary_reader: luna, verdicts: { 'graph against simple question': comparison }, cutoff: { cutoff: 0.37999999999999995 },
       comparisons: { 'graph against simple question': comparison, 'the true rule, written by hand against simple question': { ...comparison, right_after: 199 } },
       same_question_twice: { n: 200, right_before: 102, right_after: 101, p: 0.75 },
-      against_tuned_cutoff: { graph: { right_before: 121, right_after: 197 } } } },
+      written: { 'the true rule, written by hand': 'Flag a 3, a <5> or an 8.' }, against_control: null,
+      against_tuned_cutoff: { graph: { ...comparison, right_before: 121 } },
+      controls_against_simple: { 'simple question, tuned cutoff': { ...comparison, right_after: 121, fixed: 25, broken: 6, p_adjusted: 0.4, verdict: 'no answer', why: 'the difference could be chance' } },
+      other_comparisons: { [gemini]: { 'graph against simple question': { ...comparison, right_before: 104, p: 0.0004 }, 'graph against tree': { ...comparison, right_before: 199, fixed: 1, broken: 3, p: 0.625 } } } } },
   { title: 'Grow a tree', kind: 'tree', group: 'Rule 2', area: 'Flagged_Digits', status: 'completed', records: [{ kind: 'tree', id: 'texp-1' }],
     growth: { steps: 5, kept: 0, before: scores(99, 0.04, 0.05), after: scores(99, 0.04, 0.05) } },
   { title: 'Final reading', kind: 'final', group: 'Rule 2', area: 'Flagged_Digits', status: 'completed', records: [{ kind: 'final', id: 'final-2' }],
@@ -213,10 +216,12 @@ test('each rule of a growth study shows its verdicts, its results and what grew'
   assert.match(one, /gpt-6-luna-low read 200 final images that no earlier step had used/);
   assert.match(one, /<b>Graph against the simple question<\/b><span class="ui-chip ui-chip--good">Better<\/span>\s*<p>102 → 197 of 200 right\. 97 fixed, 2 newly wrong\./);
   assert.match(one, /More images right\. Recall \+95 points \(95% interval \+87\.9 to \+98\.4\), FPR −1 points \(95% interval −4\.3 to \+4\.3\), p &lt; 0\.001\./);
-  assert.match(one, /Told the true rule: 199 right\./);
-  assert.match(one, /The simple question with its cutoff moved to 0\.38: 121 right\./);
+  assert.doesNotMatch(one, /did not surely beat/);
+  assert.match(one, /Told the true rule, “Flag a 3, a &lt;5&gt; or an 8\.”: 199 right\./);
+  assert.match(one, /<b>A cutoff of 0\.38 in place of 0\.5<\/b><span class="ui-chip">No clear answer<\/span>\s*<p>102 → 121 of 200 right\..*<p>Graph against it: better, p &lt; 0\.001\.<\/p>/s);
   assert.match(one, /The simple question against itself: 102 → 101 right, p = 0\.750\. No sign that whole readings drift\./);
-  assert.doesNotMatch(two, /Checks/);
+  assert.match(one, /Other readers and policies<\/summary>.*gemini-3\.5-flash-lite<\/th><\/tr><tr><th scope="row">Graph<\/th><td>104 → 197<\/td><td>97 \/ 2<\/td><td>&lt; 0\.001<\/td><\/tr><tr><th scope="row">Graph against tree<\/th>/s);
+  assert.doesNotMatch(two, /Controls and checks|Other readers/);
   assert.match(one, /Digits, hidden rule · 200 final images/);
   assert.match(one, /class="is-reader"><th scope="rowgroup" colspan="4">gpt-6-luna-low<\/th><\/tr><tr><th scope="row">Simple question<\/th><td>102<\/td>.*<th scope="row">Graph<\/th><td>197<\/td>/s);
   assert.match(two, /<th scope="row">gpt-6-luna-low<\/th><td>99<\/td>/);
@@ -226,7 +231,7 @@ test('each rule of a growth study shows its verdicts, its results and what grew'
   assert.match(two, /<span class="ui-chip">Did not grow<\/span>.*The run kept no rule\./s);
   assert.match(two, /Kept no question in 5 steps\..*99 of 200 validation images right, recall 4%, FPR 5%/s);
   assert.match(two, /href="\?area=Flagged_Digits&tree=texp-1#policy-tree"/);
-  assert.equal(host.innerHTML.match(/<caption>/g).length, 2);
+  assert.equal(host.innerHTML.match(/<caption>[^<]*final images/g).length, 2);
 });
 
 test('ten digits get their comparisons without a verdict, and no comparison when nothing grew', async () => {
@@ -234,10 +239,40 @@ test('ten digits get their comparisons without a verdict, and no comparison when
   const against = { n: 1000, right_before: 965, right_after: 978, readings: 1, fixed: 16, broken: 3, p: 0.0044 };
   const { host } = await page({ running: false, studies: [], records: [digits({ primary_reader: luna, policies: [{ name: 'graph', learned: 1 }], verdicts: null,
     comparisons: { 'graph against simple question': against } })] }, { demo: 'mnist' });
-  assert.match(host.innerHTML, /<b>Graph against the simple question<\/b>\s*<p>965 → 978 of 1,000 right\. 16 fixed, 3 newly wrong\.<\/p>\s*<small>p = 0\.004\.<\/small>/);
+  assert.match(host.innerHTML, /<b>Graph against the simple question, read by gpt-6-luna-low<\/b>\s*<p>965 → 978 of 1,000 right\. 16 fixed, 3 newly wrong\.<\/p>\s*<small>p = 0\.004\.<\/small>/);
   assert.doesNotMatch(host.innerHTML, /study-verdicts[^]*ui-chip/);
   const none = await page({ running: false, studies: [], records: [digits({ primary_reader: luna, policies: [{ name: 'graph', learned: 0 }], verdicts: null, comparisons: {} })] }, { demo: 'mnist' });
   assert.match(none.host.innerHTML, /No run kept a rule, so the final images were read with the simple question alone/);
+});
+
+test('a tree on ten digits is shown for the readers that could read it', async () => {
+  const against = { n: 1000, right_before: 866, right_after: 901, readings: 1, fixed: 40, broken: 5, p: 0.001 };
+  const final = { primary_reader: luna, verdicts: null, comparisons: { 'graph against simple question': { ...against, right_before: 965 } },
+    other_comparisons: { [gemini]: { 'graph against simple question': { ...against, right_before: 950 } }, 'decisions/gpt-6-luna': { 'tree against simple question': against } } };
+  const { host } = await page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ title: 'Final reading', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [], final }] }] }, { demo: 'mnist' });
+  const [shown, folded] = host.innerHTML.split('Other readers and policies');
+  assert.match(shown, /The readers answered 1,000 final images that no earlier step had used\./);
+  assert.match(shown, /<b>Tree against the simple question, read by gpt-6-luna · Decisions API<\/b>\s*<p>866 → 901 of 1,000 right\./);
+  assert.doesNotMatch(shown, /gemini/);
+  assert.match(folded, /gemini-3\.5-flash-lite<\/th><\/tr><tr><th scope="row">Graph<\/th><td>950 → 901<\/td>/);
+});
+
+test('a gain that a control may explain says so', async () => {
+  const [, , last] = growth.steps, gain = (verdict) => ({ ...comparison, verdict, p_adjusted: 0.02 });
+  const shown = async (result, tuned, neutral, alone) => (await page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ ...last, final: { ...last.final,
+    verdicts: { 'graph against simple question': gain(result) }, against_tuned_cutoff: { graph: gain(tuned) }, against_control: { graph: gain(neutral), tree: gain('no answer') },
+    controls_against_simple: { 'simple question, tuned cutoff': gain(alone), 'simple question with a neutral rule': gain('no answer') } } }] }] })).host.innerHTML;
+  assert.match(await shown('better', 'no answer', 'better, not proven', 'better'), /It did not surely beat a tuned cutoff or a neutral rule, so that may explain the gain\./);
+  assert.doesNotMatch(await shown('better', 'better', 'better', 'better'), /did not surely beat/);
+  const open = await shown('better, not proven', 'no answer', 'no answer', 'better, not proven');
+  assert.match(open, /ui-chip--cool">Better, not proven<.*A tuned cutoff gets this far too, so the gain is no sign of learning\./s);
+  assert.doesNotMatch(await shown('better, not proven', 'no answer', 'no answer', 'no answer'), /no sign of learning/);
+});
+
+test('each further reading by the judges has its own link', async () => {
+  const records = [[2, 'run-1'], [2, 'run-2'], [3, 'run-3']].map(([reading, id]) => ({ kind: 'judges', id, reading }));
+  const { host } = await page({ running: false, studies: [], records: [{ ...record, steps: [{ title: 'Twice more', area: 'Generative_AI', status: 'completed', records }] }] });
+  assert.match(host.innerHTML, /data-reading="run-1"[^>]*>Every answer, reading 2<.*data-reading="run-2"[^>]*>What was asked again, reading 2<.*data-reading="run-3"[^>]*>Every answer, reading 3</s);
 });
 
 test('a final reading shows what each policy changed, for any reader', async () => {
