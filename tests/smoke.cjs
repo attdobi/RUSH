@@ -471,9 +471,9 @@ async function testScreen(browser, width, height) {
     await at('#judgeVariant').selectOption('cold');
     assert.match(await judge.innerText(), /141 \/ 200 right/);
     await at('#judgeReader').selectOption('gemini_');
-    assert.match(await judge.innerText(), /163 \/ 200 right/);
+    assert.match(await judge.innerText(), /169 \/ 200 right/);
     await at('#judgeReader').selectOption('haiku_');
-    assert.match(await judge.innerText(), /193 \/ 200 right/);
+    assert.match(await judge.innerText(), /196 \/ 200 right/);
     await at('#labPromptText, #labPromptEmpty').first().waitFor();
     if (await at('#labPromptText').isVisible()) {
       const full = (await at('#labPromptText code').textContent()).length;

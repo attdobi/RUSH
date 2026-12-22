@@ -30,15 +30,19 @@ const assert = require('node:assert/strict');
   };
   // RUSH_LAYOUT_DEMO=mnist checks the demo whose run records are in the repository.
   await page.goto(base+'/?demo='+(process.env.RUSH_LAYOUT_DEMO||'genai')+'#loop',{waitUntil:'domcontentloaded'});
+  // The judge cards show once a custom panel is chosen, or where no fixed schedule can run.
+  await page.waitForFunction(()=>document.querySelector('#experimentStudyBatch').dataset.loaded);
+  if(await page.locator('#studySchedule').isVisible())await page.locator('#experimentStudyBatch').selectOption('custom');
   await page.click('#hostedPanel');await page.waitForTimeout(1800);
   assert.equal(await page.locator('.model-select-input:checked').count(),5);
   assert.equal(await page.locator('.model-pick--local .model-select-input:checked').count(),0);
   await page.click('#resetPanel');
   assert.deepEqual(await page.locator('.model-select-input:checked').evaluateAll(nodes => nodes.map(n => n.value).sort()),
-    ['anthropic/claude-haiku-5-5-low','google/gemini-3.1-flash-lite', 'openai/gpt-6-luna-low']);
-  assert.equal(await page.locator('#panelEstimate').textContent(),'3 selected · $4.275 per 1,000 items');
+    ['anthropic/claude-haiku-5-5-low','google/gemini-3.5-flash-lite', 'openai/gpt-6-luna-low']);
+  assert.equal(await page.locator('#panelEstimate').textContent(),'3 selected · $4.95 per 1,000 items');
   // The run's progress opens on recall against false positives; one metric over the cycles is the fallback.
-  await page.waitForSelector('#experimentTrade svg, #experimentChart svg');
+  await page.locator('#previousRunRecords > summary').click();
+  await page.waitForFunction(()=>[...document.querySelectorAll('#experimentTrade svg, #experimentChart svg')].some(e=>e.checkVisibility()));
   await snap('history','#run-history');await snap('ledger','#experimentLedger');
   // The policy graph is in the Prompt lab, which shows the Run section's policy block on its own.
   await page.click('button[data-view="lab"]');await page.waitForSelector('body.view-lab #policyGraphSvg g.policy-node');

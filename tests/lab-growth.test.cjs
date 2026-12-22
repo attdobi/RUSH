@@ -8,13 +8,14 @@ const source = file => readFileSync(join(__dirname, '..', 'web', file), 'utf8');
 function lab(lookup) {
   const js = source('experiment.js');
   const host = {};
-  const picker = {value: 'v5.3'};
+  const picker = {value: 'v5.3', options: []};
   const current = {area: 'Generative_AI', experiment_id: 'selected', run_number: 6, accepted: 0,
     base_version: 'v0.1', current_version: 'v0.1', cycles: [{k: 1, status: 'skipped'}]};
   const state = {current, list: [current, {experiment_id: 'earlier', accepted: 1, current_version: 'v5.3'}]};
   const calls = [];
   const scope = {activeArea: () => 'Generative_AI', $: id => id === '#policyGraphVersion' ? picker : host,
-    window: {rushApiGetJson(path) { calls.push(path); return lookup(); }}, esc: String, state};
+    window: {rushApiGetJson(path) { calls.push(path); return lookup(); }}, esc: String, state,
+    runDate: () => null, runName: e => 'Run #' + e.run_number, runNameInline: e => 'run #' + e.run_number};
   runInNewContext(js.slice(js.indexOf('  const originCache ='), js.indexOf("  window.addEventListener('rush-policy-graph-changed'")), scope);
   return {host, picker, calls, update: scope.renderGraphOrigin};
 }
@@ -25,7 +26,7 @@ test('graph provenance uses the accepted edit, separate from the selected run an
     cycles: [{k: 1, status: 'skipped', new_version: 'v5.3'}, {k: 7, status: 'accepted', new_version: 'v5.3'}]
   }));
   await update();
-  assert.match(host.innerHTML, /Run #4.*Kept v5\.3 at step 7 · gate off/);
+  assert.match(host.innerHTML, /Run #4.*Kept v5\.3 at step 7, with the gate off/);
   picker.value = 'v0.1';
   await update();
   assert.match(host.innerHTML, /Round one v0\.1.*Run #6 kept no edits/);
