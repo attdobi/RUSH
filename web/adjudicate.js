@@ -372,6 +372,12 @@
   }
 
   async function loadQueue() {
+    // The hidden-rule test sets its labels by a fixed rule, so no answer there questions a label.
+    if (window.rushActiveDemo?.().task === 'flag') {
+      $('#adjudicateTable').innerHTML = emptyState(ICON.done, 'No labels to review here',
+        'A fixed rule sets the labels of this test, so a disagreement is always the judge’s mistake.');
+      return;
+    }
     const token = ++state.loadToken;
     setStatus('Loading queue…');
     if (!state.items) render();

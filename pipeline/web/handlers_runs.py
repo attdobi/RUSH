@@ -317,6 +317,9 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
         if method == "GET" and path == "/api/studies":
             send_json(handler, 200, studies.overview(handler.repo_root, registry))
             return
+        if method == "GET" and path == "/api/spending":
+            send_json(handler, 200, studies.all_time(handler.repo_root, handler.web_root))
+            return
         if method == "GET" and path.startswith("/api/studies/readings/"):
             send_json(handler, 200, studies.reading(handler.repo_root, path.rsplit("/", 1)[1]))
             return

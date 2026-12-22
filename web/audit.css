@@ -166,6 +166,9 @@ html[data-theme] main #experiment #labAudit .audit-col:focus-visible {outline:2p
 #labAudit .audit-step-sum {margin:4px 0 0;max-width:78ch;font-size:14.5px;line-height:1.55;color:var(--muted)}
 #labAudit .audit-step-sum b {color:var(--text);font-weight:640}
 #labAudit .audit-step-sum .hx-model {font-weight:600;color:var(--text)}
+#labAudit .audit-drafts {display:grid;gap:10px;margin:10px 0 0;padding:0;list-style:none;font-size:14.5px;line-height:1.5}
+#labAudit .audit-drafts b {margin-right:6px;font-weight:640}
+#labAudit .audit-drafts small {display:block;max-width:88ch;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 #labAudit .audit-step-main > :is(div,ul,details,dl,p,blockquote):not(.audit-step-head) {margin-top:12px}
 
 #labAudit .audit-anchors .experiment-anchor-grid {margin:0;grid-template-columns:repeat(auto-fill,minmax(min(100%,248px),1fr))}

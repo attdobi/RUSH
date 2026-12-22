@@ -324,7 +324,6 @@ main #adjudicate .review-state {padding-top:12px;border-top:1px solid var(--hair
 
 /* 6. Benchmarks */
 main #benchmarks .benchmarks-table {min-width:0}
-main #benchmarks tr.benchmarks-row--none td {opacity:1}
 main #benchmarks .benchmarks-table td .hint {display:block;margin-top:3px;font-size:12px}
 main #benchmarks .benchmarks-table td .hint .hint {display:inline;margin:0}
 main #benchmarks .benchmarks-table td .benchmarks-acc {display:grid;gap:1px;white-space:nowrap}
@@ -646,7 +645,6 @@ html[data-theme] .justifications-drawer :focus-visible {outline:2px solid var(--
 .result-howto .result-boundary-icon {width:14px;height:14px;vertical-align:-2px;margin:0 2px}
 
 /* Benchmarks: the sentence that stands in for empty score columns, and the muted "not scored". */
-main #benchmarks .benchmarks-note {max-width:68ch;margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--well);color:var(--muted);font-size:14px;line-height:1.5}
 main #benchmarks .result-none {font-size:13px;white-space:nowrap;overflow-wrap:normal;word-break:normal}
 main #benchmarks td:is([data-col=run],[data-col=status]) .hint {white-space:nowrap}
 

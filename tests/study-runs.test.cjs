@@ -91,3 +91,21 @@ test('names and models are escaped', () => {
     { step: 0, role: '<b>', model_id: 'x', calls: 1, cost_usd: 1 }] });
   assert.doesNotMatch(html, /<img|<b><\/b>/);
 });
+
+test('the run pickers say where runs without a full record are', async () => {
+  const note = { hidden: true, innerHTML: '' };
+  const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };
+  let ready;
+  const window = {
+    rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }),
+    rushApiGetJson: async () => ({ experiments: [{ experiment_id: row('Generative_AI', 21).experiment_id, run_number: 21, area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z' }] }),
+    rushApiOnReady: (run) => { ready = run; }, rushSpend: spend(), rushStudies: Promise.resolve(null)
+  };
+  const document = { currentScript: { src: 'https://site.test/study-runs.js?v=1' }, getElementById: () => host, querySelectorAll: () => [note] };
+  runInNewContext(readFileSync(web('study-runs.js'), 'utf8'), { window, document, URL, fetch: async () => ({ ok: true, json: async () => list }) });
+  await window.rushStudyRuns;
+  await ready();
+  assert.equal(note.hidden, false);
+  assert.match(note.innerHTML, /^Runs 8 and 11 to 20 published totals only\. <a href="#allRuns">/);
+  assert.doesNotMatch(host.innerHTML, /Spending since/);
+});

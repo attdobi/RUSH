@@ -4,6 +4,7 @@
   const id = window.rushActiveDemo?.()?.id;
   const host = document.getElementById('coldGraph');
   if (!host || !['mnist','genai'].includes(id)) return;
+  if (window.rushActiveDemo().task) return; // The published studies read digits.
   const src = new URL(document.currentScript.src), digits = id === 'mnist';
   const files = digits ? ['digit-expanded','digit-start'] : ['cold-expanded','cold-wide','cold-start'];
   const labels = ['Majority vote', 'GPT-6 Luna (low)', 'Gemini 3.5 Flash-Lite', 'Haiku 5.5 (low)'];

@@ -134,6 +134,7 @@
         <p class="intro-chip"><i aria-hidden="true"></i>AI judge optimization</p>
         <h1>How AI judges learn <br>from <em>human feedback</em></h1>
         <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
+        <p class="intro-standing" id="introStanding"></p>
         <div class="intro-actions">
           <a class="ui-btn ui-btn--primary intro-main" href="#lab">Open Prompt lab ${right}</a>
           <a class="ui-btn intro-findings" href="#findings">What we found ${right}</a>

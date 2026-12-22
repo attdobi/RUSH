@@ -39,7 +39,7 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 
 from pipeline import experiment as exp
 from pipeline.experiment import cue_bank
-from pipeline.experiment.spend import Spend, tree_stage
+from pipeline.experiment.spend import Spend, tree_stage, with_effort
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, growth, trace
 from pipeline.tree.answers import (
@@ -1428,12 +1428,14 @@ class TreeCrank:
         tokens = {key: sum(int(r.get(key) or 0) for r in rows)
                   for key in ("input_tokens", "cached_input_tokens", "output_tokens")}
         self._spend_step = max(self._spend_step, k)
+        effort = self.config.drafter_effort
         self.spend.add(step=k, stage=tree_stage("drafter", k), role="drafter",
-                       model_id=self.config.drafter_model, calls=n_calls, cost_usd=cost, **tokens)
+                       model_id=with_effort(self.config.drafter_model, effort), calls=n_calls,
+                       cost_usd=cost, **tokens)
         self._append_jsonl("calls.jsonl", {
             "role": "drafter", "phase": "drafter", "stage": tree_stage("drafter", k),
-            "k": k, "tag": tag,
-            "model_id": self.config.drafter_model, "n_calls": n_calls, **tokens,
+            "k": k, "tag": tag, "model_id": self.config.drafter_model,
+            "reasoning_effort": effort, "n_calls": n_calls, **tokens,
             "cost_usd": round(cost, USD_DIGITS), "error": error, "recorded_at": _utcnow_iso(),
         })
         agents = self.out_dir / "agents"

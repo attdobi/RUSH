@@ -13,6 +13,7 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[ch]);
+  const thousands = (n) => Number(n).toLocaleString('en-US');
 
   const METRICS = [
     ['macro_f1', 'Macro F1'],
@@ -202,6 +203,8 @@
       .filter(Boolean).join(', ');
     return extra ? `${shown} (${extra})` : shown;
   }
+  // An id ends in the effort it sends by default. A run can ask its drafter for another one.
+  const withEffort = (id, effort) => (effort ? String(id).replace(EFFORT, `-${effort}`) : id);
   function modelHtml(id) {
     const text = String(id ?? '');
     const name = modelName(text);
@@ -766,7 +769,34 @@
       e.recorded_status = e.status;
       e.status = 'unfinished';
     }
+    countTies(e);
     return e;
+  }
+  // The panel's metrics leave out the images its judges tied on, so a panel with ties could look
+  // better than its best judge. Runs that store its score on every image show that one instead: a
+  // tie is a miss for its class and flags no other. The class sizes come from a judge that
+  // answered every image.
+  function countTies(exp) {
+    let inForce = null;
+    for (const c of exp?.cycles || []) {
+      const all = c.validation_panel;
+      const tried = c.k === 0 ? c.metrics?.test : c.metrics?.test_candidate;
+      const full = all && tried?.system ? onEveryImage(tried.system, all, Object.values(tried).find((m) => m.n === all.n)) : null;
+      if (full) tried.system = full;
+      if (c.k === 0 || c.status === 'accepted') inForce = full;
+      if (inForce && c.metrics?.test?.system) c.metrics.test.system = inForce;
+    }
+  }
+  function onEveryImage(panel, all, whole) {
+    if (panel.n === all.n || !whole || !panel.per_class) return panel;
+    const per = Object.entries(panel.per_class).map(([name, m]) => {
+      const size = whole.per_class[name].support;
+      const hit = Math.round(m.recall * m.support), extra = Math.round(m.fpr * (panel.n - m.support));
+      return [name, { ...m, support: size, recall: hit / size, fnr: 1 - hit / size, fpr: extra / (all.n - size), f1: 2 * hit / (hit + extra + size) }];
+    });
+    const mean = (key) => per.reduce((sum, [, m]) => sum + m[key], 0) / per.length;
+    return { ...panel, n: all.n, n_decided: panel.n, n_abstained: 0, accuracy: all.correct / all.n, per_class: Object.fromEntries(per),
+      macro_recall: mean('recall'), macro_fnr: mean('fnr'), macro_fpr: mean('fpr'), macro_f1: mean('f1') };
   }
   const lastUpdate = (e) => { const t = Date.parse(e?.last_activity_at || e?.finished_at || e?.started_at || ''); return Number.isFinite(t) ? new Date(t) : null; };
   const longDate = (d) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
@@ -834,10 +864,8 @@
       const width = model.startsWith('local/') ? 1 : exp.batch_size_for?.[model] ?? exp.batch_size;
       return Number.isInteger(width) ? esc(modelName(model)) + ' × ' + width : '';
     }).filter(Boolean);
-    const lines = [
-      exp.area === 'Generative_AI' && exp.base_version === 'v0.0' ? 'Starting KG · no rules (v0.0)' : '',
-      prompt ? 'Judge prompt · ' + prompt : '',
-      perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
+    // A run without steps never drafts or rechecks an edit, so these settings say nothing about it.
+    const learning = exp.k_max === 0 ? [] : [
       exp.single_rule ? 'One rule per training batch' : '',
       exp.strategy === 'majority_first' ? 'Majority mistakes first' : '',
       Number.isInteger(exp.max_anchors) && Number.isInteger(exp.max_aligned_anchors)
@@ -847,7 +875,13 @@
           : exp.drafter_images === 'scaled' ? 'Drafter · images scale with batch size, up to eight'
             : 'Drafter · all selected images') : '',
       typeof grouped === 'boolean' ? 'Recheck in original image groups · ' + (grouped ? 'on' : 'off') : '',
-      Number.isInteger(exp.draft_attempts) ? 'Draft attempts per iteration (maximum) · ' + exp.draft_attempts : '',
+      Number.isInteger(exp.draft_attempts) ? 'Draft attempts per iteration (maximum) · ' + exp.draft_attempts : ''
+    ];
+    const lines = [
+      exp.area === 'Generative_AI' && exp.base_version === 'v0.0' ? 'Starting KG · no rules (v0.0)' : '',
+      prompt ? 'Judge prompt · ' + prompt : '',
+      perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
+      ...learning,
       exp.anthropic_prompt_cache && (exp.judge_models || []).some(name => name.startsWith('anthropic/')) ?
         'Anthropic prompt caching · ' + esc(exp.anthropic_prompt_cache) : '',
       plan?.fingerprint ? 'Split fingerprint · <code>' + esc(plan.fingerprint) + '</code>' : ''
@@ -908,7 +942,8 @@
       j.voteFrom = first ? first.k : null;
     });
     const same = (k1, k2) => at(k1).join('|') === at(k2).join('|');
-    return { judges: [...judges.values()], at, same, deweight };
+    // With deweighting off every vote counts everywhere, so a flag changed nothing.
+    return { judges: [...judges.values()].filter((j) => deweight || j.voteFrom !== null), at, same, deweight };
   }
   // One sentence per flagged judge, for the Run page and the Audit.
   function leftOutWords(exp, judgeIds = exp?.judge_models || []) {
@@ -942,7 +977,7 @@
     const names = (ids || []).map(modelName);
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
   };
-  window.rushRunPicker = { nameRuns, runName, runNameInline, optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, panelLeftOut, leftOutWords, likeForLike, runObjective };
+  window.rushRunPicker = { nameRuns, runName, runNameInline, optionsHtml: runOptionsHtml, label: runOptionLabel, isOld: isOldRun, settle: settleRun, shown: shownRun, lastUpdate, longDate, judgeNames, modelName, withEffort, panelLeftOut, leftOutWords, likeForLike, runObjective };
 
   let askedRun = (() => {
     try { return new URLSearchParams(window.location.search).get('run'); } catch (err) { return null; }
@@ -1422,6 +1457,8 @@
     const inForce = [...cycles].reverse().find((c) => c?.metrics?.test?.system) || null;
     // A cycle cut short (open, or stopped with the run) tried no edit.
     const tried = cycles.filter((c) => typeof c.k === 'number' && c.k >= 1 && c.status !== 'open' && c.status !== 'stopped');
+    // Where the judges made no mistake there was nothing to edit.
+    const idle = tried.filter((c) => c.status === 'no_misalignments').length;
     const policyMoved = exp.base_version !== exp.current_version;
     const drafterSpend = cycles.reduce((sum, c) => sum + (c.drafter?.cost_usd || 0), 0);
     const gateMode = exp.gate_mode === 'agent_only' ? 'critic decides · scores advisory' : 'critic veto';
@@ -1432,7 +1469,7 @@
       completed: 'finished',
       running: `is running, ${plural(tried.length, 'iteration')} of ${exp.k_max ?? '?'} done`,
       stopped: `stopped after ${plural(tried.length, 'iteration')}`,
-      failed: `failed after ${plural(tried.length, 'iteration')}`,
+      failed: cycles.length ? `failed after ${plural(tried.length, 'iteration')}` : 'stopped before it had a score',
       unfinished: `stopped without finishing${lastUpdate(exp) ? ` on ${longDate(lastUpdate(exp))}` : ''}, ${cycles.some((c) => c.k >= 1 && c.status === 'open')
         ? `during iteration ${cycles.filter((c) => c.k >= 1 && c.status === 'open').pop().k}` : `after ${plural(tried.length, 'iteration')}`} of ${exp.k_max ?? '?'}`
     }[exp.status] || String(exp.status || '');
@@ -1443,7 +1480,8 @@
     const kept = stackGates.length
       ? `It took ${plural(stackDrafts, 'draft')} to the gate in ${plural(stackGates.length, 'stack')} and kept ${keptStacks ? plural(keptStacks, 'stack') : 'none'}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
       : tried.length
-      ? `It kept ${accepted.length} of ${plural(tried.length, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
+      ? `It kept ${accepted.length} of ${plural(tried.length - idle, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.${idle ? ` ${plural(idle, 'iteration')} had nothing to fix.` : ''}`
+      : exp.status === 'failed' && /judge votes/.test(exp.error || '') ? 'A judge left too many images without a usable answer.'
       : exp.k_max === 0 ? `It only read the starting policy, ${esc(exp.base_version)}.`
       : `No edit has been tried yet; the policy is ${esc(exp.base_version)}.`;
     const startScores = baseline?.metrics?.test?.system;
@@ -1475,7 +1513,8 @@
     } else if (byRates && startScores && typeof rateOf(startScores, 'recall') === 'number') {
       const a = { recall: rateOf(startScores, 'recall'), fpr: rateOf(startScores, 'fpr') };
       const moved = accepted.length && endScores && inForce !== baseline && panel.same(0, inForce.k);
-      const decided = startScores.n ? `on the ${esc(startScores.n)} validation images the panel decided` : 'on the validation images';
+      const decided = startScores.n_decided ? `on all ${thousands(startScores.n)} validation images (a tie counts as a miss)`
+        : startScores.n ? `on the ${thousands(startScores.n)} validation images the panel decided` : 'on the validation images';
       scored = moved
         ? ratesSentence(`${decided[0].toUpperCase()}${decided.slice(1)},`, a, { recall: rateOf(endScores, 'recall'), fpr: rateOf(endScores, 'fpr') })
         : ratesSentence(`At the start, ${decided},`, a);
@@ -1491,6 +1530,8 @@
     const oldNote = isOldRun(exp)
       ? `<p class="hx-old-note"><b>An older run.</b> It ran on ${esc(started.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))} with ${esc(judgeNames(exp.judge_models))} as judges. The models on offer have changed since; start a run above for results with today’s judges.</p>`
       : '';
+    // A run without steps has no drafter and no gate to describe.
+    const onlyStart = exp.k_max === 0;
     const sees = exp.drafter_context === 'text_and_images' ? 'images requested' : exp.drafter_context === 'text_only' ? 'text only' : '';
     window.rushSpend?.render($('#experimentSpend'), exp.spend, { title: 'Spending in this run' });
     summary.innerHTML = `${oldNote}
@@ -1500,13 +1541,13 @@
       ${requestLedgerHtml(exp)}
       <div class="experiment-summary-grid hx-tiles">
         <div><span>Judges</span><strong class="hx-judges">${(exp.judge_models || []).map((m) => modelHtml(m)).join('<br>') || '—'}</strong></div>
-        <div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
+        ${onlyStart ? '' : `<div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(withEffort(exp.drafter_model || 'openai/gpt-5.5', exp.drafter_effort))}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'Off <small>keeps every measurable edit</small>'
           : exp.gate_mode === 'metric_only' || !exp.gate_model
             ? `Metric rule <small>${esc(gateLabel)}</small>`
-            : `${modelHtml(exp.gate_model)} <small>${esc(gateMode)}${exp.gate_persona ? ` · ${esc(exp.gate_persona)}` : ''} · ${esc(gateLabel)}</small>`}</strong></div>
-        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)} per iteration</b><b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
+            : `${modelHtml(exp.gate_model)} <small>${esc(gateMode)}${exp.gate_persona ? ` · ${esc(exp.gate_persona)}` : ''} · ${esc(gateLabel)}</small>`}</strong></div>`}
+        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${thousands(exp.test_n)}</b>${onlyStart ? '' : `<b><i>training</i> ${esc(exp.batch_n)} per iteration</b>`}<b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
       </div>`;
 
     // Heavy panels re-render ONLY when their inputs changed — the 2.5s poll
@@ -2320,6 +2361,7 @@
     ['moved_nothing', 'Changed no validation image', 'flat'],
     ['failed_screen', 'Failed the training check', 'warm'],
     ['no_edit', 'No edit drafted', 'flat'],
+    ['no_errors', 'Nothing to fix', 'flat'],
     ['drafter_error', 'Drafter answer unusable', 'warm'],
     ['stopped', 'Stopped before the gate', 'flat'],
     ['other', 'Edit rejected', 'risk']
@@ -2333,6 +2375,7 @@
     moved_nothing: 'The edit changed no answer on the validation images.',
     failed_screen: 'No draft passed the check on the training images, so nothing went to the gate.',
     no_edit: 'The drafter proposed no change.',
+    no_errors: 'The judges got every training image of this iteration right.',
     drafter_error: 'The drafter’s answer could not be read, so the iteration was skipped.',
     stopped: 'The run was stopped after this iteration drafted its edit, before the gate judged it.',
     other: 'Rejected by another rule, such as an F1 gate or the gate agent.'
@@ -2342,6 +2385,7 @@
     if (!c || typeof c.k !== 'number' || c.k <= 0 || c.status === 'open') return null;
     if (c.status === 'accepted') return 'kept';
     if (c.status === 'stacked') return 'stacked';
+    if (c.status === 'no_misalignments') return 'no_errors';
     const gate = c.gate || {};
     if (!Object.keys(gate).length) {
       // No gate ran. A run stopped by hand can leave a drafted edit behind (status "stopped"),
@@ -2406,7 +2450,8 @@
     });
     const waiting = staged.filter((r) => r.stage === 'stacked' && !r.c.stack_outcome && !inStack.has(r.c.k)).length;
     if (waiting) stackLines.push(`${plural(waiting, 'draft')} ${waiting === 1 ? 'waits' : 'wait'} in a stack for the gate.`);
-    const rest = staged.filter((r) => !inStack.has(r.c.k) && !stackOf(r.c) && r.stage !== 'stacked' && !isKept(r));
+    const idle = staged.filter((r) => r.stage === 'no_errors').length;
+    const rest = staged.filter((r) => !inStack.has(r.c.k) && !stackOf(r.c) && !['stacked', 'no_errors'].includes(r.stage) && !isKept(r));
     const reasons = STAGES.filter(([key]) => key !== 'kept')
       .map(([key, label]) => [label, rest.filter((r) => r.stage === key).length]).filter(([, n]) => n)
       .map(([label, n]) => `${n} ${lower(label)}`);
@@ -2414,8 +2459,8 @@
     const draftsN = staged.filter((r) => r.c.stack || r.stage === 'stacked').length;
     const keptHead = gates.length
       ? (keptN ? `${keptN} of ${plural(draftsN, 'stacked draft')} kept.` : 'No draft kept.')
-      : `${keptN} of ${plural(staged.length, 'edit')} kept.`;
-    const lead = `<p class="hx-why-lead"><b>${keptHead}</b>${stackLines.length ? ` ${esc(stackLines.join(' '))}` : ''}${esc(restLead)}</p>`;
+      : `${keptN} of ${plural(staged.length - idle, 'edit')} kept.`;
+    const lead = `<p class="hx-why-lead"><b>${keptHead}</b>${stackLines.length ? ` ${esc(stackLines.join(' '))}` : ''}${esc(restLead)}${idle ? ` ${plural(idle, 'iteration')} had nothing to fix.` : ''}</p>`;
     const tiles = staged.map(({ c, stage }) => {
       const tone = (STAGES.find(([key]) => key === stage) || [])[2] || 'flat';
       const flips = gateFlips(c);
@@ -2552,10 +2597,11 @@
           : `<span class="experiment-chip experiment-chip--failed" title="${esc(`${why}${deweighted ? ' Its votes stopped shaping the examples sent to the drafter; the panel’s vote still counted it.' : ''}`)}">ignores the policy</span>`)
         : '';
       const name = isSystem ? '<b class="hx-model">Panel <i>majority vote</i></b>' : modelHtml(scorer);
-      const n = (b || a)?.n;
+      const { n, n_decided: decided } = b || a || {};
+      const open = !isSystem && n && Number.isInteger(exp.test_n) ? exp.test_n - n : 0;
       const noChip = isSystem && !panelSame;
       return `<tr class="${isSystem ? 'hx-jt-system' : ''}">
-        <th scope="row"><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${flag}${n ? `<small class="hx-jt-n">${esc(n)} images</small>` : ''}</th>
+        <th scope="row"><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${flag}${n ? `<small class="hx-jt-n">${thousands(n)} images${decided ? `, ${thousands(n - decided)} tied, counted as missed` : open > 0 ? `, ${thousands(open)} unanswered` : ''}</small>` : ''}</th>
         ${cell(rate(a, 'recall'), rate(b, 'recall'), { noChip })}
         ${cell(rate(a, 'fpr'), rate(b, 'fpr'), { lowerBetter: true, digits: fd, noChip })}
         ${cell(f1(a), f1(b), { noChip })}
@@ -3805,6 +3851,7 @@
     leftOutWords,
     likeForLike,
     modelName,
+    withEffort,
     versionInForceAfter: (k) => versionInForceAfter(
       (state.current?.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open'), k),
     fetchAnchors,

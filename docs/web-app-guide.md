@@ -9,7 +9,7 @@ Every view has its own address, the part after `#`. You can open it in two place
 - **Hosted site.** Each section below has an "Open on the hosted site" link. The hosted site runs the last release, which can trail `main` by a few changes.
 - **Your own checkout.** Start the server as in the [README quickstart](../README.md#quickstart), then open `http://127.0.0.1:8876/web/` followed by the view's `?demo=…#…` part. That address exists only on the machine running the server, so it is not a link here.
 
-The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated image or camera photo) and `?demo=mnist` opens the MNIST digit demo. The dataset menu in the header switches between them. The menu has four items: **Overview**, **Prompt lab**, **Run** and **Results**. Results holds four pages: Findings (it opens there), Summary, Review and Benchmarks.
+The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated image or camera photo) and `?demo=mnist` opens the MNIST digit demo. `?demo=mnist&task=flag` shows the same digits under another question: should this digit be flagged, by a rule no judge is told? The dataset menu in the header switches between the three. The menu has four items: **Overview**, **Prompt lab**, **Run** and **Results**. Results holds four pages: Findings (it opens there), Summary, Review and Benchmarks.
 
 | View | Menu | Address |
 | --- | --- | --- |
@@ -23,6 +23,10 @@ The site has two demos. `?demo=genai` opens the GenAI image demo (AI-generated i
 | [Adjudicate](#adjudicate) | Results, then Review | `#adjudicate` |
 | [Benchmarks](#benchmarks) | Results, then Benchmarks | `#benchmarks` |
 | [Technical reference](#technical-reference) | Overview, then Technical reference | `#about-details` |
+
+## The first screen
+
+One line under the title says where the experiments stand for the dataset on screen: how many new images the simple question gets right, and whether a learned rule has beaten it. It is read from the newest finished study, so it changes when a study ends.
 
 ## The core idea
 
@@ -57,8 +61,8 @@ The Prompt lab shows the policy the judges read, how it was learned and why each
 | Part | Address | What it shows |
 | --- | --- | --- |
 | Graph | `#lab` (records: `#lab-records`) | The knowledge graph of versioned guidelines. Select a node to read the rule, trace related clauses and step through a run's iterations: one card per iteration shows how the graph grew, with its missed and false positive rates. |
-| Tree | `#policy-tree` | The decision tree for each accepted version. It traces the path behind a decision, plots the score after each accepted split and sets the tree run beside a knowledge graph run on the same items. |
-| Traces | `#lab-traces` | The training images of the latest studies with each judge's answer, which need the download login. Under **Earlier runs and iteration history**: how each iteration changed the policy and why, with the path on missed against false positives, what each accepted edit changed and the images behind it. |
+| Tree | `#policy-tree` | The decision tree for each accepted version. It traces the path behind a decision, plots the score after each accepted split and sets the tree run beside a knowledge graph run on the same items. **Split trail** lists every question that was tried and why it was kept or lost. |
+| Traces | `#lab-traces` | The training images of the latest studies with each judge's answer, which need the download login. Under **Earlier runs and iteration history**: how each iteration changed the policy and why, with the path on missed against false positives, what each accepted edit changed and the images behind it. The Edit step lists every draft, how it did on the training images and which images it broke, because the drafter saw those before it wrote the next draft. |
 | Drafter | `#lab-drafter` | What the drafter was told, what it received and every rule it proposed in a recorded study, with the result in training and validation. |
 | Judge | `#lab-prompt` | What the judges are asked. It opens on the current v0.0 question with its first reading and the exact instructions for the judges and the drafter. Earlier prompt checks are folded. Below it is the compiled policy of one saved version, with the run and date that saved it. |
 | Sandbox | `#lab-sandbox` | Twelve made-up examples. Change a training label and watch the tree refit, then replay the decisions that changed. Nothing is saved, and no policy or run is updated. |
@@ -93,7 +97,9 @@ A completed direct-root tree can show the retained policy’s correct count, rec
 
 ## Run the loop
 
-Choose the dataset and open **Run** (`#loop`). The question at the top is step 0. Each run starts from this one node even if a saved map is open in Prompt lab. Choose a verified training schedule. A missing data plan disables the study.
+Choose the dataset and open **Run** (`#loop`). The page starts with the [agreed studies](#agreed-studies) and what everything cost. **A run of your own** comes below them, then the run history.
+
+A run of your own starts from the question shown there, which is step 0, even if a saved map is open in Prompt lab. Choose a verified training schedule. A missing data plan disables the run.
 
 | Dataset | Training batches | Validation |
 |---|---|---|
@@ -110,17 +116,19 @@ For new runs, open **Judge requests, prompt caching and cost** to compare reques
 
 ### Agreed studies
 
-A study is a fixed list of runs under one spending cap, such as the baseline of the simple question. **Agreed studies** at the top of **Run** names its steps, what it should cost and where it stops. **Start** asks for the launch password every time, and nothing else can be changed from the page. A study that is running shows its current step and can be canceled. Finished steps keep their results.
+A study is a fixed list of runs, such as the baseline of the simple question. **Agreed studies** at the top of **Run** names its steps and what it should cost. **Start** asks for the launch password every time, and nothing else can be changed from the page. A study that is running shows its current step and can be canceled. Finished steps keep their results. When the last run stopped early, **Continue** goes on with it: finished steps are not paid for again, and the step that stopped starts over. Its first try stays listed under the step with its cost, and **What the judges answered** opens every answer it paid for.
 
-Each finished study shows one table per dataset. Every reader has its own row, and a second reading of the same question sits under the first with the number of answers that changed. Below the table:
+**What it costs.** The block above the studies shows what all paid runs cost today against the limit they share, $60 a day. **Today, by agent and model** and **All time, both datasets** split it: judges, deciders (models that answer one question at a time, alone or in a tree), drafter, gate reviewer and tree merge, each with its models, calls and tokens.
 
-- **What ran** lists the steps with their cost. A judges step links to its **Run record** and to **Every image and judge**, where the **Images** picker holds both readings. A Decisions step lists **Every answer** of each model, wrong ones first, with the exact question and a JSON download.
+**Results** lists the studies that ran, newest first. A study that grew a graph or a tree opens with its verdicts: whether each one beat the simple question on final images that no earlier step had used, how many images that fixed and broke, and how sure that is. [The rule behind a verdict](graph-vs-tree-rule.md) was fixed before the runs. Below that, each study shows one table per dataset. Every reader has its own row, and a second reading of the same question sits under the first with the number of answers that changed. A policy that was read several times shows its average. Images a judge left unanswered, and ties of the panel, are named beside its count of right answers. Neither counts as right. Then:
+
+- **What ran** lists the steps with their cost, and what each growth step kept. A judges step links to its **Run record** and to **Every image and judge**, where the **Images** picker holds both readings. A tree step links to the **Tree and its questions**. A Decisions step lists **Every answer** of each model, wrong ones first, with the probability it gave that answer, the exact question and a JSON download. A final reading opens **Every image and reader**: what each policy changed, image by image, for the reader you pick.
 - The two short codes under a step identify its image split and image list. The record at the bottom names the study and the code version that ran it.
 - **Spending** splits the cost by agent and model.
 
 **Run history** (`#run-history`) compares the initial question with the last accepted edit. **Every run** below it lists all graph runs, tree studies and tree forests of the dataset, newest first, with what each one kept and cost. July's runs were numbered from 1 again in December, so the older ones carry the month in their name.
 
-Open a run in that list to see its spending: each agent (judges, Decisions models, drafter, gate reviewer, tree merge), each model within it with its calls and tokens, and **Spending by step**. **Spending since …, by agent and model** adds up the later studies. The run record and the tree view show the same split. Money that the record totals but cannot split is named as such. The totals of the later studies are in [`web/study-runs.json`](../web/study-runs.json), written by [`scripts/build_study_runs.py`](../scripts/build_study_runs.py); every other run is split when you open it.
+Open a run in that list to see its spending: each agent, each model within it with its calls and tokens, and **Spending by step**. The run record and the tree view show the same split. Money that the record totals but cannot split is named as such. Some studies of 21 and 22 December published totals only, so the run pickers name them and link here. Their totals are in [`web/study-runs.json`](../web/study-runs.json), written by [`scripts/build_study_runs.py`](../scripts/build_study_runs.py); every other run is split when you open it.
 
 Open **Run records and gate decisions** for the run picker, curves and individual decisions. A direct run link opens its record. When no new hosted study is selected, the published comparison identifies its dataset and run number.
 
@@ -129,6 +137,8 @@ Open **Run records and gate decisions** for the run picker, curves and individua
 More in this repository: [What the loop learns](../README.md#what-the-loop-learns) in the README, the [experiment design](RESEARCH.md), and [one mini-batch, end to end](DESIGN-minibatch-gradient-descent.md).
 
 ## Findings
+
+The page opens on the newest finished studies: whether a learned graph or tree beat the simple question on fresh images, and the number to beat. Both are read from the study records on the [Run page](#agreed-studies). If the newest study belongs to another dataset, a link at the top names it. The studies before 22 December follow below.
 
 In **GenAI → Results → Findings**, select **Explore six rule proposals**. Choose a numbered proposal to see the rule, the original training step, corrections, new mistakes and a second reading. The dashed line connects the baseline and numbered proposals in display order. Every proposal starts from the same unchanged policy. In the Run and Audit plots the dashed line follows consecutive scored iterations, including rejected edits. Gaps mark missing scores. Arrows compare each edit with the policy that produced it. Set axis limits to inspect small changes, or reset both to automatic. [The report](rule-study.md) explains how these proposals differ from adopted changes.
 
@@ -152,7 +162,7 @@ Results image by image. Pick a run, an iteration and a set of images. Images the
 
 **Menu:** Results, then **Review**. **Address:** `#adjudicate`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#adjudicate)
 
-The adjudication queue: images from every run where the judges disagreed with the expert's label or with each other, most important first. Select **Review** to inspect the votes, clause citations and disputed labels, and decide on a label. Open an image to see its full record. Protected benchmark images are left out of this public queue, and a line says how many. How the queue is ranked is under **Scoring and review priority** in the Technical reference (`#about-scoring`).
+The adjudication queue: images from every run where the judges disagreed with the expert's label or with each other, most important first. Select **Review** to inspect the votes, clause citations and disputed labels, and decide on a label. Open an image to see its full record. Protected benchmark images are left out of this public queue, and a line says how many. The hidden-rule digits have no queue: a fixed rule sets their labels, so there is no label to question. How the queue is ranked is under **Scoring and review priority** in the Technical reference (`#about-scoring`).
 
 More in this repository: [What production would require](../README.md#what-production-would-require) explains what to do when the reference label, the instruction or the policy turns out to be wrong.
 
@@ -160,7 +170,7 @@ More in this repository: [What production would require](../README.md#what-produ
 
 **Menu:** Results, then **Benchmarks**. **Address:** `#benchmarks`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#benchmarks)
 
-An archive of the benchmark scores from 9 July to 20 December 2026, before and after each run's edits. Not every run used the same images or policy, so compare only rows with the same benchmark set, and open **Settings** to see how a run was set up. Later studies are scored on validation images and are under Findings.
+An archive of the benchmark scores from 9 July to 20 December 2026, before and after each run's edits. Not every run used the same images or policy, so compare only rows with the same benchmark set, and open **Settings** to see how a run was set up. Runs that scored no benchmark are listed under **Every run** on the Run page.
 
 More in this repository: the [MNIST benchmark anchors](mnist-benchmarks-v0.md) and the [experiment design](RESEARCH.md).
 

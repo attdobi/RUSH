@@ -31,12 +31,16 @@ from pipeline.policy_diff import (
 from pipeline.policy_iterator import strip_leading_markers
 from pipeline.web.demo_area import (
     DEFAULT_POLICY_AREA,
+    FLAG_POLICY_AREA,
+    MNIST_POLICY_AREA,
     area_from_policy_version,
     normalize_policy_area,
     policy_version_matches_area,
 )
 
 _VERSION_RE = re.compile(r"^v\d+\.\d+$")
+_AREA_NAMES = {DEFAULT_POLICY_AREA: "GenAI", MNIST_POLICY_AREA: "MNIST digit",
+               FLAG_POLICY_AREA: "hidden-rule digit"}
 
 
 def _root(repo_root: Path | str) -> Path:
@@ -465,7 +469,7 @@ def handle_policy_graph(
         return 200, {
             "version": selected,
             "area": domain,
-            "title": f"Cold-start {'MNIST digit' if domain == 'MNIST_Digits' else 'GenAI'} policy {selected}",
+            "title": f"Cold-start {_AREA_NAMES[domain]} policy {selected}",
             "nodes": nodes,
             "edges": _dedupe_edges(edges),
             "available_versions": versions,

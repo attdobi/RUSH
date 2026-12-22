@@ -94,7 +94,7 @@ A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, or a 
 
 **The answer.** Replies are matched to images by temporary ID. A live run stops the reading if any vote is duplicated, outside the label list or without a confidence and reason (`_check_live_votes`). An unreadable reply is asked for once more. If a provider refuses a group because of one photo, the group is split until that photo is alone, so the others keep their answers. One judge may leave out up to 2% of the images, or three in a small set (`exp.allowed_unanswered`). Those images stay in the set without that judge's vote. More than that stops the reading, and it never scores a rule. Batched judges never reuse saved answers. Providers may still reuse the shared start of the prompt at a lower price, which changes the cost and not the vote.
 
-**The vote.** The panel's label is the most common one. A tie is no decision: it counts as a miss for the true class and as a false alarm for no class. A judge that gives nearly the same label to a whole batch (at least 90% of ten or more votes) is flagged. The gate keeps the same judges for the whole run, fixed at the starting reading, so a flag on a later training batch cannot change who is counted.
+**The vote.** The panel's label is the most common one. A tie is no decision: it counts as a miss for the true class and as a false alarm for no class. The site shows the panel's score that way for every run that stored it on all validation images. Older runs show it on the images the panel decided, and say so. A judge that gives nearly the same label to a whole batch (at least 90% of ten or more votes) is flagged. The gate keeps the same judges for the whole run, fixed at the starting reading, so a flag on a later training batch cannot change who is counted.
 
 **Why Gemini 3.5 Flash-Lite.** It became the standard Gemini judge on 22 December. On the same 200 GenAI validation images, read twice each, it flagged 9.5% of real photos against 19.5% for 3.1 Flash-Lite, and caught 82% of AI images against 84.5% ([data](cold-start.md#gemini-flash-lite-on-the-simple-base-prompt)). Earlier runs used 3.1 and keep that label in their records. Do not pool scores from the two.
 
@@ -124,6 +124,8 @@ flowchart TD
 5. **Screen on training.** The panel relabels the same batch with the rule added. It must fix more images than it breaks, improve recall or FPR, and keep both within tolerance. A failed draft goes back once, with the reason. With `--redraft-images N` the drafter also sees up to N training images that its draft broke.
 6. **Validate.** The panel reads the validation images with the rule added, and the gate decides.
 7. **Record.** Kept or not, the step stores the rule, the votes, the changed images, the reason and the cost.
+
+**When a judge gives no usable answer.** The group is asked once more, with the same images in the same order. Answers already given stand. Gemini refuses a whole request when its filters object to one image, on every try, and those filters cannot be turned off. Such a group is split in halves until the refused image is alone, so its neighbors still get answers. A judge may leave 2% of a pass unanswered, or three images if that is more. Those images are outside its own recall and FPR. More than that ends the reading as failed. `errors.jsonl` keeps the provider's own code for a refusal.
 
 **When something breaks.** If the starting reading, a training batch or a training screen cannot be completed, the run ends as failed. If the drafter's call fails, the step is skipped. If validation of a draft fails, that step is marked failed and the run continues with the current policy. If a provider refuses for billing or access, the run stops and says so.
 
@@ -242,7 +244,7 @@ Published studies are summarized as `web/*.json`. These hold totals and rule tex
 
 ## 9. Website
 
-The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with no web framework. It listens on the local machine only and serves the pages in `web/` plus a JSON API. File paths outside an allow list are refused, job folders that start with `_` are never served, and local paths are removed from every JSON reply.
+The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with no web framework. It listens on the local machine only and serves the pages in `web/` plus a JSON API. File paths outside an allow list are refused, job folders that start with `_` are never served, and local paths are removed from every JSON reply. In the folders that hold study images, the list has the training and validation images, and a final image joins it once a completed reading has used it ([`study_images.py`](../pipeline/web/study_images.py)). No other spelling of a name opens one.
 
 **Launch password.** Every `POST` needs the password held in the server's `RUSH_LAUNCH_CODE` setting (`require_launch_code` in [`_safety.py`](../pipeline/web/_safety.py)), checked once before any route runs. With none set, or one shorter than 12 characters, every `POST` is refused. Reading needs no password. One read still writes: opening the insights of a run that was never scored scores it from the saved votes, which costs nothing.
 
@@ -250,9 +252,11 @@ The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with n
 
 The study appears only when the plan's fingerprint, the image list's hash and the `v0.0` files all match the values in code. They are checked again when the job starts. If one is missing or changed, the study is hidden and nothing is substituted.
 
-<a id="studies"></a>**Agreed studies.** A study is a fixed list of steps, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). A step is a judges' reading of the training images, a graph run, a tree run, a direct reading by the Decisions models, or a final reading. `GET /api/studies` lists the studies and their results. `POST /api/studies/start` takes only the study's name and a yes to the spend.
+<a id="studies"></a>**Agreed studies.** A study is a fixed list of steps, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). A step is a judges' reading of the training images, a graph run, a tree run, a direct reading by the Decisions models, or a final reading. `GET /api/studies` lists the studies and their results. `POST /api/studies/start` takes only the study's name, a yes to the spend and, to go on with a stopped run, the name of its newest record. `GET /api/studies/readings/<id>` lists the answers of one reading in a listed study.
 
-- **Spending.** `cap_usd` is what all paid runs on the machine may cost in one day, the study included. Each step may spend what is left of it.
+The pages read the study records and hold no result of their own. `web/studies.js` draws the Run page, `study-verdicts.js` the verdicts and tables, `study-readings.js` the answers image by image, and `standing.js` the line on the Overview and the top of Findings.
+
+- **Spending.** `cap_usd` is what all paid runs on the machine may cost in one day, the study included. Each step may spend what is left of it. `GET /api/studies` carries today's total, split by agent and model. `GET /api/spending` adds up every run on record for all datasets, with the published totals of runs made in other checkouts.
 - **Stopping and going on.** The first step that fails ends the study. `--resume` continues a stopped one: finished steps stand and the stopped step starts again. Its first try stays on the record with its cost.
 - **Further readings.** A judges' step with `further_readings: 2` reads the training and validation images twice more. A tree step names it in `start_again`.
 - **The studies.** `baseline` reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset. `hidden-rule`, `mnist-growth` and `genai-growth` each grow graphs and trees and end with a final reading.

@@ -40,6 +40,12 @@ _PASS_LABEL = re.compile(r"^k(\d+) (train|draft screen|gate re-ask)")
 _PASS_STAGE = {"train": "training", "draft screen": "draft_check", "gate re-ask": "recheck"}
 _TREE_STAGE = {"fit": "training", "candidates": "draft_check", "drafter": "training",
                "validation": "benchmark", "repeat": "benchmark"}
+_EFFORT = re.compile(r"-(low|medium|high|xhigh)$")
+
+
+def with_effort(model_id: str, effort: str | None) -> str:
+    """A model id ends in the reasoning effort it sends by default. This names the one that was sent."""
+    return _EFFORT.sub(f"-{effort}", model_id) if effort else model_id
 
 
 class Spend:
@@ -180,7 +186,7 @@ def _agent_rows(experiment_dir: Path) -> Iterator[dict[str, Any]]:
         if match := _AGENT_ROW.match(str(row.get("image_id") or "")):
             stage, role = _AGENT[match.group(2)]
             yield {"step": int(match.group(1)), "stage": stage, "role": role,
-                   "model_id": row.get("model_id") or "unknown",
+                   "model_id": with_effort(row.get("model_id") or "unknown", row.get("reasoning_effort")),
                    **{key: row.get(key) for key in (*_TOKENS, "cost_usd")}}
 
 
@@ -241,7 +247,7 @@ def _tree_rows(calls: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
                 answered |= keys
         yield {"step": last if k is None else int(k), "stage": stage,
                "role": "drafter" if call.get("role") == "drafter" else "router",
-               "model_id": call.get("model_id") or "unknown",
+               "model_id": with_effort(call.get("model_id") or "unknown", call.get("reasoning_effort")),
                "calls": int(call.get("n_calls") or 1),
                **{key: call.get(key) for key in (*_TOKENS, "cost_usd")}}
 

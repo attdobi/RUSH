@@ -109,8 +109,15 @@
       </li>`;
   }
 
+  // Since 2026-12-22 a question must also help on the training images before it goes to the gate.
+  function trainingCheck({ extra, saw }) {
+    const check = extra?.training_check;
+    return check ? `<small>On training: ${count(check.flips_good)} turned right, ${count(check.flips_bad)} wrong.${saw ? ` The drafter then saw ${count(saw)} of those it broke.` : ''}</small>` : '';
+  }
+
   function candidatesHtml(split) {
-    const list = (split?.candidates || []).slice();
+    // counterexample_ids holds one list per question: the images it broke that the drafter saw next.
+    const list = (split?.candidates || []).map((cand, at) => ({ ...cand, saw: split.counterexample_ids?.[at]?.length || 0 }));
     if (!list.length) return '<p class="hint">No candidate questions were recorded.</p>';
     const chosenId = split.chosen?.question_id;
     list.sort((a, b) => (b.question_id === chosenId) - (a.question_id === chosenId) || (b.valid - a.valid) || ((b.gain || 0) - (a.gain || 0)));
@@ -124,7 +131,7 @@
           <td>${drop(cand.gain)}</td>
           <td>${isNum(cand.p_value) ? (cand.p_value < 0.001 ? '&lt;0.001' : cand.p_value.toFixed(3)) : '—'}${isNum(cand.extra?.n_test) ? ` <small title="${esc(`The chance test ran on the ${cand.extra.n_test} answers added since the question was carried over${isNum(cand.extra.test_gain) ? `, where its drop was ${drop(cand.extra.test_gain)}` : ''}.`)}">on ${count(cand.extra.n_test)} new</small>` : ''}</td>
           <td>${pct(cand.router_agreement, 0)}</td>
-          <td>${result}</td>
+          <td>${result}${trainingCheck(cand)}</td>
         </tr>`;
     }).join('');
     return `<div class="tt-table-wrap" tabindex="0" role="region" aria-label="Candidate questions for this split">
@@ -133,6 +140,18 @@
           <tbody>${body}</tbody>
         </table>
       </div>`;
+  }
+
+  // Questions turned down for their wording or as repeats, before any model answered them.
+  function refusedHtml({ rejected_questions: refused = [] }) {
+    return refused.length ? `<p class="tt-line">Turned down before any model answered:</p>
+        <ul class="tt-refused">${refused.map((r) => `<li><q>${esc(r.question)}</q> <small>${esc(r.reason)}</small></li>`).join('')}</ul>` : '';
+  }
+
+  // The run can ask for another reasoning effort than the one in the model's id.
+  function drafterName({ model, reasoning_effort: sent }) {
+    const { modelName, withEffort } = window.rushRunPicker;
+    return modelName(withEffort(model, sent?.[0]));
   }
 
   function ledgerHtml(c) {
@@ -166,7 +185,14 @@
     }
     const gate = split.gate;
     const counts = split.class_counts ? Object.entries(split.class_counts).map(([name, n]) => `${esc(label(name))} ${count(n)}`).join(' · ') : '';
-    const drafter = (split.drafter || []).map((d) => `${esc(String(d.model || '').split('/').pop())} (${plural(d.n_calls || 0, 'call')}${d.error ? ', with an error' : ''})`).join(', ');
+    const drafters = {};
+    for (const d of split.drafter || []) {
+      const row = drafters[drafterName(d)] ??= { calls: 0, thought: 0, failed: false };
+      row.calls += d.n_calls || 0;
+      row.thought += d.reasoning_tokens || 0;
+      row.failed ||= Boolean(d.error);
+    }
+    const drafter = Object.entries(drafters).map(([name, d]) => `${esc(name)} in ${plural(d.calls, 'call')}${d.thought ? ` with ${count(d.thought)} reasoning tokens` : ''}${d.failed ? ', with an error' : ''}`).join(', ');
     const rule = rateGate(gate) ? gate.rule || {} : null;
     const slack = (v) => (isNum(v) ? `${+(v * 100).toFixed(2)} points` : '—');
     const gateBlock = rule ? `<div class="audit-kvs">
@@ -190,6 +216,7 @@
         <p class="tt-line">Leaf <code>${esc(split.leaf_id)}</code> at depth ${esc(split.depth ?? '—')} labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}</p>
         <h5>Candidate questions</h5>
         ${candidatesHtml(split)}
+        ${refusedHtml(split)}
         <h5>Gate</h5>
         ${gateBlock}
         <h5>Calls and cost</h5>

@@ -4,6 +4,7 @@
   const src = new URL(document.currentScript.src);
   const demo = window.rushActiveDemo?.()?.id;
   if (!['genai', 'mnist'].includes(demo)) return;
+  if (window.rushActiveDemo().task) return; // The published studies read digits.
   const url = name => {
     const file = new URL(name + '.json', src);
     file.search = src.search;
