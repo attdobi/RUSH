@@ -45,7 +45,7 @@
 
   const state = {
     mode: 'graph',
-    prompt: { built: false, render: 'full', token: 0, shown: '', cache: new Map(), provenanceOpened: false }
+    prompt: { built: false, render: '', token: 0, shown: '', cache: new Map(), provenanceOpened: false }
   };
 
   const inLab = () => document.body.classList.contains('view-lab');
@@ -63,6 +63,8 @@
     Object.entries(panes).forEach(([name, pane]) => { if (pane) pane.hidden = name !== mode; });
     window.rushTreeView?.setActive(mode === 'tree');
     if (mode === 'prompt') showPrompt();
+    // The hidden-rule test has no gallery of training images, so this part opens on its iterations.
+    if (mode === 'history' && window.rushActiveDemo?.()?.task) byId('runTimeline').open = true;
     if (mode === 'drafter') window.rushDrafter?.show();
     if (hash && inLab() && location.hash !== MODE_HASH[mode]) history.replaceState(null, '', MODE_HASH[mode]);
   }
@@ -234,17 +236,14 @@
       <div class="lab-prompt-card">
         <div class="lab-prompt-head">
           <div class="lab-prompt-heading">
-            <h3 id="labPromptTitle">Rules saved by earlier runs</h3>
-            <p>New runs do not use these. Pick a version to read every rule it held, as the judges received it. <span id="labPromptOrigin"></span></p>
+            <h3 id="labPromptTitle">The prompt of one version</h3>
+            <p>Every new run starts again from the question alone. Pick a version to read its rules as its judges received them. <span id="labPromptOrigin"></span></p>
           </div>
           <div class="lab-prompt-controls">
             <label class="lab-prompt-pick"><span class="ui-kicker">Version</span>
               <select id="labPromptVersion"></select>
             </label>
-            <div class="lab-seg" id="labPromptRender" role="group" aria-label="Render">
-              <button type="button" data-render="full" aria-pressed="true">Full</button>
-              <button type="button" data-render="compressed" aria-pressed="false">Compressed</button>
-            </div>
+            <div class="lab-seg" id="labPromptRender" role="group" aria-label="Form of the text"></div>
           </div>
         </div>
         <dl class="lab-prompt-stats" id="labPromptStats" aria-live="polite"></dl>
@@ -284,9 +283,6 @@
       const button = event.target instanceof Element ? event.target.closest('[data-render]') : null;
       if (!button || button.dataset.render === state.prompt.render) return;
       state.prompt.render = button.dataset.render;
-      byId('labPromptRender').querySelectorAll('[data-render]').forEach(item => {
-        item.setAttribute('aria-pressed', String(item.dataset.render === state.prompt.render));
-      });
       loadPrompt();
     });
 
@@ -316,50 +312,73 @@
     state.prompt.shown = '';
   }
 
+  // Judges of a run that grew its graph from the question alone read the question and the rules.
+  // Judges of an older run read the whole guideline files, or their compressed form.
+  const FORMS = {
+    judge: { button: 'Prompt', name: 'Prompt with the rules', note: 'everything a judge reads beside the images' },
+    full: { button: 'Files', name: 'Guideline files', note: 'the guideline files' },
+    compressed: { button: 'Compressed', name: 'Compressed files', note: 'the guideline files in their compressed form' }
+  };
+  const grownFromQuestion = files => /^version: \w+\.v0\.0$/m.test(files.body);
+
   async function loadPrompt() {
     const version = graphVersion?.value || '';
-    const render = state.prompt.render;
     const token = ++state.prompt.token;
     const note = byId('labPromptNote');
     if (!window.RUSH_API?.available) {
       promptEmpty('The compiled text is not available here', 'It is put together by the RUSH web server, which did not answer. The guidelines can still be read one by one in the knowledge graph.');
       return;
     }
+    // The picker is empty until the graph has loaded, and that loads the text again.
+    if (!version && !graphVersion?.options.length) { note.textContent = 'Loading the versions.'; return; }
     if (!version) {
       promptEmpty('No policy version yet', 'A version appears here once the policy has its first set of guideline files.');
       return;
     }
+    byId('labPromptEmpty').hidden = true;
     note.textContent = `Loading ${version}.`;
-    let full; let compressed;
+    const texts = {};
+    let forms;
     try {
-      [full, compressed] = await Promise.all([fetchRender(version, 'full'), fetchRender(version, 'compressed')]);
+      texts.full = await fetchRender(version, 'full');
+      forms = grownFromQuestion(texts.full) ? ['judge', 'full'] : ['full', 'compressed'];
+      const other = forms.find(form => form !== 'full');
+      texts[other] = await fetchRender(version, other);
     } catch (error) {
       if (token !== state.prompt.token) return;
       promptEmpty('This version could not be loaded', `The server answered: ${error.message}`);
       return;
     }
     if (token !== state.prompt.token) return;
-    const shown = render === 'compressed' ? compressed : full;
-    const saved = full.chars > 0 ? Math.round((1 - compressed.chars / full.chars) * 100) : 0;
+    const render = forms.includes(state.prompt.render) ? state.prompt.render : forms[0];
+    const { full, compressed } = texts;
+    const shown = texts[render];
+    const saved = compressed && full.chars > 0 ? Math.round((1 - compressed.chars / full.chars) * 100) : 0;
+    const buttons = byId('labPromptRender');
+    if (buttons.dataset.forms !== forms.join()) {
+      buttons.dataset.forms = forms.join();
+      buttons.innerHTML = forms.map(form => `<button type="button" data-render="${form}">${FORMS[form].button}</button>`).join('');
+    }
+    buttons.querySelectorAll('[data-render]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.render === render)));
     const row = (name, data, extra, active) => `
       <div class="lab-prompt-stat${active ? ' is-shown' : ''}">
         <dt>${name}</dt>
         <dd><strong>${count(data.chars)}</strong> characters<span>about ${count(data.tokens)} tokens${extra}</span></dd>
       </div>`;
-    byId('labPromptStats').innerHTML = row('Full render', full, '', render === 'full')
-      + row('Compressed render', compressed, saved > 0 ? `, ${saved}% shorter` : '', render === 'compressed')
-      + `<div class="lab-prompt-stat"><dt>Guideline files</dt><dd><strong>${count(full.files)}</strong> in ${esc(version)}<span>${esc(area().replace(/_/g, ' '))}</span></dd></div>`;
+    byId('labPromptStats').innerHTML = forms.map(form => row(FORMS[form].name, texts[form],
+      form === 'compressed' && saved > 0 ? `, ${saved}% shorter` : '', form === render)).join('')
+      + `<div class="lab-prompt-stat"><dt>Guidelines</dt><dd><strong>${count(full.files)}</strong> in ${esc(version)}<span>${esc(area().replace(/_/g, ' '))}</span></dd></div>`;
     const pre = byId('labPromptText');
     pre.querySelector('code').textContent = shown.body;
     pre.hidden = false;
     pre.scrollTop = 0;
     byId('labPromptEmpty').hidden = true;
     state.prompt.shown = shown.body;
-    note.textContent = `Showing the ${render} render of ${version}. Token counts are an estimate at four characters per token.`;
+    note.textContent = `Showing ${FORMS[render].note}, for ${version}. Token counts are an estimate at four characters per token.`;
     byId('labPromptCopy').disabled = false;
     const download = byId('labPromptDownload');
     download.href = renderUrl(version, render);
-    download.setAttribute('download', `${area()}-${version}-policy${render === 'compressed' ? '-compressed' : ''}.md`);
+    download.setAttribute('download', `${area()}-${version}-${{ judge: 'prompt', full: 'policy', compressed: 'policy-compressed' }[render]}.md`);
     download.hidden = false;
     const raw = byId('labPromptRaw');
     raw.href = renderUrl(version, render);

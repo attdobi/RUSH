@@ -177,6 +177,7 @@ html[data-theme] main #experiment #labPromptVersion {min-width:112px}
   display:inline-grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;margin:0;padding:3px;
   border:1px solid var(--edge);border-radius:var(--r-md);background:var(--well);
 }
+#lab-prompt .lab-seg:empty {display:none}
 #lab-prompt .lab-seg button {
   min-height:36px;min-width:0;padding:0 16px;border-color:transparent;border-radius:calc(var(--r-md) - 3px);
   background:none;box-shadow:none;color:var(--muted);font-size:14px;font-weight:560;

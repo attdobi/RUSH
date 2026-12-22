@@ -8,7 +8,11 @@
   'use strict';
   const { esc, count, plural, pct, capital, area: areaName, readerName } = window.rushStudyFormat;
   // What each verdict is called, and its chip colour.
-  const WORDS = { better: ['Better', 'good'], worse: ['Worse', 'risk'], 'no answer': ['No clear answer'], 'did not grow': ['Did not grow'] };
+  const WORDS = {
+    better: ['Better', 'good'], worse: ['Worse', 'risk'],
+    'better, not proven': ['Better, not proven', 'cool'], 'worse, not proven': ['Worse, not proven', 'warm'],
+    'no answer': ['No clear answer'], 'did not grow': ['Did not grow']
+  };
   const points = (n) => {
     const value = Number((n * 100).toFixed(1));
     return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`;
@@ -26,6 +30,10 @@
     return tried.filter(([, v]) => (v.verdict ? v.verdict === 'better' : v.right_after > v.right_before && v.p < 0.05 / tried.length))
       .map(([name]) => name.split(' against ')[0]);
   }
+
+  // The learned policies with a gain inside the tolerance that the strict test did not prove.
+  const gains = (step) => (drifts(step) ? [] : compared(step)
+    .filter(([name, v]) => name.endsWith(' against simple question') && v.verdict === 'better, not proven').map(([name]) => name.split(' against ')[0]));
 
   // "graph against simple question" → "Graph against the simple question"
   function question(name) {
@@ -110,5 +118,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, tables, winners };
+  window.rushStudyVerdicts = { final, growth, tables, winners, gains };
 })();

@@ -45,6 +45,14 @@ test('a finished growth study leads, and only a win beyond chance counts as one'
   assert.match(drifted.top.innerHTML, /Whole readings drift, so none of these results is safe\./);
 });
 
+test('a gain inside the tolerance is named, and named as not proven', async () => {
+  const gain = { verdict: 'better, not proven', why: 'recall rose, and FPR slipped less than 0.03', right_before: 886, right_after: 899, n: 1000, readings: 5, fixed: 60, broken: 41 };
+  const { line, top } = await page([grown({ verdicts: { 'graph against simple question': gain, 'tree against simple question': { ...gain, verdict: 'no answer' } } }), baseline]);
+  assert.match(line.innerHTML, /right\. A learned graph did better than it in the newest test, but that is not proven\.$/);
+  assert.match(top.innerHTML, /<h2>A learned graph did better than the simple question, not proven<\/h2>/);
+  assert.match(top.innerHTML, /<span class="ui-chip ui-chip--cool">Better, not proven<\/span>/);
+});
+
 test('a study with several rules is headed by its question and counts the rules each policy won', async () => {
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 } } }, { group: 'Rule 1' })]);
   assert.match(top.innerHTML, /<h2>Hidden rule: can it be learned\?<\/h2>.*<h3>Rule 1<\/h3>/s);

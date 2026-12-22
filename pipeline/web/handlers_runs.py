@@ -102,14 +102,29 @@ def _redirect(handler, location: str) -> None:
     handler.end_headers()
 
 
+def _judge_text(policy: str, area: str) -> str:
+    """Everything a judge reads beside the images when a run grows its graph from ``v0.0``."""
+    from pipeline.providers import kg_label
+
+    rules_only = {"Generative_AI": kg_label.empty_start_prompt, "MNIST_Digits": kg_label.mnist_start_prompt,
+                  "Flagged_Digits": kg_label.flag_start_prompt}
+    try:
+        rules_only[area](policy)
+    except (KeyError, ValueError) as exc:
+        raise APIError(404, "not_found", "the judges of this version read its files") from exc
+    system, question = kg_label.brief_prompt(policy, area=area)
+    return f"Instructions\n\n{system}\n\nQuestion\n\n{question}\n"
+
+
 def handle_policy_render(handler) -> None:
     """Serve a policy bundle render as browsable plain text.
 
-    ``?area=<area>&version=<vX.Y>&render=full|compressed`` — the compressed
+    ``?area=<area>&version=<vX.Y>&render=full|compressed|judge`` — the compressed
     render IS the artifact a small production judge labels under (the
     deterministic structural digest), so the SME must be able to read exactly
-    what shipped. A size header line makes the prompt-mass comparison
-    one-glance.
+    what shipped. ``judge`` is the whole text a judge gets in a run that starts
+    from the question alone. A size header line makes the prompt-mass
+    comparison one-glance.
     """
     import re as _re
 
@@ -127,14 +142,15 @@ def handle_policy_render(handler) -> None:
     if not _re.fullmatch(r"v[0-9][\w.\-]*", version):
         raise APIError(400, "bad_request", f"invalid policy version: {version!r}")
     render = (query.get("render") or ["compressed"])[0].strip() or "compressed"
-    if render not in {"full", "compressed"}:
-        raise APIError(400, "bad_request", "render must be full|compressed")
+    if render not in {"full", "compressed", "judge"}:
+        raise APIError(400, "bad_request", "render must be full|compressed|judge")
     try:
         policy_dir = _version_dir(handler.repo_root, version, area)
     except (FileNotFoundError, ValueError) as exc:
         raise APIError(404, "not_found", f"no such policy version: {area}/{version}") from exc
     full = load_policy_markdown(policy_dir)
-    text = compress_policy_markdown(full) if render == "compressed" else full
+    text = {"full": lambda policy: policy, "compressed": compress_policy_markdown,
+            "judge": lambda policy: _judge_text(policy, area)}[render](full)
     header = (
         f"# {area} {version} — {render} render · {len(text)} chars "
         f"(~{len(text) // 4} tokens)"

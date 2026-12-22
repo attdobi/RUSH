@@ -25,20 +25,23 @@
     const record = records.find((r) => of(r).length);
     return record && { record, steps: of(record) };
   }
-  // What beat `it`, the simple question. A study with several hidden rules says on how many of them.
-  function beaten(steps, it) {
-    const won = steps.map(window.rushStudyVerdicts.winners), arms = [...new Set(won.flat())];
+  // The learned policies that `pick` names, and what they `did`. A study with several hidden rules
+  // says on how many of them.
+  function learned(steps, pick, did) {
+    const named = steps.map(pick), arms = [...new Set(named.flat())];
     if (!arms.length) return '';
-    if (steps.length === 1) return `A learned ${arms.join(' and a learned ')} beat ${it}`;
-    return `A learned ${arms.map((arm, at) => `${arm}${at ? '' : ` beat ${it}`} on ${won.filter((w) => w.includes(arm)).length} of ${steps.length} rules`).join(', a learned ')}`;
+    if (steps.length === 1) return `A learned ${arms.join(' and a learned ')} ${did}`;
+    return `A learned ${arms.map((arm, at) => `${arm}${at ? '' : ` ${did}`} on ${named.filter((n) => n.includes(arm)).length} of ${steps.length} rules`).join(', a learned ')}`;
   }
+  const beaten = (steps, it) => learned(steps, window.rushStudyVerdicts.winners, `beat ${it}`);
+  const gained = (steps, it) => learned(steps, window.rushStudyVerdicts.gains, `did better than ${it}`);
 
   function lineHtml(base, grown) {
     if (!base && !grown) return '';
     const it = base ? 'it' : 'the simple question';
-    const won = beaten(grown?.steps || [], it);
+    const won = beaten(grown?.steps || [], it), gain = gained(grown?.steps || [], it);
     return `${base ? `The simple question gets <b>${count(base.panel.right)} of ${count(base.panel.n)}</b> new ${noun} right. ` : ''}${
-      won ? `${won} in the newest test.` : `No learned rule has beaten ${it} yet.`}`;
+      won ? `${won} in the newest test.` : gain ? `${gain} in the newest test, but that is not proven.` : `No learned rule has beaten ${it} yet.`}`;
   }
 
   // The newest final reading can belong to another dataset. It is named here, so it is not missed.
@@ -52,7 +55,7 @@
   function growthHtml({ record, steps }) {
     // A study with several rules has no single outcome, so its question stands above them.
     const title = steps.some((s) => s.group) ? record.title
-      : beaten(steps, 'the simple question') || 'No learned rule beat the simple question';
+      : beaten(steps, 'the simple question') || (gained(steps, 'the simple question') ? `${gained(steps, 'the simple question')}, not proven` : 'No learned rule beat the simple question');
     return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}</div>
         <h2>${esc(title)}</h2></header>
       ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${window.rushStudyVerdicts.final(s)}`).join('')}
