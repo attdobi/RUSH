@@ -69,7 +69,7 @@
     return [said(one, 'graph'), said(one, 'tree')].filter(Boolean).join(' ');
   }
 
-  let all = [], planned = [], ended = new Set(), shown = null, question = '', loaded = false;
+  let all = [], planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;
   const linkTo = (one) => {
     const run = runOf(one.graph) || runOf(one.tree);
     return `?${window.rushAreaQuery(one.area)}${run ? `&run=${encodeURIComponent(run)}` : ''}#lab`;
@@ -108,7 +108,8 @@
       : r.state === 'growing' ? [`This ${kind} is growing now`, 'It appears here when the run has kept its first rule. Until then the judges get only this question:']
       : r.state === 'waiting' ? [`This ${kind} has not started`, 'An earlier step of the experiment is still running. Until then the judges get only this question:']
       : [`This ${kind} learned nothing`, `${remark ? esc(remark) : `None of the ${kind === 'tree' ? 'questions' : 'rules'} it tried passed the checks.`} So the judges still get only this question:`];
-    empty.innerHTML = `<h3>${esc(words[0])}</h3><p>${words[1]}</p>${question ? `<blockquote>${esc(question)}</blockquote>` : ''}
+    empty.innerHTML = `<h3>${esc(words[0])}</h3><p>${words[1]}</p>${question ? `<blockquote>${esc(question)}</blockquote>`
+        : `<p class="hint">${answered ? 'The question could not be loaded. Reload the page to see it.' : 'Loading the question…'}</p>`}
       ${scoresHtml()}
       ${r || !shown ? '' : `<p>${next?.waits_for ? `Growing a ${kind} from this question is planned and waits for ${esc(next.waits_for)}.` : next ? `Growing a ${kind} from this question is planned.` : ''} It has to beat these numbers.</p>`}
       ${other ? `<p><a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${result(other, kind)?.state === 'grew' ? kind : result(other, 'graph')?.state === 'grew' ? 'graph' : 'tree'}: ${esc(title(other).replace(/^./, (c) => c.toLowerCase()))}</a></p>` : ''}`;
@@ -177,6 +178,7 @@
 
   host.innerHTML = '<p role="status">Loading the experiments…</p>';
   host.hidden = false;
+  const asking = simpleQuestion(here);
   // The pickers of runs, policy-graph.js and tree-view.js wait for this before they open.
   window.rushLabExperiment = window.rushStudies.then((data) => {
     all = (data?.records || []).flatMap(experimentsOf);
@@ -188,7 +190,7 @@
     shown = mine.find((one) => [asked.get('run'), asked.get('tree')].some((id) => id && [runOf(one.graph), runOf(one.tree)].includes(id)))
       || mine.find((one) => one.graph || one.tree) || mine[0] || null;
     render();
-    simpleQuestion(here).then((words) => { question = words; renderEmpty(); });
+    asking.then((words) => { question = words; answered = true; renderEmpty(); });
     return shown && { graph: runOf(shown.graph), tree: runOf(shown.tree) };
   });
 })();

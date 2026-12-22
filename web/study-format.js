@@ -8,11 +8,17 @@
   const count = (n) => Number(n).toLocaleString('en-US');
   // The question in everything a judge reads: it stands under "Question", before any learned rules.
   const questionIn = (text) => /\nQuestion\n\n([\s\S]+?)\s*(?:\n\nRules\n|$)/.exec(text)?.[1].trim() || '';
+  const questions = new Map();
   window.rushStudyFormat = {
     esc, count, questionIn,
     // The simple question of a dataset in the exact words the judges get.
-    simpleQuestion: (area) => fetch(`/api/policy/render?area=${encodeURIComponent(area)}&version=v0.0&render=judge`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.text() : '')).then(questionIn).catch(() => ''),
+    simpleQuestion(area) {
+      if (!questions.has(area)) {
+        questions.set(area, fetch(`/api/policy/render?area=${encodeURIComponent(area)}&version=v0.0&render=judge`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.text() : '')).then(questionIn).catch(() => ''));
+      }
+      return questions.get(area);
+    },
     plural: (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`,
     dollars: (n) => `$${Number(n).toFixed(Number.isInteger(n) ? 0 : 2)}`,
     // A false alarm rate of 0.02% must not read as 0%.

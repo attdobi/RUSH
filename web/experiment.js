@@ -2376,7 +2376,7 @@
       <thead><tr><th scope="col">Iteration</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Missed</th><th scope="col">False positives</th><th scope="col">Recall</th></tr></thead>
       <tbody>${all.map(({ p, kept }) => `<tr>
         <th scope="row">${esc(cycleName(p.c.k))}</th><td>${p.c.k === 0 ? '<span class="hint">start</span>' : statusChip(p.c.status)}</td>
-        <td>${kept ? esc(p.version || '') : '<span class="hint">not kept</span>'}</td>
+        <td>${kept ? esc(p.version ? policyName(p.version) : '') : '<span class="hint">not kept</span>'}</td>
         <td>${cell(typeof p.recall === 'number' ? 1 - p.recall : null, rd)}</td><td>${cell(p.fpr, fd)}</td><td>${cell(p.recall, rd)}</td>
       </tr>`).join('')}</tbody></table>
       <p class="hint">${rows.who === 'system' ? 'The panel’s numbers are the gate’s own, before and after each step.' : 'A judge’s numbers are its own scores on the validation images it decided.'}</p>`;
@@ -2652,13 +2652,14 @@
         ${cell(f1(a), f1(b), { noChip })}
       </tr>`;
     }).join('');
-    const which = pos ? ` <small>${esc(String(pos).replace(/_/g, ' '))}</small>` : ' <small>macro</small>';
+    const items = pos && ({ gen_ai: 'AI', not_gen_ai: 'real' }[pos] || String(pos).replace(/_/g, ' '));
+    const which = pos ? ` <small>${esc(items)} images</small>` : ' <small>average</small>';
     host.innerHTML = `
       <div class="hx-tablecard hx-jt-wrap"><table class="hx-jt">
         <thead><tr>
           <th scope="col">Judge</th>
-          <th scope="col" title="${pos ? `Share of the ${esc(pos)} images the judge flagged` : 'Average share of each class found'}: higher is better">Recall${which}</th>
-          <th scope="col" title="${pos ? `Share of the other images wrongly flagged as ${esc(pos)}` : 'Average share wrongly given each class'}: lower is better">False positives${which}</th>
+          <th scope="col" title="${pos ? `Share of the ${esc(items)} images the judge flagged` : 'Average share of each class found'}: higher is better">Recall${which}</th>
+          <th scope="col" title="${pos ? `Share of the other images wrongly flagged as ${esc(items)}` : 'Average share wrongly given each class'}: lower is better">False positives${which}</th>
           <th scope="col">Macro F1</th>
         </tr></thead>
         <tbody>${rows}</tbody>

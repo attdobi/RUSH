@@ -94,6 +94,7 @@
       <p><a href="#agreedStudies">Every answer and what it cost <span aria-hidden="true">→</span></a></p>`;
   }
 
+  const asked = window.rushSideTest ? [] : BOTH.map(simpleQuestion);
   window.rushStudies.then(async (data) => {
     const records = data?.records || [];
     const base = baseline(records.filter((r) => r.status === 'completed'), here), grown = growth(records, here);
@@ -109,7 +110,7 @@
         <summary>Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one)}</article></details>`).join(''))
       || `<p>${data ? `No study has finished on ${esc(areaName(here))} yet.` : 'The studies could not be loaded. Reload the page to try again.'}</p>`);
     if (!records.length || window.rushSideTest) return;
-    const questions = await Promise.all(BOTH.map(simpleQuestion));
+    const questions = await Promise.all(asked);
     fill('introExperiments', `<h2 class="ui-kicker">Two experiments, each on its own</h2><div>${BOTH.map((area, at) => experimentHtml(area, records, questions[at])).join('')}</div>`);
   });
 })();
