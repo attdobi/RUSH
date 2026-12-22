@@ -1,5 +1,7 @@
 # Do learned rules improve decisions?
 
+**22 December update.** The planned comparison of four batches of 20 against two batches of 40 has run, as [GenAI runs 12 and 13](kg-schedules.md). Neither kept a rule. Every new study now starts from the plain question at `v0.0`, and the standard Gemini judge is 3.5 Flash-Lite. Mentions of `v0.1` and 3.1 Flash-Lite below describe the studies as they ran. [Results for 20 to 22 December](RESULTS-2026-12-22.md) · [Technical reference](TECHNICAL-REFERENCE.md)
+
 **21 December update.** [The matched tree and graph checks](tree-growth.md) found no retained improvement over the simple controls. Keep the benchmark locked. The next comparison should preserve the direct question as a fallback and test narrow exceptions on development data.
 
 **The pilot has not established a repeatable gain.** The next experiment asks whether a policy edited from labeled examples helps the same reader catch more errors on unseen cases while keeping false alarms under control. The protected test stays closed until the comparison is frozen.
@@ -72,6 +74,8 @@ Compare **recall, false positive rate and unanswered count per judge** and for t
 
 ## Preflight for the two schedules
 
+This is the check made before runs 12 and 13.
+
 The GenAI study menu in Run appears only with the frozen development plan and matching portable manifest. Both presets use the numerical gate alone. The API rejects conflicting settings and any request to score a benchmark. The experiment records the split fingerprint, training order, number of drafting attempts and the images per call for each reader. The two dry rehearsals used the same ordered training IDs and no provider calls. Their scores have no evidentiary value.
 
 The [overlap check](../scripts/check_development_overlap.py) verified 280 development image hashes. Among 16,000 training–validation pairs there were zero exact matches and zero pairs within five bits of a 64-bit horizontal difference hash. One pair differed by eight bits. This screen can miss near duplicates. The three source families appear in both groups, so an unseen-source claim still requires a separate split.
@@ -90,6 +94,6 @@ Before interpreting any gain, verify call grouping in the saved provider logs an
 
 **MNIST digits.** Report per-digit confusions, macro recall and macro false positive rate. The pilot’s run 13 retained its starting policy. Its reused starting score provides no independent estimate of improvement.
 
-**Evidence status.** The repeatedly viewed 200-image sets are exploratory. The historical runs are evidence about failure modes and implementation, not estimates of final test gains. The proposed 20-versus-40 schedule has only been exercised offline. No expansion of the image pool or larger paid study is implied.
+**Evidence status.** The repeatedly viewed 200-image sets are exploratory. The historical runs are evidence about failure modes and implementation, not estimates of final test gains. The 20-versus-40 schedule ran on 21 December as [runs 12 and 13](kg-schedules.md) and kept no rule. No expansion of the image pool or larger paid study is implied.
 
 [Iteration evidence and gate logic](drafter-and-gate.md) · [Aggregate counts](../web/apo-comparison.json) · [Experiment history](../EXPERIMENTS-AND-LEARNINGS.md)

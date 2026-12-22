@@ -1,5 +1,7 @@
 # RUSH model selection and cost check
 
+> **22 December update.** The standard Gemini judge is now 3.5 Flash-Lite. On the same 200 development images, read twice, it flagged 9.5% of real photos against 19.5% for 3.1 Flash-Lite, with recall of 82% against 84.5% ([measurements](cold-start.md#gemini-flash-lite-on-the-simple-base-prompt)). The drafter is GPT-6.3 Astra at medium. The recommendations below are the record from 18 and 19 December. The price table is still current.
+
 18 December 2026, default panel updated 19 December · Catalog and default recommendation · No live model or GPU results
 
 **Use the cheapest judge from each provider as the default panel, and draft with GPT 6.2 Sol.** The picker starts with `openai/gpt-6-luna-low`, `anthropic/claude-haiku-5-5-low` and `google/gemini-3.1-flash-lite`. Three votes cost about $4.28 per 1,000 images at list rates, against about $9.98 for the two hosted judges in the July panel. Prices and model names below were read from the provider pages on 18 December 2026. No call has been made to any of the December additions from this checkout, so treat request settings as unverified until the smoke test in the [handoff](ai-handoff/HANDOFF.md) passes.
