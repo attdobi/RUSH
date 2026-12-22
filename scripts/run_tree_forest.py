@@ -47,6 +47,7 @@ if str(SCRIPTS) not in sys.path:
 
 import run_tree_experiment as rte  # noqa: E402
 
+from pipeline.experiment.spend import forest_spend  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
 from pipeline.tree import forest  # noqa: E402
@@ -100,6 +101,11 @@ SPEND_LEDGER = "forest.spend.json"   # readout and merge spend across calls
 
 def _utcnow() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _save_record(forest_dir: Path, record: dict[str, Any]) -> None:
+    record["spend"] = forest_spend(forest_dir, record)
+    (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
 
 
 def mint_forest_id() -> str:
@@ -570,7 +576,7 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
             kind = guard.note(call, stamps.get(_index, 0))
             store.put_call(call, phase="forest_readout")
             with (forest_dir / "calls.jsonl").open("a", encoding="utf-8") as fh:
-                record = router_call_record(call, phase="forest_readout")
+                record = router_call_record(call, phase="forest_readout", stage="final")
                 fh.write(json.dumps(record, sort_keys=True) + "\n")
             events = router_call_counts(call)
             for key, count in events.items():
@@ -904,7 +910,7 @@ def main(argv: list[str] | None = None) -> int:
         record["error_totals"] = _error_totals(rows, paid)
         record["cost_usd_total"] = round(sum(float(r.get("cost_usd") or 0.0) for r in rows)
                                          + _paid_beside_trees(paid), USD_DIGITS)
-        (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+        _save_record(forest_dir, record)
 
     _write([])
     rows = grow(args, rest, forest_dir, live, on_tree=_write)
@@ -924,7 +930,7 @@ def main(argv: list[str] | None = None) -> int:
         record.update({"status": halted["status"],
                        "stopped_by": {"tree": halted["tree"], "error": halted.get("error")},
                        "cost_usd_total": round(spent, USD_DIGITS), "finished_at": _utcnow()})
-        (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+        _save_record(forest_dir, record)
         print(f"{TAG} STOPPED: tree {halted['tree']} ended {halted['status']} "
               f"({halted.get('error')}); no readout or merge. Fix the cause and run the "
               "same command again: finished trees are kept.", file=sys.stderr, flush=True)
@@ -932,7 +938,7 @@ def main(argv: list[str] | None = None) -> int:
     if len(done) < 2:
         record["status"] = "too few trees to merge"
         record["cost_usd_total"] = round(spent, USD_DIGITS)
-        (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+        _save_record(forest_dir, record)
         print(f"{TAG} {len(done)} tree(s) completed; nothing to merge", flush=True)
         return 0
     trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
@@ -974,7 +980,7 @@ def main(argv: list[str] | None = None) -> int:
                    "readout": read, **result,
                    "cost_usd_total": round(spent + llm_cost, USD_DIGITS),
                    "finished_at": _utcnow()})
-    (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+    _save_record(forest_dir, record)
     _print_summary(record)
     if read.get("stopped_status") or read.get("failed_calls_left"):
         why = read.get("stopped") or f"{read['failed_calls_left']} readout call(s) still failed"
@@ -1057,7 +1063,7 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
         record["cost_usd_total"] = round(
             sum(float(r.get("cost_usd") or 0.0) for r in rows)
             + _paid_beside_trees(paid), USD_DIGITS)
-    (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+    _save_record(forest_dir, record)
     _print_summary(record)
     return 0
 

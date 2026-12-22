@@ -39,6 +39,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from pipeline import experiment as exp
 from pipeline.experiment import cue_bank
+from pipeline.experiment.spend import Spend, tree_stage
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, growth, trace
 from pipeline.tree.answers import (
@@ -383,10 +384,11 @@ def router_call_counts(call: RouterCall) -> dict[str, int]:
     }
 
 
-def router_call_record(call: RouterCall, *, phase: str, k: int | None = None) -> dict[str, Any]:
+def router_call_record(call: RouterCall, *, phase: str, k: int | None = None,
+                       stage: str | None = None) -> dict[str, Any]:
     """Shared call log for tree growth and forest readouts."""
     return {
-        "role": "router", "phase": phase, "k": k, "call_id": call.call_id,
+        "role": "router", "phase": phase, "stage": stage, "k": k, "call_id": call.call_id,
         "model_id": call.model_id, "image_id": call.image_id,
         "image_key": call.image_key, "question_ids": call.question_ids,
         "input_tokens": call.input_tokens, "output_tokens": call.output_tokens,
@@ -611,6 +613,8 @@ class TreeCrank:
         self.versions: list[tuple[int, DecisionTree]] = [(0, init_tree)]
         self.notes = dict(notes or {})
         self.ledger = _blank_ledger()
+        self.spend = Spend()
+        self._spend_step = 0
         self.state: dict[str, Any] = {}
         self._t0 = time.monotonic()
         # model id -> [live calls, failed calls with no usage reported]
@@ -633,6 +637,7 @@ class TreeCrank:
         self.state["updated_at"] = _utcnow_iso()
         self.state["cost_usd_total"] = self.cost_total
         self.state["ledger_total"] = _ledger_delta(self.ledger, _blank_ledger())
+        self.state["spend"] = self.spend.block(self.cost_total)
         fd, tmp = tempfile.mkstemp(dir=str(self.out_dir), suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -764,8 +769,16 @@ class TreeCrank:
                 row[key] += count
             row["input_tokens"] += int(call.input_tokens or 0)
             row["output_tokens"] += int(call.output_tokens or 0)
-            if not counts["unpriced_calls"]:
-                row["cost_usd"] = round(row["cost_usd"] + float(call.cost_usd or 0.0), USD_DIGITS)
+            cost = 0.0 if counts["unpriced_calls"] else float(call.cost_usd or 0.0)
+            row["cost_usd"] = round(row["cost_usd"] + cost, USD_DIGITS)
+            # A repeat reading goes to a store of its own.
+            stage = ("recheck" if phase == "gate" and target is not self.store
+                     else tree_stage(phase, k))
+            self._spend_step = max(self._spend_step, k or 0)
+            self.spend.add(step=self._spend_step if k is None else k, stage=stage, role="router",
+                           model_id=call.model_id, input_tokens=call.input_tokens,
+                           cached_input_tokens=call.cached_input_tokens,
+                           output_tokens=call.output_tokens, cost_usd=cost)
             kind = self._guard.note(call, stamps.get(index, 0))
             limited = kind in TRANSIENT
             if (call.source == "live" and not counts["safety_blocks"]
@@ -773,7 +786,8 @@ class TreeCrank:
                 health = self._router_health.setdefault(call.model_id, [0, 0])
                 health[0] += 1
                 health[1] += 1 if (call.error and call.cost_usd is None) else 0
-            self._append_jsonl("calls.jsonl", router_call_record(call, phase=phase, k=k))
+            self._append_jsonl("calls.jsonl", router_call_record(call, phase=phase, k=k,
+                                                                 stage=stage))
             if limited and tries.get(index, 0) < RATE_LIMIT_RETRIES:
                 # Asked again at the end of its judge's queue (after any
                 # pause) until answered; the answer then replaces the stored
@@ -1266,11 +1280,15 @@ class TreeCrank:
         ledger["input_tokens"] += sum(int(r.get("input_tokens") or 0) for r in rows)
         ledger["output_tokens"] += sum(int(r.get("output_tokens") or 0) for r in rows)
         ledger["cost_usd"] = round(ledger["cost_usd"] + cost, USD_DIGITS)
+        tokens = {key: sum(int(r.get(key) or 0) for r in rows)
+                  for key in ("input_tokens", "cached_input_tokens", "output_tokens")}
+        self._spend_step = max(self._spend_step, k)
+        self.spend.add(step=k, stage=tree_stage("drafter", k), role="drafter",
+                       model_id=self.config.drafter_model, calls=n_calls, cost_usd=cost, **tokens)
         self._append_jsonl("calls.jsonl", {
-            "role": "drafter", "phase": "drafter", "k": k, "tag": tag,
-            "model_id": self.config.drafter_model, "n_calls": n_calls,
-            "input_tokens": sum(int(r.get("input_tokens") or 0) for r in rows),
-            "output_tokens": sum(int(r.get("output_tokens") or 0) for r in rows),
+            "role": "drafter", "phase": "drafter", "stage": tree_stage("drafter", k),
+            "k": k, "tag": tag,
+            "model_id": self.config.drafter_model, "n_calls": n_calls, **tokens,
             "cost_usd": round(cost, USD_DIGITS), "error": error, "recorded_at": _utcnow_iso(),
         })
         agents = self.out_dir / "agents"
