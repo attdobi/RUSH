@@ -5,38 +5,38 @@
 <g font-family="system-ui,sans-serif" fill="#222435">
 <text x="30" y="42" font-size="22" font-weight="700">Shorter instructions raised recall on the same images</text>
 <text x="30" y="68" font-size="15" fill="#5c6072">Majority of three judges on the same 100 AI images and 100 real photos, one reading each.</text>
-<text x="330" y="106" font-size="15" font-weight="650">Recall, higher is better</text>
-<text x="566" y="106" font-size="15" font-weight="650">False alarms, lower is better</text>
-<path d="M330 122V328" stroke="#d5d5d2"/><text x="330" y="348" font-size="13" fill="#5c6072" text-anchor="middle">0%</text>
-<path d="M430 122V328" stroke="#d5d5d2"/><text x="430" y="348" font-size="13" fill="#5c6072" text-anchor="middle">50%</text>
-<path d="M530 122V328" stroke="#d5d5d2"/><text x="530" y="348" font-size="13" fill="#5c6072" text-anchor="middle">100%</text>
-<path d="M566 122V328" stroke="#d5d5d2"/><text x="566" y="348" font-size="13" fill="#5c6072" text-anchor="middle">0%</text>
-<path d="M646 122V328" stroke="#d5d5d2"/><text x="646" y="348" font-size="13" fill="#5c6072" text-anchor="middle">5%</text>
-<path d="M726 122V328" stroke="#d5d5d2"/><text x="726" y="348" font-size="13" fill="#5c6072" text-anchor="middle">10%</text>
+<text x="306" y="106" font-size="15" font-weight="650">Recall, higher is better</text>
+<text x="572" y="106" font-size="15" font-weight="650">False alarms, lower is better</text>
+<path d="M306 122V328" stroke="#d5d5d2"/><text x="306" y="348" font-size="13" fill="#5c6072" text-anchor="middle">0%</text>
+<path d="M406 122V328" stroke="#d5d5d2"/><text x="406" y="348" font-size="13" fill="#5c6072" text-anchor="middle">50%</text>
+<path d="M506 122V328" stroke="#d5d5d2"/><text x="506" y="348" font-size="13" fill="#5c6072" text-anchor="middle">100%</text>
+<path d="M572 122V328" stroke="#d5d5d2"/><text x="572" y="348" font-size="13" fill="#5c6072" text-anchor="middle">0%</text>
+<path d="M647 122V328" stroke="#d5d5d2"/><text x="647" y="348" font-size="13" fill="#5c6072" text-anchor="middle">5%</text>
+<path d="M722 122V328" stroke="#d5d5d2"/><text x="722" y="348" font-size="13" fill="#5c6072" text-anchor="middle">10%</text>
 <text x="30" y="146" font-size="14">Round-one graph, detailed instructions</text>
-<path d="M330 132h136a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-136z" fill="#257de0"/>
-<text x="477" y="147" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">70%</text>
-<path d="M566 132h12a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-12z" fill="#257de0"/>
-<text x="589" y="147" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">1%</text>
+<path d="M306 132h136a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-136z" fill="#257de0"/>
+<text x="453" y="147" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">70%</text>
+<path d="M572 132h11a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-11z" fill="#257de0"/>
+<text x="594" y="147" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">1%</text>
 <text x="30" y="186" font-size="14">Round-one graph, short instructions</text>
-<path d="M330 172h184a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-184z" fill="#257de0"/>
-<text x="525" y="187" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">94%</text>
-<path d="M566 172h12a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-12z" fill="#257de0"/>
-<text x="589" y="187" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">1%</text>
+<path d="M306 172h184a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-184z" fill="#257de0"/>
+<text x="501" y="187" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">94%</text>
+<path d="M572 172h11a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-11z" fill="#257de0"/>
+<text x="594" y="187" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">1%</text>
 <text x="30" y="226" font-size="14">Question first, graph attached</text>
-<path d="M330 212h178a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-178z" fill="#257de0"/>
-<text x="519" y="227" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">91%</text>
-<path d="M566 212h44a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-44z" fill="#257de0"/>
-<text x="621" y="227" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">3%</text>
+<path d="M306 212h178a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-178z" fill="#257de0"/>
+<text x="495" y="227" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">91%</text>
+<path d="M572 212h41a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-41z" fill="#257de0"/>
+<text x="624" y="227" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">3%</text>
 <text x="30" y="266" font-size="14">Round-one graph, short, with evidence</text>
-<path d="M330 252h176a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-176z" fill="#257de0"/>
-<text x="517" y="267" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">90%</text>
-<path d="M566 252h44a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-44z" fill="#257de0"/>
-<text x="621" y="267" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">3%</text>
+<path d="M306 252h176a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-176z" fill="#257de0"/>
+<text x="493" y="267" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">90%</text>
+<path d="M572 252h41a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-41z" fill="#257de0"/>
+<text x="624" y="267" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">3%</text>
 <text x="30" y="306" font-size="14">The question alone</text>
-<path d="M330 292h186a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-186z" fill="#257de0"/>
-<text x="527" y="307" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">95%</text>
-<path d="M566 292h60a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-60z" fill="#257de0"/>
-<text x="637" y="307" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">4%</text>
+<path d="M306 292h186a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-186z" fill="#257de0"/>
+<text x="503" y="307" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">95%</text>
+<path d="M572 292h56a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-56z" fill="#257de0"/>
+<text x="639" y="307" font-size="14" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">4%</text>
 </g>
 </svg>

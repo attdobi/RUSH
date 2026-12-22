@@ -98,6 +98,12 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-chip[aria-pressed=true]:hover:not(:disabled) {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
 #policy-tree .tv-version-note {flex:1 1 220px;margin:0;font-size:14.5px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}
 #policy-tree .tv-routes:empty {display:none}
+#policy-tree #tvDigitPanel:empty {display:none}
+#policy-tree #tvDigitPanel {max-width:480px;min-width:0;font-size:14px}
+#policy-tree #tvDigitPanel table {display:table;width:100%;min-width:0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#policy-tree #tvDigitPanel caption {padding-bottom:6px;font-weight:620;text-align:left}
+#policy-tree #tvDigitPanel :is(th,td) {padding:6px 4px;text-align:right;border-bottom:1px solid var(--line);font-size:14px}
+#policy-tree #tvDigitPanel th:first-child {text-align:left}
 #policy-tree .tv-routes {display:grid;gap:4px;min-width:0}
 #policy-tree :is(.tv-routes,.tv-evidence) summary {
   min-height:40px;padding:8px 0;font-size:15px;line-height:1.5;font-weight:570;cursor:pointer;color:var(--nav-ink);
@@ -287,6 +293,10 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-answers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #policy-tree .tv-answer-btn {min-height:52px;font-size:16px;font-weight:620;border-width:1.5px;border-color:var(--nav-ink);color:var(--nav-ink);background:var(--panel)}
 #policy-tree .tv-answer-btn.is-no {border-style:dashed}
+#policy-tree .tv-digits {grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+#policy-tree .tv-digits :is(.tv-answer-btn,.tv-next) {
+  min-width:0;min-height:44px;justify-content:center;padding:6px 2px;text-align:center;font-variant-numeric:tabular-nums
+}
 #policy-tree .tv-answer-btn:hover:not(:disabled) {background:var(--active);border-color:var(--nav-ink);color:var(--nav-ink)}
 #policy-tree .tv-trace-controls {display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}
 #policy-tree .tv-trace-controls .glyph {width:16px;height:16px}

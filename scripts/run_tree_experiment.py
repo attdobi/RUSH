@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Grow a decision-tree policy (the tree arm of the tree-vs-graph comparison).
 
-The policy is a binary decision tree. Router models answer one yes/no
-question per node and code turns the answers into the label, so the decision
+The first question asks for the task label. Every learned split below it
+asks one yes/no question about the image. The resulting decision
 is deterministic given the answers. Growth follows the knowledge-graph loop's
 defaults (``scripts/run_experiment.py``): seeded training batches, one drafter
 call and one split attempt per cycle. The default gate checks recall and
@@ -11,8 +11,8 @@ GenAI starts with the simple question as its root, including boost mode.
 The router's yes/no answer sets the original prediction. The usual rate
 gates apply from the first learned split. Constant predictions and custom
 seeds remain available offline for historical comparisons.
-The binary tree engine cannot use a ten-way MNIST root. For the separate
-direct digit evaluation use run_zero_shot_baseline.py with --sets validation.
+MNIST starts with the direct Decisions digit question, one choice over 0–9.
+A digit branch can then split on a visual cue. Boost remains binary only.
 
     k = 0   score the starting tree on the gate items
     k >= 1  route a new training batch -> pick the leaf with the most training errors
@@ -142,10 +142,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--seed", type=int, default=None,
                     help="Run seed (default: the split plan's seed).")
     ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
-    ap.add_argument("--batch-n", type=int, default=20, help="New training items per cycle.")
+    ap.add_argument("--batch-n", type=int, help="New training items per cycle (40 for the direct digit root, 20 otherwise).")
     ap.add_argument("--init-tree", type=Path, default=None,
                     help="Replay a supplied starting tree offline. Live runs accept only "
-                         "the exact GenAI simple question and its two class leaves.")
+                         "the exact direct question and original class leaves for this dataset.")
     ap.add_argument("--stump-label", default=None,
                     help="Offline only. Start at a constant prediction for historical comparisons. "
                          "The bootstrap and synthetic simulations use the first class by default.")
@@ -330,7 +330,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--out-root", type=Path, default=None,
                     help="Where run folders go (default: data/tree-experiments).")
     ap.add_argument("--experiment-id", default=None)
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    if args.batch_n is None:
+        digits = (args.area == MNIST_POLICY_AREA and args.stump_label is None
+                  and args.simulate_accuracy is None and not args.binary_stump_bootstrap)
+        args.batch_n = 40 if digits else 20
+    return args
 
 
 def _image_meta(manifest: Path, planned: list[str], images: dict[str, Any],
@@ -469,7 +474,10 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     per_item_final = (
         (1 if d0 else 0) + (1 if growth_steps else 0) if tree_scope else d_final
     )
-    per_item_repeat = 1 if tree_scope else d_final
+    # Digit choices have their own request shape, even with whole-tree
+    # batching. Additional predicates share a separate image request.
+    digit_root = bool(init_tree.node(ROOT_ID).options)
+    per_item_repeat = (1 + int(digit_root and d_final > 1)) if tree_scope else d_final
     flip_items = min(config.flip_n or 10**9, val_n if config.validation_final else gate_n)
 
     fit_seen = 0
@@ -481,7 +489,8 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
         if tree_scope:
             # One call for the new batch, then one more per seen item whenever
             # an accepted split adds a question it has not been asked yet.
-            fit_calls += (batch * m if depth_k else 0) + fit_seen * m * config.splits_per_cycle
+            batch_calls = int(depth_k > 0) + int(digit_root and depth_k > 1)
+            fit_calls += batch * m * batch_calls + fit_seen * m * config.splits_per_cycle
         else:
             fit_calls += batch * m * depth_k
         if per_image:
@@ -503,6 +512,11 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
         "validation": val_n * m * per_item_final if config.validation_final else 0,
         "repeat": config.flip_repeats * m * per_item_repeat * flip_items,
     }
+    if digit_root:
+        # In the worst case every validation item flips. Independent
+        # paired readings share their prefix within each repeat.
+        calls["gate_rechecks"] = (growth_steps * config.gate_reask * gate_n * m * per_item_repeat
+                                  if config.gate_objective == "recall_fpr" else 0)
     router_calls = sum(calls.values())
     document_models = [mid for mid in config.models if not mid.startswith(DECISIONS_PREFIX)]
     document_calls = val_n * len(document_models) if document_final else 0
@@ -844,12 +858,30 @@ def simple_genai_tree() -> DecisionTree:
                            no_label=negative)
 
 
+def simple_mnist_tree() -> DecisionTree:
+    """Use the same choice prompt, answer order and label mapping as direct scoring."""
+    task = MNIST_MULTICLASS
+    question = zero_shot_question(task.classes, task.positive_class)
+    if question.kind != "choice" or question.options != tuple(task.classes):
+        raise ValueError("MNIST needs a direct choice over all ten digits")
+    return DecisionTree.digit_root(area=MNIST_POLICY_AREA, classes=task.classes,
+                                   question=question.instructions, meta={"init": "simple_prompt"})
+
+
 def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
     """Choose t0 independently of any labels. Validate every paid start before dispatch."""
     live = args.live and args.allow_spend
-    if live and args.area != DEFAULT_POLICY_AREA:
-        raise ValueError("Live trees require a yes/no root. MNIST needs ten answers. "
-                         "Use run_zero_shot_baseline.py --sets validation for direct digit scores.")
+    digits = args.area == MNIST_POLICY_AREA
+    if not digits and args.area != DEFAULT_POLICY_AREA:
+        raise ValueError("Unknown tree area")
+    if digits and args.mode == "boost":
+        raise ValueError("Boost requires a binary task. Use --mode tree for MNIST.")
+    if digits and live:
+        routers = [m.strip() for m in args.models.split(",") if m.strip()]
+        if not routers or any(m not in DECISIONS_MODELS for m in routers):
+            raise ValueError("MNIST needs Decisions routers for its ten-way root. "
+                             "Choose decisions/gpt-6-luna or decisions/gemini-decision-2.")
+    simple_tree = simple_mnist_tree if digits else simple_genai_tree
     offline_start = (args.stump_label is not None or args.binary_stump_bootstrap
                      or args.simulate_accuracy is not None)
     if live and offline_start:
@@ -870,11 +902,12 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
                              f"expected {args.area} / {list(task.classes)}")
         if not live:
             return tree, "supplied_tree"
-        if tree.structure() != simple_genai_tree().structure():
-            raise ValueError("Live --init-tree must match the complete GenAI simple prompt tree.")
+        if tree.structure() != simple_tree().structure():
+            dataset = "MNIST" if digits else "GenAI"
+            raise ValueError(f"Live --init-tree must match the complete {dataset} simple prompt tree.")
         # Recreate the seed below so a file cannot inject provenance or training examples.
-    if args.area == DEFAULT_POLICY_AREA and not offline_start:
-        return simple_genai_tree(), "simple_prompt"
+    if not offline_start:
+        return simple_tree(), "simple_prompt"
 
     # Synthetic answers map arbitrary questions to random class subsets.
     # Keep the historical simulation separate from the measured control.
@@ -907,8 +940,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     if boost_mode and args.area == MNIST_POLICY_AREA:
-        print(f"{tag} --mode boost requires a binary task. For MNIST use the ten-way "
-              "run_zero_shot_baseline.py --sets validation.", file=sys.stderr)
+        print(f"{tag} --mode boost requires a binary task. For MNIST use --mode tree.", file=sys.stderr)
         return 2
     if live and args.simulate_accuracy is not None:
         print(f"{tag} --simulate-accuracy is for dry runs only", file=sys.stderr)
@@ -1017,6 +1049,8 @@ def main(argv: list[str] | None = None) -> int:
         estimate["development_only"] = plan.get("development_only") is True
         estimate["tree_start"] = start_kind
         estimate["start_questions"] = init_tree.n_questions if init_tree else 0
+        estimate["start_leaves"] = init_tree.n_leaves if init_tree else 0
+        estimate["root_options"] = list(init_tree.node(ROOT_ID).options) if init_tree else []
         print(json.dumps(estimate, indent=1))
         return 0
 
@@ -1129,8 +1163,18 @@ def main(argv: list[str] | None = None) -> int:
 
     summary = state.get("summary") or {}
     print(f"{tag} {state['phase']}")
-    print(f"{tag} gate system macro-F1 {summary.get('gate_macro_f1_start')} -> "
-          f"{summary.get('gate_macro_f1_final')} | spend ${state.get('cost_usd_total', 0):.4f} | "
+    if start_kind == "simple_prompt" and area == MNIST_POLICY_AREA:
+        snapshots = [c["validation_panel"] for c in state["cycles"] if c.get("validation_panel")]
+        def describe(score):
+            return (f"{score['correct']}/{score['n']} correct, {score['undecided']} ties, "
+                    f"recall {score['recall']:.2%}, FPR {score['fpr']:.3%}")
+        if snapshots and state["status"] == "completed":
+            print(f"{tag} validation, direct -> retained: "
+                  f"{describe(snapshots[0])} -> {describe(snapshots[-1])}")
+    else:
+        print(f"{tag} gate system macro-F1 {summary.get('gate_macro_f1_start')} -> "
+              f"{summary.get('gate_macro_f1_final')}")
+    print(f"{tag} spend ${state.get('cost_usd_total', 0):.4f} | "
           f"router calls {summary.get('ledger', {}).get('router_calls')} | "
           f"drafter calls {summary.get('ledger', {}).get('drafter_calls')}")
     benchmark = state.get("benchmark") or {}

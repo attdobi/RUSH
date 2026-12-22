@@ -9,10 +9,19 @@ The repository is public. Keep personal names, home folders, host names and mach
 1. [AGENTS.md](AGENTS.md): repo rules, who owns which files, how to verify a change.
 2. This file: status, branches, standing decisions, next steps.
 3. [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md): every round-one run in one table, with its cost and result and whether the site shows it, and the ten lessons.
-4. [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for the numbers in detail, and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) for how the loop works.
+4. [docs/RESULTS-2026-12-22.md](docs/RESULTS-2026-12-22.md): what the 20 to 22 December studies found, pooled in one report. Then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for the numbers in detail, and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) for how the loop works.
 5. `docs/tree-vs-graph-story.md` (PR 16): the tree versus graph tests as one argument, with the quality, cost and time figures.
 6. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm, `HANDOFF-ui-design-system.md` for the site, and `HANDOFF-impurity-growth.md` (on PR 10) for purity growth, boosting and forests.
+
+## MNIST trees enabled · 22 December 2026
+
+**Polishing handoff.** Start with **MNIST digits → Prompt lab → Tree**. The stable preview link is `?demo=mnist&tree=mnist-start#policy-tree`. Keep the diagram first and the selected details below. The preview is explicitly unscored. History stays accessible from the picker. Use [the tree protocol](docs/standard-growth.md#mnist-tree-growth) and [experiment status](EXPERIMENTS.md) when writing the results.
+
+* The GenAI and MNIST graph protocol is unchanged. The separate tree and forest drivers now accept the direct MNIST digit choice on both Decisions routers. The choice root has depth one, ten outputs and no learned rules. Each accepted yes/no split refines a leaf. The first split faces the regular gate. Boosting and the optional model-based forest merger remain binary-only.
+* Preserve the exact direct question and ten answer labels. The initial choice is sent alone. Read the provider’s selected digit and preserve the complete distribution and confidence separately. An unusable choice stops scoring. A valid panel disagreement is recorded as a tie. Review each router separately before interpreting a combined panel.
+* The new `cycles[].validation_panel` readings include every validation image. The original decision paths supply the first pass. The extra readings explain selection. The historical system metric may exclude undecided cases. The step-zero comparison must keep the same denominator. The protected benchmark remains closed.
+* No new paid evidence. A rehearsal with offline routers and a separate synthetic learned correction verified the plumbing. The next research step after polishing is to run each Decisions router from the same direct root and frozen split. Record validation deltas and cost before drawing conclusions. Public merges and hosted build IDs have separate records.
 
 ## Standard starts and the baseline comparison · 22 December 2026
 
@@ -22,7 +31,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 * The web launcher, dispatch guard and KG worker enforce the start. Hosted presets use 80 training images for GenAI or 200 for MNIST and 200 separate fixed validation images. Verified schedules also constrain custom settings. Missing or altered seed files and plans stop launch. Check the manifest and historical roles whenever extending the pool. Do not silently substitute another plan.
 * Record step 0 before any proposal. The brief judge response includes a label, confidence and a short visual cue. Each step tests one rule using up to ten misalignments and five correct training images. The drafter sees the prior outcomes within this run. The metric gate checks recall and FPR against the incumbent and start. Preserve ten-image groups on recheck. F1 alone can hide an increase in false alarms.
 * Run history reads first-pass `cycles[].validation_panel` on the same validation set and panel. Gate rechecks belong to the iteration record. No accepted edit means zero change by construction. The published GenAI 21 and MNIST 15 comparisons appear separately from older run records. Their historical scores remain development evidence. Neither establishes a gain from prompt optimization.
-* GenAI trees, boosted models and forests start with the direct Decisions question and require a development-only plan for live growth. The root has depth one and zero learned splits. Forest readout and reanalysis respect the plan. Live MNIST tree growth is blocked until a root can return all ten digits. The hosted Run tab starts KGs. Tree experiments use their own drivers.
+* GenAI trees, boosted models and forests start with the direct Decisions question and require a development-only plan for live growth. The root has depth one and zero learned splits. Forest readout and reanalysis respect the plan. The subsequent MNIST update above enables the ten-way root. The hosted Run tab starts KGs. Tree experiments use their own drivers.
 
 No new paid study ran. The protected benchmark remains unscored. A fresh start prevents a prior policy entering the next study. It cannot undo repeated validation selection. Freeze the method and use independent test data for final claims. The public merge and the hosted build are separate releases.
 
@@ -299,6 +308,18 @@ Branch `codex/plain-start-baselines` from `3271b91`, implementation `f4bb386`. C
 
 A clean export passed 2,285 Python tests with four unavailable private fixtures skipped. All 139 JavaScript tests, foundation and sampler passed. Offline replay checked 8,640 saved votes across 44 passes. Read-only browser checks covered both datasets at 340, 390 and 1440 pixels for the start and comparison, plus phone and desktop navigation. One optional history file was absent. The hosted build ID belongs in the deployment handoff. No validation or benchmark images were sent to a provider during verification.
 
-### 22 December 2026 · Results write-up and technical documentation (in progress)
+### 22 December 2026 · Digit choice and learned branches
 
-Claude thread "Write technical docs and experiment results", branch `claude/project-thread-ik6fle` from `05f1da7`. **Taken:** two docs-only changes that land separately. First a results report for 20 to 22 December, `docs/RESULTS-2026-12-22.md`, with a script that recomputes its tables from the public aggregates in `web/*.json`. Then a technical reference for the current system, `docs/TECHNICAL-REFERENCE.md`, checked against the code. No paid calls, no benchmark reads, no change to the web app or the worker. A separate Claude thread is checking and polishing the site. Another agent working on these two documents should say so here first.
+Branch `codex/mnist-direct-root` from `05f1da7`, implementation `4f7ccff`. Changed the tree model, compiler, answer adapters, growth loop, traces, forest and both tree drivers. Updated the public forest metadata, tree viewer, styling, tests, README, web guide, protocol and experiment sheets. Keep personal data, images and full traces outside the public repository.
+
+A clean export passed 2,348 Python checks with four private-data skips. A follow-up run of 50 tests covered the final CLI output and an additional preflight case. All 143 JavaScript checks, foundation and sampler passed. Offline rehearsal covered five steps on 200 training and 200 validation items, checking zero protected items in the answer log. A separate controlled test learned a refinement under one branch. Read-only preview verified the ten choices, saved binary trees, tap position and direct links at 340, 390 and 1440 pixels. Full navigation passed with one optional history file absent. No live provider calls or new accuracy claims.
+
+### 22 December 2026 · Results report for 20 to 22 December, and technical documentation
+
+Claude thread "Write technical docs and experiment results", branch `claude/project-thread-ik6fle` from `05f1da7`, with `0b159f4` (PR 42) merged in. Two documentation changes that land separately. No paid calls, no benchmark reads, no change to the web app or the worker.
+
+- **Results report, PR 41.** [`docs/RESULTS-2026-12-22.md`](docs/RESULTS-2026-12-22.md) pools the 12 graph runs, the prompt audit, the graph and question controls, the tree study and the smaller tests. `scripts/summarize_december_results.py --write` rebuilds its tables and two figures from the public aggregates in `web/*.json`. `tests/test_december_results.py` fails if they drift. Add a new study as a new dated report, and leave this one as the record of those days.
+- **Technical reference, next.** `docs/TECHNICAL-REFERENCE.md` will describe the current system, checked against the code. The July `docs/TECHNICAL-REPORT.md` describes an older gate and panel.
+- **Records to correct, next.** A read-only review of the notes at PR 40 found outdated lines here and in the older documents: the standard Gemini judge, the starting policy, finished studies listed as open and run counts. This thread takes them with the technical reference.
+
+A separate Claude thread is checking and polishing the site.

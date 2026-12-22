@@ -435,6 +435,7 @@ def _public_merges(merges: Any) -> dict[str, Any]:
 def public_forest(record: Mapping[str, Any]) -> dict[str, Any]:
     """The part of a forest record that the browser may see."""
     out = _pick(record, _FOREST_FIELDS)
+    out["development_only"] = record.get("development_only") is True
     plan = record.get("split_plan")
     out["split_plan"] = Path(str(plan)).name if plan else None
     out["runs"] = [_pick(row, _FOREST_RUN_FIELDS) for row in record.get("runs") or [] if isinstance(row, Mapping)]

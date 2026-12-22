@@ -1,6 +1,6 @@
 # Experiments and learnings (round one, 18 to 21 December 2026)
 
-**22 December update.** [Current experiments](EXPERIMENTS.md) and the [standard protocol](docs/standard-growth.md) supersede the launch instructions below. Every live study starts from its own simple question. The project owner identifies the first graph, `v0.1`, as a round-one AI draft. Earlier descriptions of it as handwritten were mistaken. All historical values below keep their original controls. The development validation results from GenAI 21 and MNIST 15 are separate from the earlier benchmark table.
+**22 December update.** The [ten-way MNIST tree](docs/standard-growth.md#mnist-tree-growth) is available for development studies. Its preview and offline checks add no model scores. [Current experiments](EXPERIMENTS.md) and the [standard protocol](docs/standard-growth.md) supersede the launch instructions below. Every live study starts from its own simple question. The project owner identifies the first graph, `v0.1`, as a round-one AI draft. Earlier descriptions of it as handwritten were mistaken. All historical values below keep their original controls. The development validation results from GenAI 21 and MNIST 15 are separate from the earlier benchmark table.
 
 
 What we ran, what it cost, what we learned, and whether the site shows it. The detailed numbers are in [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md), the tests as one argument with figures in `docs/tree-vs-graph-story.md` (PR 16), and status and next steps in [HANDOFF.md](HANDOFF.md).

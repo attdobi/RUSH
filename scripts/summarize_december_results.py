@@ -341,10 +341,10 @@ def figure_prompt() -> str:
     rows = {r["key"]: r for r in load("luna-audit")["panel"]}
     out = [f'<text x="30" y="68" font-size="15" fill="{MUTED}">Majority of three judges on the same 100 AI images and '
            '100 real photos, one reading each.</text>',
-           '<text x="330" y="106" font-size="15" font-weight="650">Recall, higher is better</text>',
-           '<text x="566" y="106" font-size="15" font-weight="650">False alarms, lower is better</text>']
+           '<text x="306" y="106" font-size="15" font-weight="650">Recall, higher is better</text>',
+           '<text x="572" y="106" font-size="15" font-weight="650">False alarms, lower is better</text>']
     bottom = 128 + 40 * len(PROMPTS)
-    for x0, scale, ticks in ((330, 2.0, (0, 50, 100)), (566, 16.0, (0, 5, 10))):
+    for x0, scale, ticks in ((306, 2.0, (0, 50, 100)), (572, 15.0, (0, 5, 10))):
         for tick in ticks:
             x = x0 + scale * tick
             out.append(f'<path d="M{x:g} 122V{bottom}" stroke="{GRID}"/>'
@@ -352,7 +352,7 @@ def figure_prompt() -> str:
     for i, (key, name) in enumerate(PROMPTS.items()):
         y, r = 130 + 40 * i, rows[key]
         out.append(f'<text x="30" y="{y + 16}" font-size="14">{name}</text>')
-        for x0, scale, value in ((330, 2.0, r["caught"]), (566, 16.0, r["false_alarms"])):
+        for x0, scale, value in ((306, 2.0, r["caught"]), (572, 15.0, r["false_alarms"])):
             width = scale * value
             out.append(_bar(x0, y + 2, width, 20, BLUE))
             out.append(f'<text x="{x0 + width + 7:g}" y="{y + 17}" font-size="14" stroke="{SURFACE}" stroke-width="4" '
