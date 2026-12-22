@@ -8,8 +8,10 @@ each step cost by agent and model, and one results table in which every row is
 a reader (a judge, the panel or a Decisions model) under one policy.
 
 A step gets what is left of the cap. The first step that fails or stops ends
-the study, and finished steps keep their records. A stop signal is passed on
-to the running step, so Cancel works.
+the study, and finished steps keep their records. ``--resume`` goes on with a
+stopped study: finished steps stand, and the step that stopped starts again.
+Its first try stays on the record with what it cost. A stop signal is passed
+on to the running step, so Cancel works.
 
     python scripts/run_study.py --study baseline --plans DIR            # offline rehearsal
     python scripts/run_study.py --study baseline --plans DIR --live --allow-spend
@@ -116,10 +118,12 @@ def direct_command(step: dict, plan: Path, manifest: Path, *, budget: float, liv
 # ---- results ---------------------------------------------------------------
 
 
-def _row(area: str, reader: str, rates: dict, *, n: int, right: int, reading: int = 1,
-         changed: int | None = None) -> dict:
+def _row(area: str, reader: str, rates: dict, *, n: int, right: int, unanswered: int,
+         reading: int = 1, changed: int | None = None) -> dict:
+    """An image without an answer is never right. A judge's rates leave it out."""
     return {"area": area, "policy": SIMPLE, "reader": reader, "reading": reading, "n": n,
-            "right": right, "recall": rates["recall"], "fpr": rates["fpr"], "changed": changed}
+            "right": right, "recall": rates["recall"], "fpr": rates["fpr"], "changed": changed,
+            "unanswered": unanswered}
 
 
 def graph_rows(state: dict) -> list[dict]:
@@ -136,13 +140,15 @@ def graph_rows(state: dict) -> list[dict]:
             right = (item["validation_panel"]["correct"] if panel
                      else round((metrics["accuracy"] or 0) * metrics["n"]))
             rows.append(_row(state["area"], "panel" if panel else scorer, rates, n=n, right=right,
+                             unanswered=rates["undecided"] if panel else n - metrics["n"],
                              reading=item["reading"], changed=item["changed"].get(scorer)))
     return rows
 
 
 def direct_rows(runs: list[dict]) -> list[dict]:
     """An image a model would not answer counts as wrong."""
-    return [_row(run["area"], run["api"], block, n=block["n"], right=block["right"])
+    return [_row(run["area"], run["api"], block, n=block["n"], right=block["right"],
+                 unanswered=block["unanswered"])
             for run in runs if (block := run["scores"].get("validation", {}).get("plain_rule"))]
 
 
@@ -170,14 +176,20 @@ def direct_spend(folders: list[Path]) -> Spend:
 # ---- the study -------------------------------------------------------------
 
 
+# What says that a stored step is the step the study still lists.
+STEP_IDENTITY = ("title", "kind", "area", "plan")
+
+
 class Runner:
-    def __init__(self, study: dict, *, plans: Path, live: bool, archives: list[Path] = ()) -> None:
+    def __init__(self, study: dict, *, plans: Path, live: bool, archives: list[Path] = (),
+                 resume: str | None = None) -> None:
         self.study, self.plans, self.live, self.archives = study, plans, live, list(archives)
         self.child: subprocess.Popen | None = None
         self.stopping = False
-        study_id = f"study-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
+        study_id = (resume
+                    or f"study-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}")
         self.folder = ROOT / "data" / "studies" / study_id
-        self.state = {
+        self.state = self._reopen() if resume else {
             "schema": SCHEMA, "study_id": study_id, "study": study["id"], "title": study["title"],
             "asks": study["asks"], "live": live, "status": "running", "stop_reason": None,
             "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
@@ -188,10 +200,36 @@ class Runner:
                        "spend": None} for s in study["steps"]],
         }
 
+    def _reopen(self) -> dict:
+        """The record of a stopped study, ready to go on at the step that stopped."""
+        state = _read(self.folder / "study.json")
+        listed = [[s[k] for k in STEP_IDENTITY] for s in self.study["steps"]]
+        if (state["study"] != self.study["id"] or state["live"] != self.live
+                or state["status"] != "stopped"
+                or [[s[k] for k in STEP_IDENTITY] for s in state["steps"]] != listed):
+            raise ValueError(f"{state['study_id']} is not a stopped record of this study")
+        for index, step in enumerate(state["steps"]):
+            if step["status"] != "stopped":
+                continue
+            first = {k: step.pop(k) for k in ("started_at", "finished_at")}
+            step.setdefault("earlier_tries", []).append(
+                {**first, "stop_reason": state["stop_reason"],
+                 **{k: step[k] for k in ("records", "cost_usd", "spend")}})
+            step.update(status="waiting", records=[], cost_usd=0.0, spend=None)
+            state["results"] = [r for r in state["results"] if r.get("step") != index]
+        state.setdefault("resumed", []).append({"at": _now(), "git_commit": code_commit()})
+        state.update(status="running", stop_reason=None, finished_at=None,
+                     cap_usd=self.study["cap_usd"])
+        return state
+
     def write(self) -> None:
-        total = Spend()
+        """Save the record. An earlier try of a step cost money too, so it counts."""
+        total, tries = Spend(), []
         for step in self.state["steps"]:
-            total.merge(step["spend"])
+            tries += [*step.get("earlier_tries", []), step]
+        for one in tries:
+            total.merge(one["spend"])
+        self.state["cost_usd_total"] = round(sum(one["cost_usd"] for one in tries), 6)
         self.state["spend"] = total.block(self.state["cost_usd_total"])
         self.folder.mkdir(parents=True, exist_ok=True)
         path = self.folder / "study.json"
@@ -234,8 +272,11 @@ class Runner:
                        and not (ROOT / r["repo_rel_path"]).is_file()]
             if missing:
                 raise ValueError(f"{len(missing)} image(s) of {plan.name} are missing")
-            record.update(split_fingerprint=doc["fingerprint"], manifest_sha256=hashlib.sha256(
-                manifest.read_bytes()).hexdigest())
+            images = {"split_fingerprint": doc["fingerprint"],
+                      "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}
+            if record["status"] == "completed" and any(record[k] != v for k, v in images.items()):
+                raise ValueError(f"{plan.name} has changed since this study began")
+            record.update(images)
 
     def _graph(self, step: dict, budget: float, record: dict) -> int:
         code, last = self._call(graph_command(step, *self._files(step), budget=budget,
@@ -272,16 +313,20 @@ class Runner:
         self.write()
         record = None
         try:
-            for step, record in zip(self.study["steps"], self.state["steps"]):
+            for index, step in enumerate(self.study["steps"]):
+                if self.state["steps"][index]["status"] == "completed":
+                    continue
+                record = self.state["steps"][index]
                 left = self.study["cap_usd"] - self.state["cost_usd_total"]
                 if self.live and left < MIN_STEP_USD:
                     raise StudyStopped("cost_cap")
                 record.update(status="running", started_at=_now())
                 self.write()
                 print(f"[study] {step['title']}", flush=True)
+                rows = len(self.state["results"])
                 code = {"graph": self._graph, "direct": self._direct}[step["kind"]](step, left, record)
-                self.state["cost_usd_total"] = round(
-                    sum(s["cost_usd"] for s in self.state["steps"]), 6)
+                for row in self.state["results"][rows:]:
+                    row["step"] = index
                 if code:
                     raise StudyStopped("canceled" if self.stopping else "step_failed")
                 record.update(status="completed", finished_at=_now())
@@ -310,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plans", type=Path, default=standard.PLAN.parent,
                         help="Private folder with the frozen plans and their manifests.")
     parser.add_argument("--count-runs-in", type=Path, action="append", default=[])
+    parser.add_argument("--resume", metavar="STUDY_ID",
+                        help="Go on with a stopped record of this study.")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--allow-spend", action="store_true")
     args = parser.parse_args(argv)
@@ -318,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         runner = Runner(load_study(args.study), plans=args.plans, live=args.live,
-                        archives=args.count_runs_in)
+                        archives=args.count_runs_in, resume=args.resume)
         runner.check()
     except (KeyError, ValueError, OSError) as exc:
         print(f"[study] nothing was started: {exc}", file=sys.stderr)

@@ -82,11 +82,12 @@ def test_discarded_and_unparseable_replies_remain_billed(tmp_path):
     cost = manifest["cost"]
     audit = cost["per_model"][MODEL]
     assert manifest["totals"]["errored_calls"] == 2
-    assert audit["request_size_histogram"] == {"10": 1}
-    assert audit["physical_requests"] == 1
-    assert audit["multi_image_requests"] == 1
-    assert audit["total_cached_input_tokens"] == 10 * 13
-    assert audit["total_cache_write_tokens"] == 10 * 7
+    # The ten images were asked once more, because one reply was unreadable.
+    assert audit["request_size_histogram"] == {"10": 2}
+    assert audit["physical_requests"] == 2
+    assert audit["multi_image_requests"] == 2
+    assert audit["total_cached_input_tokens"] == 20 * 13
+    assert audit["total_cache_write_tokens"] == 20 * 7
     assert audit["total_cost_usd"] > 0
     assert audit["total_cost_usd"] == pytest.approx(cost["total_cost_usd"])
     assert manifest["per_model_timing"]["total"]["total_cost_usd"] == pytest.approx(

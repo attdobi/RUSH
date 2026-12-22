@@ -325,15 +325,16 @@ def test_a_cut_off_batch_stays_in_the_cost_ledger(tmp_path: Path) -> None:
     assert summary.completed_calls == 0 and summary.errored_calls == 4
     rows = _read_jsonl(summary.paths.root / "costs.jsonl")
     failed = [r for r in rows if r.get("error")]
-    assert len(failed) == 4 and {r["error"] for r in failed} == {"parse_failed"}
-    assert sum(r["cost_usd"] for r in failed) == pytest.approx(0.04)
+    assert len(failed) == 8 and {r["error"] for r in failed} == {"parse_failed"}
+    assert sum(r["cost_usd"] for r in failed) == pytest.approx(0.08)
     manifest = json.loads(summary.paths.manifest.read_text(encoding="utf-8"))
-    # Four billed shares of one physical call. No silent single-image retries.
+    # The same four images were asked twice, each time in one physical call.
+    # An unreadable reply is never split into calls for single images.
     audit = manifest["cost"]["per_model"]["openai/gpt-6-luna-low"]
-    assert audit["physical_requests"] == audit["multi_image_requests"] == 1
-    assert audit["request_size_histogram"] == {"4": 1}
-    assert manifest["per_model_timing"]["total"]["total_cost_usd"] == pytest.approx(0.04)
-    assert summary.total_cost_usd == pytest.approx(0.04)
+    assert audit["physical_requests"] == audit["multi_image_requests"] == 2
+    assert audit["request_size_histogram"] == {"4": 2}
+    assert manifest["per_model_timing"]["total"]["total_cost_usd"] == pytest.approx(0.08)
+    assert summary.total_cost_usd == pytest.approx(0.08)
 
 
 def test_a_billed_call_that_never_parses_is_still_counted(tmp_path: Path) -> None:
