@@ -12,7 +12,7 @@ const row = (area, number) => list.runs.find((r) => r.area === area && r.run_num
 
 function spend(shown = {}) {
   const window = { rushRunPicker: shown };
-  runInNewContext(readFileSync(web('spend.js'), 'utf8'), { window, Intl });
+  for (const file of ['spend.js', 'study-format.js']) runInNewContext(readFileSync(web(file), 'utf8'), { window, Intl });
   return window.rushSpend;
 }
 
@@ -84,6 +84,14 @@ test('spending adds up by agent, then by model', () => {
   assert.match(html, /Spending by step/);
   assert.equal(ui.html({ total_usd: 0, unattributed_usd: 0, rows: [] }), '');
   assert.equal(ui.money(0.0001, 0.02), '<$0.001');
+});
+
+test('a Decisions model is told apart from the same model as a judge', () => {
+  const html = spend({ modelName: () => 'Luna' }).html({ total_usd: 2, rows: [
+    { step: 0, role: 'router', model_id: 'decisions/luna', calls: 1, cost_usd: 1 },
+    { step: 0, role: 'router', model_id: 'openai/luna-low', calls: 1, cost_usd: 1 }] });
+  assert.match(html, />Luna · Decisions API</);
+  assert.match(html, />Luna</);
 });
 
 test('names and models are escaped', () => {

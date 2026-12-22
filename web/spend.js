@@ -11,7 +11,8 @@
     gate_reviewer: 'Gate reviewer', merge: 'Tree merge'
   };
   const roleName = (role) => ROLES[role] || String(role || 'Other').replace(/_/g, ' ');
-  const modelName = (id) => window.rushRunPicker?.modelName?.(String(id)) || String(id || '').split('/').pop();
+  // A model answers on its standard API and on its Decisions API at different prices.
+  const modelName = (id) => window.rushStudyFormat?.readerName(id) || String(id || '').split('/').pop();
   const amount = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
   // One precision per list, so its figures line up. A cent is too coarse for the smallest runs.
   function money(n, total = n) {

@@ -195,7 +195,7 @@ const growth = { ...record, status: 'completed', stop_reason: null, steps: [
   { title: 'Grow a graph', kind: 'graph', group: 'Rule 1', area: 'Flagged_Digits', status: 'completed', records: [{ kind: 'graph', id: 'exp-1' }],
     growth: { steps: 5, kept: 2, before: scores(98, 0.05, 0.07), after: scores(195, 0.95, 0) } },
   { title: 'Final reading', kind: 'final', group: 'Rule 1', area: 'Flagged_Digits', status: 'completed', records: [{ kind: 'final', id: 'final-1' }],
-    final: { primary_reader: luna, verdicts: { 'graph against simple question': comparison }, cutoff: { cutoff: 0.38 },
+    final: { primary_reader: luna, verdicts: { 'graph against simple question': comparison }, cutoff: { cutoff: 0.37999999999999995 },
       comparisons: { 'graph against simple question': comparison, 'the true rule, written by hand against simple question': { ...comparison, right_after: 199 } },
       same_question_twice: { n: 200, right_before: 102, right_after: 101, p: 0.75 },
       against_tuned_cutoff: { graph: { right_before: 121, right_after: 197 } } } },

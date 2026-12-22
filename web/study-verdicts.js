@@ -55,7 +55,7 @@
     const moved = cutoff && Object.values(tuned || {})[0];
     const checks = [
       told && `Told the true rule: ${count(told.right_after)} right.`,
-      moved && `The simple question with its cutoff moved to ${esc(cutoff.cutoff)}: ${count(moved.right_before)} right.`,
+      moved && `The simple question with its cutoff moved to ${Number(cutoff.cutoff.toFixed(3))}: ${count(moved.right_before)} right.`,
       twice && `The simple question against itself: ${count(twice.right_before)} → ${count(twice.right_after)} right, ${chance(twice.p)}. ${
         drifts(step) ? 'Whole readings drift, so none of these results is safe.' : 'No sign that whole readings drift.'}`
     ].filter(Boolean);
