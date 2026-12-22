@@ -36,6 +36,7 @@ main #experiment .study-table .is-again th {color:var(--muted)}
 #experiment .study-steps li b {font-weight:600}
 #experiment .study-steps li > span {margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
 #experiment .study-steps li > div {display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;flex-basis:100%}
+#experiment #agreedStudies .study-earlier {color:var(--muted);font-size:14px}
 #experiment #agreedStudies :is(.study-steps,.reading-tools,.study-id) a {color:var(--action);text-decoration:underline;text-underline-offset:3px}
 #experiment .study-steps li small {flex-basis:100%}
 #experiment #agreedStudies :is(small,.study-id) {color:var(--muted);font-size:14px;overflow-wrap:anywhere}

@@ -110,7 +110,7 @@ For new runs, open **Judge requests, prompt caching and cost** to compare reques
 
 ### Agreed studies
 
-A study is a fixed list of runs under one spending cap, such as the baseline of the simple question. **Agreed studies** at the top of **Run** names its steps, what it should cost and where it stops. **Start** asks for the launch password every time, and nothing else can be changed from the page. A study that is running shows its current step and can be canceled. Finished steps keep their results.
+A study is a fixed list of runs under one spending cap, such as the baseline of the simple question. **Agreed studies** at the top of **Run** names its steps, what it should cost and where it stops. **Start** asks for the launch password every time, and nothing else can be changed from the page. A study that is running shows its current step and can be canceled. Finished steps keep their results. When the last run stopped early, **Continue** goes on with it: finished steps are not paid for again, and the step that stopped starts over with what is left of the cap. Its first try stays listed under the step with its cost.
 
 Each finished study shows one table per dataset. Every reader has its own row, and a second reading of the same question sits under the first with the number of answers that changed. Below the table:
 

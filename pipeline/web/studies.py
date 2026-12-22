@@ -13,6 +13,8 @@ from . import run_registry, study as standard
 from ._safety import APIError
 
 _STUDY_ID = re.compile(r"study-\d{8}T\d{6}-[0-9a-f]{6}")
+# With less than this left of its cap, a stopped study cannot finish another step.
+_MIN_LEFT_USD = 0.05
 # What a direct reading shows. Everything else in its files stays private.
 _READING_FIELDS = (
     "run_id", "status", "started_at", "finished_at", "git_commit", "area", "api", "provider_model",
@@ -62,14 +64,25 @@ def records(repo_root: Path, *, running: bool) -> list[dict[str, Any]]:
     return out
 
 
+def _resumable(study: dict[str, Any], found: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The study's newest record, if it stopped early with money left."""
+    newest = next((state for state in found if state["study"] == study["id"]), None)
+    if newest is None or newest["status"] != "stopped":
+        return None
+    left = round(newest["cap_usd"] - newest["cost_usd_total"], 2)
+    return {"study_id": newest["study_id"], "left_usd": left} if left >= _MIN_LEFT_USD else None
+
+
 def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     running = _running(registry)
+    found = records(repo_root, running=running)
     return {
         "running": running,
         "studies": [{**{key: study[key] for key in ("id", "title", "asks", "cap_usd", "estimate_usd")},
-                     "steps": [step["title"] for step in study["steps"]], "ready": ready(study)}
+                     "steps": [step["title"] for step in study["steps"]], "ready": ready(study),
+                     "resume": _resumable(study, found)}
                     for study in definitions()],
-        "records": records(repo_root, running=running),
+        "records": found,
     }
 
 
@@ -86,7 +99,8 @@ def reading(repo_root: Path, token: str) -> dict[str, Any]:
     reading was canceled before it could write its summary.
     """
     listed = {item["id"] for state in records(repo_root, running=True) for step in state["steps"]
-              for item in step["records"] if item["kind"] == "direct"}
+              for part in (step, *step.get("earlier_tries", []))
+              for item in part["records"] if item["kind"] == "direct"}
     folder = Path(repo_root) / "data/zero-shot" / token
     if token not in listed or not (folder / "calls.jsonl").is_file():
         raise APIError(404, "not_found", "Unknown reading.")
@@ -107,7 +121,8 @@ def reading(repo_root: Path, token: str) -> dict[str, Any]:
 
 
 def start(body: dict[str, Any], registry: Any) -> dict[str, Any]:
-    """The request names a study and accepts its cap. Nothing else is read."""
+    """The request names a study and accepts its cap. With ``resume`` it also names
+    the stopped record to go on with. Nothing else is read."""
     study = next((s for s in definitions() if s["id"] == body.get("study")), None)
     if study is None:
         raise APIError(400, "validation_error", "Unknown study.", details={"field": "study"})
@@ -118,4 +133,10 @@ def start(body: dict[str, Any], registry: Any) -> dict[str, Any]:
         raise APIError(409, "study_not_ready", "The images for this study are not in place yet.")
     if _running(registry):
         raise APIError(409, "run_in_flight", "Another experiment is running. Wait for it to finish.")
-    return registry.start_study_job(study)
+    resume = body.get("resume")
+    if resume is not None:
+        stopped = _resumable(study, records(registry.repo_root, running=False))
+        if stopped is None or stopped["study_id"] != resume:
+            raise APIError(409, "not_resumable", "This run cannot go on. Start the study again instead.",
+                           details={"field": "resume"})
+    return registry.start_study_job(study, resume=resume)

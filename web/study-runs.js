@@ -68,7 +68,7 @@
   }
   // A study reads both datasets. Each list shows the part that belongs to it.
   function agreedStudyRow(record) {
-    const steps = record.steps.filter((s) => s.area === area && s.records.length);
+    const steps = record.steps.filter((s) => s.area === area).flatMap((s) => [s, ...(s.earlier_tries || [])]).filter((s) => s.records.length);
     if (!steps.length) return null;
     const last = { running: 'Still running', stopped: 'Stopped early' }[record.status] || '';
     return {

@@ -228,7 +228,7 @@ The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with n
 
 The study appears only when the plan's fingerprint, the image list's hash and the `v0.0` files all match the values in code. They are checked again when the job starts. If one is missing or changed, the study is hidden and nothing is substituted.
 
-<a id="studies"></a>**Agreed studies.** A study is a fixed list of runs under one spend cap, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). `GET /api/studies` lists the studies and their results. `POST /api/studies/start` takes only the study's name and a yes to the spend. Each step gets what is left of the cap, and the first step that fails ends the study. The first one, `baseline`, reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset.
+<a id="studies"></a>**Agreed studies.** A study is a fixed list of runs under one spend cap, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). `GET /api/studies` lists the studies and their results. `POST /api/studies/start` takes only the study's name, a yes to the spend and, to go on with a stopped run, the name of its newest record. Each step gets what is left of the cap, and the first step that fails ends the study. The first one, `baseline`, reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset.
 
 **Two separate releases.** Merging to `main` does not update the site. The site runs from its own checkout. `GET /api/build-id` says which build is live.
 

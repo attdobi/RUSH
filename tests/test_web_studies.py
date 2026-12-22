@@ -32,11 +32,22 @@ def launched(monkeypatch):
         return state
 
     monkeypatch.setattr(run_registry.RunRegistry, "_spawn_and_monitor", spawn)
+    # Archive checkouts beside this one would add arguments of their own.
+    monkeypatch.setattr(run_registry, "EXPERIMENT_ARCHIVES", ())
     return jobs
 
 
 def _start(server, **body):
     return _request(server, "POST", PATH, launch_pin=os.environ["RUSH_LAUNCH_CODE"], **body)
+
+
+def _record(root, number, **state):
+    folder = root / f"data/studies/study-20261222T00000{number}-abcdef"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "study.json").write_text(json.dumps(dict(
+        study_id=folder.name, study="baseline", live=True, status="stopped", stop_reason="step_failed",
+        cap_usd=4.0, cost_usd_total=1.766913, steps=[]) | state))
+    return folder.name
 
 
 def test_start_needs_the_password_a_known_study_and_a_yes_to_spend(web_server, plans, launched):  # noqa: F811
@@ -63,12 +74,29 @@ def test_not_ready_or_already_running(web_server, plans, launched, monkeypatch):
     assert not launched and not studies.ready(studies.definitions()[0])
 
 
+def test_a_stopped_study_goes_on_from_its_newest_record(web_server, plans, launched, tmp_path):  # noqa: F811
+    def resume():
+        return _request(web_server, "GET", "/api/studies")[1]["studies"][0]["resume"]
+
+    assert resume() is None
+    old, new = _record(tmp_path, 1), _record(tmp_path, 2)
+    assert resume() == dict(study_id=new, left_usd=2.23)
+    for wrong in (old, "study-1", "../x", 5, True, ""):
+        assert _start(web_server, study="baseline", allow_spend=True, resume=wrong)[1]["error"]["code"] == "not_resumable"
+    assert not launched
+    assert _start(web_server, study="baseline", allow_spend=True, resume=new)[0] == 202
+    argv = launched[0][1]
+    assert argv[argv.index("--resume") + 1] == new and argv[argv.index("--study") + 1] == "baseline"
+    # Nothing to go on with once the newest record finished or spent its cap.
+    for state in (dict(status="completed", stop_reason=None), dict(cost_usd_total=3.96)):
+        _record(tmp_path, 2, **state)
+        assert resume() is None
+        assert _start(web_server, study="baseline", allow_spend=True, resume=new)[0] == 409
+
+
 def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  # noqa: F811
     for number, live in ((1, True), (2, False)):
-        folder = tmp_path / f"data/studies/study-20261222T00000{number}-abcdef"
-        folder.mkdir(parents=True)
-        (folder / "study.json").write_text(json.dumps(dict(
-            study_id=folder.name, live=live, status="running", stop_reason=None, steps=[])))
+        _record(tmp_path, number, live=live, status="running", stop_reason=None)
     status, body = _request(web_server, "GET", "/api/studies")
     assert status == 200 and body["running"] is False
     assert [s["id"] for s in body["studies"]][0] == "baseline" and body["studies"][0]["ready"]
@@ -79,15 +107,13 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
 
 
 def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, plans, tmp_path):  # noqa: F811
-    listed, other = "zs-20261222T000000-aaaaaa", "zs-20261222T000000-bbbbbb"
-    study = tmp_path / "data/studies/study-20261222T000001-abcdef"
-    study.mkdir(parents=True)
-    (study / "study.json").write_text(json.dumps(dict(
-        study_id=study.name, live=True, status="completed", stop_reason=None,
-        steps=[dict(records=[dict(kind="direct", id=listed), dict(kind="graph", id=other)])])))
+    listed, other, earlier = (f"zs-20261222T000000-{c * 6}" for c in "abc")
+    _record(tmp_path, 1, status="completed", stop_reason=None, steps=[dict(
+        records=[dict(kind="direct", id=listed), dict(kind="graph", id=other)],
+        earlier_tries=[dict(records=[dict(kind="direct", id=earlier)])])])
     (plans / "m.jsonl").write_text(json.dumps(dict(sample_id="a", repo_rel_path="data/images/a.png")) + "\n")
     call = dict(truth="1", pred_plain_rule="7", confidence=.8, cost_usd=.001, error=None, set="validation")
-    for name in (listed, other):
+    for name in (listed, other, earlier):
         folder = tmp_path / "data/zero-shot" / name
         folder.mkdir(parents=True)
         (folder / "calls.jsonl").write_text("".join(json.dumps(row) + "\n" for row in (
@@ -97,6 +123,7 @@ def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, p
     path = "/api/studies/readings/"
     # Canceled before its summary was written: the answers are still there.
     assert _request(web_server, "GET", path + listed)[1]["status"] == "canceled"
+    assert len(_request(web_server, "GET", path + earlier)[1]["answers"]) == 2
     run.write_text(json.dumps(dict(run_id=listed, status="incomplete", manifest=str(plans / "m.jsonl"),
                                    split_plan="private/p.json", known_cost_usd=.002,
                                    scores=dict(validation=dict(n=2), benchmark=dict(n=1)))))

@@ -51,6 +51,24 @@ test('a ready study states its cap and starts with the study name alone', async 
   assert.deepEqual(JSON.parse(JSON.stringify(posts[0])), ['/api/studies/start', { study: 'one', allow_spend: true, launch_pin: 'typed' }]);
 });
 
+test('a stopped study can go on with what is left of its cap', async () => {
+  const stopped = { ...study, resume: { study_id: 'study-1', left_usd: 2.23 } };
+  const { host, posts, asked, click } = await page({ running: false, studies: [stopped], records: [record] });
+  assert.match(host.innerHTML, /ui-btn--primary" data-start-study="one" data-resume="study-1">Continue, up to \$2\.23</);
+  assert.match(host.innerHTML, /ui-btn" data-start-study="one">Start again, up to \$4</);
+  await click('[data-start-study]', { startStudy: 'one', resume: 'study-1' });
+  assert.match(asked[0], /can spend up to \$2\.23 more/);
+  assert.deepEqual(JSON.parse(JSON.stringify(posts[0][1])), { study: 'one', resume: 'study-1', allow_spend: true, launch_pin: 'typed' });
+});
+
+test('a step that started again keeps its first try, with its cost and record', async () => {
+  const steps = [{ title: 'Read twice', area: 'Generative_AI', status: 'completed', cost_usd: 1.2, records: [{ kind: 'graph', id: 'exp-2' }],
+    earlier_tries: [{ cost_usd: 0.74, records: [{ kind: 'graph', id: 'exp-1' }] }] }];
+  const { host } = await page({ running: false, studies: [], records: [{ ...record, steps }] });
+  assert.match(host.innerHTML, /Read twice<\/b><span>Done · \$1\.20<\/span>/);
+  assert.match(host.innerHTML, /An earlier try stopped · \$0\.74<\/span><a href="\?demo=genai&run=exp-1#run-history">/);
+});
+
 test('closing the password dialog spends nothing', async () => {
   const { posts, click } = await page({ running: false, studies: [study], records: [] }, { code: '' });
   await click('[data-start-study]', { startStudy: 'one' });
