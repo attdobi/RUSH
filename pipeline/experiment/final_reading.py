@@ -20,7 +20,9 @@ from pipeline.scoring.thresholds import is_probability, pick_recall_fpr_cut
 from pipeline.tree.trace import hard_label
 
 SIMPLE, SIMPLE_AGAIN = "simple question", "simple question, second reading"
+# Two controls that cost nothing, because the simple question is read twice anyway.
 TUNED = "simple question, tuned cutoff"
+TWICE = "simple question asked twice, one yes is enough"
 GRAPH, TREE = "graph", "tree"
 # The hidden-rule test only: what the primary reader does when it is told the rule.
 TRUE_RULE = "the true rule, written by hand"
@@ -31,6 +33,7 @@ ASKED_AGAIN = "simple question, asked again where the tree asks"
 NEUTRAL_RULE = ("Consider the whole image before you choose the label, from the main subject to the "
                 "background and the edges.")
 CONTROL_OF = {GRAPH: NEUTRAL, TREE: ASKED_AGAIN}
+_KEEPS = {GRAPH: "rule", TREE: "question"}
 # The three questions that get a verdict.
 MAIN = (f"{GRAPH} against {SIMPLE}", f"{TREE} against {SIMPLE}", f"{GRAPH} against {TREE}")
 
@@ -101,15 +104,30 @@ def score(answers: Mapping[str, str], truth: Mapping[str, str], task: ScoringTas
             "fpr": round(alarms / len(negative), 6)}
 
 
+def rate_ranges(rates: Mapping[str, Any], truth: Mapping[str, str], task: ScoringTask
+                ) -> dict[str, list[float] | None]:
+    """The 95% range of recall and FPR on these images. The averages over ten digits have none."""
+    positives = sum(label == task.positive_class for label in truth.values())
+    return {f"{rate}_range": None if task.positive_class is None or rates[rate] is None
+            else verdict.rate_range(rates[rate], n)
+            for rate, n in (("recall", positives), ("fpr", len(truth) - positives))}
+
+
 def average(readings: Sequence[Mapping[str, str]], truth: Mapping[str, str], task: ScoringTask
             ) -> dict[str, Any]:
-    """The average reading. Counts stay whole images. The ``_each`` lists have one entry per reading."""
+    """The average reading. Counts stay whole images. The ``_each`` lists have one entry per reading.
+
+    ``same_every_time`` counts the images that got one and the same answer in all
+    readings. It is None for a single reading.
+    """
     each = [score(answers, truth, task) for answers in readings]
     row = {}
     for key, first in each[0].items():
         mean = fmean(one[key] for one in each)
         row[key] = round(mean) if isinstance(first, int) else round(mean, 6)
-    return {**row, "readings": len(each),
+    same = sum(len({answers.get(i) for answers in readings}) == 1 for i in truth)
+    return {**row, **rate_ranges(row, truth, task), "readings": len(each),
+            "same_every_time": same if len(each) > 1 else None,
             **{f"{key}_each": [one[key] for one in each] for key in ("right", "recall", "fpr")}}
 
 
@@ -134,6 +152,12 @@ def at_cutoff(scores: Mapping[str, float], cut: float, task: ScoringTask) -> Ans
     return {i: str(task.positive_class) if p >= cut else negative for i, p in scores.items()}
 
 
+def one_yes(first: Mapping[str, str], second: Mapping[str, str], task: ScoringTask) -> Answers:
+    """Two readings of one question. An image is positive if either of them says so."""
+    return {i: str(task.positive_class) if task.positive_class in (first.get(i), second.get(i))
+            else first.get(i, second.get(i)) for i in {**first, **second}}
+
+
 def _compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence[Answers],
              task: ScoringTask, requests: Requests | None) -> dict[str, Any]:
     """A reading that was stopped can hold more readings of one policy. Compare as many of each."""
@@ -155,18 +179,21 @@ def comparisons(truth: Mapping[str, str], by_policy: Mapping[str, Sequence[Answe
 def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answers]], *,
               task: ScoringTask, primary: str | None = None, tuned: Sequence[Answers] = (),
               grew: Mapping[str, bool] | None = None, requests: Mapping[str, Requests] | None = None,
-              max_loss: float = verdict.MAX_LOSS) -> dict[str, Any]:
+              max_loss: float = verdict.MAX_LOSS, best_start: str | None = None) -> dict[str, Any]:
     """Rows, comparisons and verdicts for ``(policy, reader, answers)`` readings.
 
     A policy and reader that come up again are a further reading. ``tuned`` holds
     the primary reader's simple question at the tuned cutoff, one per reading.
-    Only ``primary``, the reader named before the runs, gets verdicts, and only
-    on a yes/no task. Everyone else's comparisons are secondary: counts and
+    The other free control joins its two readings of the simple question. Both
+    need a yes/no task. Only ``primary``, the reader named before the runs, gets
+    verdicts. Everyone else's comparisons are secondary: counts and
     intervals. ``grew`` says whether each arm kept a rule. An arm that did not
     is not read, and its verdict is "did not grow". ``requests`` has, for each
     reader that reads several images at once, the images that go together.
     ``max_loss`` is the largest drop on one rate that a winner may have, and 1
-    leaves only the p value.
+    leaves only the p value. ``best_start`` is the reader that did best on the
+    simple question alone, named before the final images are read. What the
+    primary reader has learned is also put against that reader's simple question.
 
     ``same_question_twice`` puts the simple question against itself. A small p
     value there means that whole readings drift, and then no verdict is safe.
@@ -177,8 +204,13 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
     for policy, reader, answers in readings:
         by_reader.setdefault(reader, {}).setdefault(policy, []).append(answers)
         rows[policy, reader] = by_reader[reader][policy]
-    if tuned:
-        rows[TUNED, primary] = tuned
+    mine = dict(by_reader.get(primary, {}))
+    twice = [] if task.positive_class is None else [
+        one_yes(first, second, task)
+        for first, second in zip(mine.get(SIMPLE, ()), mine.get(SIMPLE_AGAIN, ()))]
+    for policy, answers in ((TUNED, tuned), (TWICE, twice)):
+        if answers:
+            rows[policy, primary] = mine[policy] = answers
     out: dict[str, Any] = {
         "results": [{"policy": policy, "reader": reader, **average(answers, truth, task)}
                     for (policy, reader), answers in rows.items()],
@@ -192,25 +224,32 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
             for reader, p in by_reader.items() if SIMPLE in p and SIMPLE_AGAIN in p},
         "verdicts": None,
     }
-    if primary and task.positive_class is not None:
+    if primary is not None:
         asked = out["comparisons"].get(primary, {})
         out["verdicts"] = verdict.decide({name: asked[name] for name in MAIN if name in asked},
                                          max_loss=max_loss)
         for arm, kept in (grew or {}).items():
             if not kept and arm in (GRAPH, TREE):
                 out["verdicts"][f"{arm} against {SIMPLE}"] = {
-                    "verdict": "did not grow", "why": "the run kept no rule"}
-        # Not part of the family. Could a cutoff alone have done it? Any extra
-        # rule, or any second look? Each question is a family of its own. The
-        # last one is what the controls reach alone, by the same rule.
-        mine = by_reader.get(primary, {}) | ({TUNED: tuned} if tuned else {})
+                    "verdict": "did not grow", "why": f"the run kept no {_KEEPS[arm]}"}
+        # Not part of the family. Could a cutoff alone have done it, or asking
+        # twice? Any extra rule, or any second look? Each question is a family
+        # of its own. The last one is what the controls reach alone, by the same rule.
         grown = [arm for arm in (GRAPH, TREE) if arm in mine]
         for name, pairs in (
                 ("against_tuned_cutoff", {arm: (TUNED, arm) for arm in grown}),
+                ("against_asked_twice", {arm: (TWICE, arm) for arm in grown}),
                 ("against_control", {arm: (CONTROL_OF[arm], arm) for arm in grown}),
-                ("controls_against_simple", {c: (SIMPLE, c) for c in (TUNED, NEUTRAL, ASKED_AGAIN)})):
+                ("controls_against_simple",
+                 {c: (SIMPLE, c) for c in (TUNED, TWICE, NEUTRAL, ASKED_AGAIN)})):
             found = {key: _compare(truth, mine[before], mine[after], task, requests.get(primary))
                      for key, (before, after) in pairs.items() if before in mine and after in mine}
             if found:
                 out[name] = verdict.decide(found, max_loss=max_loss)
+        # Is a judge that has learned better than simply choosing the best model?
+        best = by_reader.get(best_start, {})
+        if start := [*best.get(SIMPLE, ()), *best.get(SIMPLE_AGAIN, ())]:
+            out["against_best_start"] = verdict.decide(
+                {arm: _compare(truth, start, mine[arm], task, requests.get(primary)) for arm in grown},
+                max_loss=max_loss)
     return out

@@ -884,6 +884,9 @@ def valid_digit_answer(row: Answer | None, *, require_live: bool = False) -> boo
     if (row is None or row.error or row.answer not in _DIGIT.options
             or type(row.n_questions_in_call) is not int or row.n_questions_in_call != 1):
         return False
+    if row.source == "judge_votes":
+        # A judge's own answer to the starting question, from an ordinary pass.
+        return True
     if row.source == "dryrun":
         return not require_live
     if (row.source != "live" or row.model_id not in DECISIONS_MODELS

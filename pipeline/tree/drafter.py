@@ -7,7 +7,9 @@ a label: routers answer each candidate on the fit items at the leaf and
 by measured impurity, not by the drafter's say-so.
 
 The drafter sees training (fit) items only (labels, the path to the leaf, and optionally
-the example images). Validation (gate) and benchmark (test) items never reach it.
+the example images). Validation (gate) and benchmark (test) items never reach it. Its instructions
+are the same for every area. As for the graph's drafter
+(:mod:`pipeline.experiment.rule_writer`), an area adds only what its judges are told.
 """
 from __future__ import annotations
 
@@ -16,11 +18,11 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
-from pipeline.experiment import start_flag
-from pipeline.experiment.start_empty import wording_problem
+from pipeline.experiment.start_empty import NAMING_LABELS, wording_problem
+from pipeline.providers.kg_label import task_of
 from pipeline.tree.drafter_quality import (
+    DRAFTER_FEEDBACK_GUIDANCE,
     QUESTION_BANK_GUIDANCE,
-    feedback_guidance,
     format_cue_reason,
 )
 from pipeline.tree.model import DecisionTree, normalize_question, question_id
@@ -37,6 +39,8 @@ QUESTION_DRAFTER_SYSTEM_PROMPT = (
     "careful reader with no expert knowledge would answer it the same way "
     "every time.\n"
     "\n"
+    "The labels answer one task. This is all the judges are told about it: {task}\n"
+    "\n"
     "You are given ONE leaf that currently mixes classes: the questions and "
     "answers on the path that leads to it, the class counts of the training "
     "examples that stop there, and a few of those examples per class (as "
@@ -47,9 +51,8 @@ QUESTION_DRAFTER_SYSTEM_PROMPT = (
     "candidates genuinely different from each other.\n"
     "\n"
     "RULES FOR A QUESTION.\n"
-    "- Ask about visible evidence only: shapes, strokes, textures, geometry, "
-    "lighting, text, objects, composition. Never ask for the label itself or "
-    "for a judgment that restates a class name.\n"
+    f"- Ask about visible evidence only. {NAMING_LABELS} Never ask for the "
+    "label itself or for a judgment that restates it.\n"
     "- Answerable with yes or no from the image alone. End it with a "
     "question mark.\n"
     "- One condition, or at most two joined by and/or. No vague words "
@@ -58,28 +61,10 @@ QUESTION_DRAFTER_SYSTEM_PROMPT = (
     "- Do not repeat or paraphrase a question already on the path or already "
     "tried at this leaf.\n"
     "- General, not per-image: never describe one specific example.\n"
-    "{area_guidance}"
     "\n"
     "Return JSON only, no prose and no markdown fences:\n"
     "{{\"candidates\": [{{\"question\": \"...?\", \"rationale\": \"one "
     "sentence on which classes should answer yes and why\"}}]}}"
-)
-
-MNIST_QUESTION_GUIDANCE = (
-    "- Handwritten digits: ask about stroke shape and topology (closed "
-    "loops and how many, an open top or bottom, a horizontal bar, a vertical "
-    "stem, where strokes cross or end). Do not ask which digit it is.\n"
-)
-FLAG_QUESTION_GUIDANCE = (
-    f"- {start_flag.TASK} Ask about the digit, how it is drawn, or both in "
-    "one question. Do not ask whether the image is flagged.\n"
-)
-GENAI_QUESTION_GUIDANCE = (
-    "- Generated versus authentic images: ask about concrete cues (finger "
-    "count and joint shape, garbled text or logos, repeating texture tiles, "
-    "waxy uniform skin, inconsistent shadows or reflections, sensor noise, "
-    "lens blur, compression blocks, watermarks). Do not ask whether the "
-    "image is generated, synthetic, real or authentic.\n"
 )
 
 # The graph drafter gets the same note with its samples.
@@ -139,22 +124,9 @@ def label_leak_reason(question: str, *, area: str, classes: Sequence[str]) -> st
     return None
 
 
-def drafter_system_prompt(*, area: str, max_candidates: int, feedback: bool = False,
-                          name_cues: bool = True) -> str:
-    """``name_cues=False`` leaves out the example cues, which a graph drafter doesn't get."""
-    guidance = {"MNIST_Digits": MNIST_QUESTION_GUIDANCE,
-                "Flagged_Digits": FLAG_QUESTION_GUIDANCE}.get(area, GENAI_QUESTION_GUIDANCE)
-    if not name_cues and area != "Flagged_Digits":
-        # Both arms read start_flag.TASK as it is. Its brackets hold the labels, not cues.
-        guidance = re.sub(r" \([^()]*\)\.", ".", guidance)
-    if feedback:
-        # With the drafter fixes on, questions about the image file are
-        # refused at parse time, so the hint list must not suggest one.
-        guidance = guidance.replace("lens blur, compression blocks, watermarks",
-                                    "lens blur, watermarks")
-    return QUESTION_DRAFTER_SYSTEM_PROMPT.format(
-        max_candidates=max_candidates, area_guidance=guidance
-    )
+def drafter_system_prompt(*, area: str, max_candidates: int) -> str:
+    """The same text for every area, around the task its judges are given."""
+    return QUESTION_DRAFTER_SYSTEM_PROMPT.format(max_candidates=max_candidates, task=task_of(area))
 
 
 @dataclass(frozen=True)
@@ -181,7 +153,6 @@ def build_question_messages(
     contrast_pairs: Sequence[Mapping[str, Any]] | None = None,
     question_bank: Sequence[Mapping[str, Any]] | None = None,
     broken_examples: Sequence[Mapping[str, Any]] | None = None,
-    name_cues: bool = True,
 ) -> list[dict[str, Any]]:
     """The drafter packet for one leaf.
 
@@ -215,8 +186,7 @@ def build_question_messages(
     misses.
 
     ``broken_examples`` are training images that a question of this step broke
-    (``broken_by``). Their pictures are part of ``images``. ``name_cues`` is
-    for ``drafter_system_prompt``.
+    (``broken_by``). Their pictures are part of ``images``.
     """
     leaf = tree.node(leaf_id)
     payload: dict[str, Any] = {
@@ -263,10 +233,9 @@ def build_question_messages(
         payload["tried_questions"] = [dict(row) for row in tried_questions]
     if contrast_pairs:
         payload["contrast_pairs"] = [dict(pair) for pair in contrast_pairs]
-    system_text = drafter_system_prompt(area=tree.area, max_candidates=max_candidates,
-                                        feedback=feedback, name_cues=name_cues)
+    system_text = drafter_system_prompt(area=tree.area, max_candidates=max_candidates)
     if feedback:
-        system_text += "\n\n" + feedback_guidance(tree.area)
+        system_text += "\n\n" + DRAFTER_FEEDBACK_GUIDANCE
     if question_bank:
         system_text += "\n\n" + QUESTION_BANK_GUIDANCE
     system = {"role": "system", "content": system_text}
@@ -327,7 +296,7 @@ def parse_candidates(
     already_tried: Sequence[str] = (),
     forbidden_terms: Sequence[str] = (),
     reject_format_cues: bool = False,
-    wording_of: str | None = None,
+    plain_wording: bool = False,
 ) -> tuple[list[Candidate], list[dict[str, str]]]:
     """Parse the drafter's JSON into candidates.
 
@@ -337,8 +306,8 @@ def parse_candidates(
 
     ``forbidden_terms`` are strings a question must not contain: the caller
     passes the ids of the example items it showed the drafter, so a question
-    can never single out one training item by name. ``wording_of`` applies
-    the graph's wording rules for that area (``start_empty.wording_problem``).
+    can never single out one training item by name. ``plain_wording`` applies
+    the graph's wording rules (``start_empty.wording_problem``).
     """
     obj = _loads_object(raw)
     entries = obj.get("candidates") if isinstance(obj, dict) else obj
@@ -374,8 +343,8 @@ def parse_candidates(
             reason = "names a specific training item"
         elif reject_format_cues and format_cue_reason(text):
             reason = format_cue_reason(text)
-        elif wording_of and wording_problem(text, area=wording_of):
-            reason = wording_problem(text, area=wording_of)
+        elif plain_wording and wording_problem(text):
+            reason = wording_problem(text)
         elif not allow_label_questions:
             reason = label_leak_reason(text, area=tree.area, classes=tree.classes)
         if reason:
@@ -424,11 +393,8 @@ def fake_question_drafter() -> Callable[..., str]:
 
 __all__ = [
     "Candidate",
-    "FLAG_QUESTION_GUIDANCE",
-    "GENAI_QUESTION_GUIDANCE",
     "MAX_CANDIDATES_HARD_CAP",
     "MAX_QUESTION_CHARS",
-    "MNIST_QUESTION_GUIDANCE",
     "QUESTION_DRAFTER_SYSTEM_PROMPT",
     "build_question_messages",
     "drafter_system_prompt",

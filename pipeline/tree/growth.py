@@ -29,6 +29,7 @@ from pipeline.tree.model import (
     YES,
     Decision,
     DecisionTree,
+    child_id,
     depth_of,
     normalize_answer,
     normalize_question,
@@ -210,12 +211,15 @@ def select_leaf(
     fp_cost: float = 1.0,
     mistakes: Mapping[str, int] | None = None,
     min_mistakes: int = 1,
+    refusals: Mapping[str, int] | None = None,
 ) -> str | None:
     """The leaf to try splitting next: the eligible leaf with the highest
     :func:`leaf_priority_score` (by default the most fit errors).
 
     ``mistakes`` replaces a leaf's errors with the number of its mistakes that
     repeat in every reading. A leaf with fewer than ``min_mistakes`` is passed over.
+    ``refusals`` counts the steps that found no question for a leaf. Each one
+    lowers its turn: 60 mistakes after two of them come behind 30 after none.
 
     Eligible leaves are impure, shallower than ``max_depth`` and hold at
     least ``2 * min_leaf`` effective images (so both children can satisfy the
@@ -242,10 +246,28 @@ def select_leaf(
             members, str(leaf.label), priority=priority, criterion=criterion,
             positive_class=positive_class, fp_cost=fp_cost,
         )
-        key = (-score, leaf.node_id)
+        key = (-score / (1 + (refusals or {}).get(leaf.node_id, 0)), leaf.node_id)
         if best is None or key < best:
             best = key
     return None if best is None else best[1]
+
+
+def without_idle(tree: DecisionTree, kept: DecisionTree) -> DecisionTree:
+    """``tree`` without the questions added to ``kept`` that decide nothing.
+
+    A question whose branches all end in one label changes no answer, so the
+    tree says the same without it, for less.
+    """
+    def is_new(node_id: str) -> bool:
+        return node_id not in kept.nodes or kept.node(node_id).is_leaf
+
+    new = [node.node_id for node in tree.question_nodes() if is_new(node.node_id)]
+    for node_id in sorted(new, key=depth_of, reverse=True):
+        yes, no = (tree.node(child_id(node_id, branch)) for branch in (YES, NO))
+        if yes.is_leaf and no.is_leaf and yes.label == no.label:
+            tree = tree.collapse(node_id, label=yes.label)
+            tree.nodes[node_id].provenance.pop("collapsed")
+    return tree
 
 
 def node_report(
@@ -536,7 +558,7 @@ def evaluate_split(
             result.extra["n_test"] = len(test_set)
             if not test_set:
                 result.valid = False
-                result.reject_reason = "carried question: no new samples to retest it on"
+                result.reject_reason = "no samples left to test it on"
                 return result
             for s in test_set:
                 if s.pair not in branch_of:

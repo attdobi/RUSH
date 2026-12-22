@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from pipeline.scoring.tasks import GENAI_BINARY
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 from pipeline.tree import judge_votes as jv
 from pipeline.tree.drafter import JUDGE_OUTPUT_NOTE
 from scripts import run_tree_experiment as cli
@@ -67,9 +67,15 @@ def test_a_few_missing_answers_are_allowed():
 def test_first_answers_turn_confidence_into_probability_of_yes():
     rows = [vote("a"), vote("b", label="not_gen_ai", confidence=.9), vote("b", HAIKU)]
     out = jv.root_answers(rows, image_ids=["a", "b"], models=[LUNA], task=GENAI_BINARY)
-    assert out == {("a", LUNA): ("yes", .8), ("b", LUNA): ("no", .1)}
+    assert out == {("a", LUNA): ("yes", .8, "cue seen in a"), ("b", LUNA): ("no", .1, "cue seen in b")}
     with pytest.raises(ValueError, match="lack"):
         jv.root_answers(rows, image_ids=["a", "b"], models=[HAIKU], task=GENAI_BINARY)
+
+
+def test_a_digit_is_its_own_first_answer():
+    rows = [vote("a", label="7", confidence=.6), vote("b", label="0", confidence=2), vote("c", label="ten")]
+    out = jv.root_answers(rows, image_ids="abc", models=[LUNA], task=MNIST_MULTICLASS, max_missing=.5)
+    assert out == {("a", LUNA): ("7", .6, "cue seen in a"), ("b", LUNA): ("0", None, "cue seen in b")}
 
 
 def test_tree_starts_from_the_votes_and_shows_them_to_the_drafter(tmp_path, manifest, plan):  # noqa: F811

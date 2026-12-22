@@ -103,6 +103,7 @@ from pipeline.tree.answers import (  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
     ASK_SCOPES,
     GATE_MODES,
+    QUESTION_SHAPES,
     TreeConfig,
     TreeCrank,
     mint_tree_experiment_id,
@@ -204,6 +205,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="contrast: drafter examples come as pairs, a wrongly decided "
                          "image next to one of the other class decided the same way "
                          "(default random in tree mode, contrast in boost mode).")
+    ap.add_argument("--contrast-pairs", type=int, default=TreeConfig.contrast_pairs, metavar="N",
+                    help="With --examples-mode contrast in tree mode: at most N pairs, whatever the "
+                         "number of classes (default: as many images as the random mode shows).")
     ap.add_argument("--candidate-batching", choices=["per_question", "per_image"],
                     default=None,
                     help="tree: per_image asks every candidate about an image in one "
@@ -236,6 +240,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "--gate-flip-alpha allows for chance, judged by request of ten. Applies to "
                          "the training check and the gate. The drafter sees only mistakes that "
                          "repeat in every reading. The graph worker has the same option.")
+    ap.add_argument("--screen-alpha", type=float, default=TreeConfig.screen_alpha, metavar="P",
+                    help="With --sum-readings: a question passes the training check when chance "
+                         "would give its gain with at most this probability, divided by the "
+                         "number of questions this step has tested, on images its writer was not "
+                         "shown. Recall and FPR are then limited at the gate only. The graph "
+                         "worker has the same option (default 1, off).")
+    ap.add_argument("--first-batch-n", type=int, default=None, metavar="N",
+                    help="Training images of the first step (default: --batch-n).")
+    ap.add_argument("--min-mistakes", type=int, default=TreeConfig.min_mistakes, metavar="N",
+                    help="With --sum-readings: ask a new question only where at least N mistakes "
+                         "repeat in every reading, and first where most do (default 1).")
+    ap.add_argument("--waiting-questions", action="store_true",
+                    help="With --screen-alpha: a question whose two branches predict the same "
+                         "label may stay in the tree until a question below it changes an answer. "
+                         "The gate then decides on both.")
+    ap.add_argument("--question-shape", choices=QUESTION_SHAPES, default=TreeConfig.question_shape,
+                    help="single: one image per call. judge: a chat judge gets ten images per "
+                         "request and answers with a confidence and a short reason, as it does "
+                         "for a policy. Decisions models always get one image.")
     ap.add_argument("--examples-per-class", type=int, default=TreeConfig.examples_per_class,
                     metavar="N", help="Tree mode: images shown to the drafter for each class at "
                     "the leaf (default %(default)s).")
@@ -428,6 +451,9 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["training_screen"] = getattr(args, "training_screen", None) or "off"
         drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
         drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
+        for name in ("screen_alpha", "first_batch_n", "min_mistakes", "waiting_questions",
+                     "question_shape", "contrast_pairs"):
+            drafter_fix[name] = getattr(args, name, getattr(TreeConfig, name))
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)
     candidates = _mode_default(args.candidates, 3, 8)
@@ -614,7 +640,8 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     # 2026-12-20 (drafter_context text_and_images): up to examples_per_class
     # images for each of up to max_example_classes classes per call.
     if config.drafter_context == "text_and_images":
-        drafter_images = (min(config.max_example_classes, len(init_tree.classes))
+        drafter_images = (2 * config.contrast_pairs if config.contrast_pairs else
+                          min(config.max_example_classes, len(init_tree.classes))
                           * config.examples_per_class)
         if root_example_count:
             drafter_images = (root_example_count if growth_steps == 1 else
@@ -927,11 +954,12 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
         raise ValueError("Unknown tree area")
     if digits and args.mode == "boost":
         raise ValueError("Boost requires a binary task. Use --mode tree for MNIST.")
-    if digits and live:
+    if digits and (live or args.question_shape == "judge") and not args.root_answers:
         routers = [m.strip() for m in args.models.split(",") if m.strip()]
         if not routers or any(m not in DECISIONS_MODELS for m in routers):
-            raise ValueError("MNIST needs Decisions routers for its ten-way root. "
-                             "Choose decisions/gpt-6-luna or decisions/gemini-decision-2.")
+            raise ValueError("A chat judge chooses the digit in its own pass on the starting "
+                             "question. Name that pass with --root-answers, or choose "
+                             "decisions/gpt-6-luna or decisions/gemini-decision-2.")
     offline_start = (args.stump_label is not None or args.binary_stump_bootstrap
                      or args.simulate_accuracy is not None)
     if live and offline_start:

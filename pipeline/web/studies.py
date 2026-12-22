@@ -1,6 +1,7 @@
 """Agreed studies that start from the site. The server owns every setting."""
 from __future__ import annotations
 
+from collections.abc import Container
 from datetime import datetime, timezone
 from functools import lru_cache
 import json
@@ -9,6 +10,7 @@ import re
 from typing import Any
 
 from pipeline import experiment as exp
+from pipeline.experiment import daily_limit
 from pipeline.experiment.spend import Spend, spent_since
 from pipeline.experiment.split_plan import load_split_plan
 from pipeline.scoring._common import labeler_id_for
@@ -50,12 +52,23 @@ def ready(study: dict[str, Any]) -> bool:
         return False
 
 
-def _running(registry: Any) -> bool:
-    return any(job["kind"] in ("study", "experiment") for job in registry.list_jobs(running_only=True))
+def _running(registry: Any) -> list[dict[str, Any]]:
+    return [job for job in registry.list_jobs(running_only=True) if job["kind"] in ("study", "experiment")]
 
 
-def records(repo_root: Path, *, running: bool) -> list[dict[str, Any]]:
-    """Paid studies, newest first. Rehearsals stay out."""
+def _areas(study: dict[str, Any]) -> set[str]:
+    return {step["area"] for step in study["steps"]}
+
+
+def _in_the_way(study: dict[str, Any], jobs: list[dict[str, Any]]) -> bool:
+    """Each area is a work stream of its own. Studies of two areas may run at the same time."""
+    listed = {other["id"]: _areas(other) for other in definitions()}
+    return any(job["kind"] != "study" or job.get("study") not in listed
+               or listed[job["study"]] & _areas(study) for job in jobs)
+
+
+def records(repo_root: Path, *, running: Container[str]) -> list[dict[str, Any]]:
+    """Paid studies, newest first. Rehearsals stay out. ``running`` names the studies with a worker."""
     out = []
     for path in sorted((Path(repo_root) / "data/studies").glob("study-*/study.json"), reverse=True):
         try:
@@ -64,7 +77,7 @@ def records(repo_root: Path, *, running: bool) -> list[dict[str, Any]]:
             continue
         if not _STUDY_ID.fullmatch(path.parent.name) or not state.get("live"):
             continue
-        if state["status"] == "running" and not running:
+        if state["status"] == "running" and state["study"] not in running:
             # The worker was killed before it could close its record.
             state.update(status="stopped", stop_reason="worker_ended")
         out.append(state)
@@ -99,7 +112,7 @@ def today(repo_root: Path) -> dict[str, Any]:
     now = datetime.now().astimezone()
     spend = _spent_since(Path(repo_root) / "data", now.replace(hour=0, minute=0, second=0, microsecond=0),
                          int(now.timestamp() // 60))
-    limit = min(study["cap_usd"] for study in definitions())
+    limit = daily_limit.read(Path(repo_root) / "data")
     return {"spent_usd": spend["total_usd"], "limit_usd": limit, "spend": spend,
             "reached": limit - spend["total_usd"] < _MIN_LEFT_USD}
 
@@ -125,15 +138,17 @@ def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
 
 
 def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
-    running = _running(registry)
-    found = records(repo_root, running=running)
+    jobs = _running(registry)
+    found = records(repo_root, running={job.get("study") for job in jobs})
     return {
-        "running": running,
+        "running": bool(jobs),
         "day": today(repo_root),
         "studies": [{**{key: study.get(key) for key in (
-                         "id", "title", "asks", "cap_usd", "estimate_usd", "waits_for")},
+                         "id", "title", "asks", "estimate_usd", "waits_for")},
                      "steps": [{key: step.get(key) for key in ("title", "group")} for step in study["steps"]],
                      "ready": ready(study),
+                     # One study at a time per area.
+                     "blocked": _in_the_way(study, jobs),
                      "resume": _resumable(study, found)}
                     for study in definitions()],
         "records": found,
@@ -158,7 +173,7 @@ def _manifest(step: dict[str, Any]) -> Path:
 def reading(repo_root: Path, token: str) -> dict[str, Any]:
     """One reading of a listed study, answer by answer. Benchmark images are never listed, and
     final ones only once their reading is complete."""
-    listed = {item["id"]: (item["kind"], step) for state in records(repo_root, running=True)
+    listed = {item["id"]: (item["kind"], step) for state in records(repo_root, running=())
               for step in state["steps"] for part in (step, *step.get("earlier_tries", []))
               for item in part["records"]}
     kind, step = listed.get(token, ("", {}))
@@ -250,12 +265,12 @@ def start(body: dict[str, Any], registry: Any) -> dict[str, Any]:
         raise APIError(409, "study_not_ready", f"This study waits for {study['waits_for']}.")
     if not ready(study):
         raise APIError(409, "study_not_ready", "The images for this study are not in place yet.")
-    if _running(registry):
-        raise APIError(409, "run_in_flight", "Another experiment is running. Wait for it to finish.")
+    if _in_the_way(study, _running(registry)):
+        raise APIError(409, "run_in_flight", "Another run on this dataset is not finished. Wait for it.")
     if today(registry.repo_root)["reached"]:
         raise APIError(409, "day_limit", "Today's spending limit is reached. It starts again at midnight.")
     resume = body.get("resume")
-    if resume is not None and resume != _resumable(study, records(registry.repo_root, running=False)):
+    if resume is not None and resume != _resumable(study, records(registry.repo_root, running=())):
         raise APIError(409, "not_resumable", "This run cannot go on. Start the study again instead.",
                        details={"field": "resume"})
     return registry.start_study_job(study, resume=resume)

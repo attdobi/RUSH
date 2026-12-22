@@ -25,6 +25,8 @@ A gain can also come from any added rule, or from any second look at an image.
 With ``--controls`` the primary reader reads both: the simple question with a
 neutral rule, and a tree that asks the simple question again wherever the grown
 tree asks something. The graph has to beat the first and the tree the second.
+Two more controls cost nothing and are always there: a lower cutoff for the
+simple question (``--tune-votes``), and one yes in its two readings.
 
 An arm that kept no rule is not read. Images a judge left unanswered are asked
 once more, and count as wrong after that. The record,
@@ -41,6 +43,8 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -56,15 +60,17 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
-from pipeline.experiment import judge_pass, start_empty, start_flag  # noqa: E402
-from pipeline.experiment.spend import Spend, direct_spend  # noqa: E402
+from pipeline.experiment import judge_pass, rule_writer, start_flag  # noqa: E402
+from pipeline.experiment.spend import Spend, direct_runs, direct_spend, tree_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
 from pipeline.providers import kg_label  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
-from pipeline.tree.crank import mint_tree_experiment_id, tree_experiments_root  # noqa: E402
+from pipeline.tree.crank import (  # noqa: E402
+    QUESTION_SHAPES, mint_tree_experiment_id, tree_experiments_root,
+)
 from pipeline.tree.judge_votes import read_votes  # noqa: E402
 from pipeline.tree.model import ROOT_ID, DecisionTree  # noqa: E402
 from pipeline.tree.trace import load_traces  # noqa: E402
@@ -98,8 +104,11 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
     if record.startswith("texp-"):
         folder = tree_experiments_root(ROOT) / record
         state, tree = _read(folder / "experiment.json"), DecisionTree.load(folder / "tree.final.json")
+        # The reader gets each question the way it did while the tree grew.
+        shape = (state.get("config") or {}).get("question_shape", QUESTION_SHAPES[0])
         out = {"kind": "tree", "path": folder / "tree.final.json", "version": tree.version,
-               "learned": tree.n_questions - 1, "fingerprint": tree.fingerprint()}
+               "learned": tree.n_questions - 1, "fingerprint": tree.fingerprint(),
+               "question_shape": shape}
     else:
         state = _read(exp.state_path(ROOT, record))
         folder = _version_dir(ROOT, state["current_version"], area)
@@ -141,6 +150,8 @@ class Reading:
             raise ValueError("the controls are for yes/no tasks")
         if (args.readings > 1 or args.true_rule or args.controls) and args.primary not in self.judges:
             raise ValueError("the primary reader must be one of the judges")
+        if args.best_start is not None and args.best_start not in set(self.judges) - {args.primary}:
+            raise ValueError("--best-start names one of the other judges")
         self.policies = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
         self.scores = self._tuning_scores()
         self.readings: list[tuple[str, str, dict[str, str]]] = []
@@ -157,6 +168,7 @@ class Reading:
             "schema": SCHEMA, "reading_id": reading_id, "area": self.area, "live": self.live,
             "status": "running", "stop_reason": None, "started_at": _now(), "finished_at": None,
             "primary_reader": args.primary, "primary_readings": args.readings,
+            "best_start": args.best_start,
             "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
@@ -205,6 +217,15 @@ class Reading:
     def _paid(self, *flags: str) -> list[str]:
         return ["--live", "--allow-spend", *flags] if self.live else []
 
+    @contextmanager
+    def _counting(self, spend_of: Callable[[], Spend]) -> Iterator[None]:
+        """A reading that is canceled halfway has cost money too. Its answers are not used."""
+        try:
+            yield
+        except Stopped:
+            self.spend.merge(spend_of().block())
+            raise
+
     def _done(self, policy: str, kind: str, ids: list[str], spend: Spend,
               answers: dict[str, dict[str, str]], readers: list[str]) -> None:
         self.spend.merge(spend.block())
@@ -220,10 +241,12 @@ class Reading:
         """These judges on all images, then once more on what a judge left out."""
         guess = FIRST_PASS_USD * len(self.ids) / 1000
         self._left(need=len(readers) * (guess if self.judge_usd is None else self.judge_usd))
-        got = judge_pass.ask(self._call, ROOT, area=self.area, task=self.task, models=readers,
-                             ids=self.ids, manifest=self.args.manifest, version=version,
-                             folder=folder, concurrency=self.args.concurrency, stage="final",
-                             paid=self._paid())
+        got = judge_pass.JudgePass()
+        with self._counting(lambda: got.spend):
+            judge_pass.ask(self._call, ROOT, area=self.area, task=self.task, models=readers,
+                           ids=self.ids, manifest=self.args.manifest, version=version,
+                           folder=folder, concurrency=self.args.concurrency, stage="final",
+                           paid=self._paid(), into=got)
         self.judge_usd = max(self.judge_usd or 0.0, got.spend.split_usd / len(readers))
         self._done(policy, "judges", got.run_ids, got.spend,
                    final.judge_answers(got.votes, self.task), readers)
@@ -236,20 +259,26 @@ class Reading:
         argv = [str(Path(__file__).with_name("run_tree_experiment.py")), "--area", self.area,
                 "--models", ",".join(readers), "--split-plan", str(self.args.split_plan),
                 "--manifest", str(self.args.manifest), "--init-tree", str(policy["path"]),
-                "--k-max", "0", "--experiment-id", key,
+                "--k-max", "0", "--experiment-id", key, "--question-shape", policy["question_shape"],
                 "--concurrency", str(self.args.concurrency)]
         for path in first_answers:
             argv += ["--root-answers", str(path)]
-        code = self._call(argv + self._paid("--max-cost-usd", f"{self._left():.4f}"))
         folder = tree_experiments_root(ROOT) / key
+
+        def paid_for() -> Spend:
+            spend = Spend()
+            for row in tree_spend(folder)["rows"]:
+                spend.add(**{**row, "step": 0, "stage": "final"})
+            return spend
+
+        with self._counting(paid_for):
+            code = self._call(argv + self._paid("--max-cost-usd", f"{self._left():.4f}"))
         if not (folder / "experiment.json").is_file():
             raise Stopped("step_failed")
-        state, spend = _read(folder / "experiment.json"), Spend()
-        for row in state["spend"]["rows"]:
-            spend.add(**{**row, "step": 0, "stage": "final"})
+        state = _read(folder / "experiment.json")
         traces = [folder / t["file"] for t in state.get("traces") or [] if t["role"] == "gate"]
         answers = final.tree_answers((r for path in traces for r in load_traces(path)), self.task)
-        self._done(policy["name"], "tree", [key], spend, answers, readers)
+        self._done(policy["name"], "tree", [key], paid_for(), answers, readers)
         if code or state["status"] != "completed":
             raise Stopped(state["status"] if state["status"].startswith("stopped") else "step_failed")
 
@@ -258,10 +287,9 @@ class Reading:
     def _rule(self, name: str, version: str, rule: str) -> dict:
         """One rule in the form of a rule that a graph has learned."""
         base = _version_dir(ROOT, "v0.0", self.area)
-        parse = start_flag.parse if self.area == start_flag.AREA else start_empty.parse
-        files, _, _ = parse(json.dumps({"summary": "Written by hand for the final reading.",
-                                        "title": "Written rule", "rule": rule,
-                                        "polarity": "positive"}), base_dir=base)
+        files, _, _ = rule_writer.RuleWriter(self.area).parse(json.dumps({
+            "summary": "Written by hand for the final reading.", "title": "Written rule",
+            "rule": rule, "favors": rule_writer.SEVERAL}), base_dir=base)
         folder = exp.materialize_candidate(base_dir=base, out_dir=self.folder / version,
                                            files=files, removed=[])
         self.state["written"][name] = rule
@@ -282,7 +310,8 @@ class Reading:
         path = self.folder / "asked-again.json"
         control.save(path)
         self.state["written"][final.ASKED_AGAIN] = question
-        return {"name": final.ASKED_AGAIN, "kind": "tree", "path": path}
+        return {"name": final.ASKED_AGAIN, "kind": "tree", "path": path,
+                "question_shape": grown["question_shape"]}
 
     def _written(self, grown: list[dict]) -> list[dict]:
         out = []
@@ -305,10 +334,14 @@ class Reading:
                 "--apis", ",".join(self.apis), "--sets", "validation", "--out-dir", str(out)]
         if folder is not None:
             argv += ["--policy-dir", str(folder)]
-        code = self._call(argv + (self._paid("--max-cost-usd", f"{self._left():.4f}")
-                                  or ["--dry-run"]))
-        folders = [p for p in sorted(out.glob("zs-*"))
-                   if p.name not in before and (p / "calls.jsonl").is_file()]
+
+        def written() -> list[Path]:
+            return direct_runs(out, before=before, images=self.truth)
+
+        with self._counting(lambda: direct_spend(written(), stage="final")):
+            code = self._call(argv + (self._paid("--max-cost-usd", f"{self._left():.4f}")
+                                      or ["--dry-run"]))
+        folders = written()
         calls = [json.loads(line) for p in folders
                  for line in (p / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
         self._done(policy, "direct", [p.name for p in folders], direct_spend(folders, stage="final"),
@@ -331,7 +364,8 @@ class Reading:
             self.truth, self.readings, task=self.task, primary=self.args.primary, tuned=tuned,
             grew={p["name"]: p["learned"] > 0 for p in self.policies}, requests=self.requests,
             # The hidden-rule test asks only whether anything was learned.
-            max_loss=1.0 if self.area == FLAG_POLICY_AREA else MAX_LOSS))
+            max_loss=1.0 if self.area == FLAG_POLICY_AREA else MAX_LOSS,
+            best_start=self.args.best_start))
         self.state["cost_usd_total"] = round(self.spend.split_usd, 6)
         self.state["spend"] = self.spend.block()
         self._save("final.json", json.dumps(self.state, indent=1))
@@ -361,8 +395,7 @@ class Reading:
         for policy, who in [*((p, readers) for p in grown), *((p, [self.args.primary]) for p in written)]:
             if policy["kind"] == "graph":
                 self.judges_read(policy["name"], who, policy["version"], policy.get("folder"))
-            elif self.task.positive_class is not None:
-                # A ten-way first question needs a Decisions model.
+            else:
                 self.walk_tree(policy, who, again)
 
     def _read_all(self) -> None:
@@ -438,6 +471,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--controls", action="store_true",
                     help="Yes/no tasks: the primary reader also reads a neutral rule and a tree that "
                          "only repeats the simple question. A grown policy should beat its own.")
+    ap.add_argument("--best-start", metavar="JUDGE", default=None,
+                    help="The judge that did best on the simple question alone on the validation "
+                         "images. The graph and the tree are also compared with its simple question.")
     ap.add_argument("--judges", default=",".join(PANEL))
     ap.add_argument("--apis", default=",".join(DECISIONS))
     ap.add_argument("--concurrency", type=int, default=8)

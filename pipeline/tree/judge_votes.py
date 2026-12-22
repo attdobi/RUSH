@@ -28,6 +28,8 @@ _DRY_RUN = "Deterministic dry-run response"
 # A judge may leave a few images unanswered even when asked twice. More than
 # this share means that a file is missing or belongs to other images.
 MAX_MISSING_SHARE = 0.02
+# Answer, probability, and the judge's short reason.
+FirstAnswer = tuple[str, float | None, str | None]
 
 
 def read_votes(paths: Iterable[Path], *, live: bool) -> list[dict[str, Any]]:
@@ -74,27 +76,31 @@ def drafter_evidence(votes: Sequence[Mapping[str, Any]], fit_ids: Iterable[str]
 
 def root_answers(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str],
                  models: Sequence[str], task: ScoringTask,
-                 max_missing: float = MAX_MISSING_SHARE) -> dict[tuple[str, str], tuple[str, float | None]]:
-    """``{(image_id, judge): (yes or no, P(yes))}`` for the simple yes/no question.
+                 max_missing: float = MAX_MISSING_SHARE) -> dict[tuple[str, str], FirstAnswer]:
+    """``{(image_id, judge): (answer, probability, reason)}`` for the simple question.
 
-    A judge reports confidence in the label it chose, so P(yes) is that
-    confidence for a yes and one minus it for a no. For a missing answer the
-    tree asks that judge the question itself, up to a share of ``max_missing``.
+    The answer is the digit, or yes or no. A judge reports confidence in the
+    label it chose. That is the probability of its digit and of its yes. For a
+    no, P(yes) is one minus it. Up to a share of ``max_missing`` may lack an
+    answer: the tree then asks a yes/no question itself, and leaves a digit
+    undecided.
     """
-    if task.positive_class is None or len(task.classes) != 2:
-        raise ValueError("first answers from judge votes need a yes/no task")
-    out: dict[tuple[str, str], tuple[str, float | None]] = {}
+    out: dict[tuple[str, str], FirstAnswer] = {}
     for vote in votes:
         label, model = vote.get("label"), _common.labeler_id_for(vote)
         if label not in task.classes or model not in models:
             continue
-        yes = label == task.positive_class
-        confidence = _common.optional_confidence(vote.get("confidence"))
-        if confidence is not None and not 0 <= confidence <= 1:
-            confidence = None
+        probability = _common.optional_confidence(vote.get("confidence"))
+        if probability is not None and not 0 <= probability <= 1:
+            probability = None
+        answer = str(label)
+        if task.positive_class is not None:
+            answer = YES if label == task.positive_class else NO
+            if answer == NO and probability is not None:
+                probability = 1 - probability
         out[str(vote["image_id"]), model] = (
-            YES if yes else NO,
-            None if confidence is None else round(confidence if yes else 1 - confidence, 6))
+            answer, None if probability is None else round(probability, 6),
+            vote.get("justification") or None)
     wanted = {(i, m) for i in image_ids for m in models}
     missing = wanted - set(out)
     if len(missing) > max_missing * len(wanted):
@@ -102,4 +108,4 @@ def root_answers(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str]
     return {key: out[key] for key in wanted if key in out}
 
 
-__all__ = ["drafter_evidence", "read_votes", "root_answers"]
+__all__ = ["FirstAnswer", "drafter_evidence", "read_votes", "root_answers"]

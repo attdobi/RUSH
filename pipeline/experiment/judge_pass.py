@@ -47,14 +47,16 @@ def requests_of(ids: Iterable[str]) -> list[list[str]]:
 def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: ScoringTask,
         models: Sequence[str], ids: Sequence[str], manifest: Path, version: str = "v0.0",
         folder: Path | None = None, concurrency: int = 8, stage: str = "start",
-        paid: Sequence[str] = ()) -> JudgePass:
+        paid: Sequence[str] = (), into: JudgePass | None = None) -> JudgePass:
     """``call`` runs one worker. ``missing`` lists the images each judge still has no label for.
 
     ``folder`` holds a policy that is not one of the saved versions. ``version``
     is then only its name. A judge that answered nothing at all is not asked
     again. Something is wrong with it, and a second try would only cost money.
+    ``into`` is filled as the pass goes on, so that a caller whose ``call``
+    raises still knows what was paid.
     """
-    out = JudgePass()
+    out = JudgePass() if into is None else into
     policy = (["--policy-version", version] if folder is None else
               ["--policy-dir", str(folder), "--policy-graph-version-label", f"{area}.{version}"])
     todo = [(list(models), list(ids))]
@@ -62,13 +64,15 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
         for readers, images in todo:
             run_id = mint_run_id()
             out.run_ids.append(run_id)
-            call([SCRIPT, "--area", area, "--models", ",".join(readers),
-                  *policy, "--manifest", str(manifest),
-                  "--sample-ids", ",".join(images), "--prompt-version", BRIEF,
-                  "--batch-size", str(PER_REQUEST), "--concurrency", str(concurrency),
-                  "--run-id", run_id, *paid])
-            for row in judge_rows(root / "data" / "runs" / run_id):
-                out.spend.add(step=0, stage=stage, role="judge", **row)
+            try:
+                call([SCRIPT, "--area", area, "--models", ",".join(readers),
+                      *policy, "--manifest", str(manifest),
+                      "--sample-ids", ",".join(images), "--prompt-version", BRIEF,
+                      "--batch-size", str(PER_REQUEST), "--concurrency", str(concurrency),
+                      "--run-id", run_id, *paid])
+            finally:
+                for row in judge_rows(root / "data" / "runs" / run_id):
+                    out.spend.add(step=0, stage=stage, role="judge", **row)
             for path in vote_files(root, [run_id]):
                 out.votes += exp.load_votes(path.parent)
         answered = {(_common.labeler_id_for(v), str(v["image_id"])) for v in out.votes

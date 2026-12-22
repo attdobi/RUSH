@@ -34,6 +34,7 @@ BETTER, WORSE, NO_ANSWER = "better", "worse", "no answer"
 MAYBE_BETTER, MAYBE_WORSE = "better, not proven", "worse, not proven"
 RATES = ("recall", "fpr")
 _NAMES = {"recall": "recall", "fpr": "FPR"}
+_CHANCE = "the difference could be chance"
 
 Answers = Mapping[str, str | None]
 
@@ -76,6 +77,18 @@ def paired_interval(groups: Iterable[Sequence[float]]) -> tuple[float, float, fl
     spread = math.fsum((math.fsum(group) - len(group) * middle) ** 2 for group in groups)
     half = _Z95 * math.sqrt(spread + 1 + 2 * middle**2) / total
     return moved / n, max(-1.0, middle - half), min(1.0, middle + half)
+
+
+def rate_range(rate: float, n: int) -> list[float]:
+    """Wilson's 95% range for a rate measured on ``n`` images, as ``[low, high]``.
+
+    For the average of several readings ``n`` stays the number of images. Reading
+    the same images again says nothing about other images.
+    """
+    middle = rate + _Z95**2 / (2 * n)
+    half = _Z95 * math.sqrt(rate * (1 - rate) / n + _Z95**2 / (4 * n**2))
+    scale = 1 + _Z95**2 / n
+    return [round(max(0.0, (middle - half) / scale), 6), round(min(1.0, (middle + half) / scale), 6)]
 
 
 def compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence[Answers], *,
@@ -155,6 +168,13 @@ def _sure_gain(row: Mapping[str, Any], sign: int, alpha: float, max_loss: float
     return None
 
 
+def _by_right_answers(gain: float, p: float, alpha: float) -> dict[str, str]:
+    if gain == 0 or p > alpha:
+        return {"verdict": NO_ANSWER, "why": _CHANCE}
+    return ({"verdict": BETTER, "why": "more images right"} if gain > 0
+            else {"verdict": WORSE, "why": "fewer images right"})
+
+
 def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA,
            max_loss: float = MAX_LOSS) -> dict[str, dict[str, Any]]:
     """Give every comparison of one family its verdict, for the ``after`` policy.
@@ -168,9 +188,16 @@ def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA
     Everything else is ``no answer``, with the reason. That includes a trade, in
     which each policy has such a gain over the other. With a ``max_loss`` of 1
     only the p value counts, and there is nothing between a win and no answer.
+
+    Digits are decided on right answers alone, with the same p value. A wrong
+    digit is a miss for one digit and a false alarm for another, so the one
+    count stands for both rates.
     """
     names = list(comparisons)
     adjusted = holm([comparisons[name]["p"] for name in names])
+    if not all(rate in comparisons[name] for name in names for rate in RATES):
+        return {name: {**comparisons[name], "p_adjusted": p, **_by_right_answers(
+            comparisons[name]["gain"], p, alpha)} for name, p in zip(names, adjusted)}
     by_rate = holm([comparisons[name][rate]["p"] for name in names for rate in RATES])
     out: dict[str, dict[str, Any]] = {}
     for at, name in enumerate(names):
@@ -196,7 +223,7 @@ def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA
             why = "the other policy has the better {}, and its {} stayed inside the tolerance on average".format(
                 *(_NAMES[rate] for rate in theirs))
         elif not sure:
-            verdict, why = NO_ANSWER, "the difference could be chance"
+            verdict, why = NO_ANSWER, _CHANCE
         else:
             verdict, why = NO_ANSWER, "one rate improved while the other may have slipped too far"
         out[name] = {**row, "verdict": verdict, "why": why}
@@ -204,4 +231,4 @@ def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA
 
 
 __all__ = ["ALPHA", "MAX_LOSS", "BETTER", "MAYBE_BETTER", "MAYBE_WORSE", "WORSE", "NO_ANSWER",
-           "compare", "decide", "flip_p", "holm", "paired_interval"]
+           "compare", "decide", "flip_p", "holm", "paired_interval", "rate_range"]

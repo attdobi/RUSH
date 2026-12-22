@@ -1,4 +1,9 @@
-"""Start with one task node. A retained digit pair adds one boundary under the root."""
+"""The digit graph's root.
+
+``rule_writer`` drafts the rules of every area. ``SYSTEM`` and ``parse``, where each rule is a
+boundary between two digits, are what the digit studies before 22 December 2026 used. Their
+audits still read them.
+"""
 from __future__ import annotations
 
 import json
@@ -60,7 +65,7 @@ def _fields(raw: str, reserved):
     if not isinstance(doc, dict) or doc.keys() != fields.keys():
         raise ValueError(REPAIR)
     ids = {i for i in reserved if isinstance(i, str) and i}
-    if problem := reply_problem(doc, fields, area="MNIST_Digits", reserved=ids):
+    if problem := reply_problem(doc, fields, reserved=ids):
         raise ValueError(f"{problem}. {REPAIR}")
     pair, title, summary, rule = (doc[k].strip() for k in fields)
     if (not re.fullmatch("[0-9]{2}", pair) or pair[0] >= pair[1]

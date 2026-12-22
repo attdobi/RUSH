@@ -14,11 +14,12 @@ from tests.test_tree_crank import _crank, _scripted_drafter, _world
 
 DIGITS = tuple("0123456789")
 ROUTERS = ["decisions/gpt-6-luna", "decisions/gemini-decision-2"]
+JUDGE = "anthropic/claude-haiku-5-5-low"
 QUESTION = "Does the ink form a closed loop?"
 
 
-def _study(tmp_path, strategy, models=ROUTERS, **settings):
-    plan, truth, images = _world(classes=DIGITS, dev=30, fit_n=100, gate_n=100,
+def _study(tmp_path, strategy, models=ROUTERS, n=100, **settings):
+    plan, truth, images = _world(classes=DIGITS, dev=max(30, n // 5), fit_n=n, gate_n=n,
                                  validation_n=20, area="MNIST_Digits")
     plan["development_only"] = True
     for sealed in plan["validation_ids"]:
@@ -32,7 +33,7 @@ def _study(tmp_path, strategy, models=ROUTERS, **settings):
                   routers=[FakeRouter(m, strategy=respond) for m in models],
                   drafter=_scripted_drafter(QUESTION), task=MNIST_MULTICLASS,
                   init_tree=cli.simple_mnist_tree(), models=models, candidates=1,
-                  k_max=1, batch_n=100, min_leaf=3, drafter_feedback="on",
+                  k_max=1, batch_n=n, min_leaf=3, drafter_feedback="on",
                   examples_mode="contrast", **settings)
 
 
@@ -170,9 +171,63 @@ def test_live_preflight_limits_the_router_and_seed(tmp_path):
     cfg.max_leaves = 9
     with pytest.raises(ValueError, match="ten leaves"):
         cfg.validate_start(MNIST_MULTICLASS, root)
-    with pytest.raises(ValueError, match="Decisions routers"):
-        cli.starting_tree(cli.parse_args([*flags, "--models", "openai/gpt-6-luna-low"]))
+    # A chat judge brings its digits along. The tree never asks it to choose one.
+    judge = [*flags, "--models", JUDGE]
+    for refused in (judge, [*judge, "--question-shape", "judge"]):
+        with pytest.raises(ValueError, match="--root-answers"):
+            cli.starting_tree(cli.parse_args(refused))
+    brought = cli.parse_args([*judge, "--question-shape", "judge", "--root-answers", "votes"])
+    assert cli.starting_tree(brought)[1] == "simple_prompt"
     path = tmp_path / "input.json"
     root.split_leaf("r.0", question=QUESTION, yes_label="0", no_label="1").save(path)
     with pytest.raises(ValueError, match="complete MNIST"):
         cli.starting_tree(cli.parse_args([*flags, "--init-tree", str(path)]))
+
+
+def _judged(tmp_path, lost=(), **settings):
+    """A judge read every 0 as a 1 in all three of its own passes, and one 2 as a 3 only once."""
+    crank = _study(tmp_path, planted, models=[JUDGE], n=300, question_shape="judge", sum_readings=True,
+                   training_screen="on", **settings)
+    ids = [*crank.fit_pool, *crank.gate_ids]
+    once = next(i for i in crank.gate_ids if crank.truth[i] == "2")
+
+    def votes(reading):
+        return {(i, JUDGE): ("3" if i == once and reading == 0 else "1" if crank.truth[i] == "0"
+                             else crank.truth[i], .9, f"stroke seen in {i}")
+                for i in ids if i not in lost}
+
+    crank._root_answers = votes(0)
+    crank._first_answers = {store: votes(n + 1) for n, store in enumerate(crank._further)}
+    return crank, crank.run()
+
+
+def test_a_chat_judge_starts_from_its_own_digits_and_reads_the_questions_in_tens(tmp_path):
+    crank, state = _judged(tmp_path)
+    assert state["status"] == "completed" and state["n_accepted"] == 1, state.get("error")
+    assert crank.tree.node("r.1").question == QUESTION
+    assert [c["validation_panel"]["correct"] for c in state["cycles"]] == [269, 299]
+    rows = [json.loads(line) for line in (tmp_path / "run/answers.jsonl").read_text().splitlines()]
+    root = crank.tree.node("r").question_id
+    # The first step is the judge's own answer, with its reason, at no cost.
+    first = [r for r in rows if r["question_id"] == root]
+    assert len(first) == 600 and {r["source"] for r in first} == {"judge_votes"}
+    assert first[0]["reason"].startswith("stroke seen") and not any(r["cost_usd"] for r in first)
+    # Only images that the judge read as a 1 get the question, in requests of ten.
+    asked = {r["image_id"]: r for r in rows if r["question_id"] != root}
+    assert {crank.truth[i] for i in asked} == {"0", "1"}
+    assert {r["n_images_in_call"] for r in asked.values()} == {10}
+    calls = [json.loads(line) for line in (tmp_path / "run/calls.jsonl").read_text().splitlines()]
+    assert not any(root in c.get("question_ids", []) for c in calls)
+    walk = trace.load_traces(tmp_path / "run" / state["traces"][-1]["file"])
+    zero = next(r for r in walk if r["truth"] == "0")
+    assert [s["branch"] for s in zero["path"]] == ["1", "yes"] and zero["label"] == "0"
+    assert zero["path"][0]["branch_confidence"] == .9 and zero["path"][0]["reason"]
+
+
+def test_a_digit_the_judge_never_gave_stays_undecided(tmp_path):
+    probe = _study(tmp_path / "probe", planted, models=[JUDGE], n=300)
+    lost = {next(i for i in probe.gate_ids if probe.truth[i] == "5"), probe.fit_pool[0]}
+    _, state = _judged(tmp_path, lost)
+    assert state["status"] == "completed", state.get("error")
+    assert [(c["validation_panel"]["correct"], c["validation_panel"]["undecided"])
+            for c in state["cycles"]] == [(268, 1), (298, 1)]

@@ -78,11 +78,7 @@ def test_messages_without_the_new_arguments_are_what_they_were() -> None:
 
 def test_any_feedback_argument_adds_its_key_and_the_guidance() -> None:
     args = _message_args()
-    plain = drafter_system_prompt(area="Generative_AI", max_candidates=3, feedback=True)
-    # With feedback on, the hint list no longer suggests an image-file cue
-    # the parser would refuse.
-    assert "compression blocks" in drafter_system_prompt(area="Generative_AI", max_candidates=3)
-    assert "compression blocks" not in plain
+    plain = drafter_system_prompt(area="Generative_AI", max_candidates=3)
     for key, value in (
         ("gate_context", {"rule": "a rule", "current_fpr": 0.1}),
         ("tried_questions", [{"question": "Q?", "separation": 0.05}]),
@@ -471,16 +467,6 @@ def test_estimate_counts_one_candidate_call_per_image_and_round(tmp_path: Path) 
     assert "candidate_batching" not in one["assumptions"]
     # Up to candidates + carry_over questions ride in one candidate call.
     assert "up to 4 questions" in many["assumptions"]["candidate_batching"]
-
-
-def test_digits_feedback_guidance_talks_about_strokes_not_files():
-    from pipeline.tree.drafter_quality import (
-        DRAFTER_FEEDBACK_GUIDANCE, DRAFTER_FEEDBACK_GUIDANCE_DIGITS, feedback_guidance)
-
-    assert feedback_guidance("MNIST_Digits") == DRAFTER_FEEDBACK_GUIDANCE_DIGITS
-    assert feedback_guidance("Generative_AI") == DRAFTER_FEEDBACK_GUIDANCE
-    assert "loops" in DRAFTER_FEEDBACK_GUIDANCE_DIGITS
-    assert "averaged over the classes" in DRAFTER_FEEDBACK_GUIDANCE_DIGITS
 
 
 def test_digits_gate_rule_text_has_no_trust_and_safety_sentence():

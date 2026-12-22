@@ -176,6 +176,17 @@ def test_digits_have_counts_and_no_rates():
     assert row["fixed"] == 1 and row["missing_before"] == 1 and "recall" not in row
 
 
+def test_digits_are_decided_on_right_answers():
+    truth = {f"d{i}": "3" for i in range(20)}
+    right, wrong = dict(truth), dict.fromkeys(truth, "5")
+    rows = v.decide({name: v.compare(truth, [before], [after], positive=None) for name, before, after in (
+        ("up", wrong, right), ("down", right, wrong), ("same", right, right),
+        ("one image", {**right, "d0": "5"}, right))})
+    assert [r["verdict"] for r in rows.values()] == [v.BETTER, v.WORSE, v.NO_ANSWER, v.NO_ANSWER]
+    # Corrected for the size of the family, as for yes/no questions.
+    assert rows["up"]["p_adjusted"] == pytest.approx(4 * rows["up"]["p"])
+
+
 def test_holm():
     assert v.holm([.01, .04, .03]) == pytest.approx([.03, .06, .06])
     assert v.holm([]) == []

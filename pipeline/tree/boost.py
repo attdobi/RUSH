@@ -756,6 +756,8 @@ BOOST_DRAFTER_SYSTEM_PROMPT = (
     "code adds up the points, so a question only helps if a careful reader "
     "with no expert knowledge would answer it the same way every time.\n"
     "\n"
+    "The labels answer one task. This is all the judges are told about it: {task}\n"
+    "\n"
     "You are given the HARD images: the training images the current rules "
     "score most wrongly (largest residual), with their true labels and the "
     "current probability of the positive class, and a few EASY images the "
@@ -777,7 +779,6 @@ BOOST_DRAFTER_SYSTEM_PROMPT = (
     "- Do not repeat or paraphrase a question already in the policy or "
     "already tried.\n"
     "- General, not per-image: never describe one specific example.\n"
-    "{area_guidance}"
     "\n"
     "Return JSON only, no prose and no markdown fences:\n"
     "{{\"candidates\": [{{\"question\": \"...?\", \"rationale\": \"one "
@@ -786,11 +787,9 @@ BOOST_DRAFTER_SYSTEM_PROMPT = (
 
 
 def boost_drafter_system_prompt(*, area: str, max_candidates: int) -> str:
-    from pipeline.tree.drafter import GENAI_QUESTION_GUIDANCE, MNIST_QUESTION_GUIDANCE
+    from pipeline.providers.kg_label import task_of
 
-    guidance = MNIST_QUESTION_GUIDANCE if area == "MNIST_Digits" else GENAI_QUESTION_GUIDANCE
-    return BOOST_DRAFTER_SYSTEM_PROMPT.format(max_candidates=max_candidates,
-                                              area_guidance=guidance)
+    return BOOST_DRAFTER_SYSTEM_PROMPT.format(max_candidates=max_candidates, task=task_of(area))
 
 
 def build_boost_messages(

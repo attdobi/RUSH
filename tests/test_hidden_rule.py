@@ -1,4 +1,4 @@
-"""Digits flagged by a rule no judge is told. No paid calls."""
+"""The stopped hidden-rule test, and a third area for the shared loop. No paid calls."""
 import json
 import shutil
 from collections import Counter
@@ -10,13 +10,14 @@ import pytest
 
 from pipeline.draft_validation import sync_declared_edges, validate_candidate
 from pipeline.experiment import start_flag
+from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.experiment.split_plan import load_split_plan
 from pipeline.manifest import load_policy_markdown, load_records
 from pipeline.providers import kg_label
 from pipeline.providers.decisions import zero_shot_question
 from pipeline.providers.ontology import get_ontology
 from pipeline.scoring.tasks import FLAG_BINARY, task_for_area
-from pipeline.tree.drafter import drafter_system_prompt, label_leak_reason
+from pipeline.tree.drafter import label_leak_reason
 from scripts import build_hidden_rule as build
 from scripts import run_experiment as graph_cli
 from scripts import run_tree_experiment as tree_cli
@@ -29,7 +30,7 @@ AREA = start_flag.AREA
 def reply(**changes):
     return json.dumps({"summary": "Three digits are flagged.", "title": "Flagged digits",
                        "rule": "Flag the digits 3, 5 and 8 unless the strokes are thick.",
-                       "polarity": "positive", **changes})
+                       "favors": "flag", **changes})
 
 
 def test_every_reader_gets_the_same_question():
@@ -42,7 +43,8 @@ def test_every_reader_gets_the_same_question():
 
 
 def test_a_rule_that_names_digits_joins_the_graph(tmp_path):
-    files, removed, _ = start_flag.parse(reply(), base_dir=SEED)
+    parse = RuleWriter(AREA).parse
+    files, removed, _ = parse(reply(), base_dir=SEED)
     assert list(files) == ["FD.learned.rule_001.md"]
     assert validate_candidate(base_dir=SEED, files=files, removed=removed) == []
     grown = shutil.copytree(SEED, tmp_path / "grown")
@@ -52,16 +54,14 @@ def test_a_rule_that_names_digits_joins_the_graph(tmp_path):
     policy = load_policy_markdown(grown)
     assert kg_label.brief_prompt(policy, area=AREA)[1] == (
         start_flag.QUESTION + "\n\nRules\n- " + json.loads(reply())["rule"])
-    assert list(start_flag.parse(reply(), base_dir=grown)[0]) == ["FD.learned.rule_002.md"]
+    assert list(parse(reply(), base_dir=grown)[0]) == ["FD.learned.rule_002.md"]
     with pytest.raises(ValueError):
-        start_flag.parse(reply(rule="Flag hr1_training_001."), base_dir=SEED, reserved=["hr1_training_001"])
+        parse(reply(rule="Flag hr1_training_001."), base_dir=SEED, reserved=["hr1_training_001"])
     with pytest.raises(ValueError):
         kg_label.check_start(load_policy_markdown(REPO / "policy-graph/Generative_AI/v0.0"), AREA)
 
 
-def test_both_drafters_get_the_same_task_and_may_name_digits():
-    assert start_flag.TASK in start_flag.SYSTEM
-    assert start_flag.TASK in drafter_system_prompt(area=AREA, max_candidates=1)
+def test_a_question_may_name_digits_but_not_the_label():
     ask = dict(area=AREA, classes=FLAG_BINARY.classes)
     assert label_leak_reason("Is the digit a 3, a 5 or an 8 drawn with thin strokes?", **ask) is None
     assert label_leak_reason("Would this digit be flagged?", **ask)

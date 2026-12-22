@@ -1,4 +1,8 @@
-"""Grow a GenAI graph with no seed rules. Only the program writes node metadata."""
+"""The photo graph's root, and the checks and node format every learned rule shares.
+
+``rule_writer`` drafts the rules of every area. ``SYSTEM`` and ``parse`` are what the photo
+studies before 22 December 2026 used. Their audits still read them.
+"""
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -63,28 +67,27 @@ _FILE = re.compile(
     r"\bsquare[ -](?:frame|framing|image|crop|format|canvas|photo|picture)s?\b|"
     r"\b(?:frame|image|photo|picture|crop|canvas)s?\s+(?:is|are)\s+(?:a\s+)?square\b|\b1\s*:\s*1\b", re.I,
 )
-# The hidden-rule digits are all cut the same way, so no word about the file can give a label away.
-_FILE_WORDS_ALLOWED = ("Flagged_Digits",)
 
 
-def wording_problem(text: str, *, area: str) -> str | None:
-    """Why a graph rule or a tree question may not say this, or ``None``. Both arms use it."""
+# Both drafters are told this. A rule has to name the label it decides for, a question must not:
+# in a tree the answer's branch does that.
+NAMING_LABELS = "Say what to look for in the image. The name of a label is no evidence."
+
+
+def wording_problem(text: str) -> str | None:
+    """Why a graph rule or a tree question may not say this, or ``None``. The same in every area."""
+    from pipeline.tree.drafter_quality import format_cue_reason
+
     if _HANDLE.search(text):
         return "it names a single image or node"
     if found := _MARKUP.search(text):
         return f"it uses {found[0]!r}, and only plain sentences are allowed"
-    if area in _FILE_WORDS_ALLOWED:
-        return None
     if found := _FILE.search(text):
         return f"it says {found[0]!r}. Describe what the image shows, not its file or its batch"
-    if area == "Generative_AI":
-        from pipeline.tree.drafter_quality import format_cue_reason
-
-        return format_cue_reason(text)
-    return None
+    return format_cue_reason(text)
 
 
-def reply_problem(doc: dict[str, str], limits: dict[str, int], *, area: str,
+def reply_problem(doc: dict[str, str], limits: dict[str, int], *,
                   reserved: Iterable[str] = ()) -> str | None:
     """What is wrong with the fields of a draft, in words its writer can act on.
 
@@ -103,32 +106,12 @@ def reply_problem(doc: dict[str, str], limits: dict[str, int], *, area: str,
     if any(i.casefold() in text.casefold() for i in reserved for text in prose.values()):
         return "it names a single image"
     return next((f"in the {key}, {why}" for key, text in prose.items()
-                 if (why := wording_problem(text, area=area))), None)
+                 if (why := wording_problem(text))), None)
 
 
-def parse(raw: str, *, base_dir: Path, reserved: Iterable[str] = (), prefix: str = "GA",
-          area: str = "Generative_AI") -> tuple[dict[str, str], list[str], dict]:
-    """Validate one addition in memory. No writer-supplied filename or frontmatter.
-
-    ``prefix`` starts the node IDs of ``area``.
-    """
-    try:
-        doc = json.loads(raw, object_pairs_hook=rule_focus._object)
-    except (TypeError, ValueError, RecursionError):
-        raise ValueError(REPAIR) from None
-    limits = {"summary": 140, "title": 80, "rule": 750, "polarity": 8}
-    if not isinstance(doc, dict) or doc.keys() != limits.keys():
-        raise ValueError(REPAIR)
-    ids = {i for i in reserved if isinstance(i, str) and i}
-    problem = reply_problem(doc, limits, area=area, reserved=ids)
-    if not problem and doc["polarity"].strip() not in ("positive", "negative"):
-        problem = "polarity must be positive or negative"
-    if not problem and not doc["title"].strip()[0].isalpha():
-        problem = "the title must start with a letter"
-    if problem:
-        raise ValueError(f"{problem}. {REPAIR}")
-    summary, title, rule, polarity = (doc[k].strip() for k in limits)
-
+def add_rule(*, base_dir: Path, prefix: str, area: str, summary: str, title: str, rule: str,
+             polarity: str, reserved: Iterable[str] = ()) -> tuple[dict[str, str], list[str], dict]:
+    """One more learned rule under the root of ``area``. Only the program writes its metadata."""
     existing = {path.name.casefold() for path in base_dir.glob("*.md")}
     start = prefix.casefold()
     if f"{start}.root.md" not in existing or any(
@@ -162,4 +145,26 @@ canonical_examples: []
 {rule}
 """
     proposal = {"summary": summary, "files": [{"path": key + ".md", "change": "added", "content": content}]}
-    return rule_focus.parse_rule(json.dumps(proposal), base_dir=base_dir, reserved=ids)
+    return rule_focus.parse_rule(json.dumps(proposal), base_dir=base_dir, reserved=reserved)
+
+
+def parse(raw: str, *, base_dir: Path, reserved: Iterable[str] = ()
+          ) -> tuple[dict[str, str], list[str], dict]:
+    """Validate one addition in memory. No writer-supplied filename or frontmatter."""
+    try:
+        doc = json.loads(raw, object_pairs_hook=rule_focus._object)
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError(REPAIR) from None
+    limits = {"summary": 140, "title": 80, "rule": 750, "polarity": 8}
+    if not isinstance(doc, dict) or doc.keys() != limits.keys():
+        raise ValueError(REPAIR)
+    ids = {i for i in reserved if isinstance(i, str) and i}
+    problem = reply_problem(doc, limits, reserved=ids)
+    if not problem and doc["polarity"].strip() not in ("positive", "negative"):
+        problem = "polarity must be positive or negative"
+    if not problem and not doc["title"].strip()[0].isalpha():
+        problem = "the title must start with a letter"
+    if problem:
+        raise ValueError(f"{problem}. {REPAIR}")
+    return add_rule(base_dir=base_dir, prefix="GA", area="Generative_AI", reserved=ids,
+                    **{key: doc[key].strip() for key in limits})

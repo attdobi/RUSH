@@ -8,10 +8,11 @@ import pytest
 from pipeline.experiment import final_reading as final
 from pipeline.experiment import judge_pass
 from pipeline.experiment import start_flag
+from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.manifest import load_policy_markdown
 from pipeline.providers import kg_label
-from pipeline.experiment.spend import Spend
 from pipeline.experiment.split_plan import plan_fingerprint, plan_summary
+from pipeline.experiment.verdict import rate_range
 from pipeline.scoring.tasks import FLAG_BINARY, MNIST_MULTICLASS
 from pipeline.scoring.thresholds import pick_recall_fpr_cut
 from pipeline.tree.model import DecisionTree
@@ -63,11 +64,64 @@ def test_a_row_is_the_average_of_its_readings():
     assert (simple["readings"], simple["right_each"], simple["right"], simple["recall"]) == (2, [4, 3], 4, .75)
     assert graph["right_each"] == [4, 4]
     assert (simple["recall_each"], simple["fpr_each"]) == ([1, .5], [0, 0])
+    # How often the reader gave the same answer both times.
+    assert (simple["same_every_time"], graph["same_every_time"]) == (3, 4)
     asked = out["comparisons"][LUNA]["graph against simple question"]
     assert (asked["readings"], asked["fixed"], asked["broken"], asked["gain"]) == (2, 1, 0, .5)
     # Stopped after the first graph reading: one reading of each is compared.
     asked = final.summarize(truth, once + again[:1], task=FLAG_BINARY)["comparisons"][LUNA]
     assert asked["graph against simple question"]["readings"] == 1
+
+
+def test_rates_come_with_their_range():
+    assert rate_range(3 / 100, 100) == [pytest.approx(.0103, abs=1e-4), pytest.approx(.0845, abs=1e-4)]
+    assert rate_range(15 / 500, 500) == [pytest.approx(.0183, abs=1e-4), pytest.approx(.0489, abs=1e-4)]
+    assert rate_range(0, 500)[0] == 0 and rate_range(0, 500)[1] == pytest.approx(.0076, abs=1e-4)
+    assert rate_range(1, 50)[1] == 1
+    truth = {f"p{i}": "flag" for i in range(50)} | {f"n{i}": "no_flag" for i in range(100)}
+    wrong = {i: "flag" if i in ("n1", "n2", "n3") else label for i, label in truth.items()}
+    # Five readings of 100 images are still 100 images.
+    row = final.average([wrong] * 5, truth, FLAG_BINARY)
+    assert row["fpr"] == .03 and row["fpr_range"] == rate_range(.03, 100)
+    assert row["recall_range"] == rate_range(1, 50)
+    digits = final.average([{"a": "3"}], {"a": "3", "b": "5"}, MNIST_MULTICLASS)
+    assert digits["recall_range"] is digits["fpr_range"] is digits["same_every_time"] is None
+
+
+def test_asking_twice_is_a_control_that_costs_nothing():
+    truth = {"a": "flag", "b": "flag", "c": "no_flag", "d": "no_flag", "e": "flag"}
+    once = {"a": "flag", "b": "no_flag", "c": "no_flag", "d": "no_flag"}
+    again = {"a": "no_flag", "b": "flag", "c": "flag", "d": "no_flag"}
+    # One yes is enough. An image without any answer stays without one.
+    assert final.one_yes(once, again, FLAG_BINARY) == {
+        "a": "flag", "b": "flag", "c": "flag", "d": "no_flag"}
+    assert final.one_yes({}, {"d": "no_flag"}, FLAG_BINARY) == {"d": "no_flag"}
+    readings = [(policy, reader, answers) for reader in (LUNA, HAIKU) for policy, answers in (
+        (final.SIMPLE, once), (final.SIMPLE_AGAIN, again), ("tree", truth))] * 2
+    out = final.summarize(truth, readings, task=FLAG_BINARY, primary=LUNA)
+    (row,) = [r for r in out["results"] if r["policy"] == final.TWICE]
+    assert (row["reader"], row["readings"], row["caught"], row["false_alarms"]) == (LUNA, 2, 2, 1)
+    assert list(out["against_asked_twice"]) == ["tree"]
+    assert (out["against_asked_twice"]["tree"]["fixed"], out["against_asked_twice"]["tree"]["broken"]) == (2, 0)
+    assert list(out["controls_against_simple"]) == [final.TWICE]
+    digits = final.summarize({"a": "3"}, [(p, LUNA, {"a": "3"}) for p in (final.SIMPLE, final.SIMPLE_AGAIN)],
+                             task=MNIST_MULTICLASS, primary=LUNA)
+    assert "against_asked_twice" not in digits and len(digits["results"]) == 2
+
+
+def test_digits_get_verdicts_and_a_comparison_with_the_best_model():
+    truth = {f"d{i}": str(i % 10) for i in range(40)}
+    wrong = dict.fromkeys(truth, "x")
+    readings = [(final.SIMPLE, HAIKU, wrong), (final.SIMPLE_AGAIN, HAIKU, wrong),
+                (final.GRAPH, HAIKU, truth), (final.TREE, HAIKU, wrong),
+                (final.SIMPLE, LUNA, truth), (final.SIMPLE_AGAIN, LUNA, truth)]
+    out = final.summarize(truth, readings, task=MNIST_MULTICLASS, primary=HAIKU, best_start=LUNA)
+    assert {name: row["verdict"] for name, row in out["verdicts"].items()} == {
+        "graph against simple question": "better", "tree against simple question": "no answer",
+        "graph against tree": "better"}
+    # Learning closed the gap to the best model, or it did not.
+    assert {arm: (row["right_before"], row["verdict"]) for arm, row in out["against_best_start"].items()} == {
+        "graph": (40, "no answer"), "tree": (40, "worse")}
 
 
 def test_a_judges_changes_count_by_request_and_the_question_is_checked_against_itself():
@@ -111,20 +165,21 @@ def world(tmp_path, monkeypatch):
     graphs = tmp_path / "policy-graph" / AREA
     shutil.copytree(cli.ROOT / "policy-graph" / AREA / "v0.0", graphs / "v0.0")
     shutil.copytree(graphs / "v0.0", graphs / "v1.1")
-    files, _, _ = start_flag.parse(json.dumps(dict(
-        summary="Odd.", title="Odd digits", rule="Flag an odd digit.", polarity="positive")),
+    files, _, _ = RuleWriter(AREA).parse(json.dumps(dict(
+        summary="Odd.", title="Odd digits", rule="Flag an odd digit.", favors="flag")),
         base_dir=graphs / "v0.0")
     for name, text in files.items():
         (graphs / "v1.1" / name).write_text(text)
     grown = dict(area=AREA, status="completed", split_plan=plan_summary(plans["validation"]))
 
-    def growth(version="v1.1", split=True, **changed):
+    def growth(version="v1.1", split=True, tree_config=None, **changed):
         folder = tmp_path / "data/experiments/exp-20261222T000000-aaaaaa"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "experiment.json").write_text(json.dumps({**grown, "current_version": version, **changed}))
         folder = tmp_path / "data/tree-experiments/texp-20261222T000000-aaaaaa"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "experiment.json").write_text(json.dumps(grown))
+        (folder / "experiment.json").write_text(json.dumps({**grown, **({"config": tree_config}
+                                                                       if tree_config else {})}))
         tree = simple_binary_tree(AREA)
         if split:
             tree = tree.split_leaf("r.n", question="Is it odd?", yes_label="flag", no_label="no_flag")
@@ -133,7 +188,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     monkeypatch.setattr(cli.signal, "signal", lambda *_: None)
     calls = []
-    script = {"dropped": 0}
+    script = {"dropped": 0, "canceled_at": None}
 
     def arg(argv, name):
         return argv[argv.index(name) + 1] if name in argv else None
@@ -164,10 +219,10 @@ def world(tmp_path, monkeypatch):
             (folder / "traces/gate-t0.jsonl").write_text("".join(json.dumps(dict(
                 image_id=i, model_id=m, label=answer(i, int(i[-2:]) < 75), n_defaulted=0, path=[]))
                 + "\n" for m in models for i in ids["final"]))
-            spend = Spend()
-            spend.add(step=0, stage="start", role="router", model_id=models[0], cost_usd=.2)
+            (folder / "calls.jsonl").write_text(json.dumps(dict(
+                phase="gate", k=0, model_id=models[0], cost_usd=.2)) + "\n")
             (folder / "experiment.json").write_text(json.dumps(dict(
-                status="completed", spend=spend.block(),
+                status="completed", cost_usd_total=.2,
                 traces=[dict(role="gate", file="traces/gate-t0.jsonl")])))
         else:
             for api in models:
@@ -176,6 +231,8 @@ def world(tmp_path, monkeypatch):
                 (folder / "calls.jsonl").write_text("".join(json.dumps(dict(
                     api=api, image_id=i, cost_usd=.001, input_tokens=9,
                     pred_plain_rule=answer(i, "--policy-dir" in argv))) + "\n" for i in ids["final"]))
+        if len(calls) == script["canceled_at"]:
+            raise cli.Stopped("canceled")
         return 0
 
     monkeypatch.setattr(cli.Reading, "_call", call)
@@ -228,7 +285,7 @@ def test_a_completed_reading_keeps_every_answer(world):
     assert saved["schema"] == "rush.final-answers/1"
     assert len(saved["images"]) == len(saved["truth"]) == N
     rows = {(r["policy"], r["reader"]): r["right_each"] for r in state["results"]
-            if r["policy"] != final.TUNED}
+            if r["policy"] not in (final.TUNED, final.TWICE)}
     columns = {}
     for c in saved["columns"]:
         columns.setdefault((c["policy"], c["reader"]), []).append(
@@ -243,7 +300,7 @@ def test_the_primary_reader_reads_again_and_starts_each_walk_afresh(world):
     readings = {(r["policy"], r["reader"]): r["readings"] for r in state["results"]}
     mine = {policy: n for (policy, reader), n in readings.items() if reader == LUNA}
     assert mine == dict.fromkeys((final.SIMPLE, final.SIMPLE_AGAIN, "graph", "tree", final.TUNED,
-                                  final.TRUE_RULE), 3)
+                                  final.TWICE, final.TRUE_RULE), 3)
     assert {n for (_, reader), n in readings.items() if reader != LUNA} == {1}
     assert all(row["readings"] == 3 for row in state["verdicts"].values())
     assert set(state["verdicts"]) == set(final.MAIN)
@@ -290,13 +347,25 @@ def test_each_arm_has_a_control_that_only_the_primary_reader_reads(world):
     assert state["against_tuned_cutoff"]["graph"]["p_adjusted"] >= state["against_tuned_cutoff"]["graph"]["p"]
     # What the controls reach alone, so that a gain can be set beside it.
     assert {name: row["verdict"] for name, row in state["controls_against_simple"].items()} == {
-        final.TUNED: "no answer", final.NEUTRAL: "better", final.ASKED_AGAIN: "better"}
+        final.TUNED: "no answer", final.TWICE: "no answer", final.NEUTRAL: "better",
+        final.ASKED_AGAIN: "better"}
 
 
 def test_an_arm_that_did_not_grow_needs_no_control(world):
     world["growth"](version="v0.0")
     _, state = world["go"]("--max-cost-usd", "9", "--controls")
     assert list(state["written"]) == [final.ASKED_AGAIN] and list(state["against_control"]) == ["tree"]
+
+
+def test_the_best_model_on_the_simple_question_is_named_before_the_reading(world):
+    code, state = world["go"]("--max-cost-usd", "5", "--best-start", HAIKU, "--readings", "2")
+    rows = state["against_best_start"]
+    assert code == 0 and state["best_start"] == HAIKU and set(rows) == {"graph", "tree"}
+    # Its two readings of the simple question, against two of the grown policy.
+    assert (rows["graph"]["readings"], rows["graph"]["right_before"], rows["graph"]["right_after"]) == (
+        2, N // 2, N)
+    assert rows["graph"]["verdict"] == "better"
+    assert world["go"]("--max-cost-usd", "5", "--best-start", LUNA)[0] == 2
 
 
 def test_only_a_judge_can_read_again(world):
@@ -314,6 +383,21 @@ def test_judges_start_the_tree_from_their_second_reading(world):
     assert all(c[c.index("--k-max") + 1] == "0" for c in walks)
 
 
+def test_a_tree_is_read_in_the_form_it_grew_in(world):
+    """Luna reads one image with one question worse than ten together, so the form is part of the tree."""
+    def shapes(calls):
+        return [c[c.index("--question-shape") + 1] for c in calls if "--question-shape" in c]
+
+    world["go"]("--max-cost-usd", "5", "--controls")
+    before = list(world["calls"])
+    assert set(shapes(before)) == {"single"}    # A record from before there was a choice.
+    world["growth"](tree_config={"question_shape": "judge"})
+    shutil.rmtree(world["root"] / "out")
+    _, state = world["go"]("--max-cost-usd", "5", "--controls")
+    assert shapes(world["calls"][len(before):]) == ["judge"] * 3
+    assert [p.get("question_shape") for p in state["policies"]] == [None, "judge"]
+
+
 def test_images_left_out_are_asked_once_more(world):
     world["script"]["dropped"] = 2
     _, state = world["go"]("--max-cost-usd", "5")
@@ -325,8 +409,15 @@ def test_an_arm_that_kept_no_rule_is_not_read(world):
     world["growth"](version="v0.0")
     _, state = world["go"]("--max-cost-usd", "5")
     assert "graph" not in {r["policy"] for r in state["results"]}
-    assert state["verdicts"]["graph against simple question"]["verdict"] == "did not grow"
+    assert state["verdicts"]["graph against simple question"] == {
+        "verdict": "did not grow", "why": "the run kept no rule"}
     assert "graph against tree" not in state["verdicts"]
+
+
+def test_a_tree_keeps_questions_not_rules(world):
+    world["growth"](split=False)
+    _, state = world["go"]("--max-cost-usd", "5")
+    assert state["verdicts"]["tree against simple question"]["why"] == "the run kept no question"
 
 
 def test_the_cap_stops_the_next_reading_and_keeps_the_record(world):
@@ -335,6 +426,16 @@ def test_the_cap_stops_the_next_reading_and_keeps_the_record(world):
     # Nobody looks at single final answers before the reading is done.
     assert not list((world["root"] / "out").glob("*/answers.json"))
     assert {r["policy"] for r in state["results"]} >= {"simple question"}
+
+
+@pytest.mark.parametrize("call, cost", [(2, .6), (4, 1.1), (5, 1.3)])
+def test_a_canceled_reading_counts_what_it_cost_and_uses_no_answer_of_it(world, call, cost):
+    """Three judge passes at $0.30, a tree walk at $0.20 and 200 direct calls at $0.001 come first."""
+    world["script"]["canceled_at"] = call
+    code, state = world["go"]("--max-cost-usd", "5")
+    assert code == 1 and (state["status"], state["stop_reason"]) == ("stopped", "canceled")
+    assert state["cost_usd_total"] == pytest.approx(cost)
+    assert [run["kind"] for run in state["runs"]] == ["judges", "judges", "judges", "tree"][:call - 1]
 
 
 def test_final_images_are_read_once(world):

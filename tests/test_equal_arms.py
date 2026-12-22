@@ -1,13 +1,18 @@
 """The graph and the tree of one study get the same images, rules and second chances. No paid calls."""
 import json
+import re
 import shutil
 
 import pytest
 
-from pipeline.experiment import start_empty, start_flag
-from pipeline.experiment.start_empty import wording_problem
-from pipeline.manifest import load_records
-from pipeline.tree.drafter import drafter_system_prompt, parse_candidates
+from pipeline.experiment.rule_writer import RuleWriter
+from pipeline.experiment.start_empty import NAMING_LABELS, wording_problem
+from pipeline.manifest import load_policy_markdown, load_records
+from pipeline.providers.decisions import zero_shot_question
+from pipeline.providers.kg_label import brief_prompt, task_of
+from pipeline.scoring.tasks import task_for_area
+from pipeline.tree.drafter import build_question_messages, parse_candidates
+from pipeline.tree.model import ROOT_ID
 from scripts import run_experiment as graph_cli
 from scripts import run_tree_experiment as tree_cli
 from tests.test_hidden_rule import AREA, REPO, SEED, reply, sets  # noqa: F401 - fixture
@@ -118,35 +123,69 @@ def test_the_drafter_sees_the_images_its_draft_broke(grow):
     assert {s["reasoning_effort_override"] for s in settings} == {"high"}
 
 
-@pytest.mark.parametrize("area, text, named", [
-    ("Flagged_Digits", "Is the digit a 3/5/8 with strokes at most two pixels wide?", None),
-    ("Flagged_Digits", "Does the digit look like the one in img_12?", "single image"),
-    ("Generative_AI", "Does the photo have a low resolution?", "'resolution'"),
-    ("Generative_AI", "Do the shadows/highlights differ between both cheeks?", None),
+@pytest.mark.parametrize("area", ["Flagged_Digits", "Generative_AI", "MNIST_Digits"])
+@pytest.mark.parametrize("text, named", [
+    ("Is the digit a 3/5/8 with thin strokes?", None),
+    ("Do the shadows/highlights differ between both cheeks?", None),
+    ("Are the strokes at most two pixels wide?", "'pixels'"),
+    ("Does it look like the one in img_12?", "single image"),
+    ("Is it as high as its width and height allow?", "image file"),
 ])
 def test_graph_rules_and_tree_questions_share_one_wording_check(area, text, named):
-    problem = wording_problem(text, area=area)
+    problem = wording_problem(text)
     assert problem is None if named is None else named in problem
     # The same sentence as a graph rule ...
-    draft = json.dumps(dict(summary="A rule.", title="A rule", rule=text, polarity="positive"))
+    draft = json.dumps(dict(summary="A rule.", title="A rule", rule=text, favors="several"))
     base = REPO / "policy-graph" / area / "v0.0"
-    parse = start_flag.parse if area == AREA else start_empty.parse
     if named:
         with pytest.raises(ValueError, match="in the rule"):
-            parse(draft, base_dir=base)
+            RuleWriter(area).parse(draft, base_dir=base)
     else:
-        parse(draft, base_dir=base)
+        RuleWriter(area).parse(draft, base_dir=base)
     # ... and as a tree question.
-    kept, refused = parse_candidates(json.dumps({"candidates": [{"question": text}]}),
-                                     tree=tree_cli.simple_binary_tree(area), leaf_id="r.n",
-                                     max_candidates=1, wording_of=area)
+    tree = tree_cli.simple_tree(area)
+    kept, refused = parse_candidates(
+        json.dumps({"candidates": [{"question": text}]}), tree=tree,
+        leaf_id=tree.leaves()[0].node_id, max_candidates=1, plain_wording=True)
     assert [r["reason"] for r in refused] == ([problem] if named else []) and bool(kept) == (not named)
 
 
-def test_a_paired_tree_drafter_gets_no_example_cues():
-    for area, cue in (("Generative_AI", "garbled text"), ("MNIST_Digits", "closed loops")):
-        plain = drafter_system_prompt(area=area, max_candidates=1, name_cues=False)
-        assert cue in drafter_system_prompt(area=area, max_candidates=1).replace("\n", " ")
-        assert cue not in plain
-    # The hidden-rule task is word for word the graph's.
-    assert start_flag.TASK in drafter_system_prompt(area=AREA, max_candidates=1, name_cues=False)
+@pytest.mark.parametrize("area, question", [
+    ("Generative_AI", "Is this image AI-generated (made by a generative image model) rather than "
+                      "a real photograph?"),
+    ("MNIST_Digits", "Review the image and return the digit in the image (0–9)."),
+])
+def test_every_run_starts_from_the_question_of_its_area(area, question):
+    # The judges, and a graph before its first rule.
+    seed = load_policy_markdown(REPO / "policy-graph" / area / "v0.0")
+    assert brief_prompt(seed, area=area)[1] == question
+    # The Decisions models.
+    task = task_for_area(area)
+    assert zero_shot_question(task.classes, task.positive_class).instructions == question
+    # The first step of a tree.
+    tree = tree_cli.simple_tree(area)
+    assert tree.questions() == {tree.node(ROOT_ID).question_id: question}
+
+
+# What an earlier version told the drafters to look for in each area.
+CUES = ("finger", "hand", "shadow", "reflection", "texture", "skin", "lens", "garbled", "anatomy",
+        "stroke", "loop", "stem", "bar", "crossing", "slant", "open top", "handwrit")
+
+
+def test_every_area_gets_the_same_instructions_and_no_hints():
+    graph, tree = set(), set()
+    for area in ("Generative_AI", "MNIST_Digits", "Flagged_Digits"):
+        rule = RuleWriter(area).system
+        start = tree_cli.simple_tree(area)
+        question = build_question_messages(
+            tree=start, leaf_id=start.leaves()[0].node_id, class_counts={}, examples=[],
+            max_candidates=1, k=1, gate_context={"rule": "x"})[0]["content"]
+        task = task_of(area)
+        # Both drafters are told what the judges are told about the area, and nothing else about it.
+        assert start.node(ROOT_ID).question in task
+        for text, seen in ((rule, graph), (question, tree)):
+            assert text.count(task) == 1 and text.count(NAMING_LABELS) == 1
+            seen.add(text.replace(task, ""))
+            words = text.replace(task, "").lower()
+            assert not [cue for cue in CUES if re.search(rf"\b{cue}", words)]
+    assert len(graph) == len(tree) == 1

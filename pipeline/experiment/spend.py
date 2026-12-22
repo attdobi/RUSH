@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Container, Iterable, Iterator, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -200,6 +200,17 @@ def graph_spend(experiment_dir: Path, runs_dir: Path,
     for row in _agent_rows(experiment_dir):
         spend.add(**row)
     return spend.block(state.get("cost_usd_total"))
+
+
+def direct_runs(folder: Path, *, before: Container[str], images: Container[str]) -> list[Path]:
+    """The direct readings in ``folder`` that are not in ``before``, oldest first.
+
+    A study of another area may run at the same time. Their images tell the two apart.
+    A reading that made no call has nothing to show and is left out.
+    """
+    started = [path for path in sorted(folder.glob("zs-*")) if path.name not in before]
+    return [path for path in started
+            if (call := next(_read_jsonl(path / "calls.jsonl"), None)) and call["image_id"] in images]
 
 
 def direct_spend(folders: Iterable[Path], *, stage: str = "start") -> Spend:

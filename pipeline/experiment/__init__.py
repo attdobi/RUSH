@@ -1107,6 +1107,7 @@ def summed_comparison(
     task: ScoringTask,
     requests: Sequence[Sequence[str]] | None = None,
     standing: dict[str, Any] | None = None,
+    shown: Iterable[str] = (),
     system_exclude: frozenset[str] | set[str] = frozenset(),
     basis: str = "common",
 ) -> dict[str, Any]:
@@ -1118,7 +1119,8 @@ def summed_comparison(
     right answers with the edit minus those without it. ``gain`` adds them up,
     and ``sign_p`` says how often chance alone would give as much. Judges lean
     the same way on the images of one request, so each of ``requests`` counts
-    as one draw. Without them each image does.
+    as one draw. Without them each image does. ``shown`` are images the edit was
+    written from. It suits those anyway, so they are left out of ``sign_p``.
 
     The rates move by the average change over the readings. They start where
     the last kept edit left them (``standing``, its comparison), or else at the
@@ -1144,7 +1146,9 @@ def summed_comparison(
     for key, images in (("good", good), ("bad", bad)):
         for i in images:
             by_truth.setdefault(truth_labels[i], {"good": 0, "bad": 0})[key] += 1
-    sums = [sum(gains.get(i, 0) for i in group) for group in requests or [[i] for i in ids]]
+    known = set(shown)
+    unseen = {i: n for i, n in gains.items() if i not in known}
+    sums = [sum(unseen.get(i, 0) for i in group) for group in requests or [[i] for i in ids]]
     gain = sum(gains.values())
 
     readings = [gate_comparison(with_changes(before[0], b, ids), with_changes(before[0], a, ids),
@@ -1163,7 +1167,7 @@ def summed_comparison(
         "good": len(good), "bad": len(bad), "good_ids": good, "bad_ids": bad, "by_truth": by_truth,
         "gain": gain, "readings": len(readings), "requests": sum(1 for n in sums if n),
         # The sums are as likely up as down by chance, so one side is half of both.
-        "sign_p": round(flip_p(sums) / 2, 6) if gain > 0 else 1.0}
+        "sign_p": round(flip_p(sums) / 2, 6) if sum(sums) > 0 else 1.0}
     return out
 
 
@@ -2316,6 +2320,7 @@ def screen_draft_rule(
     recall_tol: float = DEFAULT_GATE_RECALL_TOL,
     fpr_tol: float = DEFAULT_GATE_FPR_TOL,
     first: dict[str, Any] | None = None,
+    chance_level: float | None = None,
 ) -> dict[str, Any]:
     """Pass a draft to the gate when, on its own training batch, more images
     went wrong to right than right to wrong, and recall and FPR each stay
@@ -2325,7 +2330,12 @@ def screen_draft_rule(
     ``comparison`` is :func:`gate_comparison` of the batch under the current
     policy against the batch under the draft. With :func:`summed_comparison`
     the right answers over all readings are counted instead of images, and
-    ``first`` is the comparison of the first readings alone."""
+    ``first`` is the comparison of the first readings alone.
+
+    ``chance_level`` replaces the tolerances: the draft passes when chance
+    alone would give its gain with at most this probability. Early training
+    batches are too small to measure a rate to 3 points, so a limit there
+    refuses good drafts. The gate still applies the tolerances."""
     rule = recall_fpr_rule(comparison, rel_tol=rel_tol, abs_tol=abs_tol,
                            min_items=min_items, recall_tol=recall_tol,
                            fpr_tol=fpr_tol, flip_alpha=1.0)
@@ -2334,9 +2344,16 @@ def screen_draft_rule(
     gain = flips.get("gain")
     more_good = (good - bad if gain is None else gain) > 0
     words = _flip_words(flips, "training image(s)")
-    passed = bool(rule.get("pass")) and more_good
-    if passed:
-        reason = f"{words}, rates within tolerance"
+    if chance_level is None:
+        passed = bool(rule.get("pass")) and more_good
+        verdict = "rates within tolerance"
+    else:
+        p = float(flips.get("sign_p", 1.0))
+        passed = more_good and p <= chance_level + 1e-9
+        verdict = (f"{'more than chance' if passed else 'could be chance'} on the images its "
+                   f"writer was not shown (p {p:.3f}, limit {chance_level:.3f})")
+    if passed or (chance_level is not None and more_good):
+        reason = f"{words}, {verdict}"
     elif good + bad == 0:
         moved = len(flipped_ids(first or {}))
         reason = (f"{moved} answer(s) on its own training images changed, and further readings "
@@ -2344,7 +2361,7 @@ def screen_draft_rule(
                   if moved else "the edit changed no answer on its own training images")
     else:
         reasons = [] if more_good else [words]
-        if not rule.get("pass"):
+        if chance_level is None and not rule.get("pass"):
             reasons += [part for part in str(rule.get("reason") or "").split("; ")
                         if part and part != "neither recall nor FPR improved"]
         reason = "; ".join(reasons) or str(rule.get("reason") or "failed")
@@ -2355,11 +2372,21 @@ def screen_draft_rule(
         **({"first_reading": {key: (first.get("flips") or {}).get(key) for key in ("good", "bad")}}
            if first else {}),
         **({"gain": gain, "readings": flips["readings"]} if gain is not None else {}),
+        **({"chance_p": flips.get("sign_p"), "chance_level": round(chance_level, 6)}
+           if chance_level is not None else {}),
         "n_common": comparison.get("n_common"),
         **{key: rule.get(key) for key in (
             "recall_before", "recall_after", "fpr_before", "fpr_after",
             "recall_slack", "fpr_slack", "recall_ok", "fpr_ok", "improved")},
     }
+
+
+def mistakes_to_show(n_repeated: int) -> int:
+    """At most this many mistakes go to the drafter when its draft is tested on the others.
+
+    A third of them, so that enough stay unseen, but never fewer than three.
+    """
+    return max(3, n_repeated // 3)
 
 
 def pick_broken(bad_ids: Iterable[str], truth: dict[str, str], *, shown: Iterable[str],
@@ -2421,7 +2448,10 @@ def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
                 "went from right to wrong. " if readings == 1 else
                 f"Each image whose answer changed was asked {readings} times with and without "
                 "your edit. good_ids were right more often with it; bad_ids were right less "
-                "often. The right answers gained must outnumber those lost. ")
+                "often. The right answers gained must outnumber those lost"
+                + (". " if "chance_p" not in screen else
+                   " by more than chance explains, on the training images you were not shown. "
+                   "Recall and FPR are limited at validation only. "))
             + "Revise the edit: keep the wording that "
             "fixed good_ids, narrow or drop what broke bad_ids, and if nothing "
             "moved, make the boundary concrete and observable or edit the node "
@@ -2779,18 +2809,13 @@ def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
         k = payload.get("cycle_k", 0)
         from pipeline import rule_focus
 
-        from pipeline.experiment import start_digits, start_empty, start_flag
-        if messages[0]["content"] == start_digits.SYSTEM:
-            return json.dumps({"pair": "17", "title": "Top stroke", "summary": "Compare the top stroke.",
-                               "rule": "A horizontal bar favors 7 over 1 unless a lower base is visible."})
-        if messages[0]["content"] == start_empty.SYSTEM:
-            return json.dumps({"summary": "Compare cast shadows with the direction of the light.",
-                               "title": "Cast shadows", "polarity": "positive",
-                               "rule": "Inconsistent cast shadows suggest generation unless multiple lights explain them."})
-        if messages[0]["content"] == start_flag.SYSTEM:
-            return json.dumps({"summary": "Look at the top of the digit.", "title": "Top stroke",
-                               "polarity": "positive",
-                               "rule": "Flag a digit with a flat top stroke unless it also has a closed loop."})
+        from pipeline.experiment import rule_writer
+        if any(messages[0]["content"] == rule_writer.RuleWriter(area).system
+               for area in rule_writer.ROOTS):
+            return json.dumps({"summary": "Compare the two sides of the main shape.",
+                               "title": "Matching sides", "favors": rule_writer.SEVERAL,
+                               "rule": "Two sides that do not match change the label, unless the "
+                                       "angle of view explains it."})
         if rule_focus.REPLY in messages[0]["content"]:
             return rule_focus.fake_reply(base_dir)
         redraft = payload.get("redraft_attempt")

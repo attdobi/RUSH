@@ -15,6 +15,7 @@ import time
 import traceback
 from typing import Any
 
+from pipeline.experiment import daily_limit
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default
 from pipeline.io_paths import RUN_ID_PATTERN
 from pipeline.scoring import run_scoring
@@ -738,9 +739,8 @@ class RunRegistry:
         return self._spawn_and_monitor(state, argv)
 
     def start_study_job(self, study: dict[str, Any], *, resume: str | None = None) -> dict[str, Any]:
-        """Launch one agreed study, or go on with a stopped record of it. Its steps,
-        models and spend cap live in ``scripts/studies.json``, so the request only
-        names the study."""
+        """Launch one agreed study, or go on with a stopped record of it. Its steps and
+        models live in ``scripts/studies.json``, so the request only names the study."""
         from . import study as standard
 
         driver = Path(EXPERIMENT_DRIVER).with_name("run_study.py")
@@ -756,7 +756,8 @@ class RunRegistry:
             "started_at": utcnow_iso(), "finished_at": None, "returncode": None,
             "models": list(standard.PANEL), "area": None, "split": "dev_golden",
             "allow_spend": True, "allow_holdout": False, "sample_ids": None,
-            "experiment_config": {"study": study["id"], "cap_usd": study["cap_usd"]},
+            "experiment_config": {"study": study["id"],
+                                  "cap_usd": daily_limit.read(Path(self.repo_root) / "data")},
         }
         return self._spawn_and_monitor(state, argv)
 

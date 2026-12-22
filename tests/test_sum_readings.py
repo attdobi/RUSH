@@ -311,7 +311,7 @@ def test_every_further_reading_of_a_tree_has_its_own_first_answers(tmp_path):
     root = cli.starting_tree(_args())[0].node("r").question
 
     def first(wrong):
-        return {(i, "m1"): ("yes" if truth[i] == AI and not wrong(int(i[-3:])) else "no", None) for i in ids}
+        return {(i, "m1"): ("yes" if truth[i] == AI and not wrong(int(i[-3:])) else "no", None, None) for i in ids}
 
     def answer(model, image, question):
         assert question.text != root, "the judge has answered this already"

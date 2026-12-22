@@ -150,13 +150,13 @@ def _manifest(base_dir: Path) -> list[dict]:
 def _check_new_node(key: str, node: _Node, old: dict[str, _Node], errors: set[str]) -> None:
     """Each area has its own growth contract in the drafting instructions."""
     m = node.meta
-    if m.get("area") == "MNIST_Digits":
+    # The original label inventories connect to both digit nodes. A graph grown
+    # from one task has no such nodes, so its rules link to the root.
+    root = old.get("MD.root")
+    task_only = (root is not None and root.meta.get("version") == "MNIST_Digits.v0.0"
+                 and all(name.startswith(("MD.root", "MD.boundary.", "MD.learned.")) for name in old))
+    if m.get("area") == "MNIST_Digits" and not (task_only and key.startswith("MD.learned.")):
         digits = re.fullmatch(r"MD\.boundary\.([0-9])_vs_([0-9])", key)
-        # The original label inventories connect to both digit nodes. A graph
-        # grown from one task has no such nodes, so the pair links to the root.
-        root = old.get("MD.root")
-        task_only = (root is not None and root.meta.get("version") == "MNIST_Digits.v0.0"
-                     and all(name == "MD.root" or name.startswith("MD.boundary.") for name in old))
         if (not digits or digits[1] == digits[2] or m.get("node_type") != "boundary"
                 or m.get("polarity") != "mixed"):
             errors.add("node_identity")

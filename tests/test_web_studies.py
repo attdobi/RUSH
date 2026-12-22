@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import shutil
 
 import pytest
 
@@ -68,8 +69,8 @@ def test_start_needs_the_password_a_known_study_and_a_yes_to_spend(web_server, p
 
 
 def test_not_ready_or_already_running(web_server, plans, launched, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(run_registry.RunRegistry, "list_jobs",
-                        lambda self, running_only=False: [{"kind": "experiment"}])
+    jobs = [{"kind": "experiment"}]
+    monkeypatch.setattr(run_registry.RunRegistry, "list_jobs", lambda self, running_only=False: jobs)
     assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "run_in_flight"
     held = [{**studies.definitions()[0], "waits_for": "the review"}]
     with monkeypatch.context() as patch:
@@ -79,6 +80,17 @@ def test_not_ready_or_already_running(web_server, plans, launched, monkeypatch):
     (plans / "m.jsonl").unlink()
     assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "study_not_ready"
     assert not launched and not studies.ready(studies.definitions()[0])
+
+
+def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, monkeypatch):  # noqa: F811
+    jobs = [{"kind": "study", "study": "genai-growth"}]
+    monkeypatch.setattr(run_registry.RunRegistry, "list_jobs", lambda self, running_only=False: jobs)
+    monkeypatch.setattr(studies, "ready", lambda study: True)
+    listed = {s["id"]: s["blocked"] for s in _request(web_server, "GET", "/api/studies")[1]["studies"]}
+    assert listed == {"baseline": True, "genai-growth": True, "mnist-growth": False}
+    for study in ("genai-growth", "baseline"):
+        assert _start(web_server, study=study, allow_spend=True)[1]["error"]["code"] == "run_in_flight"
+    assert _start(web_server, study="mnist-growth", allow_spend=True)[0] == 202 and len(launched) == 1
 
 
 def test_a_stopped_study_goes_on_from_its_newest_record(web_server, plans, launched, tmp_path):  # noqa: F811
@@ -234,7 +246,9 @@ def test_a_step_that_stopped_still_shows_what_its_judges_answered(web_server, pl
 
 def test_the_judges_training_answers_and_a_completed_final_reading_are_listed(web_server, plans, tmp_path):  # noqa: F811
     judged, final = "20261222T000000-abcdef12", "final-20261222T000000-abcdef"
+    # The stopped hidden-rule study is no longer listed. Its records stay readable.
     step = dict(area="Flagged_Digits", plan="Flags-simple.final.json", status="completed")
+    shutil.copy(plans / "GenAI-1920.final.json", plans / step["plan"])
     _record(tmp_path, 1, status="completed", stop_reason=None, steps=[
         {**step, "records": [dict(kind="judges", id=judged)]}, {**step, "records": [dict(kind="final", id=final)]}])
     (plans / "m.jsonl").write_text("".join(json.dumps(dict(

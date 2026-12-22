@@ -153,8 +153,9 @@ def item_trace(
         if choice:
             # A winning digit can have less than half of the mass.
             # API confidence is a separate field from P(chosen digit).
+            # A chat judge gives one number, its confidence in the digit it chose.
             scores = (row.distribution if row else None) or {}
-            conf = scores.get(step.branch)
+            conf = scores.get(step.branch) if scores else p_yes if is_probability(p_yes) else None
             inconsistent = bool(scores) and conf is not None and conf < max(scores.values())
         else:
             conf = None if step.defaulted else branch_confidence(step.branch, p_yes)
@@ -171,6 +172,7 @@ def item_trace(
                if choice else {"p_yes": _round(p_yes) if is_probability(p_yes) else None}),
             "branch_confidence": _round(conf),
             "inconsistent": inconsistent,
+            "reason": row.reason if row else None,
             "error": ("not_asked" if row is None else row.error) or None,
         })
     confs = [s["branch_confidence"] for s in steps]
