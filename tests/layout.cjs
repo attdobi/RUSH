@@ -41,7 +41,7 @@ const assert = require('node:assert/strict');
     ['anthropic/claude-haiku-5-5-low','google/gemini-3.5-flash-lite', 'openai/gpt-6-luna-low']);
   assert.equal(await page.locator('#panelEstimate').textContent(),'3 selected · $4.95 per 1,000 items');
   // The run's progress opens on recall against false positives; one metric over the cycles is the fallback.
-  await page.locator('#previousRunRecords > summary').click();
+  await page.locator('#previousRunRecords').evaluate(fold => { fold.open = true; });
   await page.waitForFunction(()=>[...document.querySelectorAll('#experimentTrade svg, #experimentChart svg')].some(e=>e.checkVisibility()));
   await snap('history','#run-history');await snap('ledger','#experimentLedger');
   // The policy graph is in the Prompt lab, which shows the Run section's policy block on its own.

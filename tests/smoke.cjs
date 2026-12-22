@@ -384,8 +384,11 @@ async function testScreen(browser, width, height) {
       assert.equal(await cols.first().getAttribute('aria-pressed'), 'true');
       await cols.last().click();
       await page.waitForFunction(() => document.querySelector('#labAudit .audit-col:last-child')?.getAttribute('aria-pressed') === 'true');
-      await page.keyboard.press('ArrowLeft');
-      await page.waitForFunction(n => document.querySelectorAll('#labAudit .audit-col')[n - 2]?.getAttribute('aria-pressed') === 'true', chips);
+      // A run that only read the starting policy has one column.
+      if (chips > 1) {
+        await page.keyboard.press('ArrowLeft');
+        await page.waitForFunction(n => document.querySelectorAll('#labAudit .audit-col')[n - 2]?.getAttribute('aria-pressed') === 'true', chips);
+      }
       assert.ok(await at('#labAudit .audit-case .audit-step').count() >= 1, 'The case file shows the trail of the picked cycle');
       assert.ok(await at('#labAudit .audit-chart .audit-pt').count() >= 1, 'The growth chart has a point per cycle');
       const sorter = at('#labAudit [data-audit-anchors] [data-sort-images]').first();
