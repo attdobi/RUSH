@@ -145,6 +145,15 @@ def _run_dir(run_id: str) -> Path:
     return ROOT / "data" / "runs" / run_id
 
 
+def _votes_by_image(run_id: str, image_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """One pass's votes for each image, with an empty list where every call failed."""
+    out: dict[str, list[dict[str, Any]]] = {i: [] for i in image_ids}
+    for vote in exp.load_votes(_run_dir(run_id)):
+        if vote.get("image_id") in out:
+            out[vote["image_id"]].append(vote)
+    return out
+
+
 def _run_manifest(run_id: str) -> dict:
     path = _run_dir(run_id) / "run_manifest.json"
     try:
@@ -770,6 +779,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Drafts per cycle with --draft-screen on (default 2: the draft "
                          "and one redraft). Structurally invalid drafts consume an attempt "
                          "but incur no additional training or validation calls.")
+    ap.add_argument("--screen-scope", choices=("batch", "seen"), default="batch",
+                    help="Training images each draft is screened on: this cycle's batch "
+                         "(default), or every training image read so far in the run, as "
+                         "trees do. A small batch holds few mistakes, so a useful rule often "
+                         "fixes none of them and is dropped.")
     ap.add_argument("--count-runs-in", type=Path, action="append", default=[],
                     metavar="CHECKOUT",
                     help="Another RUSH checkout whose runs this run's number must pass "
@@ -1035,6 +1049,11 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --stack-size above 1 needs --draft-screen on (only screened "
               "drafts join a stack)", file=sys.stderr)
         return 2
+    if args.screen_scope == "seen" and (
+            args.draft_screen != "on" or args.stack_size > 1 or args.contrastive_drafter):
+        print("[experiment] --screen-scope seen needs --draft-screen on, and one draft per gate "
+              "without --contrastive-drafter", file=sys.stderr)
+        return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
         # equal-or-worse candidates — including dry-run no-op edits.
@@ -1081,10 +1100,13 @@ def main(argv: list[str] | None = None) -> int:
                 print("[experiment] kg-brief-v1 requires the o200k_base tokenizer. "
                       "No judge calls made.", file=sys.stderr)
                 return 2
-    if not 2 <= len(models) <= 5:
-        print("[experiment] judge panel should be 2-5 models", file=sys.stderr)
+    if not 1 <= len(models) <= 5:
+        print("[experiment] use 1 to 5 judges", file=sys.stderr)
         if not models:
             return 2
+    if len(models) == 1:
+        # Leaving out the only judge would leave no decision to score.
+        args.compliance_deweight = "off"
     compressed_models = sorted(
         m.strip() for m in (args.compressed_models or "").split(",") if m.strip()
     )
@@ -1353,6 +1375,7 @@ def main(argv: list[str] | None = None) -> int:
         "aligned_mode": args.aligned_mode,
         "drafter_feedback": args.drafter_feedback,
         "draft_screen": args.draft_screen,
+        "screen_scope": args.screen_scope,
         "draft_attempts": args.draft_attempts,
         "drafter_effort": args.drafter_effort,
         "stack_size": args.stack_size,
@@ -1505,6 +1528,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     used_train_ids: set[str] = set()
+    seen_votes: dict[str, list[dict[str, Any]]] = {}
     last_run_id: str | None = None
     exit_status = 0
     # Track the staged-but-undecided proposal so failure/stop paths can
@@ -1718,6 +1742,7 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["focused_training"] = {name: focused[k - 1][name] for name in ("targets", "controls")}
             used_train_ids.update(train_ids)
             cycle["train_ids"] = train_ids
+            screen_ids = sorted(used_train_ids) if args.screen_scope == "seen" else train_ids
             _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
                    f"under {under}")
             train_run = _label_pass(
@@ -1737,6 +1762,8 @@ def main(argv: list[str] | None = None) -> int:
             _ingest(train_run["run_id"])
             if train_run.get("errored_calls"):
                 cycle["train_errored_calls"] = train_run["errored_calls"]
+            # The current policy's own votes on every training image read so far.
+            seen_votes.update(_votes_by_image(train_run["run_id"], train_ids))
             cycle["metrics"]["train"] = _dev_panel_metrics(
                 _run_dir(train_run["run_id"]), train_ids, _sys_excl()
             )
@@ -2046,7 +2073,7 @@ def main(argv: list[str] | None = None) -> int:
             screens: list[dict[str, Any]] = []
             screen_cost = 0.0
             train_truth = _corrupted(
-                exp.load_truth_labels(manifest, task=task, restrict_ids=train_ids)
+                exp.load_truth_labels(manifest, task=task, restrict_ids=screen_ids)
             ) if screen_on else {}
 
             def _screen_draft(clip: dict[str, Any], attempt: int) -> dict[str, Any]:
@@ -2056,10 +2083,11 @@ def main(argv: list[str] | None = None) -> int:
                     files=clip["files"], removed=clip["removed"],
                 )
                 note = (f"cycle {k}/{args.k_max}: screening draft {attempt}/{draft_attempts} "
-                        f"on the training batch ({len(train_ids)})")
+                        f"on the training {'images so far' if args.screen_scope == 'seen' else 'batch'}"
+                        f" ({len(screen_ids)})")
                 _phase(note)
                 run = _label_pass(
-                    models=models, area=area, sample_ids=train_ids, manifest=manifest,
+                    models=models, area=area, sample_ids=screen_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"], policy_dir=screen_dir,
                     policy_label=f"{area}.{experiment_id}.k{k}.screen{attempt}",
@@ -2070,7 +2098,7 @@ def main(argv: list[str] | None = None) -> int:
                 run_cost = _run_cost(run["run_id"])
                 _add_cost(run_cost)
                 comparison = exp.gate_comparison(
-                    exp.load_votes(_run_dir(train_run["run_id"])),
+                    [vote for i in screen_ids for vote in seen_votes.get(i, [])],
                     exp.load_votes(_run_dir(run["run_id"])),
                     train_truth, task=task, system_exclude=gate_exclude, basis=gate_basis,
                 )
@@ -2708,6 +2736,9 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["status"] = "accepted"
                 current_test_metrics = candidate_metrics
                 current_test_run_id = cand_run["run_id"]
+                if args.screen_scope == "seen":
+                    # The screen already read every seen image under this policy.
+                    seen_votes.update(_votes_by_image(screens[-1]["run_id"], screen_ids))
                 _phase(
                     f"cycle {k}/{args.k_max}: ACCEPTED -> {accepted['new_version']} "
                     f"({rates_text}, system F1 {value_before} -> {value_after}, "
