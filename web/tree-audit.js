@@ -81,7 +81,14 @@
 
   // The run writes its guard reasons in words, with the setting's name in it ("a child would hold
   // 2 effective images (< min_leaf 3)", "gain 0.0003 below min_gain 0.01"). Say the settings in words.
-  const reason = (candidate) => String(candidate.reject_reason || '')
+  function reason({ reject_reason: said }) {
+    const training = /^training check: (.+)$/.exec(said || '');
+    if (training) return `Failed on its training images. ${window.rushAudit.ruleWords(training[1])}`;
+    const chance = /^chance guard: p=([\d.e-]+) above ([\d.e-]+) \(alpha [\d.e-]+ \/ (\d+) candidates\)$/.exec(said || '');
+    if (chance) return `Could be chance. p ${Number(chance[1]).toFixed(3)}, and one of ${chance[3]} questions needs ${Number(chance[2]).toFixed(3)} or less.`;
+    return settings(said);
+  }
+  const settings = (said) => String(said || '')
     .replace(/\b1 effective images\b/g, '1 effective image')
     .replace(/\(<\s*min_leaf (\d+)\)/g, '(fewer than the $1 a leaf needs)')
     .replace(/<\s*min_leaf (\d+)/g, 'fewer than the $1 a leaf needs')
@@ -89,6 +96,14 @@
     .replace(/\bp(?:-value)? ([\d.e-]+) (?:>|above) alpha(?:\/\w+)? ([\d.e-]+)/g, 'p-value $1, above the level $2')
     .replace(/^carried question: no new samples to retest it on$/, 'carried over, but no new answers to retest it on')
     .replace(/\bmin_leaf\b/g, 'the leaf minimum').replace(/\bmin_gain\b/g, 'the smallest drop allowed');
+  // When no question was good enough, the row names the one that came closest.
+  function closest(candidates) {
+    const net = ({ extra }) => (extra?.training_check ? extra.training_check.flips_good - extra.training_check.flips_bad : -Infinity);
+    const best = candidates.reduce((keep, cand) => (net(cand) > net(keep || {}) ? cand : keep), null);
+    if (!best) return '';
+    const { flips_good: good, flips_bad: bad } = best.extra.training_check;
+    return `No question was good enough. Closest: “${best.question}”, ${good} fixed and ${bad} broken in training.`;
+  }
   // A question carried over from an earlier try at the leaf (--carry-over) is retested for chance only
   // on the answers added since (candidate extra.n_test, extra.test_gain).
   const CARRIED = 'Carried over from an earlier try at this leaf. Its chance test used only the answers added since.';
@@ -148,7 +163,7 @@
         <button type="button" class="tt-sum" data-tt-row="${esc(id)}" aria-expanded="${open.has(id)}" aria-controls="tt-${esc(id.replace(':', '-'))}">
           <span class="tt-k"><b>Iteration ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
           <span class="tt-leaf"><i>Leaf</i><code>${esc(split?.leaf_id || '—')}</code><small>${split ? `${count(split.n_samples)} answers` : 'none picked'}</small></span>
-          <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? label(split.reason) : !split && c.note ? sentence(c.note) : 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'candidate')} passed the guards` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
+          <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? label(split.reason) : !split && c.note ? sentence(c.note) : closest(candidates) || 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'candidate')} passed the guards` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
           <span class="tt-stats">${chosen ? `<span><i>drop</i>${drop(chosen.gain)}</span><span><i>p</i>${isNum(chosen.p_value) ? (chosen.p_value < 0.001 ? '<0.001' : chosen.p_value.toFixed(3)) : '—'}</span>` : ''}</span>
           <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${made ? `<small>became <code>${esc(made)}</code></small>` : ''}${later ? `<small>in iteration ${esc(later)}</small>` : ''}${gate ? gateLine(gate) : ''}</span>
           <span class="tt-cost">${usd(c.cost_usd)}</span>
