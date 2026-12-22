@@ -2,6 +2,8 @@
 
 **Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
 
+**[MNIST tree growth](docs/standard-growth.md#mnist-tree-growth)** starts with one direct digit question. In **Prompt lab → Tree**, walk all ten answers or inspect a recorded tree. Learned yes/no splits refine individual branches. The preview carries no measured scores.
+
 **[Tree growth and larger cold starts](docs/tree-growth.md)** · Compare direct questions with learned splits. In Prompt Lab, open Graph for first-draft effects by difficulty or Tree for random and low-confidence examples.
 
 RUSH helps reviewers decide whether an AI judge made a mistake, a reference label needs correction, or a rule needs clarification. It compares judgments against a versioned policy graph and records the proposed edits and their effects. The name stands for Reinforcement learning Using SME feedback and High-reasoning models. The optimizer edits text. Model weights stay fixed.

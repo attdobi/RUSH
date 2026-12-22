@@ -72,9 +72,14 @@ def test_explicit_starts_are_distinct_and_mnist_is_not_a_binary_prompt(tmp_path)
 def test_live_policy_selection_requires_the_exact_control_before_dispatch(tmp_path, mode):
     # Only construct the seed. Never create a router or enter the runner.
     flags = ["--live", "--allow-spend", "--mode", mode]
-    for override in ([], ["--stump-label", "3"], ["--init-tree", "unused"]):
-        with pytest.raises(ValueError, match="ten answers"):
-            cli.starting_tree(_args(*flags, *override, area="MNIST_Digits"))
+    if mode == "boost":
+        with pytest.raises(ValueError, match="binary"):
+            cli.starting_tree(_args(*flags, area="MNIST_Digits"))
+    else:
+        digits, kind = cli.starting_tree(_args(*flags, area="MNIST_Digits"))
+        assert kind == "simple_prompt" and digits.n_questions == 1 and digits.n_leaves == 10
+        with pytest.raises(ValueError, match="offline only"):
+            cli.starting_tree(_args(*flags, "--stump-label", "3", area="MNIST_Digits"))
     for override in (["--binary-stump-bootstrap"], ["--stump-label", "gen_ai"]):
         with pytest.raises(ValueError, match="offline only"):
             cli.starting_tree(_args(*flags, *override))

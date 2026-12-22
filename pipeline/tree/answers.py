@@ -1,7 +1,9 @@
 """Routers and the answer log for decision-tree policies.
 
-A *router* answers a tree node's yes/no question about one image. The tree
-(:mod:`pipeline.tree.model`) then turns the answers into a label in code.
+A *router* answers a question about one image. The digit root asks one
+choice question through the same interface as the direct baseline. Other
+nodes ask yes/no questions. The tree (:mod:`pipeline.tree.model`) then
+turns the answers into a label in code.
 
 Four router backends share one contract (:class:`Router`):
 
@@ -33,6 +35,7 @@ and a frozen tree can be replayed from the log at zero cost.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -45,7 +48,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
+from pipeline.providers.decisions import DecisionsClient, _distribution, zero_shot_question
+from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
+
+_DIGIT = zero_shot_question(MNIST_MULTICLASS.classes, None)
 
 DECISIONS_PREFIX = "decisions/"
 # https://developers.openai.com/api/docs/guides/decisions and
@@ -104,6 +111,19 @@ def _utcnow_iso() -> str:
 class Question:
     question_id: str
     text: str
+    options: tuple[str, ...] = ()
+
+
+def _digit_only(questions: Sequence[Question]) -> bool:
+    """The baseline must be the only question in its request."""
+    if not any(q.options for q in questions):
+        return False
+    if len(questions) != 1:
+        raise ValueError("Ask the digit choice alone")
+    q = questions[0]
+    if q.options != _DIGIT.options or q.text != _DIGIT.instructions:
+        raise ValueError("Expected the direct digit question with options 0 to 9")
+    return True
 
 
 @dataclass(frozen=True)
@@ -128,8 +148,8 @@ class Answer:
     image_key: str
     question_id: str
     model_id: str
-    answer: str                      # yes | no | unknown
-    probability: float | None = None  # P(yes) when the router reports one
+    answer: str                      # yes | no | digit | unknown
+    probability: float | None = None  # P(yes) or P(selected digit)
     error: str | None = None
     source: str = "live"             # live | dryrun
     call_id: str = ""
@@ -142,9 +162,16 @@ class Answer:
     phase: str = ""
     k: int | None = None
     recorded_at: str = ""
+    distribution: dict[str, float] | None = None
+    confidence: float | None = None
+    provider_choice: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        row = asdict(self)
+        if self.distribution is None:  # Preserve the binary log format.
+            for field_name in ("distribution", "confidence", "provider_choice"):
+                del row[field_name]
+        return row
 
 
 @dataclass
@@ -155,7 +182,7 @@ class RouterCall:
     image_id: str
     image_key: str
     question_ids: list[str]
-    answers: dict[str, str]                     # question_id -> yes/no/unknown
+    answers: dict[str, str]                     # question_id -> yes/no/digit/unknown
     probabilities: dict[str, float | None] = field(default_factory=dict)
     input_tokens: int | None = None
     output_tokens: int | None = None
@@ -169,10 +196,15 @@ class RouterCall:
     call_id: str = ""
     # Individual Decisions errors are independent of request-level failures.
     question_errors: dict[str, str] = field(default_factory=dict)
+    # A key in distributions marks a choice answer, including dry-run
+    # choices with no scores. Confidence is separate from P(selected digit).
+    distributions: dict[str, dict[str, float]] = field(default_factory=dict)
+    confidences: dict[str, float | None] = field(default_factory=dict)
+    provider_choices: dict[str, str | None] = field(default_factory=dict)
 
 
 class Router(Protocol):
-    """Answers yes/no questions about one image. Must not raise on provider
+    """Answers questions about one image. Must not raise on provider
     failures — return ``unknown`` answers with ``error`` set instead."""
 
     model_id: str
@@ -257,7 +289,7 @@ class AnswerStore:
         return (image_key, question_id, model_id) in self._rows
 
     def answers_for(self, image_key: str, model_id: str) -> dict[str, str]:
-        """``{question_id: yes/no/unknown}`` for one (image, router) pair."""
+        """``{question_id: yes/no/digit/unknown}`` for one (image, router) pair."""
         return self._by_item.get((image_key, model_id), {})
 
     def put(self, answer: Answer) -> None:
@@ -277,12 +309,22 @@ class AnswerStore:
 
         rows: list[Answer] = []
         for qid in call.question_ids:
+            raw = call.answers.get(qid)
+            distribution = call.distributions.get(qid)
+            if distribution is None:
+                answer = normalize_answer(raw)
+            else:
+                # In particular "0" and "1" must never become "no" and "yes".
+                answer = raw if raw in _DIGIT.options else UNKNOWN
             row = Answer(
                 image_id=call.image_id,
                 image_key=call.image_key,
                 question_id=qid,
                 model_id=call.model_id,
-                answer=normalize_answer(call.answers.get(qid)),
+                answer=answer,
+                distribution=distribution,
+                confidence=call.confidences.get(qid),
+                provider_choice=call.provider_choices.get(qid),
                 probability=call.probabilities.get(qid),
                 error=call.question_errors.get(qid, call.error),
                 source=call.source,
@@ -469,6 +511,7 @@ class FakeRouter:
         self.n_questions = 0
 
     def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
+        choice = _digit_only(questions)
         self.n_calls += 1
         self.n_questions += len(questions)
         answers: dict[str, str] = {}
@@ -477,6 +520,11 @@ class FakeRouter:
             probabilities[q.question_id] = None
             if self.strategy is not None:
                 raw = self.strategy(self.model_id, image, q)
+                if choice:
+                    if raw not in q.options:
+                        raise ValueError("Fake digit choice must be a digit string")
+                    answers[q.question_id] = raw
+                    continue
                 if isinstance(raw, float):
                     # A strategy may return P(yes) instead of an answer.
                     probabilities[q.question_id] = max(0.0, min(1.0, raw))
@@ -486,7 +534,10 @@ class FakeRouter:
                 digest = hashlib.sha256(
                     f"{self.model_id}|{image.key}|{q.question_id}".encode("utf-8")
                 ).hexdigest()
-                answers[q.question_id] = YES if int(digest[:2], 16) % 2 == 0 else NO
+                if choice:
+                    answers[q.question_id] = q.options[int(digest, 16) % len(q.options)]
+                else:
+                    answers[q.question_id] = YES if int(digest[:2], 16) % 2 == 0 else NO
         return RouterCall(
             model_id=self.model_id,
             image_id=image.image_id,
@@ -494,6 +545,7 @@ class FakeRouter:
             question_ids=[q.question_id for q in questions],
             answers=answers,
             probabilities=probabilities,
+            distributions={questions[0].question_id: {}} if choice else {},
             input_tokens=0,
             output_tokens=0,
             cost_usd=0.0,
@@ -566,6 +618,8 @@ class RegistryRouter:
 
         if not questions:
             raise ValueError("ask() needs at least one question")
+        if _digit_only(questions):
+            raise ValueError("The digit root requires a Decisions router")
         if image.path is None:
             return _unknown_call(self.model_id, image, questions, error="no_image_path")
         attempts = {"n": 0}
@@ -703,8 +757,52 @@ def _decision_answers(questions: Sequence[Question], replies: Any, *, kind: str,
     return answers, probabilities, errors
 
 
+def valid_digit_answer(row: Answer | None, *, require_live: bool = False) -> bool:
+    """Validate a cached digit before it can route an item or enter a score."""
+    if (row is None or row.error or row.answer not in _DIGIT.options
+            or type(row.n_questions_in_call) is not int or row.n_questions_in_call != 1):
+        return False
+    if row.source == "dryrun":
+        return not require_live
+    if (row.source != "live" or row.model_id not in DECISIONS_MODELS
+            or not isinstance(row.distribution, dict)
+            or not _valid_probability(row.probability)
+            or (row.confidence is not None and not _valid_probability(row.confidence))):
+        return False
+    scores = _distribution(row.distribution, _DIGIT.options)
+    if scores is None or scores[row.answer] != row.probability:
+        return False
+    if row.provider_choice is not None:
+        return row.provider_choice == row.answer
+    return all(p < row.probability for digit, p in scores.items() if digit != row.answer)
+
+
+def _digit_call(client: DecisionsClient, image: ImageRef, qid: str, body: Any, *,
+                latency_ms: int, attempts: int = 1) -> RouterCall:
+    """Same parser, choice rule and billing as the baseline, tree transport guards.
+
+    Keep the wire name 'digit' independent of the tree's content-based ID.
+    The parser accepts a unique maximum only if the API omitted its choice.
+    """
+    result = client._parse(body, _DIGIT)
+    tokens, cached, written = client._usage(body)
+    answer = result.top or UNKNOWN
+    return RouterCall(
+        model_id=client.api, image_id=image.image_id, image_key=image.key,
+        question_ids=[qid], answers={qid: answer},
+        probabilities={qid: result.probabilities.get(answer)},
+        distributions={qid: result.probabilities}, confidences={qid: result.confidence},
+        provider_choices={qid: result.provider_choice},
+        input_tokens=tokens, output_tokens=0, cached_input_tokens=cached,
+        cache_creation_input_tokens=written, cost_usd=client.cost_for(tokens, cached, written),
+        latency_ms=latency_ms, attempts=attempts,
+        error="no_usable_answers" if result.error else None,
+        question_errors={qid: result.error} if result.error else {},
+    )
+
+
 class DecisionsRouter:
-    """OpenAI Decisions API router: each tree question is one ``predicate``.
+    """OpenAI Decisions API router for a choice or a list of predicates.
 
     The image is a base64 data URL in a shared ``input_image`` part. Each
     question has a unique ``name`` and its own ``instructions``. Inspect the
@@ -725,6 +823,7 @@ class DecisionsRouter:
         self.model_id = model_id
         self.spec = spec
         self.threshold = float(threshold)
+        self._digit_client = DecisionsClient(model_id)  # serialization and parsing only
         self._client = client
         self._client_lock = threading.Lock()
 
@@ -746,6 +845,10 @@ class DecisionsRouter:
             return self._client
 
     def build_payload(self, data_url: str, questions: Sequence[Question]) -> dict[str, Any]:
+        if _digit_only(questions):
+            header, data = data_url.split(",", 1)
+            mime = header.removeprefix("data:").removesuffix(";base64")
+            return self._digit_client.build_payload(base64.b64decode(data), mime, _DIGIT)
         return {
             "model": self.spec["provider_model_name"],
             "input": [
@@ -794,6 +897,7 @@ class DecisionsRouter:
         from pipeline.labeling.image_prep import prepare_image_for_labeling
 
         _validate_decision_questions(questions, int(self.spec["max_questions"]))
+        choice = _digit_only(questions)
         if image.path is None:
             return _unknown_call(self.model_id, image, questions, error="no_image_path")
         start = time.monotonic()
@@ -809,6 +913,9 @@ class DecisionsRouter:
                 latency_ms=int((time.monotonic() - start) * 1000),
             )
         elapsed = int((time.monotonic() - start) * 1000)
+        if choice:
+            return _digit_call(self._digit_client, image, questions[0].question_id, response,
+                               latency_ms=elapsed)
         answers, probabilities, errors = _decision_answers(
             questions, _decision_field(response, "answers"), kind="predicate", threshold=self.threshold)
         usage = _decision_field(response, "usage")
@@ -918,6 +1025,7 @@ class GeminiDecisionsRouter:
         self.model_id = model_id
         self.spec = spec
         self.threshold = float(threshold)
+        self._digit_client = DecisionsClient(model_id)  # serialization and parsing only
         self._client = client
         self._api_key = api_key
         self._client_lock = threading.Lock()
@@ -938,6 +1046,9 @@ class GeminiDecisionsRouter:
 
     def build_payload(self, image_b64: str, mime_type: str,
                       questions: Sequence[Question]) -> dict[str, Any]:
+        if _digit_only(questions):
+            return self._digit_client.build_payload(
+                base64.b64decode(image_b64), mime_type, _DIGIT)
         image_block: dict[str, Any] = {"type": "image", "data": image_b64,
                                        "mime_type": mime_type}
         if self.spec.get("image_resolution"):
@@ -973,13 +1084,12 @@ class GeminiDecisionsRouter:
         return self.spec["input_per_mtok"] * int(input_tokens) / 1_000_000
 
     def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
-        import base64
-
         from pipeline.labeling.image_prep import prepare_image_for_labeling
         from pipeline.providers.gemini_client import GeminiClient
         from pipeline.providers.retries import RetryPolicy, retry_call
 
         _validate_decision_questions(questions, int(self.spec["max_questions"]))
+        choice = _digit_only(questions)
         if image.path is None:
             return _unknown_call(self.model_id, image, questions, error="no_image_path")
         attempts = {"n": 0}
@@ -1018,6 +1128,9 @@ class GeminiDecisionsRouter:
                 attempts=max(1, attempts["n"]),
             )
         elapsed = int((time.monotonic() - start) * 1000)
+        if choice:
+            return _digit_call(self._digit_client, image, questions[0].question_id, body,
+                               latency_ms=elapsed, attempts=max(1, attempts["n"]))
         answers, probabilities, errors = _decision_answers(
             questions, body.get("answers"), kind="noul", threshold=self.threshold)
         usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
@@ -1447,4 +1560,5 @@ __all__ = [
     "lane_limit",
     "router_lane",
     "router_ontology",
+    "valid_digit_answer",
 ]

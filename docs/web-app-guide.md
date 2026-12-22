@@ -84,6 +84,12 @@ The matrix uses the first validation reading. Gate rates may include repeat judg
 
 More in this repository: the [Prompt lab review guide](prompt-lab.md) has step by step exercises for the sandbox and the graph, and the policy files themselves are in [`policy-graph/`](../policy-graph/).
 
+### Walk an MNIST tree
+
+Choose **MNIST digits → Prompt lab → Tree**. The **Preview · One question** entry shows the initial question and its ten answers. Tap a digit to see its path below the diagram. **Walk** lets you choose any digit and step back. To bookmark this preview, use `?demo=mnist&tree=mnist-start#policy-tree`.
+
+A completed direct-root tree can show the retained policy’s correct count, recall, false positive rate and ties against the initial question. Earlier recorded trees remain in the picker. The [tree driver](standard-growth.md#mnist-tree-growth) runs the studies.
+
 ## Run the loop
 
 Choose the dataset and open **Run** (`#loop`). The question at the top is step 0. Each run starts from this one node even if a saved map is open in Prompt lab. Choose a verified training schedule. A missing data plan disables the study.

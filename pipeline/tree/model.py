@@ -1,10 +1,10 @@
-"""The policy written as a binary decision tree.
+"""A decision tree of binary splits with an optional ten-way digit root.
 
-A :class:`DecisionTree` is the tree arm's whole policy document. Every
-internal node asks ONE yes/no question about what is observable in the item;
-every leaf assigns a label. A decision is a pure function of the answers:
+A :class:`DecisionTree` is the tree arm's whole policy document. MNIST
+can begin with the direct digit choice. Learned splits ask yes/no
+questions. Each leaf assigns a label. A decision depends only on the answers:
 
-    label = tree.decide({question_id: "yes" | "no" | "unknown"}).label
+    label = tree.decide({root_id: "9", split_id: "yes"}).label
 
 Nothing in this module calls a model. The answers come from a router
 (:mod:`pipeline.tree.answers`); given the same answers the same tree always
@@ -12,7 +12,8 @@ returns the same leaf, which is the determinism the knowledge-graph arm cannot
 offer (there a judge re-reads the whole bundle and decides holistically).
 
 Node ids are path-shaped and therefore stable under growth: the root is
-``r``; the yes/no children of node ``x`` are ``x.y`` and ``x.n``. Splitting
+``r``. Its digit children are ``r.0`` through ``r.9``. The yes/no children
+of node ``x`` are ``x.y`` and ``x.n``. Splitting
 leaf ``r.y`` turns it into a question node with the same id and adds the
 leaves ``r.y.y`` and ``r.y.n``. No other node moves, so a split can only
 change decisions for items that used to stop at the split leaf.
@@ -36,7 +37,8 @@ ROOT_ID = "r"
 QUESTION = "question"
 LEAF = "leaf"
 
-_NODE_ID_RE = re.compile(r"^r(\.[yn])*$")
+_DIGITS = tuple(str(n) for n in range(10))
+_NODE_ID_RE = re.compile(r"r(?:\.[0-9])?(?:\.[yn])*")
 _WS_RE = re.compile(r"\s+")
 
 
@@ -55,6 +57,12 @@ def question_id(text: str) -> str:
     return f"q_{digest[:12]}"
 
 
+def choice_question_id(text: str, options: Iterable[str]) -> str:
+    """Separate a choice from any predicate with identical wording."""
+    key = json.dumps([normalize_question(text).lower(), list(options)], separators=(",", ":"))
+    return "c_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
 def normalize_answer(value: Any) -> str:
     """Coerce a router's raw answer to ``yes`` / ``no`` / ``unknown``."""
     if isinstance(value, bool):
@@ -68,8 +76,10 @@ def normalize_answer(value: Any) -> str:
 
 
 def child_id(node_id: str, branch: str) -> str:
+    if node_id == ROOT_ID and branch in _DIGITS:
+        return f"{node_id}.{branch}"
     if branch not in BRANCHES:
-        raise ValueError(f"branch must be yes or no, got {branch!r}")
+        raise ValueError(f"invalid branch {branch!r} at node {node_id}")
     return f"{node_id}.{'y' if branch == YES else 'n'}"
 
 
@@ -93,26 +103,39 @@ class TreeNode:
     label: str | None = None
     question: str | None = None
     question_id: str | None = None
-    # Where an ``unknown`` answer (router error, refusal) is sent. Fixed at
-    # growth time, so a missing answer never makes a decision ambiguous.
-    default_branch: str = NO
+    # Only binary splits have a fallback. A missing digit must stop scoring.
+    default_branch: str | None = NO
     stats: dict[str, Any] = field(default_factory=dict)
     provenance: dict[str, Any] = field(default_factory=dict)
+    options: tuple[str, ...] = ()
 
     @property
     def is_leaf(self) -> bool:
         return self.kind == LEAF
 
+    @property
+    def branches(self) -> tuple[str, ...]:
+        return () if self.is_leaf else self.options or BRANCHES
+
+    def route(self, raw: Any) -> tuple[str, str]:
+        """Return the recorded answer and branch, keeping '0' and '1' literal."""
+        if self.is_leaf:
+            raise ValueError(f"node {self.node_id} is a leaf")
+        if self.options:
+            if not isinstance(raw, str) or raw not in self.options:
+                raise ValueError(f"missing or invalid digit choice at node {self.node_id}")
+            return raw, raw
+        answer = normalize_answer(raw)
+        return answer, str(self.default_branch) if answer == UNKNOWN else answer
+
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"node_id": self.node_id, "kind": self.kind, "label": self.label}
         if self.kind == QUESTION:
-            out.update(
-                {
-                    "question": self.question,
-                    "question_id": self.question_id,
-                    "default_branch": self.default_branch,
-                }
-            )
+            out.update(question=self.question, question_id=self.question_id)
+            if self.options:
+                out["options"] = list(self.options)
+            else:
+                out["default_branch"] = self.default_branch
         if self.stats:
             out["stats"] = self.stats
         if self.provenance:
@@ -124,8 +147,8 @@ class TreeNode:
 class PathStep:
     node_id: str
     question_id: str
-    answer: str       # what the router said: yes / no / unknown
-    branch: str       # the branch taken: yes / no
+    answer: str       # what the router said: digit or yes / no / unknown
+    branch: str       # the branch taken: digit or yes / no
     defaulted: bool   # True when ``answer`` was unknown and the default applied
 
 
@@ -145,7 +168,7 @@ class Decision:
 
 
 class DecisionTree:
-    """A binary decision-tree policy over a closed label vocabulary."""
+    """A decision-tree policy over a closed label vocabulary."""
 
     def __init__(
         self,
@@ -179,6 +202,23 @@ class DecisionTree:
             version=version,
             meta=meta,
         )
+
+    @classmethod
+    def digit_root(
+        cls, *, area: str, classes: Iterable[str], question: str, version: str = "t0",
+        meta: Mapping[str, Any] | None = None,
+    ) -> "DecisionTree":
+        """The direct digit control, one question and ten unchanged answers."""
+        text = normalize_question(question)
+        root = TreeNode(
+            node_id=ROOT_ID, kind=QUESTION, question=text, options=_DIGITS,
+            question_id=choice_question_id(text, _DIGITS), default_branch=None,
+        )
+        nodes = {ROOT_ID: root}
+        for digit in root.options:
+            nid = child_id(ROOT_ID, digit)
+            nodes[nid] = TreeNode(node_id=nid, kind=LEAF, label=digit)
+        return cls(area=area, classes=classes, nodes=nodes, version=version, meta=meta)
 
     def copy(self) -> "DecisionTree":
         return DecisionTree(
@@ -229,7 +269,7 @@ class DecisionTree:
         parts = node_id.split(".")
         current = ROOT_ID
         for part in parts[1:]:
-            steps.append((self.nodes[current], YES if part == "y" else NO))
+            steps.append((self.nodes[current], {"y": YES, "n": NO}.get(part, part)))
             current = f"{current}.{part}"
         return steps
 
@@ -237,24 +277,22 @@ class DecisionTree:
     # Deciding (pure)
 
     def decide(self, answers: Mapping[str, Any]) -> Decision:
-        """Walk the tree with ``answers`` (question_id -> yes/no/unknown).
+        """Walk the tree with answers keyed by question id.
 
-        A question with no entry, or an ``unknown`` entry, follows the node's
-        ``default_branch`` and is flagged ``defaulted`` on the path.
+        Missing and unknown binary answers take the default branch. A digit
+        root requires one of its explicit options.
         """
         node = self.nodes[ROOT_ID]
         path: list[PathStep] = []
         while not node.is_leaf:
-            answer = normalize_answer(answers.get(str(node.question_id)))
-            defaulted = answer == UNKNOWN
-            branch = node.default_branch if defaulted else answer
+            answer, branch = node.route(answers.get(str(node.question_id)))
             path.append(
                 PathStep(
                     node_id=node.node_id,
                     question_id=str(node.question_id),
                     answer=answer,
                     branch=branch,
-                    defaulted=defaulted,
+                    defaulted=answer == UNKNOWN,
                 )
             )
             node = self.nodes[child_id(node.node_id, branch)]
@@ -263,17 +301,16 @@ class DecisionTree:
     def next_question(self, answers: Mapping[str, Any]) -> TreeNode | None:
         """The first question on this item's path that has NO recorded answer.
 
-        A recorded ``unknown`` counts as answered (it routes by default), so a
-        failed call is never re-billed in a loop. ``None`` means the item can
-        be decided from ``answers`` as they stand.
+        A recorded ``unknown`` on a binary question routes by default. A
+        malformed digit stops traversal. Neither is re-billed in a loop.
+        ``None`` means the item can already be decided.
         """
         node = self.nodes[ROOT_ID]
         while not node.is_leaf:
             qid = str(node.question_id)
             if qid not in answers:
                 return node
-            answer = normalize_answer(answers[qid])
-            branch = node.default_branch if answer == UNKNOWN else answer
+            _, branch = node.route(answers[qid])
             node = self.nodes[child_id(node.node_id, branch)]
         return None
 
@@ -333,6 +370,8 @@ class DecisionTree:
         node = self.node(node_id)
         if node.is_leaf:
             raise ValueError(f"node {node_id} is already a leaf")
+        if node.options:
+            raise ValueError("cannot prune the direct digit question")
         pruned = self.copy()
         prefix = f"{node_id}."
         for nid in [n for n in pruned.nodes if n.startswith(prefix)]:
@@ -356,24 +395,37 @@ class DecisionTree:
             raise ValueError("tree has no root node 'r'")
         class_set = set(self.classes)
         for nid, node in self.nodes.items():
-            if nid != node.node_id or not _NODE_ID_RE.match(nid):
+            if nid != node.node_id or not _NODE_ID_RE.fullmatch(nid):
                 raise ValueError(f"malformed node id: {nid!r}")
             parent = parent_id(nid)
             if parent is not None and (parent not in self.nodes or self.nodes[parent].is_leaf):
                 raise ValueError(f"node {nid} hangs off a missing or leaf parent")
+            if parent == ROOT_ID and bool(self.nodes[ROOT_ID].options) != (nid[-1] in _DIGITS):
+                raise ValueError(f"node {nid} does not match the root branches")
+            if node.options and (nid != ROOT_ID or node.kind != QUESTION
+                                 or node.options != _DIGITS or self.classes != _DIGITS):
+                raise ValueError("digit choices require a root question and classes 0 to 9 in order")
             if node.kind == LEAF:
                 if node.label not in class_set:
                     raise ValueError(f"leaf {nid} has label {node.label!r} outside {self.classes}")
+                if parent == ROOT_ID and self.nodes[ROOT_ID].options and node.label != nid[-1]:
+                    raise ValueError(f"direct digit leaf {nid} must preserve the selected digit")
                 if any(child_id(nid, b) in self.nodes for b in BRANCHES):
                     raise ValueError(f"leaf {nid} has children")
             elif node.kind == QUESTION:
                 if not normalize_question(node.question or ""):
                     raise ValueError(f"question node {nid} has no question text")
-                if node.question_id != question_id(node.question or ""):
+                if node.options:
+                    if node.default_branch is not None or node.label is not None:
+                        raise ValueError("the digit question has no fallback label or default_branch")
+                    expected = choice_question_id(node.question, node.options)
+                else:
+                    if node.default_branch not in BRANCHES:
+                        raise ValueError(f"question node {nid} has a bad default_branch")
+                    expected = question_id(node.question)
+                if node.question_id != expected:
                     raise ValueError(f"question node {nid} has a stale question_id")
-                if node.default_branch not in BRANCHES:
-                    raise ValueError(f"question node {nid} has a bad default_branch")
-                for branch in BRANCHES:
+                for branch in node.branches:
                     if child_id(nid, branch) not in self.nodes:
                         raise ValueError(f"question node {nid} is missing its {branch} child")
             else:
@@ -399,7 +451,8 @@ class DecisionTree:
                     if self.nodes[nid].is_leaf
                     else {
                         "q": self.nodes[nid].question,
-                        "default": self.nodes[nid].default_branch,
+                        **({"options": list(self.nodes[nid].options)} if self.nodes[nid].options
+                           else {"default": self.nodes[nid].default_branch}),
                     }
                 )
                 for nid in sorted(self.nodes)
@@ -434,18 +487,25 @@ class DecisionTree:
         nodes: dict[str, TreeNode] = {}
         for raw in payload.get("nodes") or []:
             kind = raw.get("kind")
+            options = raw.get("options", ())
+            if not isinstance(options, (tuple, list)):
+                raise ValueError("question options must be a list")
             node = TreeNode(
                 node_id=str(raw.get("node_id")),
                 kind=str(kind),
                 label=None if raw.get("label") is None else str(raw.get("label")),
                 question=normalize_question(raw["question"]) if raw.get("question") else None,
                 question_id=raw.get("question_id"),
-                default_branch=str(raw.get("default_branch") or NO),
+                options=tuple(options),
+                default_branch=raw.get("default_branch") if options else str(raw.get("default_branch") or NO),
                 stats=dict(raw.get("stats") or {}),
                 provenance=dict(raw.get("provenance") or {}),
             )
             if node.kind == QUESTION and not node.question_id:
-                node.question_id = question_id(node.question or "")
+                node.question_id = (choice_question_id(node.question or "", node.options)
+                                    if node.options else question_id(node.question or ""))
+            if node.node_id in nodes:
+                raise ValueError(f"duplicate node id {node.node_id}")
             nodes[node.node_id] = node
         return cls(
             area=str(payload.get("area") or ""),
@@ -500,12 +560,11 @@ class DecisionTree:
             if node.is_leaf:
                 lines.append(f"{pad}- {lead}**`{node_id}`** LEAF: label `{node.label}`")
                 return
-            lines.append(
-                f"{pad}- {lead}**`{node_id}`** QUESTION: {node.question} "
-                f"(if unanswerable, follow `{node.default_branch}`)"
-            )
-            _walk(child_id(node_id, YES), indent + 1, "yes -> ")
-            _walk(child_id(node_id, NO), indent + 1, "no -> ")
+            instruction = ("(choose one digit from 0 to 9)" if node.options else
+                           f"(if unanswerable, follow `{node.default_branch}`)")
+            lines.append(f"{pad}- {lead}**`{node_id}`** QUESTION: {node.question} {instruction}")
+            for branch in node.branches:
+                _walk(child_id(node_id, branch), indent + 1, f"{branch} -> ")
 
         _walk(ROOT_ID, 0, "")
         lines += ["", "## Leaves", "", "| leaf | label | path |", "| --- | --- | --- |"]
@@ -546,6 +605,7 @@ __all__ = [
     "normalize_question",
     "normalize_answer",
     "question_id",
+    "choice_question_id",
     "child_id",
     "parent_id",
     "depth_of",
