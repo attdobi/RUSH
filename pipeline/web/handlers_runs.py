@@ -316,7 +316,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             send_json(handler, 200, studies.overview(handler.repo_root, registry))
             return
         if method == "POST" and path == "/api/studies/start":
-            job_token = studies.start(read_json_body(handler), registry)["job_id"]
+            job_token = studies.start(body_in, registry)["job_id"]
             send_json(handler, 202, {
                 "run_id": job_token, "job_id": job_token, "kind": "study",
                 "status_url": f"/api/runs/{job_token}/status",
