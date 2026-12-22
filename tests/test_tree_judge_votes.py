@@ -1,0 +1,100 @@
+"""Judge votes as drafter evidence and as the tree's first answers. No paid calls."""
+import json
+
+import pytest
+
+from pipeline.scoring.tasks import GENAI_BINARY
+from pipeline.tree import judge_votes as jv
+from pipeline.tree.drafter import JUDGE_OUTPUT_NOTE
+from scripts import run_tree_experiment as cli
+from tests.test_tree_cli import manifest, plan  # noqa: F401 (shared synthetic fixtures)
+
+LUNA, HAIKU = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low"
+
+
+def vote(image_id, model=LUNA, label="gen_ai", **extra):
+    return {"image_id": image_id, "labeler_id": model, "model_id": model, "label": label,
+            "confidence": .8, "justification": f"cue seen in {image_id}",
+            "prompt_version": "kg-brief-v1", "policy_graph_version": "Generative_AI.v0.0", **extra}
+
+
+def save(folder, rows):
+    folder.mkdir(parents=True)
+    path = folder / "label_votes.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return path
+
+
+def test_only_the_simple_question_counts(tmp_path):
+    good = save(tmp_path / "good", [vote("a")])
+    assert len(jv.read_votes([good], live=True)) == 1
+    for name, changed in (("prompt", {"prompt_version": "legacy"}),
+                          ("policy", {"policy_graph_version": "Generative_AI.v7.1"}),
+                          ("dry", {"justification": "Deterministic dry-run response: none"})):
+        with pytest.raises(ValueError):
+            jv.read_votes([save(tmp_path / name, [vote("a", **changed)])], live=True)
+    with pytest.raises(ValueError, match="two answers"):
+        jv.read_votes([good, save(tmp_path / "again", [vote("a")])], live=True)
+
+
+def test_evidence_is_complete_and_from_training_only():
+    rows = [vote("a"), vote("a", HAIKU, "not_gen_ai"), vote("b")]
+    out = jv.drafter_evidence(rows, ["a", "b"])
+    assert [j["model"] for j in out["a"]] == [HAIKU, LUNA]
+    assert out["b"] == [{"model": LUNA, "label": "gen_ai", "confidence": .8,
+                         "justification": "cue seen in b"}]
+    with pytest.raises(ValueError, match="training"):
+        jv.drafter_evidence(rows, ["a"])
+    with pytest.raises(ValueError, match="1 training"):
+        jv.drafter_evidence(rows, ["a", "b", "c"])
+
+
+def test_first_answers_turn_confidence_into_probability_of_yes():
+    rows = [vote("a"), vote("b", label="not_gen_ai", confidence=.9), vote("b", HAIKU)]
+    out = jv.root_answers(rows, image_ids=["a", "b"], models=[LUNA], task=GENAI_BINARY)
+    assert out == {("a", LUNA): ("yes", .8), ("b", LUNA): ("no", .1)}
+    with pytest.raises(ValueError, match="lack"):
+        jv.root_answers(rows, image_ids=["a", "b"], models=[HAIKU], task=GENAI_BINARY)
+
+
+def test_tree_starts_from_the_votes_and_shows_them_to_the_drafter(tmp_path, manifest, plan):  # noqa: F811
+    doc = json.loads(plan.read_text())
+    truth = {r["sample_id"]: "gen_ai" if r["label_int"] else "not_gen_ai"
+             for r in map(json.loads, manifest.read_text().splitlines())}
+    # Luna misses every third AI image and is right on everything else.
+    def answer(i):
+        return "not_gen_ai" if int(i[-3:]) % 3 == 0 else truth[i]
+
+    fit = save(tmp_path / "fit-pass", [vote(i, label=answer(i)) for i in doc["fit_ids"]])
+    gate = save(tmp_path / "gate-pass", [vote(i, label=answer(i)) for i in doc["gate_ids"]])
+    code = cli.main(["--area", "Generative_AI", "--models", LUNA, "--split-plan", str(plan),
+                     "--manifest", str(manifest), "--k-max", "1", "--batch-n", "30",
+                     "--examples-mode", "contrast", "--drafter-context", "text_only",
+                     "--judge-evidence", str(fit), "--root-answers", str(fit),
+                     "--root-answers", str(gate), "--experiment-id", "seeded",
+                     "--out-root", str(tmp_path / "out")])
+    assert code == 0
+    run = tmp_path / "out/seeded"
+    state = json.loads((run / "experiment.json").read_text())
+    assert not state["cycles"][0]["ledger"].get("gate", {}).get("calls")
+    missed = sum(truth[i] == "gen_ai" and answer(i) != truth[i] for i in doc["gate_ids"])
+    positives = sum(truth[i] == "gen_ai" for i in doc["gate_ids"])
+    recall = state["cycles"][0]["metrics"]["test"]["system"]["per_class"]["gen_ai"]["recall"]
+    assert missed and recall == pytest.approx(1 - missed / positives)
+    assert state["notes"]["judge_evidence_runs"] == ["fit-pass"]
+    assert state["notes"]["root_answer_runs"] == ["fit-pass", "gate-pass"]
+    packet = json.loads(json.loads(next((run / "agents").glob("k1-*.json")).read_text())["messages"][1]["content"])
+    assert packet["judge_output"] == JUDGE_OUTPUT_NOTE
+    assert all(e["judges"][0]["justification"] == f"cue seen in {e['image_id']}" for e in packet["examples"])
+    assert {e["image_id"] for e in packet["examples"]} <= set(doc["fit_ids"])
+
+
+def test_refuses_votes_that_do_not_cover_the_run(tmp_path, manifest, plan, capsys):  # noqa: F811
+    doc = json.loads(plan.read_text())
+    fit = save(tmp_path / "fit-pass", [vote(i) for i in doc["fit_ids"]])
+    argv = ["--area", "Generative_AI", "--models", LUNA, "--split-plan", str(plan),
+            "--manifest", str(manifest), "--out-root", str(tmp_path / "out")]
+    assert cli.main([*argv, "--root-answers", str(fit)]) == 2
+    assert "20 image(s) lack a first answer" in capsys.readouterr().err
+    assert cli.main([*argv, "--stump-label", "gen_ai", "--judge-evidence", str(fit)]) == 2
+    assert not (tmp_path / "out").exists()

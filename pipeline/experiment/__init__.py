@@ -2603,7 +2603,7 @@ def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
         k = payload.get("cycle_k", 0)
         from pipeline import rule_focus
 
-        from pipeline.experiment import start_digits, start_empty
+        from pipeline.experiment import start_digits, start_empty, start_flag
         if messages[0]["content"] == start_digits.SYSTEM:
             return json.dumps({"pair": "17", "title": "Top stroke", "summary": "Compare the top stroke.",
                                "rule": "A horizontal bar favors 7 over 1 unless a lower base is visible."})
@@ -2611,6 +2611,10 @@ def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
             return json.dumps({"summary": "Compare cast shadows with the direction of the light.",
                                "title": "Cast shadows", "polarity": "positive",
                                "rule": "Inconsistent cast shadows suggest generation unless multiple lights explain them."})
+        if messages[0]["content"] == start_flag.SYSTEM:
+            return json.dumps({"summary": "Look at the top of the digit.", "title": "Top stroke",
+                               "polarity": "positive",
+                               "rule": "Flag a digit with a flat top stroke unless it also has a closed loop."})
         if rule_focus.REPLY in messages[0]["content"]:
             return rule_focus.fake_reply(base_dir)
         redraft = payload.get("redraft_attempt")

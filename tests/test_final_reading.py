@@ -1,0 +1,221 @@
+"""The final reading: who answered what, what counts as wrong, who won. No paid calls."""
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from pipeline.experiment import final_reading as final
+from pipeline.experiment import start_flag
+from pipeline.experiment.spend import Spend
+from pipeline.experiment.split_plan import plan_fingerprint, plan_summary
+from pipeline.scoring.tasks import FLAG_BINARY, MNIST_MULTICLASS
+from pipeline.scoring.thresholds import pick_recall_fpr_cut
+from scripts import run_final_reading as cli
+from scripts.run_tree_experiment import simple_binary_tree
+
+LUNA, GEMINI, HAIKU = cli.PANEL
+AREA = start_flag.AREA
+N = 40
+
+
+def test_a_missing_answer_is_wrong_on_both_sides():
+    truth = {"a": "flag", "b": "flag", "c": "no_flag", "d": "no_flag"}
+    row = final.score({"a": "flag", "c": "no_flag"}, truth, FLAG_BINARY)
+    assert (row["right"], row["missing"], row["recall"], row["fpr"]) == (2, 2, .5, .5)
+    digits = final.score({"a": "3"}, {"a": "3", "b": "5"}, MNIST_MULTICLASS)
+    assert digits["right"] == 1 and digits["missing"] == 1 and digits["recall"] == .5
+
+
+def test_cutoff_takes_the_best_balance_and_stays_near_the_middle():
+    assert pick_recall_fpr_cut([.2, .3, .9, .95], [False, False, True, True]) == .5
+    # 0.3 and 0.9 are equally good. 0.3 is closer to the middle.
+    assert pick_recall_fpr_cut([.2, .3, .6, .9], [False, True, False, True]) == .3
+    # 0.4 to 0.6 all separate the classes. The plain 0.5 is kept.
+    assert pick_recall_fpr_cut([.1, .3, .6, .9], [False, False, True, True]) == .5
+    assert pick_recall_fpr_cut([.1, .2, .3, .4], [False, False, True, True]) == .3
+    with pytest.raises(ValueError):
+        pick_recall_fpr_cut([.1, .2], [True, True])
+    votes = [dict(image_id="a", labeler_id=LUNA, label="no_flag", confidence=.7),
+             dict(image_id="a", labeler_id=HAIKU, label="flag", confidence=.9)]
+    scores = final.judge_scores(votes, FLAG_BINARY, LUNA)
+    assert scores == {"a": pytest.approx(.3)}
+    assert final.at_cutoff(scores, .25, FLAG_BINARY) == {"a": "flag"}
+
+
+def test_a_walk_with_an_unanswered_question_has_no_label():
+    rows = [dict(model_id=LUNA, image_id="a", label="flag", n_defaulted=0, path=[]),
+            dict(model_id=LUNA, image_id="b", label="flag", n_defaulted=1, path=[])]
+    assert final.tree_answers(rows, FLAG_BINARY) == {LUNA: {"a": "flag"}}
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """Finished growth runs on disk. Children answer by a scripted rule."""
+    ids = {use: [f"{use}{i:02d}" for i in range(N)] for use in ("fit", "gate", "final", "seal")}
+    truth = {i: "flag" if int(i[-2:]) % 2 else "no_flag" for group in ids.values() for i in group}
+    manifest = tmp_path / "m.jsonl"
+    manifest.write_text("".join(json.dumps(dict(
+        sample_id=i, label=label, split="holdout" if i.startswith("seal") else "dev_golden",
+        repo_rel_path=f"{i}.png", truth_tier="gold_candidate")) + "\n" for i, label in truth.items()))
+    plans = {}
+    for role in ("validation", "final"):
+        plan = dict(schema="rush-split-plan/1", area=AREA, seed=42, development_only=True,
+                    manifest="m.jsonl", pool_split="dev_golden", validation_split="holdout",
+                    fit_ids=ids["fit"], gate_ids=ids["gate" if role == "validation" else "final"],
+                    validation_ids=ids["seal"], gate_role=role)
+        plan["fingerprint"] = plan_fingerprint(plan)
+        (tmp_path / f"{role}.json").write_text(json.dumps(plan))
+        plans[role] = plan
+    graphs = tmp_path / "policy-graph" / AREA
+    shutil.copytree(cli.ROOT / "policy-graph" / AREA / "v0.0", graphs / "v0.0")
+    shutil.copytree(graphs / "v0.0", graphs / "v1.1")
+    files, _, _ = start_flag.parse(json.dumps(dict(
+        summary="Odd.", title="Odd digits", rule="Flag an odd digit.", polarity="positive")),
+        base_dir=graphs / "v0.0")
+    for name, text in files.items():
+        (graphs / "v1.1" / name).write_text(text)
+    grown = dict(area=AREA, status="completed", split_plan=plan_summary(plans["validation"]))
+
+    def growth(version="v1.1", split=True, **changed):
+        folder = tmp_path / "data/experiments/exp-20261222T000000-aaaaaa"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "experiment.json").write_text(json.dumps({**grown, "current_version": version, **changed}))
+        folder = tmp_path / "data/tree-experiments/texp-20261222T000000-aaaaaa"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "experiment.json").write_text(json.dumps(grown))
+        tree = simple_binary_tree(AREA)
+        if split:
+            tree = tree.split_leaf("r.n", question="Is it odd?", yes_label="flag", no_label="no_flag")
+        tree.save(folder / "tree.final.json")
+
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(cli.signal, "signal", lambda *_: None)
+    calls = []
+    script = {"dropped": 0}
+
+    def arg(argv, name):
+        return argv[argv.index(name) + 1] if name in argv else None
+
+    def answer(image, knows):
+        return truth[image] if knows else "no_flag"
+
+    def call(self, argv):
+        calls.append(argv)
+        models = (arg(argv, "--models") or arg(argv, "--apis")).split(",")
+        if argv[0] == cli.CHILD:
+            folder = tmp_path / "data/runs" / arg(argv, "--run-id")
+            folder.mkdir(parents=True)
+            wanted = arg(argv, "--sample-ids").split(",")
+            rows = [dict(image_id=i, model_id=m, labeler_id=m, confidence=.8, justification="a cue",
+                         label=answer(i, arg(argv, "--policy-version") == "v1.1"),
+                         prompt_version="kg-brief-v1",
+                         policy_graph_version=f"{AREA}.{arg(argv, '--policy-version')}")
+                    for m in models for i in wanted]
+            if script["dropped"] and len(wanted) == N:
+                rows = rows[script["dropped"]:]
+            (folder / "label_votes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            (folder / "run_manifest.json").write_text(json.dumps(dict(finished_at="now", cost=dict(
+                per_model={m: dict(physical_requests=4, total_cost_usd=.1) for m in models}))))
+        elif argv[0].endswith("run_tree_experiment.py"):
+            folder = tmp_path / "data/tree-experiments" / arg(argv, "--experiment-id")
+            (folder / "traces").mkdir(parents=True)
+            (folder / "traces/gate-t0.jsonl").write_text("".join(json.dumps(dict(
+                image_id=i, model_id=m, label=answer(i, int(i[-2:]) < 30), n_defaulted=0, path=[]))
+                + "\n" for m in models for i in ids["final"]))
+            spend = Spend()
+            spend.add(step=0, stage="start", role="router", model_id=models[0], cost_usd=.2)
+            (folder / "experiment.json").write_text(json.dumps(dict(
+                status="completed", spend=spend.block(),
+                traces=[dict(role="gate", file="traces/gate-t0.jsonl")])))
+        else:
+            for api in models:
+                folder = tmp_path / "data/zero-shot" / f"zs-{len(calls)}-{api[-1]}"
+                folder.mkdir(parents=True)
+                (folder / "calls.jsonl").write_text("".join(json.dumps(dict(
+                    api=api, image_id=i, cost_usd=.001, input_tokens=9,
+                    pred_plain_rule=answer(i, "--policy-dir" in argv))) + "\n" for i in ids["final"]))
+        return 0
+
+    monkeypatch.setattr(cli.Reading, "_call", call)
+    tune = tmp_path / "tune/label_votes.jsonl"
+    tune.parent.mkdir()
+    tune.write_text("".join(json.dumps(dict(
+        image_id=i, model_id=LUNA, labeler_id=LUNA, label="no_flag", justification="a cue",
+        confidence=.6 if truth[i] == "flag" else .9, prompt_version="kg-brief-v1",
+        policy_graph_version=f"{AREA}.v0.0")) + "\n" for i in ids["fit"]))
+
+    def go(*extra, live=True, plan="final"):
+        argv = ["--area", AREA, "--split-plan", str(tmp_path / f"{plan}.json"), "--manifest", str(manifest),
+                "--policy", "graph=exp-20261222T000000-aaaaaa", "--policy", "tree=texp-20261222T000000-aaaaaa",
+                "--tune-votes", str(tune), "--out-dir", str(tmp_path / "out"), *extra]
+        code = cli.main(argv + (["--live", "--allow-spend"] if live else []))
+        found = sorted((tmp_path / "out").glob("*/final.json"))
+        return code, json.loads(found[-1].read_text()) if found else None
+
+    growth()
+    return dict(go=go, growth=growth, calls=calls, script=script, root=tmp_path)
+
+
+def test_five_readers_three_policies_one_verdict(world):
+    code, state = world["go"]("--max-cost-usd", "5")
+    assert code == 0 and state["status"] == "completed"
+    read = {(r["policy"], r["reader"]) for r in state["results"]}
+    for reader in (*cli.PANEL, *cli.DECISIONS):
+        assert {(p, reader) for p in ("simple question", "graph", "tree")} <= read
+    verdicts = {name: v["verdict"] for name, v in state["verdicts"].items()}
+    assert verdicts["graph against simple question"] == "better"
+    assert set(verdicts) == set(final.MAIN)
+    assert state["cutoff"] == {"cutoff": pytest.approx(.4), "tuned_on": N,
+                               "rule": "largest recall minus FPR on training images"}
+    assert state["changed_on_second_reading"][LUNA] == 0
+    # Three judge passes at $0.30, two tree walks at $0.20, 160 direct calls.
+    assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .16)
+    assert {row["stage"] for row in state["spend"]["rows"]} == {"final"}
+    assert str(world["root"]) not in json.dumps(state)
+
+
+def test_judges_start_the_tree_from_their_second_reading(world):
+    world["go"]("--max-cost-usd", "5")
+    walks = [c for c in world["calls"] if c[0].endswith("run_tree_experiment.py")]
+    second = [c for c in world["calls"] if c[0] == cli.CHILD][1]
+    votes = walks[0][walks[0].index("--root-answers") + 1]
+    assert Path(votes).parent.name == second[second.index("--run-id") + 1]
+    assert "--root-answers" not in walks[1]
+    assert all(c[c.index("--k-max") + 1] == "0" for c in walks)
+
+
+def test_images_left_out_are_asked_once_more(world):
+    world["script"]["dropped"] = 2
+    _, state = world["go"]("--max-cost-usd", "5")
+    assert [len(r["ids"]) for r in state["runs"] if r["kind"] == "judges"] == [2, 2, 2]
+    assert all(r["missing"] == 0 for r in state["results"])
+
+
+def test_an_arm_that_kept_no_rule_is_not_read(world):
+    world["growth"](version="v0.0")
+    _, state = world["go"]("--max-cost-usd", "5")
+    assert "graph" not in {r["policy"] for r in state["results"]}
+    assert state["verdicts"]["graph against simple question"]["verdict"] == "did not grow"
+    assert "graph against tree" not in state["verdicts"]
+
+
+def test_the_cap_stops_the_next_reading_and_keeps_the_record(world):
+    code, state = world["go"]("--max-cost-usd", "0.5")
+    assert code == 1 and (state["status"], state["stop_reason"]) == ("stopped", "cost_cap")
+    assert {r["policy"] for r in state["results"]} >= {"simple question"}
+
+
+def test_final_images_are_read_once(world):
+    assert world["go"]("--max-cost-usd", "5")[0] == 0
+    before = len(world["calls"])
+    assert world["go"]("--max-cost-usd", "5")[0] == 2 and len(world["calls"]) == before
+
+
+def test_refuses_a_plan_or_a_run_that_has_seen_the_images(world):
+    assert world["go"]("--max-cost-usd", "5", plan="validation")[0] == 2
+    seen = plan_summary(json.loads((world["root"] / "final.json").read_text()))
+    world["growth"](split_plan=seen)
+    assert world["go"]("--max-cost-usd", "5")[0] == 2
+    assert world["go"]()[0] == 2  # live without a cap
+    assert not world["calls"]

@@ -22,6 +22,8 @@ SME_LABEL_MAP: dict[str, str] = {
     "ai_generated": "gen_ai",
     "not_ai_generated": "not_gen_ai",
     **{str(d): str(d) for d in range(10)},
+    "flag": "flag",
+    "no_flag": "no_flag",
 }
 
 VALID_SPLITS: frozenset[str] = frozenset({"dev_golden", "holdout", "validation"})

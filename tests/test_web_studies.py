@@ -32,6 +32,8 @@ def launched(monkeypatch):
         return state
 
     monkeypatch.setattr(run_registry.RunRegistry, "_spawn_and_monitor", spawn)
+    # Archive checkouts beside this one would add arguments of their own.
+    monkeypatch.setattr(run_registry, "EXPERIMENT_ARCHIVES", ())
     return jobs
 
 

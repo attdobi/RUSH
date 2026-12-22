@@ -55,7 +55,7 @@ REPAIR = (
 )
 
 _FORBIDDEN = re.compile(
-    r"[<>\[\]{}@/\x60\\#%]|https?:|\b(?:GA|MD)\.|\b(?:img|sample|anchor|image|item)[ _-]?\d+\b|"
+    r"[<>\[\]{}@/\x60\\#%]|https?:|\b(?:GA|MD|FD)\.|\b(?:img|sample|anchor|image|item)[ _-]?\d+\b|"
     r"\b(?:metadata|exif|filename|file[ -]?(?:size|type|format|name)|pixels?|resolution|"
     r"dimensions?|aspect[ -]?ratio|jpeg|png|webp|watermark|conf_score|confidence score|"
     r"batch|dataset|sample id|image id)\b|\b\d+\s*[x×]\s*\d+|\b\d+\s*px\b|"
@@ -64,8 +64,12 @@ _FORBIDDEN = re.compile(
 )
 
 
-def parse(raw: str, *, base_dir: Path, reserved: Iterable[str] = ()) -> tuple[dict[str, str], list[str], dict]:
-    """Validate one addition in memory. No writer-supplied filename or frontmatter."""
+def parse(raw: str, *, base_dir: Path, reserved: Iterable[str] = (), prefix: str = "GA",
+          area: str = "Generative_AI") -> tuple[dict[str, str], list[str], dict]:
+    """Validate one addition in memory. No writer-supplied filename or frontmatter.
+
+    ``prefix`` starts the node IDs of ``area``.
+    """
     try:
         doc = json.loads(raw, object_pairs_hook=rule_focus._object)
     except (TypeError, ValueError, RecursionError):
@@ -86,28 +90,29 @@ def parse(raw: str, *, base_dir: Path, reserved: Iterable[str] = ()) -> tuple[di
         raise ValueError(REPAIR)
 
     existing = {path.name.casefold() for path in base_dir.glob("*.md")}
-    if "ga.root.md" not in existing or any(
-        name != "ga.root.md" and not re.fullmatch(r"ga\.learned\.rule_\d{3,}\.md", name)
+    start = prefix.casefold()
+    if f"{start}.root.md" not in existing or any(
+        name != f"{start}.root.md" and not re.fullmatch(rf"{start}\.learned\.rule_\d{{3,}}\.md", name)
         for name in existing
     ):
         raise ValueError("This run requires a task root and only rules learned from that root.")
     index = 1
-    while f"ga.learned.rule_{index:03d}.md" in existing:
+    while f"{start}.learned.rule_{index:03d}.md" in existing:
         index += 1
-    key = f"GA.learned.rule_{index:03d}"
+    key = f"{prefix}.learned.rule_{index:03d}"
     content = f"""---
 id: {key}
-version: Generative_AI.v0.0
+version: {area}.v0.0
 title: {title}
-area: Generative_AI
+area: {area}
 node_type: category
-parent: GA.root
+parent: {prefix}.root
 polarity: {polarity}
 status: draft
 coverage_target: {{}}
 source_anchors: []
 edges:
-  - {{type: subtype_of, to: GA.root}}
+  - {{type: subtype_of, to: {prefix}.root}}
 canonical_examples: []
 ---
 # {title}
