@@ -54,6 +54,7 @@
   let lineage = null;
   // The newest version the catalog named last, so a catalog refresh can tell whether the graph was on it.
   let catalogLatest = '';
+  const graphOrigin = document.getElementById('policyGraphOrigin');
   // Playback steps the version picker forward on a timer. internal marks the picker changes it makes itself.
   const play = { on: false, timer: 0, internal: false };
   const PLAY_STEP_MS = 1900;
@@ -286,7 +287,7 @@
       updatePlayButton();
       return;
     }
-    select.innerHTML = list.map(version => rushApiOptionHtml(version, version, version === selected)).join('');
+    select.innerHTML = list.map(version => rushApiOptionHtml(version, version===catalogLatest ? version+' · Saved' : version, version === selected)).join('');
     select.value = selected || list[list.length - 1];
     updateVersionStepper(select.value);
     updatePlayButton();
@@ -299,7 +300,7 @@
     const version = currentVersion;
     let back = qs('#graphReturnToRun');
     if (!back) {
-      const controls = qs('.policy-graph-version-controls');
+      const controls = qs('#graphProvenance');
       if (!controls) return;
       back = document.createElement('button');
       back.id = 'graphReturnToRun';
@@ -313,7 +314,7 @@
     }
     back.hidden = !run?.current_version || !version || run.current_version === version ||
       !(run.cycles || []).some(c => Number.isInteger(c.k) && c.status !== 'open');
-    if (!back.hidden) back.textContent = `Back to Run #${run.run_number} · ${run.current_version}`;
+    if (!back.hidden) back.textContent = `Show run #${run.run_number} · ${run.current_version}`;
   }
   window.addEventListener('rush-run-changed', updateReturnToRun);
   window.addEventListener('rush-policy-graph-changed', updateReturnToRun);
@@ -1215,6 +1216,7 @@
           <aside id="policyGraphPanel" class="policy-graph-panel" aria-live="polite"></aside>
         </div>
       </div>`;
+    if (graphOrigin) wrap.querySelector('.policy-graph-key').before(graphOrigin);
     const svgNode = wrap.querySelector('#policyGraphSvg');
     const svg = d3.select(svgNode);
     const viewport = svg.append('g').attr('class', 'policy-graph-viewport');

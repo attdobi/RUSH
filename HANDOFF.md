@@ -14,6 +14,12 @@ The repository is public. Keep personal names, home folders, host names and mach
 6. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm, `HANDOFF-ui-design-system.md` for the site, and `HANDOFF-impurity-growth.md` (on PR 10) for purity growth, boosting and forests.
 
+## Prompt lab and Results · 22 December 2026
+
+The graph opens the latest saved map unless the reader chooses a run. GenAI v5.3 came from run 5 and MNIST v9.2 from run 9. Both began at handwritten v0.1. The new simple-prompt runs (GenAI 21, MNIST 15) kept zero rules. Results separates their scores from the older maps. GenAI Tree opens the four-round Luna run. Its initial leaf predicted AI for every image. One split survived. Direct questions were scored separately.
+
+Results shows the paired validation checks, training mistakes seen by the drafter, earlier outcomes included in each step and estimated costs. Open Study notes for the detailed plots. Traces uses the existing authenticated download account. Only the three training galleries can be served. Keep the files outside the web root and out of Git.
+
 ## Tree growth and larger cold starts · 21 December 2026
 
 [Run card](docs/tree-growth.md) · [Tree comparisons](web/tree-study.json) · [GenAI 21](web/cold-expanded.json) · [MNIST 15](web/digit-expanded.json) · [Difficulty counts](web/training-impact.json).
@@ -268,3 +274,9 @@ Newest last. One entry per working session: date, who (Claude thread or Codex se
 Branch `codex/cold-tree-comparison`, implementation `de638f1` from `7e10b93`. Updated tree crank and driver, strict role planner and hosted schedule, graph/tree audit builders, private review generator, Prompt Lab, evidence sort, public run inventory, study notes and regression coverage. The 12 tree trials and two training scans plus 46 graph records cost an estimated $4.5993 combined. New reports reproduce from the private ledgers. No benchmark evaluations or promotions.
 
 A clean export passed 2,195 Python tests with four absent private fixtures skipped. The focused checks passed 89 tests. All 125 JavaScript tests, foundation and web sampler checks passed. Read-only preview passed mobile and desktop, including the revised schedule, direct links and per-step difficulty counts. The release is tracked separately from this repository. The previous cold-start release was live at preparation. Verify the hosted build after merging. For follow-up, preserve direct answers and test exceptions against both rates across multiple draws before drawing conclusions.
+
+### 22 December 2026 · Diagram navigation and validation feedback
+
+Branch `codex/visual-first-prompt-lab` from `eff1b48`, implementation `f2ef635`. Updated the web shell, graph, tree, audit and findings views, added study results and training traces, extended the tree and impact builders and refreshed their aggregate reports. Added the read-only route in `pipeline/web/handlers_runs.py` and `training_traces.py`, plus browser, authentication and result tests.
+
+A clean export passed 2,214 Python tests with four private fixture skips. All 136 JavaScript tests, foundation, sampler and both aggregate rebuilds passed. The read-only preview covered both datasets, phone and desktop diagrams, trace filtering and locking, tree taps, axis controls and digit matrices. One optional history file was absent. The hosted release is tracked separately. No model calls or protected benchmark reads were needed. The feedback comparison describes which outcomes were supplied. Its effect still needs a controlled test.

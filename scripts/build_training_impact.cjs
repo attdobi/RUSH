@@ -79,6 +79,18 @@ function summarize(demo, trace, study) {
     groups.forEach((group, b) => add(result.all[b], group));
     result.steps.push({iteration, bins: groups});
   }
+  // Compare coverage retrospectively. Break exact confidence ties in original training order.
+  const ranked = trace.images.map(image => {
+    const {correct,confidence,top} = stats(image.before,image.gold);
+    return {miss:correct<2, unanimous:top===3, id:image.id, confidence, shown:image.shown};
+  }).sort((a,b)=>a.confidence-b.confidence || a.id-b.id);
+  const errors = ranked.filter(r=>r.miss);
+  result.coverage = {
+    misses:errors.length,
+    unanimous:errors.filter(r=>r.unanimous).length,
+    lowest20:ranked.slice(0,20).filter(r=>r.miss).length,
+    shownErrors:errors.filter(r=>r.shown).length,
+  };
   return result;
 }
 

@@ -133,13 +133,13 @@
     compare();
   }
   async function start() {
-    const pane = document.getElementById('lab-prompt');
+    const pane = document.getElementById('studyNotes');
     if (!pane || document.getElementById('briefStudy')) return;
     const host = document.createElement('section');
     host.id = 'briefStudy';
     host.setAttribute('aria-label','GenAI cold start');
     host.textContent = 'Loading cold start…';
-    pane.prepend(host);
+    pane.append(host);
     try {
       const [c,g] = await Promise.all([read('cold-start'),read('cold-gemini')]);
       render(host,c,g);
@@ -148,5 +148,5 @@
       host.textContent = 'The cold-start comparison is unavailable. The earlier checks are below.';
     }
   }
-  window.addEventListener('rush:judge-ready',start);
+  start();
 })();

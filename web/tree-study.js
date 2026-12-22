@@ -1,10 +1,10 @@
 // Separate from the historical tree explorer. No item IDs, images or provider calls.
 (() => {
   'use strict';
-  const mount = document.getElementById('policy-tree');
+  const mount = document.getElementById('treeReportMount');
   const demo = window.rushActiveDemo?.()?.id;
   const area = {genai:'Generative_AI', mnist:'MNIST_Digits'}[demo];
-  if (!area || !mount || /[?&](tree|forest)=./.test(window.location?.search || '')) return;
+  if (!area || !mount || demo !== 'genai') return;
   const src = new URL(document.currentScript.src);
   const url = new URL('tree-study.json' + src.search, src).href;
   const names = {'decisions/gpt-6-luna':'GPT-6 Luna', 'decisions/gemini-decision-2':'Gemini Decision 2'};
@@ -117,6 +117,7 @@
          'Neither group produced a question that cleared the training checks.'}</p>
       ${arms.map((a,i) => `<details data-ts-method="${a.method}"><summary>${methods[i]} · first split</summary>
         ${trial(a.step)}<p>Run · ${esc(a.experiment_id)}</p>
+        ${a.nodes ? `<a href="?demo=genai&amp;tree=${encodeURIComponent(a.experiment_id)}#policy-tree">Explore this trial →</a>` : ''}
         ${a.companion_refusals ? `<p>${count(a.companion_refusals)} refusals involved other questions in the same calls. The kept question was answered every time.</p>` : ''}
         ${a.final ? `<p>Fresh reading · ${count(a.final.correct)} / 200 correct · ${cost(a.final.cost_usd)}<br>${esc(a.final_id)}</p>` : ''}</details>`).join('')}</div>`;
   }
@@ -129,19 +130,20 @@
     host.innerHTML = `<div class="ts-heading"><div><span class="ui-kicker">${demo==='mnist'?'MNIST':'GenAI'} · Decisions API</span>
       <h3>Does a tree beat one question?</h3></div>
       <div role="group" aria-label="Choose a model" class="ts-switch">${buttons}</div></div>
-      <p>Each tree started by calling every image AI-generated. The first split had to beat that constant prediction. Both methods used the same ${count(n)} development images for evaluation.</p>
       <details><summary>How the splitter learns</summary>
+      <p>Each tree started by calling every image AI-generated. The first split had to beat that constant prediction. Both methods used the same ${count(n)} development images for evaluation.</p>
       <p>One starting prediction can cover two true classes. Each step added 20 training images. The drafter saw matched errors and correct examples from one leaf and proposed up to five questions. We could retry one previous question. The router answered them together per image.</p>
       <p>Gini gain measures how well the answers separate the true labels. Questions had to pass checks for sample size, shortcuts and chance. Only the best eligible split went to validation.</p>
       <p>On 100 AI images and 100 real photos, a first split needed complete answers, both labels and a paired gain over the starting 100/200. Later splits had a three-point tolerance for recall and FPR. We scored the final tree again without the discarded questions. The benchmark stayed closed.</p>
       </details>
-      <div id="tsReport"></div><h4 class="ts-archive">Earlier tree explorer</h4>`;
+      <div id="tsReport"></div>`;
     const runButtons = host.querySelectorAll('[data-ts-run]');
     function choose(i) {
       const r = runs[i];
       runButtons.forEach(b => b.setAttribute('aria-pressed',String(+b.dataset.tsRun===i)));
       host.querySelector('#tsReport').innerHTML = `<div class="ts-pair"><div>${comparison(r,n)}</div>
-        <div id="tsStage"></div></div><h4>How the tree grew</h4>
+        <div><div id="tsStage"></div>
+        <a href="?demo=genai&amp;tree=${encodeURIComponent(r.experiment_id)}#policy-tree">Explore this tree →</a></div></div><h4>How the tree grew</h4>
         <p>${count(train_n)} training images · batches of ${count(batch)} · ${cost(r.cost_usd)} estimated training cost</p>
         <div role="group" aria-label="Choose a training step" class="ts-switch ts-steps">${r.steps.map((s,j) =>
           `<button type="button" data-ts-step="${j}" aria-controls="tsTrial">Step ${count(s.k)}<small>${s.status==='accepted'?'Kept':'Skipped'}</small></button>`).join('')}</div>
@@ -164,7 +166,8 @@
     choose(0);
   }
 
-  fetch(url,{mode:'same-origin'}).then(res => {
+  // Share the same checked download with the diagram picker. The report belongs in Findings.
+  window.rushTreeStudy = fetch(url,{mode:'same-origin'}).then(res => {
     if (!res.ok) throw new Error('Missing tree study');
     return res.json();
   }).then(data => {
@@ -177,11 +180,18 @@
         validScore(r.direct) && validScore(r.final) && r.steps.every(s => Array.isArray(s.candidates)))) {
       throw new Error('Invalid study');
     }
+    for (const run of study.runs) {
+      for (const trial of run.sampling?.arms || []) {
+        if (trial.nodes) buildTree(trial);
+      }
+    }
     render(study);
     host.dataset.ready = 'true';
-    mount.before(host);
+    mount.appendChild(host);
+    return study;
   }).catch(() => {
-    host.textContent = 'The tree study is unavailable. Earlier trees are below.';
-    mount.before(host);
+    host.textContent = 'The tree study is unavailable.';
+    mount.appendChild(host);
+    return null;
   });
 })();

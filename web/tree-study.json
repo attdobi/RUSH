@@ -414,6 +414,23 @@
                   "cost_usd": 0.07469468,
                   "reason": "Beat the constant prediction in the paired test. Later splits must protect both rates."
                 },
+                "nodes": [
+                  {
+                    "id": "r",
+                    "label": null,
+                    "question": "Are fine surface details rendered as distinct, individually outlined strokes or repeated tapered shapes resembling brushwork?"
+                  },
+                  {
+                    "id": "r.n",
+                    "label": "not_gen_ai",
+                    "question": null
+                  },
+                  {
+                    "id": "r.y",
+                    "label": "gen_ai",
+                    "question": null
+                  }
+                ],
                 "n": 12,
                 "mean_confidence": 0.903333,
                 "errors": 1,
@@ -515,6 +532,23 @@
                   "cost_usd": 0.2000191,
                   "reason": "Beat the constant prediction in the paired test. Later splits must protect both rates."
                 },
+                "nodes": [
+                  {
+                    "id": "r",
+                    "label": null,
+                    "question": "Are there patches of fine texture that merge into short, curved brushstroke-like streaks on the main subject?"
+                  },
+                  {
+                    "id": "r.n",
+                    "label": "not_gen_ai",
+                    "question": null
+                  },
+                  {
+                    "id": "r.y",
+                    "label": "gen_ai",
+                    "question": null
+                  }
+                ],
                 "n": 12,
                 "mean_confidence": 0.748333,
                 "errors": 2,
@@ -969,6 +1003,13 @@
                   "cost_usd": 0.1482756,
                   "reason": "No question passed all training checks."
                 },
+                "nodes": [
+                  {
+                    "id": "r",
+                    "label": "gen_ai",
+                    "question": null
+                  }
+                ],
                 "n": 12,
                 "mean_confidence": 0.876591,
                 "errors": 0,
@@ -1051,6 +1092,13 @@
                   "cost_usd": 0.1413656,
                   "reason": "No question passed all training checks."
                 },
+                "nodes": [
+                  {
+                    "id": "r",
+                    "label": "gen_ai",
+                    "question": null
+                  }
+                ],
                 "n": 12,
                 "mean_confidence": 0.637318,
                 "errors": 6,

@@ -328,3 +328,47 @@ body.view-lab main > #provenance.provenance-section {margin-top:16px}
   #lab-drafter #draftSummary dl {grid-template-columns:repeat(2,minmax(0,1fr))}
   #lab-drafter dt {min-height:0}
 }
+
+/* The diagram is the primary content. Keep run audits below it. */
+body.view-lab .hero {padding-bottom:0}
+body.view-lab #experiment {margin-top:0;padding-top:10px}
+body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0}
+#policyEvolution > .policy-mode-head {margin-bottom:10px}
+#policyEvolution:not([data-lab-mode="history"]) #trainingTraces,
+#policyEvolution:not([data-lab-mode="history"],[data-lab-mode="graph"]) #runTimeline {display:none}
+#policyEvolution #runTimeline {margin:12px 0;border-top:1px solid var(--line);min-width:0}
+#runTimeline > summary {cursor:pointer;padding:14px 0;color:var(--nav-ink);font-size:16px;font-weight:600}
+#policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-heading {display:none}
+#policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {padding-block:8px;justify-content:space-between;gap:8px}
+#policyEvolution #graphProvenance {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px}
+#policyEvolution #graphProvenance p {margin:0;font-size:14px;color:var(--muted)}
+#policyEvolution #graphProvenance #graphReturnToRun {flex:none;max-width:100%;font-size:14px}
+@media(max-width:700px) {
+  body.view-lab #experiment {padding-inline:0}
+  #policyEvolution .policy-mode {padding:3px;gap:2px}
+  #policyEvolution .policy-mode button {font-size:14px;min-height:38px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {padding:0 0 7px;flex-wrap:nowrap;gap:6px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .pgx-modes {display:flex;flex:0 0 auto;gap:0;padding:2px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .pgx-modes button {padding:0 7px;min-height:36px;font-size:14px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-controls {min-width:0;flex:1 1 auto}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {gap:4px;min-width:0;width:100%;flex:1 1 100%}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper button {width:44px;min-height:40px;height:40px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper #policyGraphVersion {min-width:0;flex:1 1 auto;width:100%;font-size:14px;padding-left:9px;height:40px;min-height:40px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphPlay {display:none}
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-stage {gap:8px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-canvas {height:clamp(290px, min(99vw,48svh),460px)}
+}
+@media(max-width:385px) {
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper #policyGraphPrevVersion,
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper #policyGraphNextVersion {display:none}
+}
+@media(max-width:700px) {
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {display:grid;grid-template-columns:auto minmax(0,1fr)}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-controls {width:100%;max-width:none;display:block}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {display:grid;grid-template-columns:44px minmax(0,1fr) 44px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphVersion {width:100%;padding-right:25px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-canvas {grid-row:1}
+}
+@media(max-width:385px) {
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {grid-template-columns:minmax(0,1fr)}
+}

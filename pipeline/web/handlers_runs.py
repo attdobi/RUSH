@@ -183,6 +183,11 @@ def _filter_runs_for_query(
 def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
     path = urlsplit(handler.path).path.rstrip("/") or "/"
     try:
+        if method == "GET" and path == "/api/training-traces":
+            from . import training_traces
+            training_traces.serve(handler)
+            return
+
         if method == "GET" and path == "/api/health":
             send_json(
                 handler,

@@ -1781,8 +1781,11 @@
   function open(k) {
     const a = api();
     if (!a) return;
-    window.rushLab?.open('history');
+    window.rushLab?.open('history', {scroll:false});
+    const timeline = document.getElementById('runTimeline');
+    if (timeline) timeline.open = true;
     a.select(k);
+    requestAnimationFrame(() => document.getElementById('labAudit')?.scrollIntoView({block:'start'}));
   }
 
   function download(name, data) {

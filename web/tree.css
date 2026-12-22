@@ -43,16 +43,27 @@
 #policy-tree[hidden] {display:none}
 html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47230}
 
-/* 3. Header: title and blurb on the left, the run picker on the right */
+/* 3. One compact picker before the diagram. */
 #policy-tree .tv-head {
-  display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:18px 44px;
-  padding:22px 24px 20px;border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:10px;padding:16px 24px 0;min-width:0;
 }
-#policy-tree .tv-heading {flex:1 1 360px;min-width:0}
-#policy-tree .tv-heading h3 {margin:0 0 6px;font-size:19px;font-weight:630;line-height:1.25;letter-spacing:-.018em;color:var(--text);text-transform:none}
-#policy-tree .tv-blurb {margin:0;max-width:66ch;font-size:14.5px;line-height:1.55;color:var(--muted);text-wrap:pretty}
-#policy-tree .tv-run {display:grid;gap:7px;flex:0 1 340px;min-width:0}
-#policy-tree .tv-run > label {cursor:pointer;text-transform:uppercase;letter-spacing:.09em}
+#policy-tree .tv-run-row {flex:1 1 0;max-width:440px}
+#policy-tree #tvDepth {color:var(--muted);font-weight:600;font-size:14px;white-space:nowrap}
+#policy-tree #tvArchive {border-top:1px solid var(--line);min-width:0}
+#policy-tree #tvArchive summary {cursor:pointer}
+#policy-tree #tvArchive > summary {padding:15px 24px;font-weight:600;color:var(--nav-ink)}
+#policy-tree #tvArchive > p {padding:0 24px;margin:0 0 12px}
+#policy-tree #tvReport {justify-self:start;color:var(--nav-ink);font-size:15px;font-weight:600}
+#policy-tree :is(#tvArchive,#tvReport)[hidden],#policy-tree #tvVersions:empty {display:none}
+#policy-tree .tv-hint {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
+#policy-tree .tv-branch-counts {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 18px;font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
+#policy-tree.is-study .tv-tools {max-width:480px;width:100%;justify-self:center}
+#policy-tree.is-study .tv-hint {text-align:center}
+#policy-tree.is-study #tvReport {justify-self:center}
+#policy-tree.is-study #tvSvg .tv-link path {stroke-width:2}
+#policy-tree.is-study #tvSvg .tv-branch {font-size:14px;text-transform:capitalize;fill:var(--text)}
+#policy-tree.is-study #tvSvg .kind-question .tv-node-shape {stroke:var(--nav-ink);fill:var(--panel)}
+#policy-tree.is-study #tvSvg .kind-question.is-selected .tv-node-shape {fill:var(--active)}
 #policy-tree .tv-run-row {display:flex;gap:6px;min-width:0}
 #policy-tree .tv-run-row select {flex:1 1 auto;min-width:0;width:100%;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 #policy-tree #tvReload {flex:none;width:var(--control-h);padding:0;color:var(--muted)}
@@ -394,6 +405,8 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 @container (max-width:860px) {
   #policy-tree .tv-layout {grid-template-columns:minmax(0,1fr);gap:12px}
   #policy-tree .tv-panel {max-height:none;overflow:visible}
+  #policy-tree .tv-panel:has(>.tv-hint) {background:none;border:none;padding:0}
+  #policy-tree .tv-breakdown {display:none}
   #policy-tree .tv-key {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
   #policy-tree .tv-key-item:has(.tv-key-flow,.tv-key-meter), #policy-tree .tv-pan-note {grid-column:1/-1}
 }
@@ -401,22 +414,24 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #policy-tree .tv-readouts {grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:600px) {
-  #policyEvolution .policy-mode-head {margin-top:40px}
   #policyEvolution .policy-mode {width:100%}
   #policyEvolution .policy-mode button {padding:0 8px}
   #policy-tree {overflow:visible;background:none;border:0;border-radius:0;box-shadow:none}
-  #policy-tree .tv-head {gap:16px;padding:0 0 16px;border-bottom:0}
-  #policy-tree .tv-heading, #policy-tree .tv-run {flex-basis:100%}
+  #policy-tree .tv-head {gap:8px;padding:0 0 10px}
+  #policy-tree #tvDepth {font-size:13px}
+  #policy-tree #tvArchive {margin-top:16px}
+  #policy-tree #tvArchive > :is(summary,p) {padding-inline:0}
   #policy-tree .tv-banner {margin-bottom:16px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md)}
   #policy-tree .tv-body {padding:0}
   #policy-tree .tv-versions {gap:10px}
   #policy-tree .tv-play {flex:1 1 100%}
   #policy-tree .tv-stepper {flex:1 1 100%}
   #policy-tree .tv-chips {flex:1 1 auto}
-  #policy-tree .tv-tools > * {flex:1 1 auto}
+  #policy-tree .tv-tools {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  #policy-tree .tv-tools .tv-walk {gap:5px;padding-inline:9px;min-height:44px}
+  #policy-tree .tv-tools .tv-seg button {font-size:14px;padding-inline:3px}
   #policy-tree .tv-outline {padding:12px 10px}
   #policy-tree .tv-seg {min-width:0}
-  #policy-tree .tv-seg button {padding-inline:8px}
   #policy-tree .tv-routes summary, #policy-tree .tv-evidence summary {min-height:44px}
   #policy-tree .tv-ol ul {padding-left:7px}
   #policy-tree :is(.tv-ol-q,.tv-ol-leaf) {padding:6px;gap:6px;align-items:center;flex-wrap:wrap}
