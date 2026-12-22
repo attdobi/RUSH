@@ -108,9 +108,19 @@ For the [GenAI comparison of 10 and 20](image-batching.md), open **Results → F
 
 For new runs, open **Judge requests, prompt caching and cost** to compare requested limits with actual request sizes, reported cache tokens and recorded spend per judge and pass. Provider caching can save work on the repeated instructions. Batched judges always produce new decisions. Historical records without request telemetry stay unlabeled.
 
+### Agreed studies
+
+A study is a fixed list of runs under one spending cap, such as the baseline of the simple question. **Agreed studies** at the top of **Run** names its steps, what it should cost and where it stops. **Start** asks for the launch password every time, and nothing else can be changed from the page. A study that is running shows its current step and can be canceled. Finished steps keep their results.
+
+Each finished study shows one table per dataset. Every reader has its own row, and a second reading of the same question sits under the first with the number of answers that changed. Below the table:
+
+- **What ran** lists the steps with their cost. A judges step links to its **Run record** and to **Every image and judge**, where the **Images** picker holds both readings. A Decisions step lists **Every answer** of each model, wrong ones first, with the exact question and a JSON download.
+- The two short codes under a step identify its image split and image list. The record at the bottom names the study and the code version that ran it.
+- **Spending** splits the cost by agent and model.
+
 **Run history** (`#run-history`) compares the initial question with the last accepted edit. **Every run** below it lists all graph runs, tree studies and tree forests of the dataset, newest first, with what each one kept and cost. July's runs were numbered from 1 again in December, so the older ones carry the month in their name.
 
-Open a run in that list to see its spending: each agent (judges, decision router, drafter, gate reviewer, tree merge), each model within it with its calls and tokens, and **Spending by step**. **Spending since …, by agent and model** adds up the later studies. The run record and the tree view show the same split. Money that the record totals but cannot split is named as such. The totals of the later studies are in [`web/study-runs.json`](../web/study-runs.json), written by [`scripts/build_study_runs.py`](../scripts/build_study_runs.py); every other run is split when you open it.
+Open a run in that list to see its spending: each agent (judges, Decisions models, drafter, gate reviewer, tree merge), each model within it with its calls and tokens, and **Spending by step**. **Spending since …, by agent and model** adds up the later studies. The run record and the tree view show the same split. Money that the record totals but cannot split is named as such. The totals of the later studies are in [`web/study-runs.json`](../web/study-runs.json), written by [`scripts/build_study_runs.py`](../scripts/build_study_runs.py); every other run is split when you open it.
 
 Open **Run records and gate decisions** for the run picker, curves and individual decisions. A direct run link opens its record. When no new hosted study is selected, the published comparison identifies its dataset and run number.
 
