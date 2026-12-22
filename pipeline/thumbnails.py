@@ -19,6 +19,9 @@ GENAI_THUMBNAIL_ROOT_REL = Path("data/images/genai-classification/derived/thumbn
 GENAI_SAMPLE_ROOT_REL = Path("data/images/genai-classification/sample")
 MNIST_SOURCE_ROOT_REL = Path("data/images/mnist-classification/source-datasets")
 MNIST_THUMBNAIL_ROOT_REL = Path("data/images/mnist-classification/derived/thumbnails")
+# The 1,000-image sets of the agreed studies (scripts/build_large_validation.py).
+GENAI_STUDY_ROOT_REL = Path("data/images/genai-classification/study-1000")
+MNIST_STUDY_ROOT_REL = Path("data/images/mnist-classification/study-1000")
 
 # Back-compat aliases (GenAI was the original single-demo default).
 SOURCE_ROOT_REL = GENAI_SOURCE_ROOT_REL
@@ -33,6 +36,9 @@ SOURCE_THUMBNAIL_ROOTS: tuple[tuple[Path, Path | None], ...] = (
     # exist for the fixture — the (already small) originals serve as-is.
     (GENAI_SAMPLE_ROOT_REL, None),
     (MNIST_SOURCE_ROOT_REL, MNIST_THUMBNAIL_ROOT_REL),
+    # Built small already, so they need no thumbnails either.
+    (GENAI_STUDY_ROOT_REL, None),
+    (MNIST_STUDY_ROOT_REL, None),
 )
 
 # Demo/area -> (source_root, thumbnail_root) for demo-aware callers.
@@ -135,6 +141,8 @@ __all__ = [
     "GENAI_SAMPLE_ROOT_REL",
     "MNIST_SOURCE_ROOT_REL",
     "MNIST_THUMBNAIL_ROOT_REL",
+    "GENAI_STUDY_ROOT_REL",
+    "MNIST_STUDY_ROOT_REL",
     "DEMO_THUMBNAIL_ROOTS",
     "thumbnail_rel_path_for_source",
     "validate_source_repo_path",

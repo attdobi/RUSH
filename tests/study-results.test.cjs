@@ -56,7 +56,7 @@ test('scope and estimates stay explicit, including both datasets in the final su
   const {host}=await render('genai');
   const total=study('digit-expanded').cost_usd+study('cold-expanded').cost_usd+study('tree-study').studies[0].cost_usd;
   assert.ok(host.innerHTML.includes('$'+total.toFixed(2)));
-  assert.match(host.innerHTML,/\$51\.52 of \$60 across both datasets/);
+  assert.match(host.innerHTML,/up to these studies · \$51\.52 across both datasets/);
   assert.match(host.innerHTML,/benchmark stayed closed/);
   assert.match(host.innerHTML,/earlier validation images/);
 });

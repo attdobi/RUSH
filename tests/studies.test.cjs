@@ -64,7 +64,9 @@ test('a stopped study can go on with what is left of its cap', async () => {
 test('a step that started again keeps its first try, with its cost and record', async () => {
   const steps = [{ title: 'Read twice', area: 'Generative_AI', status: 'completed', cost_usd: 1.2, records: [{ kind: 'graph', id: 'exp-2' }],
     earlier_tries: [{ cost_usd: 0.74, records: [{ kind: 'graph', id: 'exp-1' }] }] }];
-  const { host } = await page({ running: false, studies: [], records: [{ ...record, steps }] });
+  const resumed = [{ at: '2026-12-22T21:00:00Z', git_commit: 'b'.repeat(40) }];
+  const { host } = await page({ running: false, studies: [], records: [{ ...record, git_commit: 'a'.repeat(40), resumed, steps }] });
+  assert.match(host.innerHTML, /run by [^,]*code version <code>aaaaaaa<\/code><\/a>, continued Dec 22, [^<]* by [^,]*code version <code>bbbbbbb<\/code>/);
   assert.match(host.innerHTML, /Read twice<\/b><span>Done · \$1\.20<\/span>/);
   assert.match(host.innerHTML, /An earlier try stopped · \$0\.74<\/span><a href="\?demo=genai&run=exp-1#run-history">/);
 });
@@ -95,8 +97,8 @@ test('a record shows one table per dataset, this dataset first, with its spendin
   assert.match(html, /\$1\.50 of \$4/);
   assert.match(html, /gpt-6-luna · Decisions API/);
   assert.match(html, /All judges, by majority, <\/span>Reading 2<\/th>/);
-  assert.match(html, /<td>970<\/td><td>97%<\/td><td>0\.3%<\/td><td>—<\/td>/);
-  assert.match(html, /<td>971<\/td><td>97\.1%<\/td><td>0\.3%<\/td><td>7<\/td>/);
+  assert.match(html, /<td>970<\/td><td>97%<\/td><td>0\.33%<\/td><td>—<\/td>/);
+  assert.match(html, /<td>971<\/td><td>97\.1%<\/td><td>0\.32%<\/td><td>7<\/td>/);
   assert.match(html, /Judges<\/b><span>\$1\.50 · 100%/);
 });
 
@@ -114,7 +116,7 @@ test('every step links to its record, and a direct reading lists its wrong answe
     { title: 'Judges', area: 'MNIST_Digits', status: 'completed', cost_usd: 1, split_fingerprint: 'f'.repeat(64), manifest_sha256: 'e'.repeat(64),
       records: [{ kind: 'graph', id: 'exp-1' }] },
     { title: 'Direct', area: 'Generative_AI', status: 'completed', cost_usd: 0.5, records: [{ kind: 'direct', id: 'zs-1', reader: 'decisions/gpt-6-luna' }] }];
-  const row = (image_id, answer, extra = {}) => ({ image_id, truth: 'gen_ai', answer, confidence: 0.9, error: null, repo_rel_path: `data/${image_id}.jpg`, ...extra });
+  const row = (image_id, answer, extra = {}) => ({ image_id, truth: 'gen_ai', answer, confidence: 0.8, probabilities: { gen_ai: 0.1, not_gen_ai: 0.9 }, error: null, repo_rel_path: `data/${image_id}.jpg`, ...extra });
   const { host, click } = await page({ running: false, studies: [], records: [{ ...record, steps }] }, { readings: {
     '/api/studies/readings/zs-1': { provider_model: 'luna', calls: 3, known_cost_usd: 0.5, price_input_per_mtok_usd: 1, answers: [
       row('right', 'gen_ai'), row('wrong', 'not_gen_ai'), row('silent', null, { error: 'no_<answer>' })] } } });
@@ -123,7 +125,7 @@ test('every step links to its record, and a direct reading lists its wrong answe
   assert.match(host.innerHTML, /<code>ffffffffffff<\/code>, image list <code>eeeeeeeeeeee<\/code>/);
   await click('[data-reading]', { reading: 'zs-1', studyId: 'study-1' });
   assert.match(host.innerHTML, /1 right, 1 wrong, 1 without an answer/);
-  assert.match(host.innerHTML, /Said <b>Photo<\/b>, 90% sure/);
+  assert.match(host.innerHTML, /Said <b>Photo<\/b>, probability 90%/);
   assert.match(host.innerHTML, /No answer \(no &lt;answer&gt;\)/);
   assert.match(host.innerHTML, /href="\/api\/studies\/readings\/zs-1" download/);
   assert.doesNotMatch(host.innerHTML, /data%2Fright\.jpg/);
@@ -131,4 +133,36 @@ test('every step links to its record, and a direct reading lists its wrong answe
   assert.ok(host.innerHTML.indexOf('data%2Fwrong.jpg') < host.innerHTML.indexOf('data%2Fright.jpg'));
   await click('[data-reading-close]');
   assert.doesNotMatch(host.innerHTML, /study-reading"/);
+});
+
+test('a step that stopped shows how far each judge got and every answer it paid for', async () => {
+  const luna = 'openai/gpt-6-luna-low', gemini = 'google/gemini-3.5-flash-lite';
+  const steps = [{ title: 'Photos', area: 'Generative_AI', status: 'stopped', cost_usd: 0.74, records: [{ kind: 'graph', id: 'exp-1' }] }];
+  const said = (value, justification = '') => ({ label: value, confidence: 0.9, justification });
+  const { host, click } = await page({ running: false, studies: [], records: [{ ...record, steps }] }, { readings: {
+    '/api/studies/readings/exp-1': { judges: [luna, gemini], answers: [
+      { image_id: 'agreed', truth: 'gen_ai', repo_rel_path: 'data/agreed.jpg', judges: { [luna]: said('gen_ai'), [gemini]: said('gen_ai') } },
+      { image_id: 'split', truth: 'gen_ai', repo_rel_path: 'data/split.jpg', judges: { [luna]: said('not_gen_ai', 'Natural <light>'), [gemini]: said('gen_ai') } },
+      { image_id: 'refused', truth: 'not_gen_ai', repo_rel_path: 'data/refused.jpg', judges: { [luna]: said('not_gen_ai') } }] } } });
+  // Nothing was scored, so there is no results page to link to.
+  assert.doesNotMatch(host.innerHTML, /#summary/);
+  await click('[data-reading]', { reading: 'exp-1', studyId: 'study-1' });
+  assert.match(host.innerHTML, /gemini-3\.5-flash-lite left 1 image without an answer\. The step stopped before it scored/);
+  assert.match(host.innerHTML, /gpt-6-luna-low<\/th><td>3 of 3<\/td><td>2<\/td>/);
+  assert.match(host.innerHTML, /gemini-3\.5-flash-lite<\/th><td>2 of 3<\/td><td>2<\/td>/);
+  assert.match(host.innerHTML, /class="is-off">gpt-6-luna-low: <b>Photo<\/b> <i>Natural &lt;light&gt;<\/i>/);
+  assert.match(host.innerHTML, /class="is-off">gemini-3\.5-flash-lite: <b>No answer<\/b>/);
+  assert.doesNotMatch(host.innerHTML, /data%2Fagreed\.jpg/);
+  await click('[data-reading-every]');
+  assert.match(host.innerHTML, /data%2Fagreed\.jpg/);
+});
+
+test('ties and unanswered images stay visible beside the count of right answers', async () => {
+  const [first] = record.results;
+  const { host } = await page({ running: false, studies: [], records: [{ ...record, results: [
+    { ...first, unanswered: 14 }, { ...first, reader: 'google/gemini-3.5-flash-lite', right: 940, unanswered: 2 }, { ...first, reader: 'openai/gpt-6-luna-low', unanswered: 0 }] }] });
+  assert.match(host.innerHTML, /<small>14 ties<\/small><\/th>\s*<td>970<\/td>/);
+  assert.match(host.innerHTML, /<small>2 not answered<\/small><\/th>\s*<td>940<\/td>/);
+  assert.equal(host.innerHTML.match(/<\/small><\/th>/g).length, 2);
+  assert.match(host.innerHTML, /never counted as right/);
 });

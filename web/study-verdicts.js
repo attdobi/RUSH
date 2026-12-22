@@ -3,12 +3,8 @@
 // {primary_reader, verdicts, against_tuned_cutoff, cutoff}. The rule is in docs/graph-vs-tree-rule.md.
 (() => {
   'use strict';
-  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const { esc, count, plural, pct, readerName } = window.rushStudyFormat;
   const WORDS = { better: 'Better', worse: 'Worse', 'no answer': 'No clear answer', 'did not grow': 'Did not grow' };
-  const count = (n) => Number(n).toLocaleString('en-US');
-  const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
-  const pct = (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(1))}%` : '—');
   const points = (n) => {
     const value = Number((n * 100).toFixed(1));
     return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`;
@@ -30,7 +26,7 @@
         ? ` ${change('Recall', v.recall)}, ${change('FPR', v.fpr)}, ${chance(v.p_adjusted)}.` : ''}</small></li>`;
   }
 
-  function final(step, readerName) {
+  function final(step) {
     const { verdicts, against_tuned_cutoff: tuned, cutoff, primary_reader: reader } = step.final || {};
     if (!verdicts || !Object.keys(verdicts).length) return '';
     const n = Object.values(verdicts).find((v) => v.n)?.n;
@@ -41,7 +37,7 @@
       ${control ? `<p>Moving the cutoff of the simple question to ${esc(cutoff.cutoff)} gets ${count(Object.values(tuned)[0].right_before)} right, ${control}.</p>` : ''}</div>`;
   }
 
-  function growth(step, readerName) {
+  function growth(step) {
     const { steps, kept, before, after } = step.growth || {};
     if (!steps) return '';
     const word = step.kind === 'tree' ? 'question' : 'rule';

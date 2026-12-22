@@ -433,18 +433,19 @@ def test_runner_charges_failed_compact_vote_without_inventing_a_real_label(tmp_p
     requests = _requests(tmp_path, model, 3)
     samples = [SampleRecord(r.image_id, str(r.image_path), "dev_golden", "ai_generated",
                             "gen_ai", "test", f"{i:064x}", "test") for i, r in enumerate(requests)]
-    # The first request omits its second prediction. The singleton tail still
-    # needs the same item envelope and request-local img001 alias.
+    # The first request omits its second prediction, also when it is asked again.
+    # The singleton tail still needs the same item envelope and request-local
+    # img001 alias.
     client, send = _mock_client(model, {"items": [{"image_id": "img001", "label": "gen_ai"}]})
     result = run_labeling(models=[model], samples=samples, runs_root=tmp_path, batch_size=2,
                           prompt_version="kg-label-v1", client_factory=lambda _: client, dry_run=False)
-    assert send.call_count == 2
+    assert send.call_count == 3
     assert result.completed_calls == 2 and result.errored_calls == 1
     votes = [json.loads(line) for line in result.paths.label_votes.read_text().splitlines()]
     assert len(votes) == 2 and all(v["label"] == "gen_ai" and v["confidence"] is None for v in votes)
     assert "batch_id_mismatch" in result.paths.errors.read_text()
     ledger = [json.loads(line) for line in (result.paths.root / "costs.jsonl").read_text().splitlines()]
-    assert len(ledger) == 3 and sum(row["input_tokens"] for row in ledger) == INPUTS * 2
+    assert len(ledger) == 5 and sum(row["input_tokens"] for row in ledger) == INPUTS * 3
 
 
 @pytest.mark.parametrize("reader", [LUNA, FLASH, "google/gemini-3.5-flash-lite", HAIKU])
@@ -599,3 +600,28 @@ def test_wrong_task_or_type_never_becomes_a_brief_vote(ontology, wrong, tmp_path
                                                    reasoning="The stroke forms a loop.")]})
     vote = client.label(req)
     assert vote.error == "invalid_batch_label" and vote.label == "abstain"
+
+
+def _gemini_code(name):
+    """The SDK hands out enum members."""
+    return SimpleNamespace(value=name)
+
+
+@pytest.mark.parametrize("parts,failure,reason", [
+    (dict(prompt_feedback=SimpleNamespace(block_reason=_gemini_code("PROHIBITED_CONTENT")),
+          candidates=None, text=None), "blocked", "PROHIBITED_CONTENT"),
+    (dict(candidates=[SimpleNamespace(finish_reason=_gemini_code("SAFETY"))], text=None),
+     "blocked", "SAFETY"),
+    (dict(candidates=[], text=None), "blocked", "NOT_GIVEN"),
+    (dict(candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")], text='{"items": ['),
+     "max_tokens", None),
+    (dict(candidates=[SimpleNamespace(finish_reason="STOP")], text="no json"), "invalid_json", None),
+    (dict(candidates=[SimpleNamespace(finish_reason="STOP")], text=""), "empty_text", None)])
+def test_gemini_says_why_a_reply_has_no_answers(tmp_path, parts, failure, reason):
+    client, send = _mock_client(FLASH, {"items": []})
+    vars(send.return_value).update(parts)
+    requests = [replace(r, prompt_version="kg-label-v1") for r in _requests(tmp_path, FLASH, 2)]
+    for vote in (*client.batch_label(requests), client.label(requests[0])):
+        assert vote.label == "abstain" and vote.error == "parse_failed"
+        assert vote.raw_provider_payload["batch_parse_failure"] == failure
+        assert vote.raw_provider_payload.get("block_reason") == reason

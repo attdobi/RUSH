@@ -132,3 +132,16 @@ test('published comparisons remain separate from archived runs in either loading
     assert.match(nodes.runBaseline.innerHTML,/190/);
   }
 });
+
+test('a run without steps shows one score and no comparison',()=>{
+  const r=record();
+  Object.assign(r,{k_max:0,area:'MNIST_Digits',cycles:[{k:0,status:'baseline',validation_panel:score(191,.955,.003444,3)}]});
+  const html=display(r).host.innerHTML;
+  assert.match(html,/Simple prompt v0.0 · Starting policy only/);
+  assert.match(html,/Correct<\/th><td>191<\/td>/);
+  assert.match(html,/Recall<\/th><td>95.5%<\/td>/);
+  assert.match(html,/count as misses \(3\)/);
+  assert.doesNotMatch(html,/Step 0|Final|No edits kept|Change/);
+  r.status='running';
+  assert.match(display(r).host.innerHTML,/First reading/);
+});

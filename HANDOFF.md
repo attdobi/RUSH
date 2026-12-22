@@ -20,7 +20,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 ## Four agreed experiments · 22 December 2026
 
-The project owner approved four experiments, to be started from the site and run in this order. Spending on them may reach $60.
+The project owner approved four experiments, to be started from the site and run in this order. Spending on all paid calls may reach $60 a day.
 
 1. **Baseline.** Three judges answer the simple question twice, and two Decisions models once, on 1,000 GenAI and 1,000 MNIST validation images.
 2. **Hidden rule.** Digits labeled by a rule the judges are not told, such as "flag 3, 5 and 8". The simple question cannot know the answer, so this tests whether learning works at all.
@@ -29,7 +29,7 @@ The project owner approved four experiments, to be started from the site and run
 
 **Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status.** Live since 18:39 UTC on 22 December (build `20261222-1839-191f`, code `5042feb`): the baseline study on the Run page, its audit trail and the spend split by agent and model. Its image sets and plans are in place. Not live: the other three studies, the reading of final graphs and trees by all five models, and the judges' label, confidence and reason in the tree drafter's input. These need a second release. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
+**Status.** Live since 18:39 UTC on 22 December (build `20261222-1839-191f`, code `5042feb`): the baseline study on the Run page, its audit trail and the spend split by agent and model. Its image sets and plans are in place. The baseline ran at 18:41 UTC and stopped at 18:47 in its photo step: Gemini refused two groups of ten photos, and that code ended the step on any missing answer. The digits are finished. A small release carries the fix and a **Continue** button, so the photos can be finished without paying for the digits again. Not live: the other three studies, the reading of final graphs and trees by all five models, and the judges' label, confidence and reason in the tree drafter's input. These need a later release. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
 
 **Built on this branch, not live:** the shared start for the matched graph and tree (`--root-answers`), the judges' label, confidence and reason in the tree drafter's input (`--judge-evidence`), the graph draft check on all training images seen so far (`--screen-scope seen`), and the hidden-rule task (area `Flagged_Digits`, images from `scripts/build_hidden_rule.py`).
 
@@ -365,6 +365,10 @@ A separate Claude thread is checking and polishing the site.
   - **Final claims need fresh images.** 83 GenAI and 22 MNIST benchmark images were readable in the Review queue before this change.
   - **Live** since 18:39 UTC on 22 December, build `20261222-1839-191f`, code `5042feb`. Checked on the public site at 390 and 1440 pixels for both datasets, with read requests only. No launch password is set yet, so nothing can start from the page. A study started on the host goes through the same job registry as the button, so the page shows it as running.
   - Left: the results of the baseline on Findings once it has run, the site side of the other three studies, and a second release for them.
+- **2026-12-22, Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, a small release so the baseline can finish.** It merges the experiments thread's two commits: a judge that refuses one image keeps its other answers, and `run_study.py --resume` goes on with a stopped study. On the site: **Continue** on a stopped study, with the first try and its cost still listed, and what each judge had answered when a step stopped (`GET /api/studies/readings/<id>` now covers graph runs).
+  - **Corrected on the way.** The images of the 1,000-image sets load, and final images (`fin1k_…`) stay closed. A panel tie counts as a miss everywhere a run stored its score on all images, so the Run page and the study table agree. A run without steps no longer mentions a drafter, a gate or kept edits. Decisions answers show the model's probability instead of the service's confidence scale. The agreed studies count in the spending since 21 December.
+  - **Rehearsed** in the live release's folder layout with stand-ins for all three providers, through the paid code path: the old release stopped at the refused photos, the new one continued the same record to the end.
+  - Left: this release's switch, then the photo results. In the release after it: the pages for the other three studies, today's spending against the $60 a day, and the older runs that the run picker lacks (GenAI 12 to 21, MNIST 14 and 15 have published totals only).
 
 ### 22 December 2026 · Priors and fundamental rules, updated with the results
 

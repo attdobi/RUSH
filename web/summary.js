@@ -510,12 +510,17 @@
       });
       return;
     }
+    // A judge can leave an image open, for example when its provider refuses the photo.
+    const idOf = (v) => v.model_id || v.labeler_id;
+    const asked = [...new Set(state.records.flatMap((r) => (r.votes || []).map(idOf)))];
+    const open = (r) => asked.filter((id) => !(r.votes || []).some((v) => idOf(v) === id)).map((id) =>
+      `<span class="summary-vote summary-vote--abstain" title="No usable answer to this image"><span class="result-vote-model">${esc(judgeName(id))}</span><span class="results-vh">: </span><strong class="result-vote-label">no answer</strong></span>`);
     const body = ranked.map(({ r, d }) => {
       const expanded = state.expanded.has(r.image_id);
       const img = r.repo_rel_path
         ? `<button type="button" class="result-thumb" data-summary-evidence="${esc(r.image_id)}" aria-label="Full evidence for ${esc(r.image_id)}" title="Open the full record for this image"><img src="/api/thumbnail?path=${encodeURIComponent(r.repo_rel_path)}" alt="" loading="lazy" /></button>`
         : '';
-      const votes = (r.votes || []).map((v) => voteChip(v, r.sme_truth)).join(' ');
+      const votes = [...(r.votes || []).map((v) => voteChip(v, r.sme_truth)), ...open(r)].join(' ');
       const rules = citedRules(r);
       const cites = rules.length
         ? `<div class="summary-cites" title="Policy rules cited by the judges"><span class="summary-cites-label">Cites<span class="results-vh"> rules: </span></span>${rules.map((c) => `<span class="summary-citation"><span>${idText(c)}</span></span>`).join(' ')}</div>`

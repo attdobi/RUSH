@@ -132,9 +132,10 @@
 
   function context() {
     return `<p class="sr-note">Three judges · 200 training images · 200 separate validation images. The protected benchmark stayed closed.</p>
-    <details><summary>Estimated spend · $51.52 of $60 across both datasets</summary>
+    <details><summary>Estimated spend up to these studies · $51.52 across both datasets</summary>
       <p>The final $4.60 covered both graph runs and the GenAI tree comparison. Earlier experiments accounted for $46.92.</p>
       <div class="sr-money"><span>GenAI graph <b>$1.89</b></span><span>GenAI trees <b>$1.60</b></span><span>MNIST graph <b>$1.11</b></span></div>
+      ${link('run-history','See what every run cost')}
     </details>
     <details><summary>What these scores measure</summary>
       <p>Luna, Gemini 3.5 Flash-Lite and Haiku voted on each image. Drafts that reached validation had paired rechecks. Scores for the starting policy can vary between readings. The unchanged policy carries forward its initial score. The map shows the latest saved graph from an earlier run.</p>

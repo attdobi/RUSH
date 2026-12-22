@@ -101,7 +101,7 @@
     const shown = all ? rows : rows.slice(0, SHORT);
     const spent = rows.reduce((sum, r) => sum + (r.cost || 0), 0);
     const first = [...studies, ...treeStudies].map((r) => r.started_at).sort()[0];
-    const later = [...studies.map((r) => r.spend), ...treeStudies.flatMap((s) => s.runs.map((r) => r.spend))];
+    const later = [...agreed.flatMap((r) => r.spend), ...studies.map((r) => r.spend), ...treeStudies.flatMap((s) => s.runs.map((r) => r.spend))].filter(Boolean);
     const dry = rehearsals.length
       ? ` Runs ${rehearsals.slice(0, -1).join(', ')} and ${rehearsals.at(-1)} were rehearsals with simulated answers and cost nothing.` : '';
     host.innerHTML = `<header><h3>Every run</h3>
@@ -109,7 +109,7 @@
       <div class="run-rows">${shown.map(rowHtml).join('')}</div>
       ${rows.length > SHORT ? `<button type="button" class="ui-btn run-rows-more" aria-expanded="${all}">${all ? 'Show the newest runs only' : `Show all ${rows.length} runs`}</button>` : ''}
       ${later.length ? `<details class="run-total"><summary>Spending since ${esc(day(first))}, by agent and model</summary>${
-        window.rushSpend.html(later, { title: 'Runs and tree studies' })}</details>` : ''}`;
+        window.rushSpend.html(later, { title: 'Studies, runs and trees' })}</details>` : ''}`;
     host.hidden = false;
     for (const el of host.querySelectorAll('.run-row')) if (open.has(el.dataset.run)) el.open = true;
   }
