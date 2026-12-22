@@ -14,6 +14,9 @@ Endpoints (dispatched from handlers_runs.handle_api):
     GET /api/tree-experiments/{id}         state, accepted trees and the
                                            knowledge-graph runs on the same
                                            split plan
+    GET /api/tree-experiments/{id}/images/{version}
+                                           the path of every validation image
+                                           through one version
 
 The run state is rebuilt from an allowlist of fields. Local file paths, item
 id lists and raw model output stay on disk.
@@ -25,6 +28,7 @@ import re
 from pathlib import Path
 from typing import Any, Mapping
 
+from . import study_images
 from ._safety import APIError
 from .run_spend import run_spend
 
@@ -37,6 +41,9 @@ _VERSION_RE = re.compile(r"^[tk](0|[1-9][0-9]{0,3})$")
 _MAX_STATE_BYTES = 16 * 1024 * 1024
 _MAX_TREE_BYTES = 1024 * 1024
 _MAX_TREES = 200
+# The paths a run records for its validation images, one file per tree version.
+_TRACE_RE = re.compile(r"^gate-([tk](?:0|[1-9][0-9]{0,3}))\.jsonl$")
+_MAX_TRACE_BYTES = 64 * 1024 * 1024
 
 _STATE_FIELDS = (
     "schema", "experiment_id", "area", "policy_kind", "status", "phase", "dry_run",
@@ -317,9 +324,7 @@ def handle_list_tree_experiments(
     return 200, {"experiments": list_tree_experiments(repo_root, area)}
 
 
-def handle_get_tree_experiment(
-    repo_root: Path | str, experiment_id: str
-) -> tuple[int, dict[str, Any]]:
+def _run(repo_root: Path | str, experiment_id: str) -> tuple[Path, dict[str, Any]]:
     try:
         validate_tree_experiment_id(experiment_id)
     except ValueError as excinfo:
@@ -331,9 +336,59 @@ def handle_get_tree_experiment(
     state = _load_state(run_dir)
     if state is None:
         raise APIError(404, "not_found", f"unknown tree experiment: {experiment_id}")
+    return run_dir, state
+
+
+def _traced(repo_root: Path | str, run_dir: Path, area: Any) -> list[str]:
+    """The versions whose validation images the site can show with their paths."""
+    out = []
+    for path in run_dir.glob("traces/gate-*.jsonl"):
+        name = _TRACE_RE.match(path.name)
+        if name and path.stat().st_size <= _MAX_TRACE_BYTES:
+            with path.open(encoding="utf-8") as fh:
+                first = fh.readline()
+            if first and study_images.picture(repo_root, area, json.loads(first)["image_id"]):
+                out.append(name[1])
+    return sorted(out, key=lambda version: (version[0] == "k", int(version[1:])))
+
+
+def _image_path(row: Mapping[str, Any], src: str) -> dict[str, Any]:
+    """One image's way through the tree. An image with an unanswered question has no label: the
+    run counts it as wrong, although a default branch led it to a prediction."""
+    return {
+        "id": row["image_id"], "src": src, "judge": row["model_id"], "truth": row["truth"],
+        "label": None if row["n_defaulted"] else row["label"], "leaf": row["leaf_id"],
+        "path": [{"node": step["node_id"], "answer": step["answer"],
+                  "p": step["branch_confidence"], "reason": step.get("reason")}
+                 for step in row["path"]],
+    }
+
+
+def handle_get_tree_images(
+    repo_root: Path | str, experiment_id: str, version: str
+) -> tuple[int, dict[str, Any]]:
+    run_dir, state = _run(repo_root, experiment_id)
+    if version not in _traced(repo_root, run_dir, state.get("area")):
+        raise APIError(404, "not_found", f"no image paths for version {version[:20]!r} of {experiment_id}")
+    rows = []
+    with (run_dir / "traces" / f"gate-{version}.jsonl").open(encoding="utf-8") as fh:
+        for line in fh:
+            row = json.loads(line)
+            # An image that the site does not open is left out, with its label and answers.
+            src = study_images.picture(repo_root, state.get("area"), row["image_id"])
+            if src:
+                rows.append(_image_path(row, src))
+    return 200, {"version": version, "images": rows}
+
+
+def handle_get_tree_experiment(
+    repo_root: Path | str, experiment_id: str
+) -> tuple[int, dict[str, Any]]:
+    run_dir, state = _run(repo_root, experiment_id)
     return 200, {
         "experiment": {**public_state(state), "spend": run_spend(repo_root, run_dir, state)},
         "trees": _load_trees(run_dir),
+        "traced": _traced(repo_root, run_dir, state.get("area")),
         "graph_runs": matching_graph_runs(repo_root, state),
     }
 

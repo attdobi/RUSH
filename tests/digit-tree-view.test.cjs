@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
 const d3 = require('../web/vendor/d3.v7.min.js');
-const source = readFileSync(join(__dirname, '../web/tree-view.js'), 'utf8');
+const source = ['tree-images.js', 'tree-view.js'].map(name => readFileSync(join(__dirname, '../web', name), 'utf8')).join('\n');
 
 const digits = [...'0123456789'];
 const question = 'Which handwritten digit, 0 to 9, does the image show?';
@@ -156,6 +156,8 @@ test('a run that judges several questions together shows each addition and each 
   const {view,ids}=await fixture({rows:[summary],detail:stacked()});
   const versions=view.state.versions;
   assert.deepEqual(versions.map(v=>v.name).join(' '),'t0 k1 k2 k3 t1 k5 check5 t1');
+  // Which record of image paths belongs to each frame. A dropped stack leaves the last kept tree.
+  assert.deepEqual(versions.map(v=>v.traces.join('+')).join(' '),'t0 k1 k2 k3 t1+k3 k5 t1+k3 t1+k3');
   // The kept tree opens, and its question numbers have no gaps.
   assert.equal(view.state.index,versions.length-1);
   assert.equal(versions.at(-1).tree.questions,3);

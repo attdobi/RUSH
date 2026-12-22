@@ -364,6 +364,13 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             send_json(handler, status, body)
             return
         tree_parts = path.split("/")
+        if method == "GET" and len(tree_parts) == 6 and tree_parts[:3] == ["", "api", "tree-experiments"] \
+                and tree_parts[4] == "images":
+            status, body = handlers_tree.handle_get_tree_images(
+                handler.repo_root, tree_parts[3], tree_parts[5]
+            )
+            send_json(handler, status, body)
+            return
         if (
             method == "GET"
             and len(tree_parts) == 4

@@ -147,7 +147,7 @@ test('a separate first-split comparison shows both sampling methods and stays wi
 });
 
 function treeModel(area='Generative_AI') {
-  const script = readFileSync(join(__dirname,'../web/tree-view.js'),'utf8');
+  const script = ['tree-images.js','tree-view.js'].map(name=>readFileSync(join(__dirname,'../web',name),'utf8')).join('\n');
   const scope = {
     document:{getElementById:()=>({}),createElement:()=>({getContext:()=>null})},
     window:{rushActiveDemo:()=>({policyGraph:{area}})}

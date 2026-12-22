@@ -107,6 +107,26 @@
   };
   let els = null;
   let measureContext = null;
+  // The validation images on their way through the tree (tree-images.js).
+  const images = window.rushTreeImages({
+    esc, icons: ICONS,
+    label: value => fullLabel(value),
+    answer: value => answerName(value),
+    judge: id => modelLabel(id),
+    version: () => current(),
+    playing: () => state.playing,
+    number: id => state.qNumber.get(id),
+    question: id => current().tree.nodes.get(id)?.question || '',
+    changed: focus => {
+      const leaf = images.leaf();
+      if (leaf && unfoldTo(leaf)) renderTree(true);
+      renderPanel();
+      paint();
+      if (leaf) { els.panel.scrollTop = 0; scrollToNode(leaf); liftNode(leaf); }
+      if (focus) els.panel.querySelector(focus)?.focus({ preventScroll: true });
+    },
+    closed: from => select(current().tree.nodes.has(from) && from !== 'r' ? from : state.selected)
+  });
 
   // ---- helpers --------------------------------------------------------------
 
@@ -369,7 +389,7 @@
   function growthFrames(cycles, trees, kept) {
     const saved = c => c.k && trees[`k${c.k}`]?.schema === TREE_SCHEMA;
     if (!cycles.some(saved)) return null;
-    let base = kept[0];
+    let base = { ...kept[0], traces: [kept[0].name] };
     const frames = [];
     const add = frame => {
       const before = frames.at(-1)?.tree;
@@ -383,16 +403,16 @@
     cycles.filter(c => c.k).forEach(c => {
       if (saved(c)) {
         const split = (c.splits || []).find(s => s.chosen);
-        add({ name: `k${c.k}`, tree: normalizeTree(trees[`k${c.k}`]), working: true, cycle: c.k, split: split?.leaf_id || null });
+        add({ name: `k${c.k}`, traces: [`k${c.k}`], tree: normalizeTree(trees[`k${c.k}`]), working: true, cycle: c.k, split: split?.leaf_id || null });
       }
       const made = kept.find(v => v.name === (c.new_version || (c.splits || []).find(s => s.new_version)?.new_version));
       const outcome = made ? 'kept' : c.stack_gate?.outcome;
       if (!outcome || outcome === 'not gated') return;
       const check = { outcome, cycles: c.stack_gate?.cycles || [c.k], gate: c.gate || null };
-      if (made) { base = made; add({ ...made, cycle: c.k, split: null, check }); return; }
+      if (made) { base = { ...made, traces: [made.name, `k${c.k}`] }; add({ ...base, cycle: c.k, split: null, check }); return; }
       // A stack on trial stays, and the next additions join it. A dropped one leaves the last kept tree.
-      const tree = outcome === 'on trial' ? frames.at(-1).tree : base.tree;
-      add({ name: `check${c.k}`, tree, working: true, cycle: c.k, split: null, check });
+      const [tree, traces] = outcome === 'on trial' ? [frames.at(-1).tree, [`k${c.k}`]] : [base.tree, base.traces];
+      add({ name: `check${c.k}`, traces, tree, working: true, cycle: c.k, split: null, check });
     });
     if (frames.at(-1).name !== base.name) add({ ...base, working: true, split: null });
     frames.at(-1).final = true;
@@ -744,6 +764,7 @@
     state.graphPick = 0;
     state.folded.clear();
     state.lastPos = new Map();
+    images.reset(null);
     let ok = false;
     const item = state.published.find(r=>r.id===runId);
     els.archive.open=false;
@@ -776,7 +797,7 @@
         const detail = await window.rushApiGetJson(`/api/tree-experiments/${encodeURIComponent(runId)}`);
         if (token !== state.token) return;
         ok = useDetail(detail);
-        if (ok) state.runId = runId;
+        if (ok) { state.runId = runId; images.reset(runId, detail.traced); }
       } catch (error) {
         if (token !== state.token) return;
       }
@@ -1195,10 +1216,26 @@
 
   // A deep tree is wider than a phone. Keep the question that was just added in view.
   function followSplit() {
-    const at = state.lastPos.get(current().split);
+    if (isStacked()) scrollToNode(current().split);
+  }
+
+  function scrollToNode(id) {
+    const at = state.lastPos.get(id);
     const { canvas } = els;
-    if (!isStacked() || !at || canvas.hidden || canvas.scrollWidth <= canvas.clientWidth) return;
+    if (!at || canvas.hidden || canvas.scrollWidth <= canvas.clientWidth) return;
     canvas.scrollTo({ left: at.x - canvas.clientWidth / 2, behavior: motionOk() ? 'smooth' : 'auto' });
+  }
+
+  // On a phone the card lies over the lower part of the screen. Move the page so that the end of
+  // an image's path stands between the top bar and the card.
+  function liftNode(id) {
+    const at = state.lastPos.get(id);
+    const { canvas } = els;
+    const card = els.panel.getBoundingClientRect();
+    if (!at || canvas.hidden || card.left > canvas.getBoundingClientRect().left + 40) return;
+    const y = els.svg.getBoundingClientRect().top + at.y;
+    const top = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
+    if (y < top + 40 || y > card.top - 40) window.scrollBy({ top: y - (top + card.top) / 2, behavior: motionOk() ? 'smooth' : 'auto' });
   }
 
   function togglePlay() {
@@ -1221,7 +1258,7 @@
     state.playing = false;
     window.clearTimeout(state.timer);
     state.timer = null;
-    if (els) renderVersions();
+    if (els) { renderVersions(); renderPanel(); }
   }
 
   // ---- render: the tree ------------------------------------------------------
@@ -1539,7 +1576,12 @@
   }
 
   function focusId() {
-    return state.hover || (state.trace ? state.trace.path[state.trace.path.length - 1] : state.selected);
+    return state.hover || picked();
+  }
+
+  // The end of the walk, of the open image's path, or the chosen question or prediction.
+  function picked() {
+    return state.trace ? state.trace.path[state.trace.path.length - 1] : images.leaf() || state.selected;
   }
 
   function paint() {
@@ -1548,14 +1590,14 @@
     const lit = focusId();
     const tree = current().tree;
     const onPath = new Set(lit && tree.nodes.has(lit) ? pathTo(lit) : []);
-    const picked = state.trace ? state.trace.path[state.trace.path.length - 1] : state.selected;
-    const tabStop = picked && tree.nodes.has(picked) ? picked : 'r';
+    const chosen = picked();
+    const tabStop = chosen && tree.nodes.has(chosen) ? chosen : 'r';
     const svg = d3.select(els.svg);
     svg.classed('has-path', onPath.size > 0);
     svg.selectAll('g.tv-node')
       .classed('is-path', d => onPath.has(d.id))
-      .classed('is-selected', d => d.id === picked)
-      .attr('aria-pressed', d => String(d.id === picked))
+      .classed('is-selected', d => d.id === chosen)
+      .attr('aria-pressed', d => String(d.id === chosen))
       .attr('tabindex', d => (d.id === tabStop ? 0 : -1));
     svg.selectAll('g.tv-link').classed('is-path', d => onPath.has(d.id));
     showTip(state.hover);
@@ -1818,6 +1860,8 @@
     if (!els) return;
     const tree = current().tree;
     if (state.trace) { els.panel.innerHTML = tracePanel(); return; }
+    const image = images.card();
+    if (image) { els.panel.innerHTML = image; return; }
     const node = state.selected ? tree.nodes.get(state.selected) : null;
     if (!node) {
       if (state.study && tree.questions && !els.canvas.hidden) {
@@ -1830,7 +1874,7 @@
             <div class="tv-branch-counts"><span>${p.yes} yes</span><span>${p.no} no</span></div>
           </div>` : '';
         els.panel.innerHTML = sides+'<p class="tv-hint">Select a question or prediction to see its path.</p>';
-      } else els.panel.innerHTML = panelHint();
+      } else els.panel.innerHTML = panelHint() + images.block('r');
       return;
     }
     const parent = parentId(node.id);
@@ -1847,6 +1891,7 @@
         ${!els.canvas.hidden ? `<div class="tv-fold-row"><button type="button" class="tv-quiet" data-tv-action="fold" aria-pressed="${state.folded.has(node.id)}">${state.folded.has(node.id) ? `Open this branch (${plural(node.below.leaves, 'leaf', 'leaves')})` : 'Fold this branch'}</button></div>` : ''}
         ${node.defaultBranch ? `<p class="tv-fine">When a router gives no usable answer, the tree follows the <b>${esc(node.defaultBranch)}</b> branch.</p>` : ''}
         ${story ? `<p class="tv-fine">Added in iteration ${esc(story[0])}. ${esc(story[1])}</p>` : ''}
+        ${images.block(node.id)}
         ${forestRuleNote(node)}
         ${node.depth ? `<details class="tv-evidence"><summary>How an image gets here</summary>${pathList(node.id)}</details>` : ''}
         ${evidence}`;
@@ -1854,6 +1899,7 @@
     }
     els.panel.innerHTML = `${top}
       <h4>${esc(fullLabel(node.label))}</h4>
+      ${images.block(node.id, true)}
       ${node.depth
         ? `<div class="tv-block"><h5>The decision path</h5>${pathList(node.id)}</div>`
         : '<p class="tv-fine">The tree has no question yet, so every image gets this label.</p>'}
@@ -1894,6 +1940,7 @@
     const target = event.target instanceof Element ? event.target.closest('button') : null;
     if (!target) return;
     const action = target.dataset.tvAction;
+    if (images.click(target)) return;
     if (target.dataset.tvNode) {
       select(target.dataset.tvNode);
       return;
@@ -1929,6 +1976,7 @@
     if (current().tree.root.kind !== 'question') return;
     stopPlay();
     state.selected = null;
+    images.leave();
     state.trace = { path: ['r'] };
     els.walk.setAttribute('aria-pressed', 'true');
     afterTrace();
@@ -1945,6 +1993,7 @@
   function select(id) {
     stopPlay();
     const tree = current().tree;
+    images.leave();
     if (state.trace) { state.trace = null; els.walk.setAttribute('aria-pressed', 'false'); }
     state.selected = id && tree.nodes.has(id) ? id : null;
     if (state.selected && unfoldTo(state.selected)) renderTree(true);

@@ -31,6 +31,16 @@ def is_open(repo_root: Path, folder: str, name: str) -> bool:
     return bool(final[1] in _read(repo_root, FOLDERS[folder]) if final else _OPEN.fullmatch(name))
 
 
+def picture(repo_root: Path | str, area: str | None, image_id: str) -> str | None:
+    """Where the site serves a study image, or None when it does not show it."""
+    root = Path(repo_root)
+    for folder, owner in FOLDERS.items():
+        for name in (f"{image_id}.jpg", f"{image_id}.png"):
+            if owner == area and is_open(root, folder, name) and (root / folder / name).is_file():
+                return f"{folder}/{name}"
+    return None
+
+
 def _read(repo_root: Path, area: str) -> set[str]:
     out: set[str] = set()
     for path in (Path(repo_root) / "data/final-readings").glob("final-*/answers.json"):

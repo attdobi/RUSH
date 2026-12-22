@@ -310,6 +310,26 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-trace-controls {display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}
 #policy-tree .tv-trace-controls .glyph {width:16px;height:16px}
 
+/* The validation images at a question or a prediction, and the way of one image (tree-images.js). */
+#policy-tree .tv-images > .tv-fine {margin:0 0 10px}
+#policy-tree .tv-images ul {display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px;margin:0 0 10px;padding:0;list-style:none}
+#policy-tree .tv-images li button {display:block;width:100%;height:auto;min-height:0;min-width:0;padding:0;aspect-ratio:1;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--panel);box-shadow:none}
+#policy-tree .tv-images li button.is-wrong {border-color:var(--risk-ink);box-shadow:0 0 0 1px var(--risk-ink)}
+#policy-tree .tv-images li button:hover {border-color:var(--nav-ink)}
+#policy-tree .tv-images img, #policy-tree .tv-image-head img {display:block;width:100%;height:100%;object-fit:cover}
+#policy-tree .tv-image-head {display:grid;grid-template-columns:minmax(96px,132px) minmax(0,1fr);gap:14px;align-items:start;margin-top:12px}
+#policy-tree .tv-image-head img {height:auto;aspect-ratio:1;object-fit:contain;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel)}
+#policy-tree .tv-image-head dl {display:grid;gap:6px;margin:10px 0 0;font-size:14.5px}
+#policy-tree .tv-image-head dl > div {display:flex;flex-wrap:wrap;gap:0 8px}
+#policy-tree .tv-image-head dt {color:var(--muted)}
+#policy-tree .tv-image-head dd {margin:0;font-weight:600;color:var(--text)}
+#policy-tree .tv-image-path li {align-items:start}
+#policy-tree .tv-image-path .tv-answer {display:grid;gap:1px;min-width:52px}
+#policy-tree .tv-image-path .tv-answer small {font-size:11.5px;font-weight:500;color:var(--muted)}
+#policy-tree .tv-image-path .tv-answer.is-unknown {border-color:var(--risk-ink);color:var(--risk-ink)}
+#policy-tree .tv-image-path q {grid-column:1/-1;margin:0 0 6px;padding-left:11px;font-size:14.5px;line-height:1.5;color:var(--muted)}
+#policy-tree .tv-trace-controls > .tv-fine {margin:0 0 0 auto;align-self:center}
+
 /* 8. Readouts: convergence and value */
 #policy-tree .tv-readouts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:0 24px 22px;min-width:0}
 #policy-tree .tv-card {min-width:0;padding:18px 20px 20px;background:var(--well);border:1px solid var(--line);border-radius:var(--r-md)}
