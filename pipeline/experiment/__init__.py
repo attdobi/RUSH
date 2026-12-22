@@ -408,6 +408,7 @@ def select_anchors(
     strategy: str = "random_misalignment",
     blamed_nodes: set[str] | frozenset[str] | None = None,
     focus_nodes: set[str] | frozenset[str] | None = None,
+    preferred_errors: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
     """Pick the misalignments that drive this cycle's policy edit.
 
@@ -461,6 +462,7 @@ def select_anchors(
         return sorted(eligible, key=_grad_key)[:max_anchors]
     if strategy in ("top_importance", "majority_first"):
         ranked = []
+        preferred = set(preferred_errors)
         for record in eligible:
             # Full four-tier anchor value: misalignment x LLM-consensus x
             # confidence x boundary x policy blame (amp gains a
@@ -481,7 +483,9 @@ def select_anchors(
                                   and not signal["majority_aligned"])
                 priority = 0 if majority_error else 1
             score = signal["importance"]["anchor"] or 0.0
-            ranked.append(((priority, -score, str(record.get("image_id"))), record))
+            # A past miss may break ties within the current majority/split tier only.
+            key = str(record.get("image_id"))
+            ranked.append(((priority, key not in preferred, -score, key), record))
         ranked.sort(key=lambda pair: pair[0])
         return [record for _, record in ranked[:max_anchors]]
     rng = random.Random(f"{seed}:anchors:{k}")
@@ -574,6 +578,7 @@ def select_contrast_aligned_anchors(
     k: int,
     max_aligned: int,
     train_ids: Iterable[str] | None = None,
+    preferred_controls: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
     """Correct calls chosen to show the drafter what its fix must NOT catch.
 
@@ -596,7 +601,8 @@ def select_contrast_aligned_anchors(
          and (allowed is None or str(r.get("image_id")) in allowed)),
         key=lambda r: str(r.get("image_id")),
     )
-    if len(eligible) <= max_aligned:
+    preferred = {item: i for i, item in enumerate(preferred_controls)}
+    if len(eligible) <= max_aligned and not preferred:
         return eligible
     truths = Counter(str(a.get("sme_truth")) for a in anchors if a.get("sme_truth") is not None)
     error_truth = truths.most_common(1)[0][0] if truths else None
@@ -610,6 +616,12 @@ def select_contrast_aligned_anchors(
     rng = random.Random(f"{seed}:aligned-contrast:{k}")
     shuffled = eligible[:]
     rng.shuffle(shuffled)
+    if preferred:
+        # Only currently correct, in-batch cases are eligible. Put the matched
+        # controls first so class balancing replaces a fallback before a match.
+        return sorted(shuffled, key=lambda r: (
+            preferred.get(str(r.get("image_id")), len(preferred)), _rank(r)
+        ))[:max_aligned]
     picked = sorted(shuffled, key=_rank)[:max_aligned]
     return sorted(picked, key=lambda r: str(r.get("image_id")))
 

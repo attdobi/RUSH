@@ -1,0 +1,88 @@
+#findingsContent .fb-jump {
+  display:inline-flex;align-items:center;min-height:44px;color:var(--nav-ink);
+  font-weight:620;font-size:16px;text-decoration:underline;text-underline-offset:3px
+}
+#focused-batches {
+  min-width:0;container-type:inline-size;padding:clamp(14px,2.4vw,28px);
+  scroll-margin-top:calc(var(--topbar-h,60px) + 16px);
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);
+  font-size:16px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums
+}
+#focused-batches:empty,#focused-batches p:empty {display:none}
+#focused-batches .fb-meta,#focused-batches h4,#focused-batches .fb-rates {
+  display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:4px 12px
+}
+#focused-batches .fb-meta {color:var(--nav-ink);font-size:15px;font-weight:620}
+#focused-batches a {color:inherit;text-decoration:underline;text-underline-offset:3px}
+#focused-batches h3 {font-size:clamp(20px,1.8vw,24px);margin:10px 0 0;font-weight:650;line-height:1.25;letter-spacing:-.015em}
+#focused-batches h4 {margin:0;font-size:17px;color:var(--text);font-weight:650;line-height:1.36}
+#focused-batches h4 small {font-size:14px;color:var(--muted);font-weight:520}
+#focused-batches p {color:var(--muted);font-size:inherit;margin:7px 0 0;line-height:1.5;text-wrap:pretty}
+#focused-batches :is(.fb-lead,.fb-rule,b) {font-weight:620;color:var(--text)}
+#focused-batches .fb-rule {font-size:16px}
+#focused-batches .fb-pair,#focused-batches .fb-plots {
+  display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:14px;margin:14px 0 10px;font-size:15px
+}
+#focused-batches :is(.fb-pair,.fb-plots)>div {min-width:0}
+#focused-batches .fb-box {padding:14px;border-radius:var(--r-md);background:var(--well)}
+#focused-batches .fb-rates {justify-content:flex-start;gap:2px 16px;margin-top:4px}
+#focused-batches .fb-rates span {display:inline-flex;gap:5px;align-items:baseline}
+#focused-batches .fb-rates b {white-space:nowrap}
+#focused-batches .fb-0 {color:var(--nav-ink)}
+#focused-batches .fb-1 {color:var(--warm-ink)}
+#focused-batches .fb-key {display:inline-flex;align-items:center;gap:8px}
+#focused-batches .fb-key::before {content:'';display:inline-block;box-sizing:border-box;width:14px;height:14px;border:2px solid;border-radius:50%}
+#focused-batches .fb-key.fb-1::before {width:10px;height:10px;border-radius:0;transform:rotate(45deg);background:currentColor}
+#focused-batches .fb-chart {display:block;width:100%;height:auto;margin-top:6px;min-width:0;font:550 13px var(--font-sans)}
+#focused-batches .fb-chart text {fill:var(--muted)}
+#focused-batches .fb-grid path {stroke:var(--line);stroke-width:1}
+#focused-batches .fb-line {stroke:currentColor;fill:none;stroke-width:2;stroke-dasharray:5 7;stroke-linejoin:round}
+#focused-batches .fb-line.fb-1 {stroke-dashoffset:6}
+#focused-batches circle.fb-0 {stroke:currentColor;fill:var(--panel);stroke-width:2}
+#focused-batches path.fb-1 {fill:currentColor}
+#focused-batches .fb-column rect {fill:transparent}
+#focused-batches .fb-column[role="button"] {cursor:pointer}
+#focused-batches .fb-column:is([aria-pressed=true],:hover,:focus-visible) rect {fill:var(--nav-ink);opacity:.07}
+#focused-batches .fb-column:is([aria-pressed=true],:focus-visible) text {fill:var(--nav-ink);font-weight:750}
+#focused-batches .fb-column:focus-visible rect {stroke:var(--nav-ink);fill:none;opacity:1;stroke-width:3}
+#focused-batches .fb-picks {
+  display:grid;grid-template-columns:auto repeat(5,minmax(0,1fr));gap:4px;width:min(100%,560px);margin:10px 0 16px;
+}
+#focused-batches .fb-picks > * {display:grid;grid-template-rows:repeat(3,32px);align-items:center;padding:2px 0;font-size:15px}
+#focused-batches .fb-picks > div {color:var(--muted);padding-right:3px}
+#focused-batches button.fb-pick {padding:2px 0;min-width:0;height:auto;white-space:normal}
+#focused-batches .fb-pick span {font-variant-numeric:tabular-nums;justify-self:center}
+#focused-batches .fb-pick span:first-child {font-weight:750}
+#focused-batches .fb-pick:not([aria-pressed=true]) .fb-pass {color:var(--nav-ink);text-decoration:underline}
+#focused-batches button {
+  min-width:0;height:auto;min-height:44px;padding:6px 10px;cursor:pointer;color:var(--nav-ink);
+  font:inherit;font-weight:620;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);box-shadow:none
+}
+#focused-batches button:hover {border-color:var(--nav-ink)}
+#focused-batches button[aria-pressed=true] {background:var(--nav-ink);color:var(--panel);border-color:var(--nav-ink)}
+#focused-batches dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:12px 0 6px}
+#focused-batches dt {color:var(--muted)}
+#focused-batches dd {margin:0}
+#focused-batches .fb-gate {border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+#focused-batches details {border-top:1px solid var(--line);font-size:15px;margin-top:8px}
+#focused-batches details[open] {padding-bottom:8px}
+#focused-batches summary {display:list-item;list-style-position:inside;padding:10px 0;cursor:pointer;color:var(--nav-ink);font-weight:620}
+#focused-batches .fb-scale {margin:0;border:0}
+#focused-batches .fb-scale form {max-width:400px}
+#focused-batches .fb-scale form div {display:grid;align-items:center;grid-template-columns:1.5fr 1fr 1fr;gap:6px;margin:0 0 8px}
+#focused-batches input {min-width:0;width:100%;min-height:40px;box-sizing:border-box;font-size:16px}
+#focused-batches [role="alert"] {color:var(--risk-ink)}
+#focused-batches :is(summary,a,button,input):focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+#focused-batches ul {list-style:none;padding:0;margin:8px 0}
+#focused-batches li {min-width:0;font-size:15px}
+#focused-batches li + li {margin-top:10px}
+#focused-batches .fb-ledger ul {display:grid;gap:12px 16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr))}
+#focused-batches .fb-ledger li {margin:0}
+#focused-batches code {font:500 14px/1.45 var(--mono);white-space:normal;overflow-wrap:anywhere}
+@container (min-width:670px) {
+  #focused-batches .fb-pair,#focused-batches .fb-plots {grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(18px,2.5cqw,30px)}
+}
+@container (max-width:320px) {
+  #focused-batches .fb-box {padding-inline:9px}
+  #focused-batches .fb-rates {gap:2px 12px}
+}

@@ -22,7 +22,12 @@
   // chart above has its final width in the visible Findings view.
   let loaded = false;
   function jump() {
-    if (!loaded || above.dataset.ready !== 'true' || window.location.hash !== '#kg-growth') return;
+    if (!loaded || above.dataset.ready !== 'true') return;
+    if (host.dataset.ready !== 'true') {
+      host.dataset.ready = 'true';
+      window.dispatchEvent(new Event('rush:kg-growth-ready'));
+    }
+    if (window.location.hash !== '#kg-growth') return;
     window.rushShowView?.('findings');
     const align = () => {
       if (window.location.hash === '#kg-growth') host.scrollIntoView({block: 'start'});

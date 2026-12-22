@@ -344,7 +344,10 @@
     rules.search = report.search;
     const growth = new URL('kg-growth.json', current);
     growth.search = report.search;
+    const focused = new URL('focused-batches.json', current);
+    focused.search = report.search;
     const ledgers = {
+      ...(!digits && {focused: ['GenAI runs 15 and 16 · Mixed and focused training (JSON)', focused.href]}),
       ...(!digits && {growth: ['GenAI run 14 · Five steps of graph optimization (JSON)', growth.href]}),
       ...(!digits && {rules: ['GenAI one-rule study and repeat scores (JSON)', rules.href]}),
       ...(!digits && {anchors: ['GenAI drafter image selection and structural checks (JSON)', anchors.href]}),

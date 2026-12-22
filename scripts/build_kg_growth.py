@@ -56,7 +56,7 @@ NODES = {
 }
 
 
-def location(before, after, name, added):
+def location(before, after, name, added, names=NODES):
     key = name.removesuffix(".md")
     edges = read(before / "edges.json")
     updated = read(after / "edges.json")
@@ -65,16 +65,16 @@ def location(before, after, name, added):
     if added:
         edge = extra[0]
         check(edge["source_node_id"] == key and edge["edge_type"] == "subtype_of", "wrong link")
-        return dict(node=NODES[key], parent=NODES[edge["target_node_id"]])
-    return dict(node=NODES[key], parent=None)
+        return dict(node=names[key], parent=names[edge["target_node_id"]])
+    return dict(node=names[key], parent=None)
 
 
 def size(path):
     return len(list(path.glob("*.md"))), len(read(path / "edges.json"))
 
 
-def check_settings(s, plan):
-    check(s["experiment_id"] == RUN and s["run_number"] == 14 and s["status"] == "completed"
+def check_settings(s, plan, *, run=RUN, number=14, batches=None):
+    check(s["experiment_id"] == run and s["run_number"] == number and s["status"] == "completed"
           and s["area"] == "Generative_AI" and s["base_version"] == "v0.1"
           and not any(s[k] for k in ("benchmark", "holdout", "label_cache", "dry_run", "corrupt_labels"))
           and s["split_plan"]["fingerprint"] == plan["fingerprint"] == study.FINGERPRINT
@@ -88,7 +88,8 @@ def check_settings(s, plan):
                     gate_rel_tol=0, gate_abs_tol=0, gate_recall_tol=.03, gate_fpr_tol=.03, gate_min_items=1, gate_flip_alpha=.1,
                     gate_reask=2, gate_reask_original_groups=True, judge_models=list(MODELS), batch_size=10)
     check(all(s[k] == v for k, v in settings.items()) and not s["batch_size_for"], "settings changed")
-    batches = development_batches(plan, batch_n=16, steps=5, seed=42)
+    if batches is None:
+        batches = development_batches(plan, batch_n=16, steps=5, seed=42)
     check([c["train_ids"] for c in s["cycles"][1:]] == batches and set(s["splits"]["test_ids"]) ==
           set(plan["gate_ids"]) and len({i for group in batches for i in group}) == 80, "wrong samples")
 
@@ -108,9 +109,11 @@ def check_blocks(rows, groups):
 
 
 class Audit:
-    def __init__(self):
+    def __init__(self, *, run=RUN, number=14, rules=RULES, names=NODES):
+        self.run, self.number = run, number
+        self.rules, self.names = rules, names
         self.data = ROOT / "data"
-        self.folder = self.data / "experiments" / RUN
+        self.folder = self.data / "experiments" / run
         self.state = read(self.folder / "experiment.json")
         self.records = load_records(study.GENAI_PORTABLE_MANIFEST)
         plan = study.load_split_plan(study.PLAN, self.records)
@@ -131,7 +134,7 @@ class Audit:
         meta = read(self.data / "runs" / rid / "run_manifest.json")
         check(meta["policy_graph_version"] == (policy or self.version.name), "wrong judge policy")
         votes, row = read_pass(self.data, rid, ids, self.hashes)
-        check(not row["errors"], "missing judge response")
+        self.verify_responses(row, k, changed)
         if ids & self.gate:
             groups = original_gate_groups(self.records, sorted(self.gate),
                                           sorted(changed if changed is not None else self.gate))
@@ -140,22 +143,28 @@ class Audit:
         self.passes.append(dict(iteration=k, role=role, **row))
         return votes
 
+    def verify_responses(self, row, k, changed):
+        check(not row["errors"], "missing judge response")
+
     def screen(self, c, before, train, screen):
         k, attempt = c["k"], screen["attempt"]
         path = self.folder / "candidates" / f"k{k}-screen{attempt}"
         name, old, new = changes(self.version, path)
         check(not validate_candidate(base_dir=self.version, files={name: new}, removed=[]), "invalid draft")
         after = self.collect(screen["run_id"], train, k, f"Training with draft {attempt}",
-                             policy=f"Generative_AI.{RUN}.k{k}.screen{attempt}")
+                             policy=f"Generative_AI.{self.run}.k{k}.screen{attempt}")
         y = {i: self.truth[i] for i in train}
         result = exp.screen_draft_rule(diff(before, after, y))
         check(all(result[key] == screen[key] for key in ("flips_good", "flips_bad", "pass")),
               "screen mismatch")
         nodes, edges = size(path)
-        return dict(attempt=attempt, rule=RULES[k, attempt], nodes=nodes, edges=edges,
-                    **location(self.version, path, name, old is None),
+        return dict(attempt=attempt, rule=self.rules[k, attempt], nodes=nodes, edges=edges,
+                    **location(self.version, path, name, old is None, self.names),
                     added=old is None, fixed=result["flips_good"], newly_wrong=result["flips_bad"],
                     passed=result["pass"], before=scores(before, y), after=scores(after, y))
+
+    def writer_exclusions(self, c):
+        return frozenset()
 
     def step(self, c):
         k = c["k"]
@@ -168,11 +177,23 @@ class Audit:
         check(len(hard) <= 10 and len(aligned) <= 5 and len({r["image_id"] for r in selected}) == len(selected)
               and all(r["image_id"] in train and r["sme_truth"] == self.truth[r["image_id"]] for r in selected),
               "non-training example, label mismatch or duplicate")
-        wrong = Counter(v["image_id"] for v in before if v["label"] != self.truth[v["image_id"]])
+        # A small-batch health flag can change only the writer's input. The
+        # training screen and validation below keep the baseline panel.
+        excluded = self.writer_exclusions(c)
+        active = [v for v in before if v["model_id"] not in excluded]
+        remaining = len(MODELS) - len(excluded)
+        check(remaining >= 2 and all(len(r["votes"]) == remaining for r in selected),
+              "writer panel changed unexpectedly")
+        wrong = Counter(v["image_id"] for v in active if v["label"] != self.truth[v["image_id"]])
         counts = [wrong[r["image_id"]] for r in hard]
-        check(counts == sorted(wrong.values(), reverse=True) and all(not wrong[r["image_id"]] for r in aligned),
+        # Within each majority/split tier, importance and optional preferences
+        # can rank two votes ahead of three. Only the tier order is fixed.
+        tiers = [n >= 2 for n in counts]
+        check(all(counts) and tiers == sorted((n >= 2 for n in wrong.values()), reverse=True)[:10]
+              and all(not wrong[r["image_id"]] for r in aligned),
               "wrong prioritization or mislabeled controls")
-        panel_errors = sum(n >= 2 for n in counts)
+        full = Counter(v["image_id"] for v in before if v["label"] != self.truth[v["image_id"]])
+        panel_errors = sum(full[r["image_id"]] >= 2 for r in hard)
         evidence = c["drafter_evidence"]
         check(evidence["misaligned_images"] == len(hard) and evidence["aligned_images"] == len(aligned),
               "missing anchor or control images")
@@ -221,7 +242,7 @@ class Audit:
         path = self.folder / "candidates" / f"k{k}"
         attempt = step["training"]["attempt"]
         check(digest(path) == digest(path.with_name(f"k{k}-screen{attempt}")), "validation draft differs")
-        tag = f"Generative_AI.{RUN}.k{k}"
+        tag = f"Generative_AI.{self.run}.k{k}"
         candidate = self.collect(c["candidate_run_id"], self.gate, k, "Validation with candidate", policy=tag)
         first = diff(self.current, candidate, self.validation)
         changed = set(exp.flipped_ids(first))
@@ -253,7 +274,7 @@ class Audit:
                     rechecked=len(changed), recheck_group_images=len(ids), initial_fixed=g["first_gained"],
                     initial_wrong=g["first_lost"], fixed=g["gained"], newly_wrong=g["lost"], sign_p=g["p"])
         if step["kept"]:
-            check(c["new_version"] == f"v14.{k}", "unexpected version")
+            check(c["new_version"] == f"v{self.number}.{k}", "unexpected version")
             self.version = BASE.parent / c["new_version"]
             check(digest(self.version) == digest(self.folder / "candidates" / f"k{k}"), "adopted text differs")
             self.current = candidate
@@ -327,6 +348,17 @@ def build(summary, replay_dir=None, replay_summary=""):
     a = Audit()
     s = a.state
     check_settings(s, a.plan)
+    report = audit_steps(a, summary)
+    if replay_dir:
+        check(sum(step["kept"] for step in report["steps"]) < 2, "replay condition not met")
+        report["replay"] = a.replay_report(replay_dir, replay_summary)
+    check(len({p["run_id"] for p in a.passes}) == len(a.passes), "duplicate pass")
+    return report
+
+
+def audit_steps(a, summary):
+    """Account for a complete five-step run before adding any study-specific comparisons."""
+    s = a.state
     steps = [a.step(c) for c in s["cycles"][1:]]
     check(a.version.name == s["current_version"] and len(set(a.hashes.values())) == len(a.hashes) == 280,
           "wrong final version or duplicate content")
@@ -339,14 +371,11 @@ def build(summary, replay_dir=None, replay_summary=""):
     check(math.isclose(total, s["cost_usd_total"], abs_tol=.00005), "cost mismatch")
     start_nodes, start_edges = size(BASE)
     final_nodes, final_edges = size(a.version)
-    report = dict(schema="rush.kg-growth/1", area="Generative_AI", experiment_id=RUN, run_number=14,
+    report = dict(schema="rush.kg-growth/1", area="Generative_AI", experiment_id=a.run, run_number=a.number,
                   plan=study.FINGERPRINT, summary=summary, start_nodes=start_nodes, start_edges=start_edges,
                   final_nodes=final_nodes, final_edges=final_edges, steps=steps, train_batch=16,
                   start=scores(a.initial, a.validation), final=scores(a.current, a.validation), passes=a.passes.copy(),
                   final_version=a.version.name, drafter_cost_usd=round(writer, 7), cost_usd=round(total, 7))
-    if replay_dir:
-        check(sum(step["kept"] for step in steps) < 2, "replay condition not met")
-        report["replay"] = a.replay_report(replay_dir, replay_summary)
     check(len({p["run_id"] for p in a.passes}) == len(a.passes), "duplicate pass")
     return report
 

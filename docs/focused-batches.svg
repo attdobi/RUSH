@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="882" height="700" viewBox="0 0 882 700" role="img" aria-labelledby="title desc">
+<title id="title">Mixed and focused GenAI training, five steps</title>
+<desc id="desc">The first chart reports changes in the number of correct training decisions. The second chart shows the changes in recall and false positive rate after rechecks for each proposal that reached validation.</desc>
+<style>text{font:16px system-ui,sans-serif;fill:#232640}.h{font-size:22px;font-weight:680}.n{font-weight:660;font-variant-numeric:tabular-nums}.muted{font-size:15px;fill:#52576b}</style>
+<rect rx="14" width="882" height="700" fill="#fafafe"/>
+<text x="32" y="41" class="h">Training · Did each draft fix more than it broke?</text>
+<text x="32" y="70" class="muted">Net change in correct decisions on 16 images, using the last scored draft in each step.</text>
+<text x="228" y="108" text-anchor="middle" class="n">Step 1</text>
+<text x="353" y="108" text-anchor="middle" class="n">Step 2</text>
+<text x="478" y="108" text-anchor="middle" class="n">Step 3</text>
+<text x="603" y="108" text-anchor="middle" class="n">Step 4</text>
+<text x="728" y="108" text-anchor="middle" class="n">Step 5</text>
+<text x="32" y="150" class="n">Mixed · 15</text>
+<rect x="175" y="121" width="106" height="48" rx="7" fill="#e9ebf2"/><text x="228" y="151" class="n" text-anchor="middle">0</text>
+<rect x="300" y="121" width="106" height="48" rx="7" fill="#e9ebf2"/><text x="353" y="151" class="n" text-anchor="middle">0</text>
+<rect x="425" y="121" width="106" height="48" rx="7" fill="#ffe6e8"/><text x="478" y="151" class="n" text-anchor="middle">-1</text>
+<rect x="550" y="121" width="106" height="48" rx="7" fill="#ffe6e8"/><text x="603" y="151" class="n" text-anchor="middle">-1</text>
+<rect x="675" y="121" width="106" height="48" rx="7" fill="#dcf4ec"/><text x="728" y="151" class="n" text-anchor="middle">+1</text>
+<text x="32" y="212" class="n">Focused · 16</text>
+<rect x="175" y="183" width="106" height="48" rx="7" fill="#dcf4ec"/><text x="228" y="213" class="n" text-anchor="middle">+2</text>
+<rect x="300" y="183" width="106" height="48" rx="7" fill="#dcf4ec"/><text x="353" y="213" class="n" text-anchor="middle">+2</text>
+<rect x="425" y="183" width="106" height="48" rx="7" fill="#ffe6e8"/><text x="478" y="213" class="n" text-anchor="middle">-2</text>
+<rect x="550" y="183" width="106" height="48" rx="7" fill="#dcf4ec"/><text x="603" y="213" class="n" text-anchor="middle">+1</text>
+<rect x="675" y="183" width="106" height="48" rx="7" fill="#ffe6e8"/><text x="728" y="213" class="n" text-anchor="middle">-1</text>
+<path d="M32 261H850" stroke="#d1d5e2"/>
+<text x="32" y="304" class="h">Development validation · Did the gain hold up?</text>
+<text x="32" y="333" class="muted">Only drafts that passed training. Changes after rechecks in percentage points, relative to the current policy.</text>
+<text class="n" x="339" y="376" text-anchor="middle">Recall ↑</text>
+<text class="n" x="607" y="376" text-anchor="middle">False positive rate ↓</text>
+<text class="n" x="794" y="376" text-anchor="middle">Decision</text>
+<text x="32" y="420" class="n">Mixed · Step 5</text>
+<path d="M247 414h184" stroke="#d1d5e2"/><path d="M339 397v34" stroke="#999db1"/><path d="M339 414h-20" stroke="#a83555" stroke-width="6"/><circle cx="319" cy="414" r="6" fill="#a83555"/><text class="n" text-anchor="end" x="306" y="420">-1</text>
+<path d="M515 414h184" stroke="#d1d5e2"/><path d="M607 397v34" stroke="#999db1"/><path d="M607 414h0" stroke="#686e81" stroke-width="6"/><circle cx="607" cy="414" r="6" fill="#686e81"/><text class="n" text-anchor="start" x="620" y="420">0</text>
+<text x="794" y="420" text-anchor="middle">Declined</text>
+<text x="32" y="476" class="n">Focused · Step 1</text>
+<path d="M247 470h184" stroke="#d1d5e2"/><path d="M339 453v34" stroke="#999db1"/><path d="M339 470h-40" stroke="#a83555" stroke-width="6"/><circle cx="299" cy="470" r="6" fill="#a83555"/><text class="n" text-anchor="end" x="286" y="476">-2</text>
+<path d="M515 470h184" stroke="#d1d5e2"/><path d="M607 453v34" stroke="#999db1"/><path d="M607 470h0" stroke="#686e81" stroke-width="6"/><circle cx="607" cy="470" r="6" fill="#686e81"/><text class="n" text-anchor="start" x="620" y="476">0</text>
+<text x="794" y="476" text-anchor="middle">Declined</text>
+<text x="32" y="532" class="n">Focused · Step 2</text>
+<path d="M247 526h184" stroke="#d1d5e2"/><path d="M339 509v34" stroke="#999db1"/><path d="M339 526h-80" stroke="#a83555" stroke-width="6"/><circle cx="259" cy="526" r="6" fill="#a83555"/><text class="n" text-anchor="end" x="246" y="532">-4</text>
+<path d="M515 526h184" stroke="#d1d5e2"/><path d="M607 509v34" stroke="#999db1"/><path d="M607 526h0" stroke="#686e81" stroke-width="6"/><circle cx="607" cy="526" r="6" fill="#686e81"/><text class="n" text-anchor="start" x="620" y="532">0</text>
+<text x="794" y="532" text-anchor="middle">Declined</text>
+<text x="32" y="588" class="n">Focused · Step 4</text>
+<path d="M247 582h184" stroke="#d1d5e2"/><path d="M339 565v34" stroke="#999db1"/><path d="M339 582h-40" stroke="#a83555" stroke-width="6"/><circle cx="299" cy="582" r="6" fill="#a83555"/><text class="n" text-anchor="end" x="286" y="588">-2</text>
+<path d="M515 582h184" stroke="#d1d5e2"/><path d="M607 565v34" stroke="#999db1"/><path d="M607 582h0" stroke="#686e81" stroke-width="6"/><circle cx="607" cy="582" r="6" fill="#686e81"/><text class="n" text-anchor="start" x="620" y="588">0</text>
+<text x="794" y="588" text-anchor="middle">Declined</text>
+<text x="32" y="670" class="muted">Same 100 AI images and 100 real photos. Each run started from v0.1. The benchmark remained sealed.</text>
+</svg>

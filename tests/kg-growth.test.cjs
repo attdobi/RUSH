@@ -69,6 +69,7 @@ function branch(mode) {
 async function show(data, opts = {}) {
   const host = new Mock(), window = new Mock(), above = new Mock(), growth = branch('growth'), alt = branch('replay');
   const views = [], requests = [], mounted = [], links = [];
+  window.dispatchEvent = e => window.events[e.type]?.();
   window.location = {hash: opts.hash || '#findings'};
   window.rushActiveDemo = () => ({id: opts.demo || 'genai'});
   window.rushShowView = name => views.push(name);
@@ -85,7 +86,7 @@ async function show(data, opts = {}) {
     requests.push([url, init.mode]);
     return {ok: !opts.offline, json: () => data};
   };
-  runInNewContext(source, {window, document, URL, fetch, RushRateAxes});
+  runInNewContext(source, {window, document, URL, fetch, Event, RushRateAxes});
   await new Promise(done => setImmediate(done));
   return {host, window, above, views, requests, mounted, links, alt, ...growth};
 }

@@ -9,6 +9,7 @@ const index = JSON.parse(read('web/audit-coverage.json'));
 const apo = JSON.parse(read('web/apo-comparison.json'));
 const decisions = JSON.parse(read('web/decisions-audit.json'));
 const batching = JSON.parse(read('web/image-batching.json'));
+const focusedBatches = JSON.parse(read('web/focused-batches.json'));
 const growth = JSON.parse(read('web/kg-growth.json'));
 const rules = JSON.parse(read('web/rule-study.json'));
 const anchors = JSON.parse(read('web/anchor-study.json'));
@@ -25,7 +26,7 @@ const ids = section => [
 test('December inventory accounts for each documented run once', () => {
   const all = Object.keys(areas).flatMap(area => ids(index[area]));
   assert.equal(all.length, new Set(all).size);
-  const logged = log.match(/\b(?:[a-z-]+(?:mnist5-)?-?)?2026122[01]T\d{6}(?:-[a-f0-9]{6,8})?\b/g);
+  const logged = log.match(/\b(?:[a-z-]+(?:mnist5-)?-?)?2026122[012]T\d{6}(?:-[a-f0-9]{6,8})?\b/g);
   // The first graph run appears as an abbreviated ID in the original table.
   assert.ok(log.includes('bb5c9b'));
   assert.deepEqual(new Set(all), new Set([...logged, 'exp-20261220T034401-bb5c9b',
@@ -42,6 +43,8 @@ for (const [area, demo] of Object.entries(areas)) {
     assert.deepEqual(new Set(bySource('apo')), new Set([...controls, ...pilots]));
     assert.deepEqual(new Set(bySource('decisions')),
       new Set(decisions.runs.filter(r => r.area === area).map(r => r.run_id)));
+    const focusIds = focusedBatches.arms.flatMap(a => [a.experiment_id, ...a.passes.map(p => p.run_id)]);
+    assert.deepEqual(new Set(bySource('focused')), new Set(area === focusedBatches.area ? focusIds : []));
     const growthIds = [growth.experiment_id, ...[...growth.passes, ...(growth.replay?.passes || [])].map(p => p.run_id)];
     assert.deepEqual(new Set(bySource('growth')), new Set(growth.area === area ? growthIds : []));
     assert.deepEqual(new Set(bySource('rules')), new Set(rules.area === area ? rules.passes.map(p => p.id) : []));
