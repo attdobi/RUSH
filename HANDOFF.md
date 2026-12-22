@@ -9,7 +9,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 1. [AGENTS.md](AGENTS.md): repo rules, who owns which files, how to verify a change.
 2. This file: status, branches, standing decisions, next steps.
 3. [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md): every round-one run in one table, with its cost and result and whether the site shows it, and the ten lessons.
-4. [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for the numbers in detail, and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) for how the loop works.
+4. [docs/RESULTS-2026-12-22.md](docs/RESULTS-2026-12-22.md): what the 20 to 22 December studies found, pooled in one report. Then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for the numbers in detail, and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) for how the loop works.
 5. `docs/tree-vs-graph-story.md` (PR 16): the tree versus graph tests as one argument, with the quality, cost and time figures.
 6. `docs/DESIGN-priors-and-fundamental-rules.md` (PR 12): the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm, `HANDOFF-ui-design-system.md` for the site, and `HANDOFF-impurity-growth.md` (on PR 10) for purity growth, boosting and forests.
@@ -313,3 +313,13 @@ A clean export passed 2,285 Python tests with four unavailable private fixtures 
 Branch `codex/mnist-direct-root` from `05f1da7`, implementation `4f7ccff`. Changed the tree model, compiler, answer adapters, growth loop, traces, forest and both tree drivers. Updated the public forest metadata, tree viewer, styling, tests, README, web guide, protocol and experiment sheets. Keep personal data, images and full traces outside the public repository.
 
 A clean export passed 2,348 Python checks with four private-data skips. A follow-up run of 50 tests covered the final CLI output and an additional preflight case. All 143 JavaScript checks, foundation and sampler passed. Offline rehearsal covered five steps on 200 training and 200 validation items, checking zero protected items in the answer log. A separate controlled test learned a refinement under one branch. Read-only preview verified the ten choices, saved binary trees, tap position and direct links at 340, 390 and 1440 pixels. Full navigation passed with one optional history file absent. No live provider calls or new accuracy claims.
+
+### 22 December 2026 · Results report for 20 to 22 December, and technical documentation
+
+Claude thread "Write technical docs and experiment results", branch `claude/project-thread-ik6fle` from `05f1da7`, with `0b159f4` (PR 42) merged in. Two documentation changes that land separately. No paid calls, no benchmark reads, no change to the web app or the worker.
+
+- **Results report, PR 41.** [`docs/RESULTS-2026-12-22.md`](docs/RESULTS-2026-12-22.md) pools the 12 graph runs, the prompt audit, the graph and question controls, the tree study and the smaller tests. `scripts/summarize_december_results.py --write` rebuilds its tables and two figures from the public aggregates in `web/*.json`. `tests/test_december_results.py` fails if they drift. Add a new study as a new dated report, and leave this one as the record of those days.
+- **Technical reference, next.** `docs/TECHNICAL-REFERENCE.md` will describe the current system, checked against the code. The July `docs/TECHNICAL-REPORT.md` describes an older gate and panel.
+- **Records to correct, next.** A read-only review of the notes at PR 40 found outdated lines here and in the older documents: the standard Gemini judge, the starting policy, finished studies listed as open and run counts. This thread takes them with the technical reference.
+
+A separate Claude thread is checking and polishing the site.

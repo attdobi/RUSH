@@ -2,7 +2,7 @@
 
 **Does a rule learned from labeled examples improve decisions over the simple question?** Compare the last retained policy with step 0 of the same run. Repeat the comparison for each judge and for the panel. A better panel score alone cannot establish that every reader benefited.
 
-[Standard growth protocol and diagram](docs/standard-growth.md) · [Round-one run log](EXPERIMENTS-AND-LEARNINGS.md) · [Handoff](HANDOFF.md)
+**[Results report for 20 to 22 December](docs/RESULTS-2026-12-22.md)** · [Standard growth protocol and diagram](docs/standard-growth.md) · [Round-one run log](EXPERIMENTS-AND-LEARNINGS.md) · [Handoff](HANDOFF.md)
 
 ## MNIST tree status · 22 December 2026
 
