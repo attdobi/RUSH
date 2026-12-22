@@ -34,29 +34,22 @@ def _metrics(accuracy, recall, fpr):
     return dict(accuracy=accuracy, n=10, macro_recall=recall, macro_fpr=fpr)
 
 
-@pytest.fixture
-def runner(tmp_path, monkeypatch):
+def _stand_in(job, root):
     """Children are replaced by the records they would leave behind."""
-    monkeypatch.setattr(run_study, "ROOT", tmp_path)
-    monkeypatch.setenv("RUSH_CODE_COMMIT", "abc1234")
-    monkeypatch.setattr(run_study.signal, "signal", lambda *_: None)
-    _plan(tmp_path / "plans", tmp_path)
-    study = dict(id="x", title="X", asks="?", cap_usd=4.0, steps=[
-        dict(kind="graph", area=AREA, plan="p.json", title="judges", options=["--k-max", "0"]),
-        dict(kind="direct", area=AREA, plan="p.json", title="decisions")])
-    job = run_study.Runner(study, plans=tmp_path / "plans", live=True)
     job.commands, job.codes, job.graph_cost, job.today = [], [0, 0], 2.5, 0.0
-    monkeypatch.setattr(run_study, "spent_since", lambda data, start: _spent(
-        job.today + sum(s["cost_usd"] for s in job.state["steps"])))
+    # What the study itself cost is part of the day.
+    job._spent_today = lambda: job.today + job.state["cost_usd_total"]
 
     def call(argv):
         job.commands.append(argv)
+        no = sum(1 for _ in root.glob("data/*/*/"))
         if argv[2].endswith("run_experiment.py"):
+            key = f"exp-20261222T000000-{no:06d}"
             spend = Spend()
             spend.add(step=0, stage="start", role="judge", model_id=PANEL[0], cost_usd=job.graph_cost)
-            panel = dict(n=10, correct=9, recall=.9, fpr=.01)
+            panel = dict(n=10, correct=9, undecided=1, recall=.9, fpr=.01)
             metrics = {PANEL[0]: _metrics(.8, .8, .02), "system": _metrics(1, 1, 0)}
-            path = tmp_path / "data/experiments/exp-20261222T000000-abcdef/experiment.json"
+            path = root / "data/experiments" / key / "experiment.json"
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(dict(
                 area=AREA, status="completed", cost_usd_total=job.graph_cost, spend=spend.block(job.graph_cost),
@@ -64,19 +57,38 @@ def runner(tmp_path, monkeypatch):
                              start_readings=dict(readings=[dict(
                                  reading=2, metrics=metrics, validation_panel=panel,
                                  changed={PANEL[0]: 3, "system": 1})]))])))
-            return job.codes[0], json.dumps(dict(experiment_id="exp-20261222T000000-abcdef"))
+            return job.codes[0], json.dumps(dict(experiment_id=key))
         for api in run_study.DECISIONS:
-            path = tmp_path / "data/zero-shot" / f"zs-{api[-1]}"
+            path = root / "data/zero-shot" / f"zs-{no}-{api[-1]}"
             path.mkdir(parents=True)
             (path / "calls.jsonl").write_text(json.dumps(
                 dict(api=api, input_tokens=100, cached_tokens=None, cost_usd=.1)) + "\n")
             (path / "run.json").write_text(json.dumps(dict(
                 run_id=path.name, area=AREA, api=api,
-                scores=dict(validation=dict(plain_rule=dict(n=10, right=7, recall=.7, fpr=.03))))))
+                scores=dict(validation=dict(plain_rule=dict(
+                    n=10, right=7, unanswered=2, recall=.7, fpr=.03))))))
         return job.codes[1], ""
 
-    monkeypatch.setattr(job, "_call", call)
+    job._call = call
     return job
+
+
+@pytest.fixture
+def runner(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_study, "ROOT", tmp_path)
+    monkeypatch.setenv("RUSH_CODE_COMMIT", "abc1234")
+    monkeypatch.setattr(run_study.signal, "signal", lambda *_: None)
+    _plan(tmp_path / "plans", tmp_path)
+    study = dict(id="x", title="X", asks="?", cap_usd=4.0, steps=[
+        dict(kind="graph", area=AREA, plan="p.json", title="judges", options=["--k-max", "0"]),
+        dict(kind="direct", area=AREA, plan="p.json", title="decisions")])
+    return _stand_in(run_study.Runner(study, plans=tmp_path / "plans", live=True), tmp_path)
+
+
+def _again(job, **change):
+    """A new runner that goes on with the stopped record."""
+    options = dict(plans=job.plans, live=True, resume=job.folder.name) | change
+    return _stand_in(run_study.Runner(job.study, **options), run_study.ROOT)
 
 
 def _record(job):
@@ -118,6 +130,60 @@ def test_a_failed_step_or_a_spent_cap_ends_the_study(runner, change, reason, sta
 def test_unanswered_images_do_not_fail_a_direct_reading(runner):
     runner.codes = [0, run_study.DIRECT_UNANSWERED]
     assert runner.run() == 0
+    left_out = {(r["reader"], r["reading"]): r["unanswered"] for r in _record(runner)["results"]}
+    assert left_out["decisions/gpt-6-luna", 1] == 2
+    assert left_out[PANEL[0], 1] == 0 and left_out["panel", 2] == 1
+
+
+def test_a_stopped_study_goes_on_at_the_step_that_stopped(runner):
+    runner.check()
+    runner.codes = [0, 1]
+    assert runner.run() == 1
+    before = _record(runner)
+    second = _again(runner)
+    second.check()
+    assert second.run() == 0
+    state = _record(runner)
+    assert (state["study_id"], state["status"], state["stop_reason"]) == (
+        before["study_id"], "completed", None)
+    assert [len(state["resumed"]), state["resumed"][0]["git_commit"]] == [1, "abc1234"]
+    # The judges' step stands. The other one had what was left after both tries.
+    assert len(second.commands) == 1 and state["steps"][0] == before["steps"][0]
+    assert second.commands[0][second.commands[0].index("--max-cost-usd") + 1] == "1.3000"
+    first, = state["steps"][1]["earlier_tries"]
+    assert first == {"stop_reason": "step_failed", **{key: before["steps"][1][key] for key in (
+        "started_at", "finished_at", "records", "cost_usd", "spend")}}
+    assert state["steps"][1]["records"] != first["records"]
+    assert state["cost_usd_total"] == 2.9 == sum(r["cost_usd"] for r in state["spend"]["rows"])
+    rows = [(r["step"], r["reader"], r["reading"]) for r in state["results"]]
+    assert len(rows) == len(set(rows)) == 6
+
+
+def test_rows_from_before_they_named_their_step_stand(runner):
+    runner.codes = [0, 1]
+    runner.run()
+    state = _record(runner)
+    state["results"] = [{k: v for k, v in r.items() if k != "step"}
+                        for r in state["results"] if r["step"] == 0]
+    (runner.folder / "study.json").write_text(json.dumps(state))
+    assert _again(runner).run() == 0
+    assert [r.get("step") for r in _record(runner)["results"]] == [None] * 4 + [1, 1]
+
+
+def test_only_a_stopped_record_of_the_same_study_and_images_goes_on(runner, tmp_path):
+    runner.check()
+    assert runner.run() == 0
+    with pytest.raises(ValueError, match="not a stopped record"):
+        _again(runner)
+    state = _record(runner)
+    state["status"] = "stopped"
+    (runner.folder / "study.json").write_text(json.dumps(state))
+    with pytest.raises(ValueError, match="not a stopped record"):
+        _again(runner, live=False)
+    with (tmp_path / "plans/m.jsonl").open("a") as manifest:
+        manifest.write("\n".join([json.dumps(dict(sample_id="s9", repo_rel_path="s0.png"))]) + "\n")
+    with pytest.raises(ValueError, match="has changed"):
+        _again(runner).check()
 
 
 def test_a_missing_image_is_found_before_any_call(runner, tmp_path):
@@ -132,6 +198,15 @@ def test_what_other_runs_cost_today_counts(runner):
     assert runner.run() == 0
     caps = [argv[argv.index("--max-cost-usd") + 1] for argv in runner.commands]
     assert caps == ["2.7500", "0.2500"]
+
+
+def test_a_day_starts_at_midnight_on_this_computer(runner, monkeypatch):
+    asked = []
+    monkeypatch.setattr(run_study, "spent_since", lambda *args: asked.append(args) or _spent(1.5))
+    assert run_study.Runner._spent_today(runner) == 1.5
+    folder, start = asked[0]
+    assert folder == run_study.ROOT / "data" and start.utcoffset() is not None
+    assert (start.hour, start.minute) == (0, 0) and start <= datetime.now(timezone.utc)
 
 
 def test_a_day_is_added_up_from_the_folders_of_its_runs(tmp_path):
@@ -154,30 +229,6 @@ def test_a_day_is_added_up_from_the_folders_of_its_runs(tmp_path):
     assert {row["role"] for row in spend.block()["rows"]} == {"judge", "drafter", "router"}
 
 
-def test_a_stopped_study_goes_on_where_it_stopped(runner, tmp_path):
-    runner.codes = [0, 1]
-    runner.check()
-    assert runner.run() == 1
-    study, key = runner.study, runner.state["study_id"]
-    again = run_study.Runner(study, plans=runner.plans, live=True, resume=key)
-    again._call = runner._call
-    for old in (tmp_path / "data/zero-shot").iterdir():
-        old.rename(tmp_path / f"kept-{old.name}")
-    runner.codes, runner.commands = [0, 0], []
-    again.check()
-    assert again.run() == 0
-    assert again.state["steps"][0]["split_fingerprint"] == runner.state["steps"][0]["split_fingerprint"]
-    state = _record(again)
-    assert state["status"] == "completed" and state["study_id"] == key and len(state["resumed"]) == 1
-    assert [Path(argv[2]).name for argv in runner.commands] == ["run_zero_shot_baseline.py"]
-    # The first try was paid for. It stays on the record and in the total.
-    assert state["steps"][1]["earlier_tries"][0]["cost_usd"] == .2
-    assert state["cost_usd_total"] == 2.9 == state["spend"]["total_usd"]
-    assert len([r for r in state["results"] if r["reader"] == run_study.DECISIONS[0]]) == 1
-    with pytest.raises(ValueError, match="not a stopped record"):
-        run_study.Runner(study, plans=runner.plans, live=True, resume=key)
-
-
 def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
     """The tree starts from the graph's answers, and the final reading gets both policies."""
     runner.study["steps"] = [
@@ -188,7 +239,7 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
         dict(kind="final", area=AREA, plan="p.json", title="d", group="Rule 1", tune=["start"],
              policies=dict(graph="graph", tree="tree"))]
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)
-    monkeypatch.setattr(run_study, "spent_since", lambda *_: _spent(0))
+    job._spent_today = lambda: 0
     commands = []
 
     def value(argv, flag):
@@ -226,7 +277,7 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
         else:
             path = tmp_path / "data/final-readings/final-1/final.json"
             path.parent.mkdir(parents=True)
-            row = dict(reader=PANEL[0], n=10, recall=.6, fpr=.1)
+            row = dict(reader=PANEL[0], n=10, missing=1, recall=.6, fpr=.1)
             path.write_text(json.dumps(dict(
                 area=AREA, cost_usd_total=.5, spend=spend, primary_reader=PANEL[0], policies=[],
                 verdicts={"graph against tree": {"verdict": "better"}}, cutoff=None,
@@ -255,9 +306,10 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
     assert growth["before"][PANEL[0]]["right"] == 5 and growth["after"][PANEL[0]]["right"] == 7
     assert "panel" not in growth["after"]
     assert state["steps"][3]["final"]["verdicts"]["graph against tree"]["verdict"] == "better"
-    rows = [(r["policy"], r["reading"], r["changed"], r["images"], r["group"]) for r in state["results"]]
-    assert rows == [("simple question", 1, None, "final", "Rule 1"),
-                    ("simple question", 2, 4, "final", "Rule 1"), ("graph", 1, None, "final", "Rule 1")]
+    rows = [(r["policy"], r["reading"], r["changed"]) for r in state["results"]]
+    assert rows == [("simple question", 1, None), ("simple question", 2, 4), ("graph", 1, None)]
+    assert {(r["images"], r["group"], r["step"], r["unanswered"]) for r in state["results"]} == {
+        ("final", "Rule 1", 3, 1)}
 
 
 def test_every_listed_study_is_runnable():

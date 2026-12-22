@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor, Future
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
+import re
 from itertools import zip_longest
 import threading
 from pathlib import Path
@@ -742,6 +743,15 @@ def run_completed_with_results(summary: RunSummary) -> bool:
     return summary.completed_calls > 0 and _fatal_error_reason(summary) is None
 
 
+# Replies that reached us without a usable label for an image.
+_NO_USABLE_ANSWER = frozenset({"parse_failed", "batch_id_mismatch", "invalid_batch_label"})
+
+
+def _refused(response: LabelResponse) -> bool:
+    """The provider answered nothing at all, because of something in the request."""
+    return (response.raw_provider_payload or {}).get("batch_parse_failure") in {"blocked", "refusal"}
+
+
 def _request_sizes(responses: list[LabelResponse]) -> Counter[int] | None:
     """Count provider attempts once per request, before any parse retries.
 
@@ -1061,9 +1071,13 @@ def run_labeling(
             record = None
             if response.error == "parse_failed" and detail in (
                 "max_tokens", "refusal", "model_context_window_exceeded", "unexpected_stop",
-                "empty_text", "invalid_json", "wrong_envelope",
+                "empty_text", "invalid_json", "wrong_envelope", "blocked",
             ):
                 record = {"batch_index": batch_index, "batch_parse_failure": detail}
+                # The provider's own name for the block, such as PROHIBITED_CONTENT.
+                code = str((response.raw_provider_payload or {}).get("block_reason") or "")
+                if re.fullmatch(r"[A-Z_]{1,40}", code):
+                    record["block_reason"] = code
             with write_lock:
                 persistence.append_error(
                     paths,
@@ -1188,29 +1202,57 @@ def run_labeling(
                 ),
             }
 
-    def _retry_parse_failed_responses(
+    def _ask_again(
         client: LabelClient,
         requests: list[LabelRequest],
         responses: list[LabelResponse],
     ) -> tuple[list[LabelResponse], list[LabelResponse]]:
-        """Retry an unparseable singleton once and keep its billed original.
+        """Ask once more when an image got no usable answer.
 
-        Never fan a failed shared prompt out into one call per image. That
-        changes both the experiment's context and its cost.
+        The second try holds the same images in the same order, so the judge
+        sees what it saw before. Answers it already gave stand.
+
+        A provider can refuse a whole request because of one image, and does so
+        on every try. Such a group is split in halves until the refused image is
+        alone, so that its neighbors still get an answer. They land in the same
+        smaller group in every pass. A reply that is only unreadable is never
+        split: that would change the judge's context and multiply the cost.
+
+        Returns the answers, and every response they replaced, which was billed.
         """
-        if len(requests) != 1 or responses[0].error != "parse_failed":
+        replaced: list[LabelResponse] = []
+
+        def ask(group: list[LabelRequest], before: list[LabelResponse]) -> list[LabelResponse]:
+            try:
+                after = ([client.label(group[0])] if len(group) == 1
+                         else list(client.batch_label(group)))  # type: ignore[attr-defined]
+            except Exception:
+                after = []
+            arrived = len(after) == len(group)
+            _observe_requests(before[0].model_id, after if arrived else [])
+            out = []
+            for i, old in enumerate(before):
+                attempts = max(1, old.attempts) + (max(1, after[i].attempts) if arrived else 1)
+                keep = after[i] if arrived and old.error is not None else old
+                if arrived:
+                    replaced.append(old if keep is not old else after[i])
+                keep.attempts = attempts
+                out.append(keep)
+            return out
+
+        def settle(group: list[LabelRequest], got: list[LabelResponse]) -> list[LabelResponse]:
+            if len(group) == 1 or not all(_refused(r) for r in got):
+                return got
+            half = len(group) // 2
+            return [r for part in (slice(None, half), slice(half, None))
+                    for r in settle(group[part], ask(group[part], got[part]))]
+
+        shared = len(requests) > 1
+        if (not any(r.error in _NO_USABLE_ANSWER for r in responses)
+                or shared and not callable(getattr(client, "batch_label", None))):
             return responses, []
-        response = responses[0]
-        original_attempts = max(1, response.attempts)
-        try:
-            retry = client.label(requests[0])
-        except Exception:
-            _observe_requests(response.model_id, [])
-            response.attempts = original_attempts + 1
-            return responses, []
-        _observe_requests(response.model_id, [retry])
-        retry.attempts = original_attempts + max(1, retry.attempts)
-        return [retry], [response]
+        refused = all(_refused(r) for r in responses)
+        return settle(requests, responses if refused else ask(requests, responses)), replaced
 
     def _process_batch(
         batch_index: int,
@@ -1328,7 +1370,7 @@ def run_labeling(
             return spec.model_id, completed, errored + len(live_pairs)
 
         _observe_requests(spec.model_id, responses)
-        responses, replaced = _retry_parse_failed_responses(client, requests, responses)
+        responses, replaced = _ask_again(client, requests, responses)
 
         batch_cost: float | None = None
         for failed in replaced:

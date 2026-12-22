@@ -274,3 +274,23 @@ def test_worker_checks_all_baseline_and_candidate_votes(monkeypatch, candidate, 
     with pytest.raises(driver.LabelPassFailed, match="invalid judge votes") as exc:
         driver._check_live_votes(result, args, task=GENAI_BINARY)
     assert exc.value.run_id == "example"
+
+
+@pytest.mark.parametrize("images,left_out,errors,accepted", [
+    (1000, 20, 20, True), (1000, 21, 21, False), (40, 3, 3, True), (40, 4, 4, False),
+    (1000, 2, 0, False)])
+def test_a_judge_may_leave_a_few_images_unanswered(monkeypatch, images, left_out, errors, accepted):
+    """Gemini refuses some photos. Each such image needs an error on file."""
+    args = dict(label="validation", area="Generative_AI", policy_version="v0.0",
+                sample_ids=[f"i{n}" for n in range(images)], models=list(PANEL))
+    votes = [dict(image_id=key, model_id=model, labeler_id=model, run_id="example", confidence=.8,
+                  label="gen_ai", justification="cast shadows", policy_graph_version="v0.0",
+                  prompt_version=kg_label.BRIEF) for key in args["sample_ids"] for model in PANEL]
+    del votes[:len(PANEL) * left_out:len(PANEL)]
+    monkeypatch.setattr(driver.exp, "load_votes", lambda _: votes)
+    result = {"run_id": "example", "errored_calls": errors}
+    if accepted:
+        driver._check_live_votes(result, args, task=GENAI_BINARY)
+    else:
+        with pytest.raises(driver.LabelPassFailed, match="invalid judge votes"):
+            driver._check_live_votes(result, args, task=GENAI_BINARY)

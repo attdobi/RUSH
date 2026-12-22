@@ -490,6 +490,8 @@ class GeminiClient(LabelClient):
         if compact and parsed and set(parsed) != {"items"}:
             parsed = None
         items = parsed.get("items") if isinstance(parsed, dict) else None
+        if not isinstance(items, list):
+            raw_payload.update(self._failure(response, self._extract_text(response)))
         return batch_results(requests, prepared_images, ontology, items, raw_payload,
                              elapsed=elapsed, attempts=attempts_holder["n"],
                              inputs=input_tokens, outputs=output_tokens, cached=cached_tokens)
@@ -549,6 +551,27 @@ class GeminiClient(LabelClient):
         if thoughts is not None:
             output = (output or 0) + thoughts
         return get_field("prompt_token_count", "input_token_count", "prompt_tokens"), output
+
+    @staticmethod
+    def _failure(response: Any, text: str) -> dict[str, str]:
+        """Why a reply has no answers: our category, and Gemini's own code for a block.
+
+        Gemini refuses a whole request when its filters object to one image.
+        The reply then has no candidates, and ``prompt_feedback`` names the
+        reason. These filters can't be turned off.
+        """
+        def get(obj: Any, key: str) -> Any:
+            return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+
+        candidates = get(response, "candidates") or []
+        code = get(get(response, "prompt_feedback"), "block_reason") or (
+            get(candidates[0], "finish_reason") if candidates else None)
+        code = str(getattr(code, "value", code) or "").upper()
+        if code == "MAX_TOKENS":
+            return {"batch_parse_failure": "max_tokens"}
+        if code not in ("", "STOP") or not candidates and not text:
+            return {"batch_parse_failure": "blocked", "block_reason": code or "NOT_GIVEN"}
+        return {"batch_parse_failure": "invalid_json" if text else "empty_text"}
 
     @staticmethod
     def _extract_parsed_json(response: Any) -> dict[str, Any] | None:
