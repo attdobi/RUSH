@@ -326,17 +326,15 @@ def reask_flipped_gate(
     votes_after: list[dict[str, Any]],
     read: Callable[[str, int], dict[str, Any]],
     compare: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]],
-    repeated: Callable[[list[list[dict[str, Any]]], list[list[dict[str, Any]]]], list[str]] | None = None,
-    standing: list[dict[str, Any]] | None = None,
+    summed: Callable[[list[list[dict[str, Any]]], list[list[dict[str, Any]]]], dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Re-read the flipped gate images ``repeats`` more times under the current
     (``read("current", n)``) and candidate (``read("candidate", n)``) versions,
     take each judge's majority over all readings, and compare again.
 
-    With ``repeated`` (:func:`exp.repeated_changes`) there is no majority. A
-    change counts only when it repeats in every reading, and every other image
-    keeps its answer from before the edit (``--only-repeated``). Those answers
-    are ``standing`` where earlier edits have been counted already.
+    With ``summed`` (:func:`exp.summed_comparison`, ``--sum-readings``) there is
+    no majority. It adds up the right answers of all readings of each side, and
+    the vote lists stay as they were.
 
     ``read`` returns ``{run_id, votes, cost_usd, errored_calls}``. Returns the
     new comparison, both vote lists as counted and the cycle's ``gate_reask``
@@ -352,21 +350,19 @@ def reask_flipped_gate(
             runs.append({"side": side, "reading": r + 1, "run_id": got["run_id"],
                          "errored_calls": got.get("errored_calls") or 0,
                          "cost_usd": round(float(got.get("cost_usd") or 0.0), 6)})
-    if repeated is None:
+    if summed is None:
         votes_before = exp.majority_over_readings(votes_before, again["current"], reask_ids)
         votes_after = exp.majority_over_readings(votes_after, again["candidate"], reask_ids)
+        new = compare(votes_before, votes_after)
     else:
-        lasting = repeated([votes_before, *again["current"]], [votes_after, *again["candidate"]])
-        votes_before = standing or votes_before
-        votes_after = exp.with_changes(votes_before, votes_after, lasting)
-    new = compare(votes_before, votes_after)
+        new = summed([votes_before, *again["current"]], [votes_after, *again["candidate"]])
     after_flips = new.get("flips") or {}
     record = {
         "repeats": repeats,
-        "counts": "majority" if repeated is None else "repeated",
+        "counts": "majority" if summed is None else "sum",
         "ids": list(reask_ids),
         "first_reading": {key: first_flips.get(key) for key in ("good", "bad", "sign_p")},
-        "after_reask": {key: after_flips.get(key) for key in ("good", "bad", "sign_p")},
+        "after_reask": {key: after_flips[key] for key in exp.FLIP_TOTALS if key in after_flips},
         "runs": runs,
         "cost_usd": round(sum(run["cost_usd"] for run in runs), 6),
     }
@@ -871,10 +867,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "times under both versions, and count each judge's majority over "
                          "all readings before the rule decides (default 2; 0 turns it off). "
                          "Only flipped images are scored on rechecks.")
-    ap.add_argument("--only-repeated", action="store_true",
-                    help="Answers move by chance. Count a change only when it repeats: wrong in every "
-                         "reading before the edit and right in every reading with it, or the reverse. "
-                         "Applies to the training screen and the gate, with --gate-reask extra "
+    ap.add_argument("--sum-readings", action="store_true",
+                    help="Answers move by chance. Add up the right answers of all readings of each "
+                         "changed image, instead of counting images by their majority. The edit must "
+                         "gain more than --gate-flip-alpha allows for chance, judged by request of "
+                         "ten. Applies to the training screen and the gate, with --gate-reask extra "
                          "readings of each side. The training batch is read as often, and the "
                          "drafter sees only wrong answers that a judge gave every time.")
     ap.add_argument("--gate-reask-original-groups", action=argparse.BooleanOptionalAction, default=None,
@@ -1089,10 +1086,10 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --screen-scope seen needs --draft-screen on, and one draft per gate "
               "without --contrastive-drafter", file=sys.stderr)
         return 2
-    if args.only_repeated and (
+    if args.sum_readings and (
             args.gate_objective != "recall_fpr" or args.gate_reask < 1 or args.draft_screen != "on"
             or args.stack_size > 1 or args.test_mode != "fixed" or args.contrastive_drafter):
-        print("[experiment] --only-repeated needs the recall_fpr gate on fixed images, --gate-reask of "
+        print("[experiment] --sum-readings needs the recall_fpr gate on fixed images, --gate-reask of "
               "at least 1, --draft-screen on, and one draft per gate without --contrastive-drafter",
               file=sys.stderr)
         return 2
@@ -1410,7 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
         "gate_flip_alpha": args.gate_flip_alpha,
         "gate_reask": args.gate_reask,
         "gate_reask_original_groups": args.gate_reask_original_groups,
-        "only_repeated": args.only_repeated,
+        "sum_readings": args.sum_readings,
         "start_readings": args.start_readings,
         "max_cost_usd": args.max_cost_usd,
         "batch_size": args.batch_size,
@@ -1577,12 +1574,13 @@ def main(argv: list[str] | None = None) -> int:
 
     used_train_ids: set[str] = set()
     seen_votes: dict[str, list[dict[str, Any]]] = {}
-    # How many readings must agree before a change counts. One: no such rule.
-    readings = 1 + args.gate_reask if args.only_repeated else 1
-    # --only-repeated: the start's answers on the validation images, with the
-    # counted changes of every kept edit. The gate's rates build on them, so
-    # they show what the edits did and not what moved between two readings.
-    standing_votes: list[dict[str, Any]] | None = None
+    # --sum-readings: how often a changed image is asked on each side, the images
+    # that share a request on the validation set, and the comparison of the last
+    # kept edit, where the gate's rates go on.
+    readings = 1 + args.gate_reask if args.sum_readings else 1
+    gate_requests = (original_gate_groups(records, test_ids, test_ids)
+                     if args.sum_readings else None)
+    standing: dict[str, Any] | None = None
     last_run_id: str | None = None
     exit_status = 0
     # Track the staged-but-undecided proposal so failure/stop paths can
@@ -1807,6 +1805,12 @@ def main(argv: list[str] | None = None) -> int:
                         "errored_calls": run.get("errored_calls") or 0,
                         "votes": exp.load_votes(_run_dir(run["run_id"]))}
 
+            def _summed_gate(before: list[list[dict[str, Any]]], after: list[list[dict[str, Any]]],
+                             changed: list[str]) -> dict[str, Any]:
+                return exp.summed_comparison(
+                    before, after, changed, gate_truth, task=task, requests=gate_requests,
+                    standing=standing, system_exclude=gate_exclude, basis=gate_basis)
+
             # 1. seeded train mini-batch under the current policy
             train_ids = fixed_batches[k - 1] if fixed_batches else exp.sample_train_batch(
                 train_pool, used_train_ids, seed=seed, k=k, batch_n=args.batch_n
@@ -1895,7 +1899,7 @@ def main(argv: list[str] | None = None) -> int:
                 train_ids=train_ids, abstain=task.abstain,
             )
             cycle["n_without_decision"] = len(set(train_ids) - {r["image_id"] for r in opt_records})
-            if args.only_repeated:
+            if args.sum_readings:
                 # The whole batch again, so every request keeps its ten images.
                 again = [_read_again(train_ids, "current", n, what=f"the training batch ({len(train_ids)})",
                                      label="train batch", stage="training")
@@ -2195,8 +2199,8 @@ def main(argv: list[str] | None = None) -> int:
                 votes_before = [vote for i in screen_ids for vote in seen_votes.get(i, [])]
                 votes_after = exp.load_votes(_run_dir(run["run_id"]))
                 comparison = _compare(votes_before, votes_after)
-                first = comparison if args.only_repeated else None
-                changed = exp.flipped_ids(comparison) if args.only_repeated else []
+                first = comparison if args.sum_readings else None
+                changed = exp.flipped_ids(comparison) if args.sum_readings else []
                 reask: dict[str, Any] = {}
                 if changed:
                     draft_policy = {"policy_dir": screen_dir,
@@ -2208,9 +2212,9 @@ def main(argv: list[str] | None = None) -> int:
                             changed, side, n, what=f"{len(changed)} changed training images",
                             label=f"draft screen {attempt} re-ask", stage="draft_check",
                             **(draft_policy if side == "candidate" else {})),
-                        repeated=lambda before, after: exp.repeated_changes(
+                        summed=lambda before, after: exp.summed_comparison(
                             before, after, changed, train_truth, task=task,
-                            system_exclude=gate_exclude))
+                            system_exclude=gate_exclude, basis=gate_basis))
                     run_cost += reask["cost_usd"]
                 rule = exp.screen_draft_rule(
                     comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
@@ -2641,23 +2645,20 @@ def main(argv: list[str] | None = None) -> int:
                             compare=lambda b, a: exp.gate_comparison(
                                 b, a, gate_truth, task=task, system_exclude=gate_exclude,
                                 basis=gate_basis),
-                            repeated=(lambda before, after: exp.repeated_changes(
-                                before, after, reask_ids, gate_truth, task=task,
-                                system_exclude=gate_exclude)) if args.only_repeated else None,
-                            standing=standing_votes,
+                            summed=(lambda before, after: _summed_gate(before, after, reask_ids))
+                            if args.sum_readings else None,
                         )
                     )
                     cycle["gate_reask"].update(group_counts)
                     cycle["gate_reask"]["label_cache"] = False
                     last_run_id = cycle["gate_reask"]["runs"][-1]["run_id"]
-                elif args.only_repeated and standing_votes:
+                elif args.sum_readings:
                     # Nothing changed, so the rates stay where the last kept edit left them.
-                    gate_votes_after = standing_votes
-                    comparison = exp.gate_comparison(
-                        standing_votes, standing_votes, gate_truth, task=task,
-                        system_exclude=gate_exclude, basis=gate_basis)
+                    comparison = _summed_gate([gate_votes_before], [gate_votes_after], [])
                 anchor_comparison = None
-                if args.gate_objective == "recall_fpr":
+                if args.sum_readings:
+                    anchor_comparison = exp.since_start(comparison)
+                elif args.gate_objective == "recall_fpr":
                     anchor_comparison = (
                         comparison if current_test_run_id == anchor_test_run_id
                         else exp.gate_comparison(
@@ -2867,8 +2868,8 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["status"] = "accepted"
                 current_test_metrics = candidate_metrics
                 current_test_run_id = cand_run["run_id"]
-                if args.only_repeated:
-                    standing_votes = gate_votes_after
+                if args.sum_readings:
+                    standing = comparison
                 if args.screen_scope == "seen":
                     # The screen already read every seen image under this policy.
                     seen_votes.update(_votes_by_image(screens[-1]["run_id"], screen_ids))

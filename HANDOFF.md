@@ -29,7 +29,7 @@ The project owner approved four experiments, run in this order and shown on the 
 
 **Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status, 20:50 UTC on 22 December.**
+**Status, 21:10 UTC on 22 December.**
 
 | Experiment | State |
 | --- | --- |
@@ -424,7 +424,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 | 3. A gain in recall with a small rise in FPR ends as "no answer" | The owner chose a middle result, "better, not proven" | Built, see the next entry |
 | 4. The rule page said "the same" where the code differed | Same training images in each step, same wording rules, 8 and 8 example images for the yes/no trees, and a tree step stops at its first question that passes | Built |
 | 5. Kept rules cannot be compared between the two | Said on the rule page | Done |
-| 6. Count a changed answer only when it repeats | In the training check and at the gate, for both | Built, see the next entry |
+| 6. Count a changed answer only when it repeats | Built, then replaced. The reviewer's second pass and our own simulation showed that it misses thin gains. Both arms now add up the right answers of three readings | Built, see [Adding up the readings](#22-december-2026--adding-up-the-readings) |
 | 7. Show the drafter confirmed facts | Pictures of the images its draft broke, only mistakes that repeat, and the text of earlier rules with their results | Built, see the next entry |
 | 8. The drafter hardly reasons | "medium" reaches the API, but the model spent about 8 reasoning tokens per draft. Both arms now send high effort, with room for 25,000 tokens | Built |
 
@@ -438,6 +438,8 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 **Left.** The second release, then the hidden-rule study.
 
 ### 22 December 2026 · Controls, and only changes that repeat
+
+**The counting in this entry was replaced** before any run used it, see [the next entry](#22-december-2026--adding-up-the-readings). The rest stands.
 
 Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. This finishes the design review's points for the MNIST and GenAI growth studies. The hidden-rule study keeps the earlier way of counting, because it was already packaged for release.
 
@@ -453,12 +455,24 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 **Left.** The release, then the hidden-rule study, then the two growth studies.
 
+### 22 December 2026 · Adding up the readings
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. It changes how the MNIST and GenAI growth studies count, before either has run. The hidden-rule study is not affected.
+
+- **What was wrong.** The count "only changes that repeat in all three readings" is nearly blind to a gain that is spread thinly: every missed image caught a little more often, none for certain. The reviewer pointed this out in its second pass. Our simulation agrees: a rule that wins back 10% of the misses in this way was kept in 12 of 100 runs. So "the graph kept nothing" would have said little, after $42 of spending.
+- **The count now** (`--sum-readings` in both arms, `exp.summed_comparison`). A changed image is still asked three times on each side. It scores its right answers with the edit minus those without it. The training check needs a total above 0. The gate adds up the scores of each request of ten and asks for p ≤ 0.05 (one-sided, exact), and recall and FPR are averages over the readings. The same thin rule is kept in 73 of 100 runs, and a rule that does nothing in 12 instead of the majority's 22. No reading was added, so the cost stays the same. [All numbers](docs/graph-vs-tree-rule.md#the-main-comparison).
+- **What stays.** The drafter still sees only mistakes that Luna makes in all three readings, and the gate's rates still go on where the last kept rule left them.
+- **Looked at and not used.** Reading all 1,000 validation images three times on both sides sees thin gains better (67 instead of 48 of 100 at the same limit of 0.02) but asks the tree's questions about twice as often. A limit of 0.02 instead of 0.05 halves the chance keeps, and 15 to 20 more of 100 small gains are lost. We prefer the gains, because the final reading on fresh images catches a rule that does nothing.
+- **If whole readings drift,** every count that uses averages lets more chance through: in a trial with a made-up drift, a useless rule was kept in about 30 of 100 runs. The final reading tests the simple question against itself for this reason. Each growth run can also be checked for free, by scoring the second reading of the start as if it were a candidate.
+
+**Left.** The release, then the hidden-rule study, then the two growth studies.
+
 ### 22 December 2026 · Pages for the growth studies, and the package for the second release
 
 Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. Nothing here is live until the owner approves the build by name.
 
 - **Results on the site.** The Run page, the Overview and Findings read the verdicts, the controls and every other comparison from the study records. A gain says so when a control may explain it: the policy did not beat its control, or the control gets as far alone (`doubts` in `web/study-verdicts.js`). On ten digits a policy counts as better only if every reader shown gained beyond chance.
-- **Audit trail.** Each step shows its drafts or questions, what each fixed and broke, what the first reading showed before repeats were counted, and which broken images the drafter saw next. A final reading opens image by image for every reader. The Prompt lab has an entry for the hidden-rule test (`?demo=mnist&task=flag`) and shows the exact prompt of every version (`render=judge`).
+- **Audit trail.** Each step shows its drafts or questions, what each fixed and broke, what the first reading alone showed, and which broken images the drafter saw next. A final reading opens image by image for every reader. The Prompt lab has an entry for the hidden-rule test (`?demo=mnist&task=flag`) and shows the exact prompt of every version (`render=judge`).
 - **Spending** has one place: today against the shared $60, and all time, by agent and model.
 - **Final images** stay closed on the server until a completed reading has used them (`pipeline/web/study_images.py`).
 - **Rehearsed** on a copy of the live layout, with stand-ins for the providers and made-up images. All three studies ran to the end there, and a stopped one went on. It found two faults that a normal clone does not show: a new area had no folder for its first kept rule, and the `v0.0` files of a new area gave a 404. Both are handled in the package.

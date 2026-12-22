@@ -99,9 +99,9 @@
   const movedWords = (s, good, bad, thing) => (summed(s)
     ? good + bad === 0 ? `No ${thing} was right more or less often over ${s.readings} readings`
       : `${plural(good, thing)} right more often, ${bad} less often, ${gained(s)}`
-    : `${plural(good, thing)} turned right, ${bad} turned wrong`);
+    : good + bad === 0 ? `No answer on a ${thing} changed` : `${plural(good, thing)} turned right, ${bad} turned wrong`);
   // How a draft or question did on the training images, and what the first reading showed on its own.
-  const trainingWords = (s) => `${movedWords(s, s.flips_good || 0, s.flips_bad || 0, 'training image')}.${s.first_reading
+  const trainingWords = (s) => `${movedWords(s, s.flips_good || 0, s.flips_bad || 0, 'training image')}.${s.first_reading?.good + s.first_reading?.bad > 0
     ? ` The first reading alone showed ${s.first_reading.good} and ${s.first_reading.bad}.` : ''}`;
 
   // Every draft of one iteration, how its check on the training images went, and what the drafter was
@@ -196,6 +196,16 @@
     if (moved) return `${/^recall/i.test(moved[1]) ? 'Recall fell' : 'False positives rose'} ${pts(moved[2])}, more than its tolerance of ${pts(moved[3])}.`;
     const own = text.match(/^(\d+) training image\(s\) went wrong to right and (\d+) right to wrong$/);
     if (own) return `${plural(Number(own[1]), 'training image')} went from wrong to right and ${own[2]} from right to wrong.`;
+    const undone = text.match(/^(\d+) answer\(s\) on its own training images changed, and further readings took every change back$/);
+    if (undone) return `${plural(Number(undone[1]), 'answer')} changed there at first, and further readings took every change back.`;
+    // The same in a run that adds up the right answers of several readings, at the gate and in training.
+    const sum = text.match(/^(could be chance: )?(\d+) (training )?image\(s\) were right more often and (\d+) less often, ([+-]\d+) right answers over (\d+) readings(?: \(p (\d*\.?\d+)(?: > (\d*\.?\d+))?\))?$/);
+    if (sum) {
+      const [, chance, good, training, bad, gain, readings, p, alpha] = sum;
+      const counts = movedWords({ gain: Number(gain), readings: Number(readings) }, Number(good), Number(bad), `${training || ''}image`);
+      const limit = p && ` (p ${Number(p) > 0 ? +Number(p).toFixed(4) : 'below 0.001'}${alpha ? `, more than the ${+Number(alpha).toFixed(4)} allowed` : ''})`;
+      return `${chance ? 'Could be chance: ' : ''}${counts}${limit || ''}.`;
+    }
     const known = {
       'the edit changed no answer on its own training images': 'It changed no answer there.',
       'neither rate regressed past its tolerance and at least one improved': 'Neither rate moved past its tolerance, and at least one improved.',

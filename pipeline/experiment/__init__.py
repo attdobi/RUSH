@@ -1098,30 +1098,78 @@ def majority_over_readings(
     return out
 
 
-def repeated_changes(
+def summed_comparison(
     before: Sequence[list[dict[str, Any]]],
     after: Sequence[list[dict[str, Any]]],
     image_ids: Iterable[str],
     truth_labels: dict[str, str],
     *,
     task: ScoringTask,
+    requests: Sequence[Sequence[str]] | None = None,
+    standing: dict[str, Any] | None = None,
     system_exclude: frozenset[str] | set[str] = frozenset(),
-) -> list[str]:
-    """The images whose change lasts: wrong in every reading before the edit
-    and right in every reading with it, or the other way round.
+    basis: str = "common",
+) -> dict[str, Any]:
+    """:func:`gate_comparison` over several readings of the images that changed.
 
     Answers move by chance, so one reading of each side cannot tell an edit's
-    work from noise. ``before`` and ``after`` hold the votes of all readings.
+    work from noise. ``before`` and ``after`` hold the votes of every reading:
+    the first covers all images, the others ``image_ids``. An image scores its
+    right answers with the edit minus those without it. ``gain`` adds them up,
+    and ``sign_p`` says how often chance alone would give as much. Judges lean
+    the same way on the images of one request, so each of ``requests`` counts
+    as one draw. Without them each image does.
+
+    The rates move by the average change over the readings. They start where
+    the last kept edit left them (``standing``, its comparison), or else at the
+    first reading, so they show what the edits did and not what moved between
+    two readings. Images that did not change keep their answers.
     """
-    def right(readings: Sequence[list[dict[str, Any]]]) -> dict[str, set[bool]]:
+    from pipeline.experiment.verdict import flip_p
+
+    ids = [str(i) for i in image_ids]
+    if requests is not None and not set(ids) <= {i for group in requests for i in group}:
+        raise ValueError("every changed image needs a request")
+
+    def right(readings: Sequence[list[dict[str, Any]]]) -> dict[str, int]:
         decided = [system_decisions(votes, truth_labels, task=task, system_exclude=system_exclude)
                    for votes in readings]
-        return {i: {_item_correct(d.get(i, UNDECIDED), truth_labels[i], task) for d in decided}
+        return {i: sum(_item_correct(d.get(i, UNDECIDED), truth_labels[i], task) for d in decided)
                 for i in ids}
 
-    ids = list(image_ids)
     was, now = right(before), right(after)
-    return [i for i in ids if len(was[i]) == len(now[i]) == 1 and was[i] != now[i]]
+    gains = {i: now[i] - was[i] for i in ids}
+    good, bad = [i for i in ids if gains[i] > 0], [i for i in ids if gains[i] < 0]
+    by_truth: dict[str, dict[str, int]] = {}
+    for key, images in (("good", good), ("bad", bad)):
+        for i in images:
+            by_truth.setdefault(truth_labels[i], {"good": 0, "bad": 0})[key] += 1
+    sums = [sum(gains.get(i, 0) for i in group) for group in requests or [[i] for i in ids]]
+    gain = sum(gains.values())
+
+    readings = [gate_comparison(with_changes(before[0], b, ids), with_changes(before[0], a, ids),
+                                truth_labels, task=task, system_exclude=system_exclude, basis=basis)
+                for b, a in zip(before, after, strict=True)]
+    out = {**readings[0], "start": (standing or {}).get("start") or {
+        rate: readings[0].get(f"{rate}_before") for rate in ("recall", "fpr")}}
+    for name in ("value", "recall", "fpr"):
+        sides = [(c.get(f"{name}_before"), c.get(f"{name}_after")) for c in readings]
+        if not any(None in pair for pair in sides):
+            start = (standing or {}).get(f"{name}_after", sides[0][0])
+            moved = sum(a - b for b, a in sides) / len(sides)
+            out[f"{name}_before"] = start
+            out[f"{name}_after"] = round(min(1.0, max(0.0, start + moved)), 6)
+    out["flips"] = {
+        "good": len(good), "bad": len(bad), "good_ids": good, "bad_ids": bad, "by_truth": by_truth,
+        "gain": gain, "readings": len(readings), "requests": sum(1 for n in sums if n),
+        # The sums are as likely up as down by chance, so one side is half of both.
+        "sign_p": round(flip_p(sums) / 2, 6) if gain > 0 else 1.0}
+    return out
+
+
+def since_start(comparison: dict[str, Any]) -> dict[str, Any]:
+    """A :func:`summed_comparison` measured from the run's start, for the drift check."""
+    return {**comparison, **{f"{rate}_before": value for rate, value in comparison["start"].items()}}
 
 
 def with_changes(votes_before: list[dict[str, Any]], votes_after: list[dict[str, Any]],
@@ -1130,6 +1178,10 @@ def with_changes(votes_before: list[dict[str, Any]], votes_after: list[dict[str,
     changed = {str(i) for i in image_ids}
     return [*(v for v in votes_before if str(v.get("image_id")) not in changed),
             *(v for v in votes_after if str(v.get("image_id")) in changed)]
+
+
+# The numbers of ``flips`` that a re-ask record repeats.
+FLIP_TOTALS = ("good", "bad", "sign_p", "gain", "readings", "requests")
 
 
 def flipped_ids(comparison: dict[str, Any]) -> list[str]:
@@ -1377,6 +1429,15 @@ def _slack(value: float, rel_tol: float, abs_tol: float,
     return max(rel_tol * value, abs_tol, (unit or 0.0) * min_items)
 
 
+def _flip_words(flips: dict[str, Any], what: str = "image(s)") -> str:
+    """What the edit changed, in words. Several readings also have a ``gain``."""
+    good, bad = int(flips.get("good") or 0), int(flips.get("bad") or 0)
+    if flips.get("gain") is None:
+        return f"{good} {what} went wrong to right and {bad} right to wrong"
+    return (f"{good} {what} were right more often and {bad} less often, "
+            f"{flips['gain']:+d} right answers over {flips['readings']} readings")
+
+
 def recall_fpr_rule(
     comparison: dict[str, Any],
     *,
@@ -1468,12 +1529,11 @@ def recall_fpr_rule(
         flip_ok = float(flips.get("sign_p", 1.0)) <= flip_alpha + 1e-9
     out.update({"flip_checked": flip_checked, "flip_ok": flip_ok})
     passed = recall_ok and fpr_ok and improved and anchor_ok and flip_ok
+    test = "sign test p" if (flips or {}).get("gain") is None else "p"
     if passed:
         reason = "neither rate regressed past its tolerance and at least one improved"
         if flip_checked:
-            reason += (f"; {flips.get('good')} image(s) went wrong to right and "
-                       f"{flips.get('bad')} right to wrong (sign test p "
-                       f"{float(flips.get('sign_p', 1.0)):.3f})")
+            reason += f"; {_flip_words(flips)} ({test} {float(flips.get('sign_p', 1.0)):.3f})"
     else:
         # Every failed check, in a fixed order, so the record never hides one.
         reasons = []
@@ -1485,8 +1545,7 @@ def recall_fpr_rule(
         if not fpr_ok:
             reasons.append(f"FPR rose {fa - fb:.4f}, more than its tolerance {fpr_slack:.4f}")
         if not flip_ok:
-            reasons.append(f"could be chance: {flips.get('good')} image(s) went wrong to "
-                           f"right and {flips.get('bad')} right to wrong (sign test p "
+            reasons.append(f"could be chance: {_flip_words(flips)} ({test} "
                            f"{float(flips.get('sign_p', 1.0)):.3f} > {flip_alpha:g})")
         if not anchor_ok:
             reasons.append("both recall and FPR are worse than at the run's start"
@@ -1525,7 +1584,7 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
                    flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA,
                    area: str | None = None, readings: int = 1) -> str:
     """One paragraph for the gate agent: which hard rule ``metric_pass`` applied.
-    ``readings`` says in how many readings a change had to repeat to be counted.
+    ``readings`` says how often each changed image is asked on both sides.
     On MNIST the trust-and-safety sentence about false positives is left out
     (rates are macro averages over ten digits there)."""
     if objective == "macro_f1":
@@ -1542,11 +1601,13 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
         "one of the two must strictly improve; neither may drift past that tolerance "
         "against the run's starting policy, and the two may not both be worse than at "
         "the start"
-        + (f"; and the gate images the edit changed must lean right: more went wrong to "
+        + ("" if flip_alpha >= 1 else
+           f"; and the gate images the edit changed must lean right: more went wrong to "
            f"right than right to wrong, with a one-sided sign test p <= {flip_alpha:g}"
-           if flip_alpha < 1 else "")
-        + (f". Only changes that repeat count: an image wrong in all {readings} readings before "
-           f"the edit and right in all {readings} with it, or the reverse" if readings > 1 else "")
+           if readings == 1 else
+           f"; and the edit must gain right answers. Each image whose answer changed is asked "
+           f"{readings} times with and without the edit. The right answers gained, minus those "
+           f"lost, must be more than chance explains (one-sided p <= {flip_alpha:g})")
         + ". metric_pass already applies this rule; the F1 "
         "values are context only. Read comparison_coverage for the numbers."
         + (" Rates are macro averages over the ten digits." if area == "MNIST_Digits"
@@ -2262,25 +2323,27 @@ def screen_draft_rule(
     for one, and no anchor check: the batch has no start reading).
 
     ``comparison`` is :func:`gate_comparison` of the batch under the current
-    policy against the batch under the draft. When it counts only changes that
-    repeat, ``first`` is the comparison of the first readings alone."""
+    policy against the batch under the draft. With :func:`summed_comparison`
+    the right answers over all readings are counted instead of images, and
+    ``first`` is the comparison of the first readings alone."""
     rule = recall_fpr_rule(comparison, rel_tol=rel_tol, abs_tol=abs_tol,
                            min_items=min_items, recall_tol=recall_tol,
                            fpr_tol=fpr_tol, flip_alpha=1.0)
     flips = comparison.get("flips") or {}
     good, bad = int(flips.get("good") or 0), int(flips.get("bad") or 0)
-    more_good = good > bad
+    gain = flips.get("gain")
+    more_good = (good - bad if gain is None else gain) > 0
+    words = _flip_words(flips, "training image(s)")
     passed = bool(rule.get("pass")) and more_good
     if passed:
-        reason = (f"{good} training image(s) went wrong to right and {bad} right to "
-                  "wrong, rates within tolerance")
+        reason = f"{words}, rates within tolerance"
     elif good + bad == 0:
         moved = len(flipped_ids(first or {}))
-        reason = (f"{moved} answer(s) on its own training images changed, and no change repeated"
+        reason = (f"{moved} answer(s) on its own training images changed, and further readings "
+                  "took every change back"
                   if moved else "the edit changed no answer on its own training images")
     else:
-        reasons = [] if more_good else [
-            f"{good} training image(s) went wrong to right and {bad} right to wrong"]
+        reasons = [] if more_good else [words]
         if not rule.get("pass"):
             reasons += [part for part in str(rule.get("reason") or "").split("; ")
                         if part and part != "neither recall nor FPR improved"]
@@ -2291,6 +2354,7 @@ def screen_draft_rule(
         "bad_ids": list(flips.get("bad_ids") or []),
         **({"first_reading": {key: (first.get("flips") or {}).get(key) for key in ("good", "bad")}}
            if first else {}),
+        **({"gain": gain, "readings": flips["readings"]} if gain is not None else {}),
         "n_common": comparison.get("n_common"),
         **{key: rule.get(key) for key in (
             "recall_before", "recall_after", "fpr_before", "fpr_after",
@@ -2320,11 +2384,12 @@ def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
     which images each way, so the drafter can keep what helped and narrow
     what broke correct calls. ``broken`` holds the misalignment records, under
     this draft, of images it broke that the drafter has not seen. ``readings``
-    says in how many readings a change had to repeat to be counted."""
+    says how often each changed image was asked on both sides."""
     result = {
         key: screen.get(key) for key in (
             "pass", "reason", "flips_good", "flips_bad", "good_ids", "bad_ids",
-            "recall_before", "recall_after", "fpr_before", "fpr_after", "n_common")
+            "recall_before", "recall_after", "fpr_before", "fpr_after", "n_common",
+            *(("gain",) if "gain" in screen else ()))
     }
     if shown_ids is not None:
         for key in ("good_ids", "bad_ids"):
@@ -2354,9 +2419,9 @@ def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
             "gate. " + (
                 "good_ids went from wrong to right under your edit; bad_ids "
                 "went from right to wrong. " if readings == 1 else
-                f"good_ids were wrong in {readings} of {readings} readings without your edit "
-                f"and right in {readings} of {readings} with it; bad_ids are the reverse. "
-                "Answers that changed only in some readings moved by chance and are not counted. ")
+                f"Each image whose answer changed was asked {readings} times with and without "
+                "your edit. good_ids were right more often with it; bad_ids were right less "
+                "often. The right answers gained must outnumber those lost. ")
             + "Revise the edit: keep the wording that "
             "fixed good_ids, narrow or drop what broke bad_ids, and if nothing "
             "moved, make the boundary concrete and observable or edit the node "
@@ -2901,7 +2966,7 @@ def build_run_summary(state: dict[str, Any]) -> dict[str, Any]:
                 "dry_run", "aligned_mode", "drafter_feedback", "draft_screen",
                 "draft_attempts", "stack_size", "gate_objective", "gate_basis",
                 "gate_recall_tol", "gate_fpr_tol", "gate_flip_alpha", "gate_min_items",
-                "gate_reask", "only_repeated", "batch_size", "batch_size_for",
+                "gate_reask", "sum_readings", "batch_size", "batch_size_for",
                 "anthropic_prompt_cache", "split_plan",
             )
         },

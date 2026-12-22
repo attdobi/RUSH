@@ -1,9 +1,10 @@
 """Have judges answer a list of images under one policy, and ask once more for what they left out."""
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from pipeline import experiment as exp
@@ -36,6 +37,11 @@ def vote_files(root: Path, run_ids: Sequence[str]) -> list[Path]:
 def requests(records: Sequence[SampleRecord]) -> list[list[str]]:
     """The images that share a request when judges read these records in one pass."""
     return [[r.sample_id for r in group] for group in _chunked(_mixed_order(list(records)), PER_REQUEST)]
+
+
+def requests_of(ids: Iterable[str]) -> list[list[str]]:
+    """The same for images known by id alone. Their order in a pass depends on nothing else."""
+    return requests([SimpleNamespace(sample_id=i) for i in ids])
 
 
 def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: ScoringTask,

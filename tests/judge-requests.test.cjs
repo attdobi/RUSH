@@ -181,6 +181,7 @@ test('the audit words follow how the run counted, also when no draft reached the
   const draft = {flips_good: 12, flips_bad: 5, gain: 9, readings: 3, first_reading: {good: 14, bad: 8}};
   assert.equal(view.trainingWords(draft), '12 training images right more often, 5 less often, 9 right answers gained over 3 readings. The first reading alone showed 14 and 8.');
   assert.equal(view.trainingWords({flips_good: 1, flips_bad: 0}), '1 training image turned right, 0 turned wrong.');
+  assert.equal(view.trainingWords({flips_good: 0, flips_bad: 0, first_reading: {good: 0, bad: 0}}), 'No answer on a training image changed.');
 
   const gate = {objective: 'recall_fpr', flip_alpha: .05, rule: {flip_checked: true, flip_ok: true},
     comparison: {rates_basis: 'positive class gen_ai'},
@@ -196,4 +197,12 @@ test('the audit words follow how the run counted, also when no draft reached the
     'None of its 3 drafts passed the check on the training images. The last one: it changed no answer there.');
   assert.match(why('3 training image(s) went wrong to right and 5 right to wrong; FPR rose 0.0800, more than its tolerance 0.0300').long,
     /last one: 3 training images went from wrong to right and 5 from right to wrong. False positives rose 8 points/);
+  assert.match(why('2 training image(s) were right more often and 6 less often, -9 right answers over 3 readings').long,
+    /last one: 2 training images right more often, 6 less often, 9 right answers lost over 3 readings\.$/);
+  assert.match(why('4 answer(s) on its own training images changed, and further readings took every change back').long,
+    /last one: 4 answers changed there at first, and further readings took every change back\.$/);
+  assert.equal(view.ruleWords('neither rate regressed past its tolerance and at least one improved; 12 image(s) were right more often and 3 less often, +17 right answers over 3 readings (p 0.012)'),
+    'Neither rate moved past its tolerance, and at least one improved. 12 images right more often, 3 less often, 17 right answers gained over 3 readings (p 0.012).');
+  assert.match(view.ruleWords('could be chance: 5 image(s) were right more often and 4 less often, +2 right answers over 3 readings (p 0.344 > 0.05)'),
+    /^Could be chance: 5 images right more often.*\(p 0.344, more than the 0.05 allowed\)\.$/);
 });
