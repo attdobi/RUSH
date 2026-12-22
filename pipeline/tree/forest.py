@@ -60,6 +60,20 @@ def union_questions(trees: Mapping[str, DecisionTree]) -> dict[str, str]:
     return out
 
 
+def digit_seed(trees: Mapping[str, DecisionTree]) -> DecisionTree | None:
+    """Recover the common direct choice without transferring any learned splits."""
+    digit_trees = [t for t in trees.values() if t.node("r").options]
+    if not digit_trees:
+        return None
+    first = digit_trees[0]
+    root = first.node("r")
+    if len(digit_trees) != len(trees) or any(
+            t.area != first.area or t.node("r").question != root.question for t in digit_trees):
+        raise ValueError("A digit forest requires the same direct choice in every tree")
+    return DecisionTree.digit_root(area=first.area, classes=first.classes,
+                                   question=str(root.question), meta={"init": "simple_prompt"})
+
+
 def equivalence_clusters(
     question_ids: Sequence[str],
     answers: Answers,
@@ -160,6 +174,7 @@ def gate_verdict(
     truth: Mapping[str, str],
     *,
     task: Any,
+    baseline: Mapping[tuple[str, str], Decision] | None = None,
     recall_tol: float = exp.DEFAULT_GATE_RECALL_TOL,
     fpr_tol: float = exp.DEFAULT_GATE_FPR_TOL,
     min_items: int = exp.DEFAULT_GATE_MIN_ITEMS,
@@ -172,8 +187,11 @@ def gate_verdict(
     cmp = exp.gate_comparison(growth.votes_from_decisions(incumbent),
                               growth.votes_from_decisions(candidate), sub,
                               task=task, basis="all")
+    anchor = cmp if baseline is None else exp.gate_comparison(
+        growth.votes_from_decisions(baseline), growth.votes_from_decisions(candidate),
+        sub, task=task, basis="all")
     rule = exp.recall_fpr_rule(cmp, recall_tol=recall_tol, fpr_tol=fpr_tol,
-                               min_items=min_items, anchor=cmp, flip_alpha=flip_alpha)
+                               min_items=min_items, anchor=anchor, flip_alpha=flip_alpha)
     return {
         "pass": bool(rule.get("pass")),
         "recall_before": cmp.get("recall_before"), "recall_after": cmp.get("recall_after"),
@@ -211,13 +229,17 @@ def convergence(
     benchmark). Pairwise numbers are averaged over every pair of trees.
     """
     names = list(trees)
-    rules = {n: {rule_of[str(q.question_id)]["rule"] for q in trees[n].question_nodes()}
+    # Every MNIST tree must ask the identical first question. Counting it
+    # would give perfect rule overlap even when no split survived.
+    learned = {n: [q for q in trees[n].question_nodes() if not q.options] for n in names}
+    rules = {n: {rule_of[str(q.question_id)]["rule"] for q in learned[n]}
              for n in names}
     use = Counter(r for n in names for r in rules[n])
     roots = {n: (rule_of[str(trees[n].node("r").question_id)]["rule"]
-                 if not trees[n].node("r").is_leaf else None) for n in names}
-    n_questions = sum(len(trees[n].question_nodes()) for n in names)
-    recurring_q = sum(1 for n in names for q in trees[n].question_nodes()
+                 if not trees[n].node("r").options and not trees[n].node("r").is_leaf
+                 else None) for n in names}
+    n_questions = sum(len(learned[n]) for n in names)
+    recurring_q = sum(1 for n in names for q in learned[n]
                       if use[rule_of[str(q.question_id)]["rule"]] >= 2)
     pair_rows = []
     for a, b in itertools.combinations(names, 2):
@@ -232,7 +254,8 @@ def convergence(
             "rule_jaccard": round(len(rules[a] & rules[b]) / len(union), 4) if union else None,
             "decision_agreement": round(same_label / len(common), 4) if common else None,
             "path_agreement": round(same_path / len(common), 4) if common else None,
-            "same_root_rule": roots[a] is not None and roots[a] == roots[b],
+            "same_root_rule": (None if trees[a].node("r").options or trees[b].node("r").options
+                               else roots[a] is not None and roots[a] == roots[b]),
         })
 
     def _mean(key: str) -> float | None:
@@ -251,8 +274,7 @@ def convergence(
         "mean_rule_jaccard": _mean("rule_jaccard"),
         "mean_decision_agreement": _mean("decision_agreement"),
         "mean_path_agreement": _mean("path_agreement"),
-        "same_root_share": (round(sum(r["same_root_rule"] for r in pair_rows)
-                                  / len(pair_rows), 4) if pair_rows else None),
+        "same_root_share": _mean("same_root_rule"),
         "pairs": pair_rows,
     }
 
@@ -279,10 +301,11 @@ def fit_tree(
     permutations: int = growth.DEFAULT_PERMUTATIONS,
     seed: str = "merge",
     version: str = "m-fit",
+    digit_root: DecisionTree | None = None,
 ) -> tuple[DecisionTree, list[dict[str, Any]]]:
     """One tree fit greedily over ``questions`` from cached answers.
 
-    Starts from one leaf with the training majority label, then repeatedly
+    Starts from the direct digit choice or a training majority leaf, then repeatedly
     splits the leaf with the most training errors by the question with the
     largest impurity decrease that passes the arm's own split guards (minimum
     leaf size, minimum gain, children labelled differently, the chance test
@@ -290,10 +313,19 @@ def fit_tree(
     depth or leaf budget is used. Returns the tree and one row per split.
     """
     samples = growth.make_samples(image_ids, models, truth)
-    counts = Counter(s.truth for s in samples)
-    label = growth.majority_label(counts, classes=classes)
-    tree = DecisionTree.stump(area=area, classes=classes, label=label, version=version,
-                              meta={"init": "merge_fit"})
+    if digit_root is not None:
+        root = digit_root.node("r")
+        if not root.options or digit_root.area != area or root.options != tuple(classes):
+            raise ValueError("Incompatible digit seed for this merge")
+        tree = DecisionTree.digit_root(area=area, classes=classes, question=str(root.question),
+                                       version=version, meta={"init": "merge_fit"})
+        if tree.max_depth > max_depth or tree.n_leaves > max_leaves:
+            raise ValueError("The digit question requires depth one and ten leaves")
+    else:
+        counts = Counter(s.truth for s in samples)
+        label = growth.majority_label(counts, classes=classes)
+        tree = DecisionTree.stump(area=area, classes=classes, label=label, version=version,
+                                  meta={"init": "merge_fit"})
     log: list[dict[str, Any]] = []
     blocked: set[str] = set()
     while tree.n_leaves < max_leaves:
@@ -500,6 +532,7 @@ __all__ = [
     "EQUIV_MIN_AGREEMENT",
     "convergence",
     "decide",
+    "digit_seed",
     "equivalence_clusters",
     "fake_merge_chat",
     "fit_tree",

@@ -1,6 +1,6 @@
 """Per-item decision traces, their aggregate, and the escalation cascade.
 
-A tree decision is a path of yes/no answers. When the router reports a
+A path may start with a digit choice, followed by yes/no answers. When the router reports a
 probability with each answer (Decisions predicates normally do, the
 LLM routers report their own estimate in the ``probability`` field), the
 path also carries a confidence. This module turns the answers a run already
@@ -99,7 +99,19 @@ def soft_label_distribution(
         row = rows.get(str(node.question_id))
         p_yes = None if row is None else row.probability
         answer = UNKNOWN if row is None else row.answer
-        if is_probability(p_yes) and answer in (YES, NO):
+        if node.options:
+            # Use all ten masses, including off-path branches. If any
+            # positive-mass branch lacks a reading this is a hard trace only.
+            scores = row.distribution if row else None
+            if (scores and set(scores) == set(node.options)
+                    and all(is_probability(p) for p in scores.values())
+                    and math.isclose(math.fsum(scores.values()), 1.0, abs_tol=0.050000001)):
+                split = scores
+            else:
+                complete = False
+                branch = node.route(answer)[1]
+                split = {branch: 1.0}
+        elif is_probability(p_yes) and answer in (YES, NO):
             p = float(p_yes)
             split = {YES: p, NO: 1.0 - p}
         else:
@@ -129,7 +141,16 @@ def item_trace(
     for step in decision.path:
         row = rows.get(step.question_id)
         p_yes = None if row is None else row.probability
-        conf = None if step.defaulted else branch_confidence(step.branch, p_yes)
+        choice = bool(tree.node(step.node_id).options)
+        if choice:
+            # A winning digit can have less than half of the mass.
+            # API confidence is a separate field from P(chosen digit).
+            scores = row.distribution or {}
+            conf = scores.get(step.branch)
+            inconsistent = bool(scores) and conf is not None and conf < max(scores.values())
+        else:
+            conf = None if step.defaulted else branch_confidence(step.branch, p_yes)
+            inconsistent = conf is not None and conf < 0.5
         steps.append({
             "node_id": step.node_id,
             "question_id": step.question_id,
@@ -137,10 +158,11 @@ def item_trace(
             "answer": step.answer,
             "branch": step.branch,
             "defaulted": step.defaulted,
-            "p_yes": _round(p_yes) if is_probability(p_yes) else None,
+            **({"distribution": scores, "provider_choice": row.provider_choice,
+                "provider_confidence": row.confidence}
+               if choice else {"p_yes": _round(p_yes) if is_probability(p_yes) else None}),
             "branch_confidence": _round(conf),
-            # A self-reported probability that points the other way.
-            "inconsistent": conf is not None and conf < 0.5,
+            "inconsistent": inconsistent,
             "error": ("not_asked" if row is None else row.error) or None,
         })
     confs = [s["branch_confidence"] for s in steps]
@@ -327,7 +349,12 @@ def aggregate(
                     "_conf": [], "_correct": [],
                 })
                 node["n"] += 1
-                node["yes"] += step["branch"] == YES
+                if "distribution" in step:
+                    node.pop("yes", None)
+                    counts = node.setdefault("choices", dict.fromkeys(classes, 0))
+                    counts[step["branch"]] += 1
+                else:
+                    node["yes"] += step["branch"] == YES
                 node["defaulted"] += bool(step["defaulted"])
                 node["inconsistent"] += bool(step.get("inconsistent"))
                 conf = step["branch_confidence"]

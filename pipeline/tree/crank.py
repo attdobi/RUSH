@@ -58,6 +58,7 @@ from pipeline.tree.answers import (
     ask_stream,
     is_billing_error,
     is_rate_limited,
+    valid_digit_answer,
 )
 from pipeline.tree.drafter import (
     MAX_CANDIDATES_HARD_CAP,
@@ -318,6 +319,10 @@ class TreeConfig:
             raise ValueError("max_cost_usd must be non-negative and finite")
 
     def validate_start(self, task: ScoringTask, tree: DecisionTree | None) -> None:
+        if tree is not None and tree.node(ROOT_ID).options:
+            if self.max_leaves < tree.n_leaves or self.max_depth < tree.max_depth:
+                raise ValueError("MNIST depth and leaf limits must accommodate the starting tree "
+                                 "(at least ten leaves and depth one)")
         if self.binary_stump_bootstrap and (
             len(task.classes) != 2 or task.positive_class is None
             or (tree is not None and tree.n_leaves != 1)
@@ -818,6 +823,7 @@ class TreeCrank:
         self._guard_roles(image_ids, phase)
         targets = list(stores) if stores else [store if store is not None else self.store]
         question_nodes = tree.question_nodes()
+        root = tree.node(ROOT_ID)
         if not question_nodes:
             return
         jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
@@ -825,7 +831,17 @@ class TreeCrank:
 
         def _queue_next(target: AnswerStore, image: ImageRef, router: Router) -> None:
             known = target.answers_for(image.key, router.model_id)
-            if self.config.ask_scope == "tree":
+            if root.options and root.question_id not in known:
+                # Use the direct baseline call verbatim. A digit is a
+                # categorical choice and never shares a call with predicates.
+                questions = [Question(str(root.question_id), str(root.question), options=root.options)]
+            elif root.options and not valid_digit_answer(
+                    target.get(image.key, str(root.question_id), router.model_id),
+                    require_live=not self.config.dry_run):
+                # Drain the other in-flight calls and record their costs
+                # before failing this reading. Do not guess a branch.
+                return
+            elif self.config.ask_scope == "tree":
                 need = [n for n in question_nodes if str(n.question_id) not in known]
                 seen: set[str] = set()
                 questions = []
@@ -850,15 +866,22 @@ class TreeCrank:
                 image = self.images[image_id]
                 for router in self.routers:
                     _queue_next(target, image, router)
-        if not jobs:
-            return
         by_model = {router.model_id: router for router in self.routers}
 
         def _after(index: int, call: RouterCall) -> None:
             # The same path's next question, from the answer just logged.
             _queue_next(job_stores[index], jobs[index][1], by_model[call.model_id])
 
-        self._dispatch(jobs, phase=phase, k=k, store=job_stores, on_call=_after)
+        if jobs:
+            self._dispatch(jobs, phase=phase, k=k, store=job_stores, on_call=_after)
+        if root.options:
+            for target in targets:
+                for image_id in image_ids:
+                    for router in self.routers:
+                        row = target.get(self.images[image_id].key, str(root.question_id), router.model_id)
+                        if not valid_digit_answer(row, require_live=not self.config.dry_run):
+                            raise RouterFailing(f"{router.model_id} did not return a valid digit. "
+                                                "No score assigned to this incomplete reading.")
 
     def _asked_with(self, node: Any) -> tuple[list[Question], int]:
         """The questions ``node``'s question was screened and gated with, and
@@ -932,6 +955,18 @@ class TreeCrank:
                  image_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
         truth = {i: self.truth[i] for i in image_ids}
         return exp.panel_metrics(growth.votes_from_decisions(decisions), truth, task=self.task)
+
+    def _validation_panel(self, decisions: Mapping[tuple[str, str], Decision]) -> dict[str, Any]:
+        """First-pass gate metrics on every image. A panel tie is a missed digit."""
+        truth = {i: self.truth[i] for i in self.gate_ids}
+        labels = exp.system_decisions(growth.votes_from_decisions(decisions), truth, task=self.task)
+        metrics = exp.compute_multiclass_metrics(
+            [labels.get(i, exp.UNDECIDED) for i in truth], list(truth.values()),
+            classes=self.task.classes, abstain=self.task.abstain,
+        )
+        rates = exp.gate_rates(metrics, self.task)
+        return {"n": len(truth), "correct": sum(labels.get(i) == t for i, t in truth.items()),
+                "undecided": len(truth) - len(labels), "recall": rates["recall"], "fpr": rates["fpr"]}
 
     @staticmethod
     def _path_stats(decisions: Mapping[tuple[str, str], Decision]) -> dict[str, Any]:
@@ -1945,11 +1980,15 @@ class TreeCrank:
             self._ensure_routed(self.tree, self.gate_ids, phase="gate", k=0)
             _, gate_decisions = self._decide(self.tree, self.gate_ids)
             gate_metrics = self._metrics(gate_decisions, self.gate_ids)
+            choice_root = bool(self.tree.node(ROOT_ID).options)
+            if choice_root:
+                first_pass = self._validation_panel(gate_decisions)
             self._record_traces(self.tree, self.gate_ids, self.store, role="gate")
             self.state["cycles"].append({
                 "k": 0, "kind": "baseline", "status": "baseline",
                 "tree_before": self.tree.version, "tree_after": self.tree.version,
                 "metrics": {"test": gate_metrics},
+                **({"validation_panel": first_pass} if choice_root else {}),
                 "ledger": _ledger_delta(self.ledger, before),
                 "wall_s": round(time.monotonic() - t_cycle, 3),
                 "closed_at": _utcnow_iso(),
@@ -2040,6 +2079,12 @@ class TreeCrank:
                 cycle["n_accepted"] = n_ok
                 cycle["tree_after"] = self.tree.version
                 cycle["metrics"]["test"] = gate_metrics
+                if choice_root:
+                    if n_ok:
+                        # The original store excludes the independent flip rechecks.
+                        _, retained = self._decide(self.tree, self.gate_ids)
+                        first_pass = self._validation_panel(retained)
+                    cycle["validation_panel"] = first_pass
                 cycle["ledger"] = _ledger_delta(self.ledger, before)
                 cycle["cost_usd"] = cycle["ledger"]["cost_usd"]
                 cycle["wall_s"] = round(time.monotonic() - t_cycle, 3)

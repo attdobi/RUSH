@@ -63,6 +63,7 @@ from pipeline.tree.answers import (  # noqa: E402
     TRANSIENT,
     answers_by_pair,
     ask_stream,
+    valid_digit_answer,
 )
 from pipeline.tree.crank import (  # noqa: E402
     ERROR_COUNTS,
@@ -76,6 +77,7 @@ from pipeline.tree.model import DecisionTree  # noqa: E402
 from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
 
 TAG = "[forest]"
+DIGIT_MERGE_SKIP = "The model merger supports binary trees only. The fitted merge keeps the digit root."
 RESERVED = ("--seed", "--experiment-id", "--out-root", "--max-cost-usd", "--mode",
             "--validation-final", "--document-final", "--flip-repeats", "--estimate")
 READOUT_CHUNK = 8           # questions per readout call: the candidate screen's
@@ -150,6 +152,8 @@ def parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, list[str]]:
     bad = [a for a in rest if a.split("=")[0] in RESERVED]
     if bad:
         ap.error(f"set by the forest, not per tree: {', '.join(bad)}")
+    if args.readout_chunk < 1:
+        ap.error("--readout-chunk must be positive")
     if args.trees < 2:
         ap.error("--trees must be at least 2")
     for name in ("max_cost_usd", "per_tree_max_cost_usd", "reserve_usd"):
@@ -246,22 +250,25 @@ def estimate(args: argparse.Namespace, rest: list[str]) -> int:
     n_images = one["items"]["fit"] + one["items"]["gate"]
     if not one["development_only"]:
         n_images += one["items"]["validation"]
-    # The readout: every tree's questions on every planned image,
-    # --readout-chunk questions a call. A tree holds at most one question per
-    # accepted split (plus a seed tree's), and at most max_leaves - 1.
+    # The digit question is shared by all trees and always asked alone.
     seed_questions = one["start_questions"]
-    per_tree_q = min(max(1, targs.max_leaves - 1),
-                     seed_questions + targs.k_max * targs.splits_per_cycle)
-    n_questions = args.trees * per_tree_q
-    calls_per_pair = -(-n_questions // args.readout_chunk)
+    digit = int(bool(one.get("root_options")))
+    per_tree_q = seed_questions - digit + min(
+        max(0, targs.max_leaves - one["start_leaves"]), targs.k_max * targs.splits_per_cycle)
+    predicates = args.trees * per_tree_q
+    n_questions = predicates + digit
+    calls_per_pair = digit + -(-predicates // args.readout_chunk)
     readout_calls = n_images * len(models) * calls_per_pair
     base_tokens = int((one.get("assumptions") or {}).get("router_input_tokens_per_call") or 2000)
     per_call = {m: rte._router_call_cost(
         m, input_tokens=base_tokens + rte.EST_QUESTION_TOKENS * (args.readout_chunk - 1),
         extra_output_tokens=rte.EST_ANSWER_TOKENS * (args.readout_chunk - 1))["assumed"] or 0.0
         for m in models}
-    readout_cost = sum(per_call[m] * n_images * calls_per_pair for m in models)
-    merge_cost = 0.0 if args.no_llm_merge else 1.0
+    readout_cost = sum(per_call[m] * n_images * (calls_per_pair - digit) for m in models)
+    if digit:
+        readout_cost += sum(n_images * (rte._router_call_cost(
+            m, input_tokens=base_tokens)["assumed"] or 0.0) for m in models)
+    merge_cost = 0.0 if digit or args.no_llm_merge else 1.0
     tree_assumed = float(one.get("total_cost_usd_assumed") or 0.0)
     tree_bound = float(one.get("total_cost_usd_upper_bound") or 0.0)
     print(json.dumps({
@@ -269,6 +276,7 @@ def estimate(args: argparse.Namespace, rest: list[str]) -> int:
         "development_only": one["development_only"],
         "trees": args.trees,
         "per_tree": {"tree_start": one["tree_start"], "start_questions": seed_questions,
+                     "start_leaves": one["start_leaves"], "root_options": one["root_options"],
                      "total_cost_usd_assumed": tree_assumed,
                      "total_cost_usd_upper_bound": tree_bound,
                      "worst_case_router_calls": one.get("worst_case_router_calls"),
@@ -278,6 +286,7 @@ def estimate(args: argparse.Namespace, rest: list[str]) -> int:
                     "cost_usd_assumed": round(readout_cost, 4),
                     "note": "answers the trees already hold are not asked again"},
         "merge_call_usd_allowance": merge_cost,
+        **({"merge_skipped": DIGIT_MERGE_SKIP} if digit else {}),
         "total_cost_usd_assumed": round(args.trees * tree_assumed + readout_cost + merge_cost, 2),
         "total_cost_usd_upper_bound": round(args.trees * tree_bound + 2 * readout_cost
                                             + merge_cost, 2),
@@ -467,6 +476,11 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
     order = [*plan["fit_ids"], *plan["gate_ids"], *_benchmark_ids(plan)]
     if (live and _benchmark_ids(plan)) or set(setup["images"]) != set(order):
         raise ValueError("Forest readout includes images outside the permitted split")
+    digit_root = forest.digit_seed(trees)
+    root = digit_root.node("r") if digit_root else None
+    if live and setup.get("area") == MNIST_POLICY_AREA and (
+            root is None or root.question != rte.simple_mnist_tree().node("r").question):
+        raise ValueError("Live MNIST readout requires the direct digit question")
     store = AnswerStore(forest_dir / "answers.jsonl")
     seeded = 0
     seed_ids = ({*plan["fit_ids"]} if seed_from == "training"
@@ -484,6 +498,9 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
                 row = Answer(**json.loads(line))
             except json.JSONDecodeError:
                 continue          # a torn line from a killed tree; asked again
+            if (root and row.question_id == root.question_id and not row.error
+                    and not valid_digit_answer(row, require_live=live)):
+                continue
             if ((row.error and not _terminal(row.error)) or row.image_id not in seed_ids
                     or store.has(row.image_key, row.question_id, row.model_id)):
                 continue
@@ -511,7 +528,11 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
             need = []
             for q, text in questions.items():
                 prior = store.get(image.key, q, m)
-                if prior is None or (prior.error and not _terminal(prior.error)):
+                if root and q == root.question_id:
+                    if (not valid_digit_answer(prior, require_live=live)
+                            and not (prior and _terminal(prior.error))):
+                        jobs.append((routers[m], image, [Question(q, text, options=root.options)]))
+                elif prior is None or (prior.error and not _terminal(prior.error)):
                     need.append(Question(q, text))
             for part in balanced_chunks(need, chunk):
                 jobs.append((routers[m], image, part))
@@ -590,7 +611,9 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
     # A successful retry replaces the original failure in the store.
     image_keys = {image.key for image in setup["images"].values()}
     failed = {row.call_id or (row.image_key, row.model_id, row.question_id)
-              for row in store.rows() if row.error and row.image_key in image_keys
+              for row in store.rows() if (row.error or (
+                  root and row.question_id == root.question_id
+                  and not valid_digit_answer(row, require_live=live))) and row.image_key in image_keys
               and row.model_id in models and row.question_id in questions}
     return store, {"seeded_answers": seeded, "seeded_from": seed_from,
                    "questions_per_call": chunk, "chunks": "balanced",
@@ -618,17 +641,26 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
         if not plan.get("development_only"):
             yield "benchmark", bench_ids
     questions = forest.union_questions(trees)
+    digit_root = forest.digit_seed(trees)
+    root_id = digit_root.node("r").question_id if digit_root else None
     # An image counts only when every judge answered every question: a
     # readout cut short leaves later (benchmark) images unread, and an unread
     # answer would send them down default branches.
     def _read(image_id: str, model: str, qid: str) -> bool:
         row = store.get(images[image_id].key, qid, model)
+        if qid == root_id:
+            return valid_digit_answer(row, require_live=live)
+        if digit_root:
+            return bool(row and not row.error and row.answer in ("yes", "no"))
         return row is not None and not row.error     # a failed call is not an answer
 
     complete = {i for i in images
                 if all(_read(i, m, q) for m in models for q in questions)}
     coverage = {role: {"n": len(ids), "complete": sum(1 for i in ids if i in complete)}
                 for role, ids in roles()}
+    # Require the choice for coverage, but never count it as a learned rule.
+    if digit_root:
+        del questions[root_id]
     fit_ids = [i for i in fit_ids if i in complete]
     gate_ids = [i for i in gate_ids if i in complete]
     bench_ids = [i for i in bench_ids if i in complete]
@@ -653,7 +685,7 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
     common = dict(area=setup["area"], classes=list(task.classes), criterion=targs.criterion,
                   max_depth=targs.max_depth, max_leaves=targs.max_leaves,
                   min_leaf=targs.min_leaf, min_gain=targs.min_gain,
-                  alpha=targs.chance_alpha, permutations=targs.permutations)
+                  alpha=targs.chance_alpha, permutations=targs.permutations, digit_root=digit_root)
     merges: dict[str, Any] = {}
     fit_tree, fit_log = forest.fit_tree(questions, fit_ids, models, truth, answers,
                                         seed="merge-fit", version="m-fit", **common)
@@ -662,7 +694,9 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
                      "scores": _scores(fit_tree),
                      "gate_vs_best": forest.gate_verdict(
                          forest.decide(fit_tree, gate_ids, models, truth, answers),
-                         best_gate, truth, task=task)}
+                         best_gate, truth, task=task,
+                         baseline=forest.decide(digit_root, gate_ids, models, truth, answers)
+                         if digit_root else None)}
     # Split halves: two merges from disjoint sets of trees. If the method
     # converges, they agree with each other more than single trees do.
     names = list(trees)
@@ -680,7 +714,9 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
                                   "mean_rule_jaccard", "mean_decision_agreement",
                                   "mean_path_agreement", "same_root_share")},
                               "scores": {h: _scores(t) for h, t in half_trees.items()}}
-    if not args.no_llm_merge:
+    if digit_root:
+        merges["llm"] = {"skipped": DIGIT_MERGE_SKIP, "calls": 0, "cost_usd": 0.0}
+    elif not args.no_llm_merge:
         merges["llm"] = _llm_merge(setup, trees, questions, rule_of, answers, tree_scores,
                                    forest_dir, targs=targs, args=args, live=live,
                                    budget=budget, best_gate=best_gate, scores_fn=_scores,
@@ -694,7 +730,9 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
                                         or p["agreement"] <= 0.2]},
         "trees": {n: {"tree": t.to_dict(), "scores": tree_scores[n]} for n, t in trees.items()},
         "best_single_by_validation_accuracy": best,
-        "trees_without_splits": [n for n, tr in trees.items() if tr.n_questions == 0],
+        "trees_without_splits": [n for n, tr in trees.items() if tr.n_questions == int(bool(digit_root))],
+        **({"baseline": {"tree": digit_root.to_dict(), "scores": _scores(digit_root)}}
+           if digit_root else {}),
         "coverage": coverage,
         "convergence": conv,
         "merges": merges,
@@ -826,6 +864,10 @@ def main(argv: list[str] | None = None) -> int:
     if live or not args.readout_only:
         try:
             seed_tree, _ = rte.starting_tree(targs)
+            if seed_tree.node("r").options:
+                args.no_llm_merge = True
+                if targs.max_depth < seed_tree.max_depth or targs.max_leaves < seed_tree.n_leaves:
+                    raise ValueError("The digit question requires depth one and ten leaves")
         except ValueError as exc:
             print(f"{TAG} {exc}", file=sys.stderr)
             return 2
@@ -895,6 +937,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
              for r in done}
+    if forest.digit_seed(trees):
+        record["merge_model"] = None
+        args.no_llm_merge = True
     left = None if args.max_cost_usd is None else float(args.max_cost_usd) - spent
     readout_budget = None if left is None else max(0.0, left - (0 if args.no_llm_merge else 1.0))
     print(f"{TAG} readout: {len(forest.union_questions(trees))} questions from "
