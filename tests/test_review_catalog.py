@@ -41,7 +41,10 @@ def test_web_roles_supported_and_priced():
     assert set(drafter) <= set(gate)
     assert {"agent_only:" + model for model in drafter} <= set(gate)
     assert "openai/gpt-6-luna-low" in drafter
-    assert "google/gemini-3.6-flash" in drafter
+    # The current Gemini drafter adapter is text only. The standard task
+    # requires training images for every draft, including custom runs.
+    assert "openai/gpt-6.3-astra-medium" in drafter
+    assert all(model.startswith(("openai/", "anthropic/")) for model in drafter)
 
 
 def test_about_examples_are_in_the_judge_picker():

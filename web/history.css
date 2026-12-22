@@ -50,11 +50,11 @@ em.ui-chip {font-style:normal}
 /* 3. Run picker and stat strip. A link to a run (?run=<id>#run-history) lands on the heading,
       below the sticky top bar. */
 #experiment #run-history {scroll-margin-top:calc(var(--topbar-h) + 12px)}
-#experiment #run-history + .run-controls {
+#experiment #previousRunRecords > .run-controls {
   display:grid;grid-template-columns:minmax(0,460px) auto minmax(0,1fr);align-items:end;gap:10px 12px;margin:0 0 16px;
 }
-#experiment #run-history + .run-controls label {min-width:0}
-#experiment #run-history + .run-controls #experimentSelect {width:100%;min-width:0;max-width:100%}
+#experiment #previousRunRecords > .run-controls label {min-width:0}
+#experiment #previousRunRecords > .run-controls #experimentSelect {width:100%;min-width:0;max-width:100%}
 #experiment #experimentStatusLine {
   display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 10px;min-height:var(--control-h);margin:0;
   text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;
@@ -597,8 +597,8 @@ main #experiment .cm-table tr > .cm-f1:nth-last-child(3),main #experiment .cm-ta
   main #experiment .hx-ledger .hx-rec > :is(.hx-rec-mis,.hx-rec-edit,.hx-rec-cost) {padding-top:2px}
 }
 @media(max-width:760px) {
-  #experiment #run-history + .run-controls {grid-template-columns:minmax(0,1fr) auto}
-  #experiment #run-history + .run-controls label {grid-template-columns:minmax(0,1fr);width:auto}
+  #experiment #previousRunRecords > .run-controls {grid-template-columns:minmax(0,1fr) auto}
+  #experiment #previousRunRecords > .run-controls label {grid-template-columns:minmax(0,1fr);width:auto}
   #experiment #experimentStatusLine {grid-column:1/-1;justify-content:flex-start;min-height:0;text-align:left}
   .hx-skeleton {grid-template-columns:repeat(2,minmax(0,1fr))}
   main #experiment .hx-tiles > div {padding:13px 14px 14px}

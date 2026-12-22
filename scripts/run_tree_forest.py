@@ -10,13 +10,13 @@ unchanged, once per tree, with ``--seed <seed-base + i>``, its own
 training batches, the drafter's examples and the chance test's shuffles;
 nothing passes between trees. A tree that finished in an earlier call is
 kept, so the run can go in pieces. Then one readout asks every tree's
-questions on the training, validation and benchmark (test) images (one call
-per image and judge, answers the trees already have are reused), and the
-merges and the convergence numbers are computed from those answers.
+questions on training and validation images. Live runs require a frozen
+development-only plan. Historical offline replays of other plans can also
+score their benchmark. Decision and path agreement are benchmark-only.
 
     # estimate (no call)
     python scripts/run_tree_forest.py --trees 5 --forest-id <id> --estimate \\
-        --area MNIST_Digits --models <m1,m2> --split-plan <plan> --drafter-model <d> \\
+        --area Generative_AI --models <m1,m2> --split-plan <plan> --drafter-model <d> \\
         --k-max 5 --batch-n 20 --drafter-feedback on --examples-mode contrast \\
         --candidate-batching per_image --screen-min-yes 10 --screen-min-agreement 0.7 \\
         --candidates 8
@@ -47,10 +47,7 @@ if str(SCRIPTS) not in sys.path:
 
 import run_tree_experiment as rte  # noqa: E402
 
-from pipeline import experiment as exp  # noqa: E402
-from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
-from pipeline.manifest import load_records  # noqa: E402
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
 from pipeline.tree import forest  # noqa: E402
 from pipeline.tree.answers import (  # noqa: E402
@@ -135,7 +132,7 @@ def parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, list[str]]:
                          "image still needs are split into equal parts (17: 6, 6, 5).")
     ap.add_argument("--readout-seed", choices=["training", "all", "none"], default="training",
                     help="Which of the trees' own answers the readout reuses. Default "
-                         "training: validation and benchmark answers all come from the "
+                         "training: validation answers all come from the "
                          "readout's own calls, one call shape for every tree and merge "
                          "(a judge can answer differently asked one question at a time "
                          "than several in one call). all: reuse every answer (cheapest). "
@@ -166,16 +163,29 @@ def _tree_args(rest: list[str]) -> argparse.Namespace:
     return rte.parse_args(rest)
 
 
-def _setup(targs: argparse.Namespace) -> dict[str, Any]:
+def _benchmark_ids(plan):
+    """Keep the benchmark sealed in every phase, including offline replay."""
+    return [] if plan.get("development_only") else plan["validation_ids"]
+
+
+def _setup(targs: argparse.Namespace, *, live: bool | None = None,
+           previous: dict[str, Any] | None = None) -> dict[str, Any]:
     area = targs.area
     task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
     manifest = targs.manifest or (
         MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default())
-    records = load_records(manifest)
-    plan = load_split_plan(targs.split_plan, records)
+    if live is None:
+        live = bool(targs.live and targs.allow_spend)
+    plan, records = rte.tree_plan(targs, manifest, live=live)
+    if previous is not None:
+        development = bool(plan.get("development_only"))
+        prior = previous.get("split_plan_fingerprint")
+        if (bool(previous.get("development_only")) != development
+                or ((prior or development) and prior != plan.get("fingerprint"))):
+            raise ValueError("The forest's frozen plan changed. Use a new --forest-id.")
     models = [m.strip() for m in targs.models.split(",") if m.strip()]
-    planned = [*plan["fit_ids"], *plan["gate_ids"], *plan["validation_ids"]]
-    truth = exp.load_truth_labels(manifest, task=task, restrict_ids=planned)
+    planned = [*plan["fit_ids"], *plan["gate_ids"], *_benchmark_ids(plan)]
+    truth = rte.tree_truth(manifest, task, plan, planned)
     by_id = {r.sample_id: r for r in records}
     from pipeline.providers.ontology import get_ontology
 
@@ -224,21 +234,22 @@ def _call_tree(argv: list[str]) -> tuple[int, str]:
 
 
 def estimate(args: argparse.Namespace, rest: list[str]) -> int:
-    rc, text = _call_tree([*rest, "--estimate"])
+    cap = ["--max-cost-usd", str(args.max_cost_usd)] if args.max_cost_usd is not None else []
+    rc, text = _call_tree([*rest, "--estimate", *cap])
     if rc != 0:
         print(text)
         return rc
     one = json.loads(text)
     targs = _tree_args(rest)
-    setup = _setup(targs)
-    models = setup["models"]
-    n_images = len(setup["images"])
+    # Costing needs only the counts. Never load the benchmark labels for an estimate.
+    models = one["models"]
+    n_images = one["items"]["fit"] + one["items"]["gate"]
+    if not one["development_only"]:
+        n_images += one["items"]["validation"]
     # The readout: every tree's questions on every planned image,
     # --readout-chunk questions a call. A tree holds at most one question per
     # accepted split (plus a seed tree's), and at most max_leaves - 1.
-    seed_questions = 0
-    if targs.init_tree is not None:
-        seed_questions = len(DecisionTree.load(targs.init_tree).question_nodes())
+    seed_questions = one["start_questions"]
     per_tree_q = min(max(1, targs.max_leaves - 1),
                      seed_questions + targs.k_max * targs.splits_per_cycle)
     n_questions = args.trees * per_tree_q
@@ -255,12 +266,14 @@ def estimate(args: argparse.Namespace, rest: list[str]) -> int:
     tree_bound = float(one.get("total_cost_usd_upper_bound") or 0.0)
     print(json.dumps({
         "kind": "forest estimate (no call was made)",
+        "development_only": one["development_only"],
         "trees": args.trees,
-        "per_tree": {"total_cost_usd_assumed": tree_assumed,
+        "per_tree": {"tree_start": one["tree_start"], "start_questions": seed_questions,
+                     "total_cost_usd_assumed": tree_assumed,
                      "total_cost_usd_upper_bound": tree_bound,
                      "worst_case_router_calls": one.get("worst_case_router_calls"),
                      "worst_case_drafter_calls": one.get("worst_case_drafter_calls")},
-        "readout": {"router_calls_worst_case": readout_calls,
+        "readout": {"router_calls_worst_case": readout_calls, "images": n_images,
                     "questions_assumed": n_questions,
                     "cost_usd_assumed": round(readout_cost, 4),
                     "note": "answers the trees already hold are not asked again"},
@@ -450,9 +463,12 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
     """Every tree's questions on every planned image, reusing the trees'
     answers for the images ``seed_from`` names (training, all or none).
     With ``ask`` False nothing is asked (a free re-analysis)."""
+    plan = setup["plan"]
+    order = [*plan["fit_ids"], *plan["gate_ids"], *_benchmark_ids(plan)]
+    if (live and _benchmark_ids(plan)) or set(setup["images"]) != set(order):
+        raise ValueError("Forest readout includes images outside the permitted split")
     store = AnswerStore(forest_dir / "answers.jsonl")
     seeded = 0
-    plan = setup["plan"]
     seed_ids = ({*plan["fit_ids"]} if seed_from == "training"
                 else set(setup["images"]) if seed_from == "all" else set())
     for run_dir in tree_dirs:
@@ -487,12 +503,8 @@ def readout(setup: dict[str, Any], trees: dict[str, DecisionTree], tree_dirs: li
                                           seed=int(setup["plan"]["seed"]))
         routers = {m: FakeRouter(m, strategy=strategy) for m in models}
     jobs = []
-    # Training first (the merges are fitted there), then validation (their
-    # gate), then the benchmark (reporting only), so a readout cut short by
-    # the cap loses benchmark answers first. Retry failed calls on resume,
-    # except explicit refusals and safety blocks, which remain unknown.
-    order = [*plan["fit_ids"], *plan["gate_ids"], *plan["validation_ids"]]
-    order += sorted(set(setup["images"]) - set(order))
+    # Fit first, then gate. Retry failed calls on resume except explicit
+    # refusals and safety blocks, which remain unknown.
     for image_id in order:
         image = setup["images"][image_id]
         for m in models:
@@ -596,7 +608,15 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
     plan, truth, task, models = setup["plan"], setup["truth"], setup["task"], setup["models"]
     images = setup["images"]
     answers = answers_by_pair(store, images.values(), models)
-    fit_ids, gate_ids, bench_ids = plan["fit_ids"], plan["gate_ids"], plan["validation_ids"]
+    fit_ids, gate_ids, bench_ids = plan["fit_ids"], plan["gate_ids"], _benchmark_ids(plan)
+    if live and bench_ids:
+        raise ValueError("Live forest analysis cannot score the benchmark")
+
+    def roles():
+        yield "training", fit_ids
+        yield "validation", gate_ids
+        if not plan.get("development_only"):
+            yield "benchmark", bench_ids
     questions = forest.union_questions(trees)
     # An image counts only when every judge answered every question: a
     # readout cut short leaves later (benchmark) images unread, and an unread
@@ -608,8 +628,7 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
     complete = {i for i in images
                 if all(_read(i, m, q) for m in models for q in questions)}
     coverage = {role: {"n": len(ids), "complete": sum(1 for i in ids if i in complete)}
-                for role, ids in (("training", fit_ids), ("validation", gate_ids),
-                                  ("benchmark", bench_ids))}
+                for role, ids in roles()}
     fit_ids = [i for i in fit_ids if i in complete]
     gate_ids = [i for i in gate_ids if i in complete]
     bench_ids = [i for i in bench_ids if i in complete]
@@ -619,11 +638,15 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
     def _scores(tree: DecisionTree) -> dict[str, Any]:
         return {role: forest.score(forest.decide(tree, ids, models, truth, answers),
                                    truth, task=task)
-                for role, ids in (("training", fit_ids), ("validation", gate_ids),
-                                  ("benchmark", bench_ids))}
+                for role, ids in roles()}
 
     tree_scores = {n: _scores(t) for n, t in trees.items()}
-    bench = {n: forest.decide(t, bench_ids, models, truth, answers) for n, t in trees.items()}
+    # These agreement fields are benchmark measures. Never substitute the
+    # development gate when the benchmark stays sealed.
+    def benchmark(tree):
+        return forest.decide(tree, bench_ids, models, truth, answers) if bench_ids else {}
+
+    bench = {n: benchmark(t) for n, t in trees.items()}
     conv = forest.convergence(trees, bench, rule_of)
     best = sorted(trees, key=lambda n: (-(tree_scores[n]["validation"]["accuracy"] or 0), n))[0]
     best_gate = forest.decide(trees[best], gate_ids, models, truth, answers)
@@ -650,8 +673,7 @@ def analyse(setup: dict[str, Any], trees: dict[str, DecisionTree], store: Answer
         half_trees[f"half{h}"], _ = forest.fit_tree(qs, fit_ids, models, truth, answers,
                                                     seed=f"merge-half{h}",
                                                     version=f"m-half{h}", **common)
-    half_bench = {h: forest.decide(t, bench_ids, models, truth, answers)
-                  for h, t in half_trees.items()}
+    half_bench = {h: benchmark(t) for h, t in half_trees.items()}
     half_rules = forest.convergence(half_trees, half_bench, rule_of)
     merges["split_halves"] = {"trees": {h: part for h, part in zip(half_trees, halves)},
                               "convergence": {k: half_rules[k] for k in (
@@ -764,6 +786,9 @@ def main(argv: list[str] | None = None) -> int:
         return estimate(args, rest)
     targs = _tree_args(rest)
     live = bool(targs.live and targs.allow_spend)
+    if targs.live and not targs.allow_spend and not args.analyse_only:
+        print(f"{TAG} refusing --live without --allow-spend", file=sys.stderr)
+        return 2
     if live and args.max_cost_usd is None and not args.analyse_only:
         print(f"{TAG} a live forest needs --max-cost-usd", file=sys.stderr)
         return 2
@@ -781,6 +806,10 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 2
         return reanalyse(args, rest, targs, forest_dir, prev)
+    if prev is not None and live and not prev.get("live"):
+        print(f"{TAG} cannot add live calls to a simulated forest. Use a new --forest-id.",
+              file=sys.stderr)
+        return 2
     if prev is not None and prev.get("live") and not live:
         print(f"{TAG} {forest_id} was grown live: a call without --live --allow-spend would "
               "mix simulated answers into it. Use --analyse-only for a free re-analysis.",
@@ -792,15 +821,37 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{TAG} {forest_id} has unpriced Decisions calls. Reconcile usage before "
               "resuming paid work. --analyse-only remains available.", file=sys.stderr)
         return 4
+    # A forest can resume across a change in defaults. Do not silently mix
+    # previously grown constant-label trees with simple-prompt starts.
+    if live or not args.readout_only:
+        try:
+            seed_tree, _ = rte.starting_tree(targs)
+        except ValueError as exc:
+            print(f"{TAG} {exc}", file=sys.stderr)
+            return 2
+        for i in range(1, args.trees + 1):
+            run = _tree_state(forest_dir / "trees" / f"{forest_id}-t{i}")
+            if run and run.get("base_tree", {}).get("fingerprint") != seed_tree.fingerprint():
+                print(f"{TAG} tree {i} started from a different policy. Use a new --forest-id "
+                      "or replay the prior forest offline with --analyse-only.", file=sys.stderr)
+                return 2
+    try:
+        setup = _setup(targs, live=live, previous=prev)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"{TAG} bad --split-plan: {exc}", file=sys.stderr)
+        return 2
+    if (setup["plan"].get("development_only") and prev is None
+            and forest_dir.exists() and any(forest_dir.iterdir())):
+        print(f"{TAG} prior forest has no recorded plan. Use a new --forest-id.", file=sys.stderr)
+        return 2
+    prev = prev or {}
     forest_dir.mkdir(parents=True, exist_ok=True)
     started = _utcnow()
-    try:
-        prev = json.loads((forest_dir / "forest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        prev = {}
     record: dict[str, Any] = {
         "schema": "rush.tree_forest.v1", "forest_id": forest_id, "started_at": started,
         "live": live, "status": "growing", **_forest_facts(targs, args),
+        "development_only": bool(setup["plan"].get("development_only")),
+        "split_plan_fingerprint": setup["plan"].get("fingerprint"),
         "trees_requested": args.trees, "seed_base": args.seed_base,
         "tree_args": rest, "max_cost_usd": args.max_cost_usd, "runs": [],
     }
@@ -842,7 +893,6 @@ def main(argv: list[str] | None = None) -> int:
         (forest_dir / "forest.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         print(f"{TAG} {len(done)} tree(s) completed; nothing to merge", flush=True)
         return 0
-    setup = _setup(targs)
     trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
              for r in done}
     left = None if args.max_cost_usd is None else float(args.max_cost_usd) - spent
@@ -912,6 +962,11 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
               f"(tree_args in forest.json), apart from --live and --allow-spend",
               file=sys.stderr)
         return 2
+    try:
+        setup = _setup(targs, live=False, previous=prev)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"{TAG} bad --split-plan: {exc}", file=sys.stderr)
+        return 2
     args.readout_only = True
     rows = grow(args, rest, forest_dir, live=False)
     trees_dir = forest_dir / "trees"
@@ -922,7 +977,6 @@ def reanalyse(args: argparse.Namespace, rest: list[str], targs: argparse.Namespa
     original = forest_dir / "forest.original.json"
     if not original.is_file():
         original.write_text(json.dumps(prev, indent=1), encoding="utf-8")
-    setup = _setup(targs)
     trees = {r["tree"]: DecisionTree.load(tree_file(trees_dir / r["experiment_id"], r))
              for r in done}
     # Seed as the run did: its readout block, else (a run that died before
@@ -970,16 +1024,17 @@ def _print_summary(record: dict[str, Any]) -> None:
           f"{conv['recurring_question_share']}; mean rule Jaccard {conv['mean_rule_jaccard']}; "
           f"decision agreement {conv['mean_decision_agreement']}; path agreement "
           f"{conv['mean_path_agreement']}; same root {conv['same_root_share']}")
+    role = "validation" if record.get("development_only") else "benchmark"
     for name, row in record["trees"].items():
         s = row["scores"]
-        print(f"  {name}: validation acc {s['validation']['accuracy']} | benchmark acc "
-              f"{s['benchmark']['accuracy']} recall {s['benchmark']['recall']} fpr "
-              f"{s['benchmark']['fpr']}")
+        label = "benchmark sealed" if role == "validation" else f"benchmark acc {s[role]['accuracy']}"
+        print(f"  {name}: validation acc {s['validation']['accuracy']} | {label} | "
+              f"{role} recall {s[role]['recall']} fpr {s[role]['fpr']}")
     for kind in ("fit", "llm"):
         m = record["merges"].get(kind) or {}
         if "scores" in m:
             g = m["gate_vs_best"]
-            print(f"  merge {kind}: benchmark acc {m['scores']['benchmark']['accuracy']} | "
+            print(f"  merge {kind}: {role} acc {m['scores'][role]['accuracy']} | "
                   f"gate vs best single: {'PASS' if g['pass'] else 'fail'} ({g['reason']})")
         elif m:
             print(f"  merge {kind}: {m.get('error') or m.get('skipped')}")

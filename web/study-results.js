@@ -147,6 +147,7 @@
     const study=await load(digits?'digit-expanded':'cold-expanded');
     host.innerHTML=graph(study)+'<div id="evidenceReview"></div><div id="srExtra"></div>'+context();
     host.dataset.ready='true';
+    window.rushPublishedBaseline?.(study, panel(study.start));
     const review=host.querySelector('#evidenceReview');
     load('training-impact').then(impact=>{
       review.innerHTML=evidence(study,impact);

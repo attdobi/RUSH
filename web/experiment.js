@@ -355,42 +355,17 @@
       label.textContent = draft.selectedOptions[0].textContent.replace(' (default)', '').replace(' (text only)', '') + sees;
     }
     const roles = [...selectedPanelModels(), draft.value, $('#experimentGateModel').value];
-    $('#fableNote').hidden = !!studyBatch() || !roles.some(id => id.includes('claude-fable-5-2'));
+    $('#fableNote').hidden = $('#experimentStudyBatch').value!=='custom' || !roles.some(id => id.includes('claude-fable-5-2'));
   }
 
   // Keep an explicit user choice when temporarily viewing an unsupported panel.
-  function judgeTemplate(models) {
-    const field = $('#judgePromptVersion');
-    const eligible = activeDemoId() === 'genai' && models.length > 0 &&
-      models.every(m => panels.default.includes(m) || m === 'google/gemini-3.1-flash-lite');
-
-    $('#judgePromptSettings').hidden = activeDemoId() !== 'genai';
-    field.disabled = !eligible;
-    if (!eligible && models.length && !field.dataset.restore) {
-      field.dataset.restore = field.value;
-      field.value = 'v0.1';
-    }
-    if (eligible && field.dataset.restore) {
-      field.value = field.dataset.restore;
-      delete field.dataset.restore;
-    }
-    const compact = eligible && ['kg-label-v1', 'kg-brief-v1'].includes(field.value);
-    const labelsOnly = compact && field.value === 'kg-label-v1';
-    const cache = $('#experimentLabelCache');
-    cache.disabled = compact;
-    if (compact) cache.checked = false;
-    const strategy = $('#experimentStrategy');
-    // Top gradient needs confidence. Impurity focus requires node citations as well.
-    for (const [key, disabled] of [['top_gradient', labelsOnly], ['impurity_focus', compact]]) {
-      const option = strategy.querySelector(`[value="${key}"]`);
-      if (option) option.disabled = disabled;
-      if (disabled && strategy.value === key) strategy.value = 'majority_first';
-    }
-    $('#judgePromptHint').textContent = !eligible ? 'Short KG prompts work with Luna (low), Gemini 3.5 or 3.1 Flash-Lite and Haiku 5.5 (low).'
-      : labelsOnly ? 'Fresh labels only. The drafter gets votes without explanations or rule citations.'
-      : compact ? 'Each fresh vote includes the image ID, label, confidence in that label (0–1) and one visible clue tied to the knowledge graph when applicable. The reason is limited to 25 tokens.'
-      : 'Ask for labels, rule citations, confidence and explanations.';
-    return compact ? field.value : 'v0.1';
+  function judgeTemplate() {
+    $('#judgePromptVersion').value='kg-brief-v1';
+    $('#judgePromptVersion').disabled=true;
+    $('#experimentLabelCache').checked=false;
+    $('#experimentLabelCache').disabled=true;
+    $('#judgePromptHint').textContent='Each vote includes a label, confidence and a visual clue of up to 25 tokens. All votes are fresh.';
+    return 'kg-brief-v1';
   }
 
   function filterPanel(models) {
@@ -403,7 +378,7 @@
       let visible = 0;
       for (const row of group.querySelectorAll('.model-pick')) {
         const input = row.querySelector('.model-select-input');
-        row.hidden = filter !== 'all' && (filter === 'selected' ? !input.checked : !input.value.startsWith(filter + '/'));
+        row.hidden = input.value.startsWith('local/') || (filter !== 'all' && (filter === 'selected' ? !input.checked : !input.value.startsWith(filter + '/')));
         if (!row.hidden) visible++;
       }
       group.hidden = !visible;
@@ -502,7 +477,7 @@
     renderRequestCounts();
     const summaryEl = $('#experimentPanelSummary');
     if (summaryEl) {
-      const active = studyBatch() ? panels.default : models;
+      const active = studyBatch() && $('#experimentStudyBatch').value!=='custom' ? panels.default : models;
       summaryEl.textContent = active.length
         ? `${active.length} judges: ${judgeNames(active)}`
         : 'Pick 2–5 judge models above.';
@@ -512,61 +487,69 @@
   }
 
   function studyBatch() {
-    if (activeDemoId() !== 'genai' || $('#studySchedule').hidden) return null;
-    const batch = Number($('#experimentStudyBatch').value);
-    return [16, 20, 40].includes(batch) ? batch : null;
+    const select = $('#experimentStudyBatch');
+    if (!select.dataset.loaded || $('#studySchedule').hidden) return null;
+    const value = select.value === 'custom' ? $('#customStudyBatch').value : select.value;
+    const option = Array.from(select.options).find(o=>o.value===value && !o.disabled);
+    return option && ['16','20','40'].includes(value) ? Number(value) : null;
   }
 
   function setStudySchedules(schedules) {
+    const digits = activeDemoId()==='mnist';
     const select = $('#experimentStudyBatch');
-    const enabled = activeDemoId() === 'genai' && Array.isArray(schedules) ? schedules : [];
-    const firstLoad = !select.dataset.loaded;
+    const custom = $('#customStudyBatch');
+    const enabled = (digits ? [40,20] : [16,20,40]).filter(n=>Array.isArray(schedules) && schedules.includes(n));
     const previous = select.value;
-    const options = [...select.options].filter(option => option.value !== 'custom');
-    for (const option of options) {
-      option.hidden = option.disabled = !enabled.includes(Number(option.value));
+    for (const option of [...select.options,...custom.options]) {
+      if (option.value==='custom') continue;
+      const n=Number(option.value);
+      option.hidden = option.disabled = !enabled.includes(n);
+      if (!option.disabled) option.textContent = ((digits?200:80)/n)+' batches of '+n;
     }
-    $('#studySchedule').hidden = options.every(option => option.disabled);
-    // Older servers offer only the two seeded studies. Keep their custom default.
-    // A delayed stats response or refresh must never switch a user's selection.
-    if (firstLoad && !select.dataset.edited && enabled.includes(16)) select.value = '16';
-    else if (previous !== 'custom' && !enabled.includes(Number(previous))) select.value = 'custom';
-    if (previous !== select.value) $('#experimentAllowSpend').checked = false;
-    select.dataset.loaded = 'true';
+    if (!select.dataset.loaded || !enabled.includes(Number(custom.value))) custom.value=String(enabled[0] || '');
+    if (!select.dataset.loaded) select.value=String(enabled[0] || '');
+    else if (previous!=='custom' && !enabled.includes(Number(previous))) select.value='';
+    if (previous!==select.value || !enabled.length) $('#experimentAllowSpend').checked=false;
+    select.dataset.loaded='true';
+    $('#studySchedule').hidden=false;
+    select.disabled=!enabled.length;
+    $('#studyQuestion').textContent=digits ? 'Review the image and return the digit in the image (0–9).'
+      : 'Is this image AI-generated (made by a generative image model) rather than a real photograph?';
     syncStudyControls();
   }
 
   function syncStudyControls() {
-    const batch = studyBatch();
-    document.querySelectorAll('[data-study-custom]').forEach(el => { el.hidden = !!batch; });
-    document.querySelectorAll('[data-study-fixed]').forEach(el => { el.hidden = !batch; });
-    if (batch) {
-      const empty = batch === 16;
-      $('#studyJudgeOutput').textContent = empty
-        ? 'Each vote includes a label, confidence in that label (0–1) and a visible clue of up to 25 tokens. Confidence is uncalibrated.'
-        : 'Each judge returns a label only.';
-      $('#studyLoopSummary').textContent = (80 / batch) + ' batches of ' + batch + ' training images. ' +
-        (empty ? 'The knowledge graph starts with no rules (v0.0).' : 'The starting knowledge graph is v0.1.');
-      $('#studyDraftSummary').textContent = empty
-        ? 'It uses prior feedback to propose one new rule per step, with up to two attempts to pass training.'
-        : 'It proposes one edit to a single file.';
-      $('#studyRecheckSummary').textContent = empty
-        ? 'For changed outcomes, judges recheck each policy twice in the original groups. Only changed outcomes count toward the recheck.'
-        : 'Judges recheck changed answers.';
-      $('#studyPassCost').textContent = empty
-        ? 'Earlier tests with short reasons cost about $0.10–$0.20 per pass. Grouped rechecks can add up to 240 requests per step.'
-        : 'Earlier label-only tests with the starting graph cost about $0.12–$0.18 per pass.';
-    }
+    const batch=studyBatch();
+    const custom=$('#experimentStudyBatch').value==='custom' && !!batch;
+    const count=activeDemoId()==='mnist' ? 200 : 80;
+    document.querySelectorAll('[data-study-custom]').forEach(el=>{el.hidden=!custom;});
+    document.querySelectorAll('[data-study-fixed]').forEach(el=>{el.hidden=custom || !batch;});
+    $('#studyScheduleHint').textContent=batch
+      ? 'Step 0 scores this question on 200 validation images. Each new run starts with one node and no rules.'
+      : 'A verified starting question and development split are required. Choose an available schedule to run.';
+    $('#studyLoopSummary').textContent=batch ? (count/batch)+' batches of '+batch+' training images · '+count+' total.' : '';
+    $('#studyJudgeOutput').textContent='Judges return a label, confidence and one visual clue of up to 25 tokens.';
+    $('#studyDraftSummary').textContent='The drafter gets prior feedback and proposes one rule per step, with up to two attempts.';
+    $('#studyRecheckSummary').textContent='Judges recheck changes twice in the original groups.';
+    $('#studyPassCost').textContent='Grouped rechecks can add up to 240 requests per step.';
+    $('#run-launch').hidden=!batch;
     renderPanelSummary();
   }
 
-  // The server supplies and validates the entire study preset. Hidden custom
-  // settings (including the selected models) must never override it.
   function experimentSettings() {
-    const batch = studyBatch();
-    return batch
-      ? { study_batch_n: batch, validation_final: false, holdout_final: false }
-      : customPayload();
+    const batch=studyBatch();
+    if (!batch) return null;
+    const settings={study_batch_n:batch, policy_version:'v0.0', judge_prompt:'kg-brief-v1',
+      validation_final:false, holdout_final:false};
+    if ($('#experimentStudyBatch').value!=='custom') return settings;
+    const gate=gatePayload();
+    if (!gate) return null;
+    return {...settings, study_custom:true, models:selectedPanelModels(),
+      gate_recall_tol:gate.gate_recall_tol,gate_fpr_tol:gate.gate_fpr_tol,
+      drafter_model:$('#experimentDrafterModel').value,
+      strategy:$('#experimentStrategy').value,
+      max_anchors:Number($('#experimentMaxAnchors').value),
+      max_aligned_anchors:Number($('#experimentMaxAlignedAnchors').value)};
   }
 
   // These controls describe a new run. Never copy their defaults onto a saved run.
@@ -602,7 +585,7 @@
     const advisory = gateMode === 'agent_only';
     const critic = advisory || gateMode === 'agent';
     $('#experimentGatePersona').disabled = !critic;
-    $('#experimentGateObjective').disabled = off;
+    $('#experimentGateObjective').disabled = true;
     $('#gateMetrics').hidden = $('#gateNotes').hidden = off;
     for (const input of [$('#experimentGateRecallTol'), $('#experimentGateFprTol'), $('#experimentEpsilon')]) {
       input.disabled = off || (input.id === 'experimentEpsilon' ? rates : !rates);
@@ -687,44 +670,6 @@
     $('#drafterScopeHint').textContent = limits + ' ' + attachments + ' Each selected example includes a reference label and the judges’ votes.';
   }
 
-  function customPayload() {
-    const models = selectedPanelModels();
-    const judgePrompt = judgeTemplate(models);
-    const sizes = imagesPerCall();
-    const seedRaw = ($('#experimentSeed')?.value || '').trim();
-    const gate = gatePayload();
-    if (!gate) return null;
-    return {
-      models,
-      ...(activeDemoId() === 'genai' ? { judge_prompt: judgePrompt } : {}),
-      images_per_call: sizes,
-      ...(syncGroupRecheck(models, sizes) ? { gate_reask_original_groups: true } : {}),
-      anthropic_prompt_cache: $('#anthropicPromptCache').checked,
-      policy_version: null,
-      seed: seedRaw ? Number(seedRaw) : null,
-      k_max: Number($('#experimentKMax')?.value || 5),
-      batch_n: Number($('#experimentBatchN')?.value || 20),
-      test_n: Number($('#experimentTestN')?.value || 200),
-      ...draftingScope(),
-      max_anchors: Number($('#experimentMaxAnchors')?.value || 10),
-      max_aligned_anchors: Number($('#experimentMaxAlignedAnchors')?.value ?? 5),
-      ...gate,
-      drafter_model: $('#experimentDrafterModel')?.value || 'openai/gpt-6.2-sol-medium',
-      drafter_context: $('#experimentDrafterContext')?.value || 'text_and_images',
-      compressed_models: selectedCompressedModels(models),
-      // Fresh paired rechecks always bypass the label cache.
-      label_cache: judgePrompt === 'v0.1' && $('#experimentLabelCache')?.checked === true,
-      // Protocol A label corruption (in-memory only; 0 = clean run). The UI
-      // takes a PERCENT (0-60); the API and driver take a fraction.
-      corrupt_labels: (Number($('#experimentCorruptLabels')?.value) || 0) / 100,
-      corrupt_mode: $('#experimentCorruptMode')?.value || 'random',
-      // Non-compliant judges (constant output) deweighted from the system
-      // vote + optimizer signal.
-      compliance_deweight: $('#experimentComplianceDeweight')?.checked !== false,
-      strategy: $('#experimentStrategy')?.value || 'random_misalignment',
-    };
-  }
-
   async function startExperiment() {
     const statusEl = $('#experimentStartStatus');
     const button = $('#experimentStart');
@@ -739,13 +684,14 @@
       }
     }
     const settings = experimentSettings();
+    if (!studyBatch()) { statusEl.textContent='Choose a verified schedule.'; return; }
     if (!settings) {
       statusEl.textContent = 'Enter a number from 0 to 100 for each gate setting.';
       return;
     }
     const { models } = settings;
-    if (!settings.study_batch_n && (models.length < 2 || models.length > 5)) {
-      statusEl.textContent = 'Pick 2–5 judge models above first.';
+    if (settings.study_custom && (models.length < 2 || models.length > 5 || models.some(m=>m.startsWith('local/')))) {
+      statusEl.textContent = 'Select two to five hosted judges.';
       return;
     }
     if ($('#experimentAllowSpend')?.checked !== true) {
@@ -1527,7 +1473,7 @@
       : '';
     const sees = exp.drafter_context === 'text_and_images' ? 'images requested' : exp.drafter_context === 'text_only' ? 'text only' : '';
     summary.innerHTML = `${oldNote}
-      <p class="hx-headline"><b>Run #${esc(exp.run_number)} ${esc(ran)}.</b> ${kept} ${scored}${cost}${exp.dry_run ? ' <em class="ui-chip">dry run</em>' : ''}</p>
+      <p class="hx-headline"><b>Run #${esc(exp.run_number)} ${esc(ran)}.</b> ${kept} ${exp.cold_start ? '' : scored}${cost}${exp.dry_run ? ' <em class="ui-chip">dry run</em>' : ''}</p>
       ${leftOut.length ? `<p class="hx-panel-note"><b>The panel changed.</b> ${leftOut.map(esc).join(' ')}</p>` : ''}
       ${studyRecordHtml(exp)}
       ${requestLedgerHtml(exp)}
@@ -3583,11 +3529,15 @@
       $('#experimentAllowSpend').checked = false;
       judgeTemplate(selectedPanelModels());
     });
-    $('#experiment .experiment-config').addEventListener('input', () => {
-      $('#experimentStudyBatch').dataset.edited = 'true';
+    $('#experiment .experiment-config').addEventListener('input', event => {
+      if (!event.target.closest('#run-launch')) $('#experimentAllowSpend').checked=false;
     });
     $('#experimentStudyBatch').addEventListener('change', () => {
       $('#experimentAllowSpend').checked = false;
+      syncStudyControls();
+    });
+    $('#customStudyBatch').addEventListener('change', () => {
+      $('#experimentAllowSpend').checked=false;
       syncStudyControls();
     });
     $('#experimentTestN').addEventListener('input', renderRequestCounts);
@@ -3706,10 +3656,11 @@
     // Gemini drafters are text-only: their transport would silently drop
     // anchor images, so the server rejects the combination — lock the Input
     // select client-side instead of letting the launch 400.
-    if (activeDemoId() === 'genai') {
+    {
       $('#experimentStrategy').value = 'majority_first';
       $('#experimentMaxAnchors').max = '10';
       $('#experimentMaxAlignedAnchors').max = '5';
+      $('#experimentMaxAlignedAnchors').min = '1';
     }
     const syncDrafterInputForModel = () => {
       const drafter = $('#experimentDrafterModel')?.value || '';
@@ -3796,7 +3747,7 @@
     if (found) {
       const otherRun = selected && found.exp.experiment_id !== selected.experiment_id;
       const start = found.exp.base_version;
-      const seed = start === 'v0.1' ? 'Handwritten v0.1' : start ? 'Start '+esc(start) : '';
+      const seed = start === 'v0.1' ? 'Round one v0.1' : start ? 'Start '+esc(start) : '';
       const detail = found.exp.gate_mode === 'off' ? ' · gate off' : '';
       html = `<span class="ui-chip ${otherRun ? 'ui-chip--warm' : 'ui-chip--good'}">Run #${esc(found.exp.run_number)}</span>`
         + `<span>${seed ? seed+' → ' : ''}Kept ${esc(version)} at step ${esc(found.cycle.k)}${detail}</span>`;
@@ -3804,7 +3755,7 @@
       const unchanged = selected?.current_version === version && selected.base_version === version;
       const status = unchanged ? `Run #${esc(selected.run_number)} kept no edits${selected.status === 'running' ? ' yet' : ''}`
         : `Used to start ${startOf} ${startOf === 1 ? 'run' : 'runs'}`;
-      html = `<span class="ui-chip">${version === 'v0.1' ? 'Handwritten' : 'Start'} ${esc(version)}</span><span>${status}</span>`;
+      html = `<span class="ui-chip">${version === 'v0.1' ? 'Round one' : 'Start'} ${esc(version)}</span><span>${status}</span>`;
     } else {
       html = `<span class="ui-chip">No run record</span><span>The source of ${esc(version)} is unknown.</span>`;
     }

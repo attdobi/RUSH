@@ -28,7 +28,7 @@ test('graph provenance uses the accepted edit, separate from the selected run an
   assert.match(host.innerHTML, /Run #4.*Kept v5\.3 at step 7 · gate off/);
   picker.value = 'v0.1';
   await update();
-  assert.match(host.innerHTML, /Handwritten v0\.1.*Run #6 kept no edits/);
+  assert.match(host.innerHTML, /Round one v0\.1.*Run #6 kept no edits/);
   picker.value = 'v7.1';
   await update();
   assert.match(host.innerHTML, /No run record/);

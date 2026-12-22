@@ -18,7 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pipeline import experiment as exp
+from pipeline import experiment as exp, rule_focus
 from pipeline.experiment import start_digits
 from pipeline.experiment.split_plan import development_batches, load_split_plan, plan_summary, validate_split_plan
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, REPO_ROOT, is_valid_run_id
@@ -36,7 +36,10 @@ from scripts.run_experiment import original_gate_groups
 from scripts.summarize_image_batching import digest
 
 AREA = "MNIST_Digits"
-BASE = REPO_ROOT / "policy-graph" / AREA / "v0.0"
+# Runs 14 and 15 predate the single-node seed. Retain the exact graph given
+# to their drafter outside the registry of startable policies.
+BASE = REPO_ROOT / "scripts/fixtures/mnist-label-inventory/v0.0"
+ARCHIVE_DIGEST = "665f9bcf6b518dd919c81b736b8c7cbd02ebe1a8e34a63da26a6c0ce1d151310"
 DIGITS = TASK.classes
 PLAN = "58b1b99df4a91cee95a1ae73bfc8991dd6dff759bea936198ca8ecba9334298d"
 RUN = "exp-20261222T031536-3899d2"
@@ -110,12 +113,33 @@ def development_inputs(plan, *, expanded=False):
     return records, hashes
 
 
+def archived_prompt(folder):
+    """The original renderer discarded the ten exact output stubs for judges."""
+    check(graph_digest(BASE) == ARCHIVE_DIGEST, "Unexpected archived label inventory")
+    policy = load_policy_markdown(folder)
+    for digit in DIGITS:
+        name = f"MD.digit.{digit}.md"
+        stub = f"<!-- {name} -->\n{(BASE / name).read_text().rstrip()}\n\n"
+        check(policy.count(stub) == 1, "Unexpected historical digit node")
+        policy = policy.replace(stub, "")
+    return kg_label.brief_prompt(policy)
+
+
 def seed_prompts(base):
-    check({p.name: p.read_text() for p in base.glob("*.md")} == start_digits.SEED
-          and read(base / "edges.json") == start_digits.EDGES, "Unexpected seed rule or label inventory")
-    system, user = kg_label.brief_prompt(load_policy_markdown(base))
+    check(graph_digest(base) == ARCHIVE_DIGEST, "Unexpected historical seed")
+    system, user = archived_prompt(base)
     check(user == kg_label.MNIST_QUESTION, "Unexpected initial question")
     return dict(system=system, user=user, writer=start_digits.SYSTEM)
+
+
+def archived_rule(raw, base, reserved):
+    """Rebuild the historical pair of links solely for the offline replay."""
+    pair, title, summary, rule, ids = start_digits._fields(raw, reserved)
+    key = f"MD.boundary.{pair[0]}_vs_{pair[1]}"
+    header = start_digits._node(key, title, "boundary", f"MD.digit.{pair[0]}",
+                                [("confused_with", f"MD.digit.{d}") for d in pair])
+    node = dict(path=f"{key}.md", change="added", content=header + "\n## Decision rule\n\n" + rule + "\n")
+    return rule_focus.parse_rule(json.dumps(dict(summary=summary, files=[node])), base_dir=base, reserved=ids)
 
 
 def reviewed_rule(folder, base, k, attempt, reserved, *, expanded=False):
@@ -126,14 +150,14 @@ def reviewed_rule(folder, base, k, attempt, reserved, *, expanded=False):
     check(1 <= attempt <= len(responses) and digest(responses[attempt - 1]) == pins.get((k, attempt)),
           f"Unreviewed digit boundary at step {k}, attempt {attempt}")
     raw = responses[attempt - 1]
-    files, removed, _ = start_digits.parse(raw, base_dir=base, reserved=reserved)
+    files, removed, _ = archived_rule(raw, base, reserved)
     path = folder / "candidates" / f"k{k}-screen{attempt}"
     name, old, new = changes(base, path)
     check(old is None and not removed and files == {name: new}, "Scored rule differs from reviewed rule")
     d = json.loads(raw)
-    previous = kg_label.brief_prompt(load_policy_markdown(base))[1]
+    previous = archived_prompt(base)[1]
     expected = previous + ("\n\nRules" if previous == kg_label.MNIST_QUESTION else "") + "\n- " + d["rule"]
-    check(kg_label.brief_prompt(load_policy_markdown(path))[1] == expected, "Judge rule changed")
+    check(archived_prompt(path)[1] == expected, "Judge rule changed")
     return dict(node=d["title"], pair=d["pair"], rule=d["summary"], text=d["rule"], added=True)
 
 
@@ -387,7 +411,7 @@ class DigitStart(Growth):
         self.feedback_row = (step["rows"] if step["kept"] else step["baseline"])[0]
         if step["kept"]:
             check(c["new_version"] == f"v{self.number}.{k}", "Unexpected accepted version")
-            self.version = BASE.parent / c["new_version"]
+            self.version = REPO_ROOT / "policy-graph" / AREA / c["new_version"]
             check(graph_digest(path) == graph_digest(self.version), "Installed policy differs from draft")
             self.current = candidate
             self.final = scores(candidate, self.validation, costs=costs)

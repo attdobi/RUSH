@@ -670,9 +670,8 @@ def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
             )
         return float(value)
 
-    if (payload.get("policy_version") == "v0.0" and "study_batch_n" not in payload
-            and normalize_policy_area(payload.get("area"), demo=payload.get("demo")) == "Generative_AI"):
-        raise APIError(400, "validation_error", "For GenAI without starting rules choose the 16-image study.",
+    if payload.get("policy_version") == "v0.0" and "study_batch_n" not in payload:
+        raise APIError(400, "validation_error", "For a simple prompt, choose a verified development schedule.",
                        details={"field": "policy_version"})
 
     prompt = payload.get("judge_prompt", "v0.1")
@@ -681,12 +680,15 @@ def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
     if prompt in kg_label.VERSIONS:
         from . import study
         models = payload.get("models")
-        if (normalize_policy_area(payload.get("area"), demo=payload.get("demo")) != "Generative_AI"
+        area = normalize_policy_area(payload.get("area"), demo=payload.get("demo"))
+        digit_study = (area == study.MNIST_POLICY_AREA and "study_batch_n" in payload
+                       and payload.get("policy_version") == "v0.0" and prompt == kg_label.BRIEF)
+        if ((area != "Generative_AI" and not digit_study)
                 or not isinstance(models, list) or not models
-                or any(m not in (*study.PANEL, study.GEMINI) for m in models)
+                or (not payload.get("study_custom") and any(m not in (*study.PANEL, study.GEMINI) for m in models))
                 or payload.get("label_cache")):
             raise APIError(400, "validation_error",
-                           "Short prompts require GenAI, supported hosted judges and fresh votes.",
+                           "Short prompts require GenAI or a digit study, supported hosted judges and fresh votes.",
                            details={"field": "judge_prompt"})
         if payload.get("strategy") == "impurity_focus":
             raise APIError(400, "validation_error", "Impurity targeting needs a prompt with rule citations.",
@@ -708,6 +710,8 @@ def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
 
 def apply_study_schedule(payload: dict[str, Any], area: str) -> dict[str, Any]:
     if "study_batch_n" not in payload:
+        if "study_custom" in payload:
+            raise APIError(400, "validation_error", "Choose a verified schedule first.")
         return payload
     from . import study
 
@@ -715,6 +719,24 @@ def apply_study_schedule(payload: dict[str, Any], area: str) -> dict[str, Any]:
         preset = study.settings(area, payload["study_batch_n"])
     except ValueError as exc:
         raise APIError(400, "validation_error", str(exc), details={"field": "study_batch_n"}) from exc
+    custom = payload.get("study_custom", False)
+    if type(custom) is not bool:
+        raise APIError(400, "validation_error", "Invalid study settings.")
+    if custom:
+        # A different panel or tolerance changes a run, never its seed or image roles.
+        for key in ("models", "gate_recall_tol", "gate_fpr_tol", "drafter_model",
+                    "max_anchors", "max_aligned_anchors", "strategy"):
+            if key in payload:
+                preset[key] = payload[key]
+        for key, limit in (("max_anchors", 10), ("max_aligned_anchors", 5)):
+            if type(preset[key]) is not int or not 1 <= preset[key] <= limit:
+                raise APIError(400, "validation_error", f"{key} must be between 1 and {limit}.")
+        models = preset["models"]
+        if (not isinstance(models, list) or not 2 <= len(models) <= 5
+                or any(not isinstance(m, str) or m not in MODEL_REGISTRY
+                       or MODEL_REGISTRY[m].provider not in {"openai", "anthropic", "gemini"} for m in models)
+                or len(set(models)) != len(models)):
+            raise APIError(400, "validation_error", "Choose two to five different hosted judges.")
     for key, value in preset.items():
         if key in payload and (payload[key] != value or isinstance(payload[key], bool) != isinstance(value, bool)):
             raise APIError(400, "validation_error", f"The study fixes {key}.",
@@ -888,9 +910,14 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
             details={"field": "drafter_context"},
         )
 
+    if live and "study_batch_n" not in payload:
+        raise APIError(400, "validation_error", "Choose a verified simple-prompt study for live growth.",
+                       details={"field": "study_batch_n"})
+
     return {
         "area": area,
         **({"study_batch_n": payload["study_batch_n"]} if "study_batch_n" in payload else {}),
+        **({"study_custom": True} if payload.get("study_custom") else {}),
         "demo": payload.get("demo"),
         "models": models,
         "seed": seed,

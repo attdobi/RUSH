@@ -282,7 +282,7 @@ def _experiment_payload(**overrides):
         "models": ["openai/gpt-5.4-mini-low", "google/gemini-3.1-flash-lite"],
         "allow_spend": True,
         "launch_pin": "4850",
-        "live": True,
+        "live": False,
     }
     payload.update(overrides)
     return payload
@@ -311,7 +311,7 @@ def test_validate_experiment_payload_defaults() -> None:
 def test_validate_experiment_payload_live_requires_launch_pin() -> None:
     from pipeline.web._safety import APIError, validate_experiment_payload
 
-    payload = _experiment_payload()
+    payload = _experiment_payload(live=True)
     payload.pop("launch_pin")
 
     with pytest.raises(APIError) as excinfo:
@@ -425,16 +425,16 @@ def test_validate_experiment_payload_rejects_bad_fields() -> None:
         validate_experiment_payload(_experiment_payload(policy_version="../etc"))
     with pytest.raises(APIError):
         # Live without allow_spend refuses (402).
-        validate_experiment_payload(_experiment_payload(allow_spend=False))
+        validate_experiment_payload(_experiment_payload(live=True, allow_spend=False))
 
 
-def test_validate_experiment_payload_gate_off_live() -> None:
-    from pipeline.web._safety import validate_experiment_payload
+@pytest.mark.parametrize("changes", [{}, {"gate_mode": "off"}, {"policy_version": "v0.1"},
+                                      {"policy_version": "v5.3"}, {"study_custom": True}])
+def test_live_growth_never_uses_an_unverified_start(changes):
+    from pipeline.web._safety import APIError, validate_experiment_payload
 
-    request = validate_experiment_payload(_experiment_payload(gate_mode="off"))
-    assert request["gate_mode"] == "off"
-    # The agent model field stays valid (unused when the gate is off).
-    assert request["gate_model"] == "openai/gpt-5.5"
+    with pytest.raises(APIError, match="verified"):
+        validate_experiment_payload(_experiment_payload(live=True, **changes))
 
 
 def test_validate_experiment_payload_gate_agent_only() -> None:

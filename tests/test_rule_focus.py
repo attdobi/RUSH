@@ -98,7 +98,7 @@ def test_prompt_and_fake_draft_have_the_same_contract(base, area):
 
 def test_cli_conflicts_fail_before_work_starts(monkeypatch):
     monkeypatch.setattr(driver.signal, "signal", lambda *args: None)
-    cli = ["--models", "judge-a"]
+    cli = ["--models", "judge-a", "--policy-version", "v0.1"]
     assert driver.parse_args(cli).max_changes == 3 and not driver.parse_args(cli).single_rule
     assert driver.parse_args([*cli, "--single-rule"]).max_changes == 1
     for conflict in ("--max-changes", "--stack-size"):

@@ -124,7 +124,8 @@ def cli(tmp_path, plan, schedule, monkeypatch):
     path = tmp_path / "groups.json"
     path.write_text(json.dumps(schedule))
     return ["--models", "a,b,c", "--area", "Generative_AI", "--manifest", str(tmp_path / "stub"),
-            "--strategy", "majority_first", "--aligned-mode", "contrast", "--k-max", "2", "--batch-n", "4",
+            "--policy-version", "v0.1", "--strategy", "majority_first", "--aligned-mode", "contrast",
+            "--k-max", "2", "--batch-n", "4",
             "--focused-training", str(path)]
 
 

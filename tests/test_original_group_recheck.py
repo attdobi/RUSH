@@ -113,7 +113,7 @@ def test_recheck_counts_extra_votes_but_only_rescores_flips():
     ["--models", f"{LUNA},unknown"],
 ])
 def test_unsupported_modes_stop_before_reading_data(monkeypatch, extra, capsys):
-    args = ["--models", f"{GEMINI},{LUNA},{HAIKU}"]
+    args = ["--policy-version", "v0.1", "--models", f"{GEMINI},{LUNA},{HAIKU}"]
     assert not driver.parse_args(args).gate_reask_original_groups
     monkeypatch.setattr(driver, "signal", SimpleNamespace(SIGTERM=15, SIGINT=2, signal=Mock()))
     monkeypatch.setattr(driver, "_COMPRESSED_MODELS_ARG", "")
@@ -169,7 +169,7 @@ def launcher(monkeypatch, tmp_path):
 ])
 def test_launch_original_groups_is_opt_in_and_recorded(launcher, options, enabled):
     registry, payload = launcher
-    request = _safety.validate_experiment_payload({**payload, **options})
+    request = _safety.validate_experiment_payload({**payload, "policy_version": "v0.1", **options})
     state = registry.start_experiment_job(request)
     assert request["gate_reask_original_groups"] is enabled
     assert state["experiment_config"]["gate_reask_original_groups"] is enabled
@@ -204,7 +204,7 @@ def test_fixed_study_keeps_original_recheck_protocol(launcher, size):
         {**payload, "models": list(study.PANEL), "study_batch_n": size})
     assert "gate_reask_original_groups" not in request
     argv = registry.start_experiment_job(request)["argv"]
-    assert ("--gate-reask-original-groups" in argv) is (size == study.COLD_BATCH)
+    assert "--gate-reask-original-groups" in argv
     for validate in (_safety.validate_experiment_payload, registry.start_experiment_job):
         with pytest.raises(_safety.APIError) as exc:
             validate({**request, "gate_reask_original_groups": True})

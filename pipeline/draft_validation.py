@@ -25,7 +25,7 @@ ERROR_HINTS = {
     "invalid_edge": "Use unique edges of the form - {type: boundary_with, to: GA.root} with valid targets.",
     "dangling_link": "Use only existing policy IDs for links and parents. Preserve every referenced node.",
     "parent_cycle": "Every parent chain must end at the root without returning to the same node.",
-    "missing_parent_edge": "Declare the GenAI subtype_of edge to the parent or both MNIST confused_with edges.",
+    "missing_parent_edge": "Declare the subtype_of edge to the parent or both confused_with edges for a digit inventory.",
     "hidden_comment": "Remove all hidden comments, including comments in frontmatter.",
     "judge_metadata": "Remove provider or model names, judge notes, example IDs and experimental statistics.",
 }
@@ -147,13 +147,26 @@ def _manifest(base_dir: Path) -> list[dict]:
     return edges
 
 
-def _check_new_node(key: str, node: _Node, errors: set[str]) -> None:
+def _check_new_node(key: str, node: _Node, old: dict[str, _Node], errors: set[str]) -> None:
     """Each area has its own growth contract in the drafting instructions."""
     m = node.meta
     if m.get("area") == "MNIST_Digits":
         digits = re.fullmatch(r"MD\.boundary\.([0-9])_vs_([0-9])", key)
-        if (not digits or digits[1] == digits[2] or m.get("parent") != f"MD.digit.{digits[1]}"
-                or m.get("node_type") != "boundary" or m.get("polarity") != "mixed"):
+        # The original label inventories connect to both digit nodes. A graph
+        # grown from one task has no such nodes, so the pair links to the root.
+        root = old.get("MD.root")
+        task_only = (root is not None and root.meta.get("version") == "MNIST_Digits.v0.0"
+                     and all(name == "MD.root" or name.startswith("MD.boundary.") for name in old))
+        if (not digits or digits[1] == digits[2] or m.get("node_type") != "boundary"
+                or m.get("polarity") != "mixed"):
+            errors.add("node_identity")
+        elif task_only:
+            if (digits[1] > digits[2] or m.get("parent") != "MD.root"
+                    or m.get("version") != "MNIST_Digits.v0.0"):
+                errors.add("node_identity")
+            if node.edges != [("subtype_of", "MD.root")]:
+                errors.add("missing_parent_edge")
+        elif m.get("parent") != f"MD.digit.{digits[1]}":
             errors.add("node_identity")
         elif set(node.edges) != {("confused_with", f"MD.digit.{d}") for d in digits.groups()}:
             errors.add("missing_parent_edge")
@@ -260,7 +273,7 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
             if (parent not in old
                     or any(e["source_node_id"] == key or e["target_node_id"] == key for e in manifest)):
                 errors.add("missing_parent_edge")
-            _check_new_node(key, node, errors)
+            _check_new_node(key, node, old, errors)
         elif not root and not any((key, parent, kind) in existing for kind in ("subtype_of", "exception_to")):
             if area != "MNIST_Digits" or ("confused_with", parent) not in node.edges:
                 errors.add("missing_parent_edge")

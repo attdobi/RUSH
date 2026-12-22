@@ -19,7 +19,8 @@ def worker_args(monkeypatch, tmp_path):
     monkeypatch.setattr(driver, "_LABEL_CACHE_ARG", False)
     monkeypatch.setattr(driver, "_BATCH_SIZE_FOR_ARG", "")
     monkeypatch.setattr(driver, "_COMPRESSED_MODELS_ARG", "")
-    return ["--models", "judge-a,judge-b", "--manifest", str(tmp_path / "unused")]
+    return ["--models", "judge-a,judge-b", "--policy-version", "v0.1",
+            "--manifest", str(tmp_path / "unused")]
 
 
 @pytest.mark.parametrize("objective", [[], ["--gate-objective", "recall_fpr"]])

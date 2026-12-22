@@ -7,8 +7,12 @@ is deterministic given the answers. Growth follows the knowledge-graph loop's
 defaults (``scripts/run_experiment.py``): seeded training batches, one drafter
 call and one split attempt per cycle. The default gate checks recall and
 false positive rate separately. Macro-F1 is available for legacy runs.
-With --binary-stump-bootstrap the first split must beat a constant prediction
-on a paired sign test and establishes the reference for subsequent rate gates.
+GenAI starts with the simple question as its root, including boost mode.
+The router's yes/no answer sets the original prediction. The usual rate
+gates apply from the first learned split. Constant predictions and custom
+seeds remain available offline for historical comparisons.
+The binary tree engine cannot use a ten-way MNIST root. For the separate
+direct digit evaluation use run_zero_shot_baseline.py with --sets validation.
 
     k = 0   score the starting tree on the gate items
     k >= 1  route a new training batch -> pick the leaf with the most training errors
@@ -42,17 +46,19 @@ the simulator, not a model):
 
         ... --simulate-accuracy 0.9
 
-Live (only after the spend is approved):
-
-        ... --live --allow-spend --max-cost-usd 5 --validation-final
+Live growth requires a fingerprinted development-only plan. Only the
+training and validation (gate) roles can be read. The benchmark and
+document readouts above are for historical, offline plans only.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,9 +83,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
-from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
+from pipeline.experiment.split_plan import POOL_SPLIT, load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
-from pipeline.manifest import load_records  # noqa: E402
+from pipeline.manifest import VALID_SPLITS  # noqa: E402
+from pipeline.providers.decisions import zero_shot_question  # noqa: E402
+from pipeline.scoring import _common  # noqa: E402
+from pipeline.scoring.decision_quality_multiclass import make_label_coercer  # noqa: E402
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
 from pipeline.tree.answers import (  # noqa: E402
     DECISIONS_MODELS,
@@ -101,8 +110,8 @@ from pipeline.tree.crank import (  # noqa: E402
 )
 from pipeline.tree.drafter import MAX_CANDIDATES_HARD_CAP, fake_question_drafter  # noqa: E402
 from pipeline.tree.growth import CRITERIA, DEFAULT_PERMUTATIONS  # noqa: E402
-from pipeline.tree.model import DecisionTree  # noqa: E402
-from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
+from pipeline.tree.model import ROOT_ID, DecisionTree  # noqa: E402
+from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
 
 # Assumptions behind --estimate (stated in its output; none is a measurement).
 EST_IMAGE_TOKENS = {"MNIST_Digits": 300, "default": 1500}
@@ -135,10 +144,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
     ap.add_argument("--batch-n", type=int, default=20, help="New training items per cycle.")
     ap.add_argument("--init-tree", type=Path, default=None,
-                    help="Starting tree JSON (for example a seed tree compiled from the "
-                         "v0.1 bundle). Default: a one-leaf stump grown from labels alone.")
+                    help="Replay a supplied starting tree offline. Live runs accept only "
+                         "the exact GenAI simple question and its two class leaves.")
     ap.add_argument("--stump-label", default=None,
-                    help="Label of the starting stump (default: the first class).")
+                    help="Offline only. Start at a constant prediction for historical comparisons. "
+                         "The bootstrap and synthetic simulations use the first class by default.")
     ap.add_argument("--candidates", type=int, default=None,
                     help=f"Candidate questions per drafter call (1-{MAX_CANDIDATES_HARD_CAP}; "
                          "default 3 in tree mode, 8 in boost mode).")
@@ -261,7 +271,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "needs --candidate-batching per_image). A judge can answer "
                          "differently in the two shapes (scripts/call_shape_check.py).")
     ap.add_argument("--binary-stump-bootstrap", action="store_true",
-                    help="One binary tree and router only. Require complete validation "
+                    help="Offline only. One binary tree and router. Require complete validation "
                          "coverage, both labels and a significant net gain over the stump. "
                          "Measure subsequent recall and FPR against the first kept split.")
     ap.add_argument("--flip-check-at-stump", action="store_true",
@@ -294,7 +304,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Keep questions that ask for the label itself (off by default: "
                          "such a tree is a zero-shot classifier, not a policy).")
     ap.add_argument("--validation-final", action="store_true",
-                    help="Score start and final trees on the locked benchmark (test) items.")
+                    help="Historical offline plans only. Score start and final on the benchmark.")
     ap.add_argument("--flip-repeats", type=int, default=0,
                     help="Uncached re-asks of the frozen tree for the flip rate.")
     ap.add_argument("--document-final", action="store_true",
@@ -765,6 +775,119 @@ def document_readout(
 # ---------------------------------------------------------------------------
 
 
+def load_records(manifest: Path) -> list[SimpleNamespace]:
+    """Check split membership and file identity without requiring benchmark labels."""
+    records = {}
+    with manifest.open(encoding="utf-8") as source:
+        for line in source:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            key = row["sample_id"]
+            if key in records or row["split"] not in VALID_SPLITS:
+                raise ValueError("Duplicate sample ID or invalid image split")
+            records[key] = SimpleNamespace(
+                sample_id=key, split=row["split"], repo_rel_path=row["repo_rel_path"],
+                sha256=row.get("sha256", ""), source=row.get("source_sha256"),
+                dataset=row.get("dataset", ""),
+            )
+    return list(records.values())
+
+
+def tree_plan(args: argparse.Namespace, manifest: Path, *, live: bool):
+    """The plan names all roles for overlap checks, even when one stays sealed."""
+    if live and (args.validation_final or args.document_final):
+        raise ValueError("Live tree growth cannot request a benchmark readout")
+    records = load_records(manifest)
+    plan = load_split_plan(args.split_plan, records, score_benchmark=args.validation_final)
+    if plan.get("area") != args.area:
+        raise ValueError(f"the split plan is for area {plan.get('area')!r}, not {args.area!r}")
+    if live or plan.get("development_only"):
+        if (plan.get("development_only") is not True or not plan.get("fingerprint")
+                or plan.get("pool_split") != POOL_SPLIT):
+            raise ValueError("A frozen development-only plan with a fingerprint and dev_golden pool is required")
+        # Protect even locked images outside the plan's benchmark sample.
+        roles = {i: role for role in ("fit", "gate") for i in plan[role + "_ids"]}
+        seen = {}
+        for row in records:
+            role = "locked" if row.split != POOL_SPLIT else roles.get(row.sample_id)
+            if not role:
+                continue
+            for identity in (row.repo_rel_path, row.sha256, row.source):
+                if identity and seen.setdefault(identity, role) != role:
+                    raise ValueError("The same image crosses training, validation or protected roles")
+    return plan, records
+
+
+def tree_truth(manifest, task, plan, planned):
+    """Exclude locked rows before label conversion, including during offline replay."""
+    if not plan.get("development_only"):
+        return exp.load_truth_labels(manifest, task=task, restrict_ids=planned)
+    rows = _common.load_ground_truth(manifest, splits=(POOL_SPLIT,),
+                                     label_coercer=make_label_coercer(task.classes))
+    return {i: rows[i].label for i in planned if i in rows}
+
+
+def simple_genai_tree() -> DecisionTree:
+    """The same question and class mapping as the direct Decisions control."""
+    task = GENAI_BINARY
+    positive = task.positive_class
+    (negative,) = (c for c in task.classes if c != positive)
+    question = zero_shot_question(task.classes, positive)
+    if positive is None or question.kind != "yes_no":
+        raise ValueError("The GenAI tree needs a binary task and a yes/no question")
+    # The fixed control is not a learned split. Drafters still cannot
+    # propose questions that simply name the class.
+    tree = DecisionTree.stump(area=DEFAULT_POLICY_AREA, classes=task.classes, label=positive,
+                              meta={"init": "simple_prompt"})
+    return tree.split_leaf(ROOT_ID, question=question.instructions, yes_label=positive,
+                           no_label=negative)
+
+
+def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
+    """Choose t0 independently of any labels. Validate every paid start before dispatch."""
+    live = args.live and args.allow_spend
+    if live and args.area != DEFAULT_POLICY_AREA:
+        raise ValueError("Live trees require a yes/no root. MNIST needs ten answers. "
+                         "Use run_zero_shot_baseline.py --sets validation for direct digit scores.")
+    offline_start = (args.stump_label is not None or args.binary_stump_bootstrap
+                     or args.simulate_accuracy is not None)
+    if live and offline_start:
+        raise ValueError("Live trees start at the simple prompt. Constant or simulated "
+                         "starts and --binary-stump-bootstrap are offline only.")
+    if args.mode == "boost" and not (0 < args.seed_weight < math.inf):
+        raise ValueError("--seed-weight must be positive and finite")
+    if args.init_tree is not None:
+        if args.stump_label is not None:
+            raise ValueError("choose either --init-tree or --stump-label")
+        try:
+            tree = DecisionTree.load(args.init_tree)
+        except (OSError, ValueError, KeyError) as exc:
+            raise ValueError(f"bad --init-tree: {exc}") from exc
+        task = MNIST_MULTICLASS if args.area == MNIST_POLICY_AREA else GENAI_BINARY
+        if tree.area != args.area or tuple(tree.classes) != tuple(task.classes):
+            raise ValueError(f"--init-tree is for {tree.area} with classes {list(tree.classes)}, "
+                             f"expected {args.area} / {list(task.classes)}")
+        if not live:
+            return tree, "supplied_tree"
+        if tree.structure() != simple_genai_tree().structure():
+            raise ValueError("Live --init-tree must match the complete GenAI simple prompt tree.")
+        # Recreate the seed below so a file cannot inject provenance or training examples.
+    if args.area == DEFAULT_POLICY_AREA and not offline_start:
+        return simple_genai_tree(), "simple_prompt"
+
+    # Synthetic answers map arbitrary questions to random class subsets.
+    # Keep the historical simulation separate from the measured control.
+    if args.mode == "boost":
+        return None, "empty_boost"
+    task = MNIST_MULTICLASS if args.area == MNIST_POLICY_AREA else GENAI_BINARY
+    label = args.stump_label if args.stump_label is not None else task.classes[0]
+    if label not in task.classes:
+        raise ValueError(f"--stump-label must be one of {list(task.classes)}")
+    return DecisionTree.stump(area=args.area, classes=task.classes, label=label,
+                              meta={"init": "stump"}), "stump"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     tag = "[tree]"
@@ -784,8 +907,8 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     if boost_mode and args.area == MNIST_POLICY_AREA:
-        print(f"{tag} --mode boost needs a binary task (MNIST would need one score per "
-              "class; not built)", file=sys.stderr)
+        print(f"{tag} --mode boost requires a binary task. For MNIST use the ten-way "
+              "run_zero_shot_baseline.py --sets validation.", file=sys.stderr)
         return 2
     if live and args.simulate_accuracy is not None:
         print(f"{tag} --simulate-accuracy is for dry runs only", file=sys.stderr)
@@ -812,18 +935,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{tag} gemini drafters support --drafter-context text_only", file=sys.stderr)
         return 2
 
+    try:
+        init_tree, start_kind = starting_tree(args)
+    except ValueError as exc:
+        print(f"{tag} {exc}", file=sys.stderr)
+        return 2
     manifest = args.manifest or (
         MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default()
     )
-    records = load_records(manifest)
     try:
-        plan = load_split_plan(args.split_plan, records, score_benchmark=args.validation_final)
-    except (OSError, ValueError) as exc:
+        plan, records = tree_plan(args, manifest, live=live)
+    except (OSError, ValueError, KeyError) as exc:
         print(f"{tag} bad --split-plan: {exc}", file=sys.stderr)
-        return 2
-    if plan.get("area") != area:
-        print(f"{tag} the split plan is for area {plan.get('area')!r}, not {area!r}",
-              file=sys.stderr)
         return 2
     seed = args.seed if args.seed is not None else int(plan["seed"])
 
@@ -862,29 +985,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{tag} {exc}", file=sys.stderr)
         return 2
 
-    init_tree: DecisionTree | None = None
-    if args.init_tree is not None:
-        try:
-            init_tree = DecisionTree.load(args.init_tree)
-        except (OSError, ValueError, KeyError) as exc:
-            print(f"{tag} bad --init-tree: {exc}", file=sys.stderr)
-            return 2
-        if init_tree.area != area or tuple(init_tree.classes) != tuple(task.classes):
-            print(f"{tag} --init-tree is for {init_tree.area} with classes "
-                  f"{list(init_tree.classes)}; expected {area} / {list(task.classes)}",
-                  file=sys.stderr)
-            return 2
-    else:
-        label = args.stump_label if args.stump_label is not None else task.classes[0]
-        if label not in task.classes:
-            print(f"{tag} --stump-label must be one of {list(task.classes)}", file=sys.stderr)
-            return 2
-        init_tree = DecisionTree.stump(
-            area=area, classes=task.classes, label=label, version="t0", meta={"init": "stump"}
-        )
-
-    if boost_mode and args.init_tree is None:
-        init_tree = None  # an empty model: base score 0, no rule yet
     try:
         config.validate_start(task, init_tree)
     except ValueError as exc:
@@ -895,8 +995,7 @@ def main(argv: list[str] | None = None) -> int:
         planned.extend(plan["validation_ids"])
     truth = {}
     if not args.estimate or args.root_examples is not None:
-        truth = exp.load_truth_labels(manifest, task=task,
-                                      restrict_ids=plan["fit_ids"] if args.estimate else planned)
+        truth = tree_truth(manifest, task, plan, plan["fit_ids"] if args.estimate else planned)
     root_examples = None
     if args.root_examples is not None:
         try:
@@ -915,13 +1014,17 @@ def main(argv: list[str] | None = None) -> int:
                     estimate_run(config, plan, init_tree,  # type: ignore[arg-type]
                                  document_final=args.document_final,
                                  root_example_count=len(root_examples or [])))
+        estimate["development_only"] = plan.get("development_only") is True
+        estimate["tree_start"] = start_kind
+        estimate["start_questions"] = init_tree.n_questions if init_tree else 0
         print(json.dumps(estimate, indent=1))
         return 0
 
     if config.binary_stump_bootstrap and {truth.get(i) for i in plan["gate_ids"]} != set(task.classes):
         print(f"{tag} binary stump bootstrap requires both classes in validation", file=sys.stderr)
         return 2
-    by_id = {r.sample_id: r for r in records}
+    permitted = set(planned)
+    by_id = {r.sample_id: r for r in records if r.sample_id in permitted}
     from pipeline.providers.ontology import get_ontology
 
     max_image_size = get_ontology(area).max_image_size
@@ -932,7 +1035,7 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     usage: list[dict[str, Any]] = []
-    notes: dict[str, Any] = {"manifest": _public_path(manifest),
+    notes: dict[str, Any] = {"tree_start": start_kind, "manifest": _public_path(manifest),
                              "split_plan_file": _public_path(args.split_plan)}
     drafter_provider = "openai"
     if live:
@@ -991,12 +1094,13 @@ def main(argv: list[str] | None = None) -> int:
 
     mode = "LIVE" if live else ("dry-run (simulated signal)" if "simulation" in notes else "dry-run")
     start_label = ("empty boosted model" if init_tree is None else
-                   f"{init_tree.version} ({init_tree.n_leaves} leaf/leaves)")
+                   f"{start_kind.replace('_', ' ')} ({init_tree.n_questions} "
+                   f"question{'s' if init_tree.n_questions != 1 else ''})")
     print(
         f"{tag} {experiment_id} (seed {seed}): routers {', '.join(models)} | "
         f"{'boost ' if boost_mode else ''}{start_label} -> k_max {args.k_max} | "
         f"training {len(plan['fit_ids'])} / validation (gate) {len(plan['gate_ids'])} / "
-        f"benchmark (test) {len(plan['validation_ids'])} | drafter {args.drafter_model} | "
+        f"benchmark {'requested' if args.validation_final else 'sealed'} | drafter {args.drafter_model} | "
         f"{mode}",
         flush=True,
     )

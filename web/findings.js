@@ -30,7 +30,7 @@
   // The three ways of labeling, in plain words. The tone keys match the bars in the figure.
   const WAYS = [
     ['question', 'Ask directly', 'The model gets the image and one question, with no rules. This shows what the model already knows.'],
-    ['graph', 'Knowledge graph, our rulebook', 'Rules we wrote by hand about what to look for, linked as a graph. The model reads all of them with each image. A learning run may edit them.'],
+    ['graph', 'Knowledge graph, our rulebook', 'Rules from the first experiment, linked as a graph. The model reads all of them with each image. A learning run may edit them.'],
     ['tree', 'Decision tree, a flowchart', 'A chain of yes or no questions. Each answer picks the next question until the chart reaches a label. A learning run grows it one question at a time from labeled examples.']
   ];
   // Who answers: the exact model behind each row, with its provider page (checked 21 December 2026).
@@ -60,7 +60,7 @@
 
   // What both areas showed.
   const COMMON = [
-    'Asking directly, with no rules, did as well as our hand-written knowledge graph and better than every decision tree grown from labeled examples. The models already know what a digit is and roughly what an AI image looks like.',
+    'Asking directly, with no rules, did as well as our round-one knowledge graph and better than every decision tree grown from labeled examples. The models already know what a digit is and roughly what an AI image looks like.',
     'With the same model answering, the knowledge graph helped Gemini on GenAI images (174 against 162 right), hurt Luna (144 against 167) and changed nothing on digits.',
     'Starting from a good policy, learning barely changed it: the knowledge graph kept 1 edit in 26 iterations, and the tree that starts from asking directly kept none in 15. Trees grown from nothing do grow, but stay well below asking directly.',
     'Following a tree through the standard APIs was the slowest, most expensive way to label images. Using a Decisions API for the tree cost about as much as Luna reading the full graph through the standard API.',
@@ -70,7 +70,7 @@
   // Headline numbers per area.
   const TILES = {
     genai: [
-      ['174', 'of 200', 'Right with our hand-written knowledge graph read by Gemini. Asked directly with no rules, Gemini gets 162 and the Decisions APIs 172 to 174; the best decision tree 157.'],
+      ['174', 'of 200', 'Right with our round-one knowledge graph read by Gemini. Asked directly with no rules, Gemini gets 162 and the Decisions APIs 172 to 174; the best decision tree 157.'],
       ['3% to 36%', '', 'Real photos wrongly flagged once the old F1 gate let a grown tree in. The gate now judges catches and false alarms separately, and refuses it.'],
       ['23', 'of 200', 'Luna answers that change between two identical reads of the same images. Edits moved 0 to 5 images, so the gate rightly kept none.'],
       ['46 to 62', 'of 100', 'AI images the two judges catch together once a third judge (Haiku 5.5) votes, with no real photo flagged.']
@@ -86,7 +86,7 @@
   // The story per area, told in order.
   const STORY = {
     genai: [
-      ['Knowledge graph against decision tree', 'Our hand-written graph read by Gemini got 174 of 200 right; decision trees got 151 to 157. The graph’s lead over both trees is beyond chance.'],
+      ['Knowledge graph against decision tree', 'Our round-one graph read by Gemini got 174 of 200 right; decision trees got 151 to 157. The graph’s lead over both trees is beyond chance.'],
       ['Can either one learn?', 'Barely. Three graph runs kept 1 edit in 16 iterations, and two tree runs kept 2 questions in 10, which raised false alarms to 36% under the old F1 gate. Two identical reads of the same images differ on 23 of Luna’s answers, as many as an edit moves, so the gate cannot see a small gain.'],
       ['Cost and speed', 'A tree is not cheaper to use. Walked by Gemini or Luna it costs $0.73 to $2.11 per 1,000 images and takes 9 to 12 minutes for 200; walked by a Decisions API, $0.12 to $0.16 and seconds, about half of Luna reading the whole graph ($0.29).'],
       ['Asking directly', 'With no rules at all, the Decisions APIs got 172 and 174 right, and OpenAI’s 186 after tuning the threshold. With the same model answering, the graph helps Gemini (174 against 162, mostly fewer false alarms) and hurts Luna (144 against 167: it calls far fewer images AI).'],
@@ -208,7 +208,7 @@
           { reader: 'gem', right: 162, caught: 88, flagged: 25, usd: 0.893, wall: 109.5, note: 'one image a call' },
           { reader: 'luna', right: 167, caught: 70, flagged: 3, usd: 0.199, wall: 54.4, note: 'ten images a call' }
         ] },
-        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The hand-written graph (version 0.1) sent whole with each image.', rows: [
+        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The round-one graph (version 0.1) sent whole with each image.', rows: [
           { reader: 'gem', right: 174, caught: 84, flagged: 9, usd: 1.31, wall: 115.7, note: 'one image a call', run: run('graph', 'exp-20261220T162612-9bb68d', GENAI), short: 'Graph' },
           { reader: 'luna', right: 144, caught: 45, flagged: 1, usd: 0.29, wall: 74.2, note: 'ten images a call', run: run('graph', 'exp-20261220T162612-9bb68d', GENAI), short: 'Graph' }
         ] },
@@ -229,7 +229,7 @@
           { reader: 'gem', right: 187, usd: 0.83, wall: 91.9, note: 'one image a call' },
           { reader: 'luna', right: 194, usd: 0.082, wall: 41.9, note: 'ten images a call' }
         ] },
-        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The hand-written description of each digit (version 0.1), sent whole with each image.', rows: [
+        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The round-one description of each digit (version 0.1), sent whole with each image.', rows: [
           { reader: 'gem', right: 185, usd: 1.22, wall: 84.8, note: 'one image a call', run: run('graph', 'exp-20261220T184803-5751ee', MNIST), short: 'Graph' },
           { reader: 'luna', right: 194, usd: 0.14, wall: 54.8, note: 'ten images a call', run: run('graph', 'exp-20261220T184803-5751ee', MNIST), short: 'Graph' }
         ] },
@@ -409,7 +409,7 @@
         <summary>How this was measured</summary>
         <div>
           <p><b>Same images.</b> Every row is scored on the same 200 test images from frozen split plans; training and validation images never overlap them, and the spare test set was not read.</p>
-          <p><b>How we asked.</b> For the direct test we asked one question per image. For the standard API judges we replaced the rules with that question and kept the other labeling instructions. The graph test supplied the full hand-written graph (version 0.1) with one image per call for Gemini 3.1 Flash-Lite and ten for GPT-6 Luna. For a tree the standard APIs answered one question per call along each path. The Decisions APIs answered the tree questions together in one call per image.</p>
+          <p><b>How we asked.</b> For the direct test we asked one question per image. For the standard API judges we replaced the rules with that question and kept the other labeling instructions. The graph test supplied the full round-one graph (version 0.1) with one image per call for Gemini 3.1 Flash-Lite and ten for GPT-6 Luna. For a tree the standard APIs answered one question per call along each path. The Decisions APIs answered the tree questions together in one call per image.</p>
           <div class="fx-table-wrap"><table class="fx-table fx-models"><caption>The exact models, checked on 21 December 2026</caption><thead><tr><th scope="col">Role</th><th>Model</th><th>Provider pages</th><th>Newest of its kind?</th></tr></thead>
           <tbody>${MODELS.map(([role, id, links, note]) => `<tr><th scope="row">${role}</th><td><code>${id}</code></td><td>${links.map(([href, text]) => `<a href="${href}" target="_blank" rel="noopener">${text} ${external}</a>`).join(' ')}</td><td>${note}</td></tr>`).join('')}</tbody></table></div>
           <p><b>Right of 200.</b> An unanswered image counts as wrong.${AREA === 'genai' ? ' AI images caught is recall on the 100 AI-made images; real photos wrongly flagged is the false-positive rate on the 100 real photos.' : ''} Choosing the better tree on these images favors trees.</p>
