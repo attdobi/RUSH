@@ -267,7 +267,7 @@ Generate manifests with `python3 scripts/sample_genai_gold_sets.py` against igno
 
 The run form sizes itself from `GET /api/area-stats`. Use `POST /api/experiments/start` for a policy experiment. The bulk and cascade endpoints are `POST /api/runs/start` and `POST /api/runs/start-cascade`. Replacing splits through `POST /api/genai/splits/mint` changes the basis for comparisons. Preserve existing manifests before reminting.
 
-An experimental version lives in `policy-graph/<area>/v<run>.<k>/`. Inspect it through `GET /api/policy/render?area=…&version=…&render=full|compressed`. Different versions can expose different evidence to judges. Keep the prompt, sampling seed, policy, model revision and rate epoch with the run.
+An experimental version lives in `policy-graph/<area>/v<run>.<k>/`. Inspect it through `GET /api/policy/render?area=…&version=…&render=full|compressed|judge`. Different versions can expose different evidence to judges. Keep the prompt, sampling seed, policy, model revision and rate epoch with the run.
 
 ### Local endpoints
 

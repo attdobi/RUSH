@@ -88,7 +88,7 @@ A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, or a 
 
 ## 4. Judges
 
-**The prompt.** With `kg-brief-v1` ([`kg_label.py`](../pipeline/providers/kg_label.py)) the user message is the question alone. Once rules are kept, a "Rules" list with one line per rule follows it. Node names, headers, votes and draft notes are never sent. The answer format is fixed in the system message and response schema: a label, a confidence in that label and one short visible reason, stored up to 25 tokens.
+**The prompt.** With `kg-brief-v1` ([`kg_label.py`](../pipeline/providers/kg_label.py)) the user message is the question alone. Once rules are kept, a "Rules" list with one line per rule follows it. Node names, headers, votes and draft notes are never sent. The answer format is fixed in the system message and response schema: a label, a confidence in that label and one short visible reason, stored up to 25 tokens. `GET /api/policy/render` with `render=judge` returns exactly this text for any version grown from the question alone, and the Prompt lab shows it.
 
 **The request.** Each judge gets up to ten images per request, in an order that mixes the classes. A 200-image reading is 20 requests per judge, or 60 for the panel. Images are never cropped. GenAI images are reduced to at most 1,024 pixels on the longest side, and digits stay at their original 28. Each provider has its own set of parallel workers, so a slow provider does not hold up the others.
 
@@ -242,7 +242,7 @@ The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with n
 
 The study appears only when the plan's fingerprint, the image list's hash and the `v0.0` files all match the values in code. They are checked again when the job starts. If one is missing or changed, the study is hidden and nothing is substituted.
 
-<a id="studies"></a>**Agreed studies.** A study is a fixed list of steps, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). A step is a judges' reading of the training images, a graph run, a tree run, a direct reading by the Decisions models, or a final reading. `GET /api/studies` lists the studies and their results. `POST /api/studies/start` takes only the study's name, a yes to the spend and, to go on with a stopped run, the name of its newest record. `GET /api/studies/readings/<id>` lists the answers of one reading in a listed study.
+<a id="studies"></a>**Agreed studies.** A study is a fixed list of steps, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). A step is a judges' reading of the training images, a graph run, a tree run, a direct reading by the Decisions models, or a final reading. `GET /api/studies` lists the studies and their results. A study with a `waits_for` text is listed with it and cannot be started. `POST /api/studies/start` takes only the study's name, a yes to the spend and, to go on with a stopped run, the name of its newest record. `GET /api/studies/readings/<id>` lists the answers of one reading in a listed study.
 
 The pages read the study records and hold no result of their own. `web/studies.js` draws the Run page, `study-verdicts.js` the verdicts and tables, `study-readings.js` the answers image by image, and `standing.js` the line on the Overview and the top of Findings.
 
@@ -274,7 +274,7 @@ The drafter may use up to 25,000 tokens for one reply, reasoning included, so a 
 
 **Nothing is spent by default.** Both workers rehearse with offline stand-ins unless given `--live --allow-spend`. Trees and forests also require `--max-cost-usd`, which is checked before each call, and `--estimate` prints the worst case without calling anything. The graph worker takes the same option and checks it before each reading and each draft, so the last one can pass the cap. Without it, only the number of steps and images bounds the spend.
 
-**Who spent what.** Every graph, tree and forest record has a `spend` block with one row per step, stage, agent and model ([`spend.py`](../pipeline/experiment/spend.py)). `rebuild_spend` works it out for older runs.
+**Who spent what.** Every graph, tree and forest record has a `spend` block with one row per step, stage, agent and model ([`spend.py`](../pipeline/experiment/spend.py)). The drafter is listed with the reasoning effort that was sent, such as `openai/gpt-6.3-astra-high`, because the effort of a study overrides the one in the model's name. `rebuild_spend` works it out for older runs.
 
 Keys are read from the environment or an untracked `.env` file. They are never written to a run record.
 
