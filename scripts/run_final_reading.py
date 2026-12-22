@@ -21,6 +21,11 @@ Each image then counts by how often it was right, and the images of one request
 count together. In the hidden-rule test it also reads the true rule
 (``--true-rule``), which shows what a perfectly written rule could reach.
 
+A gain can also come from any added rule, or from any second look at an image.
+With ``--controls`` the primary reader reads both: the simple question with a
+neutral rule, and a tree that asks the simple question again wherever the grown
+tree asks something. The graph has to beat the first and the tree the second.
+
 An arm that kept no rule is not read. Images a judge left unanswered are asked
 once more, and count as wrong after that. The record,
 ``data/final-readings/<id>/final.json``, is rewritten after every reading, so a
@@ -51,7 +56,7 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
-from pipeline.experiment import judge_pass, start_flag  # noqa: E402
+from pipeline.experiment import judge_pass, start_empty, start_flag  # noqa: E402
 from pipeline.experiment.spend import Spend, direct_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
@@ -61,7 +66,7 @@ from pipeline.providers import kg_label  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import mint_tree_experiment_id, tree_experiments_root  # noqa: E402
 from pipeline.tree.judge_votes import read_votes  # noqa: E402
-from pipeline.tree.model import DecisionTree  # noqa: E402
+from pipeline.tree.model import ROOT_ID, DecisionTree  # noqa: E402
 from pipeline.tree.trace import load_traces  # noqa: E402
 from pipeline.web.demo_area import FLAG_POLICY_AREA  # noqa: E402
 from pipeline.web.study import LUNA, PANEL  # noqa: E402
@@ -132,7 +137,9 @@ class Reading:
             self.judges, judge_pass.requests([r for r in records if r.sample_id in final_images]))
         if args.true_rule and args.area != start_flag.AREA:
             raise ValueError("only the hidden-rule test has a true rule")
-        if (args.readings > 1 or args.true_rule) and args.primary not in self.judges:
+        if args.controls and self.task.positive_class is None:
+            raise ValueError("the controls are for yes/no tasks")
+        if (args.readings > 1 or args.true_rule or args.controls) and args.primary not in self.judges:
             raise ValueError("the primary reader must be one of the judges")
         self.policies = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
         self.scores = self._tuning_scores()
@@ -154,7 +161,8 @@ class Reading:
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
             "policies": [{k: v for k, v in p.items() if k != "path"} for p in self.policies],
-            "cutoff": None, "runs": [],
+            # Policies written by hand for this reading, with their words.
+            "written": {}, "cutoff": None, "runs": [],
         }
 
     def _tuning_scores(self) -> dict[str, float] | None:
@@ -245,15 +253,49 @@ class Reading:
         if code or state["status"] != "completed":
             raise Stopped(state["status"] if state["status"].startswith("stopped") else "step_failed")
 
-    def true_rule(self) -> Path:
-        """The rule behind the labels, written like a rule a graph has learned."""
-        rule = start_flag.TRUE_RULES[self.args.true_rule]
+    # ---- policies written by hand, for the primary reader only -------------
+
+    def _rule(self, name: str, version: str, rule: str) -> dict:
+        """One rule in the form of a rule that a graph has learned."""
         base = _version_dir(ROOT, "v0.0", self.area)
-        files, _, _ = start_flag.parse(json.dumps({
-            "summary": "The rule behind the labels.", "title": "Which digits are flagged",
-            "rule": rule, "polarity": "positive"}), base_dir=base)
-        return exp.materialize_candidate(base_dir=base, out_dir=self.folder / "true-rule",
-                                         files=files, removed=[])
+        parse = start_flag.parse if self.area == start_flag.AREA else start_empty.parse
+        files, _, _ = parse(json.dumps({"summary": "Written by hand for the final reading.",
+                                        "title": "Written rule", "rule": rule,
+                                        "polarity": "positive"}), base_dir=base)
+        folder = exp.materialize_candidate(base_dir=base, out_dir=self.folder / version,
+                                           files=files, removed=[])
+        self.state["written"][name] = rule
+        return {"name": name, "kind": "graph", "version": version, "folder": folder}
+
+    def _asked_again(self, grown: dict) -> dict:
+        """The start of the grown tree. On each branch it has split, the question comes once more."""
+        tree = DecisionTree.load(grown["path"])
+        root, positive = tree.node(ROOT_ID), self.task.positive_class
+        (negative,) = (c for c in self.task.classes if c != positive)
+        question = f"Look at the image once more. {root.question}"
+        control = DecisionTree.stump(area=self.area, classes=self.task.classes, label=positive).split_leaf(
+            ROOT_ID, question=root.question, yes_label=positive, no_label=negative)
+        for leaf in [leaf.node_id for leaf in control.leaves()]:
+            if not tree.node(leaf).is_leaf:
+                control = control.split_leaf(leaf, question=question, yes_label=positive,
+                                             no_label=negative)
+        path = self.folder / "asked-again.json"
+        control.save(path)
+        self.state["written"][final.ASKED_AGAIN] = question
+        return {"name": final.ASKED_AGAIN, "kind": "tree", "path": path}
+
+    def _written(self, grown: list[dict]) -> list[dict]:
+        out = []
+        if self.args.true_rule:
+            out.append(self._rule(final.TRUE_RULE, "true-rule",
+                                  start_flag.TRUE_RULES[self.args.true_rule]))
+        if self.args.controls:
+            for policy in grown:
+                if policy["name"] == final.GRAPH:
+                    out.append(self._rule(final.NEUTRAL, "neutral-rule", final.NEUTRAL_RULE))
+                elif policy["name"] == final.TREE:
+                    out.append(self._asked_again(policy))
+        return out
 
     def apis_read(self, policy: str, folder: Path | None) -> None:
         out = ROOT / "data" / "zero-shot"
@@ -311,28 +353,27 @@ class Reading:
             "schema": "rush.final-answers/1", "images": self.ids,
             "truth": [self.truth[i] for i in self.ids], "columns": columns}))
 
-    def _judge_round(self, readers: list[str], grown: list[dict]) -> None:
-        """The simple question twice, then every grown policy."""
+    def _judge_round(self, readers: list[str], grown: list[dict], written: list[dict]) -> None:
+        """The simple question twice, then every grown policy and every written one."""
         first = self.judges_read(final.SIMPLE, readers, "v0.0")
         self.simple_votes.append([v for path in first for v in exp.load_votes(path.parent)])
         again = self.judges_read(final.SIMPLE_AGAIN, readers, "v0.0")
-        for policy in grown:
+        for policy, who in [*((p, readers) for p in grown), *((p, [self.args.primary]) for p in written)]:
             if policy["kind"] == "graph":
-                self.judges_read(policy["name"], readers, policy["version"])
+                self.judges_read(policy["name"], who, policy["version"], policy.get("folder"))
             elif self.task.positive_class is not None:
                 # A ten-way first question needs a Decisions model.
-                self.walk_tree(policy, readers, again)
-        if self.args.true_rule:
-            self.judges_read(final.TRUE_RULE, [self.args.primary], "true-rule", self.true_rule())
+                self.walk_tree(policy, who, again)
 
     def _read_all(self) -> None:
         grown = [p for p in self.policies if p["learned"]]
         if self.judges:
-            self._judge_round(self.judges, grown)
+            written = self._written(grown)
+            self._judge_round(self.judges, grown, written)
             for _ in range(self.args.readings - 1):
                 # Only the policies that get a verdict are read again.
                 self._judge_round([self.args.primary],
-                                  [p for p in grown if p["name"] in (final.GRAPH, final.TREE)])
+                                  [p for p in grown if p["name"] in (final.GRAPH, final.TREE)], written)
         if self.apis:
             self.apis_read(final.SIMPLE, None)
             for policy in grown:
@@ -390,9 +431,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--primary", default=LUNA, help="The one reader whose verdict counts.")
     ap.add_argument("--readings", type=int, default=1, metavar="N",
                     help="How often the primary reader reads the simple question, the graph, the "
-                         "tree and the true rule (default 1). Everything else is read once.")
+                         "tree and the policies written by hand (default 1). Everything else is "
+                         "read once.")
     ap.add_argument("--true-rule", choices=sorted(start_flag.TRUE_RULES), default=None,
                     help="The hidden-rule test: the primary reader also reads this rule.")
+    ap.add_argument("--controls", action="store_true",
+                    help="Yes/no tasks: the primary reader also reads a neutral rule and a tree that "
+                         "only repeats the simple question. A grown policy should beat its own.")
     ap.add_argument("--judges", default=",".join(PANEL))
     ap.add_argument("--apis", default=",".join(DECISIONS))
     ap.add_argument("--concurrency", type=int, default=8)

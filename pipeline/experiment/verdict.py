@@ -5,7 +5,9 @@ answers the same final images under two policies, once or several times.
 ``compare`` looks at how often each image was right under each policy, and puts
 a 95% interval on the change in recall and in false alarms. ``decide`` corrects
 a family of comparisons for multiple testing (Holm) and gives each one a
-verdict. The images are the sample. Reading them again makes each image's
+verdict. Between a win and no answer there is one more result: one rate is
+better for sure, and the other slipped, but by less than the tolerance as far
+as measured. The images are the sample. Reading them again makes each image's
 result more exact and never adds to the count.
 
 A judge answers ten images in one request, and in the baseline its answers to
@@ -29,7 +31,9 @@ MAX_LOSS = 0.03
 _Z95 = 1.959963984540054
 
 BETTER, WORSE, NO_ANSWER = "better", "worse", "no answer"
-
+MAYBE_BETTER, MAYBE_WORSE = "better, not proven", "worse, not proven"
+RATES = ("recall", "fpr")
+_NAMES = {"recall": "recall", "fpr": "FPR"}
 
 Answers = Mapping[str, str | None]
 
@@ -118,10 +122,12 @@ def compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence
     if len({truth[i] == positive for i in truth}) != 2:
         raise ValueError("recall and false alarms need images of both kinds")
     # A negative image that goes wrong is a new false alarm.
-    for rate, kind, sign in (("recall", True, 1), ("fpr", False, -1)):
-        moved = [[sign * changes[i] / readings for i in group if (truth[i] == positive) is kind]
+    for rate, kind, sign in zip(RATES, (True, False), (1, -1)):
+        moved = [[sign * changes[i] for i in group if (truth[i] == positive) is kind]
                  for group in groups]
-        out[rate] = {k: round(v, 6) for k, v in zip(("change", "low", "high"), paired_interval(moved))}
+        interval = paired_interval([[c / readings for c in group] for group in moved])
+        out[rate] = {**{k: round(v, 6) for k, v in zip(("change", "low", "high"), interval)},
+                     "p": flip_p(map(sum, moved))}
     return out
 
 
@@ -135,33 +141,67 @@ def holm(p_values: Sequence[float]) -> list[float]:
     return out
 
 
+def _sure_gain(row: Mapping[str, Any], sign: int, alpha: float, max_loss: float
+               ) -> tuple[str, str] | None:
+    """One policy surely improved a rate, and the other rate slipped by less than ``max_loss``.
+
+    Returns both rates, the better one first. ``sign`` is 1 for the ``after``
+    policy and -1 for the ``before`` policy.
+    """
+    up = {"recall": sign * row["recall"]["change"], "fpr": -sign * row["fpr"]["change"]}
+    for rate, other in (RATES, RATES[::-1]):
+        if up[rate] > 0 and row[rate]["p_adjusted"] <= alpha and up[other] > -max_loss:
+            return rate, other
+    return None
+
+
 def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA,
            max_loss: float = MAX_LOSS) -> dict[str, dict[str, Any]]:
     """Give every comparison of one family its verdict, for the ``after`` policy.
 
     ``better``: more images right, adjusted p at or under ``alpha``, and the 95%
     interval rules out losing ``max_loss`` or more on either rate.
-    ``worse``: the same test with the two policies swapped. Everything else is
-    ``no answer``, with the reason.
+    ``better, not proven``: not that, but one rate is better by its own test,
+    and the other got worse by less than ``max_loss`` in the average reading.
+    These tests are a family of their own: both rates of every comparison.
+    ``worse`` and ``worse, not proven``: the same with the two policies swapped.
+    Everything else is ``no answer``, with the reason. That includes a trade, in
+    which each policy has such a gain over the other. With a ``max_loss`` of 1
+    only the p value counts, and there is nothing between a win and no answer.
     """
     names = list(comparisons)
-    adjusted = holm([float(comparisons[name]["p"]) for name in names])
+    adjusted = holm([comparisons[name]["p"] for name in names])
+    by_rate = holm([comparisons[name][rate]["p"] for name in names for rate in RATES])
     out: dict[str, dict[str, Any]] = {}
-    for name, p in zip(names, adjusted):
-        row = comparisons[name]
+    for at, name in enumerate(names):
+        row = {**comparisons[name], "p_adjusted": adjusted[at]}
+        for rate, p in zip(RATES, by_rate[2 * at:]):
+            row[rate] = {**row[rate], "p_adjusted": p}
         recall, fpr = row["recall"], row["fpr"]
-        gains = row["gain"] > 0
-        if not row["gain"] or p > alpha:
-            verdict, why = NO_ANSWER, "the difference could be chance"
-        elif gains and recall["low"] > -max_loss and fpr["high"] < max_loss:
+        sure, gains = row["gain"] != 0 and adjusted[at] <= alpha, row["gain"] > 0
+        ours, theirs = (_sure_gain(row, sign, alpha, max_loss) if max_loss < 1 else None
+                        for sign in (1, -1))
+        if sure and gains and recall["low"] > -max_loss and fpr["high"] < max_loss:
             verdict, why = BETTER, "more images right, and neither rate can have slipped too far"
-        elif not gains and recall["high"] < max_loss and fpr["low"] > -max_loss:
+        elif sure and not gains and recall["high"] < max_loss and fpr["low"] > -max_loss:
             verdict, why = WORSE, "fewer images right, and no rate gained enough to make up for it"
+        elif ours and theirs:
+            verdict, why = NO_ANSWER, "a trade: each policy is better on one rate, inside the tolerance"
+        elif ours:
+            verdict = MAYBE_BETTER
+            why = "{} is better, and {} stayed inside the tolerance on average".format(
+                *(_NAMES[rate] for rate in ours))
+        elif theirs:
+            verdict = MAYBE_WORSE
+            why = "the other policy has the better {}, and its {} stayed inside the tolerance on average".format(
+                *(_NAMES[rate] for rate in theirs))
+        elif not sure:
+            verdict, why = NO_ANSWER, "the difference could be chance"
         else:
             verdict, why = NO_ANSWER, "one rate improved while the other may have slipped too far"
-        out[name] = {**row, "p_adjusted": p, "verdict": verdict, "why": why}
+        out[name] = {**row, "verdict": verdict, "why": why}
     return out
 
 
-__all__ = ["ALPHA", "MAX_LOSS", "BETTER", "WORSE", "NO_ANSWER", "compare", "decide",
-           "flip_p", "holm", "paired_interval"]
+__all__ = ["ALPHA", "MAX_LOSS", "BETTER", "MAYBE_BETTER", "MAYBE_WORSE", "WORSE", "NO_ANSWER",
+           "compare", "decide", "flip_p", "holm", "paired_interval"]

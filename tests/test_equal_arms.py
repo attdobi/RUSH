@@ -25,11 +25,16 @@ def grow(sets, tmp_path, monkeypatch):  # noqa: F811
     shutil.copytree(SEED, tmp_path / "policy-graph" / AREA / "v0.0")
     asked, runs = [], []
 
-    def judge(*, sample_ids, label, models, **_):
+    def plain(label, i):
         """No to everything at first, yes to everything under a broad draft, else right."""
+        return ("flag" if "screen 1" in label and "broad" in asked[0]["replies"][0] else
+                truth[i] if "screen" in label or "candidate" in label else "no_flag")
+
+    says = [plain]
+
+    def judge(*, sample_ids, label, models, **_):
         def answer(i):
-            return ("flag" if "screen 1" in label and "broad" in asked[0]["replies"][0] else
-                    truth[i] if "screen" in label or "candidate" in label else "no_flag")
+            return says[-1](label, i)
 
         runs.append(label)
         folder = tmp_path / "data/runs" / f"pass{len(runs)}"
@@ -63,7 +68,8 @@ def grow(sets, tmp_path, monkeypatch):  # noqa: F811
         assert code == 0
         return json.loads(path.read_text()), asked[-1]["messages"], asked[-1]["settings"]
 
-    return dict(go=go, files=files, truth=truth, out=tmp_path / "trees")
+    return dict(go=go, files=files, truth=truth, out=tmp_path / "trees", runs=runs,
+                judge=says.append)
 
 
 def test_both_arms_learn_from_the_same_images_at_every_step(grow):

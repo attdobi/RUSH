@@ -2191,14 +2191,16 @@ def test_drafter_edit_history_lists_failed_screens_with_training_numbers():
               "fpr_after": 0.0, "flips_good": 0, "flips_bad": 0}
     cycles = [
         {"k": 1, "status": "skipped", "error": "drafter_error: x"},
-        {"k": 2, "status": "skipped",
-         "learned": [{"kind": "node", "change": "modified", "node_id": "GA.y"}],
-         "draft_screen": {"passed": False, "screens": [screen, screen]}},
+        {"k": 2, "status": "skipped", "draft_screen": {"passed": False, "screens": [
+            {**screen, "learned": [{"kind": "node", "change": "modified", "node_id": "GA.y"}]},
+            {**screen, "learned": [{"kind": "node", "change": "added", "node_id": "GA.z",
+                                    "title": "Hands", "rule": "Count the fingers."}]}]}},
     ]
     rows = exp.drafter_edit_history(cycles)
-    assert len(rows) == 1
-    assert rows[0]["outcome"] == "failed training screen"
-    assert rows[0]["measured_on"] == "training batch" and rows[0]["nodes"] == ["modified GA.y"]
+    assert [r["nodes"] for r in rows] == [["modified GA.y"], ["added GA.z (Hands)"]]
+    assert "rules" not in rows[0] and rows[1]["rules"] == ["Count the fingers."]
+    assert {r["outcome"] for r in rows} == {"failed training screen"}
+    assert {r["measured_on"] for r in rows} == {"training batch"}
 
 
 def test_drafter_funnel_sorts_cycles_by_where_they_stopped():

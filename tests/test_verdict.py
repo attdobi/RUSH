@@ -71,6 +71,47 @@ def test_flagging_more_is_not_a_win():
     assert row["verdict"] == v.NO_ANSWER
 
 
+def both_ways(**changes):
+    """The verdict of the new policy against the old one, and of the old one against the new one."""
+    truth, before, after = make(**changes)
+    rows = v.decide({"x": v.compare(truth, [before], [after], positive=AI)})
+    back = v.decide({"x": v.compare(truth, [after], [before], positive=AI)})
+    return rows["x"], back["x"]
+
+
+def test_a_sure_gain_with_a_slip_inside_the_tolerance_is_named_and_not_proven():
+    """Recall up 6 points. False alarms up 2, but the interval reaches past 3."""
+    row, back = both_ways(fixed_pos=30, broken_neg=10)
+    assert row["fpr"]["change"] == pytest.approx(.02) and row["fpr"]["high"] > .03
+    assert row["recall"]["p_adjusted"] <= .05 and row["verdict"] == v.MAYBE_BETTER
+    assert row["why"].startswith("recall is better, and FPR stayed")
+    assert back["verdict"] == v.MAYBE_WORSE and "the other policy has the better recall" in back["why"]
+    # The same the other way round: fewer false alarms, and recall down 2 points.
+    row, back = both_ways(fixed_neg=20, broken_pos=10)
+    assert row["verdict"] == v.MAYBE_BETTER and row["why"].startswith("FPR is better, and recall stayed")
+    assert back["verdict"] == v.MAYBE_WORSE
+
+
+def test_a_trade_inside_the_tolerance_favours_nobody():
+    for row in both_ways(fixed_pos=14, broken_neg=13):
+        assert max(row[rate]["p_adjusted"] for rate in v.RATES) <= .05
+        assert row["verdict"] == v.NO_ANSWER and row["why"].startswith("a trade")
+
+
+def test_the_middle_result_needs_a_rate_that_is_sure_and_a_tolerance():
+    # A slip of exactly 0.03 is past the tolerance.
+    assert one(fixed_pos=40, broken_neg=15)["verdict"] == v.NO_ANSWER
+    # Seven images could be chance: the test corrects for both rates.
+    row = one(fixed_pos=7, broken_neg=1)
+    assert row["recall"]["p"] == pytest.approx(2 / 2**7) and row["recall"]["p_adjusted"] <= .05
+    row = one(fixed_pos=6, broken_neg=1)
+    assert row["recall"]["p"] < .05 < row["recall"]["p_adjusted"] and row["verdict"] == v.NO_ANSWER
+    # In the hidden-rule test only the p value counts.
+    truth, before, after = make(fixed_pos=30, broken_neg=20)
+    row = v.compare(truth, [before], [after], positive=AI)
+    assert v.decide({"x": row}, max_loss=1)["x"]["verdict"] == v.NO_ANSWER
+
+
 def test_small_changes_give_no_answer():
     assert one(fixed_pos=6, broken_pos=3)["verdict"] == v.NO_ANSWER
     assert one()["verdict"] == v.NO_ANSWER
@@ -138,8 +179,9 @@ def test_digits_have_counts_and_no_rates():
 def test_holm():
     assert v.holm([.01, .04, .03]) == pytest.approx([.03, .06, .06])
     assert v.holm([]) == []
-    rows = {name: {"p": p, "gain": 8, "recall": {"low": 0, "high": .1},
-                   "fpr": {"low": -.1, "high": 0}} for name, p in (("a", .02), ("b", .03), ("c", .9))}
+    rows = {name: {"p": p, "gain": 8, "recall": {"change": .05, "low": 0, "high": .1, "p": p},
+                   "fpr": {"change": 0, "low": -.1, "high": 0, "p": 1}}
+            for name, p in (("a", .02), ("b", .03), ("c", .9))}
     assert [r["verdict"] for r in v.decide(rows).values()] == [v.NO_ANSWER] * 3
 
 
