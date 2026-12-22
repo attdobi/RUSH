@@ -757,7 +757,7 @@
     else if (run.dry_run) bits.push('dry run');
     else if (run.status && run.status !== 'completed') bits.push(String(run.status).replace(/_/g, ' '));
     const date = runDate(run.experiment_id, run.started_at);
-    const type = run.n_accepted===0 ? 'Starting tree' : run.n_accepted>0 ? 'Grown tree' : 'Tree';
+    const type = run.k_max===0 ? 'Reading of a tree' : run.n_accepted===0 ? 'Starting tree' : run.n_accepted>0 ? 'Grown tree' : 'Tree';
     const name = date ? `${type} · ${date}` : run.experiment_id.replace(/^texp-/, '');
     const details = [run.experiment_id, `seed ${run.seed ?? 'not set'}`, plural(run.n_accepted || 0, 'split')];
     return `<option value="${esc(run.experiment_id)}" title="${esc(details.join(' · '))}">${esc([name, ...bits].join(' · '))}</option>`;
@@ -929,12 +929,14 @@
       && s.correct + s.undecided <= n && [s.recall,s.fpr].every(v => isNum(v) && v >= 0 && v <= 1);
     if (!valid(a) || !valid(b)) return '';
     const row = (name, left, right) => `<tr><th scope="row">${name}</th><td>${left}</td><td>${right}</td></tr>`;
-    return `<table><caption>Panel on ${n} validation images</caption>
+    // One reader cannot tie with itself.
+    const readers = run.judge_models || [], alone = readers.length === 1;
+    return `<table><caption>${alone ? esc(modelLabel(readers[0])) : 'Panel'} on ${n.toLocaleString('en-US')} validation images</caption>
       <thead><tr><th scope="col">Metric</th><th scope="col">Step 0</th><th scope="col">Retained</th></tr></thead>
       <tbody>${row('Correct', a.correct, b.correct)}${row('Recall', pct(a.recall), pct(b.recall))}
       ${row('<abbr title="False positive rate">FPR</abbr>', pct(a.fpr,3), pct(b.fpr,3))}
-      ${row('Ties', a.undecided, b.undecided)}</tbody></table>
-      <p class="tv-fine">${first.tree_after === last.tree_after ? 'No splits kept. The starting score carries forward. ' : ''}Rates average all ten digits. Ties count as misses and flag no digit.</p>`;
+      ${alone ? '' : row('Ties', a.undecided, b.undecided)}</tbody></table>
+      <p class="tv-fine">${first.tree_after === last.tree_after ? 'No splits kept. The starting score carries forward. ' : ''}Rates average all ten digits.${alone ? '' : ' Ties count as misses and flag no digit.'}</p>`;
   }
 
   function versionNote(version) {
@@ -942,6 +944,7 @@
     const size = treeSize(version.tree);
     if (state.example) return size;
     const run = state.detail.experiment;
+    if (run.k_max === 0) return `This run read the tree and grew nothing. ${size}`;
     if (isStartingTree(version)) {
       const kept = run.n_accepted;
       const outcome = kept === 0 ? (run.status === 'completed' ? 'No new splits were kept.' : 'No new splits kept so far.')

@@ -162,6 +162,10 @@ test('only measured digit runs with both complete panels show the validation com
   assert.match(html,/>0.444%</);
   assert.match(html,/>3<\/td><td>2</);
   assert.match(html,/Ties count as misses/);
+  assert.match(html,/Panel on 200 validation images/);
+  const alone=view.digitComparison({...run,judge_models:['decisions/gemini-decision-2']});
+  assert.match(alone,/gemini-decision-2 on 200 validation images/i);
+  assert.doesNotMatch(alone,/Panel|Ties/);
   for (const changed of [{dry_run:true},{status:'running'},{splits:{gate_n:199}},{cycles:run.cycles.slice(0,1)}]) {
     assert.equal(view.digitComparison({...run,...changed}),'');
   }
