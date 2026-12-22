@@ -272,10 +272,31 @@ DRAFTER_FEEDBACK_GUIDANCE_DIGITS = (
 )
 
 
+# The hidden-rule test: any visible property may be the rule, so neither the
+# advice against naming the subject nor the stroke-only advice applies.
+DRAFTER_FEEDBACK_GUIDANCE_FLAGS = (
+    "HOW A QUESTION IS JUDGED. gate_context states the rule: the routers "
+    "answer your question on a fixed validation set you never see, larger "
+    "than these examples. A change is kept only if one of recall and false "
+    "positive rate improves and the other gets worse by no more than its "
+    "tolerance, never both worse than at the run's start, and more validation "
+    "images go wrong to right than right to wrong beyond chance. "
+    "TRIED QUESTIONS. tried_questions lists every question this run has "
+    "already measured, with its separation (the yes rate on flagged images "
+    "minus the yes rate on the others: near 0 means it does not separate), "
+    "router_agreement (the share of images on which the judges gave the same "
+    "answer) and outcome. Do not propose a paraphrase of one, and learn from "
+    "them. "
+    "CONTRAST. When examples come in pairs (contrast_pairs), each pair puts a "
+    "flagged image next to one that is not flagged and that the current rules "
+    "treat the same way. Ask what differs within the pairs."
+)
+
+
 def feedback_guidance(area: str) -> str:
     """The feedback guidance for an area (digits get their own)."""
-    return (DRAFTER_FEEDBACK_GUIDANCE_DIGITS if area == "MNIST_Digits"
-            else DRAFTER_FEEDBACK_GUIDANCE)
+    return {"MNIST_Digits": DRAFTER_FEEDBACK_GUIDANCE_DIGITS,
+            "Flagged_Digits": DRAFTER_FEEDBACK_GUIDANCE_FLAGS}.get(area, DRAFTER_FEEDBACK_GUIDANCE)
 
 
 QUESTION_BANK_GUIDANCE = (
@@ -297,6 +318,7 @@ __all__ = [
     "DEFAULT_TRIED_LIMIT",
     "DRAFTER_FEEDBACK_GUIDANCE",
     "DRAFTER_FEEDBACK_GUIDANCE_DIGITS",
+    "DRAFTER_FEEDBACK_GUIDANCE_FLAGS",
     "QUESTION_BANK_GUIDANCE",
     "feedback_guidance",
     "HIT_MIN_AGREEMENT",

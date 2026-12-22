@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
+from pipeline.experiment import start_flag
 from pipeline.tree.drafter_quality import (
     QUESTION_BANK_GUIDANCE,
     feedback_guidance,
@@ -68,6 +69,10 @@ MNIST_QUESTION_GUIDANCE = (
     "loops and how many, an open top or bottom, a horizontal bar, a vertical "
     "stem, where strokes cross or end). Do not ask which digit it is.\n"
 )
+FLAG_QUESTION_GUIDANCE = (
+    f"- {start_flag.TASK} Ask about the digit, how it is drawn, or both in "
+    "one question. Do not ask whether the image is flagged.\n"
+)
 GENAI_QUESTION_GUIDANCE = (
     "- Generated versus authentic images: ask about concrete cues (finger "
     "count and joint shape, garbled text or logos, repeating texture tiles, "
@@ -99,6 +104,8 @@ _GENAI_LEAK_PATTERNS = (
     r"\b(real|authentic|genuine)\s+(photo|photograph|picture|image)\b",
     r"\bis\s+(this|the)\s+(image|picture|photo|photograph)\s+(synthetic|fake|real|authentic|generated)\b",
 )
+# Naming digits is allowed here: which digits are flagged is part of the rule.
+_FLAG_LEAK_PATTERNS = (r"\bflag(s|ged|ging)?\b",)
 _DIGIT = r"['\"]?(\d|zero|one|two|three|four|five|six|seven|eight|nine)['\"]?"
 _MNIST_LEAK_PATTERNS = (
     # "Is this a 7?", "Is the digit a 7?", "Is it the number 7?"
@@ -118,6 +125,8 @@ def label_leak_reason(question: str, *, area: str, classes: Sequence[str]) -> st
     patterns: tuple[str, ...]
     if area == "MNIST_Digits":
         patterns = _MNIST_LEAK_PATTERNS
+    elif area == "Flagged_Digits":
+        patterns = _FLAG_LEAK_PATTERNS
     else:
         patterns = _GENAI_LEAK_PATTERNS
         for label in classes:
@@ -130,7 +139,8 @@ def label_leak_reason(question: str, *, area: str, classes: Sequence[str]) -> st
 
 
 def drafter_system_prompt(*, area: str, max_candidates: int, feedback: bool = False) -> str:
-    guidance = MNIST_QUESTION_GUIDANCE if area == "MNIST_Digits" else GENAI_QUESTION_GUIDANCE
+    guidance = {"MNIST_Digits": MNIST_QUESTION_GUIDANCE,
+                "Flagged_Digits": FLAG_QUESTION_GUIDANCE}.get(area, GENAI_QUESTION_GUIDANCE)
     if feedback:
         # With the drafter fixes on, questions about the image file are
         # refused at parse time, so the hint list must not suggest one.
@@ -395,6 +405,7 @@ def fake_question_drafter() -> Callable[..., str]:
 
 __all__ = [
     "Candidate",
+    "FLAG_QUESTION_GUIDANCE",
     "GENAI_QUESTION_GUIDANCE",
     "MAX_CANDIDATES_HARD_CAP",
     "MAX_QUESTION_CHARS",

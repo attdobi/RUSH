@@ -64,7 +64,7 @@ if str(ROOT) not in sys.path:
 from pipeline import experiment as exp  # noqa: E402
 from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
-from pipeline.experiment import focused_training, start_digits, start_empty  # noqa: E402
+from pipeline.experiment import focused_training, start_digits, start_empty, start_flag  # noqa: E402
 from pipeline.experiment import store as exp_store  # noqa: E402
 from pipeline.experiment.spend import graph_spend  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
@@ -87,8 +87,10 @@ from pipeline.policy_diff import (  # noqa: E402
 )
 from pipeline.providers import kg_label  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS, ScoringTask  # noqa: E402
-from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
+from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
+from pipeline.web.demo_area import (  # noqa: E402
+    DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
+)
 
 CHILD = "scripts/run_bulk_labeling.py"
 
@@ -690,7 +692,7 @@ def _start_defaults(args: argparse.Namespace) -> None:
     if args.drafter_model is None:
         args.drafter_model = "openai/gpt-6.3-astra-medium" if cold else exp.DEFAULT_DRAFTER_MODEL
     if args.batch_n is None:
-        args.batch_n = (40 if args.area == MNIST_POLICY_AREA else 16) if cold else 20
+        args.batch_n = (40 if args.area in DIGIT_IMAGE_AREAS else 16) if cold else 20
     if args.concurrency is None:
         args.concurrency = 4 if cold else 8
     if cold:
@@ -711,7 +713,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--area", choices=(MNIST_POLICY_AREA, DEFAULT_POLICY_AREA),
+    ap.add_argument("--area", choices=(MNIST_POLICY_AREA, DEFAULT_POLICY_AREA, FLAG_POLICY_AREA),
                     default=MNIST_POLICY_AREA)
     ap.add_argument("--models", required=True,
                     help="Judge panel, comma-separated registry ids (2-5 recommended).")
@@ -1068,7 +1070,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     area = args.area
-    task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
+    task = task_for_area(area)
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     if live and len(set(models)) != len(models):
         print("[experiment] choose distinct judges", file=sys.stderr)
@@ -1078,12 +1080,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.judge_prompt in kg_label.VERSIONS:
         from pipeline.providers.registry import MODEL_REGISTRY
 
-        digit_start = area == MNIST_POLICY_AREA and brief_evidence and args.policy_version == "v0.0"
+        digit_start = area in DIGIT_IMAGE_AREAS and brief_evidence and args.policy_version == "v0.0"
         if (area != "Generative_AI" and not digit_start) or any(
             m not in MODEL_REGISTRY or MODEL_REGISTRY[m].provider not in {"openai", "anthropic", "gemini"}
             for m in models
         ):
-            print(f"[experiment] {args.judge_prompt} requires hosted GenAI judges or MNIST v0.0 with brief output", file=sys.stderr)
+            print(f"[experiment] {args.judge_prompt} requires hosted GenAI judges or digits at v0.0 with brief output", file=sys.stderr)
             return 2
         if args.strategy == "impurity_focus" or (label_only and args.strategy == "top_gradient"):
             print(f"[experiment] {args.judge_prompt} lacks evidence for {args.strategy}. "
@@ -1177,6 +1179,9 @@ def main(argv: list[str] | None = None) -> int:
               "text_only (anchor images are not wired for the gemini "
               "transport yet)", file=sys.stderr)
         return 2
+    if area == FLAG_POLICY_AREA and args.manifest is None:
+        print(f"[experiment] {area} has no default images. Name them with --manifest.", file=sys.stderr)
+        return 2
     manifest = args.manifest or (
         MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default()
     )
@@ -1191,16 +1196,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cold_start = base_version == "v0.0"
-    writer = start_digits if area == MNIST_POLICY_AREA else start_empty
+    writer, start_nodes, start_edges = {
+        MNIST_POLICY_AREA: (start_digits, start_digits.SEED, start_digits.EDGES),
+        FLAG_POLICY_AREA: (start_flag, {"FD.root.md": start_flag.ROOT}, []),
+    }.get(area, (start_empty, {"GA.root.md": start_empty.ROOT}, []))
     if cold_start:
         if live and args.split_plan is None:
             print("[experiment] live v0.0 growth requires a frozen --split-plan", file=sys.stderr)
             return 2
-        expected_nodes = start_digits.SEED if area == MNIST_POLICY_AREA else {"GA.root.md": start_empty.ROOT}
-        expected_edges = start_digits.EDGES if area == MNIST_POLICY_AREA else []
         try:
-            seed_valid = ({p.name: p.read_text(encoding="utf-8") for p in seed_dir.glob("*.md")} == expected_nodes
-                          and json.loads((seed_dir / "edges.json").read_text(encoding="utf-8")) == expected_edges)
+            seed_valid = ({p.name: p.read_text(encoding="utf-8") for p in seed_dir.glob("*.md")} == start_nodes
+                          and json.loads((seed_dir / "edges.json").read_text(encoding="utf-8")) == start_edges)
         except (ValueError, OSError):
             seed_valid = False
         if (not seed_valid or compressed_models or not brief_evidence or not args.single_rule

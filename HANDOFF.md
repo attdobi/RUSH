@@ -31,11 +31,13 @@ The project owner approved four experiments, to be started from the site and run
 
 **Status.** The image sets are saved and checked on the computer that serves the site. The baseline study and the spend split by agent and model are built and go live with the site thread's next release. The owner has approved starting the baseline, up to $4. It starts through the job registry once that release is live. No paid run has started. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
 
-**Not built yet:** the shared start and equal drafts for the matched graph and tree, the judges' label, confidence and reason in the tree drafter's input, the graph draft check on all training images seen so far, the cutoff control, the final reading by all five models, and the hidden-rule task.
+**Built on this branch, not live:** the shared start for the matched graph and tree (`--root-answers`), the judges' label, confidence and reason in the tree drafter's input (`--judge-evidence`), the graph draft check on all training images seen so far (`--screen-scope seen`), and the hidden-rule task (area `Flagged_Digits`, images from `scripts/build_hidden_rule.py`).
+
+**Not built yet:** the study steps that run these together, the final reading by all five models and the cutoff control.
 
 **Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Priors and hypotheses: thread "Write priors and fundamental rules tech doc". Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
-**At release,** put the plans and manifests from `scripts/build_large_validation.py` in the folder that holds `study.PLAN`, and the images in the data checkout. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder.
+**At release,** put the plans and manifests from `scripts/build_large_validation.py` and `scripts/build_hidden_rule.py` in the folder that holds `study.PLAN`, and the images in the data checkout. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The workers start `scripts/run_bulk_labeling.py` from the data checkout, so a new area such as `Flagged_Digits` has to exist in that checkout's code and `policy-graph/` as well.
 
 ## MNIST trees enabled · 22 December 2026
 
@@ -368,16 +370,16 @@ Claude thread "Write priors and fundamental rules tech doc", branch `claude/proj
 
 ### 22 December 2026 · Independent review of the four-experiment plan
 
-Claude Duet reviewed the plan at commit `9258e25`, read only. Its verdict: the baseline can start, and findings 1, 2 and 5 must be settled before the hidden-rule or growth runs. Thread "Continue policy learning experiments" checked each finding against the code. All six hold and all six are taken. Status as of 18:20 UTC.
+Claude Duet reviewed the plan at commit `9258e25`, read only. Its verdict: the baseline can start, and findings 1, 2 and 5 must be settled before the hidden-rule or growth runs. Thread "Continue policy learning experiments" checked each finding against the code. All six hold and all six are taken. Status as of 18:40 UTC.
 
 | Finding | What we do | Status |
 | --- | --- | --- |
-| 1. The graph learned from three judges and the trees from Decisions models, so a final reading could not separate the method from the reader | One graph and one tree on GenAI with Luna (low) as the only reader, starting from the same answers. The three-judge graph and the Decisions trees still run, as secondary results. MNIST is descriptive | Designed, not built |
+| 1. The graph learned from three judges and the trees from Decisions models, so a final reading could not separate the method from the reader | One graph and one tree on GenAI with Luna (low) as the only reader, starting from the same answers. The three-judge graph and the Decisions trees still run, as secondary results. MNIST is descriptive | Shared start built. The study that runs the pair is not |
 | 2. Write the verdict rule first | [The rule](docs/graph-vs-tree-rule.md) and `pipeline/experiment/verdict.py`. One change from the proposal: all three tests are two-sided, so a loss is judged as strictly as a win | Done |
-| 3. A 40-image batch holds about 1.4 panel mistakes, so a useful graph rule rarely passes its training check | Graph drafts are checked on every training image seen so far, as tree drafts are | Not built |
+| 3. A 40-image batch holds about 1.4 panel mistakes, so a useful graph rule rarely passes its training check | Graph drafts are checked on every training image seen so far, as tree drafts are | Built (`--screen-scope seen`) |
 | 4. A tree could win only by flagging more | The simple question is also scored with a cutoff tuned on training images | Not built |
-| 5. In the hidden-rule test, the graph writer must name one digit pair and the tree writer may not ask which digit it is | Both get the same instructions without either limit, half of the images are flagged, and a second rule has an exception | Not built |
-| 6. Unequal tries | Three drafts of one idea per step for each, with the same evidence, feedback and cap | Not built |
+| 5. In the hidden-rule test, the graph writer must name one digit pair and the tree writer may not ask which digit it is | Both get the same instructions without either limit, half of the images are flagged, and a second rule has an exception | Built (area `Flagged_Digits`) |
+| 6. Unequal tries | Three drafts of one idea per step for each, with the same evidence, feedback and cap | Evidence built. The settings go into the study |
 
 Also from the review: judges read the graph as a flat list of rules without links, so a graph win would not credit graph structure or priors. The results must say so.
 

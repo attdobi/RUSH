@@ -6,6 +6,7 @@ import pytest
 
 from pipeline.experiment import start_digits, start_empty
 from pipeline.providers import kg_label
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 from pipeline.web.study import PANEL
 from scripts import run_experiment as driver
 
@@ -119,7 +120,7 @@ def test_original_digit_panel_includes_ties_and_missing_as_misses():
     votes = [dict(image_id=i, label=i, model_id="a") for i in truth if i != "0"]
     votes.extend([dict(image_id="1", label="2", model_id="b"),
                   dict(image_id="1", label="1", model_id="excluded")])
-    result = driver._validation_panel(votes, truth, task=driver.MNIST_MULTICLASS,
+    result = driver._validation_panel(votes, truth, task=MNIST_MULTICLASS,
                                       system_exclude=frozenset({"excluded"}))
     assert result == dict(n=10, correct=8, undecided=2, recall=.8, fpr=0)
 
@@ -257,13 +258,13 @@ def test_worker_checks_all_baseline_and_candidate_votes(monkeypatch, candidate, 
                   prompt_version=kg_label.BRIEF) for key in args["sample_ids"] for model in PANEL]
     monkeypatch.setattr(driver.exp, "load_votes", lambda _: votes)
     result = {"run_id": "example"}
-    driver._check_live_votes(result, args, task=driver.GENAI_BINARY)
+    driver._check_live_votes(result, args, task=GENAI_BINARY)
     if failure == "missing":
         votes.pop()
     elif failure == "duplicate":
         votes[-1] = votes[0]
     elif failure == "abstain":
-        votes[0]["label"] = driver.GENAI_BINARY.abstain
+        votes[0]["label"] = GENAI_BINARY.abstain
     elif failure == "wrong_policy":
         votes[0]["policy_graph_version"] = "v0.1"
     elif failure == "invalid_score":
@@ -271,5 +272,5 @@ def test_worker_checks_all_baseline_and_candidate_votes(monkeypatch, candidate, 
     else:
         result["errored_calls"] = 1
     with pytest.raises(driver.LabelPassFailed, match="invalid judge votes") as exc:
-        driver._check_live_votes(result, args, task=driver.GENAI_BINARY)
+        driver._check_live_votes(result, args, task=GENAI_BINARY)
     assert exc.value.run_id == "example"

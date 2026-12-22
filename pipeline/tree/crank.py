@@ -68,6 +68,7 @@ from pipeline.tree.drafter import (
     parse_candidates,
 )
 from pipeline.tree.model import ROOT_ID, Decision, DecisionTree, depth_of, normalize_question
+from pipeline.web.demo_area import DIGIT_IMAGE_AREAS
 
 SCHEMA = "rush-tree-experiment/1"
 GATE_MODES = ("metric", "off")
@@ -1478,7 +1479,7 @@ class TreeCrank:
                     # and "wider than tall" is a stroke question.
                     reject_format_cues=((feedback or bool(cfg.question_bank))
                                         and cfg.shortcut_check != "on"
-                                        and cfg.area != "MNIST_Digits"),
+                                        and cfg.area not in DIGIT_IMAGE_AREAS),
                 )
 
             parsed, meta = self._draft(messages, _parse, k=k, tag=f"drafter-s{j}-r{round_no}")

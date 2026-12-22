@@ -57,6 +57,7 @@ import json
 import math
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -89,7 +90,7 @@ from pipeline.manifest import VALID_SPLITS  # noqa: E402
 from pipeline.providers.decisions import zero_shot_question  # noqa: E402
 from pipeline.scoring import _common  # noqa: E402
 from pipeline.scoring.decision_quality_multiclass import make_label_coercer  # noqa: E402
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
+from pipeline.scoring.tasks import MNIST_MULTICLASS, task_for_area  # noqa: E402
 from pipeline.tree.answers import (  # noqa: E402
     DECISIONS_MODELS,
     DECISIONS_PREFIX,
@@ -111,10 +112,12 @@ from pipeline.tree.crank import (  # noqa: E402
 from pipeline.tree.drafter import MAX_CANDIDATES_HARD_CAP, fake_question_drafter  # noqa: E402
 from pipeline.tree.growth import CRITERIA, DEFAULT_PERMUTATIONS  # noqa: E402
 from pipeline.tree.model import ROOT_ID, DecisionTree  # noqa: E402
-from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
+from pipeline.web.demo_area import (  # noqa: E402
+    DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
+)
 
 # Assumptions behind --estimate (stated in its output; none is a measurement).
-EST_IMAGE_TOKENS = {"MNIST_Digits": 300, "default": 1500}
+EST_IMAGE_TOKENS = {**{area: 300 for area in DIGIT_IMAGE_AREAS}, "default": 1500}
 EST_QUESTION_TOKENS = 60
 DOCUMENT_READOUT_MAX_CONCURRENCY = 4   # run_bulk_labeling.py advises at most 4 per provider
 EST_ANSWER_TOKENS = 20      # output per extra question in a batched call
@@ -852,17 +855,17 @@ def tree_truth(manifest, task, plan, planned):
     return {i: rows[i].label for i in planned if i in rows}
 
 
-def simple_genai_tree() -> DecisionTree:
+def simple_binary_tree(area: str = DEFAULT_POLICY_AREA) -> DecisionTree:
     """The same question and class mapping as the direct Decisions control."""
-    task = GENAI_BINARY
+    task = task_for_area(area)
     positive = task.positive_class
     (negative,) = (c for c in task.classes if c != positive)
     question = zero_shot_question(task.classes, positive)
     if positive is None or question.kind != "yes_no":
-        raise ValueError("The GenAI tree needs a binary task and a yes/no question")
+        raise ValueError(f"A yes/no start needs a binary task, not {area}")
     # The fixed control is not a learned split. Drafters still cannot
     # propose questions that simply name the class.
-    tree = DecisionTree.stump(area=DEFAULT_POLICY_AREA, classes=task.classes, label=positive,
+    tree = DecisionTree.stump(area=area, classes=task.classes, label=positive,
                               meta={"init": "simple_prompt"})
     return tree.split_leaf(ROOT_ID, question=question.instructions, yes_label=positive,
                            no_label=negative)
@@ -882,7 +885,7 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
     """Choose t0 independently of any labels. Validate every paid start before dispatch."""
     live = args.live and args.allow_spend
     digits = args.area == MNIST_POLICY_AREA
-    if not digits and args.area != DEFAULT_POLICY_AREA:
+    if not digits and args.area not in (DEFAULT_POLICY_AREA, FLAG_POLICY_AREA):
         raise ValueError("Unknown tree area")
     if digits and args.mode == "boost":
         raise ValueError("Boost requires a binary task. Use --mode tree for MNIST.")
@@ -891,7 +894,7 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
         if not routers or any(m not in DECISIONS_MODELS for m in routers):
             raise ValueError("MNIST needs Decisions routers for its ten-way root. "
                              "Choose decisions/gpt-6-luna or decisions/gemini-decision-2.")
-    simple_tree = simple_mnist_tree if digits else simple_genai_tree
+    simple_tree = simple_mnist_tree if digits else partial(simple_binary_tree, args.area)
     offline_start = (args.stump_label is not None or args.binary_stump_bootstrap
                      or args.simulate_accuracy is not None)
     if live and offline_start:
@@ -906,14 +909,14 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
             tree = DecisionTree.load(args.init_tree)
         except (OSError, ValueError, KeyError) as exc:
             raise ValueError(f"bad --init-tree: {exc}") from exc
-        task = MNIST_MULTICLASS if args.area == MNIST_POLICY_AREA else GENAI_BINARY
+        task = task_for_area(args.area)
         if tree.area != args.area or tuple(tree.classes) != tuple(task.classes):
             raise ValueError(f"--init-tree is for {tree.area} with classes {list(tree.classes)}, "
                              f"expected {args.area} / {list(task.classes)}")
         if not live:
             return tree, "supplied_tree"
         if tree.structure() != simple_tree().structure():
-            dataset = "MNIST" if digits else "GenAI"
+            dataset = {MNIST_POLICY_AREA: "MNIST", DEFAULT_POLICY_AREA: "GenAI"}.get(args.area, args.area)
             raise ValueError(f"Live --init-tree must match the complete {dataset} simple prompt tree.")
         # Recreate the seed below so a file cannot inject provenance or training examples.
     if not offline_start:
@@ -923,7 +926,7 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
     # Keep the historical simulation separate from the measured control.
     if args.mode == "boost":
         return None, "empty_boost"
-    task = MNIST_MULTICLASS if args.area == MNIST_POLICY_AREA else GENAI_BINARY
+    task = task_for_area(args.area)
     label = args.stump_label if args.stump_label is not None else task.classes[0]
     if label not in task.classes:
         raise ValueError(f"--stump-label must be one of {list(task.classes)}")
@@ -961,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     area = args.area
-    task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
+    task = task_for_area(area)
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     if not models:
         print(f"{tag} --models is empty", file=sys.stderr)
@@ -981,6 +984,9 @@ def main(argv: list[str] | None = None) -> int:
         init_tree, start_kind = starting_tree(args)
     except ValueError as exc:
         print(f"{tag} {exc}", file=sys.stderr)
+        return 2
+    if area == FLAG_POLICY_AREA and args.manifest is None:
+        print(f"{tag} {area} has no default images. Name them with --manifest.", file=sys.stderr)
         return 2
     manifest = args.manifest or (
         MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default()

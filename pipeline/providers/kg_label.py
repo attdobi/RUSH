@@ -1,4 +1,4 @@
-"""GenAI label-only and GenAI/MNIST brief bulk prompts. Keep the original prompt bytes stable."""
+"""GenAI label-only and brief bulk prompts for every area. Keep the original prompt bytes stable."""
 import json
 import re
 from functools import lru_cache
@@ -26,16 +26,28 @@ def empty_start_prompt(policy: str) -> str:
     """Render only decision text, never graph headers, votes, labels or draft notes."""
     from pipeline.experiment.start_empty import ROOT
 
-    question = ("Is this image AI-generated (made by a generative image model) "
-                "rather than a real photograph?")
+    return _grown_prompt(policy, prefix="GA", root=ROOT, question=(
+        "Is this image AI-generated (made by a generative image model) "
+        "rather than a real photograph?"))
+
+
+def flag_start_prompt(policy: str) -> str:
+    """The hidden-rule test: its question, then the learned rules."""
+    from pipeline.experiment.start_flag import PREFIX, QUESTION, ROOT
+
+    return _grown_prompt(policy, prefix=PREFIX, root=ROOT, question=QUESTION)
+
+
+def _grown_prompt(policy: str, *, prefix: str, root: str, question: str) -> str:
+    """A yes/no question and the rules a graph learned under its one root."""
     rules = []
     roots = 0
     for node in policy.strip().split("<!-- ")[1:]:
         name, _, body = node.partition(" -->\n")
-        if name == "GA.root.md" and body.strip() == ROOT.strip():
+        if name == f"{prefix}.root.md" and body.strip() == root.strip():
             roots += 1
             continue
-        if not re.fullmatch(r"GA\.learned\.rule_\d{3,}\.md", name):
+        if not re.fullmatch(rf"{prefix}\.learned\.rule_\d{{3,}}\.md", name):
             raise ValueError("Unexpected node in a graph grown from zero")
         rule = body.partition("\n## Decision rule\n")[2].strip()
         if not rule or "\n" in rule:
@@ -84,7 +96,9 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
     digits = area == "MNIST_Digits" or (area is None and _MNIST_ROOT in policy)
     if not digits and _MNIST_ROOT in policy:
         raise ValueError("MNIST policy requires the MNIST_Digits area")
+    flags = area == "Flagged_Digits"
     labels = ('Use a single digit string "0" through "9" as the label. ' if digits
+              else 'Use flag for yes and no_flag for no. ' if flags
               else 'Use gen_ai for yes and not_gen_ai for no. ')
     system = (
         'Classify each image independently. Choose the label first. ' + labels +
@@ -96,7 +110,17 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
         'Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. '
         'No reasoning steps, quotes or node IDs are needed.'
     )
+    if flags:
+        return system, flag_start_prompt(policy)
     return system, mnist_start_prompt(policy) if digits else prompt(policy)[1]
+
+
+def check_start(policy: str, area: str) -> None:
+    """Refuse a graph the brief prompt cannot render, before any judge call."""
+    if area == "MNIST_Digits":
+        mnist_start_prompt(policy)
+    elif area == "Flagged_Digits":
+        flag_start_prompt(policy)
 
 
 def restrict_schema(item: dict, version: str = VERSION) -> None:

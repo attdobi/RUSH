@@ -58,11 +58,20 @@ These are reported with the same counts and intervals, and they do not change th
 
 ## The hidden-rule test
 
-Labels follow a rule the judges are not told, such as "flag 3, 5 and 8". The simple question can only guess, so this shows whether each loop can learn at all. It runs before the growth runs.
+Labels follow a rule the judges are not told. The simple question, "Should this handwritten digit be flagged?", can only guess, so this shows whether each loop can learn at all. It runs before the growth runs.
 
-- Both drafters get the same instructions. Neither has to name a digit pair, and neither is barred from asking which digit it is.
-- Half of the images are flagged.
-- A second rule has an exception, because one sentence can state "flag 3, 5 and 8".
+| Rule | Flagged | Not flagged |
+| --- | --- | --- |
+| Simple | 3, 5 and 8 | The other seven digits |
+| Exception | 3, 5 and 8 in thin strokes | 3, 5 and 8 in thick strokes (40%), other digits, thin or thick (60%) |
+
+- **Same instructions.** Both drafters read the same description of the task. Neither has to name a digit pair, and neither is barred from asking which digit it is.
+- **Images.** Each rule gets 200 training, 200 validation and 200 final digits that nothing has used. Half of each set is flagged. For the second rule, only the thinnest and thickest 15% of each digit are used, so anyone can see the difference.
+- **Runs.** One graph and one tree per rule, both read by Luna, in 5 steps of 40 with up to 3 drafts each.
+- **Learned** means "better" than the simple question on the 200 final images, by the conditions above. Each rule is judged by itself.
+- **Expected difficulty of the second rule.** "Flag 3, 5 and 8" alone would flag 40% of the other images, far beyond the 0.03 tolerance. The gate can only keep a rule that includes the strokes. A failure here may come from this gate and not from the graph or the tree.
+
+[`build_hidden_rule.py`](../scripts/build_hidden_rule.py) draws the images. [`start_flag.py`](../pipeline/experiment/start_flag.py) holds the question and the instructions.
 
 ## What these runs cannot show
 

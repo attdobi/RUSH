@@ -66,6 +66,8 @@ The 1,000-image plans for the [agreed studies](#studies) come from [`build_large
 
 Validation images choose the rules, so a score on them flatters the result. The final images take the validation role in a second plan, which lets the usual scripts read them. The new GenAI images exclude every image in a known manifest and any near-duplicate, and are balanced over source and class. The sealed benchmark is unchanged.
 
+The [hidden-rule test](graph-vs-tree-rule.md#the-hidden-rule-test) has its own dataset, `Flagged_Digits`, with labels `flag` and `no_flag`. [`build_hidden_rule.py`](../scripts/build_hidden_rule.py) draws 200 training, 200 validation and 200 final digits per rule. It has no default images, so every run names its image list.
+
 Bold marks the default. `development_batches` shuffles the training list once and cuts it into steps, so no training image repeats and two steps of 20 cover the same images as one step of 40.
 
 ## 3. Policy versions
@@ -78,6 +80,7 @@ A graph policy is a folder, `policy-graph/<dataset>/<version>/`. It holds one Ma
 | --- | --- |
 | GenAI | Is this image AI-generated (made by a generative image model) rather than a real photograph? |
 | MNIST | Review the image and return the digit in the image (0–9). |
+| Hidden-rule test | Should this handwritten digit be flagged? |
 
 A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, or a boundary such as `MD.boundary.4_vs_9` for MNIST. The new version is named `v<run>.<step>`, so `v23.2` would be the rule kept in step 2 of run 23. Old versions are never edited.
 

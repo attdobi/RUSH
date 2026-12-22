@@ -28,7 +28,7 @@ from pipeline.providers.ontology import get_ontology
 from pipeline.scoring.decision_quality import split_kind
 
 DOMAIN = "Generative_AI"
-_ALLOWED_DOMAINS = {"Generative_AI", "MNIST_Digits"}
+_ALLOWED_DOMAINS = {"Generative_AI", "MNIST_Digits", "Flagged_Digits"}
 DEFAULT_POLICY_MODEL = "openai/gpt-5.5"
 ANTHROPIC_POLICY_MODEL = "anthropic/claude-opus-4-7"
 # gpt-5.5 reasoning-effort variants are the same drafter at different depths;
