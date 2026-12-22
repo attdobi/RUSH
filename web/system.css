@@ -357,6 +357,14 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
 @keyframes ui-view-in {from {opacity:0;transform:translateY(10px)} to {opacity:1;transform:none}}
 @keyframes ui-shimmer {to {background-position:-200% 0}}
 
+/* The code asked for before anything is started or saved */
+.launch-code-dialog {width:min(400px,calc(100vw - 32px));margin:auto;padding:24px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);box-shadow:var(--shadow-2)}
+.launch-code-dialog::backdrop {background:rgb(0 0 0/.45)}
+.launch-code-dialog h3 {margin:0 0 6px;font-size:20px}
+.launch-code-dialog p {margin:0 0 16px;color:var(--muted)}
+.launch-code-dialog input {width:100%;min-height:44px;padding:0 12px;border:1px solid var(--edge);border-radius:var(--r-sm);background:var(--bg);color:inherit;font:inherit;font-size:16px}
+.launch-code-actions {display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+
 /* 11. Small screens */
 @media(max-width:1000px) {
   html[data-theme] {--topbar-h:48px}

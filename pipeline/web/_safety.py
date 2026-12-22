@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hmac
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any
@@ -16,7 +18,9 @@ _ALLOWED_MODES = {"cold_start", "warm_start"}
 _ALLOWED_REASONING_EFFORTS = {"high", "xhigh"}
 _POLICY_VERSION_RE = re.compile(r"^v\d+(\.\d+)?$")
 DEFAULT_BATCH_SIZE = 20
-START_RUN_PIN = "4850"
+# Set in the server's environment or its .env file, never in the repository.
+LAUNCH_CODE_ENV = "RUSH_LAUNCH_CODE"
+MIN_LAUNCH_CODE_LENGTH = 12
 
 _STATIC_PREFIXES: tuple[tuple[str, str], ...] = (
     # /api/thumbnail 302-redirects into one of these two directories depending on
@@ -251,28 +255,38 @@ def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool | str]:
     return out
 
 
-def _require_start_run_pin(payload: dict[str, Any]) -> None:
-    raw_pin = payload.get("launch_pin")
-    if raw_pin is None:
+def require_launch_code(body: dict[str, Any]) -> None:
+    """Check the launch code on a request that writes or spends, and remove it.
+
+    Every POST goes through here before it is routed. The code is taken out of
+    ``body`` so that no handler can store it.
+    """
+    supplied = body.pop("launch_pin", None)
+    expected = os.environ.get(LAUNCH_CODE_ENV, "").strip()
+    if len(expected) < MIN_LAUNCH_CODE_LENGTH:
+        raise APIError(
+            503,
+            "launch_code_not_set",
+            "Runs and changes are turned off until a launch password is set.",
+        )
+    if not isinstance(supplied, str) or not supplied.strip():
         raise APIError(
             403,
             "launch_pin_required",
-            "Enter code to run.",
+            "Enter the launch password.",
             details={"field": "launch_pin"},
         )
-    if not isinstance(raw_pin, str) or raw_pin.strip() != START_RUN_PIN:
+    if not hmac.compare_digest(supplied.strip().encode("utf-8"), expected.encode("utf-8")):
         raise APIError(
             403,
             "launch_pin_invalid",
-            "Invalid launch code.",
+            "That is not the launch password.",
             details={"field": "launch_pin"},
         )
 
 
 def validate_start_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize ``POST /api/runs/start`` JSON."""
-    _require_start_run_pin(payload)
-
     raw_demo = payload.get("demo")
     if raw_demo is not None and not isinstance(raw_demo, str):
         raise APIError(
@@ -886,8 +900,6 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(live, bool):
         raise APIError(400, "validation_error", "live must be a boolean",
                        details={"field": "live"})
-    if live:
-        _require_start_run_pin(payload)
     if live and payload.get("allow_spend") is not True:
         raise APIError(
             402, "spend_not_allowed",

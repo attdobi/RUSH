@@ -201,6 +201,8 @@ Runs made in another checkout reach the site with `scripts/publish_runs.py --sou
 
 The UI uses the RUSH HTTP server for run history, evaluation and labeling. The Allow paid calls control starts unchecked. Starting a live run can incur charges, even with local judges if a hosted drafter or critic is selected. Provider access, authorization and a verified local endpoint are separate from a successful dry run. No key is required to inspect About.
 
+Every run and every saved change needs a launch password. Set `RUSH_LAUNCH_CODE` in the server's environment or its `.env` file, at least 12 characters, and restart the server. The site asks for the password once and forgets it when the page closes. With no password set, runs and changes are off and reading still works. Never write the password in a tracked file, an issue or a chat.
+
 ## Models and prices
 
 The [model note](docs/model-check.md) records the official sources, the recommended defaults and the benchmark design. The catalog was checked against the provider pages on 18 December 2026. It holds the current OpenAI tiers (GPT 6 Luna, 6.1 Terra, 6.2 Sol and 6.3 Astra), the current Claude tiers (Haiku, Sonnet and Opus 5.5, and Fable 5.2) and the current Gemini tiers (3.5 Flash Lite, 3.8 Flash, Helium, 4 Neon and 4 Carbon) as hosted judges, drafters and critics. Gemini drafting accepts text only. Qwen3.8 27B and Qwen4 35B A3B are local judge candidates.

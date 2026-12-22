@@ -287,7 +287,7 @@
       updatePlayButton();
       return;
     }
-    select.innerHTML = list.map(version => rushApiOptionHtml(version, version===catalogLatest ? version+' · Saved' : version, version === selected)).join('');
+    select.innerHTML = list.map(version => rushApiOptionHtml(version, version, version === selected)).join('');
     select.value = selected || list[list.length - 1];
     updateVersionStepper(select.value);
     updatePlayButton();
@@ -314,7 +314,7 @@
     }
     back.hidden = !run?.current_version || !version || run.current_version === version ||
       !(run.cycles || []).some(c => Number.isInteger(c.k) && c.status !== 'open');
-    if (!back.hidden) back.textContent = `Show run #${run.run_number} · ${run.current_version}`;
+    if (!back.hidden) back.textContent = `Show ${window.rushRunPicker?.runNameInline?.(run) || `run #${run.run_number}`} · ${run.current_version}`;
   }
   window.addEventListener('rush-run-changed', updateReturnToRun);
   window.addEventListener('rush-policy-graph-changed', updateReturnToRun);

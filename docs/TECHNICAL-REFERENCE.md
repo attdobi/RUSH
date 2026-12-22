@@ -56,6 +56,16 @@ The two hosted studies use private plans built by [`strict_role_plan.py`](../scr
 | Seed | 42 | 42 |
 | Steps × images per step | **5 × 16**, 4 × 20 or 2 × 40 | **5 × 40** or 10 × 20 |
 
+The 1,000-image plans for the [agreed studies](#studies) come from [`build_large_validation.py`](../scripts/build_large_validation.py), for GenAI and MNIST alike:
+
+| Set | Images | Drawn from |
+| --- | ---: | --- |
+| Training | 400 | Earlier development images |
+| Validation | 1,000 | Images no run has used |
+| Final | 1,000 | Images no run has used, read once after growth |
+
+Validation images choose the rules, so a score on them flatters the result. The final images take the validation role in a second plan, which lets the usual scripts read them. The new GenAI images exclude every image in a known manifest and any near-duplicate, and are balanced over source and class. The sealed benchmark is unchanged.
+
 Bold marks the default. `development_batches` shuffles the training list once and cuts it into steps, so no training image repeats and two steps of 20 cover the same images as one step of 40.
 
 ## 3. Policy versions
@@ -187,6 +197,8 @@ Compare a tree with **its own router asked the direct question**. A graph score 
 | `data/runs/<run id>/` | One reading. `label_votes.jsonl` has every vote, `costs.jsonl` the cost, `errors.jsonl` the failures and `run_manifest.json` the settings. |
 | `data/tree-experiments/texp-…/` | One tree run: each tree version, the answers, and a trace of every image's path. |
 | `data/tree-forests/fexp-…/` | A set of trees with their merges and shared readings. |
+| `data/studies/study-…/` | One agreed study. `study.json` lists its runs, the code version, its spend and one results table over all readers. |
+| `data/zero-shot/zs-…/` | One direct reading by a Decisions model. `run.json` holds the question, settings and scores, `calls.jsonl` one line per image. |
 | `policy-graph/<dataset>/<version>/` | The policy versions. |
 
 To audit a decision, open `experiment.json` and read one entry of `cycles`. In the code a step is a "cycle", numbered `k`, and `k = 0` is the starting reading.
@@ -199,6 +211,8 @@ To audit a decision, open `experiment.json` and read one entry of `cycles`. In t
 | `gate`, `gate_reask` | Both rates before and after, the fixed and broken images, p, and the reason |
 | `learned`, `status`, `new_version` | Was it kept, and as which version? |
 | `cost_usd` | What did the step cost? |
+| `spend` (on the run, not the step) | What did each step, agent and model cost? |
+| `start_readings` | How many answers changed when the starting question was asked again? |
 
 A run also mirrors its results to Postgres when `RUSH_DB_URL` points at a reachable database. The files are the source of truth, and a missing database never stops a run.
 
@@ -208,15 +222,19 @@ Published studies are summarized as `web/*.json`. These hold totals and rule tex
 
 The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with no web framework. It listens on the local machine only and serves the pages in `web/` plus a JSON API. File paths outside an allow list are refused, job folders that start with `_` are never served, and local paths are removed from every JSON reply.
 
+**Launch password.** Every `POST` needs the password held in the server's `RUSH_LAUNCH_CODE` setting (`require_launch_code` in [`_safety.py`](../pipeline/web/_safety.py)), checked once before any route runs. With none set, or one shorter than 12 characters, every `POST` is refused. Reading needs no password. One read still writes: opening the insights of a run that was never scored scores it from the saved votes, which costs nothing.
+
 **Starting a run.** The Run page sends a request to `POST /api/experiments/start`. The server checks it, then starts the graph worker as a separate process, whose progress the page polls. For a hosted study the browser chooses only the dataset and the step size. [`study.py`](../pipeline/web/study.py) supplies everything else: judges, drafter, prompt, images per request, tolerances and plan. Custom settings can change the panel (two to five hosted judges) and the tolerances. They cannot change the start, the image roles or the benchmark lock.
 
 The study appears only when the plan's fingerprint, the image list's hash and the `v0.0` files all match the values in code. They are checked again when the job starts. If one is missing or changed, the study is hidden and nothing is substituted.
+
+<a id="studies"></a>**Agreed studies.** A study is a fixed list of runs under one spend cap, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). `GET /api/studies` lists the studies and their results. `POST /api/studies/start` takes only the study's name and a yes to the spend. Each step gets what is left of the cap, and the first step that fails ends the study. The first one, `baseline`, reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset.
 
 **Two separate releases.** Merging to `main` does not update the site. The site runs from its own checkout. `GET /api/build-id` says which build is live.
 
 **Publishing runs.** [`publish_runs.py`](../scripts/publish_runs.py) copies finished runs from a working checkout to the site's checkout. It only reports unless given `--apply`, never overwrites, checks text for private paths and writes a manifest that `--rollback` can undo.
 
-**Not on the site yet.** Tree and forest runs, and one-off comparisons, can be viewed after publishing but not started there.
+**Not on the site yet.** Tree and forest runs can be viewed after publishing but not started there.
 
 ## 10. Costs and spending
 
@@ -232,7 +250,9 @@ List prices in USD per million tokens, from [`pricing.py`](../pipeline/providers
 
 Costs in the records are computed from the token counts each provider reports, including cached tokens and failed replies that were billed. They are estimates and the provider's invoice is final. A five-step study on 200 training images cost $1.89 for GenAI and $1.11 for MNIST. In the GenAI run, about half went to the drafter.
 
-**Nothing is spent by default.** Both workers rehearse with offline stand-ins unless given `--live --allow-spend`. Trees and forests also require `--max-cost-usd`, which is checked before each call, and `--estimate` prints the worst case without calling anything. The graph worker's spend is bounded by its number of steps and images, not by a dollar amount.
+**Nothing is spent by default.** Both workers rehearse with offline stand-ins unless given `--live --allow-spend`. Trees and forests also require `--max-cost-usd`, which is checked before each call, and `--estimate` prints the worst case without calling anything. The graph worker takes the same option and checks it before each reading and each draft, so the last one can pass the cap. Without it, only the number of steps and images bounds the spend.
+
+**Who spent what.** Every graph, tree and forest record has a `spend` block with one row per step, stage, agent and model ([`spend.py`](../pipeline/experiment/spend.py)). `rebuild_spend` works it out for older runs.
 
 Keys are read from the environment or an untracked `.env` file. They are never written to a run record.
 
@@ -269,7 +289,7 @@ Tests that need the private plans are skipped in a public clone. After editing p
 
 ## 12. Known limits
 
-- **Too few validation images.** At about 97% correct, 200 images leave almost nothing to fix. The [results report](RESULTS-2026-12-22.md) recommends a task where a written policy matters, or about 1,000 validation images.
+- **Too few validation images.** At about 97% correct, 200 images leave almost nothing to fix. The [results report](RESULTS-2026-12-22.md) recommends a task where a written policy matters, or about 1,000 validation images. Plans with 1,000 can be built, and no growth run has used them yet.
 - **Repeated validation.** Every run reads the same 200 images. A fresh start stops rules carrying over, but the people and models designing the next study have still seen the earlier results. Final claims need untouched images.
 - **Noise.** Rereading an unchanged policy moves some answers. The second look covers only the images that changed, so noise on the others stays unmeasured.
 - **Self-reported confidence.** Judges state their own confidence. It is used only to rank examples and is not a calibrated probability.

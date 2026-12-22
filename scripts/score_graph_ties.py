@@ -22,7 +22,8 @@ from scripts import run_kg_subgraph as kg
 from scripts.run_zero_shot_baseline import rates
 
 AREA = "Generative_AI"
-JUDGES = tuple(kg.DEFAULT_JUDGES.split(","))
+# The panel of the recorded runs this script scores, not the current default.
+JUDGES = ("openai/gpt-6-luna-low", "google/gemini-3.1-flash-lite")
 THIRD = "anthropic/claude-haiku-5-5-low"
 TASK = kg.GENAI_BINARY
 POS = TASK.positive_class

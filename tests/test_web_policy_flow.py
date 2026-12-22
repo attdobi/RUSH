@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -52,7 +53,9 @@ def _serve(tmp_path: Path, registry: FakeRegistry | None = None):
 def _request_json(server, method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
     host, port = server.server_address
     conn = http.client.HTTPConnection(host, port, timeout=2)
-    body = json.dumps(payload or {}).encode("utf-8") if method == "POST" else None
+    body = None
+    if method == "POST":
+        body = json.dumps({**(payload or {}), "launch_pin": os.environ["RUSH_LAUNCH_CODE"]}).encode("utf-8")
     headers = {"Content-Type": "application/json", "Content-Length": str(len(body or b""))} if body is not None else {}
     conn.request(method, path, body=body, headers=headers)
     response = conn.getresponse()

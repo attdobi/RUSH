@@ -257,6 +257,7 @@ main #adjudicate .result-id-name {color:var(--text)}
   /* Heads wrap to two lines (cells pad 4 px, below): the column heads, not the cells, set most widths. */
   main #adjudicate .adjudicate-table th {white-space:normal;vertical-align:bottom}
   main #adjudicate .adjudicate-table td[data-col=image] .result-id-name {white-space:normal;overflow-wrap:anywhere}
+  main #adjudicate .adjudicate-table td[data-col=image] {min-width:172px}
   main #adjudicate .adjudicate-table .result-ratio {white-space:nowrap}
 }
 main #adjudicate .result-id .hint {font:450 11px/1.35 var(--font-sans)}
@@ -491,9 +492,9 @@ main #benchmarks td[data-col=cost] {font-weight:600}
 }
 @media(max-width:699px) {
   main :is(#summary,#adjudicate,#benchmarks) .results-toolbar {padding:12px}
-  main #summary .results-toolbar {grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}
-  main #summary .results-toolbar .results-field--run {grid-column:1/-1}
-  main #summary .results-toolbar .checkbox-label {grid-column:1}
+  main #summary .results-toolbar {grid-template-columns:minmax(0,1fr) auto}
+  main #summary .results-toolbar .results-field {grid-column:1/-1}
+  main #summary .results-toolbar .checkbox-label {grid-column:1;white-space:normal}
   main #summary .results-toolbar button {grid-column:2}
   main #summary .experiment-summary-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
   main #adjudicate .experiment-summary-grid {grid-template-columns:repeat(6,minmax(0,1fr))}
@@ -533,6 +534,7 @@ main #benchmarks td[data-col=cost] {font-weight:600}
   main #benchmarks .result-entry > td[data-col=status] {grid-column:span 2;justify-self:end;text-align:right}
   main #benchmarks .result-entry > td[data-col=status] .experiment-chip {margin-left:auto}
   main #benchmarks .result-entry > td:is([data-col=benchmark],[data-col=holdout]) {grid-column:span 3}
+  main #benchmarks .result-entry > td[data-col=benchmark]:not(:has(+ [data-col=holdout])) {grid-column:1/-1}
   main #benchmarks .result-entry > td[data-col=policy] {grid-column:1/-1}
   main #benchmarks .result-entry > td:is([data-col=gate],[data-col=setup]) {grid-column:span 2}
   main #benchmarks .result-entry > td[data-col=setup]:has(details[open]) {grid-column:1/-1}
@@ -615,7 +617,6 @@ html[data-theme] .justifications-drawer .justifications-citation:hover {border-c
 html[data-theme] .justifications-drawer .justifications-quote {margin:0;padding:2px 0 2px 12px;border-left:2px solid var(--cool-ink);color:var(--muted);font-size:13px;line-height:1.55;font-style:italic}
 html[data-theme] .justifications-drawer :focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
 @media(max-width:520px) {
-  main #summary .results-toolbar .results-field {grid-column:1/-1}
   html[data-theme] .justifications-drawer {border-left:0}
   html[data-theme] .justifications-drawer .justifications-head {padding:12px 14px}
   html[data-theme] .justifications-drawer .justifications-body {padding:14px 14px 28px;gap:16px}
@@ -653,5 +654,5 @@ main #benchmarks td:is([data-col=run],[data-col=status]) .hint {white-space:nowr
 main #adjudicate .adjudicate-stat-line {margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);font-size:15px;line-height:1.5;color:var(--text)}
 main #adjudicate .adjudicate-stat-line strong {font-weight:650;font-variant-numeric:tabular-nums}
 @media(max-width:560px) {
-  main #adjudicate .adjudicate-pager .adjudicate-page-btn[data-page]:not(.adjudicate-page-btn--active) {display:none}
+  main #adjudicate .adjudicate-pager .adjudicate-page-btn[data-page]:not(.adjudicate-page-btn--active),main #adjudicate .adjudicate-page-gap {display:none}
 }

@@ -43,7 +43,6 @@ import hashlib
 import json
 import math
 import secrets
-import subprocess
 import sys
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -56,6 +55,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline.code_version import code_commit  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
 from pipeline.manifest import load_records  # noqa: E402
@@ -96,15 +96,6 @@ def _public_path(path: Path | str | None) -> str | None:
         except ValueError:
             continue
     return p.name
-
-
-def _git_commit() -> str | None:
-    try:
-        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                             capture_output=True, text=True, timeout=10)
-        return out.stdout.strip() or None
-    except (OSError, subprocess.SubprocessError):
-        return None
 
 
 # ---------------------------------------------------------------------------
@@ -440,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
             "stop_detail": result["stop_detail"],
             "started_at": started_at,
             "finished_at": _utcnow(),
-            "git_commit": _git_commit(),
+            "git_commit": code_commit(),
             "area": area,
             "api": api,
             "provider_model": DECISIONS_APIS[api]["model"],

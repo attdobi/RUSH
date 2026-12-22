@@ -33,8 +33,9 @@
   }
   function lock(message='') {
     clear();
-    show('locked',`<div class="tt-access"><div><strong>Training images</strong>
-      <span role="status">${message || 'Use your RUSH download login.'}</span></div>
+    show('locked',`<div class="tt-access"><div><strong>Private training images</strong>
+      <span role="status">${message || 'The images and each judge’s answers need the RUSH download login.'}</span>
+      <a href="#lab-drafter">See the proposed rules without a login →</a></div>
       <input type="text" autocomplete="off" id="ttUser" aria-label="Username" placeholder="Username" autocapitalize="none" spellcheck="false">
       <input type="password" autocomplete="off" id="ttCode" aria-label="Password" placeholder="Password" spellcheck="false">
       ${button('Unlock','Unlock','class="ui-btn--primary"')}</div>`);

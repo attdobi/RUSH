@@ -937,6 +937,21 @@ def test_aggregate_readjudication_dedupes_across_runs_and_skips_dry(tmp_path):
     assert everything["n_items"] == 2
 
 
+def test_benchmark_images_stay_out_of_the_review_queue(tmp_path):
+    for number, split in enumerate(("dev_golden", "holdout", "validation"), start=1):
+        _write_flagging_state(tmp_path, number, dry=False, conf=0.6,
+                              image_id=f"img-{split}", sha=f"sha-{split}")
+        path = next(p for p in exp.experiments_root(tmp_path).glob("*/experiment.json")
+                    if json.loads(p.read_text())["run_number"] == number)
+        state = json.loads(path.read_text())
+        state["readjudication"]["items"][0]["split"] = split
+        path.write_text(json.dumps(state))
+    queue = exp.aggregate_readjudication(tmp_path, area="MNIST_Digits")
+    assert [item["image_id"] for item in queue["items"]] == ["img-dev_golden"]
+    assert queue["n_items"] == queue["n_open"] == 1
+    assert queue["n_benchmark_held_out"] == 2
+
+
 def test_aggregate_readjudication_rebuilds_queue_for_unflagged_runs(tmp_path):
     # A driver killed mid-run (SIGKILL, stuck "running", benchmark crash)
     # never reaches end-of-run flagging, so experiment.json has no

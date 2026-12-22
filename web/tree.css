@@ -49,15 +49,16 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 }
 #policy-tree .tv-run-row {flex:1 1 0;max-width:440px}
 #policy-tree #tvDepth {color:var(--muted);font-weight:600;font-size:14px;white-space:nowrap}
-#policy-tree #tvArchive {border-top:1px solid var(--line);min-width:0}
-#policy-tree #tvArchive summary {cursor:pointer}
-#policy-tree #tvArchive > summary {padding:15px 24px;font-weight:600;color:var(--nav-ink)}
+#policy-tree :is(#tvArchive,#tvCost) {border-top:1px solid var(--line);min-width:0}
+#policy-tree :is(#tvArchive,#tvCost) summary {cursor:pointer}
+#policy-tree :is(#tvArchive,#tvCost) > summary {padding:15px 24px;font-weight:600;color:var(--nav-ink)}
 #policy-tree #tvArchive > p {padding:0 24px;margin:0 0 12px}
+#policy-tree .tv-spend {padding:0 24px 20px}
 #policy-tree #tvReport {justify-self:start;color:var(--nav-ink);font-size:15px;font-weight:600}
-#policy-tree :is(#tvArchive,#tvReport)[hidden],#policy-tree #tvVersions:empty {display:none}
+#policy-tree :is(#tvArchive,#tvCost,#tvReport)[hidden],#policy-tree #tvVersions:empty {display:none}
 #policy-tree .tv-hint {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
 #policy-tree .tv-branch-counts {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 18px;font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
-#policy-tree.is-study .tv-tools {max-width:480px;width:100%;justify-self:center}
+#policy-tree.is-study .tv-tools {justify-content:center}
 #policy-tree.is-study .tv-hint {text-align:center}
 #policy-tree.is-study #tvReport {justify-self:center}
 #policy-tree.is-study #tvSvg .tv-link path {stroke-width:2}
@@ -430,7 +431,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #policy-tree .tv-head {gap:8px;padding:0 0 10px}
   #policy-tree #tvDepth {font-size:13px}
   #policy-tree #tvArchive {margin-top:16px}
-  #policy-tree #tvArchive > :is(summary,p) {padding-inline:0}
+  #policy-tree :is(#tvArchive,#tvCost) > :is(summary,p,.tv-spend) {padding-inline:0}
   #policy-tree .tv-banner {margin-bottom:16px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md)}
   #policy-tree .tv-body {padding:0}
   #policy-tree .tv-versions {gap:10px}

@@ -1,0 +1,22 @@
+{
+  "schema": "rush.studies/1",
+  "studies": [
+    {
+      "id": "baseline",
+      "title": "Baseline: the simple question",
+      "asks": "How good is the simple question alone, and how many answers change when it is asked again?",
+      "cap_usd": 4.0,
+      "estimate_usd": 3.0,
+      "steps": [
+        {"kind": "graph", "area": "MNIST_Digits", "plan": "MNIST-1000.validation.json",
+         "title": "Three judges read the digits twice", "options": ["--k-max", "0", "--start-readings", "2"]},
+        {"kind": "direct", "area": "MNIST_Digits", "plan": "MNIST-1000.validation.json",
+         "title": "Two Decisions models read the digits"},
+        {"kind": "graph", "area": "Generative_AI", "plan": "GenAI-1000.validation.json",
+         "title": "Three judges read the photos twice", "options": ["--k-max", "0", "--start-readings", "2"]},
+        {"kind": "direct", "area": "Generative_AI", "plan": "GenAI-1000.validation.json",
+         "title": "Two Decisions models read the photos"}
+      ]
+    }
+  ]
+}

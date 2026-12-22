@@ -43,6 +43,26 @@
     reminder: 'The original instructions with a final reminder to choose the more likely origin.',
     last: 'The short question follows the graph, immediately before the images.'
   };
+  // The question every new run starts from, as the latest cold start recorded it.
+  const judgeName = id => window.rushRunPicker?.modelName?.(id) || id.split('/').pop();
+  const percent = n => Number((100*n).toFixed(2)) + '%';
+  function current(host, study) {
+    const digits = demo === 'mnist';
+    const {system, user, writer} = study.prompts;
+    if (study.base_version !== 'v0.0' || study.area !== (digits ? 'MNIST_Digits' : 'Generative_AI') ||
+        ![system, user, writer].every(s => typeof s === 'string' && s) ||
+        !study.start.every(r => count(r.correct) && r.correct <= study.n)) throw new Error('Unexpected study');
+    host.innerHTML = `<span class="ui-kicker">Every new run starts here · v0.0</span>
+      <h3>What the judges are asked</h3>
+      <blockquote>${esc(user)}</blockquote>
+      <p>All three judges get this question with no rules attached. Each returns ${digits ? 'a digit' : 'a label'}, its confidence and one short visual cue. A run then tests one rule at a time.</p>
+      <table class="ja-start" aria-label="First reading of the starting question"><thead><tr><th scope="col">Run ${study.run_number}, before any rule</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col"><abbr title="False positive rate">FPR</abbr></th></tr></thead>
+        <tbody>${study.start.map(r => `<tr${r.model === 'panel' ? ' class="ja-panel"' : ''}><th scope="row">${r.model === 'panel' ? 'All three, by majority' : esc(judgeName(r.model))}</th><td>${r.correct} of ${study.n}</td><td>${percent(r.recall)}</td><td>${percent(r.fpr)}</td></tr>`).join('')}</tbody></table>
+      ${digits ? '<p class="ja-guide">Recall and FPR average all ten digits.</p>' : ''}
+      ${details('Read the exact judge instructions', 'System\n' + system + '\n\nUser\n' + user)}
+      <div id="judgeDrafter">${details('Read the drafter’s instructions', writer)}</div>
+      <div class="ja-links"><a href="#findings">See the rules it proposed and the results →</a>${digits ? '' : '<a href="#lab-drafter">Inspect the drafter →</a>'}</div>`;
+  }
   function requestText(t, key, model) {
     const record = t.genai[aliases[key] || key];
     if (key === 'direct') return 'Image instruction\n' + record.user + '\n\nYes or no\n' + record.question;
@@ -54,8 +74,7 @@
   function render(host, t, data) {
     if (t.schema !== 'rush.judge-prompts/1') throw new Error('Unknown template');
     if (demo === 'mnist') {
-      host.innerHTML = '<h3>Digit judge</h3><p><strong>Simple base prompt · Run 15</strong></p><blockquote>Review the image and return the digit in the image (0–9).</blockquote><p>Each judge returned a digit, confidence and a short visual cue. <a href="#lab-graph">See the exact instructions, proposed rules and confusion matrix →</a></p><h4>Earlier digit policies</h4><p>The template marks where the chosen policy goes.</p>' +
-        details('Read the batch instructions',t.mnist.system + '\n\n' + t.mnist.user);
+      host.innerHTML = details('Read the batch instructions',t.mnist.system + '\n\n' + t.mnist.user);
       return;
     }
     if (data.schema !== 'rush.judge-audit/1' || data.area !== 'Generative_AI' || data.n !== 200 ||
@@ -74,10 +93,9 @@
           r.correct !== r.caught + 100 - r.false_alarms) throw new Error('Incomplete check');
     }
     const rates = r => `${r.caught}% recall · ${r.false_alarms}% FPR`;
-    host.innerHTML = `<div class="ja-head"><div><span class="ui-kicker">Earlier GenAI checks · Gemini 3.1 panel</span>
-      <h3>What did the judge see?</h3></div>
+    host.innerHTML = `<div class="ja-head"><h3>What did the judge see?</h3>
       <select id="judgeReader" aria-label="Judge">${Object.entries(models).map(([id,label]) => `<option value="${id}">${label}</option>`).join('')}</select></div>
-      <p>Same 100 AI images and 100 real photos. Ten images per call on the standard APIs. Select a row to see the instructions and labels.</p>
+      <p>These checks led to the simple question above. Same 100 AI images and 100 real photos, ten per call on the standard APIs, with Gemini 3.1 Flash-Lite. Select a row to see the instructions and labels.</p>
       <div id="judgeRows" role="group" aria-label="Prompt comparisons"></div>
       <details id="judgePanel"><summary>How did the three judges vote together?</summary>
         <p>Two votes decide each label. The same 200 images were used throughout.</p>
@@ -87,7 +105,7 @@
       <p class="ja-guide">Higher recall catches more AI images. Lower false positive rate (FPR) protects real photos.</p>
       <label id="judgeOther"><span>More Luna checks</span><select id="judgeVariant"></select></label>
       <div id="judgeDetail" aria-live="polite"></div>
-      <div class="ja-links"><a href="${esc(url('luna-audit'))}" download>Scores and repeat (JSON)</a><a href="#lab-drafter">Inspect the drafter →</a></div>`;
+      <div class="ja-links"><a href="${esc(url('luna-audit'))}" download>Scores and repeat (JSON)</a></div>`;
     const q = s => host.querySelector(s);
     const reader = q('#judgeReader'), rows = q('#judgeRows'), extra = q('#judgeVariant');
     const fmt = n => count(n) ? n.toLocaleString('en-US') : 'Not recorded';
@@ -131,13 +149,13 @@
       q('#judgeOther').hidden = !!model;
       extra.innerHTML = '<option value="">Choose a check</option>' + keys(model).filter(k => !primary.includes(k))
         .map(k => `<option value="${k}">${labels[k]}</option>`).join('');
-      select('apply');
+      select('plain');
     }
     rows.addEventListener('click', e => {
       const b = e.target.closest('button[data-choice]');
       if (b) select(b.dataset.choice);
     });
-    extra.addEventListener('change', () => select(extra.value || 'apply'));
+    extra.addEventListener('change', () => select(extra.value || 'plain'));
     reader.addEventListener('change', draw);
     draw();
   }
@@ -147,15 +165,20 @@
     const host = document.createElement('section');
     host.id = 'judgeAudit';
     host.setAttribute('aria-label','Judge instructions');
-    host.textContent = 'Loading judge instructions…';
+    host.innerHTML = `<div id="judgeCurrent">Loading judge instructions…</div>
+      <details id="judgeEarlier"><summary>${demo === 'mnist' ? 'Prompt of the earlier digit runs' : 'Earlier prompt checks · December 21, 2026'}</summary><div></div></details>`;
     pane.prepend(host);
+    const now = host.querySelector('#judgeCurrent'), earlier = host.querySelector('#judgeEarlier');
+    const study = load(demo === 'mnist' ? 'digit-expanded' : 'cold-expanded').then(data => current(now, data))
+      .catch(() => { now.textContent = 'The current judge instructions could not be verified.'; });
     try {
       const [t, d] = await Promise.all([load('judge-prompts'), demo === 'genai' && load('luna-audit')]);
-      render(host, t, d);
-      host.dataset.ready = 'true';
+      render(earlier.lastElementChild, t, d);
     } catch {
-      host.textContent = 'Judge instructions could not be verified. The policy browser is still available below.';
+      earlier.lastElementChild.textContent = 'The earlier prompt checks could not be verified. The policy browser is still available below.';
     }
+    await study;
+    host.dataset.ready = 'true';
   }
   window.addEventListener('rush:judge-ready', start);
 })();

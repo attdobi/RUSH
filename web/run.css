@@ -355,6 +355,9 @@ html[data-theme] main #experiment #runTriggerModels select.local-reasoning-selec
 }
 #experiment #fableNote::before {content:'';position:absolute;left:14px;top:18px;width:7px;height:7px;border-radius:50%;background:currentColor}
 #experiment #fableNote .inline-link {color:inherit;font-weight:600}
+#experiment .experiment-config :is(.gate-note,.run-help) a {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}
+#experiment #run-launch > .gate-note[data-study-fixed] {margin-bottom:14px}
+#experiment #judgePromptSettings {margin-top:16px}
 #experiment .experiment-start-row {
   display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,210px) auto;gap:14px 16px;align-items:end;margin:0;padding:0;border:0;
 }

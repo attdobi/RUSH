@@ -18,6 +18,21 @@ The repository is public. Keep personal names, home folders, host names and mach
 6. Two notes that are only on open pull requests, not on `main`. [The tree versus graph story](https://github.com/attdobi/RUSH/blob/claude/project-thread-8i5h30/docs/tree-vs-graph-story.md) (PR 16) tells the round-one tests as one argument, with figures. [The impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm and `HANDOFF-ui-design-system.md` for the site.
 
+## Four agreed experiments · 22 December 2026
+
+The project owner approved four experiments, to be started from the site and run in this order. Spending on them may reach $60.
+
+1. **Baseline.** Three judges answer the simple question twice, and two Decisions models once, on 1,000 GenAI and 1,000 MNIST validation images.
+2. **Hidden rule.** Digits labeled by a rule the judges are not told, such as "flag 3, 5 and 8". The simple question cannot know the answer, so this tests whether learning works at all.
+3. **MNIST growth.** One graph and two trees, 400 training and 1,000 validation images.
+4. **GenAI growth.** The same on photos.
+
+**Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? For a fair answer, at the end all five models read the simple question, the final graph and the final tree on 1,000 final images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
+
+**Status.** Live since 18:39 UTC on 22 December (build `20261222-1839-191f`, code `5042feb`): the baseline study on the Run page, its audit trail and the spend split by agent and model. Its image sets and plans are in place. Not live: the other three studies, the reading of final graphs and trees by all five models, and the judges' label, confidence and reason in the tree drafter's input. These need a second release. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
+
+**At release,** put the plans and manifests from `scripts/build_large_validation.py` in the folder that holds `study.PLAN`, and the images in the data checkout. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder.
+
 ## MNIST trees enabled · 22 December 2026
 
 **Polishing handoff.** Start with **MNIST digits → Prompt lab → Tree**. The stable preview link is `?demo=mnist&tree=mnist-start#policy-tree`. Keep the diagram first and the selected details below. The preview is explicitly unscored. History stays accessible from the picker. Use [the tree protocol](docs/standard-growth.md#mnist-tree-growth) and [experiment status](EXPERIMENTS.md) when writing the results.
@@ -255,7 +270,7 @@ Written on 21 December. The [results report](docs/RESULTS-2026-12-22.md#what-we-
 5. **Better proposals:** the cue bank for the graph arm, and a drafter that reasons (`--drafter-effort high`).
 6. **Iterations and cycles as the owner described them:** 10 to 20 iterations of one or two rules each. Chaining runs from the last kept policy is off since 22 December. Still open: credit for each rule in a stack, and the primary driver per step on the site.
 7. **Solidify the logic:** the three accounting fixes (benchmark runs recorded as development, system score and gate counting different judges, one judge's failed call letting the other decide alone); a proposal funnel for the tree arms; Luna on the Responses API with cache breakpoints. Add an offline test for each fix.
-8. **More data:** 500 to 1,000 validation images need new images (about 19,000 unused GenAI source images; the owner's OK first). MNIST has 1,000 ready.
+8. **More data:** approved on 22 December. `scripts/build_large_validation.py` draws 1,000 validation and 1,000 final images per dataset.
 9. Review the remaining narrative and figures from PRs 10, 12 and 16 against the integrated code.
 10. Keep `test200` locked until the end.
 
@@ -333,6 +348,15 @@ Claude thread "Write technical docs and experiment results", branch `claude/proj
 - **Left.** A few tools still name 3.1 Flash-Lite, for example the default in `scripts/run_kg_subgraph.py` and the usage examples at the top of `scripts/run_experiment.py`. The site thread has those. The next studies are the recommendations in the results report.
 
 A separate Claude thread is checking and polishing the site.
+
+- **2026-12-22, Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, launch password.** Every `POST` now needs a launch password that the server reads from `RUSH_LAUNCH_CODE` (12 characters or more). It is checked once in `handle_api`, before any route, so a new route is covered without extra code. With no password set, runs and changes are off. The page asks once and keeps the password in memory only. Tests set a test password in `tests/conftest.py`, and `test_every_post_needs_the_launch_code` walks every address. This is live since 17:43 UTC on 22 December, build `20261222-1743-38d4`. **Only the owner sets the password. Never put it in a file, a pull request or a chat.** Left: opening the insights of an unscored run still scores it without a password (no cost), and the site polish continues on this branch.
+
+- **2026-12-22, Claude (cloud thread "Continue policy learning experiments"), branch `claude/project-thread-whtpy4`, agreed studies.** Built the four-experiment plan's first part, on top of PR 44. New: `pipeline/experiment/spend.py`, `scripts/build_large_validation.py`, `scripts/run_study.py`, `scripts/studies.json`, `pipeline/web/studies.py`. The graph worker gained `--k-max 0` (score the start only), `--start-readings` and `--max-cost-usd`. The image script was tried on the real source images without saving anything. Left: the Run page control, the release, then the other three studies.
+- **2026-12-22, Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, site polish and the baseline's audit trail.** On top of the launch password and the agreed studies. The Run page has an "Agreed studies" block with the Start button, one results table per dataset, spending by agent and model, and **What ran**: a link to each run record and its images, the image split and list fingerprints, the code version, and every answer of the direct readings (`GET /api/studies/readings/<id>`, validation images of listed studies only). Every graph and tree record shows its spending (`pipeline/web/run_spend.py` rebuilds it for older ones, `scripts/build_study_runs.py` writes `web/study-runs.json`). The Prompt lab opens on `v0.0`, 3.5 Flash-Lite is the default Gemini judge, protected benchmark images are out of the public Review queue, and layout faults from 320 to 1366 pixels are fixed.
+  - **A release is not a checkout.** It carries `policy-graph/<dataset>/v0.0` beside its code, so read versions through `policy_diff._version_dir`. It names its public commit in `RUSH_CODE_COMMIT`, and `pipeline/code_version.py` puts that on each study record. Rehearse the assembled release, not only the repository: that is how the missing `v0.0` was found.
+  - **Final claims need fresh images.** 83 GenAI and 22 MNIST benchmark images were readable in the Review queue before this change.
+  - **Live** since 18:39 UTC on 22 December, build `20261222-1839-191f`, code `5042feb`. Checked on the public site at 390 and 1440 pixels for both datasets, with read requests only. No launch password is set yet, so nothing can start from the page. A study started on the host goes through the same job registry as the button, so the page shows it as running.
+  - Left: the results of the baseline on Findings once it has run, the site side of the other three studies, and a second release for them.
 
 ### 22 December 2026 · Priors and fundamental rules, updated with the results
 
