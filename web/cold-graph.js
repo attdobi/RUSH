@@ -2,8 +2,8 @@
 (() => {
   'use strict';
   const id = window.rushActiveDemo?.()?.id;
-  const mount = document.getElementById('labRun');
-  if (!mount || !['mnist','genai'].includes(id)) return;
+  const host = document.getElementById('coldGraph');
+  if (!host || !['mnist','genai'].includes(id)) return;
   const src = new URL(document.currentScript.src), digits = id === 'mnist';
   const files = digits ? ['digit-expanded','digit-start'] : ['cold-expanded','cold-wide','cold-start'];
   const labels = ['Majority vote', 'GPT-6 Luna (low)', 'Gemini 3.5 Flash-Lite', 'Haiku 5.5 (low)'];
@@ -21,10 +21,6 @@
       throw new Error('Unexpected data');
     return r;
   };
-  const host = document.createElement('section');
-  host.id = 'coldGraph';
-  host.setAttribute('aria-label','Learning a graph from scratch');
-  mount.before(host);
   const heading = digits ? 'MNIST' : 'GenAI';
   const panel = rows => rows.find(r=>r.model==='panel');
   const rates = r => `${pct(r.recall)} recall · ${pct(r.fpr)} FPR`;
@@ -109,7 +105,7 @@
         ${instructions('Drafter',r.prompts.writer)}
         <a href="${esc(link(file))}" download>Download results (JSON)</a>
       </details>
-      <h4 class="cg-history">Earlier graph explorer</h4>`;
+      <p><a href="#lab-graph">Open the graph explorer →</a></p>`;
     if (expanded) trainingView(area.querySelector('#cgTraining'),r);
     const picker = area.querySelector('#cgJudge');
     function draw() {
@@ -154,5 +150,5 @@
     picker.addEventListener('change',()=>show(runs[+picker.value],available[+picker.value].file));
     show(runs[0],available[0].file);
     host.dataset.ready='true';
-  }).catch(()=>{host.textContent='The cold-start record is unavailable. Earlier graphs are below.';});
+  }).catch(()=>{host.textContent='This study record is unavailable.';});
 })();

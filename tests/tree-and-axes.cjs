@@ -53,7 +53,7 @@ async function selectNodes(page, dataset, width) {
       treeX: Math.round(box.x), treeY: Math.round(box.y) };
   };
   const before = await page.evaluate(readPosition);
-  if (width === 390 && dataset === 'mnist') assert.ok(before.left > 0, 'Exercise the panned tree');
+  if (width === 390 && dataset === 'mnist') assert.equal(before.left, 0, 'The initial digit tree fits on a phone');
   for (const kind of ['leaf', 'question', 'leaf', 'question']) {
     const point = await page.evaluate(kind => {
       const visible = [...document.querySelectorAll('#policy-tree #tvSvg g.tv-node.kind-' + kind)]
@@ -93,6 +93,7 @@ async function adjustAxes(page, width, demo, view, scope) {
   await page.goto(origin + '/web/?demo=' + demo + run + '#' + view, {waitUntil:'load'});
   const root = page.locator(scope);
   const at = q => root.locator(q).first();
+  if (view==='lab-history' && !await page.locator('#runTimeline').evaluate(el=>el.open)) await page.locator('#runTimeline > summary').click();
   const panel = at('.audit-scale');
   await at('.audit-hit').waitFor();
   if (demo === 'genai') assert.equal(await page.locator('.digit-matrix').count(), 0);
@@ -159,6 +160,7 @@ async function adjustAxes(page, width, demo, view, scope) {
 // Run 13 is a validation example with two mistakes and several undecided votes.
 async function checkDigits(page, view, scope) {
   await page.goto(origin + '/web/?demo=mnist&run=exp-20261220T210144-9cc0f1#' + view);
+  if (view==='lab-history' && !await page.locator('#runTimeline').evaluate(el=>el.open)) await page.locator('#runTimeline > summary').click();
   const chart = page.locator(scope);
   const matrix = chart.locator('.digit-matrix');
   const grid = matrix.locator('.dm-grid');

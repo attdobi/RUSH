@@ -58,24 +58,28 @@ async function setup({demo='genai', search='', data=fixture()} = {}) {
   const calls = [], mounted = [];
   const document = {
     currentScript:{src:'https://example.org/web/tree-study.js?v=sample'},
-    createElement:() => host, getElementById:() => ({before:el => mounted.push(el.id)})
+    createElement:() => host, getElementById:id => {
+      assert.equal(id,'treeReportMount');
+      return {appendChild:el => mounted.push(el.id)};
+    }
   };
   const window = {rushActiveDemo:() => ({id:demo}),location:{search}};
   runInNewContext(script,{window,document,URL,fetch:async(url,options) => {
     calls.push([url,options.mode]); return {ok:true,json:async() => data};
   }});
   await new Promise(resolve => setImmediate(resolve));
-  return {calls, mounted, host, report, detail, trial, stage, controls};
+  return {calls, mounted, host, report, detail, trial, stage, controls, study:await window.rushTreeStudy};
 }
 
-test('tree study is read-only, dataset-specific, and preserves legacy deep links', async () => {
+test('tree study stays in Findings, including when the lab initially opens a specific tree', async () => {
   assert.deepEqual((await setup({demo:'mnist'})).mounted,[]);
-  assert.deepEqual((await setup({search:'?demo=genai&tree=example'})).calls,[]);
+  assert.deepEqual((await setup({search:'?demo=genai&tree=example'})).mounted,['treeStudy']);
   const {calls,mounted,host,report} = await setup();
   assert.deepEqual(calls,[['https://example.org/web/tree-study.json?v=sample','same-origin']]);
   assert.deepEqual(mounted,['treeStudy']);
   assert.equal(host.dataset.ready,'true');
-  assert.match(host.innerHTML,/Earlier tree explorer/);
+  assert.doesNotMatch(host.innerHTML,/Earlier tree explorer/);
+  assert.match(report.innerHTML,/demo=genai&amp;tree=example-tree-a#policy-tree/);
   assert.match(report.innerHTML,/\$0\.0456 estimated training cost/);
   assert.match(report.innerHTML,/download>Download results/);
   assert.match(report.innerHTML,/75%/);
@@ -140,4 +144,43 @@ test('a separate first-split comparison shows both sampling methods and stays wi
   assert.doesNotMatch(report.innerHTML,/data-ts-method|final-read|new-scan/);
   assert.match(detail.innerHTML,/without an API call/);
   assert.match(report.innerHTML,/\$0\.0000/);
+});
+
+function treeModel(area='Generative_AI') {
+  const script = readFileSync(join(__dirname,'../web/tree-view.js'),'utf8');
+  const scope = {
+    document:{getElementById:()=>({}),createElement:()=>({getContext:()=>null})},
+    window:{rushActiveDemo:()=>({policyGraph:{area}})}
+  };
+  runInNewContext(script.replace('window.rushTreeView = {','window.rushTreeView = {studyTrees,firstSplitGeometry,'), scope);
+  return scope.window.rushTreeView;
+}
+
+test('the picker draws every retained split from the recorded topology, including both sampling trials', async () => {
+  const data = JSON.parse(readFileSync(join(__dirname,'../web/tree-study.json'),'utf8'));
+  const {study}=await setup({data});
+  const view = treeModel();
+  const items = view.studyTrees(study);
+  assert.equal(treeModel('MNIST_Digits').studyTrees(study).length,0);
+  assert.equal(items.length,6);
+  const [luna, gemini] = study.runs;
+  const first = items.find(item=>!item.method && item.tree.questions);
+  assert.equal(first.id,luna.experiment_id);
+  assert.equal(first.tree.depth,1);
+  assert.equal(first.tree.root.provenance.cycle,3);
+  assert.equal(items.find(item=>item.id===gemini.experiment_id).tree.depth,0);
+  for (const record of [luna, ...luna.sampling.arms]) {
+    const {tree} = items.find(item=>item.id===record.experiment_id);
+    assert.equal(tree.root.question,record.nodes.find(n=>n.id==='r').question);
+    assert.equal(tree.root.yes.label,record.nodes.find(n=>n.id==='r.y').label);
+    assert.equal(tree.root.no.label,record.nodes.find(n=>n.id==='r.n').label);
+    const layout=view.firstSplitGeometry(tree,270);
+    assert.equal(layout.nodes[0].lines.join(' '),tree.root.question);
+    assert.ok(layout.nodes.every(n=>n.x-n.w/2>=0 && n.x+n.w/2<=layout.width && n.y-n.h/2>0 && n.y+n.h/2<=layout.height));
+    assert.ok(layout.nodes[1].x+layout.nodes[1].w/2<layout.nodes[2].x-layout.nodes[2].w/2);
+    assert.equal(layout.links.length,2);
+    view.state.folded.add('r');
+    assert.equal(view.firstSplitGeometry(tree,270).nodes.length,1);
+    view.state.folded.clear();
+  }
 });

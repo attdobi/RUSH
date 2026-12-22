@@ -67,7 +67,7 @@ test('published aggregates reconcile with every public first screen without priv
   for (const [demo, study] of [['genai', require('../web/cold-expanded.json')],
     ['mnist', require('../web/digit-expanded.json')]]) {
     const d = report[demo];
-    assert.deepEqual(Object.keys(d).sort(), ['all', 'at25', 'at50', 'run', 'steps']);
+    assert.deepEqual(Object.keys(d).sort(), ['all', 'at25', 'at50', 'coverage', 'run', 'steps']);
     assert.equal(d.run, study.run_number);
     assert.equal(d.steps.length, 5);
     assert.equal(d.all.length, 3);
@@ -93,4 +93,14 @@ test('published aggregates reconcile with every public first screen without priv
       for (const k of Object.keys(group)) assert.equal(group[k], sum(d.steps.map(s => s.bins[index]), k));
     }
   }
+});
+
+test('evidence counts match the training mistakes and attachments', () => {
+  for (const d of [report.genai,report.mnist]) {
+    const c=d.coverage;
+    assert.equal(c.misses,d.all.reduce((n,b)=>n+b.n-b.correct,0));
+    assert.ok(c.shownErrors<=c.misses && c.unanimous<=c.misses && c.lowest20<=c.misses);
+  }
+  assert.deepEqual(report.genai.coverage,{misses:7, unanimous:4, lowest20:3, shownErrors:7});
+  assert.deepEqual(report.mnist.coverage,{misses:5, unanimous:1, lowest20:3, shownErrors:5});
 });

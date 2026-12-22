@@ -158,7 +158,13 @@
       }
     ],
     "at25": 0,
-    "at50": 0
+    "at50": 0,
+    "coverage": {
+      "misses": 7,
+      "unanimous": 4,
+      "lowest20": 3,
+      "shownErrors": 7
+    }
   },
   "mnist": {
     "run": 15,
@@ -318,6 +324,12 @@
       }
     ],
     "at25": 1,
-    "at50": 0
+    "at50": 0,
+    "coverage": {
+      "misses": 5,
+      "unanimous": 1,
+      "lowest20": 3,
+      "shownErrors": 5
+    }
   }
 }

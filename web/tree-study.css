@@ -1,4 +1,5 @@
-#policyEvolution:not([data-lab-mode="tree"]) #treeStudy {display:none}
+#treeReportMount {min-width:0;scroll-margin-top:110px}
+#treeReportMount:empty {display:none}
 #treeStudy {min-width:0;overflow-wrap:anywhere;color:var(--text);font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums}
 #treeStudy .ts-heading {display:flex;gap:10px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 #treeStudy h3 {margin:5px 0;font-size:clamp(21px,2.8vw,27px);line-height:1.2;letter-spacing:-.025em}
@@ -15,10 +16,10 @@
 #treeStudy .ts-tree button[aria-pressed=true] {border-color:var(--selected);background:var(--active);color:var(--nav-ink)}
 #treeStudy :is(button,summary,a):focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
 #treeStudy .ts-pair {display:grid;gap:20px;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start;margin:18px 0}
-#experiment #treeStudy table {display:table;border-collapse:collapse;table-layout:fixed;width:100%;background:transparent;border:0;box-shadow:none}
-#experiment #treeStudy table :is(th,td) {background:transparent;text-align:right;color:var(--text);padding:7px 0;border-bottom:1px solid var(--line);font:600 15px/1.35 var(--font-sans);font-variant-numeric:tabular-nums;letter-spacing:normal;text-transform:none;white-space:normal}
-#experiment #treeStudy table th {width:29%;color:var(--muted)}
-#experiment #treeStudy table th:first-child {text-align:left;width:42%;font-weight:500}
+#treeReportMount #treeStudy table {display:table;border-collapse:collapse;table-layout:fixed;width:100%;background:transparent;border:0;box-shadow:none}
+#treeReportMount #treeStudy table :is(th,td) {background:transparent;text-align:right;color:var(--text);padding:7px 0;border-bottom:1px solid var(--line);font:600 15px/1.35 var(--font-sans);font-variant-numeric:tabular-nums;letter-spacing:normal;text-transform:none;white-space:normal}
+#treeReportMount #treeStudy table th {width:29%;color:var(--muted)}
+#treeReportMount #treeStudy table th:first-child {text-align:left;width:42%;font-weight:500}
 #treeStudy #tsStage {min-width:0}
 #treeStudy .ts-scroll {overflow:auto;max-height:350px;border:1px solid var(--line);border-radius:12px;background:var(--well)}
 #treeStudy .ts-tree {width:max-content;margin:auto;display:flex;align-items:center;padding:9px}
@@ -46,13 +47,12 @@
 #treeStudy li {margin-bottom:12px}
 #treeStudy li small {display:block;margin-top:3px;color:var(--muted);font-size:14px}
 #treeStudy .ts-sampling {margin-top:20px;padding-block:16px 0;border-top:1px solid var(--line);max-width:76ch}
-#experiment #treeStudy .ts-sampling table {margin:10px 0;max-width:520px}
-#treeStudy .ts-archive {margin:20px 0 12px;border-top:1px solid var(--line);padding-top:18px}
+#treeReportMount #treeStudy .ts-sampling table {margin:10px 0;max-width:520px}
 @media(max-width:820px) {
   #treeStudy .ts-pair {grid-template-columns:minmax(0,1fr);gap:14px}
   #treeStudy .ts-scroll {max-height:45vh}
 }
 @media(max-width:360px) {
-  #experiment #treeStudy table :is(th,td) {font-size:14px}
+  #treeReportMount #treeStudy table :is(th,td) {font-size:14px}
   #treeStudy .ts-switch button {font-size:13px}
 }

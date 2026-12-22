@@ -34,9 +34,9 @@
 
   const enabledButtons = () => [...modeBar.querySelectorAll('[data-policy-mode]:not([hidden])')];
   const MODES = enabledButtons().map(button => button.dataset.policyMode);
-  const MODE_HASH = { graph: '#lab', drafter: '#lab-drafter', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-history', prompt: '#lab-prompt' };
+  const MODE_HASH = { graph: '#lab', drafter: '#lab-drafter', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-traces', prompt: '#lab-prompt' };
   // #prompt-lab is the address the sandbox had in the prototype it came from.
-  const HASH_MODE = { '#lab-drafter': 'drafter', '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
+  const HASH_MODE = { '#lab-drafter': 'drafter', '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-traces': 'history', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
   // The knowledge graph has two views of its own (graph-explorer.js): the graph and the records.
   // The address of the retired Explore view opens the graph.
   const GRAPH_VIEW = { '#lab-graph': 'map', '#lab-explore': 'map', '#lab-records': 'records' };
@@ -88,6 +88,7 @@
     const mode = modeForHash(hash);
     if (!mode) return;
     setMode(mode, { hash: false });
+    if (hash === '#lab-audit' && byId('runTimeline')) byId('runTimeline').open = true;
     if (GRAPH_VIEW[hash]) window.rushGraphExplorer?.setMode(GRAPH_VIEW[hash], { hash: false });
     if (hash === '#provenance' && provenance) provenance.open = true;
     const part = Boolean(HASH_MODE[hash]);

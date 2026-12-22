@@ -417,8 +417,8 @@
       `<option value="${i}">${esc(label(r))}</option>`).join('')}</select></label>` : `<span>Historical · ${esc(label(runs[0]))}</span>`;
     card.innerHTML = `<div class="apo-meta">${menu}<a href="${esc(report.href)}">Aggregate data (JSON)</a></div>
       <h3 id="apo-title">Did editing the knowledge graph improve the score?</h3>
-      <p><a href="#lab-graph">${digits ? 'MNIST runs 14 and 15 · Proposed rules and digit errors' : 'GenAI runs 19–21 · Proposed rules and validation results'} →</a></p>
-      ${digits ? '' : '<p><a href="#policy-tree">Compare the learned trees and low-confidence examples →</a></p><p><a href="#lab-prompt">Compare Gemini versions and inspect the simple base prompt →</a></p>'}
+      <p><a href="#coldGraph">${digits ? 'MNIST runs 14 and 15 · Proposed rules and digit errors' : 'GenAI runs 19–21 · Proposed rules and validation results'} →</a></p>
+      ${digits ? '' : '<p><a href="#treeReportMount">Compare the learned trees and low-confidence examples →</a></p><p><a href="#briefStudy">Compare Gemini versions and inspect the simple base prompt →</a></p>'}
       <div class="apo-results" aria-live="polite">${scores(runs[0])}</div>
       ${development(data.development)}
       ${treeMemo(data.tree)}${treeMemo(data.tree_with_feedback, true)}`;

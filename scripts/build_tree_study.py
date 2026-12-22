@@ -104,6 +104,11 @@ def summary_step(cycle, fit, gate):
     return item
 
 
+def published_nodes(tree):
+    """Publish only the actual topology, question and leaf prediction, including one-step trials."""
+    return [dict(id=i, label=v.label if v.is_leaf else None, question=v.question) for i,v in tree.nodes.items()]
+
+
 class Audit:
     def __init__(self, home, data):
         self.home, self.data = home, data
@@ -212,7 +217,7 @@ class Audit:
         direct, a = self.replay(direct_id)
         tree, steps, info = self.training(growth_id, 4, REVIEWED[name][0])
         final, b = self.replay(final_id, tree)
-        nodes = [dict(id=i, label=v.label if v.is_leaf else None, question=v.question) for i,v in tree.nodes.items()]
+        nodes = published_nodes(tree)
         fixed = sum(a[i] != y == b[i] for i,y in self.gate.items())
         lost = sum(a[i] == y != b[i] for i,y in self.gate.items())
         scan = self.home / ("scores-" + name)
@@ -234,7 +239,7 @@ class Audit:
             if sub.n_questions:
                 details["final_id"] = trials[j+2]
                 details["final"], _ = self.replay(trials[j+2], sub)
-            arms.append(dict(method=method, step=trial[0], n=len(selected),
+            arms.append(dict(method=method, step=trial[0], nodes=published_nodes(sub), n=len(selected),
                              mean_confidence=round(math.fsum(max(scores[i],1-scores[i]) for i in selected)/len(selected),6),
                              errors=sum((scores[i] >= .5) != (self.fit[i] == POS) for i in selected), **details))
         return dict(model=model, direct_id=direct_id, final_id=final_id, direct_question=question().text,

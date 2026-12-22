@@ -36,6 +36,8 @@
     expandedCycles: new Set(),
     detailCache: {},       // proposal_id -> diffs payload
     anchorCache: {},       // train_run_id -> misalignment records
+    // Loading the ledger is not a request to display its older graph.
+    followRun: false,
     followedVersion: null, // KG auto-follow bookkeeping
     kgCycleK: null,        // KG cycle stepper: which k the graph is showing
     kgManual: false,       // true once the SME steps the graph by hand
@@ -116,12 +118,20 @@
     }
     function route() {
       const anchor = location.hash.slice(1);
+      const inArchive = ['rule-study','kg-growth','focused-batches','findings-versus'].includes(anchor) ||
+        Boolean(anchor && document.getElementById(anchor)?.closest('#historicalFindings'));
+      const inStudy = ['studyNotes','treeReportMount','treeStudy','briefStudy','coldGraph','studyResults','evidenceReview'].includes(anchor);
+      if (inArchive) $('#historicalFindings').open=true;
+      if (inStudy && !['studyResults','evidenceReview'].includes(anchor)) $('#studyNotes').open=true;
       const view = !anchor || anchor.startsWith('about-') ? 'about' :
-        (anchor === 'rule-study' || anchor === 'kg-growth' || anchor === 'focused-batches') ? 'findings' :
+        (inStudy || inArchive) ? 'findings' :
         (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
       applyView(view);
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
       else if (view === 'loop') document.getElementById(anchor)?.scrollIntoView();
+      else if (inStudy || inArchive) requestAnimationFrame(() => {
+        if (location.hash === '#' + anchor) document.getElementById(anchor)?.scrollIntoView({block:'start'});
+      });
       keepFocus();
     }
     const go = (view, button) => {
@@ -997,7 +1007,10 @@
     }
     // A link with ?run=<id> (from the Findings section) opens that run once, on the first load.
     if (askedRun !== null) {
-      if (state.list.some((e) => e.experiment_id === askedRun)) select.value = askedRun;
+      if (state.list.some((e) => e.experiment_id === askedRun)) {
+        select.value = askedRun;
+        state.followRun = true;
+      }
       askedRun = null;
     }
     // A page opened at #run-history (a Findings link, a bookmark) lands on the run once it is drawn.
@@ -1008,6 +1021,7 @@
       const started = state.list.find((e) => e.run_number === state.pendingRunNumber);
       if (started) {
         select.value = started.experiment_id;
+        state.followRun = true;
         state.pendingRunNumber = null;
         state.kgManual = false;
         state.kgCycleK = null;
@@ -1100,7 +1114,7 @@
     // accepted version while a run is live. Manual chip-stepping pauses this
     // for the run.
     const exp = state.current;
-    if (!exp || state.kgManual) return;
+    if (!exp || state.kgManual || !state.followRun) return;
     const cycles = (exp.cycles || []).filter((c) => typeof c.k === 'number' && c.status !== 'open');
     const version = cycles.length
       ? versionInForceAfter(cycles, state.kgCycleK ?? cycles[cycles.length - 1].k)
@@ -3670,6 +3684,7 @@
     const growthLink = $('#growthRunLink');
     if (growthLink) growthLink.hidden = activeDemoId() !== 'genai';
     $('#experimentSelect').addEventListener('change', (event) => {
+      state.followRun = true;
       state.expandedCycles.clear();
       state.ledgerPanes.clear();
       setRunBusy(true);
@@ -3679,6 +3694,9 @@
       state.renderSigs = {};
       state.jobToken = null;  // the live card re-discovers the job for the newly selected run
       loadDetail(event.target.value);
+    });
+    $('#policyGraphVersion')?.addEventListener('change', event => {
+      if (event.bubbles) state.followRun = false;
     });
     $('#experimentRefresh').addEventListener('click', () => {
       state.renderSigs = {};
@@ -3777,9 +3795,11 @@
     let html;
     if (found) {
       const otherRun = selected && found.exp.experiment_id !== selected.experiment_id;
+      const start = found.exp.base_version;
+      const seed = start === 'v0.1' ? 'Handwritten v0.1' : start ? 'Start '+esc(start) : '';
       const detail = found.exp.gate_mode === 'off' ? ' · gate off' : '';
       html = `<span class="ui-chip ${otherRun ? 'ui-chip--warm' : 'ui-chip--good'}">Run #${esc(found.exp.run_number)}</span>`
-        + `<span>Kept ${esc(version)} at step ${esc(found.cycle.k)}${detail}</span>`;
+        + `<span>${seed ? seed+' → ' : ''}Kept ${esc(version)} at step ${esc(found.cycle.k)}${detail}</span>`;
     } else if (startOf) {
       const unchanged = selected?.current_version === version && selected.base_version === version;
       const status = unchanged ? `Run #${esc(selected.run_number)} kept no edits${selected.status === 'running' ? ' yet' : ''}`
