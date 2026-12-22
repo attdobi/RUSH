@@ -234,8 +234,13 @@ class TreeConfig:
     #     (answers are cached, so each is asked once per image and judge); the
     #     drafter sees their scores at the leaf and examples they miss.
     #     Needs candidate_batching "per_image".
+    #   training_screen "on": the check a graph draft passes before the gate
+    #     (exp.screen_draft_rule). A question cannot be chosen if, on the
+    #     training images seen so far, it breaks more than it fixes or moves
+    #     recall or FPR past the tolerance. The step's next draft sees why.
     shortcut_check: str = "off"
     question_bank: tuple[str, ...] = ()
+    training_screen: str = "off"
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -303,6 +308,8 @@ class TreeConfig:
             raise ValueError("screen_min_yes must be >= 0 and screen_min_agreement in [0, 1]")
         if self.shortcut_check not in SHORTCUT_CHECK_MODES:
             raise ValueError(f"shortcut_check must be one of {SHORTCUT_CHECK_MODES}")
+        if self.training_screen not in ("off", "on"):
+            raise ValueError("training_screen must be off or on")
         if len(self.question_bank) > MAX_QUESTION_BANK:
             raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
         if self.gate_shape not in ("alone", "shared"):
@@ -1363,6 +1370,7 @@ class TreeCrank:
     def _attempt_split(
         self, leaf_id: str, members: Sequence[growth.Sample], *, k: int, j: int,
         tried: list[str], carried: list[tuple[str, str, frozenset]] | None = None,
+        seen: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Draft, test and gate one split at ``leaf_id``.
 
@@ -1372,9 +1380,11 @@ class TreeCrank:
         and their chance test runs only on the samples added since (they were
         picked as the best near miss on the old ones). On return the list
         holds this attempt's near misses (or nothing, if the leaf was split).
+        ``seen`` is every training image so far, for ``training_screen``.
         """
         carried = carried if carried is not None else []
         cfg = self.config
+        screened = cfg.training_screen == "on"
         tree = self.tree
         leaf = tree.node(leaf_id)
         counts = Counter(s.truth for s in members)
@@ -1437,6 +1447,15 @@ class TreeCrank:
                     "reader's answer separately for branch size."
                 ),
             }
+            if screened:
+                gate_context["training_check"] = (
+                    "Before validation, the tree with your question is scored on every "
+                    "training image seen so far. It must fix more images than it breaks and "
+                    "keep recall and FPR within the same tolerances. previous_attempts gives "
+                    "the result for each question of this step (good_ids and bad_ids name the "
+                    "shown examples it fixed and broke). After a failed check, keep what the "
+                    "question fixed and narrow what it broke."
+                )
         per_image = cfg.candidate_batching == "per_image"
         record["example_ids"] = [e["image_id"] for e in examples]
         images = self._example_images(examples)
@@ -1533,6 +1552,8 @@ class TreeCrank:
                     "question": ev.question, "gain": ev.gain,
                     "yes_class_counts": ev.counts_yes, "no_class_counts": ev.counts_no,
                     "router_agreement": ev.router_agreement,
+                    **({"training_check": self._training_check(
+                        ev, seen, shown=record["example_ids"])} if screened else {}),
                 }
                 for ev in (self._score(q, r, leaf_id, members, n_candidates=1, alpha=0.0, k=k)
                            for q, r in tested)
@@ -1593,6 +1614,11 @@ class TreeCrank:
                     ev.reject_reason = (failed if ev.valid or not ev.reject_reason
                                         else f"{failed}; {ev.reject_reason}")
                     ev.valid = False
+        if screened:
+            for ev in evals:
+                check = ev.extra["training_check"] = self._training_check(ev, seen)
+                if ev.valid and not check["pass"]:
+                    ev.valid, ev.reject_reason = False, f"training check: {check['reason']}"
         for question, _ in bank_tests:
             self._bank_seen[(leaf_id, question)] = frozenset(pairs)
         record["candidates"] = [ev.to_dict() for ev in evals]
@@ -1851,6 +1877,27 @@ class TreeCrank:
             alpha=alpha, n_candidates=n_candidates, n_permutations=cfg.permutations,
             seed=f"{cfg.seed}:{k}", rationale=rationale, test_members=test_members,
         )
+
+    def _training_check(self, ev: growth.SplitEval, seen: Sequence[str], *,
+                        shown: Sequence[str] | None = None) -> dict[str, Any]:
+        """The graph drafter's training check, for the tree with this split.
+
+        No call is made. A split changes only the images at its leaf, and those
+        have answered the question. ``shown`` keeps only those image ids.
+        """
+        cfg = self.config
+        before, after = (
+            growth.votes_from_decisions(self._decide(tree, seen)[1])
+            for tree in (self.tree, growth.apply_split(self.tree, ev, version="draft")))
+        out = exp.screen_draft_rule(
+            exp.gate_comparison(before, after, {i: self.truth[i] for i in seen},
+                                task=self.task, basis=cfg.gate_basis),
+            rel_tol=cfg.gate_rel_tol, abs_tol=cfg.gate_abs_tol, min_items=cfg.gate_min_items,
+            recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol)
+        if shown is not None:
+            for key in ("good_ids", "bad_ids"):
+                out[key] = [i for i in out[key] if i in shown]
+        return out
 
     # ------------------------------------------------------------------
     # Final readouts (validation is unlocked only here)
@@ -2122,7 +2169,7 @@ class TreeCrank:
                     attempt = self._attempt_split(
                         leaf_id, by_leaf[leaf_id], k=k, j=j,
                         tried=tried_by_leaf.setdefault(leaf_id, []),
-                        carried=carried_by_leaf.setdefault(leaf_id, []),
+                        carried=carried_by_leaf.setdefault(leaf_id, []), seen=fit_seen,
                     )
                     cycle["splits"].append(attempt)
                     if attempt["status"] == "accepted":

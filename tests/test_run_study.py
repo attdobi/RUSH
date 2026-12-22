@@ -359,6 +359,7 @@ def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
             assert (g.k_max, g.batch_n, g.seed) == (t.k_max, t.batch_n, t.seed)
             assert g.draft_attempts == t.refine_rounds + 1 and t.candidates == 1 and not t.carry_over
             assert g.screen_scope == "seen" and g.drafter_feedback == t.drafter_feedback == "on"
+            assert g.draft_screen == t.training_screen == "on"
             assert g.aligned_mode == t.examples_mode == "contrast"
             # A lone judge that gives one answer to everything must not be left out.
             assert g.compliance_deweight == "off"
