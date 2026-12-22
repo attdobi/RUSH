@@ -18,12 +18,33 @@
   let data = null, message = '', timer = 0, starting = false;
   // The reading on screen: {id, study, stopped, run, error, every, shown, reader}.
   let reading = null;
+  // Everything on record, added up when the reader asks: {spend} or {error}.
+  let allTime = null;
 
-  // One limit covers every paid run on this server, the studies included.
+  // The one place for spending in total. One limit covers every paid run on this server, the
+  // studies included.
   function dayHtml() {
-    const { spent_usd: spent, limit_usd: limit } = data.day;
-    return `<div class="study-day"><p><b>${window.rushSpend.money(spent, 1)}</b> spent today. All paid runs share a limit of ${dollars(limit)} a day.</p>
-      <span class="spend-bar" aria-hidden="true"><i style="width:${Math.min(100, (spent / limit) * 100).toFixed(1)}%"></i></span></div>`;
+    const { spent_usd: spent, limit_usd: limit, spend } = data.day;
+    const fold = (key, title, inner) => `<details><summary data-keep="${key}">${title}</summary>${inner}</details>`;
+    const split = (block, title) => window.rushSpend.html([block], { title });
+    return `<section class="study-day" aria-label="Spending in total">
+      <p><b>${window.rushSpend.money(spent, 1)}</b> spent today. All paid runs share a limit of ${dollars(limit)} a day.</p>
+      <span class="spend-bar" aria-hidden="true"><i style="width:${Math.min(100, (spent / limit) * 100).toFixed(1)}%"></i></span>
+      ${spent ? fold('today', 'Today, by agent and model', split(spend, 'Today')) : ''}
+      ${fold('all-time', 'All time, both datasets', allTime?.spend ? split(allTime.spend, 'Every run on record')
+    : `<p class="spend-note" role="status">${esc(allTime?.error || 'Adding up every run…')}</p>`)}</section>`;
+  }
+
+  async function addUp() {
+    if (allTime && !allTime.error) return;
+    allTime = {};
+    render();
+    try {
+      allTime = await window.rushApiGetJson('/api/spending');
+    } catch {
+      allTime = { error: 'The runs could not be added up. Close this and open it again to retry.' };
+    }
+    render();
   }
 
   // Parts that belong together share a heading, such as one hidden rule.
@@ -209,6 +230,9 @@
       host.querySelector(`[data-reading="${id}"]`)?.focus();
     }
   });
+  host.addEventListener('toggle', ({ target }) => {
+    if (target.open && target.firstElementChild?.dataset.keep === 'all-time') addUp();
+  }, true);
   host.addEventListener('change', (event) => {
     if (!event.target.closest('[data-reading-reader]')) return;
     Object.assign(reading, { reader: event.target.value, shown: PAGE });

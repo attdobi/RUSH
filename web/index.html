@@ -462,6 +462,7 @@
         <button id="experimentRefresh" type="button">Refresh</button>
         <span id="experimentStatusLine" class="status-line" role="status" aria-live="polite"></span>
       </div>
+      <p data-runs-elsewhere hidden></p>
       <div id="runBaseline" data-run-block hidden></div>
       <div id="experimentSummary" class="experiment-summary">
         <div class="hx-skeleton" role="status" aria-label="Loading runs">
@@ -572,6 +573,7 @@
           <p class="lab-run-note" id="labRunNote" role="status"></p>
           <a class="lab-run-link" href="#run-history">Run results <span aria-hidden="true">→</span></a>
         </div>
+        <p data-runs-elsewhere hidden></p>
         <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's iterations"></div>
         <section id="lab-history" class="lab-pane" aria-labelledby="labAuditTitle labHistoryTitle" hidden>
           <div id="labAudit" class="audit"></div>
@@ -640,6 +642,7 @@
         <button id="summaryRefresh" type="button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5l1.7-2M20 20v-4.5h-4.5"/></svg>Refresh</button>
         <span id="summaryStatusLine" class="status-line" role="status"></span>
       </div>
+      <p data-runs-elsewhere hidden></p>
       <div id="summaryCycleCard" class="experiment-summary"></div>
       <div id="summaryTable"></div>
     </section>
@@ -663,7 +666,7 @@
         <p class="eyebrow">Benchmarks</p>
         <h2>Earlier benchmark scores</h2>
         <p>This is the archive of early runs, scored by macro F1 before and after their edits. The benchmark images changed between runs, so read each row on its own. Later studies report recall and false positive rate on validation images and keep the benchmark sealed.</p>
-        <p><a class="inline-link" href="#findings">See the current results in Findings →</a></p>
+        <p><a class="inline-link" href="#findings">See the current results in Findings →</a> <a class="inline-link" href="#allRuns">See every run →</a></p>
       </div>
       <div class="run-controls results-toolbar" aria-label="Benchmark controls">
         <span id="benchmarksStatusLine" class="status-line" role="status"></span>

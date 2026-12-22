@@ -106,11 +106,47 @@ def test_todays_spending_stands_next_to_its_limit_and_ends_the_day(web_server, p
         studies._spent_since.cache_clear()
         return _request(web_server, "GET", "/api/studies")[1]["day"]
 
-    assert paid(now - timedelta(days=2), 50) == dict(spent_usd=0, limit_usd=60, reached=False)
-    assert paid(now, 1.5) == dict(spent_usd=1.5, limit_usd=60, reached=False)
+    def shown(day):
+        return [day[key] for key in ("spent_usd", "limit_usd", "reached")]
+
+    assert shown(paid(now - timedelta(days=2), 50)) == [0, 60, False]
+    day = paid(now, 1.5)
+    assert shown(day) == [1.5, 60, False]
+    assert [(r["role"], r["model_id"], r["calls"], r["cost_usd"]) for r in day["spend"]["rows"]] == [("judge", "x/one", 1, 1.5)]
     assert paid(now + timedelta(seconds=1), 58.46)["reached"] is True
     assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "day_limit"
     assert not launched
+
+
+def test_all_time_spending_adds_older_runs_and_published_ones_once(web_server, tmp_path):  # noqa: F811
+    def total():
+        studies._spent_since.cache_clear()
+        status, body = _request(web_server, "GET", "/api/spending")
+        assert status == 200
+        return body["spend"]
+
+    def write(path, value):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value))
+
+    def block(usd):
+        return dict(schema=1, total_usd=usd, unattributed_usd=0, rows=[dict(
+            step=2, role="drafter", stage="training", model_id="x/two", calls=1, input_tokens=5, output_tokens=5, cost_usd=usd)])
+
+    before = total()
+    write(tmp_path / "data/runs/20260701T000000-abcdef12/run_manifest.json", dict(
+        finished_at="now", cost=dict(per_model={"x/one": dict(total_cost_usd=2, physical_requests=4)})))
+    # An early run whose record holds a dollar that no call explains.
+    write(tmp_path / "data/experiments/exp-20260701T000000-aaaaaa/experiment.json", dict(
+        cost_usd_total=3, cycles=[dict(k=0, test_run_id="20260701T000000-abcdef12")]))
+    write(tmp_path / "web/study-runs.json", dict(
+        runs=[dict(experiment_id="exp-20261221T000000-bbbbbb", spend=block(5)),
+              dict(experiment_id="exp-20260701T000000-aaaaaa", spend=block(100))],
+        trees=[dict(runs=[dict(experiment_id="texp-20261221T000000-cccccc", spend=block(.5))])]))
+    after = total()
+    assert [round(after[key] - before[key], 6) for key in ("total_usd", "unattributed_usd")] == [8.5, 1]
+    assert [(r["role"], r["step"], r["calls"], r["cost_usd"]) for r in after["rows"] if r["model_id"].startswith("x/")] == [
+        ("judge", 0, 4, 2), ("drafter", 0, 2, 5.5)]
 
 
 def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  # noqa: F811

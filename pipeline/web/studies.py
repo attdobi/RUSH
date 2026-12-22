@@ -1,7 +1,7 @@
 """Agreed studies that start from the site. The server owns every setting."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -9,17 +9,19 @@ import re
 from typing import Any
 
 from pipeline import experiment as exp
-from pipeline.experiment.spend import spent_since
+from pipeline.experiment.spend import Spend, spent_since
 from pipeline.experiment.split_plan import load_split_plan
 from pipeline.scoring._common import labeler_id_for
 from pipeline.scoring.tasks import task_for_area
 
 from . import run_registry, study as standard
 from ._safety import APIError
+from .run_spend import run_spend
 
 _STUDY_ID = re.compile(r"study-\d{8}T\d{6}-[0-9a-f]{6}")
 # The worker starts no step with less than this left for the day.
 _MIN_LEFT_USD = 0.05
+_FIRST_RUN = datetime(2026, 1, 1, tzinfo=timezone.utc)
 # What a direct reading shows. Everything else in its files stays private.
 _READING_FIELDS = (
     "run_id", "status", "started_at", "finished_at", "git_commit", "area", "api", "provider_model",
@@ -75,21 +77,51 @@ def _resumable(study: dict[str, Any], found: list[dict[str, Any]]) -> str | None
     return newest["study_id"] if newest and newest["status"] == "stopped" else None
 
 
-@lru_cache(maxsize=1)
-def _spent_since(data: Path, start: datetime, _minute: int) -> float:
-    return spent_since(data, start).split_usd
+def _totals(*blocks: dict[str, Any], total_usd: float | None = None) -> dict[str, Any]:
+    """One spend block with a row for each agent and model. The steps of single runs are left out."""
+    spend = Spend()
+    for block in blocks:
+        for row in block["rows"]:
+            spend.add(**{**row, "step": 0, "stage": "start"})
+    return spend.block(total_usd)
 
 
-def today(repo_root: Path) -> dict[str, float]:
+@lru_cache(maxsize=2)
+def _spent_since(data: Path, start: datetime, _asked: int) -> dict[str, Any]:
+    return _totals(spent_since(data, start).block())
+
+
+def today(repo_root: Path) -> dict[str, Any]:
     """What all paid runs on this computer cost since its midnight, and what they may cost in a day.
 
     The page that follows a study asks every few seconds, so this is counted once a minute.
     """
     now = datetime.now().astimezone()
-    spent = _spent_since(Path(repo_root) / "data", now.replace(hour=0, minute=0, second=0, microsecond=0),
+    spend = _spent_since(Path(repo_root) / "data", now.replace(hour=0, minute=0, second=0, microsecond=0),
                          int(now.timestamp() // 60))
     limit = min(study["cap_usd"] for study in definitions())
-    return {"spent_usd": round(spent, 6), "limit_usd": limit, "reached": limit - spent < _MIN_LEFT_USD}
+    return {"spent_usd": spend["total_usd"], "limit_usd": limit, "spend": spend,
+            "reached": limit - spend["total_usd"] < _MIN_LEFT_USD}
+
+
+def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
+    """Everything on record for all datasets, counted at most every ten minutes.
+
+    Older studies ran in other checkouts. Their totals come from the published list.
+    """
+    data = Path(repo_root) / "data"
+    here = _spent_since(data, _FIRST_RUN, int(datetime.now().timestamp() // 600))
+    published = _json(Path(web_root) / "study-runs.json")
+    runs = [*published.get("runs", []), *(run for study in published.get("trees", []) for run in study["runs"])]
+    elsewhere = [run["spend"] for run in runs
+                 if not any((data / kind / run["experiment_id"]).is_dir() for kind in ("experiments", "tree-experiments"))]
+    # The first runs recorded a total only, without the model behind each cent.
+    unsplit = sum((run_spend(repo_root, path.parent, _json(path)) or {}).get("unattributed_usd", 0)
+                  for pattern in ("experiments/exp-*/experiment.json", "tree-experiments/texp-*/experiment.json",
+                                  "tree-forests/fexp-*/forest.json")
+                  for path in data.glob(pattern))
+    return {"spend": _totals(here, *elsewhere, total_usd=unsplit + sum(
+        block["total_usd"] for block in (here, *elsewhere)))}
 
 
 def overview(repo_root: Path, registry: Any) -> dict[str, Any]:

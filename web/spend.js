@@ -5,8 +5,9 @@
   'use strict';
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  // A decider answers one question at a time, on its own or in a tree.
   const ROLES = {
-    judge: 'Judges', router: 'Decisions models', drafter: 'Drafter',
+    judge: 'Judges', router: 'Deciders', drafter: 'Drafter',
     gate_reviewer: 'Gate reviewer', merge: 'Tree merge'
   };
   const roleName = (role) => ROLES[role] || String(role || 'Other').replace(/_/g, ' ');

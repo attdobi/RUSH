@@ -35,7 +35,8 @@ async function page(answer, { code = 'typed', demo = 'genai', readings = {} } = 
     events[type]({ target: { value, closest: (wanted) => (wanted === selector ? { dataset } : null) } });
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { host, posts, asked, click: send('click'), pick: send('change') };
+  const toggle = async (target) => { events.toggle({ target }); await new Promise((resolve) => setImmediate(resolve)); };
+  return { host, posts, asked, click: send('click'), pick: send('change'), toggle };
 }
 
 test('a ready study states its cost and starts with the study name alone', async () => {
@@ -70,6 +71,19 @@ test('a step that started again keeps its first try, with its cost and record', 
   assert.match(host.innerHTML, /run by [^,]*code version <code>aaaaaaa<\/code><\/a>, continued Dec 22, [^<]* by [^,]*code version <code>bbbbbbb<\/code>/);
   assert.match(host.innerHTML, /Read twice<\/b><span>Done · \$1\.20<\/span>/);
   assert.match(host.innerHTML, /An earlier try stopped · \$0\.74<\/span><a href="\?area=Generative_AI&run=exp-1#run-history">/);
+});
+
+test('spending is split by agent and model for today, and for all time when asked', async () => {
+  const day = { spent_usd: 1.5, limit_usd: 60, reached: false, spend };
+  const readings = { '/api/spending': { spend: { ...spend, total_usd: 90.25 } } };
+  const { host, toggle } = await page({ running: false, day, studies: [study], records: [] }, { readings });
+  assert.match(host.innerHTML, /Today, by agent and model<\/summary><div class="spend"><h4>Today <span>\$1\.50<\/span>/);
+  assert.match(host.innerHTML, /<b>Judges<\/b><span>\$1\.50 · 100%/);
+  assert.match(host.innerHTML, /All time, both datasets<\/summary><p[^>]*>Adding up every run…/);
+  await toggle({ open: true, firstElementChild: { dataset: { keep: 'today' } } });
+  assert.doesNotMatch(host.innerHTML, /90\.25/);
+  await toggle({ open: true, firstElementChild: { dataset: { keep: 'all-time' } } });
+  assert.match(host.innerHTML, /<h4>Every run on record <span>\$90\.25<\/span>/);
 });
 
 test('closing the password dialog spends nothing', async () => {

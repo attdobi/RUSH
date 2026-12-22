@@ -11,10 +11,15 @@ body[data-rush-task] #experiment .experiment-config {display:none}
 #experiment #agreedStudies h3 {font:650 17px/1.35 var(--font-sans);letter-spacing:-.01em}
 #experiment #agreedStudies h4 {font:650 15px/1.4 var(--font-sans);letter-spacing:-.01em}
 #experiment #agreedStudies .spend h4 {margin-bottom:10px}
+#experiment #agreedStudies .spend .spend-note {margin-top:16px}
 #experiment #agreedStudies :is(header p,.study-card p,.study-card ol) {color:var(--muted);font-size:15px}
 #experiment #agreedStudies ol {padding-left:20px}
-#experiment .study-day {display:grid;gap:8px;max-width:440px;margin-bottom:4px}
-#experiment .study-day .spend-bar {display:block}
+#experiment .study-day {display:grid;gap:8px;margin-bottom:4px}
+#experiment .study-day > .spend-bar {display:block;max-width:440px}
+#experiment .study-day summary {width:fit-content;color:var(--action);font-weight:600}
+#experiment .study-day details[open] > summary {margin-bottom:10px}
+#experiment .study-day details[open] {padding:14px 18px 18px;border-radius:var(--r-md);background:var(--well)}
+#experiment .study-day details .spend-bar {background:var(--line)}
 #experiment .study-card {display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,auto);gap:16px 32px;align-items:center;padding:16px 18px;border-radius:var(--r-md);background:var(--well)}
 #experiment .study-card > div:first-child {display:grid;gap:6px;max-width:72ch}
 #experiment .study-card summary {width:fit-content;color:var(--action);font-weight:600}
