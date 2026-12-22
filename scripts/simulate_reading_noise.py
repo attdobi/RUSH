@@ -19,7 +19,7 @@ import argparse
 from collections import Counter
 from functools import partial
 import math
-from multiprocessing import Pool
+from multiprocessing import get_context
 from pathlib import Path
 import sys
 
@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs", type=int, default=400, help="Made-up runs per number (default 400).")
     args = ap.parse_args(argv)
     seeds = range(args.runs)
-    with Pool() as pool:
+    with get_context("spawn").Pool() as pool:
         print("Repaired, broken | kept a rule: majority, only what repeats | better, and better, not proven: "
               "one reading, five readings")
         for effect in EFFECTS:
