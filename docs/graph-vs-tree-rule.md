@@ -68,7 +68,7 @@ Labels follow a rule the judges are not told. The simple question, "Should this 
 - **Same instructions.** Both drafters read the same description of the task. Neither has to name a digit pair, and neither is barred from asking which digit it is.
 - **Images.** Each rule gets 200 training, 200 validation and 200 final digits that nothing has used. Half of each set is flagged. For the second rule, only the thinnest and thickest 15% of each digit are used, so anyone can see the difference.
 - **Runs.** One graph and one tree per rule, both read by Luna, in 5 steps of 40 with up to 3 drafts each.
-- **Learned** means "better" than the simple question on the 200 final images, by the conditions above. Each rule is judged by itself.
+- **Learned** means more of the 200 final images right than with the simple question, with p ≤ 0.05 after the same correction. The recall and FPR intervals are reported but not required, because 100 unflagged images are too few to rule out a slip of 0.03. **Solved** means at least 180 of 200 right. Each rule is judged by itself.
 - **Expected difficulty of the second rule.** "Flag 3, 5 and 8" alone would flag 40% of the other images, far beyond the 0.03 tolerance. The gate can only keep a rule that includes the strokes. A failure here may come from this gate and not from the graph or the tree.
 
 [`build_hidden_rule.py`](../scripts/build_hidden_rule.py) draws the images. [`start_flag.py`](../pipeline/experiment/start_flag.py) holds the question and the instructions.

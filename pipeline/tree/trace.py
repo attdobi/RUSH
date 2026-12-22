@@ -64,6 +64,12 @@ def _prediction(t: Mapping[str, Any], *, soft: bool = False) -> str:
     return _UNANSWERED if label in (None, "", ABSTAIN) else str(label)
 
 
+def hard_label(row: Mapping[str, Any]) -> str | None:
+    """The label of a finished walk, or None if any question went unanswered."""
+    label = _prediction(row)
+    return None if label == _UNANSWERED else label
+
+
 def _round(value: float | None, digits: int = 6) -> float | None:
     return None if value is None else round(float(value), digits)
 

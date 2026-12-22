@@ -33,7 +33,9 @@ The project owner approved four experiments, to be started from the site and run
 
 **Built on this branch, not live:** the shared start for the matched graph and tree (`--root-answers`), the judges' label, confidence and reason in the tree drafter's input (`--judge-evidence`), the graph draft check on all training images seen so far (`--screen-scope seen`), and the hidden-rule task (area `Flagged_Digits`, images from `scripts/build_hidden_rule.py`).
 
-**Not built yet:** the study steps that run these together, the final reading by all five models and the cutoff control.
+The final reading by all five models with the verdicts and the cutoff control is `scripts/run_final_reading.py`, rehearsed offline from start to end.
+
+**Not built yet:** the study steps that run these together, and the site's view of them.
 
 **Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Priors and hypotheses: thread "Write priors and fundamental rules tech doc". Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
@@ -377,7 +379,7 @@ Claude Duet reviewed the plan at commit `9258e25`, read only. Its verdict: the b
 | 1. The graph learned from three judges and the trees from Decisions models, so a final reading could not separate the method from the reader | One graph and one tree on GenAI with Luna (low) as the only reader, starting from the same answers. The three-judge graph and the Decisions trees still run, as secondary results. MNIST is descriptive | Shared start built. The study that runs the pair is not |
 | 2. Write the verdict rule first | [The rule](docs/graph-vs-tree-rule.md) and `pipeline/experiment/verdict.py`. One change from the proposal: all three tests are two-sided, so a loss is judged as strictly as a win | Done |
 | 3. A 40-image batch holds about 1.4 panel mistakes, so a useful graph rule rarely passes its training check | Graph drafts are checked on every training image seen so far, as tree drafts are | Built (`--screen-scope seen`) |
-| 4. A tree could win only by flagging more | The simple question is also scored with a cutoff tuned on training images | Not built |
+| 4. A tree could win only by flagging more | The simple question is also scored with a cutoff tuned on training images | Built (`scripts/run_final_reading.py --tune-votes`) |
 | 5. In the hidden-rule test, the graph writer must name one digit pair and the tree writer may not ask which digit it is | Both get the same instructions without either limit, half of the images are flagged, and a second rule has an exception | Built (area `Flagged_Digits`) |
 | 6. Unequal tries | Three drafts of one idea per step for each, with the same evidence, feedback and cap | Evidence built. The settings go into the study |
 

@@ -54,6 +54,29 @@ def pick_binary_cut(scores: Sequence[float], positives: Sequence[bool]) -> float
     return best_cut(cuts, correct)
 
 
+def pick_recall_fpr_cut(scores: Sequence[float], positives: Sequence[bool]) -> float:
+    """The cut with the largest recall minus false positive rate for score >= cut.
+
+    Of several equally good cuts, take the one closest to the plain 0.5.
+    Compares exact counts, as ``best_cut`` does.
+    """
+    if len(scores) != len(positives):
+        raise ValueError("scores and labels differ in length")
+    if not all(map(is_probability, scores)):
+        raise ValueError("score must be a finite probability")
+    n_positive = sum(positives)
+    n_negative = len(positives) - n_positive
+    if not n_positive or not n_negative:
+        raise ValueError("both classes are needed to tune a cutoff")
+
+    def gain(cut: float) -> int:
+        caught = sum(p for s, p in zip(scores, positives) if s >= cut)
+        alarms = sum(not p for s, p in zip(scores, positives) if s >= cut)
+        return caught * n_negative - alarms * n_positive
+
+    return min({0.5, *scores}, key=lambda cut: (-gain(cut), abs(cut - 0.5), cut))
+
+
 def pick_cut(scores: Sequence[float], truths: Sequence[str], task: ScoringTask) -> float | None:
     """Apply the same rule to a task with a named positive class."""
     if task.positive_class is None:

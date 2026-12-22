@@ -923,6 +923,8 @@ class TreeCrank:
         for image_id in image_ids:
             key = self.images[image_id].key
             for model_id in self.config.models:
+                if (image_id, model_id) not in self._root_answers:
+                    continue
                 answer, probability = self._root_answers[image_id, model_id]
                 for target in targets:
                     if not target.has(key, str(root.question_id), model_id):

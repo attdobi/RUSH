@@ -146,7 +146,7 @@ def graph_passes(state: Mapping[str, Any]) -> list[tuple[str, int, str]]:
     return [(run_id, k, stage) for run_id, (k, stage) in found.items()]
 
 
-def _judge_rows(run_dir: Path) -> list[dict[str, Any]]:
+def judge_rows(run_dir: Path) -> list[dict[str, Any]]:
     """One row per judge for a labeling pass, from its summary when it finished."""
     manifest = _read_json(run_dir / "run_manifest.json")
     per_model = (manifest.get("cost") or {}).get("per_model") or {}
@@ -178,7 +178,7 @@ def graph_spend(experiment_dir: Path, runs_dir: Path,
     state = _read_json(experiment_dir / "experiment.json") if state is None else state
     spend = Spend()
     for run_id, step, stage in graph_passes(state):
-        for row in _judge_rows(runs_dir / run_id):
+        for row in judge_rows(runs_dir / run_id):
             spend.add(step=step, stage=stage, role="judge", **row)
     for row in _read_jsonl(experiment_dir / "costs.jsonl"):
         match = _AGENT_ROW.match(str(row.get("image_id") or ""))
@@ -189,6 +189,21 @@ def graph_spend(experiment_dir: Path, runs_dir: Path,
                   model_id=row.get("model_id") or "unknown",
                   **{key: row.get(key) for key in (*_TOKENS, "cost_usd")})
     return spend.block(state.get("cost_usd_total"))
+
+
+def direct_spend(folders: Iterable[Path], *, stage: str = "start") -> Spend:
+    """Direct readings by Decisions models, from their call logs.
+
+    The logs are complete even when the reading was canceled. These models are
+    the readers here, so their role is router, as in a tree.
+    """
+    spend = Spend()
+    for folder in folders:
+        for call in _read_jsonl(folder / "calls.jsonl"):
+            spend.add(step=0, stage=stage, role="router", model_id=call["api"],
+                      input_tokens=call.get("input_tokens"), cost_usd=call.get("cost_usd"),
+                      cached_input_tokens=call.get("cached_tokens"))
+    return spend
 
 
 def tree_stage(phase: str, k: int | None) -> str:

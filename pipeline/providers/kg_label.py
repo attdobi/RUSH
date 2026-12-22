@@ -22,24 +22,35 @@ def task_with_rules(question: str, rules: list[str]) -> str:
     return question if not rules else question + "\n\nRules\n" + "\n".join("- " + r for r in rules)
 
 
+def learned_rules(policy: str, area: str) -> list[str]:
+    """The decision text of every rule in a graph grown from ``v0.0``, in reading order."""
+    if area == "MNIST_Digits":
+        return _mnist_rules(policy)
+    if area == "Flagged_Digits":
+        from pipeline.experiment.start_flag import PREFIX, ROOT
+    else:
+        from pipeline.experiment.start_empty import ROOT
+
+        PREFIX = "GA"
+    return _grown_rules(policy, prefix=PREFIX, root=ROOT)
+
+
 def empty_start_prompt(policy: str) -> str:
     """Render only decision text, never graph headers, votes, labels or draft notes."""
-    from pipeline.experiment.start_empty import ROOT
-
-    return _grown_prompt(policy, prefix="GA", root=ROOT, question=(
+    return task_with_rules(
         "Is this image AI-generated (made by a generative image model) "
-        "rather than a real photograph?"))
+        "rather than a real photograph?", learned_rules(policy, "Generative_AI"))
 
 
 def flag_start_prompt(policy: str) -> str:
     """The hidden-rule test: its question, then the learned rules."""
-    from pipeline.experiment.start_flag import PREFIX, QUESTION, ROOT
+    from pipeline.experiment.start_flag import QUESTION
 
-    return _grown_prompt(policy, prefix=PREFIX, root=ROOT, question=QUESTION)
+    return task_with_rules(QUESTION, learned_rules(policy, "Flagged_Digits"))
 
 
-def _grown_prompt(policy: str, *, prefix: str, root: str, question: str) -> str:
-    """A yes/no question and the rules a graph learned under its one root."""
+def _grown_rules(policy: str, *, prefix: str, root: str) -> list[str]:
+    """The rules a graph for a yes/no question learned under its one root."""
     rules = []
     roots = 0
     for node in policy.strip().split("<!-- ")[1:]:
@@ -55,7 +66,7 @@ def _grown_prompt(policy: str, *, prefix: str, root: str, question: str) -> str:
         rules.append(rule)
     if roots != 1:
         raise ValueError("Missing task root")
-    return task_with_rules(question, rules)
+    return rules
 
 
 def prompt(policy: str) -> tuple[str, str]:
@@ -67,6 +78,10 @@ def prompt(policy: str) -> tuple[str, str]:
 
 def mnist_start_prompt(policy: str) -> str:
     """Keep the task and learned boundaries. Digit labels live in the output schema."""
+    return task_with_rules(MNIST_QUESTION, learned_rules(policy, "MNIST_Digits"))
+
+
+def _mnist_rules(policy: str) -> list[str]:
     from pipeline.experiment.start_digits import SEED
 
     if _MNIST_ROOT not in policy:
@@ -88,7 +103,7 @@ def mnist_start_prompt(policy: str) -> str:
         rules.append(rule)
     if "MD.root.md" not in seen:
         raise ValueError("Missing MNIST task root")
-    return task_with_rules(MNIST_QUESTION, rules)
+    return rules
 
 
 def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:

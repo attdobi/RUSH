@@ -913,6 +913,9 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
         if tree.area != args.area or tuple(tree.classes) != tuple(task.classes):
             raise ValueError(f"--init-tree is for {tree.area} with classes {list(tree.classes)}, "
                              f"expected {args.area} / {list(task.classes)}")
+        if args.k_max == 0:
+            # Nothing grows. The finished tree is only read, live or not.
+            return tree, "finished_tree"
         if not live:
             return tree, "supplied_tree"
         if tree.structure() != simple_tree().structure():
@@ -1075,7 +1078,9 @@ def main(argv: list[str] | None = None) -> int:
         from pipeline.tree import judge_votes
 
         try:
-            if boost_mode or start_kind != "simple_prompt":
+            reading = start_kind == "finished_tree"
+            if boost_mode or (
+                    init_tree.nodes[ROOT_ID].question != simple_binary_tree(area).nodes[ROOT_ID].question):
                 raise ValueError("needs a single tree that starts from the simple question")
             if args.judge_evidence:
                 evidence = judge_votes.drafter_evidence(
@@ -1083,7 +1088,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.root_answers:
                 first_answers = judge_votes.root_answers(
                     judge_votes.read_votes(args.root_answers, live=live),
-                    image_ids=planned, models=models, task=task)
+                    # A finished tree reads the gate images only. A judge that
+                    # left one unanswered is asked the first question again.
+                    image_ids=plan["gate_ids"] if reading else planned,
+                    models=models, task=task, complete=not reading)
         except (OSError, ValueError) as exc:
             print(f"{tag} judge votes: {exc}", file=sys.stderr)
             return 2

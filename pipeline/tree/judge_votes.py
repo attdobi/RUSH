@@ -63,12 +63,13 @@ def drafter_evidence(votes: Sequence[Mapping[str, Any]], fit_ids: Iterable[str]
 
 
 def root_answers(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str],
-                 models: Sequence[str], task: ScoringTask
+                 models: Sequence[str], task: ScoringTask, complete: bool = True
                  ) -> dict[tuple[str, str], tuple[str, float | None]]:
     """``{(image_id, judge): (yes or no, P(yes))}`` for the simple yes/no question.
 
     A judge reports confidence in the label it chose, so P(yes) is that
-    confidence for a yes and one minus it for a no.
+    confidence for a yes and one minus it for a no. ``complete`` refuses a
+    missing answer. Without it the tree asks that judge the question itself.
     """
     if task.positive_class is None or len(task.classes) != 2:
         raise ValueError("first answers from judge votes need a yes/no task")
@@ -85,9 +86,9 @@ def root_answers(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str]
             YES if yes else NO,
             None if confidence is None else round(confidence if yes else 1 - confidence, 6))
     wanted = {(i, m) for i in image_ids for m in models}
-    if missing := wanted - set(out):
+    if complete and (missing := wanted - set(out)):
         raise ValueError(f"{len(missing)} image(s) lack a first answer from the judge votes")
-    return {key: out[key] for key in wanted}
+    return {key: out[key] for key in wanted if key in out}
 
 
 __all__ = ["drafter_evidence", "read_votes", "root_answers"]
