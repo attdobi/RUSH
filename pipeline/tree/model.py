@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from pipeline.scoring._common import ABSTAIN
+
 SCHEMA = "rush-policy-tree/1"
 YES = "yes"
 NO = "no"
@@ -148,7 +150,7 @@ class PathStep:
     node_id: str
     question_id: str
     answer: str       # what the router said: digit or yes / no / unknown
-    branch: str       # the branch taken: digit or yes / no
+    branch: str       # the branch taken: digit or yes / no ("" if none was)
     defaulted: bool   # True when ``answer`` was unknown and the default applied
 
 
@@ -297,6 +299,12 @@ class DecisionTree:
             )
             node = self.nodes[child_id(node.node_id, branch)]
         return Decision(label=str(node.label), leaf_id=node.node_id, path=tuple(path))
+
+    def undecided(self) -> Decision:
+        """For an image whose digit question got no valid answer. No branch is
+        guessed, so it stays at the root, reaches no leaf and has no label."""
+        step = PathStep(ROOT_ID, str(self.nodes[ROOT_ID].question_id), UNKNOWN, "", True)
+        return Decision(label=ABSTAIN, leaf_id=ROOT_ID, path=(step,))
 
     def next_question(self, answers: Mapping[str, Any]) -> TreeNode | None:
         """The first question on this item's path that has NO recorded answer.

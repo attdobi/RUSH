@@ -67,7 +67,14 @@ from pipeline.tree.drafter import (
     build_question_messages,
     parse_candidates,
 )
-from pipeline.tree.model import ROOT_ID, Decision, DecisionTree, depth_of, normalize_question
+from pipeline.tree.model import (
+    ROOT_ID,
+    Decision,
+    DecisionTree,
+    TreeNode,
+    depth_of,
+    normalize_question,
+)
 from pipeline.web.demo_area import DIGIT_IMAGE_AREAS
 
 SCHEMA = "rush-tree-experiment/1"
@@ -846,6 +853,10 @@ class TreeCrank:
         own order (``asked_place`` is the tree question's place there), so it
         is read in the same kind of call at every step: the gate, its re-asks,
         new training images and any later readout.
+
+        A digit question without a valid answer is asked once more, and never
+        again after that. The image then stays undecided. The run ends when a
+        router leaves more images undecided than ``exp.allowed_unanswered``.
         """
         self._guard_roles(image_ids, phase)
         targets = list(stores) if stores else [store if store is not None else self.store]
@@ -859,16 +870,12 @@ class TreeCrank:
 
         def _queue_next(target: AnswerStore, image: ImageRef, router: Router) -> None:
             known = target.answers_for(image.key, router.model_id)
-            if root.options and root.question_id not in known:
+            if root.options and not self._digit_answered(root, image, router.model_id, target):
+                if target.tries(image.key, str(root.question_id), router.model_id) > 1:
+                    return
                 # Use the direct baseline call verbatim. A digit is a
                 # categorical choice and never shares a call with predicates.
                 questions = [Question(str(root.question_id), str(root.question), options=root.options)]
-            elif root.options and not valid_digit_answer(
-                    target.get(image.key, str(root.question_id), router.model_id),
-                    require_live=not self.config.dry_run):
-                # Drain the other in-flight calls and record their costs
-                # before failing this reading. Do not guess a branch.
-                return
             elif self.config.ask_scope == "tree":
                 need = [n for n in question_nodes if str(n.question_id) not in known]
                 seen: set[str] = set()
@@ -904,12 +911,18 @@ class TreeCrank:
             self._dispatch(jobs, phase=phase, k=k, store=job_stores, on_call=_after)
         if root.options:
             for target in targets:
-                for image_id in image_ids:
-                    for router in self.routers:
-                        row = target.get(self.images[image_id].key, str(root.question_id), router.model_id)
-                        if not valid_digit_answer(row, require_live=not self.config.dry_run):
-                            raise RouterFailing(f"{router.model_id} did not return a valid digit. "
-                                                "No score assigned to this incomplete reading.")
+                for router in self.routers:
+                    lost = sum(not self._digit_answered(root, self.images[i], router.model_id, target)
+                               for i in image_ids)
+                    if lost > exp.allowed_unanswered(len(image_ids)):
+                        raise RouterFailing(
+                            f"{router.model_id} did not return a valid digit for {lost} of "
+                            f"{len(image_ids)} images. No score assigned to this incomplete reading.")
+
+    def _digit_answered(self, root: TreeNode, image: ImageRef, model_id: str,
+                        store: AnswerStore) -> bool:
+        return valid_digit_answer(store.get(image.key, str(root.question_id), model_id),
+                                  require_live=not self.config.dry_run)
 
     def _put_root_answers(self, root: Any, image_ids: Sequence[str],
                           targets: Sequence[AnswerStore]) -> None:
@@ -1000,7 +1013,11 @@ class TreeCrank:
         store = store if store is not None else self.store
         samples = growth.make_samples(image_ids, self.config.models, self.truth)
         answers = answers_by_pair(store, [self.images[i] for i in image_ids], self.config.models)
-        return samples, growth.route(tree, samples, answers)
+        root = tree.node(ROOT_ID)
+        read = [s for s in samples if not root.options or self._digit_answered(
+            root, self.images[s.image_id], s.model_id, store)]
+        decided = growth.route(tree, read, answers)
+        return samples, {s.pair: decided.get(s.pair) or tree.undecided() for s in samples}
 
     def _metrics(self, decisions: Mapping[tuple[str, str], Decision],
                  image_ids: Sequence[str]) -> dict[str, dict[str, Any]]:

@@ -598,12 +598,6 @@ def _persist_agent_exchange(
     )
 
 
-# Images one judge may leave unanswered in a pass. More than this means that
-# something is wrong with the judge or the request.
-MAX_UNANSWERED_SHARE = 0.02
-MIN_UNANSWERED = 3
-
-
 def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None:
     """Reject incomplete or mismatched judge batches before they change a rule.
 
@@ -625,7 +619,7 @@ def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None
                 raise ValueError
             pairs.remove((vote["model_id"], vote["image_id"]))
         unanswered = Counter(model for model, _ in pairs)
-        allowed = max(MIN_UNANSWERED, MAX_UNANSWERED_SHARE * len(request["sample_ids"]))
+        allowed = exp.allowed_unanswered(len(request["sample_ids"]))
         if (len(pairs) != (result.get("errored_calls") or 0)
                 or any(n > allowed for n in unanswered.values())):
             raise ValueError

@@ -41,7 +41,7 @@ import json
 import re
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -246,6 +246,7 @@ class AnswerStore:
     def __init__(self, path: Path | str | None = None) -> None:
         self.path = Path(path) if path is not None else None
         self._rows: dict[tuple[str, str, str], Answer] = {}
+        self._tries: Counter[tuple[str, str, str]] = Counter()
         self._by_item: dict[tuple[str, str], dict[str, str]] = {}
         self._lock = threading.Lock()
         if self.path is not None and self.path.exists():
@@ -274,7 +275,9 @@ class AnswerStore:
                 fh.write(b"\n")
 
     def _index(self, answer: Answer) -> None:
-        self._rows[(answer.image_key, answer.question_id, answer.model_id)] = answer
+        key = (answer.image_key, answer.question_id, answer.model_id)
+        self._rows[key] = answer
+        self._tries[key] += 1
         self._by_item.setdefault((answer.image_key, answer.model_id), {})[
             answer.question_id
         ] = answer.answer
@@ -287,6 +290,10 @@ class AnswerStore:
 
     def has(self, image_key: str, question_id: str, model_id: str) -> bool:
         return (image_key, question_id, model_id) in self._rows
+
+    def tries(self, image_key: str, question_id: str, model_id: str) -> int:
+        """How many answers were logged for one question, failed ones included."""
+        return self._tries[image_key, question_id, model_id]
 
     def answers_for(self, image_key: str, model_id: str) -> dict[str, str]:
         """``{question_id: yes/no/digit/unknown}`` for one (image, router) pair."""

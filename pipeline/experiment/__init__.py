@@ -1010,6 +1010,15 @@ def load_truth_labels(
     }
 
 
+def allowed_unanswered(n_images: int) -> int:
+    """How many images of a reading one reader may leave unanswered.
+
+    A provider can refuse an image for good. The image stays in the set and
+    counts as wrong. More than this means that the reader or the request is broken.
+    """
+    return max(3, int(0.02 * n_images))
+
+
 def majority_over_readings(
     first: list[dict[str, Any]],
     repeats: list[list[dict[str, Any]]],
