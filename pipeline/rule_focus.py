@@ -29,7 +29,7 @@ REPLY = (
     'characters, stating the visible cue and its consequence. Exclude sample details, '
     'identifiers, model names, markup, scores and links from the summary.'
 )
-_NEW = (
+NEW_NODE_REPLY = (
     ' Alternatively, when the evidence calls for a new node, submit a single '
     '{"path":"name.md","change":"added","content":"complete new file"} inside '
     'files with the same top-level summary. Include all required YAML and explicit '
@@ -79,7 +79,7 @@ def focus_prompt(system: str, *, allow_add: bool = True) -> str:
     start = system.index("PROMPT BUDGET:")
     end = system.index("The policy must always demand", start)
     system = system[:start] + "Keep the policy concise and avoid duplicating rules. " + system[end:]
-    return system.replace(_BODY_REPLY, REPLY + _NEW)
+    return system.replace(_BODY_REPLY, REPLY + NEW_NODE_REPLY)
 
 
 def _object(pairs: list[tuple[str, object]]) -> dict:

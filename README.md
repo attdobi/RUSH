@@ -6,6 +6,12 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 [Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
 
+## Which prompt are the judges using?
+
+**Prompt Lab → Judge** compares the actual instructions, votes, false alarms and costs. **Prompt Lab → Drafter** explains the proposals and rejected changes from GenAI runs 14–16. The revised writer is an experimental option.
+
+New GenAI studies use the short KG instruction and one binary label per image. On 200 development images, three-judge recall rose from 70% to 94% with FPR at 1%. The same short prompt scored 91% recall and 3% FPR through the updated worker. The question alone got 95% and 4%. [Review the controls](docs/genai-judge-prompts.md) before attributing changes to policy learning. The graph stayed fixed and the protected benchmark stayed closed.
+
 ## Can a clearer policy help every reader?
 
 A better policy should define a boundary, remove ambiguity or fill a gap. Test that hypothesis for each human reviewer and each model. A panel can be unchanged even when one reader improves and another regresses. No new human outcomes were collected in this pilot.

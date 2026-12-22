@@ -31,6 +31,8 @@
   // own input and picker and must never change with the historical KG run.
   const batching = new URL('image-batching.json', current);
   batching.search = report.search;
+  const judgeAudit = new URL('luna-audit.json', current);
+  judgeAudit.search = report.search;
   const dollars = n => Number.isFinite(n) ? '$' + n.toFixed(4) : '—';
   const duration = n => Number.isFinite(n) ? num(Number(n.toFixed(1))) + ' s' : '—';
   const rate = (count, total) => Number.isFinite(count) && total > 0 ? pct(count / total) : '—';
@@ -102,6 +104,7 @@
     host.innerHTML = `<div class="batch-meta">GenAI · Development validation
       <a href="${esc(batching.href)}" download>Download results (JSON)</a></div>
       <h3 id="batching-title">10 or 20 images per API request?</h3>
+      <p>These runs used the detailed prompt. <a href="#lab-prompt">Compare the short prompt on the same images →</a></p>
       <p>Each judge saw the same ${num(data.n)} images in the same order. Each request included one copy of the knowledge graph ${esc(data.policy)}. The policy stayed fixed and the benchmark stayed closed.</p>
       ${data.takeaway ? `<p class="batch-takeaway">${esc(data.takeaway)}</p>` : ''}
       <div class="batch-meta"><label>Compare <select class="ui-field">${options}</select></label></div>
@@ -354,6 +357,7 @@
       ...(!digits && {repeatability: ['Rechecks and drafter images (JSON)', repeatability.href]}),
       ...(!digits && {schedules: ['KG training schedules and Haiku check (JSON)', schedules.href]}),
       apo: ['Policy edits and direct questions (JSON)', report.href],
+      ...(!digits && {judges: ['Three GenAI judges · Prompt and cache checks (JSON)', judgeAudit.href]}),
       ...(!digits && {batching: ['Images per API request (JSON)', batching.href]}),
       baseline: ['Zero-shot questions and tree scores', source + 'docs/zero-shot-baseline.md'],
       decisions: ['Decisions follow-up (JSON)', decisions.href]

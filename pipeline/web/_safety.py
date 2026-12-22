@@ -667,7 +667,21 @@ def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
             )
         return float(value)
 
+    prompt = payload.get("judge_prompt", "v0.1")
+    if prompt not in ("v0.1", "kg-label-v1"):
+        raise APIError(400, "validation_error", "Unknown judge prompt.", details={"field": "judge_prompt"})
+    if prompt == "kg-label-v1":
+        from . import study
+        models = payload.get("models")
+        if (normalize_policy_area(payload.get("area"), demo=payload.get("demo")) != "Generative_AI"
+                or not isinstance(models, list) or not models
+                or any(m not in (study.LUNA, study.GEMINI, study.HAIKU) for m in models)
+                or payload.get("label_cache") or payload.get("strategy") in ("impurity_focus", "top_gradient")):
+            raise APIError(400, "validation_error",
+                           "The short prompt needs GenAI, the study judges, fresh votes and a strategy independent of confidence and citations.",
+                           details={"field": "judge_prompt"})
     return {
+        **({"judge_prompt": prompt} if "judge_prompt" in payload else {}),
         **_experiment_provider_settings(payload, objective),
         "gate_objective": objective,
         "gate_recall_tol": tolerance("gate_recall_tol", exp.DEFAULT_GATE_RECALL_TOL),

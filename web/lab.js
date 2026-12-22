@@ -1,11 +1,12 @@
 // Prompt lab: the view that holds the policy the judges read.
 //
-// It has five parts, switched by the buttons in #policyMode:
+// It has up to six parts, switched by the buttons in #policyMode:
 //   graph    the knowledge graph (policy-graph.js) with the selected run's cycle stepper
 //   tree     the decision tree view (tree-view.js): trees that a run recorded
 //   sandbox  the learning sandbox (prompt-lab.js): a tree fitted in the page from synthetic examples
 //   history  the audit trail (audit.js): how each cycle of the selected run changed the policy and
 //            why, then what each accepted edit changed (experiment.js). Labelled "Audit".
+//   drafter  GenAI writer instructions and aggregate proposal outcomes (drafter.js)
 //   prompt   the compiled policy text of one version, and where the policy came from
 //
 // The lab has no section of its own. It is the policy block of the Run section, shown when the
@@ -31,14 +32,15 @@
     doc: glyph('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>')
   };
 
-  const MODES = ['graph', 'tree', 'sandbox', 'history', 'prompt'];
-  const MODE_HASH = { graph: '#lab', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-history', prompt: '#lab-prompt' };
+  const enabledButtons = () => [...modeBar.querySelectorAll('[data-policy-mode]:not([hidden])')];
+  const MODES = enabledButtons().map(button => button.dataset.policyMode);
+  const MODE_HASH = { graph: '#lab', drafter: '#lab-drafter', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-history', prompt: '#lab-prompt' };
   // #prompt-lab is the address the sandbox had in the prototype it came from.
-  const HASH_MODE = { '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
+  const HASH_MODE = { '#lab-drafter': 'drafter', '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
   // The knowledge graph has two views of its own (graph-explorer.js): the graph and the records.
   // The address of the retired Explore view opens the graph.
   const GRAPH_VIEW = { '#lab-graph': 'map', '#lab-explore': 'map', '#lab-records': 'records' };
-  const panes = { tree: byId('policy-tree'), sandbox: byId('lab-sandbox'), history: byId('lab-history'), prompt: byId('lab-prompt') };
+  const panes = { drafter: byId('lab-drafter'), tree: byId('policy-tree'), sandbox: byId('lab-sandbox'), history: byId('lab-history'), prompt: byId('lab-prompt') };
   const provenance = byId('provenance');
 
   const state = {
@@ -48,7 +50,7 @@
 
   const inLab = () => document.body.classList.contains('view-lab');
 
-  // ---- the five parts -------------------------------------------------------
+  // ---- the parts -------------------------------------------------------
 
   function setMode(mode, { hash = true } = {}) {
     if (!MODES.includes(mode)) mode = 'graph';
@@ -61,6 +63,7 @@
     Object.entries(panes).forEach(([name, pane]) => { if (pane) pane.hidden = name !== mode; });
     window.rushTreeView?.setActive(mode === 'tree');
     if (mode === 'prompt') showPrompt();
+    if (mode === 'drafter') window.rushDrafter?.show();
     if (hash && inLab() && location.hash !== MODE_HASH[mode]) history.replaceState(null, '', MODE_HASH[mode]);
   }
 
@@ -72,6 +75,7 @@
     if (target.closest('#policy-tree')) return 'tree';
     if (target.closest('#lab-sandbox')) return 'sandbox';
     if (target.closest('#lab-history')) return 'history';
+    if (target.closest('#lab-drafter')) return 'drafter';
     if (target.closest('#lab-prompt, #provenance')) return 'prompt';
     return target.closest('#policyEvolution') ? 'graph' : null;
   }
@@ -116,7 +120,7 @@
   // Arrow keys move along the switch, as in a tab list.
   modeBar.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const buttons = [...modeBar.querySelectorAll('[data-policy-mode]')];
+    const buttons = enabledButtons();
     const at = buttons.indexOf(document.activeElement);
     if (at < 0) return;
     event.preventDefault();
@@ -228,7 +232,7 @@
         <div class="lab-prompt-head">
           <div class="lab-prompt-heading">
             <h3 id="labPromptTitle">Compiled policy</h3>
-            <p>Every guideline file of one version, joined into the single document a judge labels from. Switch to the compressed render to read the shorter text sent to judges with Compress turned on.</p>
+            <p>Browse policy versions separately. Changing this version does not change the recorded checks above.</p>
           </div>
           <div class="lab-prompt-controls">
             <label class="lab-prompt-pick"><span class="ui-kicker">Version</span>
@@ -292,6 +296,7 @@
       button.toggleAttribute('data-copied', done);
       window.setTimeout(() => { label.textContent = 'Copy text'; button.removeAttribute('data-copied'); }, 1800);
     });
+    window.dispatchEvent(new Event('rush:judge-ready'));
   }
 
   function promptEmpty(title, body) {

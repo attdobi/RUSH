@@ -37,6 +37,8 @@ for (const [area, demo] of Object.entries(areas)) {
   const section = index[area];
   test(demo + ' summaries have matching sources', () => {
     const bySource = key => section.summaries.filter(r => r.source === key).flatMap(r => r.ids);
+    const check = JSON.parse(read('web/luna-audit.json'));
+    assert.deepEqual(bySource('judges'), area === check.area ? [check.release.run_id, ...check.passes.map(r => r.run_id)] : []);
     const controls = apo.runs.filter(r => r.area === area).map(r => r.plain_run_id);
     const pilots = [...apo.development, apo.tree, apo.tree_with_feedback]
       .filter(r => r.area === area).map(r => r.experiment_id);

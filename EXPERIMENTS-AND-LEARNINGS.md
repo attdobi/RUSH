@@ -4,6 +4,40 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## GenAI judge prompt audit · 21 December 2026
+
+[Findings and protocol](docs/genai-judge-prompts.md) · **Prompt Lab → Judge** · [Aggregate audit](web/luna-audit.json)
+
+With the same 200 development validation images and starting KG, majority recall / FPR moved from 70% / 1% with detailed instructions to 94% / 1% with the short prompt. The integrated worker repeat gave 91% / 3%. A question without a KG gave 95% / 4%. No new graph edits were scored. Only the prompt and response contract changed in the main comparison. The benchmark stayed closed. All 720 requests returned usable decisions, at an estimated $1.1870. Run IDs use UTC. The audit key selects the exact instructions in the [prompt source](scripts/luna_prompts.py).
+
+| Run ID | Key | Recall | FPR | Correct / 200 | USD |
+|---|---|---:|---:|---:|---:|
+| `20261222T005422-9c20cd06` | `direct` | 72% | 0% | 172 | 0.021968 |
+| `20261222T005422-85c32b55` | `plain` | 77% | 4% | 173 | 0.022060 |
+| `20261222T005422-06324ea1` | `compact_kg` | 78% | 3% | 175 | 0.024029 |
+| `20261222T005422-b8350d2c` | `standard` | 39% | 1% | 138 | 0.037777 |
+| `20261222T005422-957d5848` | `priors` | 47% | 3% | 144 | 0.039197 |
+| `20261222T005422-588b5f99` | `balanced` | 56% | 0% | 156 | 0.038769 |
+| `20261222T005741-f3bf617d` | `warm` | 39% | 1% | 138 | 0.038316 |
+| `20261222T005741-79b6fa30` | `cold` | 42% | 1% | 141 | 0.050610 |
+| `20261222T005741-ad3979ef` | `short_again` | 75% | 2% | 173 | 0.022006 |
+| `20261222T005741-1fb39035` | `kg_again` | 75% | 3% | 172 | 0.024362 |
+| `20261222T005741-9b9bd0bc` | `evidence` | 72% | 0% | 172 | 0.034145 |
+| `20261222T005741-e69a1188` | `reminder` | 54% | 1% | 153 | 0.039122 |
+| `20261222T005741-571bd441` | `last` | 78% | 3% | 175 | 0.024140 |
+| `20261222T005928-f43d27b5` | `gemini_plain` | 89% | 20% | 169 | 0.064733 |
+| `20261222T005928-a640744f` | `gemini_compact_kg` | 77% | 18% | 159 | 0.072000 |
+| `20261222T005928-83543789` | `gemini_standard` | 75% | 16% | 159 | 0.119394 |
+| `20261222T005928-56531f33` | `gemini_evidence` | 76% | 18% | 158 | 0.113881 |
+| `20261222T005928-cca8bf38` | `haiku_plain` | 99% | 3% | 196 | 0.023541 |
+| `20261222T005928-4b948db8` | `haiku_compact_kg` | 96% | 3% | 193 | 0.026190 |
+| `20261222T005928-676495c0` | `haiku_standard` | 80% | 3% | 177 | 0.059054 |
+| `20261222T005928-29488ed0` | `haiku_evidence` | 97% | 5% | 192 | 0.043039 |
+| `20261222T010047-47efdd52` | `apply` | 78% | 4% | 174 | 0.024440 |
+| `20261222T010047-9520cfd1` | `gemini_apply` | 84% | 21% | 163 | 0.071979 |
+| `20261222T010047-7b514eb1` | `haiku_apply` | 95% | 2% | 193 | 0.026933 |
+| `20261222T010746-9707e2b6` | Worker repeat · three judges, panel score | 91% | 3% | 188 | 0.125318 |
+
 ## GenAI mixed and focused training on 21 December 2026
 
 **[Mixed and focused GenAI training](docs/focused-batches.md)** · [Plot](docs/focused-batches.svg) · [Audit](web/focused-batches.json). Three of five focused batches produced a draft that passed training, compared with one of five mixed batches. All four drafts lost recall after rechecks and none reduced false alarms. Both runs kept v0.1. These are development results. The benchmark stayed closed.

@@ -29,7 +29,8 @@ def test_preset_plan(preset, batch, monkeypatch, tmp_path):
     assert args.test_n == 200 and args.test_mode == "fixed"
     assert args.drafter_context == "text_and_images"
     assert args.drafter_model == "openai/gpt-6.3-astra-medium"
-    assert args.policy_version == "v0.1" and args.strategy == "impurity_focus"
+    assert args.policy_version == "v0.1" and args.strategy == "majority_first"
+    assert args.judge_prompt == state["experiment_config"]["judge_prompt"] == "kg-label-v1"
     assert args.max_anchors == 10 and args.max_aligned_anchors == 5
     assert args.max_changes == args.draft_attempts == 1
     assert request["models"] == state["models"] == args.models.split(",") == [
@@ -45,7 +46,7 @@ def test_preset_plan(preset, batch, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("change", [
     {"area": "MNIST_Digits"}, {"seed": 43}, {"study_batch_n": 20.0}, {"study_batch_n": 10},
-    {"gate_mode": "off"}, {"test_mode": "resample"}, {"gate_objective": "macro_f1"},
+    {"judge_prompt": "v0.1"}, {"gate_mode": "off"}, {"test_mode": "resample"}, {"gate_objective": "macro_f1"},
     {"validation_final": True}, {"label_cache": True}, {"models": []}, {"batch_n": 40},
     {"models": [study.LUNA, study.GEMINI]},
     {"gate_fpr_tol": 0.05}, {"policy_version": "v9.2"}, {"holdout_final": "false"},
@@ -92,3 +93,19 @@ def test_number_reserved_by_a_summary_only_run(preset, tmp_path, monkeypatch):
     _, stats = handlers_experiment.handle_area_stats({"demo": ["genai"]})
     assert stats["next_run_number"] == experiment.next_run_number(tmp_path, "Generative_AI", also_count=args.count_runs_in) == 9
     assert str(archive) not in str(stats)
+
+
+def test_custom_template_version_is_pinned_for_worker_and_history(preset, monkeypatch, tmp_path):
+    registry = run_registry.RunRegistry(tmp_path)
+    monkeypatch.setattr(registry, "_spawn_and_monitor", lambda state, argv: state)
+    base = dict(area="Generative_AI", models=[study.LUNA, study.GEMINI], live=False)
+    for version in ("v0.1", "kg-label-v1"):
+        payload = _safety.validate_experiment_payload({**base, "judge_prompt": version})
+        result = registry.start_experiment_job(payload)
+        assert result["experiment_config"]["judge_prompt"] == version
+        assert parse_args(result["argv"][3:]).judge_prompt == version
+    for patch in (dict(judge_prompt="invented"), dict(strategy="impurity_focus"),
+                  dict(strategy="top_gradient"), dict(area="MNIST_Digits"), dict(label_cache=True),
+                  dict(models=[study.LUNA, "local/qwen3.8-27b"])):
+        with pytest.raises(_safety.APIError):
+            _safety.experiment_launch_settings({**base, "judge_prompt": "kg-label-v1", **patch})

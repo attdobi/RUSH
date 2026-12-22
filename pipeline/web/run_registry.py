@@ -635,6 +635,8 @@ class RunRegistry:
             "--concurrency",
             str(request["concurrency"]),
         ]
+        if request.get("judge_prompt") == "kg-label-v1":
+            argv.extend(["--judge-prompt", "kg-label-v1"])
         for archive in EXPERIMENT_ARCHIVES:
             argv.extend(["--count-runs-in", str(archive)])
         if "study_batch_n" in request:
@@ -712,7 +714,7 @@ class RunRegistry:
                 for key in (
                     "seed", "k_max", "batch_n", "study_batch_n", "test_n", "max_changes",
                     "images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups",
-                    "single_rule", "drafter_images",
+                    "single_rule", "drafter_images", "judge_prompt",
                     "max_anchors", "max_aligned_anchors", "epsilon",
                     "gate_objective", "gate_recall_tol", "gate_fpr_tol",
                     "gate_model", "gate_mode", "gate_persona", "drafter_model",

@@ -159,8 +159,8 @@ class LabelResponse:
     l2_label: str
     justification: str
     confidence: float | None
-    difficulty: str
-    is_boundary: bool
+    difficulty: str | None  # None when the prompt asks only for a label.
+    is_boundary: bool | None
     raw_provider_payload: dict[str, Any]
     error: str | None
     latency_ms: int

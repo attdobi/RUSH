@@ -186,6 +186,8 @@ async function testScreen(browser, width, height) {
     await spendOff();
     const selected = await checks(false);
     assert.deepEqual(selected,core);
+    assert.equal(await at('#judgePromptVersion').inputValue(), 'kg-label-v1');
+    assert.ok(await at('#judgePromptVersion').isEnabled());
     assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.2-sol-medium');
     assert.equal(await at('#experimentGateModel').inputValue(),'metric_only');
     assert.equal(await at('#panelEstimate').textContent(),'3 selected · $4.275 per 1,000 items');
@@ -208,6 +210,8 @@ async function testScreen(browser, width, height) {
     await at('#judgeFilter').selectOption('selected');
     await at('#frontierPanel').click();
     assert.deepEqual(await checks(false),frontier);
+    assert.ok(await at('#judgePromptVersion').isDisabled());
+    assert.equal(await at('#judgePromptVersion').inputValue(), 'v0.1');
     await fit('frontier');
     await spendOff();
     await shot('frontier');
@@ -382,7 +386,44 @@ async function testScreen(browser, width, height) {
       }
     }
     await fit('version history');
+    await at('#policyMode [data-policy-mode="drafter"]').click();
+    await at('#lab-drafter[data-ready="true"]').waitFor();
+    assert.equal(await at('#draftStudy').inputValue(), '16');
+    assert.match(await at('#draftRecord').textContent(), /Waxy skin/);
+    assert.match(await at('#draftRecord').textContent(), /76% → 74%/);
+    await fit('drafter');
+    await page.waitForTimeout(350);
+    await shot('drafter');
+    await at('#draftSteps [data-iteration="3"]').click();
+    assert.match(await at('#draftRecord').textContent(), /Rigid edges and grids/);
+    await at('#draftStudy').selectOption('14');
+    await at('#draftOriginal summary').click();
+    assert.ok((await at('#draftOriginal code').textContent()).length > 1000);
+    await fit('drafter original instructions');
     await at('#policyMode [data-policy-mode="prompt"]').click();
+    await at('#judgeAudit[data-ready="true"]').waitFor();
+    const judge = at('#judgeAudit');
+    assert.match(await judge.innerText(), /174 \/ 200 right/);
+    await page.waitForTimeout(350);
+    await judge.evaluate(n => window.scrollBy(0, n.getBoundingClientRect().top - 70));
+    await page.waitForTimeout(350);
+    await fit('new judge prompt');
+    await shot('judge');
+    await at('#judgePanel summary').click();
+    assert.match(await at('#judgePanel').innerText(), /94% recall · 1% FPR/);
+    assert.match(await at('#judgePanel').innerText(), /91% recall · 3% FPR/);
+    await at('#judgePanel summary').click();
+    await at('#judgeRows [data-choice="standard"]').click();
+    assert.match(await at('#judgeDetail').innerText(), /50 were assigned/);
+    await at('#judgeDetail summary').first().click();
+    assert.match(await at('#judgeDetail code').textContent(), /outside priors/);
+    await fit('full judge prompt');
+    await at('#judgeVariant').selectOption('cold');
+    assert.match(await judge.innerText(), /141 \/ 200 right/);
+    await at('#judgeReader').selectOption('gemini_');
+    assert.match(await judge.innerText(), /163 \/ 200 right/);
+    await at('#judgeReader').selectOption('haiku_');
+    assert.match(await judge.innerText(), /193 \/ 200 right/);
     await at('#labPromptText, #labPromptEmpty').first().waitFor();
     if (await at('#labPromptText').isVisible()) {
       const full = (await at('#labPromptText code').textContent()).length;
@@ -615,6 +656,7 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.apo-tree').count(), 0);
     assert.equal(await at('.apo-development').count(), 0);
     assert.equal(await at('#image-batching').count(), 0);
+    assert.equal(await at('#policyMode [data-policy-mode="drafter"]').isVisible(), false);
     assert.equal(await at('#focused-batches').count(), 0);
     assert.equal(await at('#kg-growth').count(), 0);
     assert.equal(await at('#rule-study').count(), 0);
