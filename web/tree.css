@@ -515,6 +515,7 @@ html[data-theme] main #experiment #policy-tree .tt-sum:focus-visible {outline:2p
 #policy-tree .tt-table tr.is-chosen > * {background:color-mix(in srgb,var(--active) 70%,transparent)}
 #policy-tree .tt-table tr.is-invalid th .tt-cq {color:var(--muted)}
 #policy-tree .tt-why {display:block;margin-top:3px;font-size:13.5px;color:var(--muted)}
+#policy-tree .tt-table td:last-child small {display:block;min-width:20ch;margin-top:3px;font-size:13.5px;color:var(--muted)}
 #policy-tree .tt-branch {display:block;font-size:14px}
 #policy-tree .tt-branch.is-yes {color:var(--good-ink)}
 #policy-tree .tt-branch.is-no {color:var(--risk-ink)}

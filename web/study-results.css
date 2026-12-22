@@ -1,16 +1,24 @@
-/* Compact, dataset-specific snapshot above the study notes. */
-#studyResults {
+/* Compact, dataset-specific snapshot above the study notes. The newest results (web/standing.js) come
+   first and share its look. */
+#studyResults,#studyStanding {
   --sr-pad:clamp(14px,2.1vw,26px);
   color:var(--text);font:15px/1.45 var(--font-sans);font-variant-numeric:tabular-nums;
   margin:0 0 18px;min-width:0;
 }
 #studyResults:empty, #srExtra:empty {display:none}
-#studyResults h2 {margin:7px 0 17px;font:var(--display-weight) clamp(27px,3.2vw,44px)/1.04 var(--font-display);color:var(--text);letter-spacing:var(--display-tracking);text-wrap:balance}
-#studyResults h3 {font:650 18px/1.25 var(--font-sans);letter-spacing:-.02em;margin:0 0 5px;color:var(--text)}
-#studyResults p {font:inherit;margin:0;color:var(--muted);text-wrap:pretty}
-#studyResults b {font-weight:620;color:var(--text)}
-#studyResults .sr-meta {font:560 12px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.065em}
-#studyResults .sr-head .sr-meta {color:var(--nav-ink)}
+#studyStanding[hidden] {display:none}
+#studyStanding > section {margin-bottom:36px}
+#studyStanding .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
+#studyStanding :is(.study-table,.study-verdicts) {max-width:900px}
+#studyStanding .study-verdicts p {color:var(--text)}
+#studyStanding .study-verdicts small {color:var(--muted);font-size:14px}
+#studyStanding .study-verdicts ul {margin:0}
+:is(#studyResults,#studyStanding) h2 {margin:7px 0 17px;font:var(--display-weight) clamp(27px,3.2vw,44px)/1.04 var(--font-display);color:var(--text);letter-spacing:var(--display-tracking);text-wrap:balance}
+:is(#studyResults,#studyStanding) h3 {font:650 18px/1.25 var(--font-sans);letter-spacing:-.02em;margin:0 0 5px;color:var(--text)}
+:is(#studyResults,#studyStanding) p {font:inherit;margin:0;color:var(--muted);text-wrap:pretty}
+:is(#studyResults,#studyStanding) b {font-weight:620;color:var(--text)}
+:is(#studyResults,#studyStanding) .sr-meta {font:560 12px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.065em}
+:is(#studyResults,#studyStanding) .sr-head .sr-meta {color:var(--nav-ink)}
 .sr-main,.sr-more {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .sr-main {border:1px solid var(--line);border-radius:var(--r-lg) var(--r-lg) 0 0;background:var(--panel);overflow:hidden}
 .sr-main>div {padding:var(--sr-pad);min-width:0}
@@ -39,8 +47,8 @@
 #studyResults .sr-why {color:var(--text)}
 .sr-train {background:var(--well);padding:12px var(--sr-pad);border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r-lg) var(--r-lg);align-items:center}
 .sr-more {gap:14px 28px;padding:18px 0 4px}
-#studyResults a {display:inline-flex;gap:5px;align-items:center;color:var(--nav-ink);min-height:40px;font-weight:600;text-decoration:none}
-#studyResults a:hover {text-decoration:underline}
+:is(#studyResults,#studyStanding) a {display:inline-flex;gap:5px;align-items:center;color:var(--nav-ink);min-height:40px;font-weight:600;text-decoration:none}
+:is(#studyResults,#studyStanding) a:hover {text-decoration:underline}
 #studyResults .sr-note {margin:12px 0;font-size:14px}
 #studyResults details {border-top:1px solid var(--line)}
 #studyResults summary {cursor:pointer;padding:12px 0;font-weight:580;color:var(--text)}

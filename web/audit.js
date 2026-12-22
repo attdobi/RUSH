@@ -92,6 +92,20 @@
     ? { recall: `Recall of ${cls.replace(/_/g, ' ')}`, fpr: `False positive rate of ${cls.replace(/_/g, ' ')}`, short: cls.replace(/_/g, ' ') }
     : { recall: 'Macro recall', fpr: 'Macro false positive rate', short: 'macro' });
 
+  // Every draft of one iteration, how its check on the training images went, and what the drafter was
+  // shown before it wrote the next one.
+  function draftsHtml(c, esc) {
+    const screens = c?.draft_screen?.screens || [];
+    const refused = (c?.draft_validation || []).flatMap((item) => item.refused || []);
+    if (!screens.length && !refused.length) return '';
+    return `<ul class="audit-drafts">${screens.map((s) => {
+      const names = (s.learned || []).map((l) => l.title).filter(Boolean).join(', ');
+      const saw = s.counterexample_ids?.length;
+      return `<li><b>Draft ${esc(s.attempt)}${names ? `: ${esc(names)}` : ''}</b> <span class="ui-chip${s.pass ? ' ui-chip--good' : ''}">${s.pass ? 'passed training' : 'failed training'}</span>
+        <small>${plural(s.flips_good || 0, 'training image')} turned right, ${s.flips_bad || 0} turned wrong.${saw ? ` The drafter then saw ${saw === 1 ? 'the one it broke' : `${saw} of those it broke`}: ${s.counterexample_ids.map(esc).join(', ')}.` : ''}</small></li>`;
+    }).join('')}${refused.map((why) => `<li><b>Reply turned down and asked again</b><small>${esc(why)}</small></li>`).join('')}</ul>`;
+  }
+
   function structureCheck(c) {
     const attempts = Array.isArray(c?.draft_validation) ? c.draft_validation : [];
     const combined = c?.stack_gate?.validation_errors;
@@ -172,7 +186,7 @@
       const counts = `${imgs(good)} went from wrong to right and ${bad === '0' ? 'none' : bad} from right to wrong`;
       return chance
         ? `Could be chance: ${counts} (sign test p ${+Number(p).toFixed(4)}, more than the ${+Number(alpha || 0).toFixed(4)} allowed).`
-        : `The images it changed lean right: ${counts} (sign test p ${+Number(p).toFixed(4)}).`;
+        : `The images it changed lean right: ${counts} (sign test p ${Number(p) > 0 ? +Number(p).toFixed(4) : 'below 0.001'}).`;
     }
     return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
   }
@@ -1641,7 +1655,7 @@
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
         : failed && !(c.edit_summary || []).length
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
-        : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + editHtml(a, c, after))}
+        : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + draftsHtml(c, esc) + editHtml(a, c, after))}
       ${step(4, 'gate', 'Gate', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
       ${step(5, 'effect', 'Effect on each judge', kept ? 'Validation scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
       ${record(6)}

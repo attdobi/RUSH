@@ -46,28 +46,6 @@
       </div></article>`;
   }
 
-  // One table per dataset and image set. The final images, read once, come first.
-  function resultsHtml(results) {
-    const sets = [...new Set(results.map((r) => `${r.area}|${r.images || 'validation'}`))].map((key) => key.split('|'))
-      .sort(([a, x], [b, y]) => (b === here) - (a === here) || (y === 'final') - (x === 'final'));
-    return sets.map(([area, images]) => {
-      const found = results.filter((r) => r.area === area && (r.images || 'validation') === images);
-      const policies = [...new Set(found.map((r) => r.policy))];
-      const several = policies.length > 1;
-      // With several policies each reader heads its own rows. A second reading sits under its first.
-      const name = (r) => esc(several ? capital(r.policy) : readerName(r.reader));
-      const notes = (r) => [r.readings > 1 && `average of ${count(r.readings)} readings`, Number.isInteger(r.changed) && `${plural(r.changed, 'answer')} changed`,
-        r.unanswered && (r.reader === 'panel' ? plural(r.unanswered, 'tie') : `${count(r.unanswered)} not answered`)].filter(Boolean).join(', ');
-      const row = (r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${name(r)}, </span>Reading ${esc(r.reading)}` : name(r)}${
-        notes(r) ? `<small>${notes(r)}</small>` : ''}</th><td>${esc(r.right)}</td><td>${pct(r.recall)}</td><td>${pct(r.fpr)}</td></tr>`;
-      const body = [...new Set(found.map((r) => r.reader))].map((reader) => `<tbody>${several ? `<tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}</th></tr>` : ''}${
-        found.filter((r) => r.reader === reader).sort((x, y) => policies.indexOf(x.policy) - policies.indexOf(y.policy) || x.reading - y.reading).map(row).join('')}</tbody>`).join('');
-      return `<div class="study-table"><table><caption>${esc(areaName(area))} · ${count(found[0].n)} ${esc(images)} images</caption>
-        <thead><tr><th scope="col">${several ? 'Reader and policy' : 'Reader'}</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th></tr></thead>
-        ${body}</table>${found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}</div>`;
-    }).join('');
-  }
-
   // Where each kind of record opens. A stopped graph step has no results page, only its answers so far.
   function linkHtml({ kind, id, reader }, at, { area, study, stopped }) {
     const answers = (text) => `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}"${
@@ -108,7 +86,7 @@
   const groupsHtml = (record, waiting) => grouped(record.steps, (group, steps) => {
     const results = (record.results || []).filter((r) => (r.group || '') === group);
     const inner = `${steps.map((s) => window.rushStudyVerdicts.final(s)).join('')}
-      ${resultsHtml(results)}
+      ${window.rushStudyVerdicts.tables(results, here)}
       <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting)).join('')}</ol></div>`;
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
   });

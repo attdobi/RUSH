@@ -109,8 +109,15 @@
       </li>`;
   }
 
+  // Since 2026-12-22 a question must also help on the training images before it goes to the gate.
+  function trainingCheck({ extra, saw }) {
+    const check = extra?.training_check;
+    return check ? `<small>On training: ${count(check.flips_good)} turned right, ${count(check.flips_bad)} wrong.${saw ? ` The drafter then saw ${count(saw)} of those it broke.` : ''}</small>` : '';
+  }
+
   function candidatesHtml(split) {
-    const list = (split?.candidates || []).slice();
+    // counterexample_ids holds one list per question: the images it broke that the drafter saw next.
+    const list = (split?.candidates || []).map((cand, at) => ({ ...cand, saw: split.counterexample_ids?.[at]?.length || 0 }));
     if (!list.length) return '<p class="hint">No candidate questions were recorded.</p>';
     const chosenId = split.chosen?.question_id;
     list.sort((a, b) => (b.question_id === chosenId) - (a.question_id === chosenId) || (b.valid - a.valid) || ((b.gain || 0) - (a.gain || 0)));
@@ -124,7 +131,7 @@
           <td>${drop(cand.gain)}</td>
           <td>${isNum(cand.p_value) ? (cand.p_value < 0.001 ? '&lt;0.001' : cand.p_value.toFixed(3)) : '—'}${isNum(cand.extra?.n_test) ? ` <small title="${esc(`The chance test ran on the ${cand.extra.n_test} answers added since the question was carried over${isNum(cand.extra.test_gain) ? `, where its drop was ${drop(cand.extra.test_gain)}` : ''}.`)}">on ${count(cand.extra.n_test)} new</small>` : ''}</td>
           <td>${pct(cand.router_agreement, 0)}</td>
-          <td>${result}</td>
+          <td>${result}${trainingCheck(cand)}</td>
         </tr>`;
     }).join('');
     return `<div class="tt-table-wrap" tabindex="0" role="region" aria-label="Candidate questions for this split">
@@ -166,7 +173,13 @@
     }
     const gate = split.gate;
     const counts = split.class_counts ? Object.entries(split.class_counts).map(([name, n]) => `${esc(label(name))} ${count(n)}`).join(' · ') : '';
-    const drafter = (split.drafter || []).map((d) => `${esc(String(d.model || '').split('/').pop())} (${plural(d.n_calls || 0, 'call')}${d.error ? ', with an error' : ''})`).join(', ');
+    const drafters = {};
+    for (const d of split.drafter || []) {
+      const row = drafters[d.model] ??= { calls: 0, failed: false };
+      row.calls += d.n_calls || 0;
+      row.failed ||= Boolean(d.error);
+    }
+    const drafter = Object.entries(drafters).map(([model, d]) => `${esc(model.split('/').pop())} (${plural(d.calls, 'call')}${d.failed ? ', with an error' : ''})`).join(', ');
     const rule = rateGate(gate) ? gate.rule || {} : null;
     const slack = (v) => (isNum(v) ? `${+(v * 100).toFixed(2)} points` : '—');
     const gateBlock = rule ? `<div class="audit-kvs">

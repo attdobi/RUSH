@@ -209,6 +209,17 @@ test('each rule of a growth study shows its verdicts, its results and what grew'
   assert.equal(host.innerHTML.match(/<caption>/g).length, 2);
 });
 
+test('ten digits get their comparisons without a verdict, and no comparison when nothing grew', async () => {
+  const digits = (final) => ({ ...growth, results: [], steps: [{ title: 'Final reading', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [], final }] });
+  const against = { n: 1000, right_before: 965, right_after: 978, readings: 1, fixed: 16, broken: 3, p: 0.0044 };
+  const { host } = await page({ running: false, studies: [], records: [digits({ primary_reader: luna, policies: [{ name: 'graph', learned: 1 }], verdicts: null,
+    comparisons: { 'graph against simple question': against } })] }, { demo: 'mnist' });
+  assert.match(host.innerHTML, /<b>Graph against the simple question<\/b>\s*<p>965 → 978 of 1,000 right\. 16 fixed, 3 newly wrong\.<\/p>\s*<small>p = 0\.004\.<\/small>/);
+  assert.doesNotMatch(host.innerHTML, /study-verdicts[^]*ui-chip/);
+  const none = await page({ running: false, studies: [], records: [digits({ primary_reader: luna, policies: [{ name: 'graph', learned: 0 }], verdicts: null, comparisons: {} })] }, { demo: 'mnist' });
+  assert.match(none.host.innerHTML, /No run kept a rule, so the final images were read with the simple question alone/);
+});
+
 test('a final reading shows what each policy changed, for any reader', async () => {
   const columns = [['simple question', luna], ['simple question, second reading', luna], ['graph', luna], ['simple question', gemini]]
     .map(([policy, reader]) => ({ policy, reader }));

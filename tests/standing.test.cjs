@@ -1,0 +1,55 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { runInNewContext } = require('node:vm');
+
+const source = (name) => readFileSync(`${__dirname}/../web/${name}`, 'utf8');
+const luna = 'openai/gpt-6-luna-low';
+const row = (reader, reading, right, changed = null) => ({ area: 'MNIST_Digits', policy: 'simple question', reader, reading, n: 1000, right, recall: 0.95, fpr: 0.005, changed });
+const baseline = { study_id: 'study-1', title: 'Baseline', status: 'completed', started_at: '2026-12-22T20:00:00Z', steps: [],
+  results: [row('panel', 1, 955), row('panel', 2, 959, 21), row(luna, 1, 965), row('anthropic/claude-haiku-5-5-low', 1, 863)] };
+const grown = (comparisons, extra = {}) => ({ study_id: 'study-2', title: 'Hidden rule: can it be learned?', status: 'completed', started_at: '2026-12-23T20:00:00Z', results: [],
+  steps: [{ title: 'Final', kind: 'final', area: 'MNIST_Digits', final: { primary_reader: luna, policies: [{ name: 'graph', learned: 1 }], ...comparisons }, ...extra }] });
+
+async function page(records) {
+  const line = { innerHTML: '', hidden: false }, top = { innerHTML: '', hidden: true };
+  const window = { rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushStudies: Promise.resolve(records && { records }) };
+  const scope = { window, Intl, document: { getElementById: (id) => ({ introStanding: line, studyStanding: top }[id]) } };
+  for (const name of ['study-format.js', 'study-verdicts.js', 'standing.js']) runInNewContext(source(name), scope);
+  await new Promise((resolve) => setImmediate(resolve));
+  return { line, top };
+}
+
+test('the number to beat comes from the finished baseline, best single reader included', async () => {
+  const { line, top } = await page([baseline]);
+  assert.match(line.innerHTML, /The simple question gets <b>955 of 1,000<\/b> new digits right\. No learned rule has beaten it yet\./);
+  assert.match(top.innerHTML, /<h2>The number to beat is 955 of 1,000<\/h2>/);
+  assert.match(top.innerHTML, /Asked again, they got 959, and 21 answers changed\. The best single reader was gpt-6-luna-low with 965\./);
+  assert.equal(top.hidden, false);
+});
+
+test('a finished growth study leads, and only a win beyond chance counts as one', async () => {
+  const against = { n: 1000, right_before: 965, right_after: 978, readings: 1, fixed: 16, broken: 3, p: 0.0044 };
+  const won = await page([grown({ verdicts: null, comparisons: { 'graph against simple question': against } }), baseline]);
+  assert.match(won.line.innerHTML, /A learned graph beat it in the newest test\./);
+  assert.ok(won.top.innerHTML.indexOf('A learned graph beat the simple question') < won.top.innerHTML.indexOf('The number to beat'));
+  // Two policies tried: each must clear half of the usual 5%.
+  const close = { ...against, p: 0.03 };
+  const lost = await page([grown({ verdicts: null, comparisons: { 'graph against simple question': close, 'tree against simple question': close } }), baseline]);
+  assert.match(lost.line.innerHTML, /No learned rule has beaten it yet\./);
+  assert.match(lost.top.innerHTML, /<h2>No learned rule beat the simple question<\/h2>/);
+});
+
+test('a study with several rules is headed by its question', async () => {
+  const { line, top } = await page([grown({ verdicts: { 'graph against simple question': { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 } } }, { group: 'Rule 1' })]);
+  assert.match(top.innerHTML, /<h2>Hidden rule: can it be learned\?<\/h2>.*<h3>Rule 1<\/h3>/s);
+  assert.equal(line.hidden, true, 'no baseline, no number to beat');
+});
+
+test('unfinished studies and a missing server leave both places empty', async () => {
+  for (const records of [null, [], [{ ...baseline, status: 'stopped' }]]) {
+    const { line, top } = await page(records);
+    assert.equal(line.innerHTML + top.innerHTML, '');
+    assert.equal(line.hidden && top.hidden, true);
+  }
+});
