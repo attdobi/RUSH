@@ -10,7 +10,13 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 **Start with the [hosted About page](https://rush.attiladobi.com/?demo=genai#about) or [run this checkout locally](#quickstart).** The running service serves files from its own checkout. After an authorized update, restart the service to pick up backend changes and compare the public build ID with the server’s `/api/build-id` response. To see this revision, start the server below and open `http://127.0.0.1:8876/web/?demo=genai#about`.
 
-[Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md)
+[Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)
+
+## The core idea: learn the rule, not the example
+
+Burn your hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you never need to test the neighbor's stove, turn your hand or try a campfire. RUSH tests whether an AI labeler can learn the same way: a few examples, strong prior knowledge, and a rule that holds on images it has never seen.
+
+**[Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)** explains the idea. It lists the project's hypotheses, including why a knowledge graph may beat a decision tree, next to what the results show so far. Neither has beaten the simple question yet.
 
 ## Which prompt are the judges using?
 

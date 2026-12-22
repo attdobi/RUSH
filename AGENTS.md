@@ -4,6 +4,14 @@ Use the current [README](README.md) as the entry point, and read [HANDOFF.md](HA
 
 This repository and the site are public. Tracked files and API responses carry no absolute path, home folder, user name, host name or service label, and no commands for operating a host. Write paths relative to the repository root, or use a placeholder such as `<path-to-RUSH>`. Machine notes go in `local-notes/` (or any `*.local.md` file), which git ignores, so they stay on the machine that needs them. `tests/test_public_hygiene.py` checks the tracked files and the two responses that used to carry a path.
 
+## The core idea: learn the rule, not the example
+
+A person who burns a hand on a stove does not learn "blue rings cause pain". They know that fire causes heat and heat damages cells, so they never test the neighbor's stove, a turned hand or a campfire. RUSH should learn rules the same way. Read [docs/DESIGN-priors-and-fundamental-rules.md](docs/DESIGN-priors-and-fundamental-rules.md) before you change how rules are drafted, checked or shown. Three habits follow from it:
+
+- Compare every graph and tree with the simple question first, on the same images and with the same readers.
+- Give each rule its cause, mechanism and exceptions. If all it has is that it separated the training images, call it a surface cue.
+- The claims that priors prevent overfitting, that a graph will beat a tree and that readers prefer free traversal are hypotheses. When you have a result, add it to the table in that document, whichever way it points.
+
 ## Split work by responsibility
 
 | Specialist | Files to own | Check before handoff |

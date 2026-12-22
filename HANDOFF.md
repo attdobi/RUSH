@@ -4,14 +4,18 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
+## The core idea
+
+**Learn the rule, not the example.** Burn a hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you don't test the neighbor's stove, turn your hand or try a campfire. The project owner calls this the core of RUSH: with strong priors, a labeler should learn a rule that holds from a few examples. [Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md) has the reasoning, eight hypotheses and what the results show for each. That the graph will beat the tree is one of those hypotheses. On 22 December, neither had beaten the simple question.
+
 ## Read in this order
 
 1. [AGENTS.md](AGENTS.md): repo rules, who owns which files, how to verify a change.
-2. This file: status, branches, standing decisions, next steps.
+2. This file: status, branches, standing decisions, next steps. Then [docs/DESIGN-priors-and-fundamental-rules.md](docs/DESIGN-priors-and-fundamental-rules.md), the core idea and the hypotheses the experiments test.
 3. [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md): every round-one run in one table, with its cost and result and whether the site shows it, and the ten lessons.
 4. [docs/RESULTS-2026-12-22.md](docs/RESULTS-2026-12-22.md): what the 20 to 22 December studies found, pooled in one report. Then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one in detail.
 5. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md): how the system works now, checked against the code. [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) and [docs/TECHNICAL-REPORT.md](docs/TECHNICAL-REPORT.md) are the historical versions.
-6. Three notes that are only on open pull requests, not on `main`. [The tree versus graph story](https://github.com/attdobi/RUSH/blob/claude/project-thread-8i5h30/docs/tree-vs-graph-story.md) (PR 16) tells the round-one tests as one argument, with figures. [The impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests. [The priors design note](https://github.com/attdobi/RUSH/blob/claude/project-thread-753lba/docs/DESIGN-priors-and-fundamental-rules.md) (PR 12) sets out the hypothesis that rules stated as a cause and a mechanism (strong priors) are why the graph beat the tree, with experiments E0 to E5. The owner calls it critical to the project.
+6. Two notes that are only on open pull requests, not on `main`. [The tree versus graph story](https://github.com/attdobi/RUSH/blob/claude/project-thread-8i5h30/docs/tree-vs-graph-story.md) (PR 16) tells the round-one tests as one argument, with figures. [The impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm and `HANDOFF-ui-design-system.md` for the site.
 
 ## Four agreed experiments · 22 December 2026
@@ -201,7 +205,7 @@ GenAI run 6 had zero panel FPR at every plotted point. The old collision handlin
 **Built, not live** (open PRs):
 - PR 16: the plain-question baseline (`scripts/run_zero_shot_baseline.py`, `pipeline/providers/decisions.py`, `docs/zero-shot-baseline.md`); the story and its figures (`docs/tree-vs-graph-story.md`, `scripts/plot_tree_vs_graph.py`, `docs/data/tree-vs-graph.comparison.json`); and the graph arm at 8 calls in flight.
 - PR 10: purity-guided growth, boosted question trees, forests and merges, the cue bank, the shortcut check, one call shape from screen to gate, a lane per judge (4.8 times faster), stops on provider errors, the Gemini Decision 2 reader, and Astra as the default tree drafter.
-- PR 12: the priors note (docs only).
+- PR 12: the priors note (docs only). Merged since, on 22 December.
 
 **Not built:**
 - The first gap: the Run page does not start graph, tree, boosted or forest runs on the current code, and one-off checks are not saved as site records. That covers the plain question, chat judges with no policy, Decisions read-outs, call shape, the third judge, images per call and Luna with reasoning off.
@@ -216,7 +220,7 @@ GenAI run 6 had zero panel FPR at every plotted point. The old collision handlin
 | 16 | `claude/project-thread-8i5h30` | open, tip `cdef3d3` | Plain-question baseline, story and figures, graph arm concurrency |
 | 10 | `claude/project-thread-e3gvoa` | open, tip `c889e57` | Purity growth, boosting, forests, cue bank, shortcut check, lanes per judge, Gemini Decision 2 reader |
 | 15 | `claude/project-thread-q6v8xe` | merged 21 Dec 05:51 UTC, not released | Site: tree against graph against the plain question, story, models table |
-| 12 | `claude/project-thread-753lba` | open | Priors and fundamental rules note |
+| 12 | `claude/project-thread-753lba` | merged 22 Dec 18:12 UTC (`fee9559`) | Priors and fundamental rules note |
 | 5 | `claude/project-thread-sm1qim` | open | Research plan note |
 | 1 | `codex/labeling-workspace` | draft since November | Earlier Codex labeling workspace, not reviewed |
 | 14 | `claude/project-thread-9sqwn2` | merged 21 Dec | These notes, EXPERIMENTS-AND-LEARNINGS.md, findings, architecture (docs only) |
@@ -236,6 +240,8 @@ Start new work from the latest `main`. Preserve other branches. A merge and a si
 
 ## Standing decisions (set by the project owner)
 
+- **Learn the rule, not the example (core principle, 20 and 22 December).** The [stove example](docs/DESIGN-priors-and-fundamental-rules.md#the-stove-example) is a core part of RUSH and stays documented for every handoff.
+- **Baseline first (22 December).** Compare with the simple question before anything else. Then answer, in order: does growing a graph help, does a tree improve recall and FPR within the tolerances, and which of the two is better.
 - **Everything through the site (first rule, 21 December).** Every experiment and finding, one-off checks included, is started from the web UI and leaves a run record that the site shows with its audit trail. A result that lives only in a command-line run folder or a chat message is not a finding yet. *Not met yet:* GenAI run 21, MNIST runs 14 and 15 and all the tree studies were started from the command line. Their aggregates are on the site.
 - **Gate:** recall and FPR are two gates with a fixed 0.03 tolerance each. One must improve and only one may get worse, per step and against the run's start. The gate is hard in every arm; a soft gate is opt-in for the boosted arm only. F1 stays only in the one-dimensional plots. In trust and safety work a rising FPR is the costly error.
 - **Plots:** keep the one-dimensional plots and the 2D plot of missed positives (1 − recall) against FPR. Each step on the 2D path names the key rule that drove it (the primary driver).
@@ -258,7 +264,7 @@ Written on 21 December. The [results report](docs/RESULTS-2026-12-22.md#what-we-
 
 0. **Put every experiment on the site first** (the first gap). The Run page starts every arm on the current code, and every one-off check leaves a run record with its audit trail.
 1. **Use the plain question as the control.** Compare every policy and tree with the plain question asked of the same reader. On these areas the model's own judgment is the bar (GenAI 172 to 174, MNIST 169 to 194).
-2. **Test where a written policy should matter:** an area whose label is a local rule (adult or racy content) rather than a fact about the image. Then the priors 2x2 in PR 12 (rich or poor priors, tree or graph).
+2. **Test where a written policy should matter:** an area whose label is a local rule (adult or racy content) rather than a fact about the image. Then the [priors 2x2](docs/DESIGN-priors-and-fundamental-rules.md#experiments) (rich or poor priors, tree or graph).
 3. **Grow from the prior.** Split off only the few images the plain question gets wrong (untried: count the minimum leaf size on the wrong images). Whether to loosen the flip check from p 0.10 is the owner's call: a split that fixed 5 images and broke 1 missed it at 0.109.
 4. **Separate the comparison.** All three judges vote on every image in the KG study. Calling Haiku only to settle disagreements is a different, historical routing experiment.
 5. **Better proposals:** the cue bank for the graph arm, and a drafter that reasons (`--drafter-effort high`).
@@ -346,3 +352,12 @@ A separate Claude thread is checking and polishing the site.
 - **2026-12-22, Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, launch password.** Every `POST` now needs a launch password that the server reads from `RUSH_LAUNCH_CODE` (12 characters or more). It is checked once in `handle_api`, before any route, so a new route is covered without extra code. With no password set, runs and changes are off. The page asks once and keeps the password in memory only. Tests set a test password in `tests/conftest.py`, and `test_every_post_needs_the_launch_code` walks every address. This is live since 17:43 UTC on 22 December, build `20261222-1743-38d4`. **Only the owner sets the password. Never put it in a file, a pull request or a chat.** Left: opening the insights of an unscored run still scores it without a password (no cost), and the site polish continues on this branch.
 
 - **2026-12-22, Claude (cloud thread "Continue policy learning experiments"), branch `claude/project-thread-whtpy4`, agreed studies.** Built the four-experiment plan's first part, on top of PR 44. New: `pipeline/experiment/spend.py`, `scripts/build_large_validation.py`, `scripts/run_study.py`, `scripts/studies.json`, `pipeline/web/studies.py`. The graph worker gained `--k-max 0` (score the start only), `--start-readings` and `--max-cost-usd`. The image script was tried on the real source images without saving anything. Left: the Run page control, the release, then the other three studies.
+
+### 22 December 2026 · Priors and fundamental rules, updated with the results
+
+Claude thread "Write priors and fundamental rules tech doc", branch `claude/project-thread-753lba` (PR 12), `main` merged in at `33fc19d`. Documentation only. No paid calls, no benchmark reads, no change to code or the site.
+
+- **[docs/DESIGN-priors-and-fundamental-rules.md](docs/DESIGN-priors-and-fundamental-rules.md)** is rewritten around the owner's stove example. It now has working rules for anyone changing RUSH, the owner's three baseline-first questions with the answers so far, and eight hypotheses with the evidence for and against each. H6 to H8 are new and are the owner's: the graph beats the tree, the graph is more natural for people and AI, and labelers, policy teams and Decisions APIs prefer free traversal.
+- **Corrected.** `v0.1` is an AI draft, not hand-written. The round-one lead of the graph over the tree did not carry over to the simple question. Runs are not chained.
+- **Linked** from AGENTS.md, the README, the technical reference, the research questions and the top of this file.
+- **Left.** Tests E0 to E7 in the document are proposals. None is agreed, built or run. The four experiments agreed on 22 December come first. When one finishes, add its result to the hypothesis table. The rule template, the invariance check and the rule level in the audit trail are not built.

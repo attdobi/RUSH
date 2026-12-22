@@ -330,6 +330,7 @@ Tests that need the private plans are skipped in a public clone. After editing p
 
 | Question | Current | Historical |
 | --- | --- | --- |
+| What is the core idea, and which hypotheses are open? | [Priors and fundamental rules](DESIGN-priors-and-fundamental-rules.md) | [Research questions, Q1](RESEARCH.md) |
 | How does it work? | This page, [standard growth](standard-growth.md), [drafter and gate](drafter-and-gate.md) | [Architecture, round one](ARCHITECTURE-apo.md), [technical report, July](TECHNICAL-REPORT.md) |
 | What did we learn? | [Results, 20 to 22 December](RESULTS-2026-12-22.md), [current experiments](../EXPERIMENTS.md) | [Round-one findings](FINDINGS-round-one.md), [full run log](../EXPERIMENTS-AND-LEARNINGS.md) |
 | What is in flight? | [HANDOFF.md](../HANDOFF.md) | Dated entries further down the same file |
