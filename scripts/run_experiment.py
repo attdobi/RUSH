@@ -66,6 +66,7 @@ from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
 from pipeline.experiment import focused_training, start_digits, start_empty  # noqa: E402
 from pipeline.experiment import store as exp_store  # noqa: E402
+from pipeline.experiment.spend import graph_spend  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
     genai_manifest_default,
@@ -359,6 +360,7 @@ def _run_child(
     judge_prompt: str = DEFAULT_PROMPT_VERSION,
     label: str,
     on_progress: Callable[[int, int, float], None] | None = None,
+    run_id: str | None = None,
 ) -> dict:
     """One scoped labeling run (a training mini-batch or a gate/benchmark eval).
 
@@ -366,7 +368,7 @@ def _run_child(
     watched WHILE it labels; ``on_progress(done, expected, cost_usd)`` fires
     whenever the completed-call count moves (the web status line shows it).
     """
-    child_run_id = mint_run_id()
+    child_run_id = run_id or mint_run_id()
     argv = [
         _python(), "-u", CHILD,
         "--area", area,
@@ -1360,12 +1362,16 @@ def main(argv: list[str] | None = None) -> int:
         flush=True,
     )
 
-    def _phase(text: str) -> None:
-        state["phase"] = text
+    def _write_state() -> None:
+        state["spend"] = graph_spend(exp_dir, ROOT / "data" / "runs", state)
         # The web review endpoint writes into the same file from another
         # process; fold its reviews in before every wholesale rewrite.
         exp.merge_disk_reviews(ROOT, state)
         exp.write_state(ROOT, state)
+
+    def _phase(text: str) -> None:
+        state["phase"] = text
+        _write_state()
         print(f"[experiment] {text}", flush=True)
 
     def _add_cost(amount: float) -> None:
@@ -1385,9 +1391,15 @@ def main(argv: list[str] | None = None) -> int:
         # experiments would pollute the real cross-run analysis layer.
         exp.merge_disk_reviews(ROOT, state)
         state["store_synced"] = exp_store.try_sync_state(state) if live else False
-        exp.write_state(ROOT, state)
+        _write_state()
 
-    def _label_pass(**kwargs) -> dict:
+    def _label_pass(*, step: int, stage: str, **kwargs) -> dict:
+        # Noted before the first paid call, so a pass that dies midway still
+        # shows up in the run's spend.
+        launched = {"run_id": mint_run_id(), "step": step, "stage": stage}
+        state.setdefault("passes", []).append(launched)
+        kwargs["run_id"] = launched["run_id"]
+        _write_state()
         # A recheck must use the same instructions as both original readings.
         kwargs["judge_prompt"] = args.judge_prompt
         if args.gate_reask_original_groups:
@@ -1404,6 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
                 if isinstance(exc, LabelPassFailed):
                     _add_cost(_run_cost(exc.run_id))  # stop handler accounts for ExperimentStopped
             raise
+        launched["run_id"] = result["run_id"]
         record = _request_record(result["run_id"], kwargs["label"])
         if record:
             state.setdefault("judge_requests", []).append(record)
@@ -1485,6 +1498,7 @@ def main(argv: list[str] | None = None) -> int:
             models=models, area=area, sample_ids=test_ids, manifest=manifest,
             concurrency=args.concurrency, batch_size=args.batch_size, live=live,
             policy_version=base_version, label="baseline validation (gate) eval",
+            step=0, stage="start",
             on_progress=_progress_phase(
                 f"cycle 0/{args.k_max}: baseline eval of {base_version} on the validation (gate) set"
             ),
@@ -1628,6 +1642,7 @@ def main(argv: list[str] | None = None) -> int:
                 models=models, area=area, sample_ids=train_ids, manifest=manifest,
                 concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                 policy_version=state["current_version"], label=f"k{k} train batch",
+                step=k, stage="training",
                 on_progress=_progress_phase(
                     f"cycle {k}/{args.k_max}: labeling train batch under {under}"
                 ),
@@ -1967,6 +1982,7 @@ def main(argv: list[str] | None = None) -> int:
                     policy_version=state["current_version"], policy_dir=screen_dir,
                     policy_label=f"{area}.{experiment_id}.k{k}.screen{attempt}",
                     label=f"k{k} draft screen {attempt}",
+                    step=k, stage="draft_check",
                     on_progress=_progress_phase(note),
                 )
                 run_cost = _run_cost(run["run_id"])
@@ -2275,6 +2291,7 @@ def main(argv: list[str] | None = None) -> int:
                             batch_size=args.batch_size, live=live,
                             policy_version=state["current_version"],
                             label=f"k{k} incumbent validation (gate) eval",
+                            step=k, stage="validation",
                             on_progress=_progress_phase(
                                 f"cycle {k}/{args.k_max}: re-evaluating incumbent "
                                 "on fresh validation (gate) images"
@@ -2311,6 +2328,7 @@ def main(argv: list[str] | None = None) -> int:
                     policy_version=state["current_version"],
                     policy_dir=candidate_dir, policy_label=candidate_gen,
                     label=f"k{k} candidate validation (gate) eval",
+                    step=k, stage="validation",
                     on_progress=_progress_phase(
                         f"cycle {k}/{args.k_max}: evaluating candidate on the validation (gate) set"
                     ),
@@ -2374,6 +2392,7 @@ def main(argv: list[str] | None = None) -> int:
                             bypass_label_cache=True,
                             policy_version=state["current_version"],
                             label=f"k{k} gate re-ask {side} r{reading}",
+                            step=k, stage="recheck",
                             on_progress=_progress_phase(note), **extra,
                         )
                         run_cost = _run_cost(rerun["run_id"])
@@ -2674,6 +2693,7 @@ def main(argv: list[str] | None = None) -> int:
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=version, allow_holdout=True,
                     label=f"locked benchmark (holdout) eval {version}",
+                    step=len(state["cycles"]) - 1, stage="benchmark",
                     on_progress=_progress_phase(f"locked benchmark readout: {version}"),
                 )
                 last_run_id = run["run_id"]
@@ -2709,6 +2729,7 @@ def main(argv: list[str] | None = None) -> int:
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=version, allow_holdout=True,
                     label=f"benchmark eval {version}",
+                    step=len(state["cycles"]) - 1, stage="benchmark",
                     on_progress=_progress_phase(f"benchmark readout: {version}"),
                 )
                 last_run_id = run["run_id"]
