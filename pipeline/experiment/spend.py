@@ -34,6 +34,9 @@ _TOKENS = ("input_tokens", "cached_input_tokens", "output_tokens")
 _ROUNDING_USD = 1e-6
 _AGENT_ROW = re.compile(r"^k(\d+)-(drafter|gate)-\d+$")
 _AGENT = {"drafter": ("training", "drafter"), "gate": ("validation", "gate_reviewer")}
+# Labels of passes in ``judge_requests``, for runs that stopped mid-step.
+_PASS_LABEL = re.compile(r"^k(\d+) (train|draft screen|gate re-ask)")
+_PASS_STAGE = {"train": "training", "draft screen": "draft_check", "gate re-ask": "recheck"}
 _TREE_STAGE = {"fit": "training", "candidates": "draft_check", "drafter": "training",
                "validation": "benchmark", "repeat": "benchmark"}
 
@@ -135,6 +138,11 @@ def graph_passes(state: Mapping[str, Any]) -> list[tuple[str, int, str]]:
     for name in ("holdout", "benchmark"):
         for side in ("start", "final"):
             note(((state.get(name) or {}).get(side) or {}).get("run_id"), step, "benchmark")
+    # A pass that was cut short is only named in the request log.
+    for row in state.get("judge_requests") or []:
+        match = _PASS_LABEL.match(str(row.get("label") or ""))
+        note(row.get("run_id"), int(match.group(1)) if match else step,
+             _PASS_STAGE[match.group(2)] if match else "validation" if step else "start")
     return [(run_id, k, stage) for run_id, (k, stage) in found.items()]
 
 

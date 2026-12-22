@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from pipeline.thumbnails import thumbnail_rel_path_for_source, validate_source_repo_path
 
-from . import handlers_dq, handlers_experiment, handlers_policy, handlers_tree
+from . import handlers_dq, handlers_experiment, handlers_policy, handlers_tree, studies
 from ._safety import (
     APIError,
     read_json_body,
@@ -311,6 +311,17 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                     "log_url": f"/api/runs/{job_token}/log",
                 },
             )
+            return
+        if method == "GET" and path == "/api/studies":
+            send_json(handler, 200, studies.overview(handler.repo_root, registry))
+            return
+        if method == "POST" and path == "/api/studies/start":
+            job_token = studies.start(body_in, registry)["job_id"]
+            send_json(handler, 202, {
+                "run_id": job_token, "job_id": job_token, "kind": "study",
+                "status_url": f"/api/runs/{job_token}/status",
+                "log_url": f"/api/runs/{job_token}/log",
+            })
             return
         # ----- decision-tree runs (read-only) -------------------------------
         if method == "GET" and path == "/api/tree-forests":

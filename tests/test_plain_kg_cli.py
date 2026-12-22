@@ -168,6 +168,77 @@ def test_first_reading_is_distinct_from_rechecked_gate(monkeypatch, tmp_path):
     assert len(requests) == 8
 
 
+@pytest.fixture
+def scored_start(monkeypatch, tmp_path):
+    """The driver on 20 offline photos. Each judge pass costs $1 and lets one
+    judge change its answer on the first image from the second pass on."""
+    seed(tmp_path, "Generative_AI")
+    monkeypatch.setattr(driver, "ROOT", tmp_path)
+    monkeypatch.setattr(driver.signal, "signal", lambda *_: None)
+    manifest = tmp_path / "examples.jsonl"
+    manifest.write_text("".join(
+        json.dumps(dict(sample_id=f"s{i}", label="ai_generated" if i % 2 else "not_ai_generated",
+                        label_int=i % 2, split="dev_golden", truth_tier="gold",
+                        repo_rel_path=f"s{i}.jpg")) + "\n" for i in range(20)))
+    passes = []
+
+    def read(*, sample_ids, models, label, bypass_label_cache=False, **kwargs):
+        passes.append(dict(label=label, ids=list(sample_ids), fresh=bypass_label_cache))
+        folder = tmp_path / "data/runs" / f"pass{len(passes)}"
+        (folder / "scoring").mkdir(parents=True)
+        votes, records = [], []
+        for i in sample_ids:
+            truth = "gen_ai" if int(i[1:]) % 2 else "not_gen_ai"
+            other = "not_gen_ai" if truth == "gen_ai" else "gen_ai"
+            row = [dict(image_id=i, model_id=m, confidence=.7, justification="cue",
+                        label=other if (len(passes) > 1 and m == models[0]
+                                        and i == sorted(sample_ids)[0]) else truth)
+                   for m in models]
+            votes += row
+            records.append(dict(image_id=i, sme_truth=truth, votes=row))
+        (folder / "label_votes.jsonl").write_text("".join(json.dumps(v) + "\n" for v in votes))
+        (folder / "scoring/misalignment.json").write_text(json.dumps({"records": records}))
+        return dict(run_id=folder.name, errored_calls=0)
+
+    monkeypatch.setattr(driver, "_run_child", read)
+    monkeypatch.setattr(driver, "_run_cost", lambda run_id: 1.0)
+
+    def start(*options):
+        code = driver.main([*MODEL_ARGS, "--area", "Generative_AI", "--policy-version", "v0.0",
+                            "--manifest", str(manifest), "--seed", "2", "--test-n", "10",
+                            "--batch-n", "10", *options])
+        path = next((tmp_path / "data/experiments").glob("*/experiment.json"))
+        return code, json.loads(path.read_text()), passes
+    return start
+
+
+def test_baseline_reads_the_question_twice_and_drafts_nothing(scored_start):
+    code, state, passes = scored_start("--k-max", "0", "--start-readings", "2")
+    assert code == 0 and state["status"] == "completed" and len(state["cycles"]) == 1
+    assert [p["ids"] for p in passes] == [passes[0]["ids"]] * 2 and passes[1]["fresh"]
+    again = state["cycles"][0]["start_readings"]
+    assert again["n"] == 10 and [r["reading"] for r in again["readings"]] == [2]
+    changed = again["readings"][0]["changed"]
+    assert changed.pop(PANEL[0]) == 1 and set(changed.values()) == {0}
+    assert again["readings"][0]["validation_panel"]["n"] == 10
+    assert state["cost_usd_total"] == 2
+
+
+def test_spend_cap_stops_before_the_next_pass(scored_start):
+    code, state, passes = scored_start("--k-max", "0", "--start-readings", "4",
+                                       "--max-cost-usd", "2")
+    assert code != 0 and state["status"] == "stopped" and state["stop_reason"] == "cost_cap"
+    assert len(passes) == 2 and state["cost_usd_total"] == 2
+
+
+@pytest.mark.parametrize("options", [["--k-max", "-1"], ["--start-readings", "0"],
+                                     ["--start-readings", "6"], ["--max-cost-usd", "0"],
+                                     ["--max-cost-usd", "nan"]])
+def test_refuse_impossible_baseline_settings(guarded, options, capsys):
+    assert driver.main([*MODEL_ARGS, "--area", "Generative_AI", *options]) == 2
+    assert options[0] in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("option", ["--holdout-final", "--validation-final"])
 def test_refuse_benchmark_during_growth(guarded, option, capsys):
     assert driver.main([*MODEL_ARGS, "--live", "--allow-spend", "--split-plan", "unused", option]) == 2

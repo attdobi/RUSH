@@ -88,6 +88,15 @@ def test_noted_pass_keeps_its_stage():
     assert graph_passes(state) == [("a", 2, "recheck")]
 
 
+def test_pass_cut_short_is_found_in_the_request_log():
+    state = {"cycles": [{"k": 0, "test_run_id": "a"}, {"k": 3, "train_run_id": "b"}],
+             "judge_requests": [{"run_id": "a", "label": "baseline"},
+                                {"run_id": "c", "label": "k3 draft screen 1 (interrupted)"},
+                                {"run_id": "d", "label": "Stopped cycle"}]}
+    assert graph_passes(state) == [("a", 0, "start"), ("b", 3, "training"),
+                                   ("c", 3, "draft_check"), ("d", 3, "validation")]
+
+
 def test_older_tree_log_finds_rechecks_from_repeated_questions(tmp_path):
     def call(phase, k, image, question, cost, **extra):
         return {"role": "router", "phase": phase, "k": k, "image_id": image, "error": None,
