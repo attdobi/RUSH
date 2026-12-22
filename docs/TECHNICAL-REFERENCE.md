@@ -228,7 +228,7 @@ Published studies are summarized as `web/*.json`. These hold totals and rule tex
 
 ## 9. Website
 
-The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with no web framework. It listens on the local machine only and serves the pages in `web/` plus a JSON API. File paths outside an allow list are refused, final images (`fin1k_…`) are never served before they are read, job folders that start with `_` are never served, and local paths are removed from every JSON reply.
+The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with no web framework. It listens on the local machine only and serves the pages in `web/` plus a JSON API. File paths outside an allow list are refused, job folders that start with `_` are never served, and local paths are removed from every JSON reply. In the folders that hold study images, the list has the training and validation images, and a final image joins it once a completed reading has used it ([`study_images.py`](../pipeline/web/study_images.py)). No other spelling of a name opens one.
 
 **Launch password.** Every `POST` needs the password held in the server's `RUSH_LAUNCH_CODE` setting (`require_launch_code` in [`_safety.py`](../pipeline/web/_safety.py)), checked once before any route runs. With none set, or one shorter than 12 characters, every `POST` is refused. Reading needs no password. One read still writes: opening the insights of a run that was never scored scores it from the saved votes, which costs nothing.
 
@@ -238,7 +238,9 @@ The study appears only when the plan's fingerprint, the image list's hash and th
 
 <a id="studies"></a>**Agreed studies.** A study is a fixed list of steps, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). A step is a judges' reading of the training images, a graph run, a tree run, a direct reading by the Decisions models, or a final reading. `GET /api/studies` lists the studies and their results. `POST /api/studies/start` takes only the study's name, a yes to the spend and, to go on with a stopped run, the name of its newest record. `GET /api/studies/readings/<id>` lists the answers of one reading in a listed study.
 
-- **Spending.** `cap_usd` is what all paid runs on the machine may cost in one day, the study included. Each step may spend what is left of it.
+The pages read the study records and hold no result of their own. `web/studies.js` draws the Run page, `study-verdicts.js` the verdicts and tables, `study-readings.js` the answers image by image, and `standing.js` the line on the Overview and the top of Findings.
+
+- **Spending.** `cap_usd` is what all paid runs on the machine may cost in one day, the study included. Each step may spend what is left of it. `GET /api/studies` carries today's total, split by agent and model. `GET /api/spending` adds up every run on record for all datasets, with the published totals of runs made in other checkouts.
 - **Stopping and going on.** The first step that fails ends the study. `--resume` continues a stopped one: finished steps stand and the stopped step starts again. Its first try stays on the record with its cost.
 - **The studies.** `baseline` reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset. `hidden-rule`, `mnist-growth` and `genai-growth` each grow graphs and trees and end with a final reading.
 
