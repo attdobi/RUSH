@@ -351,7 +351,8 @@
     const kept = edits.filter(isKept).length;
     const dropped = edits.filter((c) => !isKept(c) && judged(c)).length;
     const waiting = edits.filter((c) => c.status === 'stacked' && !c.stack_outcome).length;
-    const early = edits.filter((c) => !isKept(c) && !judged(c) && !(c.status === 'stacked' && !c.stack_outcome)).length;
+    const idle = edits.filter((c) => c.status === 'no_misalignments').length;
+    const early = edits.filter((c) => !isKept(c) && !judged(c) && !(c.status === 'stacked' && !c.stack_outcome)).length - idle;
     const first = cycles[0];
     const last = cycles[cycles.length - 1];
     // A stopped or failed last cycle can lack scores: read the last cycle that has them.
@@ -388,10 +389,11 @@
       : v === null ? `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}${grew ? '' : ' at the start'}</i><b>${fmtPct(b, rateDigits(b))}</b></span>`
         : `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}</i><b>${flowHtml(fmtPct(b, rateDigits(b, v)), fmtPct(v, rateDigits(b, v)))}</b>${deltaChip(b, v, { lowerBetter, digits: rateDigits(b, v) })}</span>`);
     const facts = [
-      `<span class="audit-fact"><i>Kept</i><b>${kept}</b><small>of ${edits.length}</small></span>`,
+      `<span class="audit-fact"><i>Kept</i><b>${kept}</b><small>of ${edits.length - idle}</small></span>`,
       dropped ? `<span class="audit-fact"><i>Not kept</i><b>${dropped}</b></span>` : '',
       waiting ? `<span class="audit-fact" title="Drafts that passed their training check and wait for the gate with the next drafts"><i>In a stack</i><b>${waiting}</b></span>` : '',
       early ? `<span class="audit-fact" title="Iterations that stopped or failed before any gate judged their draft"><i>Ended early</i><b>${early}</b></span>` : '',
+      idle ? `<span class="audit-fact" title="Iterations where the judges got every training image right, so there was nothing to edit"><i>Nothing to fix</i><b>${idle}</b></span>` : '',
       flow('Recall', rStart.recall, rEnd.recall, false, `${names.recall} of the panel (majority vote) on the validation set${byGate}: higher is better`),
       flow('False positives', rStart.fpr, rEnd.fpr, true, `${names.fpr} of the panel (majority vote) on the validation set${byGate}: lower is better`),
       spreadFact(a, exp, grew),
@@ -1262,7 +1264,8 @@
     const chip = c.k === 0 ? '<span class="ui-chip">start</span>'
       : kept ? `<span class="ui-chip ui-chip--good">kept as ${esc(p.version)}</span>`
         : c.status === 'stacked' ? '<span class="ui-chip ui-chip--cool">in a stack</span>'
-          : '<span class="ui-chip ui-chip--risk">not kept</span>';
+          : c.status === 'no_misalignments' ? '<span class="ui-chip">nothing to fix</span>'
+            : '<span class="ui-chip ui-chip--risk">not kept</span>';
     const parts = [];
     // The key rule first: what this step learned, in the policy's own words (filled in below).
     const key = keyRuleOf(groups);
@@ -1593,7 +1596,7 @@
     const head = `<div class="audit-case-head">
         <div>
           <p class="ui-kicker">${base ? 'Baseline' : `Iteration ${esc(c.k)}`} ${base ? '' : outcomeChip(c)}</p>
-          <h3 class="audit-case-title">${base ? 'The policy as written before the run' : kept ? 'An edit the run kept' : c.status === 'stopped' ? 'An iteration the run stopped in' : failure(c) && !c.gate ? 'An iteration that ended before the gate' : 'An edit the run tried and dropped'} <span class="audit-case-version">${versionFlow}</span></h3>
+          <h3 class="audit-case-title">${base ? 'The policy as written before the run' : kept ? 'An edit the run kept' : c.status === 'stopped' ? 'An iteration the run stopped in' : c.status === 'no_misalignments' ? 'An iteration with nothing to fix' : failure(c) && !c.gate ? 'An iteration that ended before the gate' : 'An edit the run tried and dropped'} <span class="audit-case-version">${versionFlow}</span></h3>
           ${times ? `<p class="audit-case-time">${esc(times)}</p>` : ''}
         </div>
         <div class="audit-case-actions">
@@ -1620,6 +1623,13 @@
     const review = c.review
       ? `<p>SME review: <b>${esc(c.review.verdict)}</b>${c.review.reviewer ? ` by ${esc(c.review.reviewer)}` : ''}${c.review.comment ? `. “${esc(c.review.comment)}”` : ''}</p>`
       : '<p>No SME review of this decision yet. Reviews are recorded on the <a href="#run-history">Run page</a>.</p>';
+    const record = (n) => step(n, 'record', 'Review and record', `This iteration cost ${typeof c.cost_usd === 'number' ? fmtUsd(c.cost_usd) : 'an unrecorded amount'}.${gateCost}`, `${review}${idsHtml(a, exp, c)}`);
+    if (c.status === 'no_misalignments') {
+      return `${head}<ol class="audit-steps">
+        ${step(1, 'batch', 'Training batch', `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}. Every answer was right, so no edit was drafted.`, '')}
+        ${record(2)}
+      </ol>`;
+    }
     return `${head}<ol class="audit-steps">
       ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label.`}`, '')}
       ${step(2, 'evidence', 'Evidence', `The wrong answers the edit had to fix${stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
@@ -1634,7 +1644,7 @@
         : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + editHtml(a, c, after))}
       ${step(4, 'gate', 'Gate', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
       ${step(5, 'effect', 'Effect on each judge', kept ? 'Validation scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
-      ${step(6, 'record', 'Review and record', `This iteration cost ${typeof c.cost_usd === 'number' ? fmtUsd(c.cost_usd) : 'an unrecorded amount'}.${gateCost}`, `${review}${idsHtml(a, exp, c)}`)}
+      ${record(6)}
     </ol>`;
   }
 
@@ -1650,6 +1660,7 @@
     if (c.status === 'accepted') return '<span class="ui-chip ui-chip--good">Kept</span>';
     if (c.status === 'stopped') return '<span class="ui-chip">Stopped</span>';
     if (c.gate?.decision) return '<span class="ui-chip ui-chip--risk">Not kept</span>';
+    if (c.status === 'no_misalignments') return '<span class="ui-chip">Nothing to fix</span>';
     if (failure(c)) return `<span class="ui-chip ui-chip--risk">${c.status === 'failed' ? 'Failed' : 'Skipped'}</span>`;
     return `<span class="ui-chip">${String(c.status || '').replace(/_/g, ' ')}</span>`;
   }

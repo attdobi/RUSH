@@ -940,7 +940,8 @@
       j.voteFrom = first ? first.k : null;
     });
     const same = (k1, k2) => at(k1).join('|') === at(k2).join('|');
-    return { judges: [...judges.values()], at, same, deweight };
+    // With deweighting off every vote counts everywhere, so a flag changed nothing.
+    return { judges: [...judges.values()].filter((j) => deweight || j.voteFrom !== null), at, same, deweight };
   }
   // One sentence per flagged judge, for the Run page and the Audit.
   function leftOutWords(exp, judgeIds = exp?.judge_models || []) {
@@ -1454,6 +1455,8 @@
     const inForce = [...cycles].reverse().find((c) => c?.metrics?.test?.system) || null;
     // A cycle cut short (open, or stopped with the run) tried no edit.
     const tried = cycles.filter((c) => typeof c.k === 'number' && c.k >= 1 && c.status !== 'open' && c.status !== 'stopped');
+    // Where the judges made no mistake there was nothing to edit.
+    const idle = tried.filter((c) => c.status === 'no_misalignments').length;
     const policyMoved = exp.base_version !== exp.current_version;
     const drafterSpend = cycles.reduce((sum, c) => sum + (c.drafter?.cost_usd || 0), 0);
     const gateMode = exp.gate_mode === 'agent_only' ? 'critic decides · scores advisory' : 'critic veto';
@@ -1475,7 +1478,7 @@
     const kept = stackGates.length
       ? `It took ${plural(stackDrafts, 'draft')} to the gate in ${plural(stackGates.length, 'stack')} and kept ${keptStacks ? plural(keptStacks, 'stack') : 'none'}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
       : tried.length
-      ? `It kept ${accepted.length} of ${plural(tried.length, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
+      ? `It kept ${accepted.length} of ${plural(tried.length - idle, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.${idle ? ` ${plural(idle, 'iteration')} had nothing to fix.` : ''}`
       : exp.status === 'failed' && /judge votes/.test(exp.error || '') ? 'A judge left too many images without a usable answer.'
       : exp.k_max === 0 ? `It only read the starting policy, ${esc(exp.base_version)}.`
       : `No edit has been tried yet; the policy is ${esc(exp.base_version)}.`;
@@ -2356,6 +2359,7 @@
     ['moved_nothing', 'Changed no validation image', 'flat'],
     ['failed_screen', 'Failed the training check', 'warm'],
     ['no_edit', 'No edit drafted', 'flat'],
+    ['no_errors', 'Nothing to fix', 'flat'],
     ['drafter_error', 'Drafter answer unusable', 'warm'],
     ['stopped', 'Stopped before the gate', 'flat'],
     ['other', 'Edit rejected', 'risk']
@@ -2369,6 +2373,7 @@
     moved_nothing: 'The edit changed no answer on the validation images.',
     failed_screen: 'No draft passed the check on the training images, so nothing went to the gate.',
     no_edit: 'The drafter proposed no change.',
+    no_errors: 'The judges got every training image of this iteration right.',
     drafter_error: 'The drafter’s answer could not be read, so the iteration was skipped.',
     stopped: 'The run was stopped after this iteration drafted its edit, before the gate judged it.',
     other: 'Rejected by another rule, such as an F1 gate or the gate agent.'
@@ -2378,6 +2383,7 @@
     if (!c || typeof c.k !== 'number' || c.k <= 0 || c.status === 'open') return null;
     if (c.status === 'accepted') return 'kept';
     if (c.status === 'stacked') return 'stacked';
+    if (c.status === 'no_misalignments') return 'no_errors';
     const gate = c.gate || {};
     if (!Object.keys(gate).length) {
       // No gate ran. A run stopped by hand can leave a drafted edit behind (status "stopped"),
@@ -2442,7 +2448,8 @@
     });
     const waiting = staged.filter((r) => r.stage === 'stacked' && !r.c.stack_outcome && !inStack.has(r.c.k)).length;
     if (waiting) stackLines.push(`${plural(waiting, 'draft')} ${waiting === 1 ? 'waits' : 'wait'} in a stack for the gate.`);
-    const rest = staged.filter((r) => !inStack.has(r.c.k) && !stackOf(r.c) && r.stage !== 'stacked' && !isKept(r));
+    const idle = staged.filter((r) => r.stage === 'no_errors').length;
+    const rest = staged.filter((r) => !inStack.has(r.c.k) && !stackOf(r.c) && !['stacked', 'no_errors'].includes(r.stage) && !isKept(r));
     const reasons = STAGES.filter(([key]) => key !== 'kept')
       .map(([key, label]) => [label, rest.filter((r) => r.stage === key).length]).filter(([, n]) => n)
       .map(([label, n]) => `${n} ${lower(label)}`);
@@ -2450,8 +2457,8 @@
     const draftsN = staged.filter((r) => r.c.stack || r.stage === 'stacked').length;
     const keptHead = gates.length
       ? (keptN ? `${keptN} of ${plural(draftsN, 'stacked draft')} kept.` : 'No draft kept.')
-      : `${keptN} of ${plural(staged.length, 'edit')} kept.`;
-    const lead = `<p class="hx-why-lead"><b>${keptHead}</b>${stackLines.length ? ` ${esc(stackLines.join(' '))}` : ''}${esc(restLead)}</p>`;
+      : `${keptN} of ${plural(staged.length - idle, 'edit')} kept.`;
+    const lead = `<p class="hx-why-lead"><b>${keptHead}</b>${stackLines.length ? ` ${esc(stackLines.join(' '))}` : ''}${esc(restLead)}${idle ? ` ${plural(idle, 'iteration')} had nothing to fix.` : ''}</p>`;
     const tiles = staged.map(({ c, stage }) => {
       const tone = (STAGES.find(([key]) => key === stage) || [])[2] || 'flat';
       const flips = gateFlips(c);

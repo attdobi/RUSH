@@ -56,7 +56,7 @@
       const several = policies.length > 1;
       // With several policies each reader heads its own rows. A second reading sits under its first.
       const name = (r) => esc(several ? capital(r.policy) : readerName(r.reader));
-      const notes = (r) => [Number.isInteger(r.changed) && `${plural(r.changed, 'answer')} changed`,
+      const notes = (r) => [r.readings > 1 && `average of ${count(r.readings)} readings`, Number.isInteger(r.changed) && `${plural(r.changed, 'answer')} changed`,
         r.unanswered && (r.reader === 'panel' ? plural(r.unanswered, 'tie') : `${count(r.unanswered)} not answered`)].filter(Boolean).join(', ');
       const row = (r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${name(r)}, </span>Reading ${esc(r.reading)}` : name(r)}${
         notes(r) ? `<small>${notes(r)}</small>` : ''}</th><td>${esc(r.right)}</td><td>${pct(r.recall)}</td><td>${pct(r.fpr)}</td></tr>`;

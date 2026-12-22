@@ -81,7 +81,7 @@ main #experiment .study-table th small {display:block;font-size:13px;color:var(-
 #experiment .reading-answers li.is-wrong {border-color:var(--risk-ink)}
 #experiment .study-reading .reading-answers.is-judged {grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 #experiment #agreedStudies .reading-answers p {color:var(--muted);font-size:14px;overflow-wrap:anywhere}
-#experiment #agreedStudies .reading-answers .is-off b {color:var(--risk-ink)}
+#experiment #agreedStudies .reading-answers :is(.is-off b,b.is-off) {color:var(--risk-ink)}
 #experiment .reading-answers img {width:100%;aspect-ratio:1;margin-bottom:6px;border-radius:var(--r-sm);object-fit:contain;background:var(--well)}
 @media(max-width:720px) {
   #experiment .study-card {grid-template-columns:minmax(0,1fr);padding:14px}

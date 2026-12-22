@@ -17,10 +17,10 @@
   const sure = (a) => a.probabilities?.[a.answer];
   const picture = (a) => (a.repo_rel_path ? `<img src="/api/thumbnail?path=${encodeURIComponent(a.repo_rel_path)}" alt="" loading="lazy">` : '');
 
-  // The images that matter most, or all of them with those first, a page at a time.
+  // The images that matter, most first, or all of them after those, a page at a time.
   function listHtml(reading, { matters, only, all, none, kind = '', wrong = matters }, card) {
     const { run, id, every, shown } = reading;
-    const first = run.answers.filter(matters);
+    const first = run.answers.filter(matters).sort((a, b) => matters(b) - matters(a));
     const list = every ? [...first, ...run.answers.filter((a) => !matters(a))] : first;
     return `<div class="reading-tools"><button type="button" class="ui-btn ui-btn--sm" data-reading-every aria-pressed="${every}">${every ? only : `Show all ${plural(run.answers.length, all)}`}</button>
         <a href="/api/studies/readings/${esc(id)}" download="${esc(id)}.json">Download as JSON</a></div>
@@ -68,25 +68,36 @@
         <span>Label <b>${esc(label(a.truth))}</b></span>`)}`;
   }
 
-  // What one reader answered under every policy. The images where a policy changed that answer come
-  // first, because those are what the policy fixed or broke.
+  // What one reader answered under every policy, once or several times. The images whose answers a
+  // policy moved most come first, because those are what the policy fixed or broke.
   function final(reading) {
     const { columns, answers, primary_reader: primary } = reading.run;
     const readers = [...new Set(columns.map((c) => c.reader))];
     const reader = readers.includes(reading.reader) ? reading.reader : primary;
     const mine = columns.map((c, at) => ({ ...c, at })).filter((c) => c.reader === reader);
-    const [simple, ...others] = mine;
-    const again = (c) => c !== simple && c.policy.startsWith(simple.policy);
-    const policies = others.filter((c) => !again(c));
-    const sum = (test) => count(answers.filter(test).length);
-    const right = (a, c) => a.said[c.at] === a.truth;
+    const policies = [...new Set(mine.map((c) => c.policy))].map((name) => ({ name, at: mine.filter((c) => c.policy === name).map((c) => c.at) }));
+    const [simple, ...others] = policies;
+    // A second reading of the simple question is chance, not a policy.
+    const again = (p) => p !== simple && p.name.startsWith(simple.name);
+    const often = mine.length > policies.length;
+    const right = (a, p) => p.at.filter((at) => a.said[at] === a.truth).length / p.at.length;
+    const gain = (a, p) => right(a, p) - right(a, simple);
+    const moved = (a) => Math.max(...others.filter((p) => !again(p)).map((p) => Math.abs(gain(a, p))), 0);
+    const sum = (value) => answers.reduce((total, a) => total + value(a), 0);
+    const each = (p) => p.at.map((at) => count(answers.filter((a) => a.said[at] === a.truth).length)).join(', ');
+    // Each answer once, with how often it was given when that varies.
+    const said = (a, p) => {
+      const words = p.at.map((at) => a.said[at]), kinds = [...new Set(words)];
+      return kinds.map((word) => [word, words.filter((w) => w === word).length]).sort((x, y) => y[1] - x[1])
+        .map(([word, n]) => `<b${word === a.truth ? '' : ' class="is-off"'}>${word === null ? 'No answer' : esc(label(word))}</b>${kinds.length > 1 ? ` ${n}` : ''}`).join(', ');
+    };
     return `<label class="reading-reader">Reader <select class="ui-select" data-reading-reader>${readers.map((r) => `<option value="${esc(r)}"${r === reader ? ' selected' : ''}>${esc(readerName(r))}</option>`).join('')}</select></label>
-      <div class="study-table"><table><thead><tr><th scope="col">Policy</th><th scope="col">Right</th><th scope="col">Fixed</th><th scope="col">Newly wrong</th></tr></thead>
-        <tbody>${mine.map((c) => `<tr><th scope="row">${esc(capital(c.policy))}</th><td>${sum((a) => right(a, c))}</td>${c === simple ? '<td>—</td><td>—</td>'
-          : `<td>${sum((a) => right(a, c) && !right(a, simple))}</td><td>${sum((a) => !right(a, c) && right(a, simple))}</td>`}</tr>`).join('')}</tbody></table></div>
-      ${listHtml(reading, { matters: (a) => policies.some((c) => a.said[c.at] !== a.said[simple.at]), only: 'Show only changed answers', all: 'image', none: 'No policy changed an answer of this reader.', wrong: () => false },
+      <div class="study-table"><table><thead><tr><th scope="col">Policy</th><th scope="col">Right</th><th scope="col">${often ? 'More often right' : 'Fixed'}</th><th scope="col">${often ? 'Less often' : 'Newly wrong'}</th></tr></thead>
+        <tbody>${policies.map((p) => `<tr><th scope="row">${esc(capital(p.name))}${p.at.length > 1 ? `<small>average of ${each(p)}</small>` : ''}</th><td>${count(Math.round(sum((a) => right(a, p))))}</td>${p === simple ? '<td>—</td><td>—</td>'
+          : `<td>${count(sum((a) => gain(a, p) > 0))}</td><td>${count(sum((a) => gain(a, p) < 0))}</td>`}</tr>`).join('')}</tbody></table></div>
+      ${listHtml(reading, { matters: moved, only: 'Show only changed answers', all: 'image', none: 'No policy changed an answer of this reader.', wrong: () => false },
         (a) => `<span>Label <b>${esc(label(a.truth))}</b></span>
-        ${mine.filter((c) => !again(c) || a.said[c.at] !== a.said[simple.at]).map((c) => `<p${right(a, c) ? '' : ' class="is-off"'}>${esc(capital(c.policy))}: <b>${a.said[c.at] === null ? 'No answer' : esc(label(a.said[c.at]))}</b></p>`).join('')}`)}`;
+        ${policies.filter((p) => !again(p) || gain(a, p)).map((p) => `<p>${esc(capital(p.name))}: ${said(a, p)}</p>`).join('')}`)}`;
   }
 
   window.rushStudyReadings = {

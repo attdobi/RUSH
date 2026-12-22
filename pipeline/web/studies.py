@@ -166,7 +166,8 @@ def _judges(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any]
 
 
 def _final(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any] | None:
-    """Every reader's answer to every final image. ``said`` follows ``columns``."""
+    """Every reader's answer to every final image. ``said`` follows ``columns``. A reader that
+    read a policy several times has one column per reading."""
     folder = repo_root / "data/final-readings" / token
     run, saved = _json(folder / "final.json"), _json(folder / "answers.json")
     if run.get("status") != "completed" or not saved:
@@ -175,7 +176,8 @@ def _final(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any] 
     paths = _image_paths(manifest, manifest.stat().st_mtime_ns)
     return {**{key: run.get(key) for key in (
                 "reading_id", "status", "started_at", "finished_at", "area", "primary_reader")},
-            "columns": [{key: column[key] for key in ("policy", "reader")} for column in columns],
+            "columns": [{"policy": column["policy"], "reader": column["reader"], "reading": column.get("reading", 1)}
+                        for column in columns],
             "answers": [{"image_id": image, "truth": truth, "repo_rel_path": paths.get(image),
                          "said": [column["answers"][at] for column in columns]}
                         for at, (image, truth) in enumerate(zip(saved["images"], saved["truth"]))]}

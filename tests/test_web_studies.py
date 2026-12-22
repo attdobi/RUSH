@@ -213,13 +213,14 @@ def test_the_judges_training_answers_and_a_completed_final_reading_are_listed(we
     folder = tmp_path / "data/final-readings" / final
     folder.mkdir(parents=True)
     column = dict(policy="graph", reader="x/one", answers=["flag", None])
-    (folder / "answers.json").write_text(json.dumps(dict(images=["a", "b"], truth=["flag", "no_flag"], columns=[column])))
+    (folder / "answers.json").write_text(json.dumps(dict(images=["a", "b"], truth=["flag", "no_flag"], columns=[column, {**column, "reading": 2}])))
     for state, found in (("stopped", 404), ("completed", 200)):
         (folder / "final.json").write_text(json.dumps(dict(
             reading_id=final, status=state, area="Flagged_Digits", primary_reader="x/one", manifest_sha256="0" * 64)))
         status, body = _request(web_server, "GET", path + final)
         assert status == found
-    assert body["columns"] == [dict(policy="graph", reader="x/one")] and body["primary_reader"] == "x/one"
+    assert body["columns"] == [dict(policy="graph", reader="x/one", reading=n) for n in (1, 2)]
+    assert body["primary_reader"] == "x/one"
     assert body["answers"] == [
-        dict(image_id="a", truth="flag", repo_rel_path="a.png", said=["flag"]),
-        dict(image_id="b", truth="no_flag", repo_rel_path="b.png", said=[None])]
+        dict(image_id="a", truth="flag", repo_rel_path="a.png", said=["flag", "flag"]),
+        dict(image_id="b", truth="no_flag", repo_rel_path="b.png", said=[None, None])]

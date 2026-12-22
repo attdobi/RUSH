@@ -21,9 +21,11 @@
 
   function verdict([name, v]) {
     const read = Number.isInteger(v.right_before);
+    const often = v.readings > 1;
     const [word, tone] = WORDS[v.verdict] || [v.verdict];
     return `<li><b>${esc(question(name))}</b><span class="ui-chip${tone ? ` ui-chip--${tone}` : ''}">${esc(word)}</span>
-      ${read ? `<p>${count(v.right_before)} → ${count(v.right_after)} of ${count(v.n)} right. ${count(v.fixed)} fixed, ${count(v.broken)} newly wrong.</p>` : ''}
+      ${read ? `<p>${count(v.right_before)} → ${count(v.right_after)} of ${count(v.n)} right${often ? ' in an average reading' : ''}. ${
+        often ? `${plural(v.fixed, 'image')} right more often, ${count(v.broken)} less often.` : `${count(v.fixed)} fixed, ${count(v.broken)} newly wrong.`}</p>` : ''}
       <small>${esc(capital(v.why))}.${read
         ? ` ${change('Recall', v.recall)}, ${change('FPR', v.fpr)}, ${chance(v.p_adjusted)}.` : ''}</small></li>`;
   }
@@ -31,10 +33,10 @@
   function final(step) {
     const { verdicts, against_tuned_cutoff: tuned, cutoff, primary_reader: reader } = step.final || {};
     if (!verdicts || !Object.keys(verdicts).length) return '';
-    const n = Object.values(verdicts).find((v) => v.n)?.n;
+    const { n, readings } = Object.values(verdicts).find((v) => v.n) || {};
     // A policy can look better by flagging more. A tuned cutoff shows how far that alone gets.
     const control = cutoff && tuned && Object.entries(tuned).map(([arm, c]) => `the ${esc(arm)} ${count(c.right_after)}`).join(', ');
-    return `<div class="study-verdicts"><p>${n ? `${esc(readerName(reader))} read ${count(n)} final images that no earlier step had used.` : ''}</p>
+    return `<div class="study-verdicts"><p>${n ? `${esc(readerName(reader))} read ${count(n)} final images that no earlier step had used${readings > 1 ? `, ${count(readings)} times with each policy` : ''}.` : ''}</p>
       <ul>${Object.entries(verdicts).map(verdict).join('')}</ul>
       ${control ? `<p>Moving the cutoff of the simple question to ${esc(cutoff.cutoff)} gets ${count(Object.values(tuned)[0].right_before)} right, ${control}.</p>` : ''}</div>`;
   }

@@ -140,9 +140,10 @@
       const label = c.k === 0 ? 'Start' : `Iteration ${c.k} · ${cycleWord(c)}`;
       return `<option value="${c.k}">${esc(label)}</option>`;
     }).join('') || '<option value="">—</option>';
-    // Default to the last cycle with anything to show.
-    const withRuns = cycles.filter((c) => c.train_run_id || c.candidate_run_id || c.test_run_id);
-    if (withRuns.length) cycleSelect.value = String(withRuns[withRuns.length - 1].k);
+    // Open the last cycle that read the validation images. A later one may hold only a training batch.
+    const newest = [...cycles].reverse();
+    const first = newest.find((c) => c.candidate_run_id || c.test_run_id) || newest.find((c) => c.train_run_id);
+    if (first) cycleSelect.value = String(first.k);
     populateEvalSelect();
     await loadRecords();
   }

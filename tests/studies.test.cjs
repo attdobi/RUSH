@@ -223,12 +223,31 @@ test('a final reading shows what each policy changed, for any reader', async () 
   assert.match(host.innerHTML, /Graph<\/th><td>2<\/td><td>1<\/td><td>1<\/td>/);
   // A second reading of the same question is chance, not a policy, so it brings no image to the top.
   assert.doesNotMatch(host.innerHTML, /path=a\.png/);
-  assert.match(host.innerHTML, /path=b\.png.*Graph: <b>Flag<\/b>.*path=c\.png.*class="is-off">Graph: <b>No answer<\/b>/s);
+  assert.match(host.innerHTML, /path=b\.png.*Graph: <b>Flag<\/b>.*path=c\.png.*Graph: <b class="is-off">No answer<\/b>/s);
   assert.doesNotMatch(host.innerHTML, /second reading: <b>/);
   await pick('[data-reading-reader]', {}, gemini);
   assert.match(host.innerHTML, /No policy changed an answer of this reader/);
   await click('[data-reading-every]');
-  assert.match(host.innerHTML, /class="is-off">Simple question: <b>No answer<\/b>/);
+  assert.match(host.innerHTML, /Simple question: <b class="is-off">No answer<\/b>/);
   await pick('[data-reading-reader]', {}, luna);
-  assert.match(host.innerHTML, /path=a\.png.*class="is-off">Simple question, second reading: <b>No flag<\/b>/s);
+  assert.match(host.innerHTML, /path=a\.png.*Simple question, second reading: <b class="is-off">No flag<\/b>/s);
+});
+
+test('a policy read several times is shown as an average, with what moved most first', async () => {
+  const five = { ...comparison, readings: 5, right_before: 871, right_after: 912, n: 1000, fixed: 97, broken: 1 };
+  const [, , last] = growth.steps;
+  const { host, click } = await page({ running: false, studies: [], records: [{ ...growth, steps: [{ ...last, final: { ...last.final, verdicts: { 'graph against simple question': five } } }],
+    results: [{ ...growth.results[0], readings: 5 }] }] }, { readings: {
+    '/api/studies/readings/final-1': { primary_reader: luna, columns: ['simple question', 'graph'].flatMap((policy) => [1, 2, 3].map((reading) => ({ policy, reader: luna, reading }))), answers: [
+      { image_id: 'chance', truth: 'flag', repo_rel_path: 'a.png', said: ['flag', 'flag', 'no_flag', 'flag', 'flag', 'flag'] },
+      { image_id: 'fixed', truth: 'flag', repo_rel_path: 'b.png', said: ['no_flag', 'no_flag', null, 'flag', 'flag', 'flag'] },
+      { image_id: 'steady', truth: 'no_flag', repo_rel_path: 'c.png', said: Array(6).fill('no_flag') }] } } });
+  assert.match(host.innerHTML, /read 1,000 final images that no earlier step had used, 5 times with each policy\./);
+  assert.match(host.innerHTML, /871 → 912 of 1,000 right in an average reading\. 97 images right more often, 1 less often\./);
+  assert.match(host.innerHTML, /<small>average of 5 readings<\/small>/);
+  await click('[data-reading]', { reading: 'final-1', studyId: 'study-1' });
+  assert.match(host.innerHTML, /Simple question<small>average of 2, 2, 1<\/small><\/th><td>2<\/td><td>—<\/td>/);
+  assert.match(host.innerHTML, /Graph<small>average of 3, 3, 3<\/small><\/th><td>3<\/td><td>2<\/td><td>0<\/td>/);
+  assert.match(host.innerHTML, /path=b\.png.*<b class="is-off">No flag<\/b> 2, <b class="is-off">No answer<\/b> 1.*path=a\.png.*<b>Flag<\/b> 2, <b class="is-off">No flag<\/b> 1/s);
+  assert.doesNotMatch(host.innerHTML, /path=c\.png/);
 });
