@@ -136,12 +136,13 @@ def test_job_state_and_logs_are_not_served_as_files(secure_web_server, tmp_path:
 
 def test_study_images_are_served_but_final_ones_only_after_their_reading(secure_web_server, tmp_path: Path) -> None:
     """Final images are read once, at the end. Nobody can look at one before that."""
-    photos, digits, flags = (f"/data/images/{name}/" for name in (
-        "genai-classification/study-1000", "mnist-classification/study-1000",
+    photos, training, digits, flags = (f"/data/images/{name}/" for name in (
+        "genai-classification/study-1000", "genai-classification/study-training", "mnist-classification/study-1000",
         "mnist-classification/hidden-rule-simple-500"))
     # A file system may take other spellings for the same name, so each one exists here.
     spellings = ("fin1k_0001.jpg", "FIN1K_0001.jpg", "\ufb01n1k_0001.jpg", "Val1k_0001.jpg", "notes.jpg")
-    images = {photos: ("val1k_0001.jpg", *spellings), digits: ("val1k_0001.png", "fin1k_0001.png"),
+    images = {photos: ("val1k_0001.jpg", *spellings), training: ("trn2k_1520.jpg", "Trn2k_0001.jpg"),
+              digits: ("val1k_0001.png", "fin1k_0001.png"),
               flags: ("hr1_training_001.png", "hr3_validation_500.png", "hr3_final_001.png", "hr3_reserve_001.png")}
     for url, names in images.items():
         folder = tmp_path / url.strip("/")
@@ -158,7 +159,7 @@ def test_study_images_are_served_but_final_ones_only_after_their_reading(secure_
     def served():
         return [name for url, names in images.items() for name in names if is_served(url + quote(name))]
 
-    always = ["val1k_0001.jpg", "val1k_0001.png", "hr1_training_001.png", "hr3_validation_500.png"]
+    always = ["val1k_0001.jpg", "trn2k_1520.jpg", "val1k_0001.png", "hr1_training_001.png", "hr3_validation_500.png"]
     assert served() == always
     for name in ("%66in1k_0001.jpg", "val1k_0002.jpg", "", "x/val1k_0001.jpg"):
         assert not is_served(photos + name), name

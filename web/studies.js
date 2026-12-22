@@ -8,14 +8,15 @@
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai', 'mnist'].includes(demo)) return;
   const POLL_MS = 6000;
-  const { esc, count, plural, dollars, pct, day, clock, capital, area: areaName, readerName } = window.rushStudyFormat;
+  const { esc, count, plural, dollars, pct, day, clock, capital, area: areaName, readerName, soFar, refill } = window.rushStudyFormat;
   const { PAGE } = window.rushStudyReadings;
   const here = window.rushActiveDemo().policyGraph.area;
   const STOPPED = {
     canceled: 'Canceled', cost_cap: 'Stopped at its spending limit', step_failed: 'Stopped, a step failed',
     worker_ended: 'Ended early'
   };
-  let data = null, message = '', timer = 0, starting = false;
+  // begun: the study that was just started, until its record is there.
+  let data = null, message = '', timer = 0, starting = false, begun = '';
   // The reading on screen: {id, study, stopped, run, error, every, shown, reader}.
   let reading = null;
   // Everything on record, added up when the reader asks: {spend} or {error}.
@@ -58,12 +59,13 @@
     const start = `${done ? 'Run again' : study.resume ? 'Start again' : 'Start'}, about ${dollars(study.estimate_usd)}`;
     const wait = study.waits_for ? `This waits for ${esc(study.waits_for)}.`
       : !study.ready ? 'The images for this study are not on this server yet.'
-      : data.running ? 'A run is in progress. This can start when it ends.'
+      : study.id === begun ? 'This study is starting.'
+      : study.blocked ? 'Another run on this dataset is in progress. This can start when it ends.'
         : data.day.reached ? 'Today’s limit is reached. This can start after midnight.' : '';
     // What happened to the study comes before what keeps it from starting again.
     const see = now || done ? `<button type="button" class="ui-btn" data-see-record="${esc(newest.study_id)}">${now ? 'Follow it' : 'See the results'}</button>` : '';
     const note = now ? 'This study is running.' : done ? `Finished, started ${esc(day(newest.started_at))}.` : wait;
-    const again = wait ? '' : button(start);
+    const again = now || wait ? '' : button(start);
     return `<article class="study-card" data-study="${esc(study.id)}">
       <div><h3>${esc(study.title)}</h3><p>${esc(study.asks)}</p>
         <details><summary data-keep="steps">${plural(study.steps.length, 'step')}${study.others ? ` here, ${study.others} on the other dataset` : ''}</summary>${grouped(study.steps, (group, steps) => `${
@@ -97,8 +99,8 @@
     const images = step.split_fingerprint && step.manifest_sha256
       ? `<small>Image split <code>${esc(step.split_fingerprint.slice(0, 12))}</code>, image list <code>${esc(step.manifest_sha256.slice(0, 12))}</code></small>` : '';
     // A long growth run can be followed while it grows.
-    const { id, done, of, depth } = step.progress || {};
-    const far = id ? ` · ${count(done)} of ${plural(of, 'iteration')}${depth ? `, tree ${depth} deep` : ''}` : '';
+    const { id, of, depth } = step.progress || {};
+    const far = of ? ` · ${soFar(step)}${depth ? `, ${depth} deep` : ''}` : '';
     const watch = id ? `<div class="study-links"><a href="?${window.rushAreaQuery(step.area)}&${step.kind === 'tree' ? 'tree' : 'run'}=${encodeURIComponent(id)}#${
       step.kind === 'tree' ? 'policy-tree' : 'run-history'}">Follow this run</a></div>` : '';
     return `<li><b>${esc(step.title)}</b><span>${esc(word)}${far}${step.cost_usd ? ` · ${window.rushSpend.money(step.cost_usd, 1)}` : ''}</span>
@@ -137,7 +139,7 @@
       <summary data-keep="record"><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
         <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)}</span></summary>
       <div class="study-body">
-        ${running ? '<button type="button" class="ui-btn" data-cancel-study>Cancel this study</button>' : ''}
+        ${running ? `<button type="button" class="ui-btn" data-cancel-study="${esc(record.study)}">Cancel this study</button>` : ''}
         ${groupsHtml(record, running ? 'Waiting' : 'Not run')}
         ${readingHtml(record)}
         ${window.rushSpend.html(record.spend)}
@@ -173,24 +175,17 @@
       ${studies.map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>
       ${records.length ? `<h2 class="study-results">Results</h2>${records.map(recordHtml).join('')}` : ''}`;
-    if (host.dataset.shown === markup) return;
-    // The page is written anew, so what was open and the control in use are put back.
-    const folds = () => [...host.querySelectorAll('summary[data-keep]')];
-    const open = new Map(folds().map((el) => [nameOf(el), el.parentElement.open]));
-    const used = host.contains(document.activeElement) ? nameOf(document.activeElement) : '';
-    host.innerHTML = markup;
-    host.dataset.shown = markup;
-    for (const el of folds()) if (open.has(nameOf(el))) el.parentElement.open = open.get(nameOf(el));
-    if (used) [...host.querySelectorAll('a, button, select, summary, [tabindex]')].find((el) => nameOf(el) === used)?.focus({ preventScroll: true });
+    refill(host, markup);
   }
-  const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
 
   async function load() {
     window.clearTimeout(timer);
     try {
       data = await window.rushApiGetJson('/api/studies');
+      if (!data.running || data.records.some((r) => r.study === begun && r.status === 'running')) begun = '';
     } catch { /* An older server has no studies. Keep what is on screen. */ }
     render();
+    window.dispatchEvent(new CustomEvent('rush-studies-changed', { detail: data }));
     if (data?.running) timer = window.setTimeout(load, POLL_MS);
     return data;
   }
@@ -209,7 +204,7 @@
     try {
       await window.rushApiPostJson('/api/studies/start', { study: id, ...(resume ? { resume } : {}), allow_spend: true, launch_pin: code });
       message = `${name} ${resume ? 'goes on' : 'started'}. This page follows it.`;
-      data.running = true;
+      begun = id;
     } catch (error) {
       message = `It did not start. ${error?.message || error}`;
     }
@@ -232,10 +227,10 @@
     host.querySelector('#studyReadingTitle')?.focus();
   }
 
-  async function cancel() {
+  async function cancel(id) {
     try {
       const { jobs = [] } = await window.rushApiGetJson('/api/jobs?running=1');
-      const job = jobs.find((j) => j.kind === 'study');
+      const job = jobs.find((j) => j.kind === 'study' && j.study === id);
       if (!job) throw new Error('It is no longer running.');
       await window.rushApiPostJson(`/api/runs/${encodeURIComponent(job.job_id)}/cancel`, {});
       message = 'Canceling. Finished steps keep their results.';
@@ -256,7 +251,7 @@
       record.scrollIntoView({ block: 'start' });
       record.querySelector('summary').focus({ preventScroll: true });
     }
-    else if (on('cancel-study')) cancel();
+    else if (on('cancel-study')) cancel(on('cancel-study').dataset.cancelStudy);
     else if (answers) openReading(answers.dataset);
     else if (on('reading-every')) { Object.assign(reading, { every: !reading.every, shown: PAGE }); render(); }
     else if (on('reading-more')) { reading.shown += PAGE; render(); }

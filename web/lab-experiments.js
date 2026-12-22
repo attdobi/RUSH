@@ -11,14 +11,15 @@
   const runs = document.getElementById('experimentSelect');
   if (!host || !lab || window.rushArchive || !window.rushStudies) return;
   const here = window.rushActiveDemo().policyGraph.area;
-  const { esc, count, capital, area: areaName, readerName, simpleQuestion } = window.rushStudyFormat;
+  const { esc, count, capital, readerName, simpleQuestion, soFar, refill } = window.rushStudyFormat;
   const SIMPLE = 'simple question';
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
   const nounOf = (area) => (area === 'Generative_AI' ? 'images' : 'digits');
   const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const runOf = (step) => step?.records?.find((r) => r.kind === step.kind)?.id || step?.run_id || null;
 
-  // One experiment per dataset and hidden rule of a study, newest first.
+  // One experiment per dataset and hidden rule of a study, newest first. Reading the simple question
+  // counts as one only when the study grew nothing from it.
   function experimentsOf(record) {
     const found = new Map();
     for (const step of record.steps) {
@@ -27,46 +28,53 @@
       found.get(key).steps.push(step);
     }
     return [...found.values()].reverse().map((one) => {
-      const grew = (kind) => one.steps.find((s) => s.kind === kind && (s.growth || s.status !== 'completed') && (one.rule || s.growth || s.progress));
+      const grows = one.steps.some((s) => s.growth || s.progress?.of || s.kind === 'tree');
+      const begun = (s) => s.status !== 'waiting' || record.status === 'running';
+      const grew = (kind) => (grows ? one.steps.find((s) => s.kind === kind && begun(s)) : undefined);
       const final = one.steps.find((s) => s.final)?.final;
-      const simple = (record.results || []).find((r) => r.area === one.area && r.policy === SIMPLE && r.reader === 'panel' && r.reading === 1);
-      return { ...one, graph: grew('graph'), tree: grew('tree'), final, simple };
+      const scores = (record.results || []).filter((r) => r.area === one.area && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation');
+      return { ...one, graph: grew('graph'), tree: grew('tree'), final, scores, simple: scores.find((r) => r.reader === 'panel') };
     }).filter((one) => one.graph || one.tree || one.simple);
   }
 
-  // How far the graph or the tree got: on the fresh final images when they were read, else on validation.
+  // How far the graph or the tree got, and for which reader: on the fresh final images when they were
+  // read, else on validation. A step that runs says what it has kept so far.
   function result(one, kind) {
     const step = one[kind], v = one.final?.verdicts?.[`${kind} against ${SIMPLE}`];
     if (!step) return null;
-    if (step.status !== 'completed') return { state: step.status === 'running' ? 'growing' : step.status === 'waiting' ? 'waiting' : 'stopped' };
+    if (step.status !== 'completed') return { state: { running: 'growing', waiting: 'waiting' }[step.status] || 'stopped', learned: step.progress?.learned };
     if (!step.growth?.kept) return { state: 'nothing' };
-    if (Number.isInteger(v?.right_before)) return { state: 'grew', before: v.right_before, after: v.right_after, n: v.n, fresh: true };
+    if (Number.isInteger(v?.right_before)) return { state: 'grew', before: v.right_before, after: v.right_after, n: v.n, reader: one.final.primary_reader, verdict: v.verdict, fresh: true };
     const reader = one.final?.primary_reader || Object.keys(step.growth.before || {})[0];
     const [a, b] = [step.growth.before?.[reader], step.growth.after?.[reader]];
-    return a && b ? { state: 'grew', before: a.right, after: b.right, n: a.n } : { state: 'grew' };
+    return a && b ? { state: 'grew', before: a.right, after: b.right, n: a.n, reader } : { state: 'grew' };
   }
+  // A graph or tree worth showing: finished, or growing with something kept.
+  const visible = (r) => r?.state === 'grew' || (r?.state === 'growing' && r.learned?.length > 0);
   const title = (one) => (one.rule ? capital(one.rule.replace(/^Rule \d+: */, ''))
-    : one.graph || one.tree ? 'Rules learned from the simple question' : 'The simple question alone');
+    : one.graph || one.tree ? 'Learned rules' : 'The simple question alone');
   function score(one) {
     const [graph, tree] = [result(one, 'graph'), result(one, 'tree')];
+    if ([graph, tree].some((r) => r?.state === 'growing')) return 'growing now';
     const best = [graph, tree].filter((r) => r?.n).sort((a, b) => b.after - a.after)[0];
-    if (best) return `${count(best.after)} of ${count(best.n)} right`;
-    if (one.simple) return `${count(one.simple.right)} of ${count(one.simple.n)} right`;
-    return [graph, tree].some((r) => r?.state === 'growing') ? 'growing now' : 'nothing learned';
+    if (best) return `${count(best.before)} → ${count(best.after)} of ${count(best.n)} right`;
+    if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : 'nothing learned';
+    return `${count(one.simple.right)} of ${count(one.simple.n)} right`;
   }
   const label = (one) => `${title(one)} · ${shortDay(one.record.started_at)} · ${score(one)}`;
 
   function said(one, kind) {
     const r = result(one, kind), name = capital(kind);
     if (!r) return '';
-    if (r.state === 'growing') return `<b>${name}:</b> growing now.`;
+    if (r.state === 'growing') return `<b>${name}:</b> growing now${one[kind].progress ? `, ${soFar(one[kind])}` : ''}.`;
     if (r.state === 'waiting') return `<b>${name}:</b> waiting to start.`;
     if (r.state === 'stopped') return `<b>${name}:</b> stopped early.`;
     if (r.state === 'nothing') return `<b>${name}:</b> learned nothing.`;
-    return r.n ? `<b>${name}:</b> ${count(r.before)} → ${count(r.after)} of ${count(r.n)} ${r.fresh ? 'new' : 'validation'} ${nounOf(one.area)} right.` : '';
+    return r.n ? `<b>${name}:</b> ${esc(readerName(r.reader))} went from ${count(r.before)} to ${count(r.after)} of ${count(r.n)} ${r.fresh ? 'new' : 'validation'} ${nounOf(one.area)} right${r.verdict ? ` (${window.rushStudyVerdicts.word(r.verdict)})` : ''}.` : '';
   }
   function sentence(one) {
-    return [said(one, 'graph'), said(one, 'tree')].filter(Boolean).join(' ');
+    const { best_start: id, against_best_start: found } = one.final || {}, [v] = Object.values(found || {});
+    return [said(one, 'graph'), said(one, 'tree'), v && `<b>Best without learning:</b> ${esc(readerName(id))} with ${count(v.right_before)}.`].filter(Boolean).join(' ');
   }
 
   let all = [], planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;
@@ -74,14 +82,15 @@
     const run = runOf(one.graph) || runOf(one.tree);
     return `?${window.rushAreaQuery(one.area)}${run ? `&run=${encodeURIComponent(run)}` : ''}#lab`;
   };
-  const learnedSomething = (one) => ['graph', 'tree'].some((kind) => result(one, kind)?.state === 'grew');
+  const learnedSomething = (one) => ['graph', 'tree'].some((kind) => visible(result(one, kind)));
 
   function render() {
     const mine = all.filter((one) => one.area === here);
-    host.innerHTML = `${mine.length > 1 ? `<label><span class="ui-kicker">Experiment</span><select id="labExperimentSelect">${mine.map((one) =>
+    const markup = `${mine.length > 1 ? `<label><span class="ui-kicker">Experiment</span><select id="labExperimentSelect">${mine.map((one) =>
       `<option value="${esc(one.id)}"${one === shown ? ' selected' : ''}>${esc(label(one))}</option>`).join('')}</select></label>` : ''}
       <p>${!shown ? 'No experiment has run on this dataset yet.' : shown.graph || shown.tree ? `${shortDay(shown.record.started_at)}. ${sentence(shown)}`
         : `So far only the simple question was tested here, on ${shortDay(shown.record.started_at)}.`} <a href="#findings">Full result <span aria-hidden="true">→</span></a></p>`;
+    refill(host, markup);
     host.hidden = false;
     renderEmpty();
   }
@@ -92,7 +101,7 @@
     const mode = lab.dataset.labMode;
     const kind = mode === 'tree' ? 'tree' : 'graph';
     const r = shown && result(shown, kind);
-    const missing = ['graph', 'tree', 'history'].includes(mode) && r?.state !== 'grew';
+    const missing = ['graph', 'tree', 'history'].includes(mode) && !visible(r);
     // A run that learned nothing still has its steps, and a tree its start and the questions it tried.
     lab.toggleAttribute('data-lab-nothing', missing && !(shown?.[kind] && mode !== 'graph' && runOf(shown[kind])));
     empty.hidden = !missing;
@@ -101,7 +110,7 @@
     lab.toggleAttribute('data-tree-nothing', tried);
     if (!missing) return;
     const mine = all.filter((one) => one.area === here && one !== shown);
-    const other = mine.find((one) => result(one, kind)?.state === 'grew') || mine.find(learnedSomething);
+    const other = mine.find((one) => visible(result(one, kind))) || mine.find(learnedSomething);
     const next = planned.find((s) => !ended.has(s.id) && s.steps.some((step) => step.area === here && step.kind === kind));
     const remark = shown?.[kind]?.remarks?.[kind];
     const words = !r ? [mode === 'history' ? 'No steps to trace yet' : `No ${kind} yet`, 'The judges get only this question:']
@@ -112,19 +121,36 @@
         : `<p class="hint">${answered ? 'The question could not be loaded. Reload the page to see it.' : 'Loading the question…'}</p>`}
       ${scoresHtml()}
       ${r || !shown ? '' : `<p>${next?.waits_for ? `Growing a ${kind} from this question is planned and waits for ${esc(next.waits_for)}.` : next ? `Growing a ${kind} from this question is planned.` : ''} It has to beat these numbers.</p>`}
-      ${other ? `<p><a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${result(other, kind)?.state === 'grew' ? kind : result(other, 'graph')?.state === 'grew' ? 'graph' : 'tree'}: ${esc(title(other).replace(/^./, (c) => c.toLowerCase()))}</a></p>` : ''}`;
+      ${other ? `<p><a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${visible(result(other, kind)) ? kind : visible(result(other, 'graph')) ? 'graph' : 'tree'}: ${esc(title(other).replace(/^./, (c) => c.toLowerCase()))}</a></p>` : ''}`;
   }
 
   // What each judge gets right with the question alone, the majority first.
   function scoresHtml() {
-    const { simple, record } = shown || {};
+    // A growth run reads the same validation images with one judge, so the others' scores come from the
+    // study that read them with all.
+    const { simple, scores } = all.find((one) => one.area === here && one.simple) || {};
     if (!simple) return '';
-    const rows = record.results.filter((r) => r.area === here && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation' && !r.reader.startsWith('decisions/'))
-      .sort((a, b) => (b === simple) - (a === simple) || b.right - a.right);
+    const rows = scores.filter((r) => !r.reader.startsWith('decisions/')).sort((a, b) => (b === simple) - (a === simple) || b.right - a.right);
     return `<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map((r) => `<div><dt>${esc(readerName(r.reader))}</dt><dd>
       <i aria-hidden="true"><i style="width:${(100 * r.right / r.n).toFixed(1)}%"></i></i><b>${count(r.right)}</b> of ${count(r.n)}</dd></div>`).join('')}</dl>
       <p><a href="#summary">Every ${noun.slice(0, -1)} and answer <span aria-hidden="true">→</span></a></p>`;
   }
+
+  // The studies as the server has them now. The experiment on screen keeps its place.
+  function take(data) {
+    const { id } = shown || {}, tree = () => shown && [runOf(shown.tree), shown.tree?.status, shown.tree?.progress?.learned?.length].join(), had = tree();
+    all = (data?.records || []).flatMap(experimentsOf);
+    planned = data?.studies || [];
+    ended = new Set((data?.records || []).filter((r) => r.status === 'completed').map((r) => r.study));
+    shown = all.find((one) => one.id === id) || null;
+    // The tree starts later than the graph, as a run of its own. The graph's run follows itself.
+    if (shown && tree() !== had) window.rushTreeView?.open(runOf(shown.tree), true);
+  }
+  window.addEventListener('rush-studies-changed', ({ detail }) => {
+    if (!loaded || !detail) return;
+    take(detail);
+    render();
+  });
 
   // The graph, the traces and the judge's prompt follow the graph's run; the tree has a run of its own.
   function show(one) {
@@ -181,9 +207,7 @@
   const asking = simpleQuestion(here);
   // The pickers of runs, policy-graph.js and tree-view.js wait for this before they open.
   window.rushLabExperiment = window.rushStudies.then((data) => {
-    all = (data?.records || []).flatMap(experimentsOf);
-    planned = data?.studies || [];
-    ended = new Set((data?.records || []).filter((r) => r.status === 'completed').map((r) => r.study));
+    take(data);
     loaded = true;
     const asked = new URLSearchParams(window.location.search);
     const mine = all.filter((one) => one.area === here);

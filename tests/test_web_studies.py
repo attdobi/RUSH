@@ -178,6 +178,15 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
 
 
+def test_a_study_whose_worker_is_alive_reads_as_running(web_server, plans, tmp_path):  # noqa: F811
+    _record(tmp_path, 1, status="running", stop_reason=None)
+    (tmp_path / "data/runs/_jobs/job-1.json").write_text(json.dumps(dict(job_id="job-1", kind="study", study="baseline", pid=os.getpid())))
+    body = _request(web_server, "GET", "/api/studies")[1]
+    assert (body["running"], body["records"][0]["status"], body["studies"][0]["resume"]) == (True, "running", None)
+    # The page cancels a study by its name.
+    assert [job["study"] for job in _request(web_server, "GET", "/api/jobs?running=1")[1]["jobs"]] == ["baseline"]
+
+
 def test_a_running_growth_step_says_how_far_it_is(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(studies, "_running", lambda registry: [{"kind": "study", "study": "baseline"}])
     step = dict(title="Grow a tree", kind="tree", area="MNIST_Digits", status="running",
@@ -195,9 +204,12 @@ def test_a_running_growth_step_says_how_far_it_is(web_server, plans, tmp_path, m
     run("texp-20261222T211100-aaaaaa", "MNIST_Digits", 9)       # Started before this step.
     assert progress() is None
     run("texp-20261222T211201-bbbbbb", "MNIST_Digits", 7, current_tree={"max_depth": 2}, grown_tree={"max_depth": 5})
-    assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "of": 20, "depth": 5}
+    assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "of": 20, "depth": 5, "learned": []}
     # Steps can run at once, so a study may name each one's run.
     run("texp-20261222T211202-cccccc", "MNIST_Digits", 3)
+    run("texp-20261222T211203-dddddd", "MNIST_Digits", 1, cycles=[
+        {"k": 1, "splits": [{"status": "accepted", "chosen": {"question": "Is it round?"}}]}])
+    assert progress()["learned"] == [{"k": 1, "text": "Is it round?"}]
     _record(tmp_path, 1, status="running", stop_reason=None, steps=[step | {"run_id": "texp-20261222T211201-bbbbbb"}])
     assert progress()["id"] == "texp-20261222T211201-bbbbbb"
 

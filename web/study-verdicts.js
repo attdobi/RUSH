@@ -3,7 +3,7 @@
 // after} with validation scores per reader, for a tree also its `depth` and the `grown` {kept, depth}
 // one that validation judged, and `final`, which is about the primary reader except for
 // `other_comparisons`. The rule for a verdict is in docs/graph-vs-tree-rule.md.
-// It weighs recall against FPR, so ten digits get comparisons without a verdict.
+// It weighs recall against FPR. Digits have ten labels, so there right answers alone decide.
 (() => {
   'use strict';
   const { esc, count, plural, pct, capital, area: areaName, readerName } = window.rushStudyFormat;
@@ -19,16 +19,17 @@
   };
   // The controls: changes that learn nothing. They are read like the learned policies and named so
   // that both a title and a sentence can use the name.
-  const TUNED = 'simple question, tuned cutoff', NEUTRAL = 'simple question with a neutral rule';
-  const CONTROLS = { [TUNED]: 'a tuned cutoff', [NEUTRAL]: 'a neutral rule', 'simple question, asked again where the tree asks': 'asking the question again' };
+  const TUNED = 'simple question, tuned cutoff', NEUTRAL = 'simple question with a neutral rule', TWICE = 'simple question asked twice, one yes is enough';
+  const CONTROLS = { [TUNED]: 'a tuned cutoff', [TWICE]: 'asking twice and counting either yes', [NEUTRAL]: 'a neutral rule', 'simple question, asked again where the tree asks': 'asking the question again' };
   const SIMPLE = ' against simple question';
   const points = (n) => {
     const value = Number((n * 100).toFixed(1));
     return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`;
   };
   const chance = (p) => (p < 0.001 ? 'p &lt; 0.001' : `p = ${p.toFixed(3)}`);
-  // [comparison, numbers, reader]. Ten digits get no verdict. A tree there has other readers than the
-  // primary one, so their comparisons stand beside the primary reader's and every row names its reader.
+  // [comparison, numbers, reader]. The first digit studies got no verdicts. A tree there had other
+  // readers than the primary one, so their comparisons stand beside the primary reader's and every
+  // row names its reader.
   function compared({ final }) {
     if (!final) return [];
     if (final.verdicts) return Object.entries(final.verdicts);
@@ -54,18 +55,27 @@
   // Those with a gain inside the tolerance that the strict test did not prove.
   const gains = (step) => against(step, (v) => v.verdict === 'better, not proven');
 
+  // Those that surely got more images right, but only with more false alarms.
+  const trades = (step) => against(step, (v) => v.verdict === 'no answer' && v.right_after > v.right_before && v.fpr?.change > 0 && (v.p_adjusted ?? v.p) <= 0.05);
+  // The judge that did best with the simple question alone, when it still beats what `arm` taught another.
+  function ahead({ final }, arm) {
+    const v = final.against_best_start?.[arm];
+    return v?.right_before > v?.right_after ? final.best_start : null;
+  }
+
   // The comparison behind the study's headline: the learned policy with the largest gain, among those
-  // that won or else those whose gain is not proven.
+  // that won, or else those whose gain is not proven, or else those that cost false alarms.
   function best(step) {
-    const named = winners(step).length ? winners(step) : gains(step);
-    return compared(step).map(([name, v, reader = step.final.primary_reader]) => ({ arm: name.slice(0, -SIMPLE.length), v, reader, proven: winners(step).length > 0 }))
+    const kind = ['proven', 'unproven', 'trade'].find((_, at) => [winners, gains, trades][at](step).length);
+    const named = kind ? { proven: winners, unproven: gains, trade: trades }[kind](step) : [];
+    return compared(step).map(([name, v, reader = step.final.primary_reader]) => ({ arm: name.slice(0, -SIMPLE.length), v, reader, kind }))
       .filter(({ arm }) => named.includes(arm)).sort((a, b) => (b.v.right_after - b.v.right_before) - (a.v.right_after - a.v.right_before))[0];
   }
 
-  // The graph and the tree against one control. A cutoff is tried against both, a neutral rule
-  // against the graph and a repeated question against the tree.
-  const rivals = ({ against_tuned_cutoff: tuned, against_control: own }, control) => (control === TUNED ? tuned || {}
-    : Object.fromEntries(Object.entries(own || {}).filter(([arm]) => (arm === 'graph') === (control === NEUTRAL))));
+  // The graph and the tree against one control. A cutoff and a second try are held against both, a
+  // neutral rule against the graph and a repeated question against the tree.
+  const rivals = ({ against_tuned_cutoff: tuned, against_asked_twice: twice, against_control: own }, control) => (control === TUNED ? tuned || {}
+    : control === TWICE ? twice || {} : Object.fromEntries(Object.entries(own || {}).filter(([arm]) => (arm === 'graph') === (control === NEUTRAL))));
   // The controls that may explain a gain: one that a winner did not beat, or one that gets as far as
   // a gain that is not proven.
   function doubts({ final }, arm) {
@@ -85,18 +95,33 @@
   const change = (name, rate) => `${name} ${points(rate.change)} points (95% interval ${points(rate.low)} to ${points(rate.high)})`;
   const list = (items) => items.join(items.length > 2 ? ', ' : ' or ').replace(/, (?=[^,]*$)/, ' or ');
 
-  // One comparison: its result, what moved and how sure that is.
-  function rowHtml(title, v, more = []) {
-    const read = Number.isInteger(v.right_before);
-    const often = v.readings > 1;
+  // What moved and how sure that is.
+  function factsHtml(v) {
     const p = v.p_adjusted ?? v.p;
     const numbers = [v.recall && change('Recall', v.recall), v.fpr && change('FPR', v.fpr), Number.isFinite(p) && chance(p)].filter(Boolean).join(', ');
     const facts = [v.why && esc(capital(v.why)), numbers].filter(Boolean);
+    return facts.length ? `<small>${facts.join('. ')}.</small>` : '';
+  }
+  // One comparison and its result.
+  function rowHtml(title, v, more = []) {
+    const read = Number.isInteger(v.right_before);
+    const often = v.readings > 1;
     return `<li><b>${title}</b>${chip(v.verdict)}
       ${read ? `<p>${count(v.right_before)} → ${count(v.right_after)} of ${count(v.n)} right${often ? ' in an average reading' : ''}. ${
         often ? `${plural(v.fixed, 'image')} right more often, ${count(v.broken)} less often.` : `${count(v.fixed)} fixed, ${count(v.broken)} newly wrong.`}</p>` : ''}
       ${more.filter(Boolean).map((text) => `<p>${text}</p>`).join('')}
-      ${facts.length ? `<small>${facts.join('. ')}.</small>` : ''}</li>`;
+      ${factsHtml(v)}</li>`;
+  }
+  // Learning is worth it only if it does better than simply choosing the best model.
+  function bestStart({ final: { best_start: id, against_best_start: found, primary_reader: learner } }) {
+    const rows = Object.entries(found || {});
+    if (!rows.length) return '';
+    const [[, { right_before: right, n, readings }]] = rows;
+    return `<h4>Against the best model without any learning</h4>
+      <p>${esc(readerName(id))} did best with the simple question alone. On these images it got ${count(right)} of ${count(n)} right.${
+        readings > 1 ? ` It read them ${count(readings)} times, so as many readings of the graph and the tree count here.` : ''}</p>
+      <ul>${rows.map(([arm, v]) => `<li><b>The ${esc(arm)}, read by ${esc(readerName(learner))}</b>${chip(v.verdict)}
+        <p>${count(v.right_after)} right, against ${count(v.right_before)}.</p>${factsHtml(v)}</li>`).join('')}</ul>`;
   }
   function verdict(step, [name, v, reader]) {
     const arm = name.endsWith(SIMPLE) && name.slice(0, -SIMPLE.length);
@@ -112,7 +137,7 @@
     const { comparisons, controls_against_simple: alone, same_question_twice: twice, cutoff, written } = step.final;
     const said = (name) => (written?.[name] ? `“${esc(written[name])}”` : '');
     const tried = Object.entries(CONTROLS).filter(([name]) => alone?.[name]).map(([name, short]) => rowHtml(
-      name === TUNED ? `A cutoff of ${Number(cutoff.cutoff.toFixed(3))} in place of 0.5` : capital(short), alone[name], [said(name),
+      name !== TUNED ? capital(short) : cutoff.cutoff === 0.5 ? 'A tuned cutoff, which stayed at 0.5' : `A cutoff of ${Number(cutoff.cutoff.toFixed(3))} in place of 0.5`, alone[name], [said(name),
         Object.entries(rivals(step.final, name)).map(([arm, v]) => `${capital(arm)} against it: ${WORDS[v.verdict][0].toLowerCase()}, ${chance(v.p_adjusted)}.`).join(' ')]));
     const told = Object.entries(comparisons || {}).find(([name]) => name.startsWith('the true rule'));
     const facts = [
@@ -135,7 +160,7 @@
         <thead><tr><th scope="col">Reader and policy</th><th scope="col">Right</th><th scope="col">Fixed / lost</th><th scope="col">p</th></tr></thead>
         ${[...new Set(rows.map(([, , reader]) => reader))].map((reader) => `<tbody><tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}</th></tr>${
           rows.filter((row) => row[2] === reader).map(([name, v]) => `<tr><th scope="row">${esc(capital(name.endsWith(SIMPLE) ? name.slice(0, -SIMPLE.length) : name))}</th><td>${
-            count(v.right_before)} → ${count(v.right_after)}</td><td>${count(v.fixed)} / ${count(v.broken)}</td><td>${v.p < 0.001 ? '&lt; 0.001' : v.p.toFixed(3)}</td></tr>`).join('')}</tbody>`).join('')}
+            count(v.right_before)} → ${count(v.right_after)}</td><td>${count(v.fixed)} / ${count(v.broken)}</td><td>${v.p < 0.001 ? '&lt; 0.001' : v.p.toFixed(v.p < 0.1 ? 3 : 2)}</td></tr>`).join('')}</tbody>`).join('')}
       </table></div>`);
   }
   const fold = (key, step, title, inner) => `<details class="study-fold"><summary data-keep="${esc(`${key} ${step.group || ''}`)}">${title}</summary>${inner}</details>`;
@@ -150,13 +175,13 @@
     const checked = checks(step);
     return `<div class="study-verdicts">${intro ? `<p>${intro}</p>` : ''}
       ${drifts(step) ? '<p>The simple question differs from itself between two readings, so none of these results is safe.</p>' : ''}
-      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}
+      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${bestStart(step)}
       ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step)}</div>`;
   }
 
-  // What a growth step kept, in the drafter's words.
+  // What a growth step kept, or has kept so far, in the drafter's words.
   const words = (step, shown = Infinity) => {
-    const { learned = [] } = step.growth || {};
+    const { learned = [] } = step.growth || step.progress || {};
     return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text }) => `<li><q>${esc(text)}</q></li>`).join('')}</ul>${
       learned.length > shown ? `<p>And ${count(learned.length - shown)} more.</p>` : ''}` : '';
   };
@@ -164,7 +189,7 @@
   // told: the verdict above already carries the remark on this step.
   function growth(step, told = false) {
     const { steps, kept, before, after, depth, grown } = step.growth || {};
-    if (!steps) return '';
+    if (!steps) return words(step);
     const word = step.kind === 'tree' ? 'question' : 'rule';
     const size = [kept && depth ? ` The tree is ${plural(depth, 'question')} deep.` : '',
       grown?.kept > kept ? ` It had grown to ${plural(grown.kept, 'question')}${grown.depth ? `, ${grown.depth} deep` : ''}, but validation did not confirm ${kept ? 'the rest' : 'them'}.` : ''].join('');
@@ -179,7 +204,7 @@
       ${rows ? `<ul>${rows}</ul>` : ''}</div>`;
   }
 
-  const rate = (value, range) => `${pct(value)}${range ? `<small>${pct(range[0]).slice(0, -1)} to ${pct(range[1])}</small>` : ''}`;
+  const rate = (value, range) => `${pct(value)}${range ? `<small>${range.map((end) => pct(end).slice(0, -1)).join('–')}</small>` : ''}`;
 
   const RATES = {
     Generative_AI: 'Recall: how many of the AI images the reader caught. FPR, the false positive rate: how many real photos it wrongly called AI.',
@@ -197,7 +222,7 @@
       const ranged = found.some((r) => r.fpr_range);
       // With several policies each reader heads its own rows. The same question asked again sits
       // under its first answers.
-      const name = (r) => esc(several ? capital(r.policy) : readerName(r.reader));
+      const name = (r) => esc(several ? capital(CONTROLS[r.policy] || r.policy) : readerName(r.reader));
       const notes = (r) => [r.readings > 1 ? `average of ${count(r.readings)} readings` : Number.isInteger(r.changed) && `${plural(r.changed, 'answer')} changed`,
         r.unanswered && (r.reader === 'panel' ? plural(r.unanswered, 'tie') : `${count(r.unanswered)} not answered`)].filter(Boolean).join(', ');
       const row = (r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${name(r)}, </span>Asked again` : name(r)}${
@@ -207,10 +232,10 @@
         found.filter((r) => r.reader === reader).sort((x, y) => policies.indexOf(x.policy) - policies.indexOf(y.policy) || x.reading - y.reading).map(row).join('')}</tbody>`).join('');
       return `<div class="study-table"><table><caption>${esc(areaName(area))} · ${count(found[0].n)} ${esc(images)} images</caption>
         <thead><tr><th scope="col">${several ? 'Reader and policy' : 'Reader'}</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th></tr></thead>
-        ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range: where the true rate probably lies, given this many images.</p>' : ''}${
+        ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range in percent: where the true rate probably lies, given this many images.</p>' : ''}${
         found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}</div>`;
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, doubts, best };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

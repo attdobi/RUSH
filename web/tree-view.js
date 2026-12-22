@@ -923,7 +923,7 @@
     } else if (experimentState?.dry_run) {
       banner = `<span class="ui-chip ui-chip--risk">Dry run</span><span>No model was called in this run. Its numbers come from offline placeholders and are not measurements.</span>`;
     } else if (experimentState?.status === 'running') {
-      banner = '<span class="ui-chip ui-chip--cool">Growing</span><span>This run is still growing. Reload to see the newest questions.</span>';
+      banner = '<span class="ui-chip ui-chip--cool">Growing</span><span>This run is still growing. A question appears here once it is kept.</span>';
     } else if (experimentState && experimentState.status !== 'completed') {
       banner = `<span class="ui-chip ui-chip--warm">${esc(String(experimentState.status || 'unfinished').replace(/_/g, ' '))}</span><span>This run did not complete, so its tree and scores are partial.</span>`;
     }
@@ -2485,10 +2485,11 @@
     }
   }
 
-  // The lab's experiment picker shows the tree of the experiment it is on.
-  function open(runId) {
+  // The lab's experiment picker shows the tree of the experiment it is on, and reads it again when
+  // it has grown.
+  function open(runId, grown = false) {
     if (!runId || !state.started) return;
-    if (state.runId !== runId) selectRun(runId);
+    if (grown || state.runId !== runId) selectRun(runId);
   }
 
   window.rushTreeView = { setActive, open, state, iterations, showVersion: (index) => { stopPlay(); showVersion(index); } };

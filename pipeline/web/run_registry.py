@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -118,8 +119,13 @@ def _finalize_manifest_aborted(
 
 
 def _read_model_speed_summary(run_dir: Path) -> dict[str, Any] | None:
-    payload = _read_json(run_dir / "model_speed_summary.json")
-    return payload if payload else None
+    path = run_dir / "model_speed_summary.json"
+    return _speed_summary(path, path.stat().st_mtime_ns) if path.exists() else None
+
+
+@lru_cache(maxsize=8192)
+def _speed_summary(path: Path, _changed_ns: int) -> dict[str, Any] | None:
+    return _read_json(path) or None
 
 
 def _live_model_speed_rows(run_dir: Path | None) -> list[dict[str, Any]]:
@@ -357,6 +363,22 @@ def _manifest_models(manifest: dict[str, Any]) -> list[str]:
         elif isinstance(item, dict) and isinstance(item.get("model_id"), str):
             models.append(item["model_id"])
     return models
+
+
+@lru_cache(maxsize=8192)
+def _manifest_facts(path: Path, _changed_ns: int) -> dict[str, Any]:
+    """What the list of runs repeats from a manifest. A growth study leaves hundreds of
+    runs and every page asks for the list, so a file is read again only when it changed."""
+    manifest = _read_json(path)
+    return {
+        "run_id": manifest.get("run_id") or path.parent.name,
+        **{key: manifest.get(key) for key in (
+            "started_at", "finished_at", "split", "policy_graph_version", "policy_version", "area")},
+        "models": _manifest_models(manifest),
+        "totals": manifest.get("totals", {}),
+        "status": manifest.get("status"),
+        "completed_with_errors": bool(manifest.get("completed_with_errors")),
+    }
 
 
 def _manifest_is_completed(manifest: dict[str, Any]) -> bool:
@@ -1175,31 +1197,25 @@ class RunRegistry:
         runs: list[dict[str, Any]] = []
         if not self.runs_root.exists():
             return runs
+        # Read once, not for every run.
+        jobs: dict[str, str] = {}
+        for state in self._job_states():
+            jobs.setdefault(str(state.get("run_id")), state["job_id"])
         for run_dir in self.runs_root.iterdir():
             if not run_dir.is_dir() or run_dir.name.startswith(_ARCHIVE_PREFIX):
                 continue
             manifest_path = run_dir / "run_manifest.json"
             if not manifest_path.exists():
                 continue
-            manifest = _read_json(manifest_path)
-            run_id = manifest.get("run_id") or run_dir.name
+            facts = _manifest_facts(manifest_path, manifest_path.stat().st_mtime_ns)
+            run_id = facts["run_id"]
             if not isinstance(run_id, str):
                 continue
             runs.append(
                 {
-                    "run_id": run_id,
-                    "started_at": manifest.get("started_at"),
-                    "finished_at": manifest.get("finished_at"),
-                    "split": manifest.get("split"),
-                    "policy_graph_version": manifest.get("policy_graph_version"),
-                    "policy_version": manifest.get("policy_version"),
-                    "area": manifest.get("area"),
-                    "models": _manifest_models(manifest),
-                    "totals": manifest.get("totals", {}),
+                    **facts,
                     "scoring_done": _scoring_done(run_dir),
-                    "running": self.is_job_running(run_id),
-                    "status": manifest.get("status"),
-                    "completed_with_errors": bool(manifest.get("completed_with_errors")),
+                    "running": run_id in jobs and self.is_job_running(jobs[run_id]),
                     "model_speed_summary": _read_model_speed_summary(run_dir),
                 }
             )
@@ -1227,6 +1243,7 @@ class RunRegistry:
                 {
                     "job_id": job_id,
                     "kind": state.get("kind") or "run",
+                    "study": state.get("study"),
                     "run_id": state.get("run_id"),
                     "experiment_id": state.get("experiment_id"),
                     "area": state.get("area"),

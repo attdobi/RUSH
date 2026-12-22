@@ -146,21 +146,23 @@ def _progress(repo_root: Path, step: dict[str, Any]) -> dict[str, Any] | None:
     """How far the growth of a running step is. The study lists the run itself once it is done."""
     folder, prefix = _RUN_FOLDERS[step["kind"]]
     if step.get("run_id"):
-        return _far(_json(repo_root / "data" / folder / str(step["run_id"]) / "experiment.json"), step)
+        return _far(repo_root / "data" / folder / str(step["run_id"]) / "experiment.json", step)
     # Older studies did not name the run while it was going.
     since = re.sub(r"\D", "", step["started_at"])[:14]
     named = [(re.fullmatch(prefix + r"-(\d{8})T(\d{6})-[0-9a-f]+", path.name), path)
              for path in (repo_root / "data" / folder).glob(prefix + "-*")]
     started = [(match[1] + match[2], path) for match, path in named if match and match[1] + match[2] >= since]
-    return _far(_json(max(started)[1] / "experiment.json") if started else {}, step)
+    return _far(max(started)[1] / "experiment.json", step) if started else None
 
 
-def _far(run: dict[str, Any], step: dict[str, Any]) -> dict[str, Any] | None:
+def _far(path: Path, step: dict[str, Any]) -> dict[str, Any] | None:
+    run = _json(path)
     if not run.get("cycles") or run.get("area") != step["area"]:
         return None
     tree = run.get("grown_tree") or run.get("current_tree") or {}
     return {"id": run["experiment_id"], "done": max(cycle["k"] for cycle in run["cycles"]),
-            "of": run["k_max"], "depth": tree.get("max_depth")}
+            "of": run["k_max"], "depth": tree.get("max_depth"),
+            "learned": _kept_words(path, path.stat().st_mtime_ns)}
 
 
 @lru_cache(maxsize=64)

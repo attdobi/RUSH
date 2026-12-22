@@ -12,14 +12,17 @@ const grown = (comparisons, extra = {}) => ({ study_id: 'study-2', title: 'Hidde
   steps: [{ title: 'Final', kind: 'final', area: 'MNIST_Digits', final: { primary_reader: luna, policies: [{ name: 'graph', learned: 1 }], ...comparisons }, ...extra }] });
 
 async function page(records) {
-  const line = { innerHTML: '', hidden: false }, top = { innerHTML: '', hidden: true }, card = { innerHTML: '', hidden: true };
-  const window = { rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushAreaQuery: (area) => `area=${area}`,
+  const element = (hidden) => ({ innerHTML: '', hidden, dataset: {}, querySelectorAll: () => [], contains: () => false });
+  const line = element(false), top = element(true), card = element(true), events = {};
+  const window = { addEventListener: (name, run) => { events[name] = run; }, rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushAreaQuery: (area) => `area=${area}`,
     rushStudies: Promise.resolve(records && { records }) };
   const scope = { window, Intl, document: { getElementById: (id) => ({ introStanding: line, studyStanding: top, introExperiments: card }[id]) },
     fetch: async (url) => ({ ok: true, text: async () => `Instructions\n\nReply in JSON.\n\nQuestion\n\nQuestion of ${/area=(\w+)/.exec(url)[1]} <?>\n\nRules\n- One.` }) };
   for (const name of ['study-format.js', 'study-verdicts.js', 'standing.js']) runInNewContext(source(name), scope);
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-  return { line, top, card };
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  await settle();
+  const change = async (later) => { events['rush-studies-changed']({ detail: { records: later } }); await settle(); };
+  return { line, top, card, change };
 }
 
 test('the number to beat comes from the finished baseline, best single reader included', async () => {
@@ -67,6 +70,41 @@ test('a win that a control may explain is not called learning', async () => {
   assert.match((await page([grown(final('better')), baseline])).line.innerHTML, /A learned graph beat it in the newest test\.$/);
 });
 
+test('a win says when the best model is still ahead without any learning', async () => {
+  const better = { verdict: 'better', why: 'more', right_before: 863, right_after: 910, n: 1000, readings: 5, fixed: 60, broken: 13 };
+  const final = (right) => ({ verdicts: { 'graph against simple question': better }, best_start: 'openai/gpt-6-terra-low',
+    against_best_start: { graph: { verdict: right > 910 ? 'worse' : 'better', right_before: right, right_after: 910, n: 1000, readings: 2 } } });
+  const behind = await page([grown(final(966)), baseline]);
+  assert.match(behind.line.innerHTML, /A learned graph beat it in the newest test, but gpt-6-terra-low is still ahead without any learning\./);
+  assert.match(behind.card.innerHTML, /from 863 to <b>910 of 1,000<\/b> right, but gpt-6-terra-low is still ahead without any learning\./);
+  assert.match(behind.top.innerHTML, /<h4>Against the best model without any learning<\/h4>.*it got 966 of 1,000 right\. It read them 2 times.*The graph, read by gpt-6-luna-low<\/b><span class="ui-chip ui-chip--risk">Worse<.*910 right, against 966\./s);
+  assert.match((await page([grown(final(880)), baseline])).line.innerHTML, /A learned graph beat it in the newest test\.$/);
+});
+
+test('more right answers at the price of more false alarms are no win', async () => {
+  const trade = { verdict: 'no answer', why: 'FPR rose', right_before: 865, right_after: 910, n: 1000, readings: 5, fixed: 80, broken: 35, p_adjusted: 0.001,
+    recall: { change: 0.12, low: 0.09, high: 0.15 }, fpr: { change: 0.04, low: 0.02, high: 0.06 } };
+  const { line, top, card } = await page([grown({ verdicts: { 'graph against simple question': trade } }), baseline]);
+  assert.match(line.innerHTML, /A learned graph got more right in the newest test, but with more false alarms\.$/);
+  assert.match(top.innerHTML, /<h2>A learned graph got more right, but with more false alarms<\/h2>/);
+  assert.match(card.innerHTML, /<b>910 of 1,000<\/b> right, but with more false alarms\./);
+  const chance = await page([grown({ verdicts: { 'graph against simple question': { ...trade, p_adjusted: 0.2 } } }), baseline]);
+  assert.match(chance.line.innerHTML, /No learned rule has beaten it yet\./);
+});
+
+test('a graph or tree is followed on both pages while it grows', async () => {
+  const step = (kind, status, extra) => ({ title: `Grow a ${kind}`, kind, area: 'MNIST_Digits', status, records: [], ...extra });
+  const at = (done, learned) => ({ study_id: 'study-3', title: 'Digits', status: 'running', started_at: '2026-12-24T20:00:00Z', results: [],
+    steps: [step('graph', 'running', { progress: { id: 'exp-1', done, of: 20, learned } }), step('tree', 'waiting')] });
+  const { line, top, card, change } = await page([at(1, []), baseline]);
+  assert.match(line.innerHTML, /955 of 1,000<\/b> new digits right\. A graph is growing from it now: iteration 1 of 20, nothing kept yet\.$/);
+  assert.match(top.innerHTML, /<h2>A graph is growing now<\/h2>.*<h2>The number to beat is 955/s);
+  assert.match(card.innerHTML, /A graph is growing from it now: iteration 1 of 20, nothing kept yet\./);
+  await change([at(2, [{ text: 'A closed <loop> is a 6.' }]), baseline]);
+  assert.match(line.innerHTML, /iteration 2 of 20, 1 rule kept so far\.$/);
+  assert.match(top.innerHTML, /<q>A closed &lt;loop&gt; is a 6\.<\/q>/);
+});
+
 test('a study with several rules is headed by its question and counts the rules each policy won', async () => {
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 } } }, { group: 'Rule 1' })]);
   assert.match(top.innerHTML, /<h2>Hidden rule: can it be learned\?<\/h2>.*<h3>Rule 1<\/h3>/s);
@@ -110,7 +148,7 @@ test('a study shows its finished readings while it runs, with remarks, and older
   const { top, card } = await page([now, { ...grown({ verdicts: tree }), study_id: 'study-0', status: 'stopped', started_at: '2026-12-21T20:00:00Z' }]);
   assert.match(top.innerHTML, /Dec 23, 2026, still running<.*<h3>Rule 1<\/h3>.*A reading &lt;problem&gt;\./s);
   assert.doesNotMatch(top.innerHTML, /Rule 2/);
-  assert.match(top.innerHTML, /<summary>Earlier study, Dec 21, 2026: Hidden rule.*stopped early/s);
+  assert.match(top.innerHTML, /<summary data-keep="study-0">Earlier study, Dec 21, 2026: Hidden rule.*stopped early/s);
   assert.match(card.innerHTML, /No learned graph or tree has beaten it yet/);
 });
 

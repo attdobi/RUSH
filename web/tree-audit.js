@@ -30,7 +30,8 @@
     const steps = String(id || '').split('.').slice(1);
     if (!id) return '—';
     if (!steps.length) return 'the first question';
-    return steps.every((s) => s === 'y' || s === 'n') ? `after ${steps.map((s) => (s === 'y' ? 'yes' : 'no')).join(', ')}` : id;
+    // A tree that begins with ten digits names its first branches after them.
+    return steps.every((s) => /^[yn\d]$/.test(s)) ? `after ${steps.map((s) => ({ y: 'yes', n: 'no' }[s] || `the answer ${s}`)).join(', ')}` : id;
   };
   const open = new Set();
   const state = { run: '' };

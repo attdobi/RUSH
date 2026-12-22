@@ -11,17 +11,17 @@ import json
 from pathlib import Path
 import re
 
-from pipeline.thumbnails import GENAI_STUDY_ROOT_REL, HIDDEN_RULE_ROOTS_REL, MNIST_STUDY_ROOT_REL
+from pipeline.thumbnails import GENAI_STUDY_ROOTS_REL, HIDDEN_RULE_ROOTS_REL, MNIST_STUDY_ROOTS_REL
 
 from .demo_area import DEFAULT_POLICY_AREA, FLAG_POLICY_AREA, MNIST_POLICY_AREA
 
-FOLDERS = {
-    GENAI_STUDY_ROOT_REL.as_posix(): DEFAULT_POLICY_AREA,
-    MNIST_STUDY_ROOT_REL.as_posix(): MNIST_POLICY_AREA,
-    **{root.as_posix(): FLAG_POLICY_AREA for root in HIDDEN_RULE_ROOTS_REL},
-}
+FOLDERS = {root.as_posix(): area for area, roots in (
+    (DEFAULT_POLICY_AREA, GENAI_STUDY_ROOTS_REL),
+    (MNIST_POLICY_AREA, MNIST_STUDY_ROOTS_REL),
+    (FLAG_POLICY_AREA, HIDDEN_RULE_ROOTS_REL),
+) for root in roots}
 # Names from scripts/build_large_validation.py and scripts/build_hidden_rule.py.
-_OPEN = re.compile(r"(?:val1k_[0-9]{4}|hr[1-4]_(?:training|validation)_[0-9]{3})\.(?:jpg|png)")
+_OPEN = re.compile(r"(?:(?:trn2k|val1k)_[0-9]{4}|hr[1-4]_(?:training|validation)_[0-9]{3})\.(?:jpg|png)")
 _FINAL = re.compile(r"(fin1k_[0-9]{4}|hr[1-4]_final_[0-9]{3})\.(?:jpg|png)")
 
 

@@ -28,7 +28,7 @@ def test_genai_sample_paths_resolve_and_serve_as_is() -> None:
 
 
 def test_study_images_serve_as_is() -> None:
-    for folder in ("genai-classification/study-1000", "mnist-classification/study-1000",
+    for folder in ("genai-classification/study-1000", "mnist-classification/study-training",
                    "mnist-classification/hidden-rule-simple", "mnist-classification/hidden-rule-exception-500"):
         rel = f"data/images/{folder}/val1k_0001.png"
         assert thumbnail_rel_path_for_source(validate_source_repo_path(_REPO_ROOT, rel)).as_posix() == rel

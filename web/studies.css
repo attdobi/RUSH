@@ -62,13 +62,13 @@ main :is(#experiment,#findings) .study-table {overflow-x:auto}
 main :is(#experiment,#findings) .study-table table {display:table;width:100%;margin:0;border-collapse:collapse;background:none;font-variant-numeric:tabular-nums}
 main :is(#experiment,#findings) .study-table caption {padding:0 0 8px;text-align:left;font:650 15px/1.4 var(--font-sans);color:var(--text)}
 main :is(#experiment,#findings) .study-table :is(th,td) {padding:8px 0 8px 18px;border-bottom:1px solid var(--line);background:none;color:var(--text);font:450 15px/1.4 var(--font-sans);text-align:right;text-transform:none;letter-spacing:0;white-space:nowrap}
-main :is(#experiment,#findings) .study-table :is(th,td):first-child {padding-left:0;text-align:left;white-space:normal}
+main :is(#experiment,#findings) .study-table :is(th,td):first-child {min-width:4.5em;padding-left:0;text-align:left;white-space:normal;overflow-wrap:break-word}
 main :is(#experiment,#findings) .study-table thead th {color:var(--muted);font-size:14px}
 main :is(#experiment,#findings) .study-table .is-reader th {padding-top:16px;font-weight:650}
 main :is(#experiment,#findings) .study-table tr:has(+ .is-again) :is(th,td) {border-bottom:0;padding-bottom:2px}
 main :is(#experiment,#findings) .study-table .is-again :is(th,td) {padding-top:2px}
 main :is(#experiment,#findings) .study-table .is-again th {color:var(--muted)}
-main :is(#experiment,#findings) .study-table th small {display:block;font-size:13px;color:var(--muted)}
+main :is(#experiment,#findings) .study-table small {display:block;font-size:13px;color:var(--muted)}
 main :is(#agreedStudies,#studyStanding) .study-table p {margin-top:8px;color:var(--muted);font-size:14px}
 #experiment #agreedStudies .study-steps > ol {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:10px;padding:0;list-style:none}
 #experiment .study-steps > ol > li {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding-bottom:12px;border-bottom:1px solid var(--line)}
@@ -110,10 +110,12 @@ main :is(#agreedStudies,#studyStanding) .study-table p {margin-top:8px;color:var
   #experiment .study-steps > ol > li > span {flex-basis:100%;margin-left:0}
   main :is(#experiment,#findings) .study-table :is(th,td) {padding-left:10px;font-size:14px}
   main :is(#experiment,#findings) .study-table thead th {font-size:13px}
+  main :is(#experiment,#findings) .study-fold[open] {padding:14px 12px}
   #experiment .study-reading {padding:14px}
   #experiment .study-reading .reading-answers {grid-template-columns:repeat(2,minmax(0,1fr))}
   #experiment .study-reading .reading-answers.is-judged {grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:350px) {
   main :is(#experiment,#findings) .study-table :is(th,td) {padding-left:7px;font-size:13px}
+  main :is(#experiment,#findings) .study-table small {font-size:12px}
 }

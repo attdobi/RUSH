@@ -20,8 +20,9 @@ GENAI_SAMPLE_ROOT_REL = Path("data/images/genai-classification/sample")
 MNIST_SOURCE_ROOT_REL = Path("data/images/mnist-classification/source-datasets")
 MNIST_THUMBNAIL_ROOT_REL = Path("data/images/mnist-classification/derived/thumbnails")
 # The image sets of the agreed studies (scripts/build_large_validation.py, build_hidden_rule.py).
-GENAI_STUDY_ROOT_REL = Path("data/images/genai-classification/study-1000")
-MNIST_STUDY_ROOT_REL = Path("data/images/mnist-classification/study-1000")
+GENAI_STUDY_ROOTS_REL, MNIST_STUDY_ROOTS_REL = (
+    tuple(Path(f"data/images/{kind}-classification/{name}") for name in ("study-1000", "study-training"))
+    for kind in ("genai", "mnist"))
 HIDDEN_RULE_ROOTS_REL = tuple(
     Path(f"data/images/mnist-classification/hidden-rule-{name}")
     for name in ("simple", "exception", "simple-500", "exception-500"))
@@ -40,9 +41,7 @@ SOURCE_THUMBNAIL_ROOTS: tuple[tuple[Path, Path | None], ...] = (
     (GENAI_SAMPLE_ROOT_REL, None),
     (MNIST_SOURCE_ROOT_REL, MNIST_THUMBNAIL_ROOT_REL),
     # Built small already, so they need no thumbnails either.
-    (GENAI_STUDY_ROOT_REL, None),
-    (MNIST_STUDY_ROOT_REL, None),
-    *((root, None) for root in HIDDEN_RULE_ROOTS_REL),
+    *((root, None) for root in (*GENAI_STUDY_ROOTS_REL, *MNIST_STUDY_ROOTS_REL, *HIDDEN_RULE_ROOTS_REL)),
 )
 
 # Demo/area -> (source_root, thumbnail_root) for demo-aware callers.
@@ -145,8 +144,8 @@ __all__ = [
     "GENAI_SAMPLE_ROOT_REL",
     "MNIST_SOURCE_ROOT_REL",
     "MNIST_THUMBNAIL_ROOT_REL",
-    "GENAI_STUDY_ROOT_REL",
-    "MNIST_STUDY_ROOT_REL",
+    "GENAI_STUDY_ROOTS_REL",
+    "MNIST_STUDY_ROOTS_REL",
     "DEMO_THUMBNAIL_ROOTS",
     "thumbnail_rel_path_for_source",
     "validate_source_repo_path",

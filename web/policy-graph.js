@@ -203,7 +203,7 @@
 
   function nodeLabel(node) {
     if (isMnistDemo()) {
-      if (node.id === 'MD.root') return 'Prompt root';
+      if (node.id === 'MD.root') return isLearned(currentPayload) ? node.title : 'Prompt root';
       if (node.digit) return String(node.digit);
       const digit = /^MD\.digit\.(\d)$/.exec(String(node.id || ''));
       if (digit) return digit[1];
@@ -597,10 +597,10 @@
 
   // A learned graph holds a question and a few rules. It shows the words themselves, with no node to
   // look up first. The large graphs written by hand keep the search, the legend and the panel's details.
-  const SMALL = 9;
-  const isSmall = payload => {
+  const NAMED = 3;
+  const isLearned = payload => {
     const nodes = payload?.nodes || [];
-    return nodes.length > 0 && nodes.length <= SMALL && nodes.every(node => ['root', 'positive'].includes(nodeKind(node))) && !nodes.some(isDigitNode);
+    return nodes.length > 0 && nodes.every(node => nodeKind(node) === 'root' || /\.learned\./.test(node.id));
   };
   const markdownPath = (id, version = currentVersion || currentPayload?.version || policyGraphVersion()) => (demoUsesLocalPolicyGraph()
     ? `${localPolicyBase()}/${encodeURIComponent(id)}.md`
@@ -629,7 +629,7 @@
   }
 
   function panelHint() {
-    if (isSmall(currentPayload)) return rulesHtml();
+    if (isLearned(currentPayload)) return rulesHtml();
     const rootId = policyGraphRootId();
     const hasRoot = (currentPayload?.nodes || []).some(node => node.id === rootId);
     return `<div class="policy-panel-empty">
@@ -665,7 +665,7 @@
   function panelShell(node, markdownHtml = '<p class="muted">Loading the guideline text…</p>') {
     const nodes = currentPayload?.nodes || [];
     const kind = nodeKind(node);
-    const small = isSmall(currentPayload);
+    const small = isLearned(currentPayload);
     const lineage = lineagePath(node.id, nodes);
     const crumbs = lineage.length > 1
       ? `<nav class="policy-crumbs" aria-label="Lineage to policy root">${lineage.map((n, i) =>
@@ -785,9 +785,9 @@
     const keys = new Map();
     let nextKey = 1;
     nodes.forEach(d => {
-      if (d.id === policyGraphRootId()) keys.set(d.id, 'R');
+      if (d.id === policyGraphRootId()) keys.set(d.id, isLearned({ nodes }) ? 'Q' : 'R');
       else if (isDigitNode(d)) keys.set(d.id, nodeLabel(d));
-      else keys.set(d.id, (isMnistDemo() ? 'B' : '') + nextKey++);
+      else keys.set(d.id, (/^MD\.(?!learned\.)/.test(d.id) ? 'B' : '') + nextKey++);
     });
     return keys;
   }
@@ -813,7 +813,8 @@
   }
 
   function buildModel(payload, width) {
-    const compact = width < COMPACT_BELOW && !isSmall(payload);
+    // A phone has room for the names of two learned rules. More get the numbers of the list below.
+    const compact = width < COMPACT_BELOW && !(isLearned(payload) && payload.nodes.length <= NAMED);
     const source = Array.isArray(payload.nodes) ? payload.nodes : [];
     const keys = nodeKeys(source);
     const seen = new Set();
@@ -1001,7 +1002,7 @@
     nodes.forEach(node => {
       const inside = compact || node.digit;
       node.inside = inside ? String(node.key) : '';
-      node.lines = inside ? [] : wrapLabel(node.label, 21, 4);
+      node.lines = inside ? [] : wrapLabel(node.label, 21, node.id === rootId ? 6 : 4);
       // Labels inside the rings sit on a plate, because links run behind them.
       node.plate = !inside && (node.id === rootId || inner.has(node.id));
       if (node.id === rootId) node.r = compact ? 19 : 18;
@@ -1464,7 +1465,7 @@
       ? `<button type="button" class="policy-legend-item is-new is-solo" data-legend-new aria-pressed="${v.newOnly}" title="Dim everything that was there before"><i aria-hidden="true"></i>new here</button>`
       : '';
     const filtered = v.hiddenKinds.size || v.hiddenLinks.size || v.newOnly;
-    const small = isSmall(payload);
+    const small = isLearned(payload);
     v.wrap.classList.toggle('is-small', small);
     const legend = small ? growthLegend(model) : `${growthLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
       ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}
@@ -2316,6 +2317,9 @@
       if (version && payload.version && payload.version !== version) throw new Error('The server answered with another graph.');
       // A run that is still learning can keep a rule after the list was read.
       if (!made[payload.version] && !/^v0\./.test(payload.version || 'v0.')) await loadPolicyVersionsForArea();
+      // The file of the main question has a short title. A learned graph shows what judges are asked.
+      const root = isLearned(payload) && payload.nodes.find(node => node.id === policyGraphRootId());
+      if (root) root.title = await window.rushStudyFormat.simpleQuestion(area) || root.title;
       if (token !== loadToken) return;
       backfillParentEdges(payload);
       currentVersion = payload.version || version;
