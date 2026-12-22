@@ -32,7 +32,8 @@ TREE_EXPERIMENT_SCHEMA = "rush-tree-experiment/1"
 POLICY_TREE_SCHEMA = "rush-policy-tree/1"
 
 _ID_RE = re.compile(r"^texp-[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
-_VERSION_RE = re.compile(r"^t(0|[1-9][0-9]{0,3})$")
+# t<n> is a kept version. k<n> is the working tree after iteration n added a question.
+_VERSION_RE = re.compile(r"^[tk](0|[1-9][0-9]{0,3})$")
 _MAX_STATE_BYTES = 16 * 1024 * 1024
 _MAX_TREE_BYTES = 1024 * 1024
 _MAX_TREES = 200
@@ -41,7 +42,7 @@ _STATE_FIELDS = (
     "schema", "experiment_id", "area", "policy_kind", "status", "phase", "dry_run",
     "seed", "k_max", "batch_n", "epsilon", "gate_mode", "judge_models", "drafter_model",
     "started_at", "growth_finished_at", "finished_at", "updated_at", "wall_s",
-    "base_tree", "current_tree", "n_accepted", "cost_usd_total", "ledger_total",
+    "base_tree", "current_tree", "grown_tree", "growth_stopped", "n_accepted", "cost_usd_total", "ledger_total",
     "summary", "benchmark", "flip_rate",
 )
 _CONFIG_FIELDS = (
@@ -134,6 +135,7 @@ def _summary(state: Mapping[str, Any], run_id: str) -> dict[str, Any]:
         "drafter_model": state.get("drafter_model"),
         "base_tree": _pick(state.get("base_tree"), ("version", "n_leaves", "n_questions", "max_depth")),
         "final_tree": _pick(state.get("current_tree"), ("version", "n_leaves", "n_questions", "max_depth")),
+        "grown_tree": _pick(state.get("grown_tree"), ("version", "n_leaves", "n_questions", "max_depth")) or None,
         "gate_macro_f1_start": summary.get("gate_macro_f1_start"),
         "gate_macro_f1_final": summary.get("gate_macro_f1_final"),
         "cost_usd_total": state.get("cost_usd_total"),
@@ -208,7 +210,7 @@ def _load_trees(run_dir: Path) -> dict[str, Any]:
         return trees
     names = sorted(
         (p for p in folder.iterdir() if p.suffix == ".json" and _VERSION_RE.match(p.stem)),
-        key=lambda p: int(p.stem[1:]),
+        key=lambda p: (p.stem[0] == "k", int(p.stem[1:])),
     )
     for path in names[:_MAX_TREES]:
         tree = _read_json(path, max_bytes=_MAX_TREE_BYTES)

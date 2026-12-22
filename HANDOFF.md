@@ -29,12 +29,12 @@ The project owner approved four experiments, run in this order and shown on the 
 
 **Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status, 21:15 UTC on 22 December.**
+**Status, 21:45 UTC on 22 December.**
 
 | Experiment | State |
 | --- | --- |
 | 1. Baseline | **Done** at 19:34 UTC for $3.29, and live on the site. [Results](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). On photos Luna got 886 of 1,000 right and the three-judge majority 947. Luna changed 73 answers when asked again |
-| 2. Hidden rule | Built on `claude/project-thread-whtpy4`, not live. The design review cleared it. It needs the next release, which the owner approves by build |
+| 2. Hidden rule | **Running** since 21:24 UTC, `study-20261222T212455-a7f6e9`, on live build `20261222-2122-4241` (code `43510ea`) |
 | 3. MNIST growth | Waits. The owner wants deeper tree growth first, so `waits_for` in `scripts/studies.json` keeps it from starting. Remove the line in the commit that brings the new growth |
 | 4. GenAI growth | The same |
 
@@ -469,7 +469,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 ### 22 December 2026 · Pages for the growth studies, and the package for the second release
 
-Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. Nothing here is live until the owner approves the build by name.
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls.
 
 - **Results on the site.** The Run page, the Overview and Findings read the verdicts, the controls and every other comparison from the study records. A gain says so when a control may explain it: the policy did not beat its control, or the control gets as far alone (`doubts` in `web/study-verdicts.js`). On ten digits a policy counts as better only if every reader shown gained beyond chance.
 - **Audit trail.** Each step shows its drafts or questions, what each fixed and broke, what the first reading alone showed, and which broken images the drafter saw next. A final reading opens image by image for every reader. The Prompt lab has an entry for the hidden-rule test (`?demo=mnist&task=flag`) and shows the exact prompt of every version (`render=judge`).
@@ -477,4 +477,14 @@ Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1b
 - **Final images** stay closed on the server until a completed reading has used them (`pipeline/web/study_images.py`).
 - **Rehearsed** on a copy of the live layout, with stand-ins for the providers and made-up images. The hidden-rule and MNIST growth studies ran to the end there, and a stopped one went on. It found two faults that a normal clone does not show: a new area had no folder for its first kept rule, and the `v0.0` files of a new area gave a 404. Both are handled in the package.
 - **This release starts only the hidden-rule study.** The two growth studies are shown as waiting, because their trees will grow deeper first.
-- **Left.** The owner's yes, the switch, then the hidden-rule study. The growth studies need another release. The server holds only totals for GenAI runs 8 and 11 to 21 and MNIST runs 14 and 15, because they ran in other checkouts.
+- **Live** since 21:22 UTC as build `20261222-2122-4241`. The hidden-rule study started at 21:24. The growth studies need another release. The server holds only totals for GenAI runs 8 and 11 to 21 and MNIST runs 14 and 15, because they ran in other checkouts.
+
+### 22 December 2026 · Pages for deeper trees
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. Not live: it goes out with the deeper growth of the two growth studies.
+
+- **Growth, question by question.** A run may stack several questions between two validation checks. `web/tree-view.js` (`growthFrames`) plays each addition and each check. It reads the working tree of an iteration from `trees/k<k>.json`, next to the kept versions `t<n>.json`. Without those files a run looks as before.
+- **What the page expects in the record:** `cycles[].stack_gate` {`cycles`, `outcome`}, `cycles[].gate`, `gate_reask` and `new_version` on the iteration that holds a check, `cycles[].stack` {`outcome`, `gated_at`} on each question's iteration, `splits[].status` with "stacked" and "cut" (`cut_reason`), and `grown_tree` and `growth_stopped` on the run.
+- **Study page.** A growth step says how far it is while it runs and links to the run. When it is done it says how deep the kept tree is and how large it had grown (`growth.depth`, `growth.grown`).
+- **Deep trees fit.** Eight levels fit on a desktop. On a phone the map scrolls sideways and the chosen question stays in view.
+- **Left.** Check against real records of the new growth, rehearse both growth studies in a copy of the live layout, release.

@@ -7,6 +7,9 @@
 // reason a rejected one failed, the gate's numbers, the calls and tokens of each role, and a
 // button that shows the tree the split made.
 //
+// A run can also stack the questions of several iterations and judge them together. Each check then
+// has a row of its own, after the last question it judged.
+//
 // Everything here reads the run tree-view.js already fetched. Nothing is sent anywhere.
 (function () {
   'use strict';
@@ -30,6 +33,13 @@
     no_split_candidate: ['No split tried', 'is-none'],
     failed: ['Failed', 'is-dropped']
   };
+  // What a check decided about the questions it judged together.
+  const OUTCOME = {
+    kept: ['Kept', 'is-kept'],
+    rejected: ['Dropped', 'is-dropped'],
+    'on trial': ['On trial', 'is-none'],
+    'not gated': ['Not checked', 'is-none']
+  };
   // The call ledger's phases, in the order a cycle spends them. Others follow under their own name.
   const PHASES = [
     ['fit', 'Routing the training images'],
@@ -47,8 +57,18 @@
       const splits = c.splits || [];
       splits.forEach((split, index) => out.push({ c, split, index, many: splits.length > 1 }));
       if (!splits.length) out.push({ c, split: null, index: 0, many: false });
+      if (c.gate) out.push({ c, check: true });
     });
     return out;
+  }
+
+  const judged = (c) => window.rushTreeView.iterations(c.stack_gate?.cycles || [c.k]);
+
+  function verdict(c, split) {
+    const status = split ? split.status : c.status;
+    if (status === 'cut') return ['Taken out', 'is-none'];
+    if (split?.chosen && (status === 'stacked' || c.stack)) return OUTCOME[c.stack?.outcome] || ['Waits for validation', 'is-none'];
+    return STATUS[status] || [label(status || 'no split'), 'is-none'];
   }
 
   function delta(before, after, lowerBetter = false) {
@@ -84,26 +104,55 @@
       + `<small title="False positive rate: lower is better">false pos. ${pct(gate.fpr_before)} → ${pct(gate.fpr_after)} ${delta(gate.fpr_before, gate.fpr_after, true)}</small>`;
   }
 
-  function summaryHtml({ c, split, index, many }, shownName) {
+  const CHEVRON = '<svg class="tt-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
+
+  function checkHtml(c, shownName) {
+    const id = `${c.k}:check`;
+    const made = c.new_version || '';
+    const [word, cls] = OUTCOME[made ? 'kept' : c.stack_gate?.outcome] || [label(c.gate.decision), 'is-none'];
+    const shown = shownName === (made || `check${c.k}`);
+    return `<li class="tt-row tt-check ${cls}${shown ? ' is-shown' : ''}">
+        <button type="button" class="tt-sum" data-tt-row="${id}" aria-expanded="${open.has(id)}" aria-controls="tt-${c.k}-check">
+          <span class="tt-k"><b>Validation</b><small>iteration ${esc(c.k)}</small></span>
+          <span class="tt-q">The questions of ${esc(judged(c))}, judged together</span>
+          <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${made ? `<small>became <code>${esc(made)}</code></small>` : ''}${gateLine(c.gate)}</span>
+          ${CHEVRON}
+        </button>
+        <div class="tt-detail" id="tt-${c.k}-check"${open.has(id) ? '' : ' hidden'}>${open.has(id) ? `<div class="tt-detail-grid">
+          <h5>Gate</h5>
+          ${gateHtml(c.gate, c)}
+          ${showHtml(made || `check${c.k}`, made || 'this check')}
+        </div>` : ''}</div>
+      </li>`;
+  }
+
+  // A button to the version, when the run saved it.
+  function showHtml(name, words) {
+    return name && window.rushTreeView.state.versions.some((v) => v.name === name)
+      ? `<p class="tt-actions"><button type="button" class="ui-btn" data-tt-show="${esc(name)}">Show ${esc(words)} in the tree</button></p>` : '';
+  }
+
+  function summaryHtml({ c, split, index, many, check }, shownName) {
+    if (check) return checkHtml(c, shownName);
     const k = c.k;
     const id = `${k}:${index}`;
-    const status = split ? split.status : c.status;
-    const [word, cls] = STATUS[status] || [label(status || 'no split'), 'is-none'];
+    const [word, cls] = verdict(c, split);
+    const later = c.stack?.outcome && split?.status !== 'cut' && c.stack.gated_at !== k ? c.stack.gated_at : null;
     const chosen = split?.chosen || null;
     const candidates = split?.candidates || [];
     const valid = candidates.filter((cand) => cand.valid).length;
     const gate = split?.gate || null;
     const made = split?.status === 'accepted' ? split.new_version : '';
-    const shown = made && made === shownName;
+    const shown = shownName && (made || `k${k}`) === shownName;
     return `<li class="tt-row ${cls}${shown ? ' is-shown' : ''}">
         <button type="button" class="tt-sum" data-tt-row="${esc(id)}" aria-expanded="${open.has(id)}" aria-controls="tt-${esc(id.replace(':', '-'))}">
           <span class="tt-k"><b>Iteration ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
           <span class="tt-leaf"><i>Leaf</i><code>${esc(split?.leaf_id || '—')}</code><small>${split ? `${count(split.n_samples)} answers` : 'none picked'}</small></span>
           <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? label(split.reason) : !split && c.note ? sentence(c.note) : 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'candidate')} passed the guards` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
           <span class="tt-stats">${chosen ? `<span><i>drop</i>${drop(chosen.gain)}</span><span><i>p</i>${isNum(chosen.p_value) ? (chosen.p_value < 0.001 ? '<0.001' : chosen.p_value.toFixed(3)) : '—'}</span>` : ''}</span>
-          <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${made ? `<small>became <code>${esc(made)}</code></small>` : ''}${gate ? gateLine(gate) : ''}</span>
+          <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${made ? `<small>became <code>${esc(made)}</code></small>` : ''}${later ? `<small>in iteration ${esc(later)}</small>` : ''}${gate ? gateLine(gate) : ''}</span>
           <span class="tt-cost">${usd(c.cost_usd)}</span>
-          <svg class="tt-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+          ${CHEVRON}
         </button>
         <div class="tt-detail" id="tt-${esc(id.replace(':', '-'))}"${open.has(id) ? '' : ' hidden'}>${open.has(id) ? detailHtml(c, split) : ''}</div>
       </li>`;
@@ -174,6 +223,35 @@
       </div>`;
   }
 
+  // holder has the gate's second readings: the split it judged, or the iteration that checked a stack.
+  function gateHtml(gate, holder) {
+    const rule = rateGate(gate) ? gate.rule || {} : null;
+    const slack = (v) => (isNum(v) ? `${+(v * 100).toFixed(2)} points` : '—');
+    return rule ? `<div class="audit-kvs">
+        <span class="audit-kv"><i>Recall</i><b>${pct(gate.recall_before)} → ${pct(gate.recall_after)} ${delta(gate.recall_before, gate.recall_after)}</b><small>may fall ${slack(rule.recall_slack)}${rule.recall_ok === false ? ', outside' : ''}</small></span>
+        <span class="audit-kv"><i>False positives</i><b>${pct(gate.fpr_before)} → ${pct(gate.fpr_after)} ${delta(gate.fpr_before, gate.fpr_after, true)}</b><small>may rise ${slack(rule.fpr_slack)}${rule.fpr_ok === false ? ', outside' : ''}</small></span>
+        ${gate.comparison?.n_common ? ((gate.basis || gate.comparison.basis) === 'all'
+          ? `<span class="audit-kv" title="Every validation item counts. One the routers left undecided counts as not flagged."><i>Counted</i><b>all ${count(gate.comparison.n_common)} items</b></span>`
+          : `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)}${gate.comparison.n_expected ? ` of ${count(gate.comparison.n_expected)}` : ''} items</b></span>`) : ''}
+        ${window.rushAudit?.flipsKv ? window.rushAudit.flipsKv(gate, esc).replace(/validation images/g, 'validation items') : ''}
+        ${window.rushAudit?.reaskKv ? window.rushAudit.reaskKv(holder, esc) : ''}
+        <span class="audit-kv"><i>F1, for information</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)}</b></span>
+        <span class="audit-kv"><i>Decided</i><b>${esc(label(gate.decision))}</b></span>
+      </div>${rule.reason ? `<p class="tt-line"><b>The rule:</b> ${esc((window.rushAudit?.ruleWords || String)(rule.reason))}</p>` : ''}` : gate ? `<div class="audit-kvs">
+        <span class="audit-kv"><i>Gate metric</i><b>${esc(label(gate.metric || 'gate macro F1'))}</b></span>
+        <span class="audit-kv"><i>Before and after</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)} ${delta(gate.value_before, gate.value_after)}</b></span>
+        ${gate.comparison?.n_expected ? `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)} of ${count(gate.comparison.n_expected)} items</b></span>` : ''}
+        ${isNum(gate.n_changed_decisions) ? `<span class="audit-kv"><i>Decisions changed</i><b>${count(gate.n_changed_decisions)}</b></span>` : ''}
+        <span class="audit-kv"><i>Decided</i><b>${esc(label(gate.decision))} ${gate.decided_by ? `<small>${esc(label(gate.decided_by))}</small>` : ''}</b></span>
+      </div>` : '';
+  }
+
+  function gateNote(c, split) {
+    if (split.status === 'cut') return `<p class="tt-line">Taken out again before validation. ${esc(sentence(split.cut_reason))}</p>`;
+    if (!split.chosen || !(c.stack || split.status === 'stacked')) return '<p class="hint">No gate record: the split was not put to the gate.</p>';
+    return `<p class="tt-line">${c.stack?.gated_at ? `Judged together with other questions in iteration ${esc(c.stack.gated_at)}.` : 'Waits for the next validation check.'}</p>`;
+  }
+
   function detailHtml(c, split) {
     // A cycle can still have spent money (drafting questions that all failed the guards).
     if (!split) {
@@ -193,25 +271,6 @@
       row.failed ||= Boolean(d.error);
     }
     const drafter = Object.entries(drafters).map(([name, d]) => `${esc(name)} in ${plural(d.calls, 'call')}${d.thought ? ` with ${count(d.thought)} reasoning tokens` : ''}${d.failed ? ', with an error' : ''}`).join(', ');
-    const rule = rateGate(gate) ? gate.rule || {} : null;
-    const slack = (v) => (isNum(v) ? `${+(v * 100).toFixed(2)} points` : '—');
-    const gateBlock = rule ? `<div class="audit-kvs">
-        <span class="audit-kv"><i>Recall</i><b>${pct(gate.recall_before)} → ${pct(gate.recall_after)} ${delta(gate.recall_before, gate.recall_after)}</b><small>may fall ${slack(rule.recall_slack)}${rule.recall_ok === false ? ', outside' : ''}</small></span>
-        <span class="audit-kv"><i>False positives</i><b>${pct(gate.fpr_before)} → ${pct(gate.fpr_after)} ${delta(gate.fpr_before, gate.fpr_after, true)}</b><small>may rise ${slack(rule.fpr_slack)}${rule.fpr_ok === false ? ', outside' : ''}</small></span>
-        ${gate.comparison?.n_common ? ((gate.basis || gate.comparison.basis) === 'all'
-          ? `<span class="audit-kv" title="Every validation item counts. One the routers left undecided counts as not flagged."><i>Counted</i><b>all ${count(gate.comparison.n_common)} items</b></span>`
-          : `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)}${gate.comparison.n_expected ? ` of ${count(gate.comparison.n_expected)}` : ''} items</b></span>`) : ''}
-        ${window.rushAudit?.flipsKv ? window.rushAudit.flipsKv(gate, esc).replace(/validation images/g, 'validation items') : ''}
-        ${window.rushAudit?.reaskKv ? window.rushAudit.reaskKv(split, esc) : ''}
-        <span class="audit-kv"><i>F1, for information</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)}</b></span>
-        <span class="audit-kv"><i>Decided</i><b>${esc(label(gate.decision))}</b></span>
-      </div>${rule.reason ? `<p class="tt-line"><b>The rule:</b> ${esc((window.rushAudit?.ruleWords || String)(rule.reason))}</p>` : ''}` : gate ? `<div class="audit-kvs">
-        <span class="audit-kv"><i>Gate metric</i><b>${esc(label(gate.metric || 'gate macro F1'))}</b></span>
-        <span class="audit-kv"><i>Before and after</i><b>${pct(gate.value_before, 2)} → ${pct(gate.value_after, 2)} ${delta(gate.value_before, gate.value_after)}</b></span>
-        ${gate.comparison?.n_expected ? `<span class="audit-kv"><i>Compared on</i><b>${count(gate.comparison.n_common)} of ${count(gate.comparison.n_expected)} items</b></span>` : ''}
-        ${isNum(gate.n_changed_decisions) ? `<span class="audit-kv"><i>Decisions changed</i><b>${count(gate.n_changed_decisions)}</b></span>` : ''}
-        <span class="audit-kv"><i>Decided</i><b>${esc(label(gate.decision))} ${gate.decided_by ? `<small>${esc(label(gate.decided_by))}</small>` : ''}</b></span>
-      </div>` : '<p class="hint">No gate record: the split was not put to the gate.</p>';
     const made = split.status === 'accepted' ? split.new_version : '';
     return `<div class="tt-detail-grid">
         <p class="tt-line">Leaf <code>${esc(split.leaf_id)}</code> at depth ${esc(split.depth ?? '—')} labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}${split.repeated_mistakes ? ` ${plural(split.repeated_mistakes.wrong_once, 'training image')} wrong here in the first reading, ${count(split.repeated_mistakes.wrong_every_time)} in all ${count(split.repeated_mistakes.readings)}. The drafter saw only mistakes that repeated.` : ''}</p>
@@ -219,10 +278,10 @@
         ${candidatesHtml(split)}
         ${refusedHtml(split)}
         <h5>Gate</h5>
-        ${gateBlock}
+        ${gateHtml(gate, split) || gateNote(c, split)}
         <h5>Calls and cost</h5>
         ${ledgerHtml(c) || '<p class="hint">No call ledger for this iteration.</p>'}
-        ${made ? `<p class="tt-actions"><button type="button" class="ui-btn" data-tt-show="${esc(made)}">Show ${esc(made)} in the tree</button></p>` : ''}
+        ${made ? showHtml(made, made) : showHtml(`k${c.k}`, 'this iteration')}
       </div>`;
   }
 
@@ -242,6 +301,7 @@
     const shownName = st.versions?.[st.index]?.name || '';
     const list = rows(experiment);
     const kept = list.filter((r) => r.split?.status === 'accepted').length;
+    const checks = list.filter((r) => r.check).length;
     // A cycle with no split still gets a row, but it is not a try.
     const tried = list.filter((r) => r.split).length;
     const cycles = new Set(list.map((r) => r.c.k)).size;
@@ -257,7 +317,7 @@
     host.innerHTML = `<div class="tt-head">
         <h4 id="tvTrailTitle">Split trail${flag}</h4>
         <p>${tried
-          ? `${plural(tried, 'split')} tried in ${plural(cycles, 'iteration')}, ${kept} kept.${spend} Each row is one try: the leaf, the question chosen from the drafter's candidates, and the gate's decision${tried < list.length ? ', or an iteration that tried none' : ''}. Open a row for every candidate and the reason it lost.`
+          ? `${plural(tried, 'split')} tried in ${plural(cycles, 'iteration')}, ${kept} kept.${spend} Each row is one try: the leaf, the question chosen from the drafter's candidates, and the gate's decision${tried < list.length - checks ? ', or an iteration that tried none' : ''}.${checks ? ' A question that helped on its training images waits until validation judges several together.' : ''} Open a row for every candidate and the reason it lost.`
           : `No split tried in ${plural(cycles, 'iteration')}.${spend} Open an iteration for what it recorded.`}</p>
       </div>
       <ol class="tt-rows">${list.map((row) => summaryHtml(row, shownName)).join('')}</ol>`;

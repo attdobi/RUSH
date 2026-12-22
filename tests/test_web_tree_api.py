@@ -53,6 +53,7 @@ def _write_tree_run(root: Path, run_id: str, *, area: str = "Generative_AI",
     ])
     (run / "trees" / "t0.json").write_text(json.dumps(t0), encoding="utf-8")
     (run / "trees" / "t1.json").write_text(json.dumps(t1), encoding="utf-8")
+    (run / "trees" / "k1.json").write_text(json.dumps({**t1, "version": "k1"}), encoding="utf-8")
     (run / "trees" / "k1.s0.candidate.json").write_text(json.dumps(t1), encoding="utf-8")
     (run / "trees" / "notes.json").write_text("{}", encoding="utf-8")
     state = {
@@ -63,6 +64,8 @@ def _write_tree_run(root: Path, run_id: str, *, area: str = "Generative_AI",
         "finished_at": started, "n_accepted": 1, "cost_usd_total": 1.25,
         "base_tree": {"version": "t0", "n_leaves": 1, "n_questions": 0, "max_depth": 0, "fingerprint": "a"},
         "current_tree": {"version": "t1", "n_leaves": 2, "n_questions": 1, "max_depth": 1, "fingerprint": "b"},
+        "grown_tree": {"version": "k1", "n_leaves": 2, "n_questions": 1, "max_depth": 1, "fingerprint": "c"},
+        "growth_stopped": "No leaf had enough mistakes left.",
         "config": {"k_max": 1, "models": ["openai/gpt-6-luna-low"], "init_tree": "/Users/someone/seed.json",
                    "carry_over": 1, "refine_rounds": 2, "gate_objective": "recall_fpr",
                    "gate_rel_tol": 0.05, "gate_abs_tol": 0.0, "gate_min_items": 1,
@@ -130,6 +133,7 @@ def test_list_is_newest_first_and_filters_by_area(tmp_path: Path) -> None:
     assert rows[0]["simulated"] is True and rows[0]["dry_run"] is True
     assert rows[1]["simulated"] is False
     assert rows[1]["final_tree"] == {"version": "t1", "n_leaves": 2, "n_questions": 1, "max_depth": 1}
+    assert rows[1]["grown_tree"] == {"version": "k1", "n_leaves": 2, "n_questions": 1, "max_depth": 1}
     assert rows[1]["gate_macro_f1_final"] == 0.75
     assert rows[1]["split_plan_fingerprint"] == FINGERPRINT
     assert rows[1]["has_validation"] is True
@@ -143,7 +147,10 @@ def test_detail_returns_accepted_trees_and_hides_local_details(tmp_path: Path) -
     status, body = handlers_tree.handle_get_tree_experiment(tmp_path, "texp-one")
     assert status == 200
     # Only accepted versions, in order. Candidate trees and stray files are left out.
-    assert list(body["trees"]) == ["t0", "t1"]
+    # Kept versions first, then the working tree of each iteration that added a question.
+    assert list(body["trees"]) == ["t0", "t1", "k1"]
+    assert body["experiment"]["growth_stopped"] == "No leaf had enough mistakes left."
+    assert body["experiment"]["grown_tree"]["version"] == "k1"
     assert body["trees"]["t1"]["nodes"][0]["question"] == "Is the text garbled?"
 
     state = body["experiment"]
@@ -244,7 +251,7 @@ def test_routes_are_served_and_read_only(web_server) -> None:
     assert status == 200 and [row["experiment_id"] for row in body["experiments"]] == ["texp-http"]
 
     status, body = _request(web_server, "GET", "/api/tree-experiments/texp-http")
-    assert status == 200 and list(body["trees"]) == ["t0", "t1"]
+    assert status == 200 and list(body["trees"]) == ["t0", "t1", "k1"]
 
     status, _ = _request(web_server, "GET", "/api/tree-experiments/texp-missing")
     assert status == 404

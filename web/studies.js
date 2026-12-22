@@ -90,8 +90,13 @@
     // Together these two say exactly which images were read.
     const images = step.split_fingerprint && step.manifest_sha256
       ? `<small>Image split <code>${esc(step.split_fingerprint.slice(0, 12))}</code>, image list <code>${esc(step.manifest_sha256.slice(0, 12))}</code></small>` : '';
-    return `<li><b>${esc(step.title)}</b><span>${esc(word)}${step.cost_usd ? ` · ${window.rushSpend.money(step.cost_usd, 1)}` : ''}</span>
-      ${window.rushStudyVerdicts.growth(step)}${links ? `<div class="study-links">${links}</div>` : ''}${earlier}${images}</li>`;
+    // A long growth run can be followed while it grows.
+    const { id, done, of, depth } = step.progress || {};
+    const far = id ? ` · ${count(done)} of ${plural(of, 'iteration')}${depth ? `, tree ${depth} deep` : ''}` : '';
+    const watch = id ? `<div class="study-links"><a href="?${window.rushAreaQuery(step.area)}&${step.kind === 'tree' ? 'tree' : 'run'}=${encodeURIComponent(id)}#${
+      step.kind === 'tree' ? 'policy-tree' : 'run-history'}">Follow this run</a></div>` : '';
+    return `<li><b>${esc(step.title)}</b><span>${esc(word)}${far}${step.cost_usd ? ` · ${window.rushSpend.money(step.cost_usd, 1)}` : ''}</span>
+      ${window.rushStudyVerdicts.growth(step)}${watch}${links ? `<div class="study-links">${links}</div>` : ''}${earlier}${images}</li>`;
   }
 
   function readingHtml(record) {

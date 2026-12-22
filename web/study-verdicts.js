@@ -1,6 +1,7 @@
 // What a study found: its result tables, what its growth steps kept and which policy won its final
 // reading. Reads the study's `results` rows and two parts of a step: `growth` {steps, kept, before,
-// after} with validation scores per reader, and `final`, which is about the primary reader except for
+// after} with validation scores per reader, for a tree also its `depth` and the `grown` {kept, depth}
+// one that validation judged, and `final`, which is about the primary reader except for
 // `other_comparisons`. The rule for a verdict is in docs/graph-vs-tree-rule.md.
 // It weighs recall against FPR, so ten digits get comparisons without a verdict.
 (() => {
@@ -145,16 +146,18 @@
   }
 
   function growth(step) {
-    const { steps, kept, before, after } = step.growth || {};
+    const { steps, kept, before, after, depth, grown } = step.growth || {};
     if (!steps) return '';
     const word = step.kind === 'tree' ? 'question' : 'rule';
+    const size = [kept && depth ? ` The tree is ${plural(depth, 'question')} deep.` : '',
+      grown?.kept > kept ? ` It had grown to ${plural(grown.kept, 'question')}${grown.depth ? `, ${grown.depth} deep` : ''}, but validation did not confirm ${kept ? 'the rest' : 'them'}.` : ''].join('');
     const rows = Object.entries(before || {}).map(([reader, a]) => {
       const b = after?.[reader] || a;
       return `<li>${esc(readerName(reader))}: ${kept
         ? `${count(a.right)} → ${count(b.right)} of ${count(a.n)} validation images right, recall ${pct(a.recall)} → ${pct(b.recall)}, FPR ${pct(a.fpr)} → ${pct(b.fpr)}`
         : `${count(a.right)} of ${count(a.n)} validation images right, recall ${pct(a.recall)}, FPR ${pct(a.fpr)}`}</li>`;
     }).join('');
-    return `<div class="study-growth"><p>${kept ? `Kept ${plural(kept, word)} in ${plural(steps, 'step')}.` : `Kept no ${word} in ${plural(steps, 'step')}.`}</p>
+    return `<div class="study-growth"><p>${kept ? `Kept ${plural(kept, word)} in ${plural(steps, 'iteration')}.` : `Kept no ${word} in ${plural(steps, 'iteration')}.`}${size}</p>
       ${rows ? `<ul>${rows}</ul>` : ''}</div>`;
   }
 

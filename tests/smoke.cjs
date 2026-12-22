@@ -479,11 +479,11 @@ async function testScreen(browser, width, height) {
     assert.match(await judge.innerText(), /196 \/ 200 right/);
     await at('#labPromptText, #labPromptEmpty').first().waitFor();
     if (await at('#labPromptText').isVisible()) {
-      const full = (await at('#labPromptText code').textContent()).length;
-      assert.ok(full > 200, 'The compiled policy has text');
-      await at('#labPromptRender [data-render="compressed"]').click();
-      await page.waitForFunction(before => document.querySelector('#labPromptText code').textContent.length !== before, full);
-      assert.ok((await at('#labPromptText code').textContent()).length < full, 'The compressed render is shorter');
+      const first = await at('#labPromptText code').textContent();
+      assert.ok(first.length > 200, 'The compiled policy has text');
+      // A version grown from the simple question offers the prompt and its files, an older one its compressed form.
+      await at('#labPromptRender [data-render][aria-pressed="false"]').first().click();
+      await page.waitForFunction(before => document.querySelector('#labPromptText code').textContent !== before, first);
     }
     assert.ok(await at('#provenance').isVisible());
     await fit('judge prompt');

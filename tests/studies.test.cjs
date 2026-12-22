@@ -209,6 +209,17 @@ const growth = { ...record, status: 'completed', stop_reason: null, steps: [
   results: [['Rule 1', 'simple question', 102], ['Rule 1', 'graph', 197], ['Rule 2', 'simple question', 99]].map(([group, policy, right]) => ({
     area: 'Flagged_Digits', policy, reader: luna, reading: 1, n: 200, right, recall: 0.04, fpr: 0.02, changed: null, unanswered: 0, images: 'final', group })) };
 
+test('a growth step says how far it is while it runs, and how deep the tree got when it is done', async () => {
+  const at = (step) => page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ kind: 'tree', area: 'MNIST_Digits', title: 'Grow a tree', records: [], ...step }] }] }, { demo: 'mnist' });
+  const running = (await at({ status: 'running', progress: { id: 'texp-1', done: 7, of: 20, depth: 5 } })).host.innerHTML;
+  assert.match(running, /Running · 7 of 20 iterations, tree 5 deep/);
+  assert.match(running, /tree=texp-1#policy-tree">Follow this run</);
+  const done = async (grown) => (await at({ status: 'completed', growth: { steps: 20, before: {}, after: {}, ...grown } })).host.innerHTML;
+  assert.match(await done({ kept: 9, depth: 6, grown: { kept: 16, depth: 8 } }), /Kept 9 questions in 20 iterations\. The tree is 6 questions deep\. It had grown to 16 questions, 8 deep, but validation did not confirm the rest\./);
+  assert.match(await done({ kept: 0, depth: 1, grown: { kept: 4, depth: 3 } }), /Kept no question in 20 iterations\. It had grown to 4 questions, 3 deep, but validation did not confirm them\./);
+  assert.match(await done({ kept: 9, depth: 6, grown: { kept: 9, depth: 6 } }), /The tree is 6 questions deep\.<\/p>/);
+});
+
 test('each rule of a growth study shows its verdicts, its results and what grew', async () => {
   const { host } = await page({ running: false, studies: [], records: [growth] }, { demo: 'mnist' });
   const [, one, two] = host.innerHTML.split('<section class="study-group">');
@@ -225,11 +236,11 @@ test('each rule of a growth study shows its verdicts, its results and what grew'
   assert.match(one, /Digits, hidden rule · 200 final images/);
   assert.match(one, /class="is-reader"><th scope="rowgroup" colspan="4">gpt-6-luna-low<\/th><\/tr><tr><th scope="row">Simple question<\/th><td>102<\/td>.*<th scope="row">Graph<\/th><td>197<\/td>/s);
   assert.match(two, /<th scope="row">gpt-6-luna-low<\/th><td>99<\/td>/);
-  assert.match(one, /Kept 2 rules in 5 steps\./);
+  assert.match(one, /Kept 2 rules in 5 iterations\./);
   assert.match(one, /98 → 195 of 200 validation images right, recall 5% → 95%, FPR 7% → 0%/);
   assert.match(one, /data-reading="run-1"[^>]*>Every answer<.*data-reading="run-2"[^>]*>What was asked again</s);
   assert.match(two, /<span class="ui-chip">Did not grow<\/span>.*The run kept no rule\./s);
-  assert.match(two, /Kept no question in 5 steps\..*99 of 200 validation images right, recall 4%, FPR 5%/s);
+  assert.match(two, /Kept no question in 5 iterations\..*99 of 200 validation images right, recall 4%, FPR 5%/s);
   assert.match(two, /href="\?area=Flagged_Digits&tree=texp-1#policy-tree"/);
   assert.equal(host.innerHTML.match(/<caption>[^<]*final images/g).length, 2);
 });

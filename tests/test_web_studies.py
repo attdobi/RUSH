@@ -166,6 +166,26 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
 
 
+def test_a_running_growth_step_says_how_far_it_is(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(studies, "_running", lambda registry: True)
+    step = dict(title="Grow a tree", kind="tree", area="MNIST_Digits", status="running",
+                started_at="2026-12-22T21:12:00Z", records=[])
+    _record(tmp_path, 1, status="running", stop_reason=None, steps=[step])
+    progress = lambda: _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"][0]["progress"]
+    assert progress() is None
+
+    def run(name, area, k, **state):
+        folder = tmp_path / "data/tree-experiments" / name
+        folder.mkdir(parents=True)
+        (folder / "experiment.json").write_text(json.dumps(dict(
+            experiment_id=name, area=area, k_max=20, cycles=[{"k": n} for n in range(k + 1)]) | state))
+
+    run("texp-20261222T211100-aaaaaa", "MNIST_Digits", 9)       # Started before this step.
+    assert progress() is None
+    run("texp-20261222T211201-bbbbbb", "MNIST_Digits", 7, current_tree={"max_depth": 2}, grown_tree={"max_depth": 5})
+    assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "of": 20, "depth": 5}
+
+
 def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, plans, tmp_path):  # noqa: F811
     listed, other, earlier = (f"zs-20261222T000000-{c * 6}" for c in "abc")
     _record(tmp_path, 1, status="completed", stop_reason=None, steps=[dict(

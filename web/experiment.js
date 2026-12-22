@@ -2447,7 +2447,9 @@
     const lower = (t) => `${t.charAt(0).toLowerCase()}${t.slice(1)}`;
     const stackLines = gates.map(({ c, stage }) => {
       const ks = stackOf(c);
-      const verdict = stage === 'kept' ? 'kept' : lower(word[stage] || stage);
+      // A stack that was better but not proven stays, and the next drafts join it.
+      const verdict = stage === 'kept' ? 'kept' : (c.stack_outcome || c.stack_gate.outcome) === 'on trial' ? 'not confirmed, so it stays on trial'
+        : lower(word[stage] || stage);
       return ks.length > 1
         ? `Iterations ${listK(ks)} went to the gate together in iteration ${c.k}: ${verdict}.`
         : `Iteration ${ks[0]}’s draft went to the gate alone in iteration ${c.k}: ${verdict}.`;
