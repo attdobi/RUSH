@@ -3,26 +3,28 @@
 // {primary_reader, verdicts, against_tuned_cutoff, cutoff}. The rule is in docs/graph-vs-tree-rule.md.
 (() => {
   'use strict';
-  const { esc, count, plural, pct, readerName } = window.rushStudyFormat;
-  const WORDS = { better: 'Better', worse: 'Worse', 'no answer': 'No clear answer', 'did not grow': 'Did not grow' };
+  const { esc, count, plural, pct, capital, readerName } = window.rushStudyFormat;
+  // What each verdict is called, and its chip colour.
+  const WORDS = { better: ['Better', 'good'], worse: ['Worse', 'risk'], 'no answer': ['No clear answer'], 'did not grow': ['Did not grow'] };
   const points = (n) => {
     const value = Number((n * 100).toFixed(1));
     return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`;
   };
-  const chance = (p) => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
+  const chance = (p) => (p < 0.001 ? 'p &lt; 0.001' : `p = ${p.toFixed(3)}`);
 
   // "graph against simple question" → "Graph against the simple question"
   function question(name) {
     const [arm, other] = name.split(' against ');
-    return `${arm.charAt(0).toUpperCase()}${arm.slice(1)} against the ${other}`;
+    return `${capital(arm)} against the ${other}`;
   }
   const change = (name, rate) => `${name} ${points(rate.change)} points (95% interval ${points(rate.low)} to ${points(rate.high)})`;
 
   function verdict([name, v]) {
     const read = Number.isInteger(v.right_before);
-    return `<li data-verdict="${esc(v.verdict.replace(/ /g, '-'))}"><b>${esc(question(name))}</b><strong>${esc(WORDS[v.verdict] || v.verdict)}</strong>
+    const [word, tone] = WORDS[v.verdict] || [v.verdict];
+    return `<li><b>${esc(question(name))}</b><span class="ui-chip${tone ? ` ui-chip--${tone}` : ''}">${esc(word)}</span>
       ${read ? `<p>${count(v.right_before)} → ${count(v.right_after)} of ${count(v.n)} right. ${count(v.fixed)} fixed, ${count(v.broken)} newly wrong.</p>` : ''}
-      <small>${esc(v.why.charAt(0).toUpperCase() + v.why.slice(1))}.${read
+      <small>${esc(capital(v.why))}.${read
         ? ` ${change('Recall', v.recall)}, ${change('FPR', v.fpr)}, ${chance(v.p_adjusted)}.` : ''}</small></li>`;
   }
 

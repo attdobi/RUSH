@@ -15,6 +15,7 @@
     day: (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
     clock: (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
     label: (value) => LABELS[value] || value,
+    capital: (text) => text.charAt(0).toUpperCase() + text.slice(1),
     area: (id) => AREAS[id] || id,
     readerName(id) {
       if (id === 'panel') return 'All judges, by majority';

@@ -99,7 +99,8 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         "running": running,
         "day": today(repo_root),
         "studies": [{**{key: study[key] for key in ("id", "title", "asks", "cap_usd", "estimate_usd")},
-                     "steps": [step["title"] for step in study["steps"]], "ready": ready(study),
+                     "steps": [{key: step.get(key) for key in ("title", "group")} for step in study["steps"]],
+                     "ready": ready(study),
                      "resume": _resumable(study, found)}
                     for study in definitions()],
         "records": found,
