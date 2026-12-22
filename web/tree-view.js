@@ -513,6 +513,10 @@
           <section class="tv-card" id="tvValue" aria-label="Tree versus knowledge graph"></section>
         </div>
       </details>
+      <details id="tvCost" hidden>
+        <summary>Spending by agent and model</summary>
+        <div class="tv-spend" id="tvSpend"></div>
+      </details>
       <span id="tvStatus" class="ui-sr" role="status"></span>`;
     const pick = selector => section.querySelector(selector);
     els = {
@@ -520,7 +524,7 @@
       versions: pick('#tvVersions'), digitPanel: pick('#tvDigitPanel'), routes: pick('#tvRoutes'), canvas: pick('#tvCanvas'), svg: pick('#tvSvg'), tip: pick('#tvTip'),
       outline: pick('#tvOutline'), key: pick('#tvKey'), panel: pick('#tvPanel'), walk: pick('#tvWalk'),
       convergence: pick('#tvConvergence'), value: pick('#tvValue'), status: pick('#tvStatus'),
-      title: pick('#treeViewTitle'), depth: pick('#tvDepth'), archive:pick('#tvArchive'), report:pick('#tvReport')
+      title: pick('#treeViewTitle'), depth: pick('#tvDepth'), archive:pick('#tvArchive'), cost:pick('#tvCost'), spend:pick('#tvSpend'), report:pick('#tvReport')
     };
 
     els.archive.addEventListener('toggle', () => {
@@ -2195,6 +2199,20 @@
 
   // ---- mode switch ------------------------------------------------------------
 
+  // What the run on screen cost. Published trees keep their split in study-runs.json.
+  async function renderSpend() {
+    const { runId, forestId } = state;
+    els.cost.hidden = true;
+    let spend = (state.forest || state.detail?.experiment)?.spend;
+    if (state.study) {
+      const list = await window.rushStudyRuns;
+      if (state.runId !== runId || state.forestId !== forestId) return;
+      spend = (list?.trees || []).flatMap(s=>s.runs).find(r=>r.experiment_id===runId)?.spend;
+    }
+    window.rushSpend?.render(els.spend, spend);
+    els.cost.hidden = els.spend.hidden;
+  }
+
   function renderAll() {
     section.classList.toggle('is-forest', !!state.forest);
     section.classList.toggle('is-study', !!state.study);
@@ -2205,6 +2223,7 @@
     renderPanel();
     renderConvergence();
     renderValue();
+    renderSpend();
     els.walk.disabled = current()?.tree.root.kind !== 'question';
     els.walk.setAttribute('aria-pressed', 'false');
     // The split trail (tree-audit.js) redraws from the same run.

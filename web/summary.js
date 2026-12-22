@@ -19,6 +19,8 @@
     expToken: 0        // orders overlapping /api/experiments/<id> loads
   };
 
+  let askedRun = new URLSearchParams(window.location.search).get('run');
+
   function activeArea() {
     const demo = typeof window.rushActiveDemo === 'function' ? window.rushActiveDemo() : null;
     return demo?.policyGraph?.area || 'Generative_AI';
@@ -93,7 +95,8 @@
     }
     const area = activeArea();
     const settle = window.rushRunPicker?.settle || ((e) => e);
-    state.list = (payload?.experiments || []).filter((e) => e.area === area).map(settle)
+    const nameRuns = window.rushRunPicker?.nameRuns || ((list) => list);
+    state.list = nameRuns(payload?.experiments || []).filter((e) => e.area === area).map(settle)
       .filter(window.rushRunPicker?.shown || (() => true));
     const select = $('#summaryRunSelect');
     const previous = preserve ? select.value : '';
@@ -103,7 +106,10 @@
         return `<option value="${esc(e.experiment_id)}">${esc(label)}</option>`;
       }).join(''))
       : '<option value="">No runs yet</option>';
-    if (previous && state.list.some((e) => e.experiment_id === previous)) select.value = previous;
+    // A link with ?run=<id> opens that run once, on the first load.
+    const wanted = previous || askedRun;
+    askedRun = null;
+    if (wanted && state.list.some((e) => e.experiment_id === wanted)) select.value = wanted;
     if (select.value) await loadExperiment(select.value);
     else { state.exp = null; state.records = null; state.recordsRunId = null; renderAll(); }
   }
@@ -154,6 +160,9 @@
       // The validation images come first: they decide; the training batch is what the drafter learned from.
       if (cycle.candidate_run_id) options.push([cycle.candidate_run_id, cycle.status === 'accepted' ? 'Validation images · with the edit (kept)' : 'Validation images · with the edit (not kept)']);
       if (cycle.test_run_id) options.push([cycle.test_run_id, cycle.k === 0 ? 'Validation images · starting policy' : 'Validation images · policy before the edit']);
+      for (const again of cycle.start_readings?.readings || []) {
+        options.push([again.run_id, `Validation images · starting policy, reading ${again.reading}`]);
+      }
       if (cycle.train_run_id) {
         const n = (cycle.train_ids || []).length;
         options.push([cycle.train_run_id, `Training batch${n ? ` · ${n} images` : ''}`]);
@@ -222,6 +231,8 @@
   }
 
   // Which run this is and how old.
+  const runNameInline = (exp) => window.rushRunPicker?.runNameInline?.(exp) || `run #${exp.run_number}`;
+
   // Shown for a run older than 30 days or one that stopped without finishing.
   function runNote(exp) {
     const rp = window.rushRunPicker;
@@ -233,9 +244,9 @@
     const judges = rp.judgeNames ? rp.judgeNames(exp.judge_models || []) : '';
     const when = rp.longDate(new Date(t));
     const lead = unfinished
-      ? `<b>Run #${esc(exp.run_number)} stopped without finishing.</b> ${last && rp.longDate(last) !== when
+      ? `<b>${esc(rp.runName(exp))} stopped without finishing.</b> ${last && rp.longDate(last) !== when
         ? `It started on ${esc(when)}; its last update was on ${esc(rp.longDate(last))}.` : `It started and stopped on ${esc(when)}.`}`
-      : `<b>An older run.</b> Run #${esc(exp.run_number)} ran on ${esc(when)}.`;
+      : `<b>An older run.</b> ${esc(rp.runName(exp))} ran on ${esc(when)}.`;
     return `<p class="hx-old-note summary-run-note">${lead}${judges ? ` Its judges were ${esc(judges)}.` : ''} The newest runs are at the top of the run picker.</p>`;
   }
 
@@ -257,7 +268,7 @@
       return Math.abs(d) < 0.05 ? ' (no change)' : ` (${d > 0 ? '+' : '\u2212'}${Math.abs(d).toFixed(1)} points)`;
     };
     let head;
-    if (cycle.k === 0) head = `<b>The start of run #${esc(exp.run_number)}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
+    if (cycle.k === 0) head = `<b>The start of ${esc(runNameInline(exp))}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
     else if (stackKs(cycle).length > 1 && (cycle.status === 'accepted' || cycle.status === 'skipped')) {
       head = `<b>Iteration ${esc(cycle.k)} took the drafts of iterations ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy stayed ${before}.`}`;
     } else if (cycle.status === 'stacked') {

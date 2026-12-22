@@ -49,11 +49,12 @@
   // unpaged 500-item queue means 500 image fetches on open. 100/page bounds it.
   // 25 a page.
   const PAGE_SIZE = 25;
-  // Data split names in plain words; anything else shows as stored.
-  const SPLIT_WORD = { dev_golden: 'development', golden: 'development', holdout: 'locked benchmark', validation: 'benchmark' };
+  // Data split names in plain words; anything else shows as stored. The server leaves benchmark images out.
+  const SPLIT_WORD = { dev_golden: 'development', golden: 'development' };
 
   const state = {
     items: null,
+    heldOut: 0,            // flagged benchmark images, which stay out of review
     loaded: false,
     loadToken: 0,
     expanded: new Set(),
@@ -235,11 +236,18 @@
       cell: (it, exp) => `<td><button type="button" class="experiment-detail-toggle" data-key="${esc(it.key || it.image_id)}" aria-label="Review ${esc(it.image_id)}" aria-expanded="${exp}">${exp ? 'Close' : 'Review'}${ICON.chevron}</button></td>` }
   ];
 
+  // July and December each count their runs from 1, so a number alone can name two runs.
+  function runName(run) {
+    const day = new Date(run.started_at || '');
+    const when = Number.isNaN(day.getTime()) ? '' : ` ${day.toLocaleString('en-US', { month: 'short', day: 'numeric' })}`;
+    return `#${run.run_number ?? '?'}${when}`;
+  }
+
   function runChip(run) {
     const where = run.kind === 'train' ? (run.k == null ? 'train' : `k${run.k} train`)
       : run.kind === 'test' ? 'test' : run.kind;
     const title = `${run.policy || ''} · ${run.misalignment_type || ''} · majority ${run.majority_label ?? 'tie'}`;
-    return `<span class="adjudicate-run-chip" title="${esc(title)}">#${esc(run.run_number ?? '?')} · ${esc(where)}</span>`;
+    return `<span class="adjudicate-run-chip" title="${esc(title)}">${esc(runName(run))} · ${esc(where)}</span>`;
   }
 
   function voteChips(votes, truth) {
@@ -277,7 +285,7 @@
         fact('Importance', fmt(imp.readjudication, 3))
       ].join('');
       return `<article class="adjudicate-detail">
-        <header><h5>Run #${esc(run.run_number ?? '?')}</h5><span class="adjudicate-run-chip">${where}</span><span class="hint adjudicate-run-id">${esc(run.run_id ?? '')}</span></header>
+        <header><h5>Run ${esc(runName(run))}</h5><span class="adjudicate-run-chip">${where}</span><span class="hint adjudicate-run-id">${esc(run.run_id ?? '')}</span></header>
         <dl class="result-facts">${facts}</dl>
         <div class="summary-votes">${voteChips(run.votes, item.sme_truth)}</div>
       </article>`;
@@ -383,6 +391,7 @@
     }
     if (token !== state.loadToken) return;
     state.items = payload?.items || [];
+    state.heldOut = payload?.n_benchmark_held_out || 0;
     state.loaded = true;
     state.expanded.clear();
     state.page = 0;
@@ -477,7 +486,7 @@
       // One sentence instead of five tiles; the tier bar below carries the per-tier counts.
       const flagged = state.items.filter((it) => it.agg?.any_boundary && !isResolved(it)).length;
       summaryHost.innerHTML = `<p class="adjudicate-stat-line"><strong>${open}</strong> open, <strong>${resolved}</strong> resolved by experts.`
-        + `${flagged ? ` <strong>${flagged}</strong> of the open images were called borderline by a judge.` : ''}</p>${tierBar}`;
+        + `${flagged ? ` <strong>${flagged}</strong> of the open images were called borderline by a judge.` : ''}${state.heldOut ? ` ${state.heldOut} flagged benchmark images are left out of review.` : ''}</p>${tierBar}`;
     }
     if (!state.items.length) {
       host.innerHTML = emptyState(ICON.inbox, 'The queue is empty',
@@ -508,11 +517,14 @@
     const first = state.page * PAGE_SIZE;
     const pageItems = items.slice(first, first + PAGE_SIZE);
     const last = first + pageItems.length;
-    const rangeBtns = Array.from({ length: pages }, (_, p) => {
+    // The first and last page, the current one and its neighbours; a gap stands for the rest.
+    const near = [0, state.page - 1, state.page, state.page + 1, pages - 1];
+    const rangeBtns = [...new Set(near)].filter((p) => p >= 0 && p < pages).map((p, i, shown) => {
       const lo = p * PAGE_SIZE + 1;
       const hi = Math.min((p + 1) * PAGE_SIZE, items.length);
       const active = p === state.page;
-      return `<button type="button" class="adjudicate-page-btn${active ? ' adjudicate-page-btn--active' : ''}" data-page="${p}"${active ? ' aria-current="page"' : ''} aria-label="Items ${lo} to ${hi}">${lo}–${hi}</button>`;
+      const gap = i && p - shown[i - 1] > 1 ? '<span class="adjudicate-page-gap" aria-hidden="true">…</span>' : '';
+      return `${gap}<button type="button" class="adjudicate-page-btn${active ? ' adjudicate-page-btn--active' : ''}" data-page="${p}"${active ? ' aria-current="page"' : ''} aria-label="Items ${lo} to ${hi}">${lo}–${hi}</button>`;
     }).join('');
     const count = `<span class="adjudicate-pager-count">${pages > 1 ? `${first + 1}–${last} of ` : ''}${items.length} items</span>`;
     const pager = (where) => pages > 1

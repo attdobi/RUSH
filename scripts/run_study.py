@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline.code_version import code_commit  # noqa: E402
 from pipeline.experiment.spend import Spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
@@ -145,6 +146,12 @@ def direct_rows(runs: list[dict]) -> list[dict]:
             for run in runs if (block := run["scores"].get("validation", {}).get("plain_rule"))]
 
 
+def _readers(folder: Path) -> list[str]:
+    """The model a call log belongs to. An empty log has none and nothing to show."""
+    calls = (folder / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(calls[0])["api"]] if calls else []
+
+
 def direct_spend(folders: list[Path]) -> Spend:
     """From the call log, which is complete even when the step was canceled.
 
@@ -173,7 +180,8 @@ class Runner:
         self.state = {
             "schema": SCHEMA, "study_id": study_id, "study": study["id"], "title": study["title"],
             "asks": study["asks"], "live": live, "status": "running", "stop_reason": None,
-            "started_at": _now(), "finished_at": None, "cap_usd": study["cap_usd"],
+            "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
+            "cap_usd": study["cap_usd"],
             "cost_usd_total": 0.0, "results": [],
             "steps": [{"title": s["title"], "kind": s["kind"], "area": s["area"],
                        "plan": s["plan"], "status": "waiting", "cost_usd": 0.0, "records": [],
@@ -251,7 +259,8 @@ class Runner:
         folders = [p for p in sorted(folder.glob("zs-*"))
                    if p.name not in before and (p / "calls.jsonl").is_file()]
         spend = direct_spend(folders)
-        record["records"] = [{"kind": "direct", "id": p.name} for p in folders]
+        record["records"] = [{"kind": "direct", "id": p.name, "reader": api} for p in folders
+                             for api in _readers(p)]
         record["cost_usd"], record["spend"] = round(spend.split_usd, 6), spend.block()
         self.state["results"] += direct_rows(
             [_read(p / "run.json") for p in folders if (p / "run.json").is_file()])

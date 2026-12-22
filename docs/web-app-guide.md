@@ -52,21 +52,22 @@ More in this repository: the [model note](model-check.md) records the provider s
 
 **Menu:** Prompt lab. **Address:** `#lab`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#lab)
 
-The Prompt lab shows the policy the judges read, how it was learned and why each change was kept. It has five parts, each with its own address.
+The Prompt lab shows the policy the judges read, how it was learned and why each change was kept. It has six parts, each with its own address.
 
 | Part | Address | What it shows |
 | --- | --- | --- |
 | Graph | `#lab` (records: `#lab-records`) | The knowledge graph of versioned guidelines. Select a node to read the rule, trace related clauses and step through a run's iterations: one card per iteration shows how the graph grew, with its missed and false positive rates. |
 | Tree | `#policy-tree` | The decision tree for each accepted version. It traces the path behind a decision, plots the score after each accepted split and sets the tree run beside a knowledge graph run on the same items. |
+| Traces | `#lab-traces` | The training images of the latest studies with each judge's answer, which need the download login. Under **Earlier runs and iteration history**: how each iteration changed the policy and why, with the path on missed against false positives, what each accepted edit changed and the images behind it. |
+| Drafter | `#lab-drafter` | What the drafter was told, what it received and every rule it proposed in a recorded study, with the result in training and validation. |
+| Judge | `#lab-prompt` | What the judges are asked. It opens on the current v0.0 question with its first reading and the exact instructions for the judges and the drafter. Earlier prompt checks are folded. Below it is the compiled policy of one saved version, with the run and date that saved it. |
 | Sandbox | `#lab-sandbox` | Twelve made-up examples. Change a training label and watch the tree refit, then replay the decisions that changed. Nothing is saved, and no policy or run is updated. |
-| Audit | `#lab-history` | How each iteration changed the policy and why: the path on missed against false positives with the key rule of each step, what each accepted edit changed, the images behind it, and the net change since the first iteration. |
-| Prompt | `#lab-prompt` | The compiled policy: every guideline file of one version joined into the single document a judge labels from, in full or compressed form. |
 
 On a phone, tap a tree node to highlight its path. The page and diagram stay where you left them. Scroll down past the legend to read the details. On wide screens they appear beside the tree.
 
 ### Inspect small changes in error rates
 
-**Run** and **Prompt lab → Audit** plot the false positive rate (FPR) horizontally and the missed rate (1 − recall) vertically. Lower is better on both. **Auto** fits each axis to the selected run and reader, including repeat measurements. Check the tick labels when comparing readers. The axes can start above zero. A numbered label may sit beside a crowded point with a line back to the measurement.
+**Run** and **Prompt lab → Traces** plot the false positive rate (FPR) horizontally and the missed rate (1 − recall) vertically. Lower is better on both. **Auto** fits each axis to the selected run and reader, including repeat measurements. Check the tick labels when comparing readers. The axes can start above zero. A numbered label may sit beside a crowded point with a line back to the measurement.
 
 Open **Axis ranges** to enter a minimum and maximum in percent for either axis, then choose **Apply ranges**. To see FPR from zero to five thousandths of a percent, enter `0` and `0.005` in the FPR row. Leave both fields in the other row blank to keep it automatic.
 
@@ -99,7 +100,7 @@ Choose the dataset and open **Run** (`#loop`). The question at the top is step 0
 | GenAI | 5 × 16 by default, 4 × 20 or 2 × 40 | 200 |
 | MNIST | 5 × 40 by default or 10 × 20 | 200 |
 
-**Custom settings** lets you change the panel, image-capable drafter, example selection and recall and false positive rate tolerances. The default allows three percentage points for each rate, with at least one image of slack. The prompt, split and ten-image request size remain fixed. Rechecks preserve each changed image’s neighbors. Other images supply context and retain their first scores. Rechecks can add four full passes before retries. The panel estimate excludes drafting, screening and repeated calls. Paid calls start disabled.
+**Custom settings** lets you change the panel, image-capable drafter, example selection and recall and false positive rate tolerances. The default allows three percentage points for each rate, with at least one image of slack. The prompt, split and ten-image request size remain fixed. Rechecks preserve each changed image’s neighbors. Other images supply context and retain their first scores. Rechecks can add four full passes before retries. The panel estimate excludes drafting, screening and repeated calls. Paid calls start disabled, and starting a run needs the launch password (see [Hosting the web app](../README.md#hosting-the-web-app)).
 
 In **GenAI → Results → Findings**, open **Did editing the knowledge graph help?** to compare [four training batches of 20 against two of 40](kg-schedules.md). Each step shows how many decisions the draft fixed or made worse on its own training batch. Open the step to see what the writer proposed and whether it reached validation. The starting and final columns can show the very same reading if all the edits were declined. The judging pass list links the result to the local records by ID. Only aggregate results are public.
 
@@ -107,7 +108,21 @@ For the [GenAI comparison of 10 and 20](image-batching.md), open **Results → F
 
 For new runs, open **Judge requests, prompt caching and cost** to compare requested limits with actual request sizes, reported cache tokens and recorded spend per judge and pass. Provider caching can save work on the repeated instructions. Batched judges always produce new decisions. Historical records without request telemetry stay unlabeled.
 
-**Run history** (`#run-history`) compares the initial question with the last accepted edit. Open **Run records and gate decisions** for the run picker, curves and individual decisions. A direct run link opens its record. When no new hosted study is selected, the published comparison identifies its dataset and run number.
+### Agreed studies
+
+A study is a fixed list of runs under one spending cap, such as the baseline of the simple question. **Agreed studies** at the top of **Run** names its steps, what it should cost and where it stops. **Start** asks for the launch password every time, and nothing else can be changed from the page. A study that is running shows its current step and can be canceled. Finished steps keep their results.
+
+Each finished study shows one table per dataset. Every reader has its own row, and a second reading of the same question sits under the first with the number of answers that changed. Below the table:
+
+- **What ran** lists the steps with their cost. A judges step links to its **Run record** and to **Every image and judge**, where the **Images** picker holds both readings. A Decisions step lists **Every answer** of each model, wrong ones first, with the exact question and a JSON download.
+- The two short codes under a step identify its image split and image list. The record at the bottom names the study and the code version that ran it.
+- **Spending** splits the cost by agent and model.
+
+**Run history** (`#run-history`) compares the initial question with the last accepted edit. **Every run** below it lists all graph runs, tree studies and tree forests of the dataset, newest first, with what each one kept and cost. July's runs were numbered from 1 again in December, so the older ones carry the month in their name.
+
+Open a run in that list to see its spending: each agent (judges, Decisions models, drafter, gate reviewer, tree merge), each model within it with its calls and tokens, and **Spending by step**. **Spending since …, by agent and model** adds up the later studies. The run record and the tree view show the same split. Money that the record totals but cannot split is named as such. The totals of the later studies are in [`web/study-runs.json`](../web/study-runs.json), written by [`scripts/build_study_runs.py`](../scripts/build_study_runs.py); every other run is split when you open it.
+
+Open **Run records and gate decisions** for the run picker, curves and individual decisions. A direct run link opens its record. When no new hosted study is selected, the published comparison identifies its dataset and run number.
 
 **Prompt lab → Graph** shows saved maps. MNIST v9.2 records an edit from run 9, iteration 2. Run 13 retained the older round-one v0.1. These version numbers identify history. See the [current experiment sheet](../EXPERIMENTS.md) for validation results and the [protocol](standard-growth.md) for how the question is scored.
 
@@ -119,7 +134,7 @@ In **GenAI → Results → Findings**, select **Explore six rule proposals**. Ch
 
 For a new custom KG run, open **Drafting and examples** to switch between **One rule** and **Multiple files**. Custom GenAI runs prioritize majority mistakes and default to showing the visual drafter all selected examples. Adjust the limits down from 10 errors or splits and 5 correct examples. To attach fewer images, choose a fixed cap of four or scale from four to eight with batch size. The written evidence stays available either way. Open an iteration to see which examples had images. Pick a highlighted gain on the validation plot to inspect the change. If several changes were scored together, the whole group shares the result.
 
-On GenAI, **Can the drafter use fewer images?** compares text, four images and all selected examples. Expand a step for the recorded writer cost, correctness breakdown and rejection status. The chart uses ordinary rates without caching. **Run IDs and total cost** includes both starting-policy controls and the separate format checks. For future graph runs, **Prompt lab → Audit** shows which edit failed structural checks and whether a later attempt passed.
+On GenAI, **Can the drafter use fewer images?** compares text, four images and all selected examples. Expand a step for the recorded writer cost, correctness breakdown and rejection status. The chart uses ordinary rates without caching. **Run IDs and total cost** includes both starting-policy controls and the separate format checks. For future graph runs, **Prompt lab → Traces** shows which edit failed structural checks and whether a later attempt passed.
 
 For GenAI, scroll to **Do the edits still help in the original groups of ten?** Open either step to compare catches and false alarms. Below it, **Is it worth showing the writer the images?** compares six pairs of drafts. Expand a pair for token counts, example counts and results. The cost record includes the excluded attempt. These are development results. MNIST has its own findings.
 
@@ -137,7 +152,7 @@ Results image by image. Pick a run, an iteration and a set of images. Images the
 
 **Menu:** Results, then **Review**. **Address:** `#adjudicate`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#adjudicate)
 
-The adjudication queue: images from every run where the judges disagreed with the expert's label or with each other, most important first. Select **Review** to inspect the votes, clause citations and disputed labels, and decide on a label. Open an image to see its full record. How the queue is ranked is under **Scoring and review priority** in the Technical reference (`#about-scoring`).
+The adjudication queue: images from every run where the judges disagreed with the expert's label or with each other, most important first. Select **Review** to inspect the votes, clause citations and disputed labels, and decide on a label. Open an image to see its full record. Protected benchmark images are left out of this public queue, and a line says how many. How the queue is ranked is under **Scoring and review priority** in the Technical reference (`#about-scoring`).
 
 More in this repository: [What production would require](../README.md#what-production-would-require) explains what to do when the reference label, the instruction or the policy turns out to be wrong.
 
@@ -145,7 +160,7 @@ More in this repository: [What production would require](../README.md#what-produ
 
 **Menu:** Results, then **Benchmarks**. **Address:** `#benchmarks`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#benchmarks)
 
-Each run's panel score on the same benchmark images, before and after its edits. Compare versions on a shared split, and open **Settings** to see how a run was set up. Record the selection history, and keep independent evidence for final claims.
+An archive of the benchmark scores from 9 July to 20 December 2026, before and after each run's edits. Not every run used the same images or policy, so compare only rows with the same benchmark set, and open **Settings** to see how a run was set up. Later studies are scored on validation images and are under Findings.
 
 More in this repository: the [MNIST benchmark anchors](mnist-benchmarks-v0.md) and the [experiment design](RESEARCH.md).
 

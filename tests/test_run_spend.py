@@ -138,3 +138,33 @@ def test_forest_adds_trees_readout_and_merge(tmp_path):
 def test_unknown_names_are_refused():
     with pytest.raises(ValueError):
         Spend().add(step=0, stage="gate", role="judge", model_id=LUNA)
+
+
+def test_site_splits_older_records_and_keeps_recorded_ones(tmp_path):
+    from pipeline.web import handlers_experiment, handlers_tree
+
+    runs, data = tmp_path / "data" / "runs", tmp_path / "data"
+    graph = data / "experiments" / "exp-20261220T000000-aaaaaa" / "experiment.json"
+    tree = data / "tree-experiments" / "texp-20261220T000000-aaaaaa"
+    _finished_pass(runs, "base", **{LUNA: .02})
+    record = {"experiment_id": graph.parent.name, "status": "completed", "cost_usd_total": .03,
+              "cycles": [{"k": 0, "test_run_id": "base"}]}
+    _write(graph, record)
+    _write(tree / "experiment.json", {"schema": "rush-tree-experiment/1", "policy_kind": "tree",
+                                      "experiment_id": tree.name, "cost_usd_total": .01})
+    _jsonl(tree / "calls.jsonl", [{"phase": "gate", "k": 0, "model_id": LUNA, "cost_usd": .01,
+                                   "image_id": "private-image", "question_ids": ["q"]}])
+
+    def shown(handler, name, key=None):
+        body = handler(tmp_path, name)[1]
+        return (body[key] if key else body)["spend"]
+
+    block = shown(handlers_experiment.handle_get_experiment, graph.parent.name)
+    assert (block["total_usd"], block["unattributed_usd"]) == (.03, .01)
+    assert _by(block, "role", "model_id") == {("judge", LUNA): .02}
+    block = shown(handlers_tree.handle_get_tree_experiment, tree.name, "experiment")
+    assert _by(block, "role") == {("router",): .01} and "private-image" not in json.dumps(block)
+    assert "spend" not in json.loads(graph.read_text())
+
+    _write(graph, {**record, "spend": {"schema": 1, "total_usd": 9, "unattributed_usd": 0, "rows": []}})
+    assert shown(handlers_experiment.handle_get_experiment, graph.parent.name)["total_usd"] == 9

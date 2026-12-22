@@ -5,6 +5,7 @@
 #trainingTraces .tt-access {display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding:14px; border-radius:var(--r-lg); background:var(--panel); border:1px solid var(--line)}
 #trainingTraces .tt-access > div {flex:1 0 min(100%,240px)}
 #trainingTraces .tt-access strong {display:block; font-size:17px}
+#trainingTraces .tt-access a {display:block; margin-top:4px; font-size:14px; font-weight:600; color:var(--nav-ink)}
 #trainingTraces [role=status] {font-size:14px; color:var(--muted)}
 #experiment #trainingTraces .tt-access input {min-width:0; flex:1 1 140px; width:140px; font-size:16px}
 #trainingTraces :is(.tt-tools,#ttFilters) {display:flex; gap:8px; flex-wrap:wrap; align-items:center}

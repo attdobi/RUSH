@@ -113,6 +113,7 @@ def handle_policy_render(handler) -> None:
     """
     import re as _re
 
+    from pipeline.policy_diff import _version_dir
     from pipeline.policy_iterator import load_policy_markdown
     from pipeline.policy_render import compress_policy_markdown
     from pipeline.web.demo_area import normalize_policy_area
@@ -128,9 +129,10 @@ def handle_policy_render(handler) -> None:
     render = (query.get("render") or ["compressed"])[0].strip() or "compressed"
     if render not in {"full", "compressed"}:
         raise APIError(400, "bad_request", "render must be full|compressed")
-    policy_dir = handler.repo_root / "policy-graph" / area / version
-    if not policy_dir.is_dir():
-        raise APIError(404, "not_found", f"no such policy version: {area}/{version}")
+    try:
+        policy_dir = _version_dir(handler.repo_root, version, area)
+    except (FileNotFoundError, ValueError) as exc:
+        raise APIError(404, "not_found", f"no such policy version: {area}/{version}") from exc
     full = load_policy_markdown(policy_dir)
     text = compress_policy_markdown(full) if render == "compressed" else full
     header = (
@@ -314,6 +316,9 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
         if method == "GET" and path == "/api/studies":
             send_json(handler, 200, studies.overview(handler.repo_root, registry))
+            return
+        if method == "GET" and path.startswith("/api/studies/readings/"):
+            send_json(handler, 200, studies.reading(handler.repo_root, path.rsplit("/", 1)[1]))
             return
         if method == "POST" and path == "/api/studies/start":
             job_token = studies.start(body_in, registry)["job_id"]

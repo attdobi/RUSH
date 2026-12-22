@@ -25,6 +25,7 @@ from pipeline import experiment as exp
 
 from ._safety import APIError
 from . import study
+from .run_spend import run_spend
 
 
 # A run whose record still says running can be one that stopped without
@@ -313,7 +314,8 @@ def handle_get_experiment(
         ) from excinfo
     if state.get("status") in LIVE_STATUSES:
         annotate_liveness(state, state, list(jobs_fn()) if jobs_fn else [])
-    return 200, state
+    folder = exp.experiment_dir(repo_root, experiment_id)
+    return 200, {**state, "spend": run_spend(repo_root, folder, state)}
 
 
 def handle_adjudication_queue(

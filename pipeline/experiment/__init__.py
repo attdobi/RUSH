@@ -3282,6 +3282,11 @@ def _sha_by_image(repo_root: Path | str, area: str | None) -> dict[str, str]:
         return {}
 
 
+# Manifest splits that hold benchmark images. Nobody reviews these: a label
+# changed after seeing the judges' votes would no longer be an independent test.
+BENCHMARK_SPLITS = frozenset({"holdout", "validation"})
+
+
 def aggregate_readjudication(
     repo_root: Path | str,
     *,
@@ -3299,13 +3304,15 @@ def aggregate_readjudication(
     (the label-store entity identity; sample_id fallback) with the run
     numbers that flagged them unioned, per-run evidence kept, and the rank
     signals averaged across runs. Dry runs are excluded by default — their
-    deterministic fake votes would pollute a queue meant for humans.
+    deterministic fake votes would pollute a queue meant for humans. Benchmark
+    images are left out and only counted.
     """
     root = experiments_root(repo_root)
     reviews_by_key = load_adjudications(repo_root, area=area)
     load_misalignment = _read_time_misalignment_loader(repo_root)
     sha_maps: dict[str, dict[str, str]] = {}
     grouped: dict[str, dict[str, Any]] = {}
+    held_out: set[str] = set()
     if root.is_dir():
         for entry in sorted(root.iterdir()):
             if not entry.is_dir() or entry.name.startswith("_"):
@@ -3336,6 +3343,9 @@ def aggregate_readjudication(
                     block = {}
             for item in block.get("items") or []:
                 key = item.get("sha256") or f"{state.get('area')}:{item.get('image_id')}"
+                if item.get("split") in BENCHMARK_SPLITS:
+                    held_out.add(key)
+                    continue
                 group = grouped.setdefault(key, {
                     "key": key,
                     "image_id": item.get("image_id"),
@@ -3476,6 +3486,7 @@ def aggregate_readjudication(
         "area": area,
         "n_items": len(items),
         "n_open": sum(1 for g in items if not g["review"]["resolved"]),
+        "n_benchmark_held_out": len(held_out),
         "items": items,
     }
 

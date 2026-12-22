@@ -2053,13 +2053,13 @@ async function rushApiPostJson(path, body = {}) {
 }
 
 // Resolves to the typed code, or to an empty string when the dialog is closed.
-function rushAskLaunchCode() {
+function rushAskLaunchCode(message = 'Starting a run or saving a change needs the password.') {
   const dialog = document.createElement('dialog');
   dialog.className = 'launch-code-dialog';
   dialog.setAttribute('aria-labelledby', 'launchCodeTitle');
   dialog.innerHTML = `<form method="dialog">
     <h3 id="launchCodeTitle">Launch password</h3>
-    <p>Starting a run or saving a change needs the password.</p>
+    <p>${esc(message)}</p>
     <input type="password" autocomplete="off" aria-label="Launch password" autofocus>
     <div class="launch-code-actions">
       <button type="button" class="ui-btn" data-cancel>Cancel</button>

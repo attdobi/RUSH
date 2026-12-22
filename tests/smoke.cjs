@@ -12,7 +12,7 @@ const [, , base, prefix] = process.argv;
 assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
 const origin = new URL(base).origin;
 assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|studies|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
 // A fresh clone has no run outputs. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing run file as optional.
 const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/runs\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
 const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
@@ -384,8 +384,11 @@ async function testScreen(browser, width, height) {
       assert.equal(await cols.first().getAttribute('aria-pressed'), 'true');
       await cols.last().click();
       await page.waitForFunction(() => document.querySelector('#labAudit .audit-col:last-child')?.getAttribute('aria-pressed') === 'true');
-      await page.keyboard.press('ArrowLeft');
-      await page.waitForFunction(n => document.querySelectorAll('#labAudit .audit-col')[n - 2]?.getAttribute('aria-pressed') === 'true', chips);
+      // A run that only read the starting policy has one column.
+      if (chips > 1) {
+        await page.keyboard.press('ArrowLeft');
+        await page.waitForFunction(n => document.querySelectorAll('#labAudit .audit-col')[n - 2]?.getAttribute('aria-pressed') === 'true', chips);
+      }
       assert.ok(await at('#labAudit .audit-case .audit-step').count() >= 1, 'The case file shows the trail of the picked cycle');
       assert.ok(await at('#labAudit .audit-chart .audit-pt').count() >= 1, 'The growth chart has a point per cycle');
       const sorter = at('#labAudit [data-audit-anchors] [data-sort-images]').first();
@@ -448,6 +451,11 @@ async function testScreen(browser, width, height) {
     await at('#policyMode [data-policy-mode="prompt"]').click();
     await at('#judgeAudit[data-ready="true"]').waitFor();
     const judge = at('#judgeAudit');
+    assert.match(await at('#judgeCurrent').innerText(), /Is this image AI-generated/);
+    assert.match(await at('#judgeCurrent').innerText(), /195 of 200/);
+    await at('#judgeEarlier > summary').click();
+    assert.match(await judge.innerText(), /173 \/ 200 right/);
+    await at('#judgeRows [data-choice="apply"]').click();
     assert.match(await judge.innerText(), /174 \/ 200 right/);
     await page.waitForTimeout(350);
     await judge.evaluate(n => window.scrollBy(0, n.getBoundingClientRect().top - 70));
@@ -466,9 +474,9 @@ async function testScreen(browser, width, height) {
     await at('#judgeVariant').selectOption('cold');
     assert.match(await judge.innerText(), /141 \/ 200 right/);
     await at('#judgeReader').selectOption('gemini_');
-    assert.match(await judge.innerText(), /163 \/ 200 right/);
+    assert.match(await judge.innerText(), /169 \/ 200 right/);
     await at('#judgeReader').selectOption('haiku_');
-    assert.match(await judge.innerText(), /193 \/ 200 right/);
+    assert.match(await judge.innerText(), /196 \/ 200 right/);
     await at('#labPromptText, #labPromptEmpty').first().waitFor();
     if (await at('#labPromptText').isVisible()) {
       const full = (await at('#labPromptText code').textContent()).length;

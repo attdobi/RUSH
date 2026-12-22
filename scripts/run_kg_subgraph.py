@@ -70,7 +70,7 @@ from pipeline.tree.trace import label_metrics  # noqa: E402
 from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
 
 ARMS = ("full", "subgraph", "compressed", "subgraph_compressed")
-DEFAULT_JUDGES = "openai/gpt-6-luna-low,google/gemini-3.1-flash-lite"
+DEFAULT_JUDGES = "openai/gpt-6-luna-low,google/gemini-3.5-flash-lite"
 PROMPT_VERSION = "v0.1"
 # Reader-facing names of the split-plan roles (the --role values stay as they are).
 ROLE_NAMES = {"validation": "benchmark (test)", "gate": "validation (gate)", "fit": "training"}
