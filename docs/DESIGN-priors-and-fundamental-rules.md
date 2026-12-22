@@ -159,7 +159,9 @@ When there is little data, the prior decides. A rule that comes with a mechanism
 | 3. MNIST growth | One graph and two trees, 400 training and 1,000 validation images | H6, and the first two of the three questions |
 | 4. GenAI growth | The same on AI images | H6, and the first two of the three questions |
 
-Runs 3 and 4 settle graph against tree only if both are also read by the same model on the same images. Graph judges and tree models use different interfaces today, so report each against its own direct question first.
+The plan ends with the comparison that bears on H6: three judges and two Decisions APIs each read the simple question, the final graph and the final tree on 1,000 fresh images per dataset, used once. Compare the graph and the tree within one reader, and each with that reader's own answer to the question.
+
+These runs can say which form wins. They cannot say that priors are the reason. That needs E1 or the shift tests in E2, for example learning on two image sources and testing on a third.
 
 **Proposed, not agreed or built.** Cheapest first. Costs are rough estimates from round-one prices.
 
