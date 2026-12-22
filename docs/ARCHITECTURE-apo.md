@@ -1,5 +1,16 @@
 # RUSH prompt optimization (APO): architecture
 
+> **Historical: this describes round one, as of 21 December 2026.** Read the [technical reference](TECHNICAL-REFERENCE.md) for the current system. The reasoning behind the gate, the drafter's packet and the tree arms below still holds. These parts have changed:
+>
+> | Below | Now |
+> | --- | --- |
+> | Graph runs start at `v0.1` | Every live run starts at `v0.0`, one question and no rules. The worker refuses any other start. `v0.1` was an AI draft. |
+> | A new run can start from the last kept policy | Not allowed for live runs, so runs are not chained |
+> | Two judges: Luna and Gemini 3.1 Flash-Lite | Three judges: Luna, Gemini 3.5 Flash-Lite and Haiku 5.5, by majority |
+> | Gemini reads one image per call | All three judges read up to ten |
+> | The benchmark is read after each run | Live runs cannot read the benchmark |
+> | PR 10 and PR 16 code is unmerged | The growth, boosting, forest and Decisions code is on `main`. The PRs stay open for the rest. |
+
 How RUSH learns a labeling policy from labeled images, as of 21 December 2026. It is written for an agent who will change the loop, Claude or Codex. For where the code is and how to run it, see [HANDOFF.md](../HANDOFF.md); for what the runs measured, [FINDINGS-round-one.md](FINDINGS-round-one.md). The math of one graph step is in [DESIGN-minibatch-gradient-descent.md](DESIGN-minibatch-gradient-descent.md); growth by purity and the boosted and forest arms are in `docs/DESIGN-impurity-guided-growth.md` on PR 10's branch.
 
 PR 7 merged into `main` on 21 December, so the graph arm, the tree arm and the gate below are on `main`. Code marked PR 10 is on PR 10's branch (`claude/project-thread-e3gvoa`) and the plain-question control on PR 16's (`claude/project-thread-8i5h30`); neither is merged yet.
@@ -132,13 +143,13 @@ Names, because the code uses "cycle" differently:
 | --- | --- |
 | Iteration: one step that proposes one or two rules and gates them | A cycle, `k` in `experiment.json`, one turn of the crank |
 | Cycle: 10 to 20 iterations | A run, `--k-max` iterations (2 to 6 so far) |
-| Several cycles | Several runs chained, each starting from the last accepted policy |
+| Several cycles | Several runs. The round-one plan chained them, each starting from the last accepted policy. Live runs no longer allow that. |
 
 How to run it today:
 
 - **One or two rules per iteration.** Graph arm: `--max-changes 2` (each node file is one rule; the default is 3, the hard cap 5) and `--stack-size 1` or `2`. Tree arm: `--splits-per-cycle 1` (the default). A small step keeps the cause of a gain readable; it is also all the gate can confirm on 100 to 200 validation images.
 - **10 to 20 iterations:** `--k-max 10` to `20`. The anchor check holds the whole run to the 0.03 tolerances against its start, so small allowed regressions cannot add up within a cycle.
-- **Several cycles:** start the next run from the last accepted version, `--policy-version v<run>.<k>` in the graph arm (the default is the fixed baseline `v0.1`) or `--init-tree <run>/tree.final.json` in the tree arm. Not built: carrying the first cycle's starting point forward as the anchor, so the tolerances also hold across a chain of cycles; carrying the tried questions and the cue bank into the next cycle (meanwhile pass the previous run's `cue_bank.json` with `--question-bank`); and a validation set that is refreshed between cycles, since every cycle reads the same one and slowly fits it.
+- **Several cycles (round-one plan, now refused for live runs):** start the next run from the last accepted version, `--policy-version v<run>.<k>` in the graph arm (the default is the fixed baseline `v0.1`) or `--init-tree <run>/tree.final.json` in the tree arm. Not built: carrying the first cycle's starting point forward as the anchor, so the tolerances also hold across a chain of cycles; carrying the tried questions and the cue bank into the next cycle (meanwhile pass the previous run's `cue_bank.json` with `--question-bank`); and a validation set that is refreshed between cycles, since every cycle reads the same one and slowly fits it.
 - **Training pool:** with 100 training images and `--batch-n 20`, every training image has been seen by iteration 5, and in the tree arm a leaf already tried gets no new images after that. A 10 to 20 iteration cycle needs a bigger training pool or `--batch-n` of 5 to 10. Section 14 of `docs/DESIGN-impurity-guided-growth.md` (PR 10) has the tree side of this.
 
 The rule behind each step:

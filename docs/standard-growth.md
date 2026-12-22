@@ -1,6 +1,6 @@
 # Does a learned rule improve on the simple prompt?
 
-Compare the last policy kept in a run with its own step 0 on the same development validation images. **The saved graph in Prompt lab is for inspection.** Selecting a map there cannot seed a new live run.
+Compare the last policy kept in a run with its own step 0 on the same development validation images. **The saved graph in Prompt lab is for inspection.** Selecting a map there cannot seed a new live run. For the code, records and settings behind this protocol, see the [technical reference](TECHNICAL-REFERENCE.md).
 
 ## Step 0
 

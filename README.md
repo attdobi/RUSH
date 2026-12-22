@@ -1,6 +1,6 @@
 # RUSH
 
-**Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
+**Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
 
 **[MNIST tree growth](docs/standard-growth.md#mnist-tree-growth)** starts with one direct digit question. In **Prompt lab → Tree**, walk all ten answers or inspect a recorded tree. Learned yes/no splits refine individual branches. The preview carries no measured scores.
 
@@ -10,7 +10,7 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 **Start with the [hosted About page](https://rush.attiladobi.com/?demo=genai#about) or [run this checkout locally](#quickstart).** The running service serves files from its own checkout. After an authorized update, restart the service to pick up backend changes and compare the public build ID with the server’s `/api/build-id` response. To see this revision, start the server below and open `http://127.0.0.1:8876/web/?demo=genai#about`.
 
-[Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical report](docs/TECHNICAL-REPORT.md)
+[Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md)
 
 ## Which prompt are the judges using?
 
@@ -55,7 +55,7 @@ Both Decisions APIs answered one direct question more accurately than they follo
 ## Round one: tree versus graph (18 to 21 December 2026)
 
 - **Result so far.** One plain question per image, with no policy, scores as well as the round-one policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 157 to 158 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy.
-- **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) and [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md).
+- **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md) explains how the system works now.
 - **Run a knowledge graph experiment.** The Run page starts the graph worker. Under **Custom settings → Recall and false positive rate**, set the permitted drop in recall and rise in false positive rate (FPR) separately. The default is three percentage points each, with a one-image floor. Legacy macro F1 can improve even when more legitimate content is flagged. In trust and safety, that can mean more wrongful removals. Cost and elapsed time are measured for future optimization. Benchmark scoring stays closed.
 - **Trace the evidence.** Prompt lab → Traces explains each proposed change and its outcome. Results → Findings → December records distinguishes full trails, summaries and gaps. Tree and forest growth and one-off comparisons still have separate entry points.
 
@@ -199,7 +199,7 @@ The UI uses the RUSH HTTP server for run history, evaluation and labeling. The A
 
 The [model note](docs/model-check.md) records the official sources, the recommended defaults and the benchmark design. The catalog was checked against the provider pages on 18 December 2026. It holds the current OpenAI tiers (GPT 6 Luna, 6.1 Terra, 6.2 Sol and 6.3 Astra), the current Claude tiers (Haiku, Sonnet and Opus 5.5, and Fable 5.2) and the current Gemini tiers (3.5 Flash Lite, 3.8 Flash, Helium, 4 Neon and 4 Carbon) as hosted judges, drafters and critics. Gemini drafting accepts text only. Qwen3.8 27B and Qwen4 35B A3B are local judge candidates.
 
-The website starts with `openai/gpt-6-luna-low`, `google/gemini-3.1-flash-lite` and `anthropic/claude-haiku-5-5-low`. All three judge every image. The separate [third-vote experiment](scripts/score_graph_ties.py) calls it only on disagreements between two valid full-graph votes. Selecting a third judge on the regular panel runs that judge on every image. Local models are optional.
+The website starts with `openai/gpt-6-luna-low`, `google/gemini-3.5-flash-lite` and `anthropic/claude-haiku-5-5-low`. All three judge every image. Gemini 3.5 Flash-Lite replaced 3.1 on 22 December because it [flagged about half as many real photos](docs/cold-start.md#gemini-flash-lite-on-the-simple-base-prompt). Records from earlier runs keep 3.1. The separate [third-vote experiment](scripts/score_graph_ties.py) calls Haiku only on disagreements between two valid full-graph votes. Selecting a third judge on the regular panel runs that judge on every image. Local models are optional.
 
 For **two RTX 3090s**, test Qwen3.8 27B in place of Qwen2.5 VL 7B with Gemma 4 26B A4B QAT as the common second judge. Try Qwen4 separately across both cards. Confirm exact model IDs, vision projectors, device placement, JSON parsing and peak memory. Start at one request per model. Evaluate full and compressed prompts separately.
 
@@ -316,7 +316,8 @@ Foundation validation checks graph IDs, single `GA.root`, parent chains, edges, 
 - [Tree versus knowledge graph runbook](docs/runbook-tree-vs-graph.md)
 - [Why drafted rules fail the gate (review and plan)](docs/drafter-acceptance-review.md)
 - [Original demo walkthrough](docs/DEMO-FLOW.md)
-- [Technical report](docs/TECHNICAL-REPORT.md)
+- [Technical report, July 2026 (historical)](docs/TECHNICAL-REPORT.md)
+- [Round-one architecture (historical)](docs/ARCHITECTURE-apo.md)
 - [Specialist ownership and verification](AGENTS.md)
 
 The July handoff and local memory index are historical. Check current code, supported models and pricing before following older operational instructions.

@@ -2,7 +2,9 @@
 
 **Textual policy-gradient descent for enterprise LLM auto-judges: architecture, formalism, evidence, and the experimental program**
 
-*Status: living document (2026-07-08). Formulas are plain Unicode and are implemented
+> **Historical: this describes July 2026.** It covers the first optimizer, with an F1 gate, July's judges and warm starts from an earlier policy. The current system starts every run from one question, judges recall and false positive rate separately, and uses GPT-6 Luna, Gemini 3.5 Flash-Lite and Claude Haiku 5.5. Read the [technical reference](TECHNICAL-REFERENCE.md) for how it works now. The formulas and results below are kept as the record of that version.
+
+*Status in July: living document (2026-07-08). Formulas are plain Unicode and are implemented
 verbatim in `pipeline/experiment/__init__.py`; Appendix A maps each one to its function.
 Companion documents: [RESEARCH.md](RESEARCH.md) (the research agenda),
 [DESIGN-minibatch-gradient-descent.md](DESIGN-minibatch-gradient-descent.md) (one
