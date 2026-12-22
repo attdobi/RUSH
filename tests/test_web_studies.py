@@ -59,7 +59,7 @@ def test_start_needs_the_password_a_known_study_and_a_yes_to_spend(web_server, p
     status, body = _start(web_server, study="baseline", allow_spend=True, cap_usd=99)
     assert status == 202 and body["kind"] == "study"
     state, argv = launched[0]
-    assert state["experiment_config"]["cap_usd"] == 4 and argv[-2:] == ["--live", "--allow-spend"]
+    assert state["experiment_config"]["cap_usd"] == 60 and argv[-2:] == ["--live", "--allow-spend"]
     assert argv[argv.index("--study") + 1] == "baseline" and "99" not in argv
     assert argv[argv.index("--plans") + 1] == str(plans)
     assert os.environ["RUSH_LAUNCH_CODE"] not in json.dumps([state, argv])

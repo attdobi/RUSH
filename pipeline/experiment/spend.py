@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Iterator, Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -173,6 +174,16 @@ def judge_rows(run_dir: Path) -> list[dict[str, Any]]:
     return [{**row, "calls": len(batches[model_id])} for model_id, row in totals.items()]
 
 
+def _agent_rows(experiment_dir: Path) -> Iterator[dict[str, Any]]:
+    """The drafter and gate reviewer calls of a graph run."""
+    for row in _read_jsonl(experiment_dir / "costs.jsonl"):
+        if match := _AGENT_ROW.match(str(row.get("image_id") or "")):
+            stage, role = _AGENT[match.group(2)]
+            yield {"step": int(match.group(1)), "stage": stage, "role": role,
+                   "model_id": row.get("model_id") or "unknown",
+                   **{key: row.get(key) for key in (*_TOKENS, "cost_usd")}}
+
+
 def graph_spend(experiment_dir: Path, runs_dir: Path,
                 state: Mapping[str, Any] | None = None) -> dict[str, Any]:
     state = _read_json(experiment_dir / "experiment.json") if state is None else state
@@ -180,14 +191,8 @@ def graph_spend(experiment_dir: Path, runs_dir: Path,
     for run_id, step, stage in graph_passes(state):
         for row in judge_rows(runs_dir / run_id):
             spend.add(step=step, stage=stage, role="judge", **row)
-    for row in _read_jsonl(experiment_dir / "costs.jsonl"):
-        match = _AGENT_ROW.match(str(row.get("image_id") or ""))
-        if match is None:
-            continue
-        stage, role = _AGENT[match.group(2)]
-        spend.add(step=int(match.group(1)), stage=stage, role=role,
-                  model_id=row.get("model_id") or "unknown",
-                  **{key: row.get(key) for key in (*_TOKENS, "cost_usd")})
+    for row in _agent_rows(experiment_dir):
+        spend.add(**row)
     return spend.block(state.get("cost_usd_total"))
 
 
@@ -272,6 +277,32 @@ def forest_spend(forest_dir: Path, record: Mapping[str, Any] | None = None) -> d
                   cost_usd=merge["cost_usd"],
                   **{key: sum(int(row.get(key) or 0) for row in usage) for key in _TOKENS})
     return spend.block(record.get("cost_usd_total"))
+
+
+def spent_since(data: Path, start: datetime) -> Spend:
+    """What every run started since ``start`` has cost so far, by agent and model.
+
+    ``data`` is a checkout's data folder. Run names carry their start time in
+    UTC. Judge passes are counted from their own folders, so a graph run adds
+    only its drafter and reviewer here.
+    """
+    stamp, spend = f"{start.astimezone(timezone.utc):%Y%m%dT%H%M%S}", Spend()
+
+    def fresh(folder: str, prefix: str = "") -> Iterator[Path]:
+        return (p for p in sorted((data / folder).glob(f"{prefix}2*")) if p.name[len(prefix):] >= stamp)
+
+    for run in fresh("runs"):
+        for row in judge_rows(run):
+            spend.add(step=0, stage="start", role="judge", **row)
+    for run in fresh("experiments", "exp-"):
+        for row in _agent_rows(run):
+            spend.add(**row)
+    for run in fresh("tree-experiments", "texp-"):
+        spend.merge(tree_spend(run))
+    for run in fresh("tree-forests", "fexp-"):
+        spend.merge(forest_spend(run))
+    spend.merge(direct_spend(fresh("zero-shot", "zs-")).block())
+    return spend
 
 
 def rebuild_spend(experiment_dir: Path | str, runs_dir: Path | str) -> dict[str, Any]:

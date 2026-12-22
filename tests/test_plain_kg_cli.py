@@ -290,7 +290,7 @@ def test_a_judge_may_leave_a_few_images_unanswered(monkeypatch, images, left_out
     monkeypatch.setattr(driver.exp, "load_votes", lambda _: votes)
     result = {"run_id": "example", "errored_calls": errors}
     if accepted:
-        driver._check_live_votes(result, args, task=driver.GENAI_BINARY)
+        driver._check_live_votes(result, args, task=GENAI_BINARY)
     else:
         with pytest.raises(driver.LabelPassFailed, match="invalid judge votes"):
-            driver._check_live_votes(result, args, task=driver.GENAI_BINARY)
+            driver._check_live_votes(result, args, task=GENAI_BINARY)

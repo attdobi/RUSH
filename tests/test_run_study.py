@@ -1,10 +1,11 @@
-"""One study is several ordinary runs under one cap and one record."""
+"""One study is several ordinary runs under one limit and one record."""
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 
 import pytest
 
-from pipeline.experiment.spend import Spend
+from pipeline.experiment.spend import Spend, spent_since
 from pipeline.web.study import PANEL
 from scripts import run_study
 
@@ -23,13 +24,21 @@ def _plan(folder: Path, root: Path) -> None:
         "gate_ids": ["s1"], "validation_ids": ["s2"], "fingerprint": None}))
 
 
+def _spent(usd):
+    spend = Spend()
+    spend.add(step=0, stage="start", role="judge", model_id=PANEL[0], cost_usd=usd)
+    return spend
+
+
 def _metrics(accuracy, recall, fpr):
     return dict(accuracy=accuracy, n=10, macro_recall=recall, macro_fpr=fpr)
 
 
 def _stand_in(job, root):
     """Children are replaced by the records they would leave behind."""
-    job.commands, job.codes, job.graph_cost = [], [0, 0], 2.5
+    job.commands, job.codes, job.graph_cost, job.today = [], [0, 0], 2.5, 0.0
+    # What the study itself cost is part of the day.
+    job._spent_today = lambda: job.today + job.state["cost_usd_total"]
 
     def call(argv):
         job.commands.append(argv)
@@ -43,7 +52,7 @@ def _stand_in(job, root):
             path = root / "data/experiments" / key / "experiment.json"
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(dict(
-                area=AREA, cost_usd_total=job.graph_cost, spend=spend.block(job.graph_cost),
+                area=AREA, status="completed", cost_usd_total=job.graph_cost, spend=spend.block(job.graph_cost),
                 cycles=[dict(metrics=dict(test=metrics), validation_panel=panel,
                              start_readings=dict(readings=[dict(
                                  reading=2, metrics=metrics, validation_panel=panel,
@@ -86,7 +95,7 @@ def _record(job):
     return json.loads((job.folder / "study.json").read_text())
 
 
-def test_steps_share_one_cap_one_record_and_one_table(runner):
+def test_steps_share_one_limit_one_record_and_one_table(runner):
     runner.check()
     assert runner.run() == 0
     state = _record(runner)
@@ -184,12 +193,172 @@ def test_a_missing_image_is_found_before_any_call(runner, tmp_path):
     assert not runner.commands
 
 
+def test_what_other_runs_cost_today_counts(runner):
+    runner.today = 1.25
+    assert runner.run() == 0
+    caps = [argv[argv.index("--max-cost-usd") + 1] for argv in runner.commands]
+    assert caps == ["2.7500", "0.2500"]
+
+
+def test_a_day_starts_at_midnight_on_this_computer(runner, monkeypatch):
+    asked = []
+    monkeypatch.setattr(run_study, "spent_since", lambda *args: asked.append(args) or _spent(1.5))
+    assert run_study.Runner._spent_today(runner) == 1.5
+    folder, start = asked[0]
+    assert folder == run_study.ROOT / "data" and start.utcoffset() is not None
+    assert (start.hour, start.minute) == (0, 0) and start <= datetime.now(timezone.utc)
+
+
+def test_a_day_is_added_up_from_the_folders_of_its_runs(tmp_path):
+    def save(path, *rows):
+        path.parent.mkdir(parents=True)
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    judge = dict(model_id=PANEL[0], batch_id="b", cost_usd=1.0)
+    save(tmp_path / "runs/20261222T075959-aa/costs.jsonl", judge)
+    save(tmp_path / "runs/20261222T080000-bb/costs.jsonl", judge)
+    # A graph run's judge passes have folders of their own.
+    save(tmp_path / "experiments/exp-20261222T090000-cc/costs.jsonl",
+         dict(image_id="k1-drafter-1", model_id="d", cost_usd=.5), dict(image_id="i", cost_usd=9))
+    save(tmp_path / "tree-experiments/texp-20261222T100000-dd/calls.jsonl",
+         dict(phase="fit", k=1, model_id="r", cost_usd=.25))
+    save(tmp_path / "zero-shot/zs-20261222T110000-ee/calls.jsonl", dict(api="z", cost_usd=.125))
+    midnight = datetime(2026, 12, 22, tzinfo=timezone(timedelta(hours=-8)))
+    spend = spent_since(tmp_path, midnight)
+    assert spend.split_usd == 1.875
+    assert {row["role"] for row in spend.block()["rows"]} == {"judge", "drafter", "router"}
+
+
+def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
+    """The tree starts from the graph's answers, and the final reading gets both policies."""
+    runner.study["steps"] = [
+        dict(kind="judges", id="start", area=AREA, plan="p.json", title="a", models=PANEL[:1]),
+        dict(kind="graph", id="graph", area=AREA, plan="p.json", title="b", options=["--draft-attempts", "3"]),
+        dict(kind="tree", id="tree", area=AREA, plan="p.json", title="c", evidence=["start"],
+             start=["start", "graph"], models=PANEL[:1]),
+        dict(kind="final", area=AREA, plan="p.json", title="d", group="Rule 1", tune=["start"],
+             policies=dict(graph="graph", tree="tree"))]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today = lambda: 0
+    commands = []
+
+    def value(argv, flag):
+        return [argv[i + 1] for i, x in enumerate(argv) if x == flag]
+
+    def vote_file(run_id):
+        path = tmp_path / "data/runs" / run_id / "label_votes.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(dict(image_id="s0", model_id=PANEL[0], labeler_id=PANEL[0],
+                                        label="3")) + "\n")
+        return path
+
+    def cycle(k, status, right):
+        return dict(k=k, status=status, test_run_id="graph-start", metrics=dict(
+            test={PANEL[0]: _metrics(right, right, .1), "system": _metrics(right, right, .1)}))
+
+    def call(argv):
+        name = Path(argv[2]).name
+        commands.append(argv)
+        spend = _spent(.5).block()
+        state = dict(area=AREA, status="completed", spend=spend, cost_usd_total=.5,
+                     cycles=[cycle(0, "baseline", .5), cycle(1, "accepted", .7), cycle(2, "skipped", .7)])
+        if name == "run_bulk_labeling.py":
+            vote_file(value(argv, "--run-id")[0])
+        elif name == "run_experiment.py":
+            vote_file("graph-start")
+            path = tmp_path / "data/experiments/exp-20261222T000000-abcdef/experiment.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(state))
+            return 0, json.dumps(dict(experiment_id="exp-20261222T000000-abcdef"))
+        elif name == "run_tree_experiment.py":
+            path = tmp_path / "data/tree-experiments" / value(argv, "--experiment-id")[0]
+            path.mkdir(parents=True)
+            (path / "experiment.json").write_text(json.dumps(state))
+        else:
+            path = tmp_path / "data/final-readings/final-1/final.json"
+            path.parent.mkdir(parents=True)
+            row = dict(reader=PANEL[0], n=10, missing=1, recall=.6, fpr=.1)
+            path.write_text(json.dumps(dict(
+                area=AREA, cost_usd_total=.5, spend=spend, primary_reader=PANEL[0], policies=[],
+                verdicts={"graph against tree": {"verdict": "better"}}, cutoff=None,
+                changed_on_second_reading={PANEL[0]: 4}, results=[
+                    {**row, "policy": "simple question", "right": 6},
+                    {**row, "policy": "simple question, second reading", "right": 5},
+                    {**row, "policy": "graph", "right": 9}])))
+            return 0, json.dumps(dict(reading_id="final-1"))
+        return 0, ""
+
+    monkeypatch.setattr(job, "_call", call)
+    job.check()
+    assert job.run() == 0
+    state, (_, graph, tree, last) = _record(job), commands
+    runs = [Path(p).parent.name for p in value(tree, "--root-answers")]
+    assert runs == [state["steps"][0]["records"][0]["id"], "graph-start"]
+    assert [Path(p).parent.name for p in value(tree, "--judge-evidence")] == runs[:1]
+    assert value(last, "--policy") == ["graph=exp-20261222T000000-abcdef",
+                                       "tree=" + state["steps"][2]["records"][0]["id"]]
+    assert [Path(p).parent.name for p in value(last, "--tune-votes")] == runs[:1]
+    # A step's own setting wins over the site's standard one.
+    from scripts.run_experiment import parse_args
+    assert parse_args(graph[3:]).draft_attempts == 3
+    growth = state["steps"][1]["growth"]
+    assert (growth["steps"], growth["kept"]) == (2, 1)
+    assert growth["before"][PANEL[0]]["right"] == 5 and growth["after"][PANEL[0]]["right"] == 7
+    assert "panel" not in growth["after"]
+    assert state["steps"][3]["final"]["verdicts"]["graph against tree"]["verdict"] == "better"
+    rows = [(r["policy"], r["reading"], r["changed"]) for r in state["results"]]
+    assert rows == [("simple question", 1, None), ("simple question", 2, 4), ("graph", 1, None)]
+    assert {(r["images"], r["group"], r["step"], r["unanswered"]) for r in state["results"]} == {
+        ("final", "Rule 1", 3, 1)}
+
+
 def test_every_listed_study_is_runnable():
+    """Each step's settings parse in its worker, and refer to earlier steps only."""
+    from scripts import run_experiment, run_final_reading, run_tree_experiment
     for study in json.loads(run_study.STUDIES.read_text())["studies"]:
         assert study["estimate_usd"] < study["cap_usd"]
-        assert {s["kind"] for s in study["steps"]} <= {"graph", "direct"}
+        earlier, files, common = {}, (Path("p"), Path("m")), dict(budget=1, live=True)
         for step in study["steps"]:
-            argv = run_study.graph_command(step, Path("p"), Path("m"), budget=1, live=True, archives=[])
+            for name in [*step.get("evidence", []), *step.get("start", []), *step.get("tune", []),
+                         *step.get("policies", {}).values()]:
+                source = earlier[name]
+                assert source["area"] == step["area"]
+                # Trained on the same images. A final step has a plan of its own.
+                assert source["plan"].split(".")[0] == step["plan"].split(".")[0]
+            assert step["plan"].endswith(".final.json" if step["kind"] == "final" else ".validation.json")
+            earlier[step.get("id")] = step
             if step["kind"] == "graph":
-                from scripts.run_experiment import parse_args
-                assert parse_args(argv[3:]).max_cost_usd == 1
+                argv = run_study.graph_command(step, *files, archives=[], **common)
+                assert run_experiment.parse_args(argv[3:]).max_cost_usd == 1
+            elif step["kind"] == "tree":
+                argv = run_study.tree_command(step, *files, key="k", evidence=[Path("e")],
+                                              start=[Path("s")], **common)
+                args = run_tree_experiment.parse_args(argv[3:])
+                assert run_tree_experiment.starting_tree(args)[1] == "simple_prompt"
+            elif step["kind"] == "final":
+                assert set(step["policies"].values()) <= set(earlier)
+                assert run_final_reading.LUNA == PANEL[0]
+
+
+def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
+    from scripts import run_experiment, run_tree_experiment
+    for study in json.loads(run_study.STUDIES.read_text())["studies"]:
+        steps = {step["id"]: step for step in study["steps"] if "id" in step}
+        for step in study["steps"]:
+            if step["kind"] != "final" or "graph" not in step["policies"]:
+                continue
+            graph, tree = (steps[step["policies"][name]] for name in ("graph", "tree"))
+            if graph["area"] == AREA:
+                continue            # Digits: different readers, a descriptive comparison.
+            assert graph["models"] == tree["models"] == list(PANEL[:1])
+            assert graph["plan"] == tree["plan"] and tree["start"][-1] == graph["id"]
+            files = dict(plan=Path("p"), manifest=Path("m"), budget=1, live=True)
+            g = run_experiment.parse_args(run_study.graph_command(graph, archives=[], **files)[3:])
+            t = run_tree_experiment.parse_args(run_study.tree_command(
+                tree, key="k", evidence=[], start=[], **files)[3:])
+            assert (g.k_max, g.batch_n, g.seed) == (t.k_max, t.batch_n, t.seed)
+            assert g.draft_attempts == t.refine_rounds + 1 and t.candidates == 1 and not t.carry_over
+            assert g.screen_scope == "seen" and g.drafter_feedback == t.drafter_feedback == "on"
+            assert g.aligned_mode == t.examples_mode == "contrast"
+            # A lone judge that gives one answer to everything must not be left out.
+            assert g.compliance_deweight == "off"

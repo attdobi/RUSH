@@ -28,8 +28,12 @@ def save(folder, rows):
 def test_only_the_simple_question_counts(tmp_path):
     good = save(tmp_path / "good", [vote("a")])
     assert len(jv.read_votes([good], live=True)) == 1
+    # GenAI passes of the bulk worker name the version without the area.
+    short = save(tmp_path / "short", [vote("a", policy_graph_version="v0.0")])
+    assert len(jv.read_votes([short], live=True)) == 1
     for name, changed in (("prompt", {"prompt_version": "legacy"}),
                           ("policy", {"policy_graph_version": "Generative_AI.v7.1"}),
+                          ("ten", {"policy_graph_version": "v10.0"}),
                           ("dry", {"justification": "Deterministic dry-run response: none"})):
         with pytest.raises(ValueError):
             jv.read_votes([save(tmp_path / name, [vote("a", **changed)])], live=True)
@@ -47,6 +51,17 @@ def test_evidence_is_complete_and_from_training_only():
         jv.drafter_evidence(rows, ["a"])
     with pytest.raises(ValueError, match="1 training"):
         jv.drafter_evidence(rows, ["a", "b", "c"])
+
+
+def test_a_few_missing_answers_are_allowed():
+    ids = [f"i{n}" for n in range(100)]
+    rows = [vote(i) for i in ids[:98]]
+    assert len(jv.drafter_evidence(rows, ids)) == 98
+    assert len(jv.root_answers(rows, image_ids=ids, models=[LUNA], task=GENAI_BINARY)) == 98
+    for read in (lambda: jv.drafter_evidence(rows[1:], ids),
+                 lambda: jv.root_answers(rows[1:], image_ids=ids, models=[LUNA], task=GENAI_BINARY)):
+        with pytest.raises(ValueError, match="3 "):
+            read()
 
 
 def test_first_answers_turn_confidence_into_probability_of_yes():

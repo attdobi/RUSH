@@ -57,7 +57,6 @@ import json
 import math
 import subprocess
 import sys
-from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -881,6 +880,10 @@ def simple_mnist_tree() -> DecisionTree:
                                    question=question.instructions, meta={"init": "simple_prompt"})
 
 
+def simple_tree(area: str) -> DecisionTree:
+    return simple_mnist_tree() if area == MNIST_POLICY_AREA else simple_binary_tree(area)
+
+
 def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
     """Choose t0 independently of any labels. Validate every paid start before dispatch."""
     live = args.live and args.allow_spend
@@ -894,7 +897,6 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
         if not routers or any(m not in DECISIONS_MODELS for m in routers):
             raise ValueError("MNIST needs Decisions routers for its ten-way root. "
                              "Choose decisions/gpt-6-luna or decisions/gemini-decision-2.")
-    simple_tree = simple_mnist_tree if digits else partial(simple_binary_tree, args.area)
     offline_start = (args.stump_label is not None or args.binary_stump_bootstrap
                      or args.simulate_accuracy is not None)
     if live and offline_start:
@@ -918,12 +920,12 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
             return tree, "finished_tree"
         if not live:
             return tree, "supplied_tree"
-        if tree.structure() != simple_tree().structure():
+        if tree.structure() != simple_tree(args.area).structure():
             dataset = {MNIST_POLICY_AREA: "MNIST", DEFAULT_POLICY_AREA: "GenAI"}.get(args.area, args.area)
             raise ValueError(f"Live --init-tree must match the complete {dataset} simple prompt tree.")
         # Recreate the seed below so a file cannot inject provenance or training examples.
     if not offline_start:
-        return simple_tree(), "simple_prompt"
+        return simple_tree(args.area), "simple_prompt"
 
     # Synthetic answers map arbitrary questions to random class subsets.
     # Keep the historical simulation separate from the measured control.
@@ -1080,7 +1082,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             reading = start_kind == "finished_tree"
             if boost_mode or (
-                    init_tree.nodes[ROOT_ID].question != simple_binary_tree(area).nodes[ROOT_ID].question):
+                    init_tree.nodes[ROOT_ID].question != simple_tree(area).nodes[ROOT_ID].question):
                 raise ValueError("needs a single tree that starts from the simple question")
             if args.judge_evidence:
                 evidence = judge_votes.drafter_evidence(
@@ -1088,10 +1090,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.root_answers:
                 first_answers = judge_votes.root_answers(
                     judge_votes.read_votes(args.root_answers, live=live),
-                    # A finished tree reads the gate images only. A judge that
-                    # left one unanswered is asked the first question again.
+                    # A finished tree reads the gate images only.
                     image_ids=plan["gate_ids"] if reading else planned,
-                    models=models, task=task, complete=not reading)
+                    models=models, task=task, **({"max_missing": 1.0} if reading else {}))
         except (OSError, ValueError) as exc:
             print(f"{tag} judge votes: {exc}", file=sys.stderr)
             return 2

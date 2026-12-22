@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one agreed study from ``scripts/studies.json``, step by step, under one spend cap.
+"""Run one agreed study from ``scripts/studies.json``, step by step.
 
 A study is a fixed list of runs that answer one question together. Each step
 is an ordinary run with its own record. The study adds one record that ties
@@ -7,8 +7,18 @@ them together, ``data/studies/<id>/study.json``: which runs belong to it, what
 each step cost by agent and model, and one results table in which every row is
 a reader (a judge, the panel or a Decisions model) under one policy.
 
-A step gets what is left of the cap. The first step that fails or stops ends
-the study, and finished steps keep their records. ``--resume`` goes on with a
+The kinds of step:
+
+* ``judges``  judges answer the simple question on the training images
+* ``graph``   a graph run. ``--k-max 0`` only scores the start
+* ``tree``    a tree run. It can start from the answers of earlier steps
+* ``direct``  the Decisions models answer the simple question
+* ``final``   every reader answers the final images under each grown policy
+
+``cap_usd`` is what all paid runs on this computer may cost in one day, the
+study included. Before each step the runner adds up the day so far, and the
+step may spend what is left. The first step that fails or stops ends the
+study, and finished steps keep their records. ``--resume`` goes on with a
 stopped study: finished steps stand, and the step that stopped starts again.
 Its first try stays on the record with what it cost. A stop signal is passed
 on to the running step, so Cancel works.
@@ -34,20 +44,23 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.code_version import code_commit  # noqa: E402
-from pipeline.experiment.spend import Spend  # noqa: E402
+from pipeline.experiment import final_reading, judge_pass  # noqa: E402
+from pipeline.experiment.spend import Spend, direct_spend, spent_since  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
+from pipeline.scoring.tasks import task_for_area  # noqa: E402
+from pipeline.tree.crank import mint_tree_experiment_id, tree_experiments_root  # noqa: E402
 from pipeline.web import study as standard  # noqa: E402
-from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
 
 SCHEMA = "rush.study/1"
 STUDIES = Path(__file__).with_name("studies.json")
 DECISIONS = ("decisions/gpt-6-luna", "decisions/gemini-decision-2")
 # A step is not started with less than this left. It could not finish.
 MIN_STEP_USD = 0.05
-SIMPLE = "simple question"
+SIMPLE = final_reading.SIMPLE
 # Exit code of a direct reading that finished but left some images unanswered.
 DIRECT_UNANSWERED = 6
+# What a study repeats from its final reading. The rest is in the reading's own record.
+FINAL_FIELDS = ("primary_reader", "policies", "verdicts", "cutoff", "against_tuned_cutoff")
 
 
 class StudyStopped(RuntimeError):
@@ -79,10 +92,6 @@ def plan_files(folder: Path, step: dict) -> tuple[Path, Path]:
     return plan, manifest
 
 
-def _task(area: str):
-    return MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
-
-
 # ---- one command per kind of step ------------------------------------------
 
 
@@ -90,45 +99,81 @@ def _script(name: str) -> list[str]:
     return [sys.executable, "-u", str(Path(__file__).with_name(name))]
 
 
+def _readers(step: dict) -> list[str]:
+    return step.get("models") or list(standard.PANEL)
+
+
+def _paid(live: bool) -> list[str]:
+    return ["--live", "--allow-spend"] if live else []
+
+
+def _worker(name: str, step: dict, plan: Path, manifest: Path) -> list[str]:
+    return [*_script(name), "--area", step["area"], "--split-plan", str(plan),
+            "--manifest", str(manifest)]
+
+
 def graph_command(step: dict, plan: Path, manifest: Path, *, budget: float, live: bool,
                   archives: list[Path]) -> list[str]:
-    """The site's standard graph settings. A step only adds its schedule."""
-    argv = [*_script("run_experiment.py"), "--area", step["area"],
-            "--models", ",".join(standard.PANEL), "--manifest", str(manifest),
-            "--split-plan", str(plan), "--seed", "42", "--policy-version", "v0.0",
-            "--concurrency", "8", "--max-cost-usd", f"{budget:.4f}", *step.get("options", [])]
+    """The site's standard graph settings. The step's own options come last and win."""
+    argv = [*_worker("run_experiment.py", step, plan, manifest),
+            "--models", ",".join(_readers(step)), "--seed", "42", "--policy-version", "v0.0",
+            "--concurrency", "8", "--max-cost-usd", f"{budget:.4f}"]
     for name, value in standard.worker_options(20).items():
         argv.append("--" + name.replace("_", "-"))
         if value is not True:
             argv.append(str(value))
     for folder in archives:
         argv += ["--count-runs-in", str(folder)]
-    return argv + (["--live", "--allow-spend"] if live else [])
+    return argv + step.get("options", []) + _paid(live)
+
+
+def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: float, live: bool,
+                 evidence: list[Path], start: list[Path]) -> list[str]:
+    argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
+            "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
+            "--max-cost-usd", f"{budget:.4f}"]
+    for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start)):
+        for path in paths:
+            argv += [flag, str(path)]
+    return argv + step.get("options", []) + _paid(live)
 
 
 def direct_command(step: dict, plan: Path, manifest: Path, *, budget: float, live: bool,
                    out_dir: Path) -> list[str]:
-    argv = [*_script("run_zero_shot_baseline.py"), "--area", step["area"],
-            "--split-plan", str(plan), "--manifest", str(manifest),
+    argv = [*_worker("run_zero_shot_baseline.py", step, plan, manifest),
             "--apis", ",".join(DECISIONS), "--sets", "validation", "--out-dir", str(out_dir)]
-    return argv + (["--live", "--allow-spend", "--max-cost-usd", f"{budget:.4f}"]
-                   if live else ["--dry-run"])
+    return argv + ([*_paid(live), "--max-cost-usd", f"{budget:.4f}"] if live else ["--dry-run"])
+
+
+def final_command(step: dict, plan: Path, manifest: Path, *, policies: dict[str, str],
+                  tune: list[Path], budget: float, live: bool) -> list[str]:
+    argv = _worker("run_final_reading.py", step, plan, manifest)
+    for name, key in policies.items():
+        argv += ["--policy", f"{name}={key}"]
+    for path in tune:
+        argv += ["--tune-votes", str(path)]
+    return argv + ([*_paid(live), "--max-cost-usd", f"{budget:.4f}"] if live else [])
 
 
 # ---- results ---------------------------------------------------------------
 
 
 def _row(area: str, reader: str, rates: dict, *, n: int, right: int, unanswered: int,
-         reading: int = 1, changed: int | None = None) -> dict:
-    """An image without an answer is never right. A judge's rates leave it out."""
-    return {"area": area, "policy": SIMPLE, "reader": reader, "reading": reading, "n": n,
+         reading: int = 1, changed: int | None = None, policy: str = SIMPLE,
+         images: str = "validation") -> dict:
+    """An image without an answer is never right. In a graph run, a judge's rates leave it out."""
+    return {"area": area, "policy": policy, "reader": reader, "reading": reading, "n": n,
             "right": right, "recall": rates["recall"], "fpr": rates["fpr"], "changed": changed,
-            "unanswered": unanswered}
+            "unanswered": unanswered, "images": images}
+
+
+def _right(metrics: dict) -> int:
+    return round((metrics["accuracy"] or 0) * metrics["n"])
 
 
 def graph_rows(state: dict) -> list[dict]:
     """Every judge and the panel, for each reading of the starting question."""
-    start, task, rows = state["cycles"][0], _task(state["area"]), []
+    start, task, rows = state["cycles"][0], task_for_area(state["area"]), []
     n = start["validation_panel"]["n"]
     readings = [{"reading": 1, "metrics": start["metrics"]["test"],
                  "validation_panel": start["validation_panel"], "changed": {}},
@@ -137,8 +182,7 @@ def graph_rows(state: dict) -> list[dict]:
         for scorer, metrics in item["metrics"].items():
             panel = scorer == exp.SYSTEM_SCORER
             rates = item["validation_panel"] if panel else exp.gate_rates(metrics, task)
-            right = (item["validation_panel"]["correct"] if panel
-                     else round((metrics["accuracy"] or 0) * metrics["n"]))
+            right = item["validation_panel"]["correct"] if panel else _right(metrics)
             rows.append(_row(state["area"], "panel" if panel else scorer, rates, n=n, right=right,
                              unanswered=rates["undecided"] if panel else n - metrics["n"],
                              reading=item["reading"], changed=item["changed"].get(scorer)))
@@ -152,25 +196,49 @@ def direct_rows(runs: list[dict]) -> list[dict]:
             for run in runs if (block := run["scores"].get("validation", {}).get("plain_rule"))]
 
 
-def _readers(folder: Path) -> list[str]:
+def final_rows(record: dict) -> list[dict]:
+    """The second reading of the simple question is shown as such, not as a policy of its own."""
+    rows = []
+    for row in record["results"]:
+        again = row["policy"] == final_reading.SIMPLE_AGAIN
+        rows.append(_row(
+            record["area"], row["reader"], row, n=row["n"], right=row["right"],
+            unanswered=row["missing"], images="final",
+            policy=SIMPLE if again else row["policy"], reading=2 if again else 1,
+            changed=record["changed_on_second_reading"].get(row["reader"]) if again else None))
+    return rows
+
+
+def growth_block(state: dict) -> dict:
+    """What a run kept, and how its first and last policy did on the validation images.
+
+    The gate chose the last policy on these images, so its score flatters it.
+    """
+    task = task_for_area(state["area"])
+    kept = [c for c in state["cycles"] if c["status"] == "accepted"]
+
+    def readers(cycle: dict) -> dict:
+        rows, out = cycle["metrics"]["test"], {}
+        for name, metrics in rows.items():
+            block = {"n": metrics["n"], "right": _right(metrics), **exp.gate_rates(metrics, task)}
+            if name == exp.SYSTEM_SCORER:
+                if len(rows) == 2:
+                    continue        # One reader is its own panel.
+                if panel := cycle.get("validation_panel"):
+                    block = {**panel, "right": panel["correct"]}
+            out["panel" if name == exp.SYSTEM_SCORER else name] = {
+                key: block[key] for key in ("n", "right", "recall", "fpr")}
+        return out
+
+    return {"steps": len(state["cycles"]) - 1, "kept": len(kept),
+            "before": readers(state["cycles"][0]),
+            "after": readers((kept or state["cycles"])[-1 if kept else 0])}
+
+
+def _reader_of(folder: Path) -> list[str]:
     """The model a call log belongs to. An empty log has none and nothing to show."""
     calls = (folder / "calls.jsonl").read_text(encoding="utf-8").splitlines()
     return [json.loads(calls[0])["api"]] if calls else []
-
-
-def direct_spend(folders: list[Path]) -> Spend:
-    """From the call log, which is complete even when the step was canceled.
-
-    The Decisions models are the readers here, so their role is router, as in a tree.
-    """
-    spend = Spend()
-    for folder in folders:
-        for line in (folder / "calls.jsonl").read_text(encoding="utf-8").splitlines():
-            call = json.loads(line)
-            spend.add(step=0, stage="start", role="router", model_id=call["api"],
-                      input_tokens=call.get("input_tokens"), cost_usd=call.get("cost_usd"),
-                      cached_input_tokens=call.get("cached_tokens"))
-    return spend
 
 
 # ---- the study -------------------------------------------------------------
@@ -195,9 +263,9 @@ class Runner:
             "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
             "cap_usd": study["cap_usd"],
             "cost_usd_total": 0.0, "results": [],
-            "steps": [{"title": s["title"], "kind": s["kind"], "area": s["area"],
-                       "plan": s["plan"], "status": "waiting", "cost_usd": 0.0, "records": [],
-                       "spend": None} for s in study["steps"]],
+            "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group") if key in s},
+                       "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
+                      for s in study["steps"]],
         }
 
     def _reopen(self) -> dict:
@@ -216,6 +284,8 @@ class Runner:
                 {**first, "stop_reason": state["stop_reason"],
                  **{k: step[k] for k in ("records", "cost_usd", "spend")}})
             step.update(status="waiting", records=[], cost_usd=0.0, spend=None)
+            for result in ("growth", "final"):
+                step.pop(result, None)
             state["results"] = [r for r in state["results"] if r.get("step") != index]
         state.setdefault("resumed", []).append({"at": _now(), "git_commit": code_commit()})
         state.update(status="running", stop_reason=None, finished_at=None,
@@ -236,6 +306,11 @@ class Runner:
         draft = path.with_suffix(".tmp")
         draft.write_text(json.dumps(self.state, indent=1) + "\n", encoding="utf-8")
         draft.replace(path)
+
+    def _spent_today(self) -> float:
+        """Every paid call of the day, from any run. The day starts at this computer's midnight."""
+        midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+        return spent_since(ROOT / "data", midnight).split_usd
 
     def stop(self, *_: object) -> None:
         self.stopping = True
@@ -278,6 +353,40 @@ class Runner:
                 raise ValueError(f"{plan.name} has changed since this study began")
             record.update(images)
 
+    # ---- one method per kind of step ---------------------------------------
+
+    def _record_of(self, name: str) -> dict:
+        """The finished step another step builds on, by its id in ``studies.json``."""
+        at = next(i for i, s in enumerate(self.study["steps"]) if s.get("id") == name)
+        return self.state["steps"][at]
+
+    def _votes(self, names: list[str]) -> list[Path]:
+        """The answers to the simple question that these steps recorded."""
+        runs = []
+        for name in names:
+            for record in self._record_of(name)["records"]:
+                runs.append(record["id"] if record["kind"] == "judges" else
+                            _read(exp.state_path(ROOT, record["id"]))["cycles"][0]["test_run_id"])
+        return judge_pass.vote_files(ROOT, runs)
+
+    def _grown(self, step: dict, record: dict, kind: str, state: dict, key: str, code: int) -> int:
+        record["records"] = [{"kind": kind, "id": key}]
+        record["cost_usd"], record["spend"] = state["spend"]["total_usd"], state["spend"]
+        if state["cycles"] and "id" in step:
+            record["growth"] = growth_block(state)
+        return code
+
+    def _judges(self, step: dict, budget: float, record: dict) -> int:
+        plan, manifest = self._files(step)
+        ids = sorted(load_split_plan(plan)["fit_ids"])
+        got = judge_pass.ask(lambda argv: self._call([sys.executable, "-u", *argv]), ROOT,
+                             area=step["area"], task=task_for_area(step["area"]),
+                             models=_readers(step), ids=ids, manifest=manifest, stage="training",
+                             paid=_paid(self.live))
+        record["records"] = [{"kind": "judges", "id": run_id} for run_id in got.run_ids]
+        record["cost_usd"], record["spend"] = round(got.spend.split_usd, 6), got.spend.block()
+        return int(any(len(left) == len(ids) for left in got.missing.values()))
+
     def _graph(self, step: dict, budget: float, record: dict) -> int:
         code, last = self._call(graph_command(step, *self._files(step), budget=budget,
                                               live=self.live, archives=self.archives))
@@ -286,11 +395,18 @@ class Runner:
         except (ValueError, KeyError, TypeError):
             return code or 1
         state = _read(exp.state_path(ROOT, key))
-        record["records"] = [{"kind": "graph", "id": key}]
-        record["cost_usd"], record["spend"] = state["cost_usd_total"], state["spend"]
-        if state["cycles"]:
+        code = self._grown(step, record, "graph", state, key, code)
+        if state["cycles"] and "id" not in step:
             self.state["results"] += graph_rows(state)
         return code
+
+    def _tree(self, step: dict, budget: float, record: dict) -> int:
+        key = mint_tree_experiment_id()
+        code, _ = self._call(tree_command(
+            step, *self._files(step), key=key, budget=budget, live=self.live,
+            evidence=self._votes(step.get("evidence", [])), start=self._votes(step.get("start", []))))
+        path = tree_experiments_root(ROOT) / key / "experiment.json"
+        return self._grown(step, record, "tree", _read(path), key, code) if path.is_file() else code or 1
 
     def _direct(self, step: dict, budget: float, record: dict) -> int:
         folder = ROOT / "data" / "zero-shot"
@@ -301,32 +417,53 @@ class Runner:
                    if p.name not in before and (p / "calls.jsonl").is_file()]
         spend = direct_spend(folders)
         record["records"] = [{"kind": "direct", "id": p.name, "reader": api} for p in folders
-                             for api in _readers(p)]
+                             for api in _reader_of(p)]
         record["cost_usd"], record["spend"] = round(spend.split_usd, 6), spend.block()
         self.state["results"] += direct_rows(
             [_read(p / "run.json") for p in folders if (p / "run.json").is_file()])
         return 0 if code == DIRECT_UNANSWERED else code
 
+    def _final(self, step: dict, budget: float, record: dict) -> int:
+        policies = {name: self._record_of(source)["records"][0]["id"]
+                    for name, source in step["policies"].items()}
+        code, last = self._call(final_command(
+            step, *self._files(step), policies=policies, tune=self._votes(step.get("tune", [])),
+            budget=budget, live=self.live))
+        try:
+            key = json.loads(last)["reading_id"]
+        except (ValueError, KeyError, TypeError):
+            return code or 1
+        state = _read(ROOT / "data" / "final-readings" / key / "final.json")
+        record["records"] = [{"kind": "final", "id": key}]
+        record["cost_usd"], record["spend"] = state["cost_usd_total"], state["spend"]
+        record["final"] = {name: state.get(name) for name in FINAL_FIELDS}
+        self.state["results"] += final_rows(state)
+        return code
+
+    # ---- the whole study ---------------------------------------------------
+
     def run(self) -> int:
         signal.signal(signal.SIGTERM, self.stop)
         signal.signal(signal.SIGINT, self.stop)
         self.write()
+        kinds = {"judges": self._judges, "graph": self._graph, "tree": self._tree,
+                 "direct": self._direct, "final": self._final}
         record = None
         try:
             for index, step in enumerate(self.study["steps"]):
                 if self.state["steps"][index]["status"] == "completed":
                     continue
                 record = self.state["steps"][index]
-                left = self.study["cap_usd"] - self.state["cost_usd_total"]
+                left = self.study["cap_usd"] - self._spent_today()
                 if self.live and left < MIN_STEP_USD:
                     raise StudyStopped("cost_cap")
                 record.update(status="running", started_at=_now())
                 self.write()
                 print(f"[study] {step['title']}", flush=True)
                 rows = len(self.state["results"])
-                code = {"graph": self._graph, "direct": self._direct}[step["kind"]](step, left, record)
+                code = kinds[step["kind"]](step, left, record)
                 for row in self.state["results"][rows:]:
-                    row["step"] = index
+                    row.update(step=index, **{key: step[key] for key in ("group",) if key in step})
                 if code:
                     raise StudyStopped("canceled" if self.stopping else "step_failed")
                 record.update(status="completed", finished_at=_now())
