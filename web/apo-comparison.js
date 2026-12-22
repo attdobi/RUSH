@@ -353,8 +353,11 @@
     brief.search = report.search;
     const asset = name => new URL(name + report.search, current).href;
     const ledgers = {
-      ...(digits ? {digit: ['MNIST run 14 · Learning from the digit question (JSON)', asset('digit-start.json')]}
-        : {wide: ['GenAI run 20 · 40 training images per step (JSON)', asset('cold-wide.json')]}),
+      ...(digits ? {digitExpanded: ['MNIST run 15 · 200 training images (JSON)', asset('digit-expanded.json')],
+                   digit: ['MNIST run 14 · Learning from the digit question (JSON)', asset('digit-start.json')]}
+        : {treeStudy: ['GenAI · Growing trees and choosing examples (JSON)', asset('tree-study.json')],
+           expanded: ['GenAI run 21 · 200 training images (JSON)', asset('cold-expanded.json')],
+           wide: ['GenAI run 20 · 40 training images per step (JSON)', asset('cold-wide.json')]}),
       ...(!digits && {
         cold: ['Run 19 · GenAI cold start (JSON)', asset('cold-start.json')],
         gemini: ['Simple base prompt · Gemini 3.1 and 3.5 Flash-Lite (JSON)', asset('cold-gemini.json')],
@@ -414,8 +417,8 @@
       `<option value="${i}">${esc(label(r))}</option>`).join('')}</select></label>` : `<span>Historical · ${esc(label(runs[0]))}</span>`;
     card.innerHTML = `<div class="apo-meta">${menu}<a href="${esc(report.href)}">Aggregate data (JSON)</a></div>
       <h3 id="apo-title">Did editing the knowledge graph improve the score?</h3>
-      <p><a href="#lab-graph">${digits ? 'MNIST run 14 · Proposed rules and digit errors' : 'GenAI runs 19 and 20 · Proposed rules and validation results'} →</a></p>
-      ${digits ? '' : '<p><a href="#lab-prompt">Compare Gemini versions and inspect the simple base prompt →</a></p>'}
+      <p><a href="#lab-graph">${digits ? 'MNIST runs 14 and 15 · Proposed rules and digit errors' : 'GenAI runs 19–21 · Proposed rules and validation results'} →</a></p>
+      ${digits ? '' : '<p><a href="#policy-tree">Compare the learned trees and low-confidence examples →</a></p><p><a href="#lab-prompt">Compare Gemini versions and inspect the simple base prompt →</a></p>'}
       <div class="apo-results" aria-live="polite">${scores(runs[0])}</div>
       ${development(data.development)}
       ${treeMemo(data.tree)}${treeMemo(data.tree_with_feedback, true)}`;

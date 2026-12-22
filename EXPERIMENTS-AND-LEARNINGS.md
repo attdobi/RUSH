@@ -371,3 +371,26 @@ MNIST run 14 used its own 80 training images and 200 validation images. Luna ran
 | --- | --- |
 | GenAI run 20 · 40 images per training step | `exp-20261222T031108-90a9ed` · `20261222T031109-259877f8` · `20261222T031151-67e7f0f0` · `20261222T031210-62edc92f` · `20261222T031224-6fb978fe` · `20261222T031304-65551b7f` · `20261222T031351-7421298f` · `20261222T031324-eb423615` · `20261222T031411-7a1d7885` · `20261222T031437-fba234be` · `20261222T031455-469eb887` · `20261222T031513-65ea2310` |
 | MNIST run 14 · Start from the digit question | `exp-20261222T031536-3899d2` · `20261222T031536-a9249f1f` · `20261222T031609-53e8fa53` · `20261222T031622-8e6ad5a1` · `20261222T031630-a6f22899` · `20261222T031707-596e4f42` · `20261222T031733-29232d3a` · `20261222T031719-2fc09179` · `20261222T031745-a9f6cd48` · `20261222T031759-efc9142e` · `20261222T031814-a342c8b5` · `20261222T031822-64c0a7aa` · `20261222T031854-0189095e` · `20261222T031922-693c1b25` · `20261222T031908-7c25aef5` · `20261222T031936-16cc13a7` |
+
+## 21 December 2026 · Tree growth and larger training batches
+
+[Read the methods and paired results](docs/tree-growth.md). All results below are exploratory development checks on revised splits. The 200-image validation sets were reused for decisions within the study. The protected benchmarks stayed closed.
+
+| Study | What changed | Estimated total |
+| --- | --- | ---: |
+| GenAI Decisions | Luna fell from 164 to 127 correct after tree growth. Gemini started at 177 direct and retained only the constant leaf. Luna's low-confidence examples produced 34 more catches and 40 more false alarms than random examples. | $1.6030 |
+| GenAI graph 21 | 193/200 correct before drafting on training. One of nine drafts reached validation, 195 → 193 after rechecks. Zero kept. | $1.8892 |
+| MNIST graph 15 | 195/200 correct before drafting on training. Two of eight drafts reached validation. Both lost correct responses. Zero kept. | $1.1070 |
+
+### Trace inventory
+
+The first identifier in each graph group identifies the experiment. Subsequent identifiers cover the score passes, including any rechecks. The tree study includes the cost of the training scans.
+
+| Study | Identifiers |
+| --- | --- |
+| Luna Decisions · Direct question, tree growth and final tree | `texp-20261222T040215-21aa16` · `texp-20261222T040239-109fee` · `texp-20261222T040451-0c8ad9` |
+| Luna Decisions · Random and low-confidence examples | `texp-20261222T040542-a38309` · `texp-20261222T040742-fc73e0` · `texp-20261222T040635-b00666` · `texp-20261222T040757-f57396` |
+| Gemini Decisions · Direct question, tree growth and final tree | `texp-20261222T040215-e07720` · `texp-20261222T040239-eeddc3` · `texp-20261222T040451-d6692a` |
+| Gemini Decisions · Random and low-confidence examples | `texp-20261222T040542-be52b6` · `texp-20261222T040635-ee70c7` |
+| GenAI run 21 · Five batches of 40 training images | `exp-20261222T040719-935895` · `20261222T040719-9816eb28` · `20261222T040804-d248845f` · `20261222T040824-f0156a7d` · `20261222T040844-f767a253` · `20261222T040858-d69dc3cb` · `20261222T040919-76d802cd` · `20261222T040933-7a6477c8` · `20261222T041011-e682afbe` · `20261222T041057-8dcc6c7c` · `20261222T041033-5e9ce30d` · `20261222T041122-b87b30e0` · `20261222T041146-da35350d` · `20261222T041204-fff7e35d` · `20261222T041223-c21b97e1` · `20261222T041237-f0e0c171` · `20261222T041259-b44fdb79` · `20261222T041319-dfbf5c13` · `20261222T041331-faf5c1c8` · `20261222T041351-0dfaf18d` · `20261222T041410-54d19e97` |
+| MNIST run 15 · Five batches of 40 training images | `exp-20261222T041315-4cb6a0` · `20261222T041315-0ad8ad78` · `20261222T041347-588b638c` · `20261222T041403-98f27945` · `20261222T041415-ff378bc5` · `20261222T041449-98441ebf` · `20261222T041521-49cff192` · `20261222T041503-3749d030` · `20261222T041533-7e9a48ed` · `20261222T041550-b3a2f36e` · `20261222T041604-731fecf7` · `20261222T041612-7ffdddda` · `20261222T041645-7479e3ad` · `20261222T041703-322317c6` · `20261222T041655-79e2afe9` · `20261222T041711-ef2995f5` · `20261222T041719-a081d99c` · `20261222T041732-e235fed6` · `20261222T041747-07423bc5` · `20261222T041755-feaf1999` · `20261222T041811-edc6f301` · `20261222T041826-7f3d4fa9` · `20261222T041837-96eb49de` · `20261222T041851-bea3f175` · `20261222T041910-30560943` |

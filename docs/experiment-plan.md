@@ -1,5 +1,7 @@
 # Do learned rules improve decisions?
 
+**21 December update.** [The matched tree and graph checks](tree-growth.md) found no retained improvement over the simple controls. Keep the benchmark locked. The next comparison should preserve the direct question as a fallback and test narrow exceptions on development data.
+
 **The pilot has not established a repeatable gain.** The next experiment asks whether a policy edited from labeled examples helps the same reader catch more errors on unseen cases while keeping false alarms under control. The protected test stays closed until the comparison is frozen.
 
 ## Why a clearer policy might transfer

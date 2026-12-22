@@ -186,6 +186,8 @@ async function testScreen(browser, width, height) {
     await fit('stove comparison');
     await view('loop');
     await spendOff();
+    // Schedules arrive with area statistics. The field starts hidden on every server.
+    await at('#experimentStudyBatch[data-loaded="true"]').waitFor({state:'attached'});
     if (!(await at('#studySchedule').isHidden())) {
       if (await at('#experimentStudyBatch option[value="16"]').isEnabled()) {
         assert.equal(await at('#experimentStudyBatch').inputValue(), '16');
@@ -295,10 +297,13 @@ async function testScreen(browser, width, height) {
     await at('#coldGraph[data-ready="true"]').waitFor();
     assert.equal(await at('#cgRun').inputValue(), '0');
     assert.match(await at('#coldGraph .cg-root').textContent(), /Is this image AI-generated/);
+    assert.match(await at('#cgRun option:checked').textContent(), /Run 21/);
+    assert.ok(await at('#coldGraph [data-node]').count() >= 2);
+    await at('#cgRun').selectOption('1');
     assert.equal(await at('#coldGraph [data-node]').count(), 3);
     await at('#coldGraph [data-node="0"]').click();
     assert.match(await at('#cgDetail').textContent(), /Step 1, draft 1/);
-    await at('#cgRun').selectOption('1');
+    await at('#cgRun').selectOption('2');
     assert.equal(await at('#coldGraph [data-node]').count(), 9);
     await at('#cgRun').selectOption('0');
     await fit('Cold-start graph');
@@ -348,6 +353,14 @@ async function testScreen(browser, width, height) {
     await at('#policyMode [data-policy-mode="tree"]').click();
     await at('#policy-tree:not([hidden]) #tvSvg g.tv-node').first().waitFor();
     assert.equal(await at('.policy-graph-block').isVisible(), false);
+    await at('#treeStudy[data-ready=true]').waitFor();
+    await at('#treeStudy [data-ts-node="r"]').click();
+    assert.match(await at('#tsDetail').textContent(), /texture/i);
+    await at('#treeStudy [data-ts-step="2"]').click();
+    assert.match(await at('#tsTrial').textContent(), /82 fixed/);
+    await at('#treeStudy [data-ts-run="1"]').click();
+    assert.match(await at('#tsReport').textContent(), /177/);
+    await at('#treeStudy [data-ts-run="0"]').click();
     await fit('decision tree');
     await shot('tree');
     // A branch folds into its question and opens again.
@@ -404,6 +417,15 @@ async function testScreen(browser, width, height) {
       await page.waitForFunction(n => document.querySelectorAll('#labAudit .audit-col')[n - 2]?.getAttribute('aria-pressed') === 'true', chips);
       assert.ok(await at('#labAudit .audit-case .audit-step').count() >= 1, 'The case file shows the trail of the picked cycle');
       assert.ok(await at('#labAudit .audit-chart .audit-pt').count() >= 1, 'The growth chart has a point per cycle');
+      const sorter = at('#labAudit [data-audit-anchors] [data-sort-images]').first();
+      if (await sorter.count()) {
+        const scores = () => at('#labAudit [data-audit-anchors] [data-difficulty]').evaluateAll(cards =>
+          cards.filter(c=>c.dataset.difficulty!=='').map(c=>Number(c.dataset.difficulty)));
+        await sorter.selectOption('difficulty');
+        const sorted = await scores();
+        assert.deepEqual(sorted,[...sorted].sort((a,b)=>b-a));
+        await sorter.selectOption('id');
+      }
       await fit('audit trail');
       await shot('audit');
       // From the graph, "Trace this change" opens the trail of the cycle that made the shown version.
@@ -421,6 +443,9 @@ async function testScreen(browser, width, height) {
     await fit('version history');
     await at('#policyMode [data-policy-mode="drafter"]').click();
     await at('#lab-drafter[data-ready="true"]').waitFor();
+    assert.equal(await at('#draftStudy').inputValue(), '21');
+    assert.equal(await at('#draftSteps button').count(), 5);
+    await at('#draftStudy').selectOption('20');
     assert.equal(await at('#draftStudy').inputValue(), '20');
     assert.equal(await at('#draftSteps button').count(), 2);
     assert.equal(await at('#draftMemory').count(), 0);

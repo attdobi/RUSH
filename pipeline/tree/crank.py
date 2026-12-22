@@ -64,7 +64,7 @@ from pipeline.tree.drafter import (
     build_question_messages,
     parse_candidates,
 )
-from pipeline.tree.model import Decision, DecisionTree, depth_of, normalize_question
+from pipeline.tree.model import ROOT_ID, Decision, DecisionTree, depth_of, normalize_question
 
 SCHEMA = "rush-tree-experiment/1"
 GATE_MODES = ("metric", "off")
@@ -231,6 +231,9 @@ class TreeConfig:
     concurrency: int = 4
     max_cost_usd: float | None = None
     dry_run: bool = True
+    # A constant binary classifier sits at (0,0) or (1,1). The opt-in
+    # bootstrap establishes the first measured operating point for the gate.
+    binary_stump_bootstrap: bool = False
 
     def validate(self) -> None:
         if not self.models:
@@ -256,6 +259,13 @@ class TreeConfig:
             raise ValueError(f"gate_basis must be one of {exp.GATE_BASES}")
         if not 0 < self.gate_flip_alpha <= 1:
             raise ValueError("gate_flip_alpha must be in (0, 1]")
+        if self.binary_stump_bootstrap and (
+            type(self) is not TreeConfig or len(self.models) != 1 or self.gate_mode != "metric"
+            or self.gate_basis != "all" or self.gate_objective != "recall_fpr"
+            or self.gate_flip_alpha >= 1
+        ):
+            raise ValueError("binary stump bootstrap requires a single tree and router, metric "
+                             "recall_fpr gate on all items and a sign test with alpha below 1")
         if not 0 <= self.gate_reask <= 5:
             raise ValueError("gate_reask must be 0..5")
         if self.criterion not in growth.CRITERIA:
@@ -306,6 +316,27 @@ class TreeConfig:
         if self.max_cost_usd is not None and (
                 not math.isfinite(self.max_cost_usd) or self.max_cost_usd < 0):
             raise ValueError("max_cost_usd must be non-negative and finite")
+
+    def validate_start(self, task: ScoringTask, tree: DecisionTree | None) -> None:
+        if self.binary_stump_bootstrap and (
+            len(task.classes) != 2 or task.positive_class is None
+            or (tree is not None and tree.n_leaves != 1)
+        ):
+            raise ValueError("binary stump bootstrap requires a one-leaf binary starting tree")
+
+    def validate_root_examples(self, ids: Any, *, fit_ids: Sequence[str],
+                               truth: Mapping[str, str], task: ScoringTask) -> None:
+        """Validate the private ordered sample before any provider call."""
+        if (not self.binary_stump_bootstrap or self.k_max != 1 or self.batch_n != len(fit_ids)
+                or self.examples_mode != "random"):
+            raise ValueError("--root-examples requires --binary-stump-bootstrap, --k-max 1, "
+                             "--examples-mode random and a batch covering the entire training set")
+        if (not isinstance(ids, list) or not 2 <= len(ids) <= 20
+                or not all(isinstance(i, str) and i.strip() for i in ids)
+                or len(set(ids)) != len(ids) or not set(ids).issubset(fit_ids)):
+            raise ValueError("--root-examples must be a JSON list of 2 to 20 distinct training IDs")
+        if Counter(truth.get(i) for i in ids) != {c: len(ids) // 2 for c in task.classes}:
+            raise ValueError("--root-examples requires equal numbers of both training classes")
 
 
 def mint_tree_experiment_id(now: datetime | None = None) -> str:
@@ -435,10 +466,41 @@ def stump_first_split(comparison: Mapping[str, Any]) -> tuple[bool, str]:
 
 def flip_alpha_for(tree: DecisionTree, cfg: "TreeConfig") -> float:
     """The flip check's level against ``tree``: off (1.0) for a one-leaf
-    stump unless ``cfg.flip_check_at_stump``."""
-    if tree.n_leaves <= 1 and not cfg.flip_check_at_stump:
+    stump unless explicitly enabled or bootstrapping."""
+    if tree.n_leaves <= 1 and not (cfg.flip_check_at_stump or cfg.binary_stump_bootstrap):
         return 1.0
     return cfg.gate_flip_alpha
+
+
+def _bootstrap_rule(comparison: Mapping[str, Any], predicted: Mapping[str, str],
+                    truth: Mapping[str, str], cfg: TreeConfig) -> dict[str, Any]:
+    """Require evidence against the constant before fixing the reference rates."""
+    flips = comparison["flips"]
+    good, bad = flips["good"], flips["bad"]
+    p = exp.sign_test_p(good, bad)  # Compare the full precision value.
+    both = len(set(truth.values())) == 2 and set(predicted.values()) == set(truth.values())
+    complete = (predicted.keys() == truth.keys()
+                and comparison["n_before"] == comparison["n_after"] == len(truth))
+    failures = []
+    if not complete:
+        failures.append("incomplete validation coverage")
+    if not both:
+        failures.append("both classes must occur in the references and predictions")
+    if good <= bad:
+        failures.append("no net gain over the stump")
+    if p > cfg.gate_flip_alpha:
+        failures.append("paired gain did not pass the sign test")
+    return {
+        "objective": cfg.gate_objective, "phase": "binary_stump_bootstrap",
+        "reference_version": "t0", "rate_limits_applied": False, "pass": not failures,
+        "reason": (", ".join(failures) if failures else
+                   "first split beat the constant with both classes and complete coverage"),
+        "complete": complete, "both_classes": both, "truth_counts": dict(Counter(truth.values())),
+        "prediction_counts": dict(Counter(predicted.values())), "flip_checked": True,
+        "flip_alpha": cfg.gate_flip_alpha, "flip_ok": p <= cfg.gate_flip_alpha,
+        "flips_good": good, "flips_bad": bad, "flip_p": p, "net_gain": good - bad,
+        **{k: comparison[k] for k in ("recall_before", "recall_after", "fpr_before", "fpr_after")},
+    }
 
 
 class TreeCrank:
@@ -463,8 +525,10 @@ class TreeCrank:
         log: Callable[[str], None] | None = None,
         notes: Mapping[str, Any] | None = None,
         image_meta: Mapping[str, Mapping[str, Any]] | None = None,
+        root_examples: list[str] | None = None,
     ) -> None:
         config.validate()
+        config.validate_start(task, init_tree)
         from pipeline.experiment.split_plan import plan_summary, validate_split_plan
 
         validate_split_plan(plan)
@@ -490,7 +554,9 @@ class TreeCrank:
         self.fit_pool: list[str] = sorted(self.plan["fit_ids"])
         self.gate_ids: list[str] = sorted(self.plan["gate_ids"])
         self.validation_ids: list[str] = sorted(self.plan["validation_ids"])
-        needed = [*self.fit_pool, *self.gate_ids, *self.validation_ids]
+        needed = [*self.fit_pool, *self.gate_ids]
+        if config.validation_final:
+            needed.extend(self.validation_ids)
         missing = [i for i in needed if i not in truth or i not in self.images]
         if missing:
             raise ValueError(
@@ -498,6 +564,14 @@ class TreeCrank:
                 f"(first: {missing[0]})"
             )
         self.truth = {i: str(truth[i]) for i in needed}
+        # Keep the selection and its filename out of serialized config and notes.
+        if root_examples is not None:
+            config.validate_root_examples(root_examples, fit_ids=self.fit_pool,
+                                          truth=self.truth, task=task)
+        self._root_examples = tuple(root_examples or ())
+        if config.binary_stump_bootstrap and {self.truth[i] for i in self.gate_ids} != set(task.classes):
+            raise ValueError("binary stump bootstrap requires both classes in validation")
+        self._bootstrap_votes: list[dict[str, Any]] | None = None
         self._validation_set = frozenset(self.validation_ids)
         self._validation_open = False
 
@@ -900,7 +974,11 @@ class TreeCrank:
 
     def _examples(self, members: Sequence[growth.Sample], *, k: int, leaf_id: str
                   ) -> list[dict[str, Any]]:
-        """A seeded handful of fit items per class at the leaf (fit only)."""
+        """Use the ordered packet only for the first root. Else sample by seed."""
+        if self._root_examples and k == 1 and leaf_id == ROOT_ID:
+            if {s.image_id for s in members} != set(self.fit_pool):
+                raise ValueError("The controlled root must contain the entire training set")
+            return [{"image_id": i, "truth": self.truth[i]} for i in self._root_examples]
         by_class: dict[str, set[str]] = {}
         for sample in members:
             by_class.setdefault(sample.truth, set()).add(sample.image_id)
@@ -1072,13 +1150,22 @@ class TreeCrank:
                 task=self.task, basis=basis,
             )
             recall, fpr = now.get("recall_before"), now.get("fpr_before")
+        rule_text = exp.gate_rule_text(
+            cfg.gate_objective, rel_tol=cfg.gate_rel_tol, abs_tol=cfg.gate_abs_tol,
+            epsilon=cfg.epsilon, min_items=cfg.gate_min_items, basis=cfg.gate_basis,
+            recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol,
+            flip_alpha=cfg.gate_flip_alpha, area=cfg.area,
+        )
+        if cfg.binary_stump_bootstrap and tree.n_leaves == 1:
+            rule_text = ("The first split must predict both labels, answer every validation item "
+                         "and fix more errors than it introduces against the constant prediction "
+                         f"with paired sign-test p <= {cfg.gate_flip_alpha:g}. Recall and FPR "
+                         "tolerances begin with the first accepted split.")
+        elif cfg.binary_stump_bootstrap:
+            rule_text = ("The first accepted split is the starting policy for all rate checks. "
+                         "Any incomplete validation coverage fails the gate. " + rule_text)
         return drafter_quality.gate_context(
-            rule_text=exp.gate_rule_text(
-                cfg.gate_objective, rel_tol=cfg.gate_rel_tol, abs_tol=cfg.gate_abs_tol,
-                epsilon=cfg.epsilon, min_items=cfg.gate_min_items, basis=cfg.gate_basis,
-                recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol,
-                flip_alpha=cfg.gate_flip_alpha, area=cfg.area,
-            ),
+            rule_text=rule_text,
             recall=recall, fpr=fpr, recall_tol=cfg.gate_recall_tol,
             fpr_tol=cfg.gate_fpr_tol, n_gate=len(self.gate_ids),
         )
@@ -1283,6 +1370,11 @@ class TreeCrank:
                 contrast_pairs=contrast_pairs or None,
                 question_bank=bank_rows or None,
             )
+            if cfg.binary_stump_bootstrap and gate_context:
+                messages[0]["content"] += (
+                    "\n\nFor this run the first accepted split establishes the reference rates. "
+                    "The gate_context rule takes precedence over general gate guidance above."
+                )
 
             def _parse(raw: str) -> Any:
                 return parse_candidates(
@@ -1519,12 +1611,28 @@ class TreeCrank:
                 "after_reask": {key: after_flips.get(key) for key in ("good", "bad", "sign_p")},
             }
         gate_rule = None
-        if cfg.gate_objective == "recall_fpr":
-            # Against the run's starting tree too, so allowed small
-            # regressions cannot add up over the cycles.
-            _, start = self._decide(self.base_tree, self.gate_ids)
+        if cfg.binary_stump_bootstrap and tree.n_leaves == 1:
+            predicted = exp.system_decisions(votes_after, gate_truth, task=self.task)
+            gate_rule = _bootstrap_rule(comparison, predicted, gate_truth, cfg)
+            metric_pass = gate_rule["pass"]
+            if metric_pass:
+                # Freeze the same rechecked votes that actually cleared the gate.
+                self._bootstrap_votes = votes_after
+                self.state["bootstrap_reference"] = {
+                    "version": candidate_tree.version, "cycle": k, "split": j,
+                    "recall": comparison["recall_after"], "fpr": comparison["fpr_after"],
+                }
+        elif cfg.gate_objective == "recall_fpr":
+            # Prevent cumulative drift from the first policy with a rule.
+            if cfg.binary_stump_bootstrap:
+                if self._bootstrap_votes is None:
+                    raise RuntimeError("Missing accepted bootstrap reference")
+                reference = self._bootstrap_votes
+            else:
+                _, start = self._decide(self.base_tree, self.gate_ids)
+                reference = growth.votes_from_decisions(start)
             anchor = exp.gate_comparison(
-                growth.votes_from_decisions(start), votes_after,
+                reference, votes_after,
                 gate_truth, task=self.task, basis=basis,
             )
             gate_rule = exp.recall_fpr_rule(comparison, rel_tol=cfg.gate_rel_tol,
@@ -1533,6 +1641,11 @@ class TreeCrank:
                                             fpr_tol=cfg.gate_fpr_tol,
                                             min_items=cfg.gate_min_items, anchor=anchor,
                                             flip_alpha=flip_alpha_for(tree, cfg))
+            if cfg.binary_stump_bootstrap:
+                gate_rule.update(phase="growth", rate_limits_applied=True,
+                                 reference_version=self.state["bootstrap_reference"]["version"])
+                if comparison["n_before"] != len(gate_truth) or comparison["n_after"] != len(gate_truth):
+                    gate_rule.update({"pass": False, "reason": "incomplete validation coverage"})
             if flip_alpha_for(tree, cfg) >= 1 > cfg.gate_flip_alpha:
                 ok, why = stump_first_split(comparison)
                 gate_rule = {**gate_rule, "stump_first_split": {"pass": ok, "reason": why}}

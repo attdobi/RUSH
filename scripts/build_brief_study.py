@@ -112,6 +112,10 @@ def collect(rid, ids, hashes, *, prompt, version, groups, models=PANEL):
     verify_groups(bill, models, groups)
     expected = Counter(str(len(g)) for g in groups)
     check(all(info["requests"][m] == expected for m in models), "Request counts differ")
+    for model in models:
+        cost = math.fsum(r["cost_usd"] for r in bill if r["model_id"] == model)
+        check(math.isclose(cost, m["cost"]["per_model"][model]["total_cost_usd"], abs_tol=1e-8),
+              "Per-judge cost differs from the worker ledger")
     return votes, bill, dict(**info, **evidence(votes, prompt == kg_label.BRIEF))
 
 
@@ -256,7 +260,7 @@ class Growth:
         self.training, key = load_schedule(home / "schedule.json", plan, steps=5, batch_n=16)
         self.initialize(plan, truth, hashes, contrastive_drafter=True, focused_training_sha256=key)
 
-    def initialize(self, plan, truth, hashes, **settings):
+    def initialize(self, plan, truth, hashes, *, fingerprint=study.FINGERPRINT, records=None, **settings):
         self.folder = DATA / "experiments" / self.run
         self.state = s = read(self.folder / "experiment.json")
         self.validation = truth
@@ -276,17 +280,22 @@ class Growth:
                         gate_flip_alpha=.1, gate_reask=2, gate_reask_original_groups=True)
         check(all(s[k] == v for k, v in expected.items())
               and not any(s[k] for k in ("benchmark", "holdout", "dry_run", "corrupt_labels", "label_cache"))
-              and s["split_plan"]["fingerprint"] == study.FINGERPRINT and s["split_plan"]["development_only"]
-              and s["splits"]["holdout_locked"] and set(s["splits"]["test_ids"]) == self.gate,
+              and s["split_plan"]["fingerprint"] == fingerprint == plan["fingerprint"]
+              and s["split_plan"]["development_only"] and s["splits"]["holdout_locked"]
+              and Counter(s["splits"]["test_ids"]) == Counter(self.gate) == Counter(plan["gate_ids"]),
               "Unexpected experiment settings or split")
         fit = set(plan["fit_ids"])
-        self.records = [r for r in load_records(study.GENAI_PORTABLE_MANIFEST) if r.sample_id in self.gate | fit]
+        self.records = records if records is not None else [
+            r for r in load_records(study.GENAI_PORTABLE_MANIFEST) if r.sample_id in self.gate | fit]
         self.truth = {r.sample_id: r.sme_label for r in self.records}
+        check(set(self.truth) == self.gate | fit and not fit & self.gate
+              and len(fit) == self.train_batch * self.planned_steps and len(self.gate) == 200
+              and all(self.truth[i] == truth[i] for i in self.gate), "Wrong development records")
         for r in self.records:
             if r.sample_id in fit:
                 check(r.split == "dev_golden", "Training split changed")
                 self.hashes[r.sample_id] = prepare_image_for_labeling(r.absolute_path).sha256
-        check(len(set(self.hashes.values())) == len(self.records) == 280, "Repeated image")
+        check(len(set(self.hashes.values())) == len(self.records) == len(self.truth), "Repeated image")
         check(s["cycles"] and s["cycles"][0]["status"] == "baseline", "Missing baseline")
         self.passes = []
         self.initial = self.current = self.read(s["cycles"][0]["test_run_id"], 0, "Starting policy")
@@ -312,7 +321,8 @@ class Growth:
                           tag=f"Generative_AI.{self.run}.k{k}.screen{attempt}")
         result = exp.screen_draft_rule(diff(before, after, {i: self.truth[i] for i in train}),
                                        rel_tol=0, abs_tol=0, min_items=1, recall_tol=.03, fpr_tol=.03)
-        check(all(result[key] == entry[key] for key in ("flips_good", "flips_bad", "pass")),
+        check(all(result[key] == entry[key] for key in ("flips_good", "flips_bad", "pass",
+                                                        "recall_before", "recall_after", "fpr_before", "fpr_after")),
               "Training decision differs")
         return result, after
 
@@ -353,7 +363,8 @@ class Growth:
         anchor = final if self.current is self.initial else diff(self.initial, sides[1], self.validation)
         rule = exp.recall_fpr_rule(final, recall_tol=.03, fpr_tol=.03, min_items=1,
                                    rel_tol=0, abs_tol=0, flip_alpha=.1, anchor=anchor)
-        check(rule["pass"] == step["kept"] == gate["metric_passed"] and rule["flip_p"] == gate["p"]
+        check(rule == c["gate"]["rule"]
+              and rule["pass"] == step["kept"] == gate["metric_passed"] and rule["flip_p"] == gate["p"]
               and all(final[m + "_" + x] == gate[x + "_" + m]
                       for x in ("before", "after") for m in ("recall", "fpr"))
               and final["flips"]["good"] == gate["gained"] and final["flips"]["bad"] == gate["lost"],

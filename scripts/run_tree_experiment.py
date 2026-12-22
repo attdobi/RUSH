@@ -4,9 +4,11 @@
 The policy is a binary decision tree. Router models answer one yes/no
 question per node and code turns the answers into the label, so the decision
 is deterministic given the answers. Growth follows the knowledge-graph loop's
-rules (``scripts/run_experiment.py``): seeded training batches, one drafter call
-and at most one accepted change per cycle, and the same gate (system macro-F1
-on the gate items must improve by more than epsilon).
+defaults (``scripts/run_experiment.py``): seeded training batches, one drafter
+call and one split attempt per cycle. The default gate checks recall and
+false positive rate separately. Macro-F1 is available for legacy runs.
+With --binary-stump-bootstrap the first split must beat a constant prediction
+on a paired sign test and establishes the reference for subsequent rate gates.
 
     k = 0   score the starting tree on the gate items
     k >= 1  route a new training batch -> pick the leaf with the most training errors
@@ -166,6 +168,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "and FPR, and every question tried so far with its measured "
                          "separation and judge agreement (default off in tree mode, on "
                          "in boost mode).")
+    ap.add_argument("--root-examples", type=Path, metavar="FILE",
+                    help="Private JSON list of 2 to 20 distinct, class-balanced training IDs "
+                         "in presentation order. Replaces the random sample at the root only. "
+                         "Requires --binary-stump-bootstrap, --k-max 1, --examples-mode random "
+                         "and --batch-n equal to the training set size.")
     ap.add_argument("--examples-mode", choices=["random", "contrast"], default=None,
                     help="contrast: drafter examples come as pairs, a wrongly decided "
                          "image next to one of the other class decided the same way "
@@ -253,6 +260,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "candidates screened beside it, as the training screen asked; "
                          "needs --candidate-batching per_image). A judge can answer "
                          "differently in the two shapes (scripts/call_shape_check.py).")
+    ap.add_argument("--binary-stump-bootstrap", action="store_true",
+                    help="One binary tree and router only. Require complete validation "
+                         "coverage, both labels and a significant net gain over the stump. "
+                         "Measure subsequent recall and FPR against the first kept split.")
     ap.add_argument("--flip-check-at-stump", action="store_true",
                     help="Apply the flip check to the first split from a one-leaf stump "
                          "too. Off by default: a stump's right answers come from its fixed "
@@ -386,6 +397,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         gate_min_items=args.gate_min_items, gate_basis=args.gate_basis,
         gate_flip_alpha=args.gate_flip_alpha, gate_reask=args.gate_reask,
         flip_check_at_stump=args.flip_check_at_stump,
+        binary_stump_bootstrap=getattr(args, "binary_stump_bootstrap", False),
         gate_shape=args.gate_shape,
         gate_mode=args.gate_mode, ask_scope=args.ask_scope,
         drafter_context=(args.drafter_context
@@ -426,7 +438,7 @@ def _router_call_cost(model_id: str, *, input_tokens: int,
 
 
 def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTree, *,
-                 document_final: bool = False) -> dict[str, Any]:
+                 document_final: bool = False, root_example_count: int = 0) -> dict[str, Any]:
     """Worst-case router/drafter calls for a run, with a priced bound.
 
     Call counts are true upper bounds for ``path`` scope (every item is taken
@@ -533,6 +545,9 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     if config.drafter_context == "text_and_images":
         drafter_images = (min(config.max_example_classes, len(init_tree.classes))
                           * config.examples_per_class)
+        if root_example_count:
+            drafter_images = (root_example_count if growth_steps == 1 else
+                              max(root_example_count, drafter_images))
     else:
         drafter_images = 0
     drafter_input_tokens = EST_DRAFTER_INPUT_TOKENS + drafter_images * image_tokens
@@ -870,15 +885,42 @@ def main(argv: list[str] | None = None) -> int:
 
     if boost_mode and args.init_tree is None:
         init_tree = None  # an empty model: base score 0, no rule yet
+    try:
+        config.validate_start(task, init_tree)
+    except ValueError as exc:
+        print(f"{tag} {exc}", file=sys.stderr)
+        return 2
+    planned = [*plan["fit_ids"], *plan["gate_ids"]]
+    if args.validation_final:
+        planned.extend(plan["validation_ids"])
+    truth = {}
+    if not args.estimate or args.root_examples is not None:
+        truth = exp.load_truth_labels(manifest, task=task,
+                                      restrict_ids=plan["fit_ids"] if args.estimate else planned)
+    root_examples = None
+    if args.root_examples is not None:
+        try:
+            root_examples = json.loads(args.root_examples.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print(f"{tag} --root-examples needs a readable JSON file", file=sys.stderr)
+            return 2
+        try:
+            config.validate_root_examples(root_examples, fit_ids=plan["fit_ids"],
+                                          truth=truth, task=task)
+        except ValueError as exc:
+            print(f"{tag} {exc}", file=sys.stderr)
+            return 2
     if args.estimate:
         estimate = (estimate_boost(config, plan, init_tree) if boost_mode else
                     estimate_run(config, plan, init_tree,  # type: ignore[arg-type]
-                                 document_final=args.document_final))
+                                 document_final=args.document_final,
+                                 root_example_count=len(root_examples or [])))
         print(json.dumps(estimate, indent=1))
         return 0
 
-    planned = [*plan["fit_ids"], *plan["gate_ids"], *plan["validation_ids"]]
-    truth = exp.load_truth_labels(manifest, task=task, restrict_ids=planned)
+    if config.binary_stump_bootstrap and {truth.get(i) for i in plan["gate_ids"]} != set(task.classes):
+        print(f"{tag} binary stump bootstrap requires both classes in validation", file=sys.stderr)
+        return 2
     by_id = {r.sample_id: r for r in records}
     from pipeline.providers.ontology import get_ontology
 
@@ -968,6 +1010,7 @@ def main(argv: list[str] | None = None) -> int:
         drafter_chat=drafter_chat, out_dir=out_dir, experiment_id=experiment_id,
         init_tree=init_tree, image_loader=_image_loader, drafter_usage=usage,
         drafter_provider=drafter_provider, notes=notes,
+        root_examples=root_examples,
         image_meta=_image_meta(manifest, planned, images, by_id),
     )
     state = crank.run()

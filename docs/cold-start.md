@@ -1,5 +1,7 @@
 # Can a knowledge graph improve the simple base prompt?
 
+**Historical development runs.** The [follow-up](tree-growth.md) replaces images that crossed roles in earlier experiments and increases training to 200. Compare scores within each split.
+
 **No repeatable gain yet.** The three-judge panel caught 94 of 100 AI images and flagged 1 of 100 real photos on its first reading. Two rules passed training. Neither survived development validation. The final policy has the original question and zero rules.
 
 ![Recall and false positive rate on two fresh readings of the simple base prompt and both draft rules](cold-start.svg)

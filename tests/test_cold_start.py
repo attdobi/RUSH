@@ -159,7 +159,7 @@ def test_wide_uses_the_same_fit_order_in_two_groups_of_40(tmp_path, seed, monkey
     (tmp_path / "wide" / "id").write_text(audit.WIDE_RUN)
     monkeypatch.setattr(audit, "BASE", seed)
     monkeypatch.setattr(audit.study, "load_split_plan", lambda _: plan)
-    monkeypatch.setattr(audit, "development_inputs", lambda _: ({}, {}))
+    monkeypatch.setattr(audit, "development_inputs", lambda _, **kw: ({}, {}))
     monkeypatch.setattr(audit.ColdStart, "initialize", lambda *a, **kw: None)
     obj = audit.ColdStart(tmp_path, wide=True)
     assert (obj.number, obj.train_batch, obj.planned_steps) == (20, 40, 2)
@@ -206,3 +206,114 @@ def test_unanimous_training_batch_skips_writer_but_needs_every_label(monkeypatch
     votes[0]["label"] = audit.POS
     with pytest.raises(ValueError, match="unanimous"):
         obj.step(cycle)
+
+
+@pytest.fixture
+def expanded(tmp_path, monkeypatch):
+    from pipeline.experiment.split_plan import SCHEMA, plan_fingerprint
+
+    def ids(role):
+        return [f"private-{role}-{i}" for i in range(200)]
+
+    plan = dict(schema=SCHEMA, area="Generative_AI", seed=42, fit_ids=ids("fit"), gate_ids=ids("gate"),
+                validation_ids=ids("protected"), pool_split="dev_golden", validation_split="holdout",
+                development_only=True, counts=dict(fit=200, gate=200, validation=200),
+                leak_checks=dict(base=audit.study.FINGERPRINT, id_and_source_history=True, sha256_disjoint=True,
+                                 retained_original_fit=78, retained_gate=197, historical_fit_in_gate=0,
+                                 historical_gate_in_fit=0, protected_role_overlap=0))
+    plan["fingerprint"] = plan_fingerprint(plan)
+    monkeypatch.setattr(audit, "EXPANDED_PLAN", plan["fingerprint"])
+    manifest = tmp_path / "examples.jsonl"
+    monkeypatch.setattr(audit.study, "GENAI_PORTABLE_MANIFEST", manifest)
+    records = [dict(sample_id=i, split="dev_golden", repo_rel_path=i, sha256=audit.digest(i),
+                    source_sha256=audit.digest("source-" + i),
+                    label="ai_generated" if n % 2 else "not_ai_generated")
+               for n, i in enumerate(plan["fit_ids"] + plan["gate_ids"])]
+    # This record has no label or path and cannot be coerced into a scored sample.
+    records.append(dict(sample_id=plan["validation_ids"][0], split="holdout"))
+    return plan, records, manifest
+
+
+def test_expanded_batches_and_run_pin(expanded, tmp_path, seed, monkeypatch):
+    plan, records, manifest = expanded
+    manifest.write_text("\n".join(map(json.dumps, records)))
+    (tmp_path / audit.EXPANDED_FILE).write_text(json.dumps(plan))
+    (tmp_path / "expanded").mkdir()
+    run = tmp_path / "expanded" / "id"
+    run.write_text(audit.WIDE_RUN)
+    monkeypatch.setattr(audit, "EXPANDED_RUN", "right-run")
+    with pytest.raises(ValueError, match="Unknown cold start"):
+        audit.ColdStart(tmp_path, expanded=True)
+    run.write_text("right-run")
+    monkeypatch.setattr(audit, "BASE", seed)
+
+    def initialize(obj, observed, truth, hashes, *, records, fingerprint, **settings):
+        assert observed == plan and fingerprint == plan["fingerprint"] and settings["cold_start"]
+        assert {r.sample_id for r in records} == set(plan["fit_ids"] + plan["gate_ids"])
+        obj.state = dict(split_plan=audit.plan_summary(plan))
+
+    monkeypatch.setattr(audit.ColdStart, "initialize", initialize)
+    monkeypatch.setattr(audit, "development_inputs", lambda p, **kw: ({}, {}))
+    obj = audit.ColdStart(tmp_path, expanded=True)
+    assert (obj.number, obj.train_batch, obj.planned_steps) == (21, 40, 5)
+    assert [g["train_ids"] for g in obj.training] == audit.development_batches(plan, batch_n=40, steps=5, seed=42)
+    with pytest.raises(ValueError, match="run 19 only"):
+        audit.build(tmp_path, expanded=True, replay=True)
+    with pytest.raises(ValueError, match="Choose one"):
+        audit.ColdStart(tmp_path, expanded=True, wide=True)
+
+
+@pytest.mark.parametrize("change", ["fingerprint", "cross", "history", "source", "class", "role", "missing"])
+def test_expanded_rejects_changed_plan_or_source_before_images(expanded, change):
+    plan, records, manifest = expanded
+    if change == "fingerprint":
+        plan["fit_ids"][0] = "substitution"
+    elif change == "cross":
+        plan["fit_ids"][0] = plan["gate_ids"][0]
+    elif change == "history":
+        plan["leak_checks"]["historical_gate_in_fit"] = 1
+    elif change == "source":
+        records[0]["source_sha256"] = records[200]["source_sha256"]
+    elif change == "class":
+        records[0]["label"] = records[1]["label"]
+    elif change == "role":
+        records[0]["split"] = "holdout"
+    else:
+        records.pop(1)
+    manifest.write_text("\n".join(map(json.dumps, records)))
+    with pytest.raises(ValueError):
+        audit.expanded_records(plan)
+
+
+def test_wide_review_pin_cannot_approve_expanded_draft(tmp_path, seed, monkeypatch):
+    raw = json.dumps(dict(summary="Look for edge continuity.", title="Edges",
+                          rule="Check both edges unless the view is obstructed.", polarity="positive"))
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents" / "k1-drafter.json").write_text(json.dumps(dict(messages=[], raw_response=raw)))
+    monkeypatch.setattr(audit, "WIDE_REVIEWED", {(1, 1): audit.digest(raw)})
+    with pytest.raises(ValueError, match="Unreviewed"):
+        audit.reviewed_rule(tmp_path, seed, 1, 1, expanded=True)
+
+
+@pytest.mark.parametrize("field", ["test", "train", "test_candidate"])
+def test_expanded_replays_first_readings(monkeypatch, field):
+    runner = object.__new__(audit.ColdStart)
+    runner.number, runner.passes = 21, [dict(errors=0)]
+    runner.validation = {"private-a": audit.POS, "private-b": audit.NEG}
+    runner.truth = {**runner.validation, "private-c": audit.POS}
+    train = {"private-c"} if field == "train" else None
+    scored = {"private-c": audit.POS} if train else runner.validation
+    votes = [dict(image_id=i, model_id=m, labeler_id=m, label=y) for i, y in scored.items() for m in audit.PANEL]
+    k = int(field != "test")
+    cycle = dict(train_run_id="train", candidate_run_id="test_candidate",
+                 metrics={field: audit.panel_metrics(votes, scored, task=audit.GENAI_BINARY)})
+    runner.state = dict(cycles=[{}] * k + [cycle])
+    monkeypatch.setattr(audit.Growth, "read", lambda *args, **kwargs: votes)
+    assert runner.read(field, k, "Synthetic", train=train) == votes
+    runner.passes[-1]["errors"] = 1
+    with pytest.raises(ValueError, match="Incomplete"):
+        runner.read(field, k, "Synthetic", train=train)
+    runner.passes[-1]["errors"] = 0
+    votes[0]["label"] = audit.NEG
+    with pytest.raises(ValueError, match="scores"):
+        runner.read(field, k, "Synthetic", train=train)

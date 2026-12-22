@@ -91,7 +91,7 @@ class Audit:
         design = read(directory / "design.json")
         self.records = load_records(study.GENAI_PORTABLE_MANIFEST)
         self.plan = plan = study.load_split_plan(study.PLAN, self.records)
-        check(study.available("Generative_AI") and plan["development_only"]
+        check(study.archived_available("Generative_AI") and plan["development_only"]
               and plan["fingerprint"] == design["plan"] == study.FINGERPRINT
               and design["models"] == list(MODELS) and plan["leak_checks"]["sha256_disjoint"],
               "study fingerprint mismatch")
