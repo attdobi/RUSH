@@ -33,20 +33,25 @@
     { id: 'anthropic/claude-sonnet-5-5-medium', checked: false },
     { id: 'anthropic/claude-opus-5-5-medium', checked: false },
     { id: 'google/gemini-3.6-flash', checked: false },
-    { id: 'google/gemini-3.5-flash-lite', checked: false },
+    { id: 'google/gemini-3.5-flash-lite', checked: true },
     { id: 'local/qwen3.8-27b', checked: false },
     { id: 'local/qwen4-35b-a3b', checked: false },
     { id: 'local/inkling-2-mini', checked: false },
     { id: 'google/gemini-3-flash-preview', checked: false },
     { id: 'anthropic/claude-haiku-4-5-low', checked: false },
     { id: 'anthropic/claude-haiku-4-5-medium', checked: false },
-    { id: 'google/gemini-3.1-flash-lite', checked: true },
+    { id: 'google/gemini-3.1-flash-lite', checked: false },
     { id: 'local/qwen3.6-27b', checked: false },
     { id: 'local/qwen3.6-35b-a3b', checked: false },
     { id: 'local/qwen2.5-vl-7b', checked: false },
     { id: 'local/gemma-4-26b-a4b-qat', checked: false }
   ];
 
+  // Each dataset gets its own initial picker, presets and calculator defaults.
+  if (activeDemo().id === 'mnist') {
+    MODEL_LIST.find(entry => entry.id === 'google/gemini-3.5-flash-lite').checked = false;
+    MODEL_LIST.find(entry => entry.id === 'google/gemini-3.1-flash-lite').checked = true;
+  }
   const defaults = MODEL_LIST.filter(entry => entry.checked).map(entry => entry.id);
   const panels = {
     default: defaults,

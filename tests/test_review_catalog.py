@@ -53,7 +53,8 @@ def test_about_examples_are_in_the_judge_picker():
     examples = about.split("const comparison = new Set([", 1)[1].split("]);", 1)[0]
     featured = re.findall(r"'([^']+)'", examples)
     # The three-judge panel includes Haiku in the picker and price comparison.
-    assert len(featured) == len(set(featured)) == 11
+    assert len(featured) == len(set(featured)) == 12
+    assert {"google/gemini-3.1-flash-lite", "google/gemini-3.5-flash-lite"} <= set(featured)
     assert "anthropic/claude-haiku-5-5-low" in featured
     assert "{ id: 'anthropic/claude-haiku-5-5-low', checked: true }" in picker
     assert set(featured) <= set(ids)

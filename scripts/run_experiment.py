@@ -61,7 +61,7 @@ if str(ROOT) not in sys.path:
 from pipeline import experiment as exp  # noqa: E402
 from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
-from pipeline.experiment import focused_training  # noqa: E402
+from pipeline.experiment import focused_training, start_digits, start_empty  # noqa: E402
 from pipeline.experiment import store as exp_store  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
@@ -81,7 +81,7 @@ from pipeline.policy_diff import (  # noqa: E402
     propose_diff,
     reject_proposal,
 )
-from pipeline.providers.kg_label import VERSION as LABEL_ONLY_PROMPT  # noqa: E402
+from pipeline.providers import kg_label  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
 from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
@@ -584,10 +584,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--area", default=MNIST_POLICY_AREA)
     ap.add_argument("--models", required=True,
                     help="Judge panel, comma-separated registry ids (2-5 recommended).")
-    ap.add_argument("--judge-prompt", choices=(DEFAULT_PROMPT_VERSION, LABEL_ONLY_PROMPT),
+    ap.add_argument("--judge-prompt", choices=(DEFAULT_PROMPT_VERSION, *kg_label.VERSIONS),
                     default=DEFAULT_PROMPT_VERSION,
                     help="Prompt for every judging pass. v0.1 keeps evidence and citations. "
-                         "kg-label-v1 asks hosted GenAI judges for labels alone.")
+                         "kg-label-v1 asks for labels alone. kg-brief-v1 adds self-reported "
+                         "confidence and a visual cue of up to 25 tokens.")
     ap.add_argument("--seed", type=int, default=None,
                     help="Master seed for the whole run (default: random, recorded).")
     ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
@@ -912,24 +913,33 @@ def main(argv: list[str] | None = None) -> int:
     area = args.area
     task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
     models = [m.strip() for m in args.models.split(",") if m.strip()]
-    label_only = args.judge_prompt == LABEL_ONLY_PROMPT
-    if label_only:
+    label_only = args.judge_prompt == kg_label.VERSION
+    brief_evidence = args.judge_prompt == kg_label.BRIEF
+    if args.judge_prompt in kg_label.VERSIONS:
         from pipeline.providers.registry import MODEL_REGISTRY
 
-        if area != "Generative_AI" or any(
+        digit_start = area == MNIST_POLICY_AREA and brief_evidence and args.policy_version == "v0.0"
+        if (area != "Generative_AI" and not digit_start) or any(
             m not in MODEL_REGISTRY or MODEL_REGISTRY[m].provider not in {"openai", "anthropic", "gemini"}
             for m in models
         ):
-            print("[experiment] kg-label-v1 requires hosted GenAI judges", file=sys.stderr)
+            print(f"[experiment] {args.judge_prompt} requires hosted GenAI judges or MNIST v0.0 with brief output", file=sys.stderr)
             return 2
-        if args.strategy in {"impurity_focus", "top_gradient"}:
-            print("[experiment] kg-label-v1 does not return node citations or confidence. "
+        if args.strategy == "impurity_focus" or (label_only and args.strategy == "top_gradient"):
+            print(f"[experiment] {args.judge_prompt} lacks evidence for {args.strategy}. "
                   "Use --strategy majority_first or --judge-prompt v0.1.", file=sys.stderr)
             return 2
         if args.label_cache:
-            print("[experiment] kg-label-v1 requires fresh votes. Remove --label-cache.",
+            print(f"[experiment] {args.judge_prompt} requires fresh votes. Remove --label-cache.",
                   file=sys.stderr)
             return 2
+        if live and brief_evidence:
+            try:
+                kg_label.encoding()
+            except (ImportError, OSError, RuntimeError, ValueError):
+                print("[experiment] kg-brief-v1 requires the o200k_base tokenizer. "
+                      "No judge calls made.", file=sys.stderr)
+                return 2
     if not 2 <= len(models) <= 5:
         print("[experiment] judge panel should be 2-5 models", file=sys.stderr)
         if not models:
@@ -1012,6 +1022,24 @@ def main(argv: list[str] | None = None) -> int:
     if not _version_dir(ROOT, base_version, area).is_dir():
         print(f"[experiment] no such policy version: {area}/{base_version}", file=sys.stderr)
         return 2
+
+    cold_start = area in ("Generative_AI", MNIST_POLICY_AREA) and base_version == "v0.0"
+    writer = start_digits if area == MNIST_POLICY_AREA else start_empty
+    if cold_start:
+        seed_dir = _version_dir(ROOT, base_version, area)
+        expected_nodes = start_digits.SEED if area == MNIST_POLICY_AREA else {"GA.root.md": start_empty.ROOT}
+        expected_edges = start_digits.EDGES if area == MNIST_POLICY_AREA else []
+        if (not brief_evidence or not args.single_rule or args.draft_screen != "on"
+                or args.drafter_feedback != "on" or args.drafter_context != "text_and_images"
+                or args.drafter_images != "all" or args.focused_training or args.contrastive_drafter
+                or args.max_anchors < 1 or args.max_aligned_anchors < 1
+                or args.gate_mode != "metric_only" or args.gate_objective != "recall_fpr"
+                or {p.name: p.read_text(encoding="utf-8") for p in seed_dir.glob("*.md")} != expected_nodes
+                or json.loads((seed_dir / "edges.json").read_text(encoding="utf-8")) != expected_edges):
+            print("[experiment] v0.0 requires the unmodified task template, kg-brief-v1, single rule, "
+                  "images, controls, training screens, feedback and the recall/FPR metric gate",
+                  file=sys.stderr)
+            return 2
 
     # ---- optional frozen split plan (tree-vs-graph comparisons). Validated
     # BEFORE any state is written so a bad plan never leaves a run record.
@@ -1145,6 +1173,7 @@ def main(argv: list[str] | None = None) -> int:
         "max_aligned_anchors": args.max_aligned_anchors,
         "max_changes": args.max_changes,
         "single_rule": args.single_rule,
+        "cold_start": cold_start,
         "epsilon": args.epsilon,
         "gate_objective": args.gate_objective,
         "gate_rel_tol": args.gate_rel_tol,
@@ -1690,7 +1719,8 @@ def main(argv: list[str] | None = None) -> int:
                 # rejection. These checks carry no labels or validation cases.
                 previous = decided[-1].get("draft_validation") if decided else None
                 if previous and previous[-1]["errors"]:
-                    gate_context["previous_draft_repairs"] = _draft_repairs(previous[-1]["errors"])
+                    gate_context["previous_draft_repairs"] = (
+                        [writer.REPAIR] if cold_start else _draft_repairs(previous[-1]["errors"]))
                 gated = [c for c in decided if c.get("gate")]
                 if gated:
                     last_gate = gated[-1].get("gate") or {}
@@ -1755,7 +1785,12 @@ def main(argv: list[str] | None = None) -> int:
                 growth_target=growth_target,
                 contrastive_group=cycle["focused_training"] if args.contrastive_drafter else None,
                 label_only=label_only,
+                brief_evidence=brief_evidence,
             )
+            if cold_start:
+                # Keep shared image, vote and feedback assembly, replacing the
+                # old graph's domain examples and Markdown editing contract.
+                messages[0]["content"] = writer.SYSTEM
             if live and not gate_stack_now:
                 from pipeline.drafter_evidence import validate_packet
 
@@ -1763,7 +1798,7 @@ def main(argv: list[str] | None = None) -> int:
                     messages, require_images=with_images, train_ids=train_ids, focus=focus,
                 )
             chat = drafter_chat or exp.fake_drafter_callable(draft_base)
-            if focus is not None or (live and args.contrastive_drafter):
+            if focus is not None or (live and (args.contrastive_drafter or cold_start)):
                 from pipeline.drafter_evidence import guard_drafter_retries
 
                 chat = guard_drafter_retries(chat, messages)
@@ -1851,7 +1886,8 @@ def main(argv: list[str] | None = None) -> int:
                 if not args.single_rule:
                     return _proposal_from_llm_json(text, body_base=draft_base if body_edits else None)
                 try:
-                    files, removed, cycle["rule_focus"] = rule_focus.parse_rule(
+                    parse_one = writer.parse if cold_start else rule_focus.parse_rule
+                    files, removed, cycle["rule_focus"] = parse_one(
                         text, base_dir=draft_base, reserved=(r.sample_id for r in records),
                     )
                 except ValueError as exc:
@@ -1919,7 +1955,7 @@ def main(argv: list[str] | None = None) -> int:
                             "instruction": "The previous edit failed structural validation. "
                                            "Draft a corrected change from the original policy. "
                                            "Return only JSON in the original format.",
-                            "repairs": _draft_repairs(draft_errors),
+                            "repairs": [writer.REPAIR] if cold_start else _draft_repairs(draft_errors),
                         })}]
                         continue
                     if not screen_on:

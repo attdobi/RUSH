@@ -260,7 +260,7 @@ class GeminiClient(LabelClient):
     # ------------------------------------------------------------------
 
     def label(self, request: LabelRequest) -> LabelResponse:
-        if request.prompt_version == kg_label.VERSION:
+        if request.prompt_version in kg_label.VERSIONS:
             return self.batch_label([request])[0]
         prepared = prepare_image_for_labeling(
             request.image_path,
@@ -388,7 +388,7 @@ class GeminiClient(LabelClient):
         """
         if not requests:
             return []
-        compact = requests[0].prompt_version == kg_label.VERSION
+        compact = requests[0].prompt_version in kg_label.VERSIONS
         if len(requests) == 1 and not compact:
             return [self.label(requests[0])]
 
@@ -420,7 +420,7 @@ class GeminiClient(LabelClient):
         if "image_id" not in required:
             item_schema["required"] = ["image_id", *required]
         if compact:
-            kg_label.restrict_schema(item_schema)
+            kg_label.restrict_schema(item_schema, requests[0].prompt_version)
         api_params["config"]["response_schema"] = {
             "type": "object",
             "properties": {"items": {"type": "array", "items": item_schema}},

@@ -18,9 +18,11 @@ def batch_caption(position: int) -> str:
 
 def batch_prompt(ontology, policy, prompt_version=None):
     """Retain the area-specific rubric and describe the same envelope to all judges."""
-    if prompt_version == kg_label.VERSION:
+    if prompt_version in kg_label.VERSIONS:
+        if prompt_version == kg_label.BRIEF:
+            return kg_label.brief_prompt(policy, area=ontology.area)
         if ontology.area != "Generative_AI":
-            raise ValueError(f"{kg_label.VERSION} requires Generative_AI")
+            raise ValueError(f"{prompt_version} requires Generative_AI")
         return kg_label.prompt(policy)
     labels = ", ".join(ontology.l1_classes)
     lines = []
@@ -47,6 +49,8 @@ def batch_prompt(ontology, policy, prompt_version=None):
 
 def validate_group(requests):
     first = requests[0]
+    if first.prompt_version == kg_label.BRIEF:
+        kg_label.encoding()
     if len({r.image_id for r in requests}) != len(requests):
         raise ValueError("Duplicate image ID in request")
     if any((r.model_id, r.area, r.policy_markdown, r.policy_graph_version, r.prompt_version)
@@ -80,9 +84,9 @@ def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, a
                      cache_creation_input_tokens=share(written, idx),
                      request_input_tokens=inputs, cost_usd=None if price is None else price / size)
         item = by_id.get(_image_alias(idx + 1))
-        compact = req.prompt_version == kg_label.VERSION
+        compact = req.prompt_version in kg_label.VERSIONS
         if compact:
-            fields = kg_label.label_fields(item)
+            fields = kg_label.label_fields(item, req.prompt_version)
         else:
             fields = coerce_label_fields(item, ontology) if item is not None else {}
         if fields.get("label") not in ontology.l1_classes:
@@ -96,7 +100,7 @@ def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, a
         results.append(LabelResponse(
             image_id=req.image_id, model_id=req.model_id,
             label=fields["label"], l2_label=fields["l2_label"],
-            justification="" if compact else fields["justification"] or "no justification provided",
+            justification=fields["justification"] or ("" if compact else "no justification provided"),
             confidence=fields["confidence"], difficulty=fields["difficulty"],
             is_boundary=fields["is_boundary"], is_boundary_between=fields["is_boundary_between"],
             policy_citations=fields["policy_citations"], policy_quotes=fields["policy_quotes"],

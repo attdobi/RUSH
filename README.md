@@ -8,9 +8,13 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 ## Which prompt are the judges using?
 
-**Prompt Lab → Judge** compares the actual instructions, votes, false alarms and costs. **Prompt Lab → Drafter** explains the proposals and rejected changes from GenAI runs 14–16. The revised writer is an experimental option.
+**Prompt Lab → Graph** starts with the latest cold start for each dataset. [GenAI run 20](web/cold-wide.json) repeated the test on two batches of 40. The only rule to pass training lost five validation decisions. [MNIST run 14](web/digit-start.json) used the same training schedule with the digit question. Luna led at 193/200. The two proposed boundaries failed validation. Choose a proposed rule for the rechecked scores, or a judge for costs and digit errors. [Results and interpretation](docs/cold-start.md#larger-training-batches).
 
-New GenAI studies use the short KG instruction and one binary label per image. On 200 development images, three-judge recall rose from 70% to 94% with FPR at 1%. The same short prompt scored 91% recall and 3% FPR through the updated worker. The question alone got 95% and 4%. [Review the controls](docs/genai-judge-prompts.md) before attributing changes to policy learning. The graph stayed fixed and the protected benchmark stayed closed.
+**[GenAI cold start · Run 19](docs/cold-start.md)** · [Plot](docs/cold-start.svg) · [Run record](web/cold-start.json). On installations with the verified development split, the GenAI launcher defaults to **Start empty**. It asks the **simple base prompt** with zero rules. Each judge returns a binary label, confidence and a short visual reason capped at 25 stored tokens. The initial panel caught 94 of 100 AI images and flagged 1 of 100 real photos.
+
+**Prompt Lab → Judge** shows the question, recall, false positive rate (FPR), cost and two matched readings of Gemini 3.1 and 3.5 Flash-Lite. **Prompt Lab → Drafter** shows the exact proposed rules, training evidence counts and gate results. The drafter sees up to 10 errors or disagreements and 5 correct examples with images and labels. Each step tests one rule at a time.
+
+Two of nine drafts passed training and neither passed the gate. Using both in a separate diagnostic cut FPR from 2% to 0.5% and recall from 95% to 89%. The graph stayed empty. The [drafter–gate feedback loop](web/drafter-memory.json) pilot tied at 63/64 training decisions with both prompts. No model weights changed. These are development results. The protected benchmark stayed closed. [Earlier fixed-graph controls](docs/genai-judge-prompts.md) remain available.
 
 ## Can a clearer policy help every reader?
 

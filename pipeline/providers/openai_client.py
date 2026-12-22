@@ -201,7 +201,7 @@ class OpenAIClient(LabelClient):
         if not request.model_id.startswith("openai/"):
             return None
         key = f"rush:{request.area}:{request.policy_graph_version}"
-        return f"{key}:{kg_label.VERSION}" if request.prompt_version == kg_label.VERSION else key
+        return f"{key}:{request.prompt_version}" if request.prompt_version in kg_label.VERSIONS else key
 
     def _build_api_params(
         self,
@@ -301,7 +301,7 @@ class OpenAIClient(LabelClient):
     # ------------------------------------------------------------------
 
     def label(self, request: LabelRequest) -> LabelResponse:
-        if request.prompt_version == kg_label.VERSION:
+        if request.prompt_version in kg_label.VERSIONS:
             return self.batch_label([request])[0]
         prepared = prepare_image_for_labeling(
             request.image_path,
@@ -433,7 +433,7 @@ class OpenAIClient(LabelClient):
         """
         if not requests:
             return []
-        compact = requests[0].prompt_version == kg_label.VERSION
+        compact = requests[0].prompt_version in kg_label.VERSIONS
         if len(requests) == 1 and not compact:
             return [self.label(requests[0])]
 

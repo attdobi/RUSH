@@ -286,7 +286,7 @@ class AnthropicClient(LabelClient):
         """One Messages request with the policy once, then ID/image pairs."""
         if not requests:
             return []
-        compact = requests[0].prompt_version == kg_label.VERSION
+        compact = requests[0].prompt_version in kg_label.VERSIONS
         if len(requests) == 1 and not compact:
             return [self.label(requests[0])]
         validate_group(requests)
@@ -312,7 +312,7 @@ class AnthropicClient(LabelClient):
                                        "format": _haiku_format(ontology, grouped=True)}
             if compact:
                 schema = params["output_config"]["format"]["schema"]
-                kg_label.restrict_schema(schema["properties"]["items"]["items"])
+                kg_label.restrict_schema(schema["properties"]["items"]["items"], first.prompt_version)
         attempts = 0
 
         def send():
@@ -352,7 +352,7 @@ class AnthropicClient(LabelClient):
                              cached=cached, written=written)
 
     def label(self, request: LabelRequest) -> LabelResponse:
-        if request.prompt_version == kg_label.VERSION:
+        if request.prompt_version in kg_label.VERSIONS:
             return self.batch_label([request])[0]
         prepared = prepare_image_for_labeling(
             request.image_path,

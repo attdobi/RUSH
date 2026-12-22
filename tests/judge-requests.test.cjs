@@ -41,20 +41,22 @@ test('historical runs never acquire current request limits or inferred calls', (
 });
 
 function launcher(demo = 'genai') {
-  const models = ['openai/luna', 'google/gemini', 'anthropic/claude'];
+  const models = ['openai/gpt-6-luna-low', 'google/gemini-3.5-flash-lite', 'anthropic/claude-haiku-5-5-low'];
+  const options = {};
   const sizes = ['openai', 'google', 'anthropic'].map(requestSize => ({dataset: {requestSize}, value: '10'}));
   const fields = {
     '#experimentTestN': {value: '200', dataset: {}},
     '#experimentGateObjective': {value: 'recall_fpr'},
-    '#experimentStudyBatch': {value: 'custom'},
-    '#experimentStrategy': {value:'majority_first', querySelector: () => ({})},
+    '#experimentStudyBatch': {value: 'custom', dataset: {},
+      options: ['custom', '16', '20', '40'].map(value => ({value}))},
+    '#experimentStrategy': {value:'majority_first', querySelector: key => options[key] ??= {}},
     '#judgePromptVersion': {value:'kg-label-v1', dataset:{}},
 
   };
   const $ = id => fields[id] ??= {checked: false, checkValidity: () => true, valueAsNumber: 3};
   const form = {
     $, models, sizes, panels: {default: [...models]}, selectedPanelModels: () => models, selectedCompressedModels: () => [],
-    activeDemoId: () => demo, describeRoles() {},
+    activeDemoId: () => demo, describeRoles() {}, renderPanelSummary() { form.renderRequestCounts(); },
     document: {querySelectorAll: s => s === '[data-request-size]' ? sizes : []},
   };
   runInNewContext(source.slice(source.indexOf('  function judgeTemplate'), source.indexOf('  function filterPanel'))
@@ -157,9 +159,9 @@ test('MNIST keeps every selected image, even with a stale focused choice', () =>
   assert.match(form.$('#drafterScopeHint').textContent, /every selected example/);
 });
 
-test('neither study preset inherits custom draft settings or opens the benchmark', () => {
+test('no study preset inherits custom draft settings or opens the benchmark', () => {
   const form = draftLauncher('genai');
-  for (const size of [20, 40]) {
+  for (const size of [16, 20, 40]) {
     form.$('#experimentStudyBatch').value = String(size);
     form.syncStudyControls();
     assert.deepEqual({...form.experimentSettings()},
@@ -243,4 +245,112 @@ test('short instructions use fresh votes, respect custom choices and exclude dig
   form.$('#judgePromptVersion').value = 'v0.1';
   assert.equal(form.experimentSettings().judge_prompt,'v0.1');
   assert.equal(launcher('mnist').experimentSettings().judge_prompt,undefined);
+});
+
+test('picker and calculator share GenAI defaults while MNIST retains Flash-Lite 3.1', () => {
+  const catalog = readFileSync(join(__dirname, '..', 'web/run-trigger.js'), 'utf8');
+  for (const [id, flash, run, about] of [['genai', '3.5', 4.95, 5.325], ['mnist', '3.1', 4.275, 4.50]]) {
+    const window = {rushActiveDemo: () => ({id}), addEventListener() {}};
+    runInNewContext(catalog, {window, document: {getElementById() {}}, rushApiOnReady() {}});
+    const {panels, models, estimate, inputTokens} = window.RushCatalog;
+    const expected = ['openai/gpt-6-luna-low', 'anthropic/claude-haiku-5-5-low', `google/gemini-${flash}-flash-lite`];
+    assert.deepEqual([...panels.default], expected);
+    assert.deepEqual([...panels.extended.slice(0, 3)], expected);
+    assert.deepEqual([...models].filter(m => m.checked).map(m => m.id), expected);
+    assert.ok(['3.1', '3.5'].every(v => models.some(m => m.id === `google/gemini-${v}-flash-lite`)));
+    assert.equal(expected.reduce((cost, m) => cost + estimate(m), 0), run);
+    assert.equal(expected.reduce((cost, m) => cost + estimate(m, inputTokens, 450), 0), about);
+  }
+});
+
+test('brief votes support confidence ranking, disallow cached answers and keep the per-run prompt', () => {
+  const html = readFileSync(join(__dirname, '..', 'web/index.html'), 'utf8');
+  const select = html.split('id="judgePromptVersion"')[1].split('</select>')[0];
+  assert.match(select, /value="kg-label-v1" selected/);
+  assert.match(select, /value="kg-brief-v1"/);
+  const form = launcher();
+  const prompt = form.$('#judgePromptVersion');
+  const cache = form.$('#experimentLabelCache');
+  const strategy = form.$('#experimentStrategy');
+  const gradient = strategy.querySelector('[value="top_gradient"]');
+  prompt.value = 'kg-brief-v1';
+  strategy.value = 'top_gradient';
+  cache.checked = true;
+  form.$('#anthropicPromptCache').checked = true;
+  const brief = form.experimentSettings();
+  assert.equal(brief.judge_prompt, 'kg-brief-v1');
+  assert.equal(brief.strategy, 'top_gradient');
+  assert.equal(gradient.disabled, false);
+  assert.equal(brief.label_cache, false);
+  assert.equal(brief.anthropic_prompt_cache, true);
+  assert.equal(cache.checked, false);
+  assert.equal(cache.disabled, true);
+  assert.match(form.$('#judgePromptHint').textContent, /confidence.*25 tokens/);
+  assert.match(scope.studyRecordHtml(brief), /Short KG, label with confidence.*25 tokens/);
+  assert.match(scope.studyRecordHtml({judge_prompt: 'v0.1', area: 'Generative_AI'}), /Detailed/);
+  assert.equal(scope.studyRecordHtml({judge_prompt: 'v0.1', area: 'MNIST_Digits'}), '');
+  assert.doesNotMatch(scope.studyRecordHtml({judge_models: brief.models}), /Short KG|Detailed/);
+  strategy.value = 'impurity_focus';
+  assert.equal(form.experimentSettings().strategy, 'majority_first');
+  form.models[1] = 'google/gemini-3.1-flash-lite';
+  assert.equal(form.experimentSettings().judge_prompt, 'kg-brief-v1');
+  form.models.push('local/test');
+  assert.equal(form.experimentSettings().judge_prompt, 'v0.1');
+  form.models.pop();
+  assert.equal(form.experimentSettings().judge_prompt, 'kg-brief-v1');
+  prompt.value = 'kg-label-v1';
+  strategy.value = 'top_gradient';
+  const labels = form.experimentSettings();
+  assert.equal(labels.judge_prompt, 'kg-label-v1');
+  assert.equal(labels.strategy, 'majority_first');
+  assert.equal(gradient.disabled, true);
+  prompt.value = 'v0.1';
+  assert.equal(form.experimentSettings().judge_prompt, 'v0.1');
+  assert.equal(cache.disabled, false);
+  assert.equal(gradient.disabled, false);
+});
+
+
+test('empty study defaults only on a capable GenAI server and never replaces a manual choice', () => {
+  for (const [demo, schedules, initial] of [
+    ['genai', [16, 20, 40], '16'], ['genai', [20, 40], 'custom'],
+    ['genai', [], 'custom'], ['genai', undefined, 'custom'], ['mnist', [16, 20, 40], 'custom']
+  ]) {
+    const form = launcher(demo);
+    const select = form.$('#experimentStudyBatch');
+    form.setStudySchedules(schedules);
+    assert.equal(select.value, initial);
+    assert.equal(select.options.find(o => o.value === '16').disabled, initial !== '16');
+    assert.equal(form.$('#studySchedule').hidden, demo !== 'genai' || !schedules?.length);
+    select.value = 'custom';
+    form.setStudySchedules([16, 20, 40]);
+    assert.equal(select.value, 'custom');
+  }
+  const delayed = launcher();
+  const field = delayed.$('#experimentStudyBatch');
+  field.dataset.edited = 'true';
+  delayed.setStudySchedules([16, 20, 40]);
+  assert.equal(field.value, 'custom');
+});
+
+test('no rules, votes, rechecks and estimated calls agree with the selected schedule', () => {
+  const form = launcher();
+  const select = form.$('#experimentStudyBatch');
+  form.setStudySchedules([16, 20, 40]);
+  assert.match(form.$('#studyLoopSummary').textContent, /5 batches of 16.*no rules.*v0.0/);
+  assert.match(form.$('#studyJudgeOutput').textContent, /label.*confidence.*25 tokens/);
+  assert.match(form.$('#studyDraftSummary').textContent, /one new rule.*two attempts/);
+  assert.match(form.$('#studyRecheckSummary').textContent, /twice.*original groups/);
+  assert.match(form.$('#studyPassCost').textContent, /240 requests/);
+  select.value = '40';
+  form.setStudySchedules([16, 20, 40]);
+  assert.equal(select.value, '40');
+  assert.match(form.$('#studyLoopSummary').textContent, /2 batches of 40.*v0.1/);
+  assert.match(form.$('#studyJudgeOutput').textContent, /label only/);
+  assert.doesNotMatch(form.$('#studyPassCost').textContent, /240 requests/);
+  select.value = '16';
+  form.$('#experimentAllowSpend').checked = true;
+  form.setStudySchedules([20, 40]);
+  assert.equal(select.value, 'custom');
+  assert.equal(form.$('#experimentAllowSpend').checked, false);
 });

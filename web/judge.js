@@ -30,7 +30,7 @@
   const count = n => Number.isSafeInteger(n) && n >= 0;
   const details = (label, text) => '<details><summary>' + label + '</summary><pre tabindex="0"><code>' + esc(text) + '</code></pre></details>';
   const explanations = {
-    apply: 'The new study prompt explicitly asks the judge to use the graph. It returns just the image ID and label.',
+    apply: 'The short prompt explicitly asks the judge to use the graph. It returns just the image ID and label.',
     plain: 'A single question and two labels. No policy or examples.',
     compact_kg: 'The same question with the full graph attached. The question does not explicitly tell the judge to use the graph.',
     standard: 'The old prompt forbids outside knowledge and requires quotes, a rule ID and a justification. The policy defaults to real when evidence is insufficient.',
@@ -54,7 +54,7 @@
   function render(host, t, data) {
     if (t.schema !== 'rush.judge-prompts/1') throw new Error('Unknown template');
     if (demo === 'mnist') {
-      host.innerHTML = '<h3>Digit judge</h3><p>One digit from 0 to 9 per image. The template marks where the chosen policy goes.</p>' +
+      host.innerHTML = '<h3>Digit judge</h3><p><strong>Simple base prompt · Run 14</strong></p><blockquote>Review the image and return the digit in the image (0–9).</blockquote><p>Each judge returned a digit, confidence and a short visual cue. <a href="#lab-graph">See the exact instructions, proposed rules and confusion matrix →</a></p><h4>Earlier digit policies</h4><p>The template marks where the chosen policy goes.</p>' +
         details('Read the batch instructions',t.mnist.system + '\n\n' + t.mnist.user);
       return;
     }
@@ -74,7 +74,7 @@
           r.correct !== r.caught + 100 - r.false_alarms) throw new Error('Incomplete check');
     }
     const rates = r => `${r.caught}% recall · ${r.false_alarms}% FPR`;
-    host.innerHTML = `<div class="ja-head"><div><span class="ui-kicker">GenAI · Development validation</span>
+    host.innerHTML = `<div class="ja-head"><div><span class="ui-kicker">Earlier GenAI checks · Gemini 3.1 panel</span>
       <h3>What did the judge see?</h3></div>
       <select id="judgeReader" aria-label="Judge">${Object.entries(models).map(([id,label]) => `<option value="${id}">${label}</option>`).join('')}</select></div>
       <p>Same 100 AI images and 100 real photos. Ten images per call on the standard APIs. Select a row to see the instructions and labels.</p>

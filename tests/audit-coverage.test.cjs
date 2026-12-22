@@ -37,6 +37,11 @@ for (const [area, demo] of Object.entries(areas)) {
   const section = index[area];
   test(demo + ' summaries have matching sources', () => {
     const bySource = key => section.summaries.filter(r => r.source === key).flatMap(r => r.ids);
+    for (const [source, name] of [['wide', 'cold-wide'], ['digit', 'digit-start']]) {
+      const record = JSON.parse(read('web/' + name + '.json'));
+      assert.deepEqual(bySource(source), record.area === area
+        ? [record.experiment_id, ...record.passes.map(p => p.run_id)] : []);
+    }
     const check = JSON.parse(read('web/luna-audit.json'));
     assert.deepEqual(bySource('judges'), area === check.area ? [check.release.run_id, ...check.passes.map(r => r.run_id)] : []);
     const controls = apo.runs.filter(r => r.area === area).map(r => r.plain_run_id);

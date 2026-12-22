@@ -200,9 +200,11 @@ def test_launch_original_groups_rejects_incompatible_jobs_at_both_boundaries(lau
 @pytest.mark.parametrize("size", study.SCHEDULES)
 def test_fixed_study_keeps_original_recheck_protocol(launcher, size):
     registry, payload = launcher
-    request = _safety.validate_experiment_payload({**payload, "study_batch_n": size})
+    request = _safety.validate_experiment_payload(
+        {**payload, "models": list(study.PANEL), "study_batch_n": size})
     assert "gate_reask_original_groups" not in request
-    assert "--gate-reask-original-groups" not in registry.start_experiment_job(request)["argv"]
+    argv = registry.start_experiment_job(request)["argv"]
+    assert ("--gate-reask-original-groups" in argv) is (size == study.COLD_BATCH)
     for validate in (_safety.validate_experiment_payload, registry.start_experiment_job):
         with pytest.raises(_safety.APIError) as exc:
             validate({**request, "gate_reask_original_groups": True})

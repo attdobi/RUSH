@@ -339,3 +339,35 @@ Run ids for the grouped rows:
 - **Historical evidence.** [December coverage](web/audit-coverage.json) lists 45 distinct IDs from the study log. Fourteen have full site records, 21 have aggregate summaries, eight are log entries only and two were stopped. Some other checks lack IDs. See each dataset in Results → Findings. The inventory is dated and excludes dry rehearsals.
 - **Built, not merged:** PR 10 (purity growth, forests, the Gemini Decision 2 reader), PR 16 (plain-question baseline and the story), PR 12 (priors note).
 - **Next tests:** compare every policy with the plain question asked of the same reader, and try an area where the label is a local rule (adult or racy content), where a written policy should matter. Then the priors 2x2 in PR 12, more validation images (needs the owner's OK to use about 19,000 unused source images), and a third judge or a tie-break.
+
+
+## Learning a GenAI graph from zero · 21 December 2026
+
+[Study, plots and limits](docs/cold-start.md) · [GenAI development record](web/cold-start.json) · [Matched Gemini checks](web/cold-gemini.json) · [Drafter–gate feedback loop](web/drafter-memory.json) · [Archived KG checks](web/brief-study.json).
+
+The simple base prompt asks one question and returns a label, confidence and a short visible reason. On 100 AI images and 100 real photos it gave 94% recall and 1% FPR by majority vote. In two separate matched readings, Gemini 3.1 Flash-Lite averaged 84.5% recall and 19.5% FPR at $0.0566 per 200. Gemini 3.5 averaged 82% and 9.5% at $0.0582. Keep 3.5 on the panel. Cache reuse varied by pass.
+
+Run 19 started at zero rules. Two of nine drafts passed training and neither passed development validation. Three of five batches started with no panel mistakes to fix. Using both training winners together in a separate replay cut average FPR from 2% to 0.5% and also cut recall from 95% to 89%. No rule was promoted. The feedback pilot scored 63/64 training decisions with either prompt. The protected benchmark stayed closed.
+
+The three legacy comparisons are archived. Runs 17 and 18 stopped early when the study switched to a cold start. Charges for interrupted work are included. All identifiers below are covered in Results → Findings.
+
+| Check | Experiment and worker IDs |
+| --- | --- |
+| Run 19 · Simple base prompt and five rounds of learning | `exp-20261222T025216-d458d7` · `20261222T025216-75b2e24e` · `20261222T025255-f2648e19` · `20261222T025309-d38f0b11` · `20261222T025324-7cc195d7` · `20261222T025334-76cf4b5e` · `20261222T025417-6d8776e6` · `20261222T025453-ca90a1da` · `20261222T025435-665e6e2b` · `20261222T025513-0fd3aa68` · `20261222T025533-b26b8abb` · `20261222T025549-9e56a804` · `20261222T025606-d150752c` · `20261222T025616-c418d6b9` · `20261222T025632-50df36dd` · `20261222T025642-981de5b3` · `20261222T025732-b3105aa2` · `20261222T025757-a7ee1e68` · `20261222T025745-c55c67f5` · `20261222T025811-be93d86c` · `20261222T025823-d96ee3a6` · `20261222T025837-2bd7e7e7` · `20261222T025852-23a97561` · `20261222T025901-7655fb1d` · `20261222T025916-4718405e` · `20261222T025932-b5141d28` |
+| No rules vs two unapproved rules · Two fresh readings | `20261222T030039-70cafe63` · `20261222T030117-f063bb91` · `20261222T030159-42892aa5` · `20261222T030238-15e0fe88` |
+| Simple base prompt · Gemini 3.1 and 3.5 Flash-Lite | `20261222T025632-e450c589` · `20261222T025705-546a1c26` |
+| Drafter–gate feedback loop · Training replay | `20261222T030254-fedb62fe` · `20261222T030311-6dc281c5` · `20261222T030341-22e3c143` · `20261222T030325-b8ec9959` · `20261222T030355-0d12ab94` · `20261222T030409-efda71c3` · `20261222T030439-41943184` · `20261222T030422-58b510a5` |
+| Legacy KG · Prompt and Gemini comparisons | `20261222T023949-2a13c2f4` · `20261222T024023-5db26d19` · `20261222T024042-5a92dc1c` · `20261222T024113-3197075d` · `20261222T024150-701d0914` · `20261222T024228-9b557e96` · `20261222T024311-09ad04bc` · `20261222T024337-b67fdd9d` · `20261222T024258-22803faa` · `20261222T024339-8e141a89` · `20261222T024807-f4d260dc` · `20261222T024839-c4152e7b` |
+| Run 17 · Legacy KG · Stopped early | `exp-20261222T024222-342ad7` · `20261222T024222-eb53dd4e` · `20261222T024310-9427b1f7` · `20261222T024331-64f6e45f` · `20261222T024341-fdf6d8b2` · `20261222T024441-dd7b5e05` · `20261222T024513-01efc099` · `20261222T024457-49cae3d9` · `20261222T024529-2ba52c91` · `20261222T024550-4cc6d14c` · `20261222T024610-a4f83064` · `20261222T024620-d837dcc8` · `20261222T024702-e5b2f2f4` · `20261222T024736-7084a75a` · `20261222T024720-cf80946f` · `20261222T024753-3a4b958b` · `20261222T024811-0ab441d4` · `20261222T024832-6607bc4d` · `20261222T024851-63ccae39` |
+| Run 18 · Legacy KG · Stopped early | `exp-20261222T024546-0cfe3f` · `20261222T024546-607bab5f` · `20261222T024620-4eda4f12` · `20261222T024639-b3799470` · `20261222T024656-38eafcbd` · `20261222T024704-a8fb7fa2` · `20261222T024718-02327f78` · `20261222T024735-7d443f34` · `20261222T024741-c6d117ab` · `20261222T024804-7be35f73` · `20261222T024812-ce909c3b` · `20261222T024839-2360878d` · `20261222T024849-687ab87b` |
+
+## Wider training batches and the first MNIST cold start
+
+GenAI run 20 used the same 80 training images and the same 200 development images as run 19. Training now had two steps of 40. One of three proposals passed training, then lost five decisions on validation. Nothing was added to the graph. Luna caught 76% of AI images with 4% FPR, compared with 98% and 4% for Haiku.
+
+MNIST run 14 used its own 80 training images and 200 validation images. Luna ranked first at 193/200. Both digit rules improved training by one decision. After rechecks the 8 vs 9 rule gained two answers with weak evidence and the 6 vs 8 rule lost two. Both were rejected. The protected benchmark stayed closed in both datasets. See [the full results](docs/cold-start.md).
+
+| Experiment | Experiment and worker IDs |
+| --- | --- |
+| GenAI run 20 · 40 images per training step | `exp-20261222T031108-90a9ed` · `20261222T031109-259877f8` · `20261222T031151-67e7f0f0` · `20261222T031210-62edc92f` · `20261222T031224-6fb978fe` · `20261222T031304-65551b7f` · `20261222T031351-7421298f` · `20261222T031324-eb423615` · `20261222T031411-7a1d7885` · `20261222T031437-fba234be` · `20261222T031455-469eb887` · `20261222T031513-65ea2310` |
+| MNIST run 14 · Start from the digit question | `exp-20261222T031536-3899d2` · `20261222T031536-a9249f1f` · `20261222T031609-53e8fa53` · `20261222T031622-8e6ad5a1` · `20261222T031630-a6f22899` · `20261222T031707-596e4f42` · `20261222T031733-29232d3a` · `20261222T031719-2fc09179` · `20261222T031745-a9f6cd48` · `20261222T031759-efc9142e` · `20261222T031814-a342c8b5` · `20261222T031822-64c0a7aa` · `20261222T031854-0189095e` · `20261222T031922-693c1b25` · `20261222T031908-7c25aef5` · `20261222T031936-16cc13a7` |

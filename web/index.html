@@ -8,42 +8,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r141"></script>
+  <script src="theme.js?v=rush-ui-r142"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="judge.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="findings.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="rule-study.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="kg-growth.css?v=rush-ui-r141" />
-  <link rel="stylesheet" href="focused-batches.css?v=rush-ui-r141" />
-  <script src="demos.js?v=rush-ui-r141"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="judge.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="brief-study.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="findings.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="rule-study.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="kg-growth.css?v=rush-ui-r142" />
+  <link rel="stylesheet" href="focused-batches.css?v=rush-ui-r142" />
+  <script src="demos.js?v=rush-ui-r142"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -105,14 +106,15 @@
           <div id="studySchedule" class="run-controls experiment-config-row" hidden>
             <label><span class="field-label">GenAI experiment</span>
               <select id="experimentStudyBatch" aria-describedby="studyScheduleHint" autocomplete="off">
+                <option value="16" hidden disabled>Start empty · 5 batches of 16</option>
+                <option value="20">Starting KG · 4 batches of 20</option>
+                <option value="40">Starting KG · 2 batches of 40</option>
                 <option value="custom" selected>Custom settings</option>
-                <option value="20">Study · 4 batches of 20</option>
-                <option value="40">Study · 2 batches of 40</option>
               </select>
             </label>
-            <p id="studyScheduleHint" class="gate-note">Each study runs one schedule on the same 80 training images in the same order. Choose custom settings to edit the panel and gate.</p>
+            <p id="studyScheduleHint" class="gate-note">Each study uses the same 80 training images in the same order. Choose custom settings to change the judges or gate.</p>
           </div>
-          <p class="gate-note" data-study-fixed hidden><strong>Three judges · up to 10 images per API request.</strong> GPT-6 Luna (low), Gemini 3.1 Flash-Lite and Claude Haiku 5.5 (low) each review the full set. That’s 20 requests per judge for 200 validation images. Each request includes the policy once and asks for a label only. <a href="#lab-prompt">See the judge prompt</a>. Prompt caching is enabled. Saved answers are never reused.</p>
+          <p class="gate-note" data-study-fixed hidden><strong>Three judges · up to 10 images per request.</strong> GPT-6 Luna (low), Gemini 3.5 Flash-Lite and Claude Haiku 5.5 (low) each review every image. <span id="studyJudgeOutput"></span> <a href="#lab-prompt">See judge prompts</a></p>
           <fieldset class="model-picker compact-model-picker" aria-label="Judge panel" data-study-custom>
             <legend>Choose judges</legend>
             <div class="panel-presets">
@@ -150,8 +152,9 @@
           <div data-study-custom>
             <div id="judgePromptSettings" class="run-controls experiment-config-row" hidden>
               <label><span class="field-label">Judge prompt</span>
-                <select id="judgePromptVersion" autocomplete="off">
-                  <option value="kg-label-v1" selected>Short · label only</option>
+                <select id="judgePromptVersion" autocomplete="off" aria-describedby="judgePromptHint">
+                  <option value="kg-label-v1" selected>Short KG · label only</option>
+                  <option value="kg-brief-v1">Short KG · confidence and reason</option>
                   <option value="v0.1">Detailed · rules and reasons</option>
                 </select>
               </label>
@@ -186,7 +189,7 @@
               <p class="config-note" data-study-custom>Set the number of iterations, the sample sizes and the seed.</p>
             </div>
           </div>
-          <p class="gate-note" data-study-fixed hidden role="status"><strong id="studyLoopSummary"></strong> Both schedules start from knowledge graph v0.1 with seed 42 and use the same 200 validation images. The benchmark stays closed.</p>
+          <p class="gate-note" data-study-fixed hidden role="status"><strong id="studyLoopSummary"></strong> Seed 42 fixes the order. Each candidate that passes training is checked on the same 200 separate development images. The benchmark stays closed.</p>
           <div class="run-controls experiment-config-row" role="group" aria-label="Loop parameters" data-study-custom>
             <span class="experiment-group-label">Loop</span>
             <div class="run-fields">
@@ -207,8 +210,8 @@
             </div>
           </div>
           <div class="gate-notes" data-study-fixed hidden>
-            <p class="gate-note"><strong>Drafter.</strong> GPT-6.3 Astra (medium) reviews images and votes, prioritizing majority errors. It sees up to 10 mistakes or disagreements and 5 correct examples, then proposes one edit to a single file.</p>
-            <p class="gate-note"><strong>Recall and false positive rate (FPR).</strong> One rate must improve. Each allows 3 percentage points of regression or one image, whichever is larger. The rule checks the current and starting policies and rechecks changed answers. No critic can override it.</p>
+            <p class="gate-note"><strong>Drafter.</strong> GPT-6.3 Astra (medium) reviews images and votes for up to 10 mistakes or disagreements and 5 correct examples. Majority errors come first. <span id="studyDraftSummary"></span> <a href="#lab-drafter">Inspect the drafter</a></p>
+            <p class="gate-note"><strong>Recall and false positive rate (FPR).</strong> One rate must improve. Each allows 3 percentage points of regression or one image, whichever is larger. The gate compares the candidate with the current and starting policies. <span id="studyRecheckSummary"></span> Only metrics decide.</p>
             <p class="gate-note">An F1 gain can hide a rising FPR and lead to wrongful removals in trust and safety. Cost and latency are reported separately. <a href="#about-gate">How the gate works</a></p>
           </div>
           <div class="run-folds" data-study-custom>
@@ -435,6 +438,7 @@
               <p class="config-note">A live run calls the selected models and can incur charges. No model is called until you start the run.</p>
             </div>
           </div>
+          <p class="gate-note" data-study-fixed hidden><strong>Cost per validation pass.</strong> The three judges make 60 requests for 200 images. <span id="studyPassCost"></span> Training, drafting, rechecks and retries cost extra. Prompt caching is enabled. Saved answers are never reused.</p>
           <p class="config-note" id="fableNote" hidden>Claude Fable 5.2 has special data retention terms. <a class="inline-link" href="https://platform.claude.com/docs/en/manage-claude/api-and-data-retention" target="_blank" rel="noopener">Check the terms ↗</a> before sending any examples.</p>
           <div class="run-controls experiment-config-row experiment-start-row" role="group" aria-label="Start">
             <span class="experiment-group-label">Run</span>
@@ -680,41 +684,44 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r141"></script>
-  <script src="genai-sampler.js?v=rush-ui-r141"></script>
-  <script src="app.js?v=rush-ui-r141"></script>
-  <script src="run-trigger.js?v=rush-ui-r141"></script>
-  <script src="digit-matrix.js?v=rush-ui-r141"></script>
-  <script src="rate-axes.js?v=rush-ui-r141"></script>
-  <script src="experiment.js?v=rush-ui-r141"></script>
-  <script src="summary.js?v=rush-ui-r141"></script>
-  <script src="adjudicate.js?v=rush-ui-r141"></script>
-  <script src="benchmarks.js?v=rush-ui-r141"></script>
-  <script src="findings.js?v=rush-ui-r141"></script>
-  <script src="decisions-audit.js?v=rush-ui-r141"></script>
-  <script src="apo-comparison.js?v=rush-ui-r141"></script>
-  <script src="kg-schedules.js?v=rush-ui-r141"></script>
-  <script src="repeatability.js?v=rush-ui-r141"></script>
-  <script src="anchor-study.js?v=rush-ui-r141"></script>
-  <script src="rule-study.js?v=rush-ui-r141"></script>
-  <script src="kg-growth.js?v=rush-ui-r141"></script>
-  <script src="focused-batches.js?v=rush-ui-r141"></script>
-  <script src="reference.js?v=rush-ui-r141"></script>
-  <script src="loop-hero.js?v=rush-ui-r141"></script>
-  <script src="about.js?v=rush-ui-r141"></script>
-  <script src="provenance.js?v=rush-ui-r141"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r141"></script>
-  <script src="graph-path.js?v=rush-ui-r141"></script>
-  <script src="policy-graph.js?v=rush-ui-r141"></script>
-  <script src="graph-explorer.js?v=rush-ui-r141"></script>
-  <script src="tree-view.js?v=rush-ui-r141"></script>
-  <script src="tree-audit.js?v=rush-ui-r141"></script>
-  <script src="drafter.js?v=rush-ui-r141"></script>
-  <script src="judge.js?v=rush-ui-r141"></script>
-  <script src="lab.js?v=rush-ui-r141"></script>
-  <script src="audit.js?v=rush-ui-r141"></script>
-  <script src="decision-tree.js?v=rush-ui-r141"></script>
-  <script src="prompt-lab.js?v=rush-ui-r141"></script>
-  <script src="justifications.js?v=rush-ui-r141"></script>
+  <script src="shell.js?v=rush-ui-r142"></script>
+  <script src="genai-sampler.js?v=rush-ui-r142"></script>
+  <script src="app.js?v=rush-ui-r142"></script>
+  <script src="run-trigger.js?v=rush-ui-r142"></script>
+  <script src="digit-matrix.js?v=rush-ui-r142"></script>
+  <script src="rate-axes.js?v=rush-ui-r142"></script>
+  <script src="experiment.js?v=rush-ui-r142"></script>
+  <script src="summary.js?v=rush-ui-r142"></script>
+  <script src="adjudicate.js?v=rush-ui-r142"></script>
+  <script src="benchmarks.js?v=rush-ui-r142"></script>
+  <script src="findings.js?v=rush-ui-r142"></script>
+  <script src="decisions-audit.js?v=rush-ui-r142"></script>
+  <script src="apo-comparison.js?v=rush-ui-r142"></script>
+  <script src="kg-schedules.js?v=rush-ui-r142"></script>
+  <script src="repeatability.js?v=rush-ui-r142"></script>
+  <script src="anchor-study.js?v=rush-ui-r142"></script>
+  <script src="rule-study.js?v=rush-ui-r142"></script>
+  <script src="kg-growth.js?v=rush-ui-r142"></script>
+  <script src="focused-batches.js?v=rush-ui-r142"></script>
+  <script src="reference.js?v=rush-ui-r142"></script>
+  <script src="loop-hero.js?v=rush-ui-r142"></script>
+  <script src="about.js?v=rush-ui-r142"></script>
+  <script src="provenance.js?v=rush-ui-r142"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r142"></script>
+  <script src="graph-path.js?v=rush-ui-r142"></script>
+  <script src="policy-graph.js?v=rush-ui-r142"></script>
+  <script src="graph-explorer.js?v=rush-ui-r142"></script>
+  <script src="tree-view.js?v=rush-ui-r142"></script>
+  <script src="tree-audit.js?v=rush-ui-r142"></script>
+  <script src="drafter-memory.js?v=rush-ui-r142"></script>
+  <script src="drafter.js?v=rush-ui-r142"></script>
+  <script src="judge.js?v=rush-ui-r142"></script>
+  <script src="cold-graph.js?v=rush-ui-r142"></script>
+  <script src="brief-study.js?v=rush-ui-r142"></script>
+  <script src="lab.js?v=rush-ui-r142"></script>
+  <script src="audit.js?v=rush-ui-r142"></script>
+  <script src="decision-tree.js?v=rush-ui-r142"></script>
+  <script src="prompt-lab.js?v=rush-ui-r142"></script>
+  <script src="justifications.js?v=rush-ui-r142"></script>
 </body>
 </html>

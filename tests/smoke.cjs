@@ -83,7 +83,7 @@ async function testScreen(browser, width, height) {
     await at(name === 'lab' ? 'body.view-lab #policyEvolution' : 'body.view-' + name + ' section[data-view="' + name + '"]').waitFor();
     assert.equal(await choice.getAttribute('aria-pressed'), 'true');
     assert.equal(await at('#resultsNav').isVisible(), under, 'The results row shows on the results pages only');
-    const target = {findings:'#findingsContent .fx-exp', summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'.model-select-input:checked', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
+    const target = {findings:'#findingsContent .fx-exp', summary:'#summaryTable > *', adjudicate:'#adjudicateSummary > *', benchmarks:'#benchmarksTable > *', loop:'#experimentStudyBatch:visible, .model-select-input:checked:visible', lab:'#policyGraphSvg g.policy-node', about:'.demo-action'}[name];
     await at(target).first().waitFor();
     await fit(name);
   };
@@ -145,13 +145,15 @@ async function testScreen(browser, width, height) {
     await go('/?demo=genai#about-prices');
     await at('#input-size').waitFor();
     const picks = await at('.prices tbody code').allTextContents();
-    const core = ['anthropic/claude-haiku-5-5-low','google/gemini-3.1-flash-lite','openai/gpt-6-luna-low'];
+    const core = ['anthropic/claude-haiku-5-5-low','google/gemini-3.5-flash-lite','openai/gpt-6-luna-low'];
+    const digitPanel = ['anthropic/claude-haiku-5-5-low','google/gemini-3.1-flash-lite','openai/gpt-6-luna-low'];
     const extended = [...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort();
     const frontier = ['anthropic/claude-opus-5-5-medium','google/gemini-4-carbon-medium','openai/gpt-6.3-astra-medium'];
     assert.deepEqual((await at('.prices tbody tr.is-pick code').allTextContents()).sort(), core);
     assert.equal(picks.length, 13);
+    assert.ok(picks.includes('google/gemini-3.1-flash-lite'));
     assert.ok(picks.every(id => !id.includes('gpt-5') && !id.includes('local/') && (id.endsWith('-flash-lite') || !id.includes('gemini-3'))));
-    assert.equal(await at('#panel-cost strong').textContent(), '$4.50');
+    assert.equal(await at('#panel-cost strong').textContent(), '$5.325');
     await shot('picks');
     for (const [preset,expected] of [['default',core],['extended',extended],['frontier',frontier]]) {
       await at('#selection').selectOption(preset);
@@ -171,7 +173,7 @@ async function testScreen(browser, width, height) {
     await shot('prices');
     await at('#cost-reset').click();
     assert.deepEqual(await values(), defaults);
-    assert.equal(await at('#panel-cost strong').textContent(), '$4.50');
+    assert.equal(await at('#panel-cost strong').textContent(), '$5.325');
     await go('/web/?demo=genai#about-knobs');
     await at('#about-parameters[open] #about-knobs').waitFor();
     await fit('parameters');
@@ -184,13 +186,34 @@ async function testScreen(browser, width, height) {
     await fit('stove comparison');
     await view('loop');
     await spendOff();
+    if (!(await at('#studySchedule').isHidden())) {
+      if (await at('#experimentStudyBatch option[value="16"]').isEnabled()) {
+        assert.equal(await at('#experimentStudyBatch').inputValue(), '16');
+        assert.match(await at('#studyLoopSummary').innerText(), /no rules/);
+        assert.match(await at('#studyJudgeOutput').innerText(), /confidence.*25 tokens/);
+        assert.match(await at('#studyRecheckSummary').innerText(), /original groups/);
+        await fit('cold launch settings');
+        await shot('cold-settings');
+      }
+      await at('#experimentStudyBatch').selectOption('custom');
+    }
     const selected = await checks(false);
     assert.deepEqual(selected,core);
     assert.equal(await at('#judgePromptVersion').inputValue(), 'kg-label-v1');
     assert.ok(await at('#judgePromptVersion').isEnabled());
+    assert.match(await at('#panelAdvice').textContent(), /Gemini 3\.5 Flash-Lite/);
+    assert.ok(await at('#experimentLabelCache').isDisabled());
+    await at('#judgePromptVersion').selectOption('kg-brief-v1');
+    assert.match(await at('#judgePromptHint').textContent(), /confidence.*25 tokens/);
+    assert.ok(await at('#experimentLabelCache').isDisabled());
+    assert.equal(await at('#experimentStrategy option[value="top_gradient"]').evaluate(o => o.disabled), false);
+    await fit('short KG prompt with confidence');
+    await spendOff();
+    await at('#judgePromptVersion').selectOption('kg-label-v1');
+    assert.equal(await at('#experimentStrategy option[value="top_gradient"]').evaluate(o => o.disabled), true);
     assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.2-sol-medium');
     assert.equal(await at('#experimentGateModel').inputValue(),'metric_only');
-    assert.equal(await at('#panelEstimate').textContent(),'3 selected · $4.275 per 1,000 items');
+    assert.equal(await at('#panelEstimate').textContent(),'3 selected · $4.95 per 1,000 items');
     assert.equal(await at('#resetPanel small').textContent(),'3 judges');
     assert.equal(await at('#judgeFilter').inputValue(), 'selected');
     assert.deepEqual(await checks(true), selected, 'Selected-only filter should hide unchecked judges');
@@ -261,7 +284,7 @@ async function testScreen(browser, width, height) {
     console.log(width, cost, 'reset, parameters, filters and text restriction passed. Hosted preset', hosted);
     await at('#resetPanel').click();
     assert.deepEqual(await checks(false), selected);
-    assert.equal(await at('#panelEstimate').textContent(),'3 selected · $4.275 per 1,000 items');
+    assert.equal(await at('#panelEstimate').textContent(),'3 selected · $4.95 per 1,000 items');
     await spendOff();
     // Prompt lab: the policy graph controls, the decision tree, the version history and the
     // compiled policy text. They only read, and never start a run.
@@ -269,6 +292,16 @@ async function testScreen(browser, width, height) {
     assert.ok(await at('#experiment .lab-teaser').isVisible());
     await view('lab');
     assert.equal(await at('#run-judges').isVisible(), false);
+    await at('#coldGraph[data-ready="true"]').waitFor();
+    assert.equal(await at('#cgRun').inputValue(), '0');
+    assert.match(await at('#coldGraph .cg-root').textContent(), /Is this image AI-generated/);
+    assert.equal(await at('#coldGraph [data-node]').count(), 3);
+    await at('#coldGraph [data-node="0"]').click();
+    assert.match(await at('#cgDetail').textContent(), /Step 1, draft 1/);
+    await at('#cgRun').selectOption('1');
+    assert.equal(await at('#coldGraph [data-node]').count(), 9);
+    await at('#cgRun').selectOption('0');
+    await fit('Cold-start graph');
     await shot('lab');
     await at('#policyGraphSearch').fill('root');
     assert.match(await at('#policyGraphSearchCount').textContent(), /guidelines? match/);
@@ -388,6 +421,22 @@ async function testScreen(browser, width, height) {
     await fit('version history');
     await at('#policyMode [data-policy-mode="drafter"]').click();
     await at('#lab-drafter[data-ready="true"]').waitFor();
+    assert.equal(await at('#draftStudy').inputValue(), '20');
+    assert.equal(await at('#draftSteps button').count(), 2);
+    assert.equal(await at('#draftMemory').count(), 0);
+    await at('#draftStudy').selectOption('19');
+    assert.equal(await at('#draftSteps button').count(), 5);
+    assert.equal(await at('#draftStudy').inputValue(), '19');
+    await at('#draftMemory[data-ready=true]').waitFor();
+    await at('#draftMemoryStep').selectOption('3');
+    assert.ok((await at('.draft-memory-instructions code').first().textContent()).length > 100);
+    assert.match(await at('#draftCold code').textContent(), /confident mistakes/);
+    await fit('cold start and feedback');
+    await at('#draftStudy').selectOption('18');
+    assert.equal(await at('#draftSteps button').count(), 4);
+    await at('#draftStudy').selectOption('17');
+    assert.equal(await at('#draftSteps button').count(), 2);
+    await at('#draftStudy').selectOption('16');
     assert.equal(await at('#draftStudy').inputValue(), '16');
     assert.match(await at('#draftRecord').textContent(), /Waxy skin/);
     assert.match(await at('#draftRecord').textContent(), /76% → 74%/);
@@ -402,6 +451,20 @@ async function testScreen(browser, width, height) {
     await fit('drafter original instructions');
     await at('#policyMode [data-policy-mode="prompt"]').click();
     await at('#judgeAudit[data-ready="true"]').waitFor();
+    await at('#briefStudy[data-ready=true]').waitFor();
+    assert.match(await at('#coldVersions').innerText(), /84.5%/);
+    assert.match(await at('#coldVersions').innerText(), /19.5%/);
+    assert.match(await at('#coldVersions').innerText(), /0.0566/);
+    assert.match(await at('#coldProjection').innerText(), /198 false alarms/);
+    await at('#briefStudy').evaluate(n => window.scrollBy(0, n.getBoundingClientRect().top - 70));
+    await page.waitForTimeout(350);
+    await shot('cold');
+    await at('#coldSteps [data-step="2"]').click();
+    assert.match(await at('#coldDetail').innerText(), /16\/16/);
+    await at('#coldJudge').selectOption('openai/gpt-6-luna-low');
+    await at('#coldShare').selectOption('5');
+    assert.doesNotMatch(await at('#briefStudy').innerText(), /undefined|NaN/);
+    await fit('cold comparisons');
     const judge = at('#judgeAudit');
     assert.match(await judge.innerText(), /174 \/ 200 right/);
     await page.waitForTimeout(350);
@@ -677,6 +740,11 @@ async function testScreen(browser, width, height) {
     assert.match(await at('.fx-method').textContent(), /196 of 200/);
     await fit('MNIST methods');
     await shot('mnist-findings');
+    await view('loop');
+    assert.deepEqual(await checks(false), digitPanel);
+    assert.match(await at('#panelAdvice').textContent(), /Gemini 3\.1 Flash-Lite/);
+    assert.equal(await at('#judgePromptSettings').isVisible(), false);
+    await spendOff();
     console.log(width, 'views passed, optional history files absent', missing.size);
     assert.deepEqual([...problems], []);
   } catch (error) {
