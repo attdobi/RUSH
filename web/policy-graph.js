@@ -76,7 +76,7 @@
     return typeof window.rushActiveDemo === 'function' ? window.rushActiveDemo() : null;
   }
   function isMnistDemo() {
-    return activeDemo()?.id === 'mnist';
+    return policyGraphArea() === 'MNIST_Digits';
   }
   function policyGraphArea() {
     return activeDemo()?.policyGraph?.area || 'Generative_AI';
@@ -147,7 +147,7 @@
     const id = String(node.id || '');
     const type = String(node.node_type || '').toLowerCase();
     const polarity = String(node.polarity || '').toLowerCase();
-    if (type === 'root' || id === 'GA.root' || id === 'MD.root') return 'root';
+    if (type === 'root' || id.endsWith('.root')) return 'root';
     if (id.startsWith('MD.digit.') || type === 'digit_class') return 'positive';
     if (id.includes('.boundary.') || type === 'boundary') return 'boundary';
     if (id.includes('.exception.') || type === 'exception') return 'exception';
@@ -187,8 +187,7 @@
   function linkClass(edge) {
     const type = String(edge.type || edge.edge_type || '').toLowerCase();
     if (type === 'confused_with') return 'confused-with';
-    if (edge.sourceId === 'GA.root' || edge.targetId === 'GA.root') return 'root-link';
-    if (edge.sourceId === 'MD.root' || edge.targetId === 'MD.root') return 'root-link';
+    if ([edge.sourceId, edge.targetId].some(id => String(id).endsWith('.root'))) return 'root-link';
     return familyOf(edge.sourceId) === familyOf(edge.targetId) ? 'same-family' : 'cross-family';
   }
 
@@ -1409,7 +1408,7 @@
   function updateChrome(payload, model) {
     const v = view;
     // A guideline title can still contain its seed version after several edits.
-    qs('#policyGraphTitle').textContent = isMnistDemo() ? 'MNIST digit rules' : 'GenAI image rules';
+    qs('#policyGraphTitle').textContent = { MNIST_Digits: 'MNIST digit rules', Flagged_Digits: 'Rules for flagging digits' }[policyGraphArea()] || 'GenAI image rules';
     // The hint about node keys only applies where the nodes show keys instead of titles.
     qs('#policyGraphBlurb').textContent = model.compact
       ? (isMnistDemo() ? 'Tap a digit to read its rule. R opens the main rule.'

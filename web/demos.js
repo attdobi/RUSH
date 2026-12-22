@@ -129,3 +129,21 @@ window.rushActiveDemo = function rushActiveDemo() {
 
 // Resolve the id once at load so consumers can rely on window.RUSH_ACTIVE_DEMO.
 window.rushResolveActiveDemoId();
+
+// The hidden-rule test shows the same digit images but asks another question: should this digit be
+// flagged? Its runs have their own policy area and open on the digits page with &task=flag.
+(() => {
+  let task = null;
+  try { task = new URLSearchParams(window.location.search).get('task'); } catch (error) { /* keep the digits */ }
+  if (task !== 'flag' || window.RUSH_ACTIVE_DEMO !== 'mnist') return;
+  Object.assign(window.RUSH_DEMOS.mnist, {
+    task: 'flag', title: 'Hidden-rule test on digits', kind: 'binary',
+    classes: ['flag', 'no_flag'], positiveClass: 'flag',
+    policyGraph: { area: 'Flagged_Digits', version: 'v0.0', rootId: 'FD.root', path: 'policy-graph/Flagged_Digits/v0.0' }
+  });
+})();
+
+// The part of an address that opens a run of this policy area.
+window.rushAreaQuery = function rushAreaQuery(area) {
+  return { MNIST_Digits: 'demo=mnist', Flagged_Digits: 'demo=mnist&task=flag' }[area] || 'demo=genai';
+};

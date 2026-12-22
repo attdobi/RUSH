@@ -6,7 +6,7 @@
   const host = document.getElementById('allRuns');
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai', 'mnist'].includes(demo)) return;
-  const area = demo === 'mnist' ? 'MNIST_Digits' : 'Generative_AI';
+  const area = window.rushActiveDemo().policyGraph.area;
   const src = new URL(document.currentScript.src);
   const published = fetch(new URL('study-runs.json' + src.search, src), { mode: 'same-origin' })
     .then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -63,7 +63,7 @@
         : `${plural(rounds ?? 0, 'round')}${e.batch_n ? `, ${e.batch_n} training images each` : ''}`,
       result: '', kept: e.n_accepted ?? 0, trained: !forest, keptWord: 'split', spend: null,
       record: `/api/tree-${forest ? 'forests' : 'experiments'}/`,
-      link: `<a href="?demo=${demo}&amp;tree=${encodeURIComponent(id)}#policy-tree">Open in the tree view →</a>`
+      link: `<a href="?${esc(window.rushAreaQuery(area))}&amp;tree=${encodeURIComponent(id)}#policy-tree">Open in the tree view →</a>`
     };
   }
   // A study reads both datasets. Each list shows the part that belongs to it.

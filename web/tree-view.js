@@ -53,6 +53,7 @@
         Q('Is there a horizontal bar across the top?',
           Q('Does a long diagonal fall from the right end of that bar?', L('7'), L('5')),
           Q('Does the digit end in a flat base line?', L('2'), L('3'))))),
+    Flagged_Digits: Q('Does the digit contain a closed loop?', L('flag'), L('no_flag')),
     Generative_AI: Q('Is any text in the image garbled or built from letter-like shapes?',
       L('gen_ai'),
       Q('Do hands, teeth or eyes show errors, such as extra fingers or mismatched pupils?',
@@ -63,7 +64,9 @@
   };
   const LABEL_NAMES = {
     gen_ai: ['AI-generated', 'AI'],
-    not_gen_ai: ['Not AI-generated', 'Not AI']
+    not_gen_ai: ['Not AI-generated', 'Not AI'],
+    flag: ['Flag', 'Flag'],
+    no_flag: ['Do not flag', 'No flag']
   };
 
   const state = {
@@ -771,7 +774,7 @@
   }
 
   function datasetName() {
-    return area() === 'MNIST_Digits' ? 'MNIST' : 'GenAI images';
+    return { MNIST_Digits: 'MNIST', Flagged_Digits: 'Digits, hidden rule' }[area()] || 'GenAI images';
   }
 
   function isStartingTree(version) {

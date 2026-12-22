@@ -1,17 +1,17 @@
 // Run page: studies agreed in advance. The server owns every setting (scripts/studies.json), so the
-// page only names a study, states its cap and shows what came back. GET /api/studies returns
-// {running, studies, records}. Every step links to its record. A direct reading has no page of its
-// own, so GET /api/studies/readings/<id> lists its answers here, wrong ones first.
+// page only names a study, states its limit and shows what came back. GET /api/studies returns
+// {running, day, studies, records}. Every step links to its record. A direct reading and a final
+// reading have no page of their own, so their answers open here (study-readings.js).
 (() => {
   'use strict';
   const host = document.getElementById('agreedStudies');
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai', 'mnist'].includes(demo)) return;
   const POLL_MS = 6000, PAGE = 40;
-  const AREAS = { Generative_AI: 'GenAI images', MNIST_Digits: 'MNIST digits' };
-  const here = demo === 'mnist' ? 'MNIST_Digits' : 'Generative_AI';
+  const AREAS = { Generative_AI: 'GenAI images', MNIST_Digits: 'MNIST digits', Flagged_Digits: 'Digits, hidden rule' };
+  const here = window.rushActiveDemo().policyGraph.area;
   const STOPPED = {
-    canceled: 'Canceled', cost_cap: 'Stopped at its spending cap', step_failed: 'Stopped, a step failed',
+    canceled: 'Canceled', cost_cap: 'Stopped at its spending limit', step_failed: 'Stopped, a step failed',
     worker_ended: 'Ended early'
   };
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
@@ -21,7 +21,7 @@
   const pct = (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(1))}%` : '—');
   const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const clock = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const label = (value) => ({ gen_ai: 'AI', not_gen_ai: 'Photo' }[value] || value);
+  const label = (value) => ({ gen_ai: 'AI', not_gen_ai: 'Photo', flag: 'Flag', no_flag: 'No flag' }[value] || value);
   const count = (n) => Number(n).toLocaleString('en-US');
   let data = null, message = '', timer = 0, starting = false;
   // The direct reading on screen: {id, study, run, error, every, shown}.
@@ -42,28 +42,43 @@
         <ol>${study.steps.map((step) => `<li>${esc(step)}</li>`).join('')}</ol></div>
       <div class="study-start">
         <p>${study.resume ? 'The last run stopped early. Its finished steps keep their results.'
-          : `About ${dollars(study.estimate_usd)}. It stops at ${dollars(study.cap_usd)}.`}</p>
+          : `About ${dollars(study.estimate_usd)}. It stops ${limit(study.cap_usd)}.`}</p>
         ${note ? `<p>${note}</p>` : `${study.resume ? startButton(study, 'Continue', study.resume) : ''}${startButton(study, study.resume ? 'Start again' : 'Start')}`}
       </div></article>`;
   }
 
+  // The day's limit covers every paid call on this server. A smaller cap belongs to the study itself.
+  const daily = (cap) => Boolean(data.day) && cap >= data.day.limit_usd;
+  const limit = (cap) => (daily(cap) ? `if the day’s spending reaches ${dollars(cap)}` : `at ${dollars(cap)}`);
+
   // Going on with a stopped run spends what is left of its cap.
   function startButton(study, word, resume = null) {
+    const amount = daily(study.cap_usd) ? (resume ? '' : `, about ${dollars(study.estimate_usd)}`)
+      : `, up to ${dollars(resume ? resume.left_usd : study.cap_usd)}`;
     return `<button type="button" class="ui-btn${resume || !study.resume ? ' ui-btn--primary' : ''}" data-start-study="${esc(study.id)}"${
-      resume ? ` data-resume="${esc(resume.study_id)}"` : ''}${starting ? ' disabled' : ''}>${word}, up to ${dollars(resume ? resume.left_usd : study.cap_usd)}</button>`;
+      resume ? ` data-resume="${esc(resume.study_id)}"` : ''}${starting ? ' disabled' : ''}>${word}${amount}</button>`;
   }
 
-  function resultsHtml(record) {
-    const areas = [...new Set((record.results || []).map((r) => r.area))].sort((a, b) => (b === here) - (a === here));
-    return areas.map((area) => {
-      // A reader's second reading sits under its first.
-      const found = record.results.filter((r) => r.area === area);
-      const order = [...new Set(found.map((r) => `${r.policy}|${r.reader}`))];
-      const rank = (r) => order.indexOf(`${r.policy}|${r.reader}`);
+  function dayHtml() {
+    if (!data.day) return '';
+    const { spent_usd: spent, limit_usd: most } = data.day;
+    return `<div class="study-day"><p><b>${window.rushSpend.money(spent, 1)}</b> spent today of the ${dollars(most)} daily limit for all paid calls.</p>
+      <span class="spend-bar" aria-hidden="true"><i style="width:${Math.min(100, (spent / most) * 100).toFixed(1)}%"></i></span></div>`;
+  }
+
+  // One table per dataset and image set. The final images, read once, come first.
+  function resultsHtml(results) {
+    const sets = [...new Set(results.map((r) => `${r.area}|${r.images || 'validation'}`))].map((key) => key.split('|'))
+      .sort(([a, x], [b, y]) => (b === here) - (a === here) || (y === 'final') - (x === 'final'));
+    return sets.map(([area, images]) => {
+      // Policies of one reader sit together, and a second reading sits under its first.
+      const found = results.filter((r) => r.area === area && (r.images || 'validation') === images);
+      const readers = [...new Set(found.map((r) => r.reader))], policies = [...new Set(found.map((r) => r.policy))];
+      const rank = (r) => readers.indexOf(r.reader) * policies.length + policies.indexOf(r.policy);
       const rows = [...found].sort((a, b) => rank(a) - rank(b) || a.reading - b.reading);
-      const several = new Set(rows.map((r) => r.policy)).size > 1;
+      const several = policies.length > 1;
       const again = rows.some((r) => Number.isInteger(r.changed));
-      return `<div class="study-table"><table><caption>${esc(AREAS[area] || area)} · ${rows[0].n.toLocaleString('en-US')} validation images</caption>
+      return `<div class="study-table"><table><caption>${esc(AREAS[area] || area)} · ${count(rows[0].n)} ${esc(images)} images</caption>
         <thead><tr><th scope="col">Reader</th>${several ? '<th scope="col">Policy</th>' : ''}
           <th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th>${again ? '<th scope="col">Changed</th>' : ''}</tr></thead>
         <tbody>${rows.map((r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${esc(readerName(r.reader))}, </span>Reading ${esc(r.reading)}` : esc(readerName(r.reader))}</th>${several ? `<td>${esc(r.policy)}</td>` : ''}
@@ -75,12 +90,14 @@
 
   function stepHtml(step, study, waiting) {
     const word = { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
-    const area = step.area === 'MNIST_Digits' ? 'mnist' : 'genai';
+    const query = window.rushAreaQuery(step.area);
+    const answers = (id, text) => `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}" aria-expanded="${reading?.id === id}">${esc(text)}</button>`;
     const linksOf = (part) => (part.records || []).map(({ kind, id, reader }) => {
-      if (kind === 'direct') {
-        return `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}" aria-expanded="${reading?.id === id}">Every answer: ${esc(readerName(reader).split(' · ')[0])}</button>`;
-      }
-      const to = `?demo=${area}&run=${encodeURIComponent(id)}`;
+      if (kind === 'direct') return answers(id, `Every answer: ${readerName(reader).split(' · ')[0]}`);
+      if (kind === 'judges') return answers(id, 'Every answer');
+      if (kind === 'final') return answers(id, 'Every image and reader');
+      if (kind === 'tree') return `<a href="?${query}&tree=${encodeURIComponent(id)}#policy-tree">Tree and its questions</a>`;
+      const to = `?${query}&run=${encodeURIComponent(id)}`;
       return `<a href="${to}#run-history">Run record</a><a href="${to}#summary">Every image and judge</a>`;
     }).join('');
     const links = linksOf(step);
@@ -90,7 +107,7 @@
     const images = step.split_fingerprint && step.manifest_sha256
       ? `<small>Image split <code>${esc(step.split_fingerprint.slice(0, 12))}</code>, image list <code>${esc(step.manifest_sha256.slice(0, 12))}</code></small>` : '';
     return `<li><b>${esc(step.title)}</b><span>${esc(word)}${step.cost_usd ? ` · ${window.rushSpend.money(step.cost_usd, 1)}` : ''}</span>
-      ${links ? `<div>${links}</div>` : ''}${earlier}${images}</li>`;
+      ${window.rushStudyVerdicts.growth(step, readerName)}${links ? `<div>${links}</div>` : ''}${earlier}${images}</li>`;
   }
 
   function answersHtml() {
@@ -129,6 +146,19 @@
       ${reading.error ? `<p>${esc(reading.error)}</p>` : reading.run ? answersHtml() : '<p>Loading…</p>'}</section>`;
   }
 
+  // Steps that answer one question together share a heading, such as one hidden rule.
+  function groupsHtml(record, waiting) {
+    const groups = [...new Set(record.steps.map((s) => s.group || ''))];
+    return groups.map((group) => {
+      const mine = (item) => (item.group || '') === group;
+      const steps = record.steps.filter(mine);
+      const inner = `${steps.map((s) => window.rushStudyVerdicts.final(s, readerName)).join('')}
+        ${resultsHtml((record.results || []).filter(mine))}
+        <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting)).join('')}</ol></div>`;
+      return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
+    }).join('');
+  }
+
   function recordHtml(record, at) {
     const running = record.status === 'running';
     const step = record.steps.findIndex((s) => s.status === 'running');
@@ -137,11 +167,10 @@
     const open = opened.get(record.study_id) ?? (running || at === 0);
     return `<details class="study-record" data-study="${esc(record.study_id)}"${open ? ' open' : ''}>
       <summary><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
-        <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)} of ${dollars(record.cap_usd)}</span></summary>
+        <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)}${daily(record.cap_usd) ? '' : ` of ${dollars(record.cap_usd)}`}</span></summary>
       <div class="study-body">
         ${running ? '<button type="button" class="ui-btn" data-cancel-study>Cancel this study</button>' : ''}
-        ${resultsHtml(record)}
-        <div class="study-steps"><h3>What ran</h3><ol>${record.steps.map((s) => stepHtml(s, record.study_id, running ? 'Waiting' : 'Not run')).join('')}</ol></div>
+        ${groupsHtml(record, running ? 'Waiting' : 'Not run')}
         ${readingHtml(record)}
         ${window.rushSpend.html(record.spend)}
         <p class="study-id">Record <code>${esc(record.study_id)}</code>${record.git_commit ? `, run by <a href="https://github.com/attdobi/RUSH/commit/${encodeURIComponent(record.git_commit)}" target="_blank" rel="noopener">code version <code>${esc(record.git_commit.slice(0, 7))}</code></a>` : ''}</p>
@@ -153,7 +182,8 @@
     host.hidden = !studies.length && !records.length;
     if (host.hidden) return;
     const markup = `<header><h2>Agreed studies</h2>
-        <p>Each one runs a fixed plan under a spending cap. Nothing here can be changed from the page.</p></header>
+        <p>Each one runs a fixed plan under a spending limit. Nothing here can be changed from the page.</p></header>
+      ${dayHtml()}
       ${studies.map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>
       ${records.map(recordHtml).join('')}`;
@@ -179,8 +209,8 @@
     if (!study || starting) return;
     // Asked every time, so one tap never spends money.
     const code = await window.rushAskLaunchCode(resume
-      ? `${study.title} can spend up to ${dollars(study.resume.left_usd)} more. Enter the password to continue it.`
-      : `${study.title} can spend up to ${dollars(study.cap_usd)}. Enter the password to start it.`);
+      ? `${study.title} goes on and stops ${daily(study.cap_usd) ? limit(study.cap_usd) : `after ${dollars(study.resume.left_usd)} more`}. Enter the password to continue it.`
+      : `${study.title} costs about ${dollars(study.estimate_usd)} and stops ${limit(study.cap_usd)}. Enter the password to start it.`);
     if (!code) return;
     starting = true;
     message = 'Starting…';

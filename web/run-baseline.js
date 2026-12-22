@@ -107,7 +107,7 @@
   function render() {
     const audit=window.rushRunAudit, run=audit?.run(), context=window.rushRunContext;
     const eligible=context?.state==='ready' && run && context.run?.id===run.experiment_id
-      && ['Generative_AI','MNIST_Digits'].includes(run.area) && run.area===audit.area()
+      && ['Generative_AI','MNIST_Digits','Flagged_Digits'].includes(run.area) && run.area===audit.area()
       && !run.dry_run && !run.corrupt_labels && Array.isArray(run.cycles) && run.cycles.every(c=>c && Number.isInteger(c.k))
       && version(run.base_version) && version(run.current_version);
     host.innerHTML=eligible ? comparison(run,audit) : '';

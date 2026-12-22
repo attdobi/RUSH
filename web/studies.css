@@ -1,4 +1,8 @@
-/* Run page: agreed studies (web/studies.js). */
+/* Run page: agreed studies (web/studies.js). The note names the hidden-rule test while it is open. */
+.task-note {margin:16px 0 0;padding:12px 16px;border-radius:var(--r-md);background:var(--well);color:var(--text);font:450 15px/1.5 var(--font-sans)}
+.task-note a {color:var(--action);text-decoration:underline;text-underline-offset:3px}
+.task-note[hidden], body:not(.view-loop,.view-lab,.view-summary) .task-note {display:none}
+body[data-rush-task] #experiment .experiment-config {display:none}
 #experiment #agreedStudies {display:grid;gap:14px;margin:0 0 28px;padding:clamp(16px,2.4vw,28px);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);box-shadow:var(--shadow-1);font:450 15px/1.5 var(--font-sans)}
 #experiment #agreedStudies[hidden] {display:none}
 #experiment #agreedStudies :is(h2,h3,p,ol) {margin:0}
