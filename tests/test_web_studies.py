@@ -134,3 +134,35 @@ def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, p
     assert "private" not in json.dumps(body) and str(plans) not in json.dumps(body)
     for unknown in (other, "zs-1", "..", "%2e%2e"):
         assert _request(web_server, "GET", path + unknown)[0] == 404
+
+
+def test_a_step_that_stopped_still_shows_what_its_judges_answered(web_server, plans, tmp_path):  # noqa: F811
+    key, other = "exp-20261222T000000-aaaaaa", "exp-20261222T000000-bbbbbb"
+    _record(tmp_path, 1, steps=[dict(area="Generative_AI", plan="GenAI-1000.validation.json", status="stopped",
+                                     records=[dict(kind="graph", id=key)])])
+    (plans / "m.jsonl").write_text("".join(json.dumps(dict(
+        sample_id=image, label=label, truth_tier="gold_candidate", split="dev_golden",
+        repo_rel_path=f"data/images/{image}.jpg")) + "\n" for image, label in (("a", "ai_generated"), ("b", "not_ai_generated"))))
+    for name in (key, other):
+        folder = tmp_path / "data/experiments" / name
+        folder.mkdir(parents=True)
+        (folder / "experiment.json").write_text(json.dumps(dict(
+            experiment_id=name, status="failed", area="Generative_AI", judge_models=["x/one", "x/two"],
+            passes=[dict(run_id="first"), dict(run_id="last")])))
+    path = "/api/studies/readings/"
+    assert _request(web_server, "GET", path + key)[0] == 404  # nothing was answered yet
+    folder = tmp_path / "data/runs/last"
+    folder.mkdir(parents=True)
+    vote = dict(confidence=.9, justification="Smooth skin.", cost_usd=.1, prepared_image_sha256="f" * 64)
+    (folder / "label_votes.jsonl").write_text("".join(json.dumps(
+        {**vote, "image_id": image, "model_id": judge, "labeler_id": judge, "label": label}) + "\n"
+        for image, judge, label in (("b", "x/one", "gen_ai"), ("a", "x/one", "gen_ai"), ("a", "x/two", "not_gen_ai"))))
+    status, body = _request(web_server, "GET", path + key)
+    assert status == 200 and body["judges"] == ["x/one", "x/two"] and body["run_id"] == "last"
+    said = dict(confidence=.9, justification="Smooth skin.")
+    assert body["answers"] == [
+        dict(image_id="a", truth="gen_ai", repo_rel_path="data/images/a.jpg",
+             judges={"x/one": dict(label="gen_ai", **said), "x/two": dict(label="not_gen_ai", **said)}),
+        dict(image_id="b", truth="not_gen_ai", repo_rel_path="data/images/b.jpg",
+             judges={"x/one": dict(label="gen_ai", **said)})]
+    assert _request(web_server, "GET", path + other)[0] == 404

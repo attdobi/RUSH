@@ -13,6 +13,7 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[ch]);
+  const thousands = (n) => Number(n).toLocaleString('en-US');
 
   const METRICS = [
     ['macro_f1', 'Macro F1'],
@@ -766,7 +767,34 @@
       e.recorded_status = e.status;
       e.status = 'unfinished';
     }
+    countTies(e);
     return e;
+  }
+  // The panel's metrics leave out the images its judges tied on, so a panel with ties could look
+  // better than its best judge. Runs that store its score on every image show that one instead: a
+  // tie is a miss for its class and flags no other. The class sizes come from a judge that
+  // answered every image.
+  function countTies(exp) {
+    let inForce = null;
+    for (const c of exp?.cycles || []) {
+      const all = c.validation_panel;
+      const tried = c.k === 0 ? c.metrics?.test : c.metrics?.test_candidate;
+      const full = all && tried?.system ? onEveryImage(tried.system, all, Object.values(tried).find((m) => m.n === all.n)) : null;
+      if (full) tried.system = full;
+      if (c.k === 0 || c.status === 'accepted') inForce = full;
+      if (inForce && c.metrics?.test?.system) c.metrics.test.system = inForce;
+    }
+  }
+  function onEveryImage(panel, all, whole) {
+    if (panel.n === all.n || !whole || !panel.per_class) return panel;
+    const per = Object.entries(panel.per_class).map(([name, m]) => {
+      const size = whole.per_class[name].support;
+      const hit = Math.round(m.recall * m.support), extra = Math.round(m.fpr * (panel.n - m.support));
+      return [name, { ...m, support: size, recall: hit / size, fnr: 1 - hit / size, fpr: extra / (all.n - size), f1: 2 * hit / (hit + extra + size) }];
+    });
+    const mean = (key) => per.reduce((sum, [, m]) => sum + m[key], 0) / per.length;
+    return { ...panel, n: all.n, n_decided: panel.n, n_abstained: 0, accuracy: all.correct / all.n, per_class: Object.fromEntries(per),
+      macro_recall: mean('recall'), macro_fnr: mean('fnr'), macro_fpr: mean('fpr'), macro_f1: mean('f1') };
   }
   const lastUpdate = (e) => { const t = Date.parse(e?.last_activity_at || e?.finished_at || e?.started_at || ''); return Number.isFinite(t) ? new Date(t) : null; };
   const longDate = (d) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
@@ -834,10 +862,8 @@
       const width = model.startsWith('local/') ? 1 : exp.batch_size_for?.[model] ?? exp.batch_size;
       return Number.isInteger(width) ? esc(modelName(model)) + ' × ' + width : '';
     }).filter(Boolean);
-    const lines = [
-      exp.area === 'Generative_AI' && exp.base_version === 'v0.0' ? 'Starting KG · no rules (v0.0)' : '',
-      prompt ? 'Judge prompt · ' + prompt : '',
-      perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
+    // A run without steps never drafts or rechecks an edit, so these settings say nothing about it.
+    const learning = exp.k_max === 0 ? [] : [
       exp.single_rule ? 'One rule per training batch' : '',
       exp.strategy === 'majority_first' ? 'Majority mistakes first' : '',
       Number.isInteger(exp.max_anchors) && Number.isInteger(exp.max_aligned_anchors)
@@ -847,7 +873,13 @@
           : exp.drafter_images === 'scaled' ? 'Drafter · images scale with batch size, up to eight'
             : 'Drafter · all selected images') : '',
       typeof grouped === 'boolean' ? 'Recheck in original image groups · ' + (grouped ? 'on' : 'off') : '',
-      Number.isInteger(exp.draft_attempts) ? 'Draft attempts per iteration (maximum) · ' + exp.draft_attempts : '',
+      Number.isInteger(exp.draft_attempts) ? 'Draft attempts per iteration (maximum) · ' + exp.draft_attempts : ''
+    ];
+    const lines = [
+      exp.area === 'Generative_AI' && exp.base_version === 'v0.0' ? 'Starting KG · no rules (v0.0)' : '',
+      prompt ? 'Judge prompt · ' + prompt : '',
+      perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
+      ...learning,
       exp.anthropic_prompt_cache && (exp.judge_models || []).some(name => name.startsWith('anthropic/')) ?
         'Anthropic prompt caching · ' + esc(exp.anthropic_prompt_cache) : '',
       plan?.fingerprint ? 'Split fingerprint · <code>' + esc(plan.fingerprint) + '</code>' : ''
@@ -1475,7 +1507,8 @@
     } else if (byRates && startScores && typeof rateOf(startScores, 'recall') === 'number') {
       const a = { recall: rateOf(startScores, 'recall'), fpr: rateOf(startScores, 'fpr') };
       const moved = accepted.length && endScores && inForce !== baseline && panel.same(0, inForce.k);
-      const decided = startScores.n ? `on the ${esc(startScores.n)} validation images the panel decided` : 'on the validation images';
+      const decided = startScores.n_decided ? `on all ${thousands(startScores.n)} validation images (a tie counts as a miss)`
+        : startScores.n ? `on the ${thousands(startScores.n)} validation images the panel decided` : 'on the validation images';
       scored = moved
         ? ratesSentence(`${decided[0].toUpperCase()}${decided.slice(1)},`, a, { recall: rateOf(endScores, 'recall'), fpr: rateOf(endScores, 'fpr') })
         : ratesSentence(`At the start, ${decided},`, a);
@@ -1491,6 +1524,8 @@
     const oldNote = isOldRun(exp)
       ? `<p class="hx-old-note"><b>An older run.</b> It ran on ${esc(started.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }))} with ${esc(judgeNames(exp.judge_models))} as judges. The models on offer have changed since; start a run above for results with today’s judges.</p>`
       : '';
+    // A run without steps has no drafter and no gate to describe.
+    const onlyStart = exp.k_max === 0;
     const sees = exp.drafter_context === 'text_and_images' ? 'images requested' : exp.drafter_context === 'text_only' ? 'text only' : '';
     window.rushSpend?.render($('#experimentSpend'), exp.spend, { title: 'Spending in this run' });
     summary.innerHTML = `${oldNote}
@@ -1500,13 +1535,13 @@
       ${requestLedgerHtml(exp)}
       <div class="experiment-summary-grid hx-tiles">
         <div><span>Judges</span><strong class="hx-judges">${(exp.judge_models || []).map((m) => modelHtml(m)).join('<br>') || '—'}</strong></div>
-        <div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
+        ${onlyStart ? '' : `<div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(exp.drafter_model || 'openai/gpt-5.5')}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'Off <small>keeps every measurable edit</small>'
           : exp.gate_mode === 'metric_only' || !exp.gate_model
             ? `Metric rule <small>${esc(gateLabel)}</small>`
-            : `${modelHtml(exp.gate_model)} <small>${esc(gateMode)}${exp.gate_persona ? ` · ${esc(exp.gate_persona)}` : ''} · ${esc(gateLabel)}</small>`}</strong></div>
-        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${esc(exp.test_n)}</b><b><i>training</i> ${esc(exp.batch_n)} per iteration</b><b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
+            : `${modelHtml(exp.gate_model)} <small>${esc(gateMode)}${exp.gate_persona ? ` · ${esc(exp.gate_persona)}` : ''} · ${esc(gateLabel)}</small>`}</strong></div>`}
+        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${thousands(exp.test_n)}</b>${onlyStart ? '' : `<b><i>training</i> ${esc(exp.batch_n)} per iteration</b>`}<b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
       </div>`;
 
     // Heavy panels re-render ONLY when their inputs changed — the 2.5s poll
@@ -2552,10 +2587,10 @@
           : `<span class="experiment-chip experiment-chip--failed" title="${esc(`${why}${deweighted ? ' Its votes stopped shaping the examples sent to the drafter; the panel’s vote still counted it.' : ''}`)}">ignores the policy</span>`)
         : '';
       const name = isSystem ? '<b class="hx-model">Panel <i>majority vote</i></b>' : modelHtml(scorer);
-      const n = (b || a)?.n;
+      const { n, n_decided: decided } = b || a || {};
       const noChip = isSystem && !panelSame;
       return `<tr class="${isSystem ? 'hx-jt-system' : ''}">
-        <th scope="row"><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${flag}${n ? `<small class="hx-jt-n">${esc(n)} images</small>` : ''}</th>
+        <th scope="row"><span class="hx-judge">${seriesKey(seriesLook(scorer, ordered))}${name}</span>${flag}${n ? `<small class="hx-jt-n">${thousands(n)} images${decided ? `, ${thousands(n - decided)} tied, counted as missed` : ''}</small>` : ''}</th>
         ${cell(rate(a, 'recall'), rate(b, 'recall'), { noChip })}
         ${cell(rate(a, 'fpr'), rate(b, 'fpr'), { lowerBetter: true, digits: fd, noChip })}
         ${cell(f1(a), f1(b), { noChip })}

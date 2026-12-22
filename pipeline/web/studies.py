@@ -7,10 +7,13 @@ from pathlib import Path
 import re
 from typing import Any
 
+from pipeline import experiment as exp
 from pipeline.experiment.split_plan import load_split_plan
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 
 from . import run_registry, study as standard
 from ._safety import APIError
+from .demo_area import MNIST_POLICY_AREA
 
 _STUDY_ID = re.compile(r"study-\d{8}T\d{6}-[0-9a-f]{6}")
 # With less than this left of its cap, a stopped study cannot finish another step.
@@ -93,17 +96,53 @@ def _image_paths(manifest: Path, _mtime_ns: int) -> dict[str, str]:
 
 
 def reading(repo_root: Path, token: str) -> dict[str, Any]:
-    """One direct reading of a listed study: its question, settings and every answer.
-
-    Only validation images are listed. The call log is complete even when the
-    reading was canceled before it could write its summary.
-    """
-    listed = {item["id"] for state in records(repo_root, running=True) for step in state["steps"]
-              for part in (step, *step.get("earlier_tries", []))
-              for item in part["records"] if item["kind"] == "direct"}
-    folder = Path(repo_root) / "data/zero-shot" / token
-    if token not in listed or not (folder / "calls.jsonl").is_file():
+    """One reading of a listed study, answer by answer. Final and benchmark images are never listed."""
+    listed = {item["id"]: (item["kind"], step) for state in records(repo_root, running=True)
+              for step in state["steps"] for part in (step, *step.get("earlier_tries", []))
+              for item in part["records"]}
+    kind, step = listed.get(token, ("", {}))
+    found = (_direct(Path(repo_root), token) if kind == "direct"
+             else _judged(Path(repo_root), token, step) if kind == "graph" else None)
+    if found is None:
         raise APIError(404, "not_found", "Unknown reading.")
+    return found
+
+
+def _judged(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any] | None:
+    """What each judge answered in a graph run's last reading, from its vote file.
+
+    A run that stopped early has no scores, but the answers it paid for are on record.
+    """
+    record = repo_root / "data/experiments" / token / "experiment.json"
+    run = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
+    if not run.get("passes"):
+        return None
+    folder = repo_root / "data/runs" / run["passes"][-1]["run_id"]
+    if not (folder / "label_votes.jsonl").is_file():
+        return None
+    plans = standard.PLAN.parent
+    manifest = plans / str(load_split_plan(plans / step["plan"])["manifest"])
+    task = MNIST_MULTICLASS if step["area"] == MNIST_POLICY_AREA else GENAI_BINARY
+    truth = exp.load_truth_labels(manifest, task=task)
+    paths = _image_paths(manifest, manifest.stat().st_mtime_ns)
+    answers: dict[str, dict[str, Any]] = {}
+    for vote in exp.load_votes(folder):
+        image = vote["image_id"]
+        row = answers.setdefault(image, {"image_id": image, "truth": truth.get(image),
+                                         "repo_rel_path": paths.get(image), "judges": {}})
+        row["judges"][vote["model_id"]] = {
+            key: vote.get(key) for key in ("label", "confidence", "justification")}
+    return {**{key: run.get(key) for key in ("status", "started_at", "finished_at", "area")},
+            "run_id": folder.name, "judges": run["judge_models"],
+            "answers": sorted(answers.values(), key=lambda row: row["image_id"])}
+
+
+def _direct(repo_root: Path, token: str) -> dict[str, Any] | None:
+    """A Decisions model's reading: its question, settings and answers. The call log is
+    complete even when the reading was canceled before it could write its summary."""
+    folder = repo_root / "data/zero-shot" / token
+    if not (folder / "calls.jsonl").is_file():
+        return None
     run = (json.loads((folder / "run.json").read_text(encoding="utf-8"))
            if (folder / "run.json").is_file() else {"run_id": token, "status": "canceled"})
     manifest = standard.PLAN.parent / Path(str(run.get("manifest"))).name

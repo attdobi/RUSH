@@ -30,6 +30,7 @@ main #experiment .study-table thead th {color:var(--muted);font-size:14px}
 main #experiment .study-table tr:has(+ .is-again) :is(th,td) {border-bottom:0;padding-bottom:2px}
 main #experiment .study-table .is-again :is(th,td) {padding-top:2px}
 main #experiment .study-table .is-again th {color:var(--muted)}
+main #experiment .study-table td small {display:block}
 #experiment #agreedStudies .study-table p {margin-top:8px;color:var(--muted);font-size:14px}
 #experiment #agreedStudies .study-steps ol {display:grid;gap:12px;margin-top:10px;padding:0;list-style:none}
 #experiment .study-steps li {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding-bottom:12px;border-bottom:1px solid var(--line)}
@@ -54,6 +55,9 @@ main #experiment .study-table .is-again th {color:var(--muted)}
 #experiment .study-reading .reading-answers {display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;margin:0;padding:0;list-style:none}
 #experiment .reading-answers li {display:grid;gap:2px;align-content:start;padding:10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel)}
 #experiment .reading-answers li.is-wrong {border-color:var(--risk-ink)}
+#experiment .study-reading .reading-answers.is-judged {grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+#experiment #agreedStudies .reading-answers p {color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+#experiment #agreedStudies .reading-answers .is-off b {color:var(--risk-ink)}
 #experiment .reading-answers img {width:100%;aspect-ratio:1;margin-bottom:6px;border-radius:var(--r-sm);object-fit:contain;background:var(--well)}
 @media(max-width:720px) {
   #experiment .study-card {grid-template-columns:minmax(0,1fr);padding:14px}
@@ -64,4 +68,5 @@ main #experiment .study-table .is-again th {color:var(--muted)}
   main #experiment .study-table thead th {font-size:13px}
   #experiment .study-reading {padding:14px}
   #experiment .study-reading .reading-answers {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #experiment .study-reading .reading-answers.is-judged {grid-template-columns:minmax(0,1fr)}
 }

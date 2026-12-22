@@ -58,7 +58,21 @@
     }
     const a=panel(run,start), b=kept ? panel(run,kept) : a;
     if (!a || !b) return note('Full validation scores are unavailable.');
-    return table({a,b,n,initial,kept,live,current,area:run.area});
+    return run.k_max===0 ? reading({a,n,initial,live,area:run.area}) : table({a,b,n,initial,kept,live,current,area:run.area});
+  }
+
+  const averaged = area => area==='MNIST_Digits' ? ' Rates average all ten digits.' : '';
+
+  // A run without steps has one policy, so there is nothing to compare it with.
+  function reading({a,n,initial,live,area}) {
+    const share=value=>Number((100*value).toFixed(3))+'%';
+    return `<h3>${initial} · ${live ? 'First reading' : 'Starting policy only'}</h3>
+      <table aria-label="First-pass validation scores">
+        <thead><tr><th scope="col">Panel</th><th scope="col">Score</th></tr></thead>
+        <tbody><tr><th scope="row">Correct</th><td>${a.correct}</td></tr><tr><th scope="row">Recall</th><td>${share(a.recall)}</td></tr>
+          <tr><th scope="row"><abbr title="False positive rate">FPR</abbr></th><td>${share(a.fpr)}</td></tr></tbody>
+      </table>
+      <p>First pass on ${n} fixed validation images. This run tried no edits.${averaged(area)}${a.undecided ? ` Undecided images count as misses (${a.undecided}).` : ''}</p>`;
   }
 
   function table({a,b,n,initial,kept,live,current,area}) {
@@ -79,7 +93,7 @@
         <thead><tr><th scope="col">Panel</th><th scope="col">Step 0</th><th scope="col">${live?'Current':'Final'}</th><th scope="col">Change</th></tr></thead>
         <tbody>${row('Correct','correct')}${row('Recall','recall')}${row('<abbr title="False positive rate">FPR</abbr>','fpr',true)}</tbody>
       </table>
-      <p>First pass on ${n} fixed validation images.${kept?'':' Scores carry forward unchanged.'} Rate changes in percentage points (pp).${area==='MNIST_Digits'?' Rates average all ten digits.':''}${undecided}</p>`;
+      <p>First pass on ${n} fixed validation images.${kept?'':' Scores carry forward unchanged.'} Rate changes in percentage points (pp).${averaged(area)}${undecided}</p>`;
   }
 
   // The two published studies ran outside the hosted run registry. Keep

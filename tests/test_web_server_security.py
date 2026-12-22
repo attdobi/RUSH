@@ -132,6 +132,22 @@ def test_job_state_and_logs_are_not_served_as_files(secure_web_server, tmp_path:
         assert status == 200, path
 
 
+def test_study_images_are_served_but_final_ones_are_not(secure_web_server, tmp_path: Path) -> None:
+    """Final images are read once, at the end. Nobody can look at one before that."""
+    folder = tmp_path / "data/images/genai-classification/study-1000"
+    folder.mkdir(parents=True)
+    for name in ("val1k_0001.jpg", "fin1k_0001.jpg"):
+        (folder / name).write_bytes(b"image")
+    (folder / "val1k_0002.jpg").symlink_to(folder / "fin1k_0001.jpg")
+    url = "/data/images/genai-classification/study-1000/"
+    status, body, _headers = _request(secure_web_server, "GET", url + "val1k_0001.jpg")
+    assert status == 200 and body == b"image"
+    # Some file systems ignore case, so another spelling must not open the file either.
+    for name in ("fin1k_0001.jpg", "FIN1K_0001.jpg", "%66in1k_0001.jpg", "val1k_0002.jpg", ""):
+        for method in ("GET", "HEAD"):
+            assert _request(secure_web_server, method, url + name)[0] == 404, (method, name)
+
+
 def test_whitelisted_policy_graph_file_served(secure_web_server) -> None:
     status, body, _headers = _request(
         secure_web_server, "GET", "/policy-graph/Generative_AI/v0.1/root.md"

@@ -27,6 +27,12 @@ def test_genai_sample_paths_resolve_and_serve_as_is() -> None:
     assert thumbnail_rel_path_for_source(validated).as_posix() == rel
 
 
+def test_study_images_serve_as_is() -> None:
+    for demo in ("genai", "mnist"):
+        rel = f"data/images/{demo}-classification/study-1000/val1k_0001.png"
+        assert thumbnail_rel_path_for_source(validate_source_repo_path(_REPO_ROOT, rel)).as_posix() == rel
+
+
 def test_source_dataset_paths_map_to_derived_thumbnails() -> None:
     rel = "data/images/genai-classification/source-datasets/wfir/ai_generated/00745.jpeg"
     validated = validate_source_repo_path(_REPO_ROOT, rel)

@@ -1,7 +1,8 @@
 // Run page: studies agreed in advance. The server owns every setting (scripts/studies.json), so the
 // page only names a study, states its cap and shows what came back. GET /api/studies returns
-// {running, studies, records}. Every step links to its record. A direct reading has no page of its
-// own, so GET /api/studies/readings/<id> lists its answers here, wrong ones first.
+// {running, studies, records}. Every step links to its record. Two kinds of reading have no page of
+// their own: a direct reading, and what the judges had answered when a step stopped. For those
+// GET /api/studies/readings/<id> lists the answers here, wrong ones first.
 (() => {
   'use strict';
   const host = document.getElementById('agreedStudies');
@@ -23,8 +24,9 @@
   const clock = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const label = (value) => ({ gen_ai: 'AI', not_gen_ai: 'Photo' }[value] || value);
   const count = (n) => Number(n).toLocaleString('en-US');
+  const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
   let data = null, message = '', timer = 0, starting = false;
-  // The direct reading on screen: {id, study, run, error, every, shown}.
+  // The reading on screen: {id, study, run, error, every, shown}.
   let reading = null;
   const opened = new Map();
 
@@ -63,29 +65,31 @@
       const rows = [...found].sort((a, b) => rank(a) - rank(b) || a.reading - b.reading);
       const several = new Set(rows.map((r) => r.policy)).size > 1;
       const again = rows.some((r) => Number.isInteger(r.changed));
+      const open = (r) => (!r.unanswered ? '' : `<small>${r.reader === 'panel' ? plural(r.unanswered, 'tie') : `${count(r.unanswered)} unanswered`}</small>`);
       return `<div class="study-table"><table><caption>${esc(AREAS[area] || area)} · ${rows[0].n.toLocaleString('en-US')} validation images</caption>
         <thead><tr><th scope="col">Reader</th>${several ? '<th scope="col">Policy</th>' : ''}
           <th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th>${again ? '<th scope="col">Changed</th>' : ''}</tr></thead>
         <tbody>${rows.map((r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${esc(readerName(r.reader))}, </span>Reading ${esc(r.reading)}` : esc(readerName(r.reader))}</th>${several ? `<td>${esc(r.policy)}</td>` : ''}
-          <td>${esc(r.right)}</td><td>${pct(r.recall)}</td><td>${pct(r.fpr)}</td>${
+          <td>${esc(r.right)}${open(r)}</td><td>${pct(r.recall)}</td><td>${pct(r.fpr)}</td>${
           again ? `<td>${Number.isInteger(r.changed) ? r.changed : '—'}</td>` : ''}</tr>`).join('')}</tbody></table>${
-        again ? '<p>Changed counts the answers that differ from the first reading.</p>' : ''}</div>`;
+        again ? '<p>Changed counts the answers that differ from the first reading.</p>' : ''}${
+        rows.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}</div>`;
     }).join('');
   }
 
   function stepHtml(step, study, waiting) {
     const word = { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
     const area = step.area === 'MNIST_Digits' ? 'mnist' : 'genai';
-    const linksOf = (part) => (part.records || []).map(({ kind, id, reader }) => {
-      if (kind === 'direct') {
-        return `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}" aria-expanded="${reading?.id === id}">Every answer: ${esc(readerName(reader).split(' · ')[0])}</button>`;
-      }
+    const answers = (id, words) => `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}" aria-expanded="${reading?.id === id}">${words}</button>`;
+    const linksOf = (part, stopped) => (part.records || []).map(({ kind, id, reader }) => {
+      if (kind === 'direct') return answers(id, `Every answer: ${esc(readerName(reader).split(' · ')[0])}`);
       const to = `?demo=${area}&run=${encodeURIComponent(id)}`;
-      return `<a href="${to}#run-history">Run record</a><a href="${to}#summary">Every image and judge</a>`;
+      // The results page needs a scored run. A stopped one has only its answers so far.
+      return `<a href="${to}#run-history">Run record</a>${stopped ? answers(id, 'What the judges answered') : `<a href="${to}#summary">Every image and judge</a>`}`;
     }).join('');
-    const links = linksOf(step);
+    const links = linksOf(step, step.status === 'stopped');
     const earlier = (step.earlier_tries || []).map((part) => `<div class="study-earlier"><span>An earlier try stopped · ${
-      window.rushSpend.money(part.cost_usd || 0, 1)}</span>${linksOf(part)}</div>`).join('');
+      window.rushSpend.money(part.cost_usd || 0, 1)}</span>${linksOf(part, true)}</div>`).join('');
     // Together these two say exactly which images were read.
     const images = step.split_fingerprint && step.manifest_sha256
       ? `<small>Image split <code>${esc(step.split_fingerprint.slice(0, 12))}</code>, image list <code>${esc(step.manifest_sha256.slice(0, 12))}</code></small>` : '';
@@ -93,12 +97,46 @@
       ${links ? `<div>${links}</div>` : ''}${earlier}${images}</li>`;
   }
 
-  function answersHtml() {
+  // The model's own probability for its answer. A service's separate confidence value can be on
+  // another scale: OpenAI's says how far the probability is above a guess.
+  const sure = (a) => a.probabilities?.[a.answer];
+
+  const picture = (a) => (a.repo_rel_path ? `<img src="/api/thumbnail?path=${encodeURIComponent(a.repo_rel_path)}" alt="" loading="lazy">` : '');
+  // The wrong answers, or all of them with the wrong ones first, a page at a time.
+  function listHtml(isRight, card) {
     const { run, id, every, shown } = reading;
-    const wrong = run.answers.filter((a) => a.answer !== a.truth);
+    const wrong = run.answers.filter((a) => !isRight(a));
+    const list = every ? [...wrong, ...run.answers.filter(isRight)] : wrong;
+    return `<div class="reading-tools"><button type="button" class="ui-btn ui-btn--sm" data-reading-every aria-pressed="${every}">${every ? 'Show only wrong answers' : `Show all ${plural(run.answers.length, run.judges ? 'image' : 'answer')}`}</button>
+        <a href="/api/studies/readings/${esc(id)}" download="${esc(id)}.json">Download as JSON</a></div>
+      ${list.length ? `<ul class="reading-answers${run.judges ? ' is-judged' : ''}">${list.slice(0, shown).map((a) => `<li${isRight(a) ? '' : ' class="is-wrong"'}>${picture(a)}
+        ${card(a)}<small>${esc(a.image_id)}</small></li>`).join('')}</ul>` : '<p>Every answer is right.</p>'}
+      ${list.length > shown ? `<button type="button" class="ui-btn" data-reading-more>Show ${count(Math.min(PAGE, list.length - shown))} more of ${count(list.length)}</button>` : ''}`;
+  }
+
+  // A step that stopped: how far each judge got, then every image with each judge's words.
+  function judgedHtml() {
+    const { run } = reading;
+    const { answers, judges } = run;
+    const right = (a, judge) => a.judges[judge]?.label === a.truth;
+    const missing = judges.map((judge) => [judge, answers.filter((a) => !a.judges[judge]).length]).filter(([, n]) => n);
+    return `<p>${missing.length ? `${missing.map(([judge, n]) => `${esc(readerName(judge))} left ${plural(n, 'image')} without an answer.`).join(' ')} ` : ''}The step stopped before it scored this reading, so it has no result for the panel.</p>
+      <div class="study-table"><table><thead><tr><th scope="col">Judge</th><th scope="col">Answered</th><th scope="col">Right</th></tr></thead>
+        <tbody>${judges.map((judge) => `<tr><th scope="row">${esc(readerName(judge))}</th><td>${count(answers.filter((a) => a.judges[judge]).length)} of ${count(answers.length)}</td><td>${
+          count(answers.filter((a) => right(a, judge)).length)}</td></tr>`).join('')}</tbody></table></div>
+      ${listHtml((a) => judges.every((judge) => right(a, judge)), (a) => `<span>Label <b>${esc(label(a.truth))}</b></span>
+        ${judges.map((judge) => {
+          const vote = a.judges[judge];
+          return `<p${right(a, judge) ? '' : ' class="is-off"'}>${esc(readerName(judge))}: <b>${vote ? esc(label(vote.label)) : 'No answer'}</b>${vote?.justification ? ` <i>${esc(vote.justification)}</i>` : ''}</p>`;
+        }).join('')}`)}`;
+  }
+
+  function answersHtml() {
+    const { run, id } = reading;
+    if (run.judges) return judgedHtml();
+    const isRight = (a) => a.answer === a.truth;
+    const wrong = run.answers.filter((a) => !isRight(a));
     const unanswered = wrong.filter((a) => a.answer === null).length;
-    const list = every ? [...wrong, ...run.answers.filter((a) => a.answer === a.truth)] : wrong;
-    const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
     const facts = [
       ['Model', run.provider_model], ['Asked', run.started_at && `${clock(run.started_at)} to ${clock(run.finished_at)}`],
       ['Calls', Number.isInteger(run.calls) && `${count(run.calls)}, one image each`],
@@ -109,13 +147,8 @@
       <dl>${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
       ${run.question ? `<details><summary>The exact question</summary><p>${esc(run.question.instructions)}</p>
         <ul>${(run.question.choices || []).map((c) => `<li><b>${esc(c.value)}</b> ${esc(c.description)}</li>`).join('')}</ul></details>` : ''}
-      <div class="reading-tools"><button type="button" class="ui-btn ui-btn--sm" data-reading-every aria-pressed="${every}">${every ? 'Show only wrong answers' : `Show all ${plural(run.answers.length, 'answer')}`}</button>
-        <a href="/api/studies/readings/${esc(id)}" download="${esc(id)}.json">Download as JSON</a></div>
-      ${list.length ? `<ul class="reading-answers">${list.slice(0, shown).map((a) => `<li${a.answer === a.truth ? '' : ' class="is-wrong"'}>
-        ${a.repo_rel_path ? `<img src="/api/thumbnail?path=${encodeURIComponent(a.repo_rel_path)}" alt="" loading="lazy">` : ''}
-        <span>${a.answer === null ? `No answer${a.error ? ` (${esc(String(a.error).replace(/_/g, ' '))})` : ''}` : `Said <b>${esc(label(a.answer))}</b>${Number.isFinite(a.confidence) ? `, ${pct(a.confidence)} sure` : ''}`}</span>
-        <span>Label <b>${esc(label(a.truth))}</b></span><small>${esc(a.image_id)}</small></li>`).join('')}</ul>` : '<p>Every answer is right.</p>'}
-      ${list.length > shown ? `<button type="button" class="ui-btn" data-reading-more>Show ${count(Math.min(PAGE, list.length - shown))} more of ${count(list.length)}</button>` : ''}`;
+      ${listHtml(isRight, (a) => `<span>${a.answer === null ? `No answer${a.error ? ` (${esc(String(a.error).replace(/_/g, ' '))})` : ''}` : `Said <b>${esc(label(a.answer))}</b>${Number.isFinite(sure(a)) ? `, probability ${pct(sure(a))}` : ''}`}</span>
+        <span>Label <b>${esc(label(a.truth))}</b></span>`)}`;
   }
 
   function readingHtml(record) {
@@ -124,7 +157,7 @@
       .find((r) => r.id === reading.id);
     if (!entry) return '';
     return `<section class="study-reading" aria-labelledby="studyReadingTitle">
-      <header><h3 id="studyReadingTitle" tabindex="-1">${esc(readerName(entry.reader))} on ${esc(AREAS[entry.area] || entry.area)}</h3>
+      <header><h3 id="studyReadingTitle" tabindex="-1">${entry.reader ? esc(readerName(entry.reader)) : 'The judges'} on ${esc(AREAS[entry.area] || entry.area)}</h3>
         <button type="button" class="ui-btn ui-btn--sm" data-reading-close>Close</button></header>
       ${reading.error ? `<p>${esc(reading.error)}</p>` : reading.run ? answersHtml() : '<p>Loading…</p>'}</section>`;
   }
