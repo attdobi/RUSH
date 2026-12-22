@@ -981,14 +981,6 @@
     };
   }
 
-  function addLaunchPin(payload) {
-    const pin = window.prompt('Enter code to run');
-    if (pin === null) throw new Error('Run launch canceled.');
-    const normalized = String(pin).trim();
-    if (!normalized) throw new Error('Enter code to run.');
-    return { ...payload, launch_pin: normalized };
-  }
-
   function stopPolling() {
     if (state.pollTimer) window.clearTimeout(state.pollTimer);
     state.pollTimer = null;
@@ -1141,7 +1133,7 @@
 
   async function startRun() {
     try {
-      const payload = addLaunchPin(buildStartPayload());
+      const payload = buildStartPayload();
       status('Starting labeling run…');
       const btn = $('#startCascadeRun');
       if (btn) btn.disabled = true;
@@ -1207,7 +1199,7 @@
 
   async function startCascade() {
     try {
-      const payload = addLaunchPin(buildStartPayload());
+      const payload = buildStartPayload();
       // Cascade takes a split+limit slice; explicit sample IDs stay a
       // plain-run feature.
       payload.sample_ids = null;

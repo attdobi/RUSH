@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -222,11 +223,11 @@ def web_server(tmp_path: Path):
         server.server_close()
 
 
-def _request(server, method: str, path: str) -> tuple[int, dict]:
+def _request(server, method: str, path: str, **body: str) -> tuple[int, dict]:
     host, port = server.server_address
     conn = http.client.HTTPConnection(host, port, timeout=2)
     try:
-        conn.request(method, path, body=b"{}" if method == "POST" else None,
+        conn.request(method, path, body=json.dumps(body) if method == "POST" else None,
                      headers={"Content-Type": "application/json"} if method == "POST" else {})
         response = conn.getresponse()
         raw = response.read()
@@ -249,11 +250,10 @@ def test_routes_are_served_and_read_only(web_server) -> None:
     assert status == 404
     status, _ = _request(web_server, "GET", "/api/tree-experiments/texp-http/trees")
     assert status == 404
-    # Nothing under this route accepts a write.
-    status, _ = _request(web_server, "POST", "/api/tree-experiments")
-    assert status in {404, 405}
-    status, _ = _request(web_server, "POST", "/api/tree-experiments/texp-http")
-    assert status in {404, 405}
+    # Nothing under this route accepts a write, with or without the launch code.
+    for path in ("/api/tree-experiments", "/api/tree-experiments/texp-http"):
+        assert _request(web_server, "POST", path)[0] == 403
+        assert _request(web_server, "POST", path, launch_pin=os.environ["RUSH_LAUNCH_CODE"])[0] == 404
     # The run folder itself is not a static path.
     status, _ = _request(web_server, "GET", "/data/tree-experiments/texp-http/experiment.json")
     assert status == 404

@@ -2030,13 +2030,51 @@ async function rushApiGetJson(path) {
   return rushApiParseJson(response);
 }
 
+// Every POST needs the launch code. It is asked for the first time an action
+// needs it and kept in this page's memory only, so a reload forgets it.
+let rushLaunchCode = '';
+
 async function rushApiPostJson(path, body = {}) {
-  const response = await fetch(path, {
+  const send = (code) => fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
+    body: JSON.stringify(code ? { ...body, launch_pin: code } : body)
   });
+  const typed = String(body.launch_pin || '');
+  let response = await send(typed || rushLaunchCode);
+  if (!typed && response.status === 403) {
+    rushLaunchCode = '';
+    const code = await rushAskLaunchCode();
+    if (!code) throw new Error('Canceled. Nothing was changed.');
+    response = await send(code);
+    if (response.status !== 403) rushLaunchCode = code;
+  }
   return rushApiParseJson(response);
+}
+
+// Resolves to the typed code, or to an empty string when the dialog is closed.
+function rushAskLaunchCode() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'launch-code-dialog';
+  dialog.setAttribute('aria-labelledby', 'launchCodeTitle');
+  dialog.innerHTML = `<form method="dialog">
+    <h3 id="launchCodeTitle">Launch password</h3>
+    <p>Starting a run or saving a change needs the password.</p>
+    <input type="password" autocomplete="off" aria-label="Launch password" autofocus>
+    <div class="launch-code-actions">
+      <button type="button" class="ui-btn" data-cancel>Cancel</button>
+      <button type="submit" class="ui-btn ui-btn--primary">Continue</button>
+    </div>
+  </form>`;
+  document.body.append(dialog);
+  const input = dialog.querySelector('input');
+  let code = '';
+  dialog.querySelector('form').addEventListener('submit', () => { code = input.value.trim(); });
+  dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(code); }, { once: true });
+    dialog.showModal();
+  });
 }
 
 async function rushApiParseJson(response) {

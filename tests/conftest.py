@@ -7,6 +7,7 @@ is invoked from anywhere inside the repo.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -15,6 +16,10 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 _CREATED_MANIFEST: Path | None = None
+
+# The web server refuses every POST until a launch code is set.
+LAUNCH_CODE = "test-launch-code"
+os.environ["RUSH_LAUNCH_CODE"] = LAUNCH_CODE
 
 
 def _synthetic_manifest_rows() -> list[dict[str, object]]:
