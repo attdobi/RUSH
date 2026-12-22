@@ -112,8 +112,10 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
     if not digits and _MNIST_ROOT in policy:
         raise ValueError("MNIST policy requires the MNIST_Digits area")
     flags = area == "Flagged_Digits"
+    question = area == "Tree_Question"
     labels = ('Use a single digit string "0" through "9" as the label. ' if digits
               else 'Use flag for yes and no_flag for no. ' if flags
+              else 'Use yes or no as the label. ' if question
               else 'Use gen_ai for yes and not_gen_ai for no. ')
     system = (
         'Classify each image independently. Choose the label first. ' + labels +
@@ -125,6 +127,9 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
         'Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. '
         'No reasoning steps, quotes or node IDs are needed.'
     )
+    if question:
+        # A tree has no graph rules. The rest is the wording every judge gets.
+        return system.replace(', linked to a relevant knowledge graph rule when applicable', ''), policy
     if flags:
         return system, flag_start_prompt(policy)
     return system, mnist_start_prompt(policy) if digits else prompt(policy)[1]

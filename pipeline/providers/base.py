@@ -115,9 +115,14 @@ def is_billing_refusal(exc: BaseException) -> bool:
 
 
 def provider_error_text(exc: BaseException) -> str:
-    """``provider_error:<Type>``, plus the billing mark for a billing refusal."""
-    base = f"provider_error:{type(exc).__name__}"
-    return f"{base}:{BILLING_REFUSAL_MARK}" if is_billing_refusal(exc) else base
+    """``provider_error:<Type>``, the HTTP status when there is one, and the billing
+    mark for a billing refusal. Some SDKs raise one type for a rate limit and a bad request."""
+    status = (getattr(exc, "status_code", None) or getattr(exc, "http_status", None)
+              or getattr(exc, "code", None))
+    parts = ["provider_error", type(exc).__name__,
+             *([str(status)] if isinstance(status, int) else []),
+             *([BILLING_REFUSAL_MARK] if is_billing_refusal(exc) else [])]
+    return ":".join(parts)
 
 
 @dataclass(frozen=True)

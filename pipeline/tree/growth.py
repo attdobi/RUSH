@@ -208,9 +208,14 @@ def select_leaf(
     criterion: str = "gini",
     positive_class: str | None = None,
     fp_cost: float = 1.0,
+    mistakes: Mapping[str, int] | None = None,
+    min_mistakes: int = 1,
 ) -> str | None:
     """The leaf to try splitting next: the eligible leaf with the highest
     :func:`leaf_priority_score` (by default the most fit errors).
+
+    ``mistakes`` replaces a leaf's errors with the number of its mistakes that
+    repeat in every reading. A leaf with fewer than ``min_mistakes`` is passed over.
 
     Eligible leaves are impure, shallower than ``max_depth`` and hold at
     least ``2 * min_leaf`` effective images (so both children can satisfy the
@@ -227,8 +232,9 @@ def select_leaf(
         if len(members) < 2 * min_leaf * max(1, n_models):
             continue
         counts = Counter(s.truth for s in members)
-        errors = errors_under(counts, str(leaf.label))
-        if errors <= 0 or len(counts) < 2:
+        errors = (errors_under(counts, str(leaf.label)) if mistakes is None
+                  else mistakes.get(leaf.node_id, 0))
+        if errors < max(1, min_mistakes) or len(counts) < 2:
             continue
         if leaf.node_id in skip and len(members) - skip[leaf.node_id] < min_leaf * max(1, n_models):
             continue

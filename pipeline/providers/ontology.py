@@ -294,6 +294,27 @@ FLAG_ONTOLOGY = replace(
 
 
 # ---------------------------------------------------------------------------
+# One question of a decision tree
+# ---------------------------------------------------------------------------
+# No policy area. It lets a judge answer a tree's yes/no question through the
+# same requests, prompt and checks as every other judgment (kg-brief-v1), where
+# the question itself stands in place of the policy.
+
+QUESTION_AREA = "Tree_Question"
+_QUESTION_SCHEMA = copy.deepcopy(_GENAI_SCHEMA)
+_QUESTION_SCHEMA["properties"]["label"]["enum"] = ["yes", "no"]
+
+QUESTION_ONTOLOGY = replace(
+    GENAI_ONTOLOGY,
+    area=QUESTION_AREA,
+    l1_classes=("yes", "no"),
+    label_enum=("yes", "no"),
+    scoring_task="tree_question",
+    response_schema=_QUESTION_SCHEMA,
+)
+
+
+# ---------------------------------------------------------------------------
 # Registry + selection
 # ---------------------------------------------------------------------------
 
@@ -310,6 +331,8 @@ def get_ontology(area: str | None = None, *, demo: str | None = None) -> Ontolog
     Defaults to the GenAI baseline when ``area``/``demo`` are unset, preserving
     backward compatibility for callers that never learned about ontologies.
     """
+    if area == QUESTION_AREA:
+        return QUESTION_ONTOLOGY
     resolved = normalize_policy_area(area, demo=demo)
     try:
         return _ONTOLOGIES[resolved]
@@ -327,6 +350,8 @@ __all__ = [
     "GENAI_ONTOLOGY",
     "MNIST_ONTOLOGY",
     "FLAG_ONTOLOGY",
+    "QUESTION_AREA",
+    "QUESTION_ONTOLOGY",
     "MNIST_SYSTEM_PROMPT",
     "MNIST_USER_INSTRUCTIONS",
     "MNIST_RESPONSE_KEYS",

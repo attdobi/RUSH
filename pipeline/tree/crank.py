@@ -47,7 +47,9 @@ from pipeline.tree.answers import (
     DECISIONS_PREFIX,
     RATE_LIMIT_RETRIES,
     AnswerStore,
+    ImageGroup,
     ImageRef,
+    LOCAL_ROUTER_PREFIX,
     ProviderGuard,
     Question,
     Router,
@@ -84,9 +86,14 @@ PHASES = ("fit", "candidates", "gate", "validation", "repeat", "document")
 DRAFTER_FEEDBACK_MODES = ("off", "on")
 EXAMPLES_MODES = ("random", "contrast")
 CANDIDATE_BATCHING = ("per_question", "per_image")
+QUESTION_SHAPES = ("single", "judge")
 SHORTCUT_CHECK_MODES = ("off", "on")
 MAX_QUESTION_BANK = 40
 GATE_METRIC = "gate_system_macro_f1"
+
+
+# One router call to make: about one image, or about a group that shares a request.
+Job = tuple[Router, ImageRef | ImageGroup, Sequence[Question]]
 
 
 class BudgetExceeded(RuntimeError):
@@ -253,6 +260,20 @@ class TreeConfig:
     training_screen: str = "off"
     redraft_images: int = 0
     sum_readings: bool = False
+    # Deeper growth (docs/graph-vs-tree-rule.md, "How both arms grow"):
+    #   first_batch_n: training images of the first step (None: batch_n).
+    #   min_mistakes: a branch gets a question only when it holds this many
+    #     mistakes that repeat in every reading. The one with the most is next.
+    #   waiting_questions: a question whose two branches predict the same label
+    #     changes no answer yet. It waits in the tree until a question below it
+    #     changes one, and the validation check then decides on both.
+    #   question_shape: "single" asks one image per call. "judge" gives chat
+    #     judges the request they get for a policy: ten images, one question,
+    #     and an answer, a confidence and a short reason for each image.
+    first_batch_n: int | None = None
+    min_mistakes: int = 1
+    waiting_questions: bool = False
+    question_shape: str = "single"
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -330,6 +351,20 @@ class TreeConfig:
         ):
             raise ValueError("sum_readings needs a single tree with training_screen, a recall_fpr "
                              "gate, gate_reask of at least 1 and no stump bootstrap")
+        if self.min_mistakes < 1 or (self.first_batch_n is not None and self.first_batch_n < 1):
+            raise ValueError("min_mistakes and first_batch_n must be >= 1")
+        if (self.waiting_questions or self.min_mistakes > 1) and (
+                not self.sum_readings or self.splits_per_cycle != 1 or self.carry_over
+                or self.question_bank or self.gate_mode != "metric"):
+            raise ValueError("waiting_questions and min_mistakes need sum_readings, the metric gate "
+                             "and one question per step, without carry_over or a question bank")
+        if self.question_shape not in QUESTION_SHAPES:
+            raise ValueError(f"question_shape must be one of {', '.join(QUESTION_SHAPES)}")
+        if self.question_shape == "judge" and (
+                self.ask_scope != "path" or self.gate_shape != "alone"
+                or self.candidate_batching == "per_image"):
+            raise ValueError("the judges' request holds one question, so question_shape judge needs "
+                             "ask_scope path, gate_shape alone and one candidate question per call")
         if len(self.question_bank) > MAX_QUESTION_BANK:
             raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
         if self.gate_shape not in ("alone", "shared"):
@@ -434,6 +469,8 @@ def router_call_record(call: RouterCall, *, phase: str, k: int | None = None,
         "attempts": call.attempts, "error": call.error,
         "question_errors": call.question_errors,
         "source": call.source, "recorded_at": _utcnow_iso(),
+        **({"image_ids": [image.image_id for image in call.group.images],
+            "filler_ids": [image.image_id for image in call.group.fillers]} if call.group else {}),
     }
 
 
@@ -638,6 +675,8 @@ class TreeCrank:
             raise ValueError("binary stump bootstrap requires both classes in validation")
         self._bootstrap_votes: list[dict[str, Any]] | None = None
         self._validation_set = frozenset(self.validation_ids)
+        self._gate_set = frozenset(self.gate_ids)
+        self._seen: list[str] = []  # training images so far, the oldest first
         self._validation_open = False
 
         self.out_dir.mkdir(parents=True, exist_ok=True)
@@ -767,7 +806,7 @@ class TreeCrank:
 
     def _dispatch(
         self,
-        jobs: list[tuple[Router, ImageRef, Sequence[Question]]],
+        jobs: list[Job],
         *,
         phase: str,
         k: int | None,
@@ -816,7 +855,7 @@ class TreeCrank:
                 self.state["rate_limited_unknown_answers"] = self._rate_limited_unknown
         return [results[i] for i in sorted(results)]
 
-    def _consume(self, jobs: list[tuple[Router, ImageRef, Sequence[Question]]],
+    def _consume(self, jobs: list[Job],
                  store: AnswerStore | list[AnswerStore], phase: str, k: int | None,
                  on_call: Callable[[int, RouterCall], None] | None,
                  results: dict[int, RouterCall], tries: dict[int, int],
@@ -828,10 +867,11 @@ class TreeCrank:
                                       before_submit=before_submit, on_submit=on_submit):
             waiting.pop(index, None)
             target = store[index] if isinstance(store, list) else store
-            target.put_call(call, phase=phase, k=k)
+            for part in call.members or [call]:
+                target.put_call(part, phase=phase, k=k)
             row = self.ledger[phase]
             row["calls"] += 1
-            row["questions"] += len(call.question_ids)
+            row["questions"] += call.n_answers
             counts = router_call_counts(call)
             for key, count in counts.items():
                 row[key] += count
@@ -862,13 +902,13 @@ class TreeCrank:
                 # unknown, and the retry, not this call, carries the image's
                 # path on.
                 tries[len(jobs)] = tries.get(index, 0) + 1
-                waiting[len(jobs)] = len(call.question_ids)
+                waiting[len(jobs)] = call.n_answers
                 jobs.append(jobs[index])
                 if isinstance(store, list):
                     store.append(store[index])
                 continue
             if limited:
-                self._rate_limited_unknown += len(call.question_ids)
+                self._rate_limited_unknown += call.n_answers
                 self.state["rate_limited_unknown_answers"] = self._rate_limited_unknown
             results[index] = call
             if on_call is not None:
@@ -913,7 +953,11 @@ class TreeCrank:
         self._put_root_answers(root, image_ids, targets)
         if not question_nodes:
             return
-        jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
+        grouped = [router for router in self.routers if self._reads_in_groups(router)]
+        if grouped:
+            self._route_groups(tree, image_ids, grouped, targets, phase=phase, k=k)
+        alone = [router for router in self.routers if router not in grouped]
+        jobs: list[Job] = []
         job_stores: list[AnswerStore] = []
 
         def _queue_next(target: AnswerStore, image: ImageRef, router: Router) -> None:
@@ -947,9 +991,9 @@ class TreeCrank:
         for target in targets:
             for image_id in image_ids:
                 image = self.images[image_id]
-                for router in self.routers:
+                for router in alone:
                     _queue_next(target, image, router)
-        by_model = {router.model_id: router for router in self.routers}
+        by_model = {router.model_id: router for router in alone}
 
         def _after(index: int, call: RouterCall) -> None:
             # The same path's next question, from the answer just logged.
@@ -966,6 +1010,58 @@ class TreeCrank:
                         raise RouterFailing(
                             f"{router.model_id} did not return a valid digit for {lost} of "
                             f"{len(image_ids)} images. No score assigned to this incomplete reading.")
+
+    def _reads_in_groups(self, router: Router) -> bool:
+        """Chat judges can. A Decisions model reads one image per call, and so does a local model."""
+        return (self.config.question_shape == "judge"
+                and not router.model_id.startswith((DECISIONS_PREFIX, LOCAL_ROUTER_PREFIX)))
+
+    def _calls_for(self, router: Router, question: Question, images: Sequence[ImageRef]) -> list[Job]:
+        """The calls that ask ``router`` one question about ``images``.
+
+        In groups, images share requests as in every other pass of the judges:
+        ten at a time, in the same mixed order. The last request is completed
+        with other images of the same set, so a judge always reads the same
+        number of images at once.
+        """
+        if not self._reads_in_groups(router):
+            return [(router, image, [question]) for image in images]
+        by_id = {image.image_id: image for image in images}
+        groups = judge_pass.requests_of(by_id)
+        pool = (self.validation_ids if images[0].image_id in self._validation_set
+                else self.gate_ids if images[0].image_id in self._gate_set else self._seen)
+        room = judge_pass.PER_REQUEST - len(groups[-1])
+        others = [i for group in judge_pass.requests_of(pool) for i in group if i not in groups[-1]]
+        fillers = tuple(self.images[i] for i in others[:room])
+        return [(router, ImageGroup(tuple(by_id[i] for i in group),
+                                    fillers if group is groups[-1] else ()), [question])
+                for group in groups]
+
+    def _route_groups(self, tree: DecisionTree, image_ids: Sequence[str], routers: Sequence[Router],
+                      targets: Sequence[AnswerStore], *, phase: str, k: int | None) -> None:
+        """Ask the open questions on the images' paths, in groups.
+
+        Every image that waits for the same question goes out together. Then
+        the next questions on the paths follow, and so on down the tree.
+        """
+        while True:
+            jobs: list[Job] = []
+            stores: list[AnswerStore] = []
+            for target in targets:
+                for router in routers:
+                    waiting: dict[str, tuple[TreeNode, list[ImageRef]]] = {}
+                    for image_id in image_ids:
+                        image = self.images[image_id]
+                        node = tree.next_question(target.answers_for(image.key, router.model_id))
+                        if node is not None:
+                            waiting.setdefault(str(node.question_id), (node, []))[1].append(image)
+                    for question_id, (node, images) in waiting.items():
+                        calls = self._calls_for(router, Question(question_id, str(node.question)), images)
+                        jobs += calls
+                        stores += [target] * len(calls)
+            if not jobs:
+                return
+            self._dispatch(jobs, phase=phase, k=k, store=stores)
 
     def _digit_answered(self, root: TreeNode, image: ImageRef, model_id: str,
                         store: AnswerStore) -> bool:
@@ -1021,12 +1117,13 @@ class TreeCrank:
     ) -> None:
         """Ask one question for specific (image, router) pairs (cache-aware)."""
         self._guard_roles([image_id for image_id, _ in pairs], phase)
-        by_model = {router.model_id: router for router in self.routers}
-        jobs = [
-            (by_model[model_id], self.images[image_id], [question])
-            for image_id, model_id in pairs
-            if not self.store.has(self.images[image_id].key, question.question_id, model_id)
-        ]
+        jobs: list[Job] = []
+        for router in self.routers:
+            images = [self.images[image_id] for image_id, model_id in pairs
+                      if model_id == router.model_id
+                      and not self.store.has(self.images[image_id].key, question.question_id, model_id)]
+            if images:
+                jobs += self._calls_for(router, question, images)
         if jobs:
             self._dispatch(jobs, phase=phase, k=k, store=self.store)
 
@@ -1044,7 +1141,7 @@ class TreeCrank:
             if question.question_id not in seen:
                 seen.add(question.question_id)
                 unique.append(question)
-        jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
+        jobs: list[Job] = []
         for image_id, model_id in pairs:
             image = self.images[image_id]
             need = [q for q in unique
@@ -1782,8 +1879,46 @@ class TreeCrank:
         trees_dir = self.out_dir / "trees"
         candidate_tree.save(trees_dir / f"k{k}.s{j}.candidate.json")
 
+        accept, comparison, after = self._gate_trees(
+            tree, candidate_tree, record, k=k, j=j,
+            what=f"the candidate split at {leaf_id}", companions=companions, place=place)
+        record["learned"] = [{
+            "kind": "question", "question": best.question, "question_id": best.question_id,
+            "leaf_id": leaf_id, "yes_label": best.yes_label, "no_label": best.no_label,
+            "accepted": accept,
+        }]
+        if accept:
+            carried.clear()  # the leaf is split; its children start fresh
+            record["carry_next"] = []
+            if cfg.sum_readings:
+                self._standing = comparison
+            self.tree = candidate_tree
+            self.versions.append((k, candidate_tree))
+            self.state["n_accepted"] = n_accepted + 1
+            candidate_tree.save(trees_dir / f"{candidate_tree.version}.json")
+            record["status"] = "accepted"
+            record["new_version"] = candidate_tree.version
+            record["gate_metrics_after"] = self._metrics(after, self.gate_ids)
+            if chosen_row is not None:
+                chosen_row["outcome"] = "kept"
+        else:
+            record["status"] = "skipped"
+            if chosen_row is not None:
+                chosen_row["outcome"] = "rejected: the validation gate did not accept it"
+        return record
+
+    def _gate_trees(self, tree: DecisionTree, candidate_tree: DecisionTree,
+                    record: dict[str, Any], *, k: int, j: int, what: str,
+                    companions: Sequence[Question] = (), place: int = 0,
+                    ) -> tuple[bool, dict[str, Any], dict[tuple[str, str], Decision]]:
+        """The validation check of ``candidate_tree`` against ``tree``.
+
+        Writes ``gate`` and ``gate_reask`` on ``record``. Returns whether the
+        candidate is accepted, the comparison and the candidate's decisions.
+        """
         # The gate: same rule and same code as the knowledge-graph loop.
-        self._phase(f"cycle {k}/{cfg.k_max}: gate eval of the candidate split at {leaf_id}")
+        cfg = self.config
+        self._phase(f"cycle {k}/{cfg.k_max}: gate eval of {what}")
         self._ensure_routed(candidate_tree, self.gate_ids, phase="gate", k=k)
         _, before = self._decide(tree, self.gate_ids)
         _, after = self._decide(candidate_tree, self.gate_ids)
@@ -1927,30 +2062,7 @@ class TreeCrank:
                 1 for pair in before if before[pair].label != after[pair].label
             ),
         }
-        record["learned"] = [{
-            "kind": "question", "question": best.question, "question_id": best.question_id,
-            "leaf_id": leaf_id, "yes_label": best.yes_label, "no_label": best.no_label,
-            "accepted": bool(accept),
-        }]
-        if accept:
-            carried.clear()  # the leaf is split; its children start fresh
-            record["carry_next"] = []
-            if cfg.sum_readings:
-                self._standing = comparison
-            self.tree = candidate_tree
-            self.versions.append((k, candidate_tree))
-            self.state["n_accepted"] = n_accepted + 1
-            candidate_tree.save(trees_dir / f"{candidate_tree.version}.json")
-            record["status"] = "accepted"
-            record["new_version"] = candidate_tree.version
-            record["gate_metrics_after"] = self._metrics(after, self.gate_ids)
-            if chosen_row is not None:
-                chosen_row["outcome"] = "kept"
-        else:
-            record["status"] = "skipped"
-            if chosen_row is not None:
-                chosen_row["outcome"] = "rejected: the validation gate did not accept it"
-        return record
+        return bool(accept), comparison, after
 
     def _score(self, question: str, rationale: str, leaf_id: str,
                members: Sequence[growth.Sample], *, n_candidates: int, alpha: float,
@@ -2271,7 +2383,7 @@ class TreeCrank:
         failed_leaves: dict[str, int] = {}
         tried_by_leaf: dict[str, list[str]] = {}
         carried_by_leaf: dict[str, list[tuple[str, str, frozenset]]] = {}
-        fit_seen: list[str] = []
+        fit_seen = self._seen
         try:
             # ---- k = 0: the starting tree on the gate items
             t_cycle = time.monotonic()

@@ -1,0 +1,111 @@
+"""A chat judge answers a tree's question in the request it gets for a policy: ten images at a time."""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from pipeline.experiment.start_flag import AREA, ROOT
+from pipeline.providers import kg_label
+from pipeline.providers.batch_results import batch_prompt
+from pipeline.providers.ontology import QUESTION_AREA, get_ontology
+from pipeline.tree.answers import (
+    AnswerStore, FakeRouter, ImageGroup, ImageRef, Question, RegistryRouter, ask_stream)
+
+LUNA = "openai/gpt-6-luna-low"
+QUESTION = Question("q1", "Is the digit a 3?")
+
+
+class FakeOpenAI:
+    """Answers every image of a request by ``answer(position)``, or raises."""
+
+    def __init__(self, answer, *, fail=None):
+        self.requests, self.answer, self.fail = [], answer, fail
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **params):
+        self.requests.append(params)
+        if self.fail:
+            raise self.fail
+        n = sum(part["type"] == "image_url" for part in params["messages"][1]["content"])
+        items = [self.answer(i) for i in range(1, n + 1)]
+        text = json.dumps({"items": [item for item in items if item]})
+        return {"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}
+
+
+def _item(i, label="yes", conf=0.9):
+    return {"image_id": f"img{i:03d}", "label": label, "conf_score": conf,
+            "reasoning": "two stacked curves open to the left"}
+
+
+def _images(tmp_path, n):
+    out = []
+    for i in range(n):
+        path = tmp_path / f"d{i}.png"
+        Image.new("L", (28, 28), i).save(path)
+        out.append(ImageRef(image_id=f"d{i}", path=path, sha256=f"sha{i}", max_image_size=(112, 112)))
+    return tuple(out)
+
+
+@pytest.fixture(autouse=True)
+def _words_as_tokens(monkeypatch):
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+
+
+def test_the_request_is_the_judges_own_with_the_question_as_the_policy():
+    system, user = batch_prompt(get_ontology(QUESTION_AREA), QUESTION.text, kg_label.BRIEF)
+    judge, _ = kg_label.brief_prompt("<!-- FD.root.md -->\n" + ROOT, area=AREA)
+    assert user == QUESTION.text
+    # The judges' own words, but for the two labels and the graph.
+    assert system == judge.replace("Use flag for yes and no_flag for no.", "Use yes or no as the label."
+                                   ).replace(", linked to a relevant knowledge graph rule when applicable", "")
+
+
+def test_one_request_answers_for_every_image_and_shares_its_cost(tmp_path):
+    images = _images(tmp_path, 10)
+    api = FakeOpenAI(lambda i: _item(i, "yes" if i <= 4 else "no", 0.8))
+    call = RegistryRouter(LUNA, client=api).ask_group(ImageGroup(images[:7], images[7:]), QUESTION)
+    assert len(api.requests) == 1 and call.error is None and call.n_answers == 7
+    assert [m.answers["q1"] for m in call.members] == ["yes"] * 4 + ["no"] * 3
+    assert call.members[0].probabilities["q1"] == 0.8 and call.members[6].probabilities["q1"] == 0.2
+    assert call.members[0].reasons["q1"] == "two stacked curves open to the left"
+    # The request was paid for ten images, and its three fillers are not kept.
+    assert call.input_tokens == 1000 and call.cost_usd == pytest.approx(10 * call.members[0].cost_usd)
+    store = AnswerStore(tmp_path / "answers.jsonl")
+    for member in call.members:
+        store.put_call(member, phase="fit", k=1)
+    row = json.loads((tmp_path / "answers.jsonl").read_text().splitlines()[0])
+    assert row["reason"] and row["n_images_in_call"] == 10 and len(store) == 7
+
+
+def test_an_image_left_out_is_asked_once_more_and_then_counts_as_unanswered(tmp_path):
+    images = _images(tmp_path, 3)
+    api = FakeOpenAI(lambda i: None if i == 2 else _item(i))
+    call = RegistryRouter(LUNA, client=api).ask_group(ImageGroup(images), QUESTION)
+    assert len(api.requests) == 2 and call.input_tokens == 2000 and call.error is None
+    assert [m.answers["q1"] for m in call.members] == ["yes", "unknown", "yes"]
+    assert call.question_errors == {"d1": "batch_id_mismatch"}
+
+
+def test_a_failed_request_fails_as_a_whole(tmp_path):
+    class RateLimitError(Exception):
+        status_code = 429
+
+    api = FakeOpenAI(_item, fail=RateLimitError("slow down"))
+    router = RegistryRouter(LUNA, client=api)
+    router._label_client._is_retryable = lambda exc: False
+    call = router.ask_group(ImageGroup(_images(tmp_path, 4)), QUESTION)
+    assert call.error == "provider_error:RateLimitError:429" and call.cost_usd is None
+    assert {m.answers["q1"] for m in call.members} == {"unknown"}
+
+
+def test_groups_and_single_images_share_one_pool():
+    images = tuple(ImageRef(image_id=f"d{i}") for i in range(12))
+    router = FakeRouter("a", strategy=lambda model, image, q: image.image_id == "d3")
+    jobs = [(router, ImageGroup(images[:10]), [QUESTION]), (router, images[10], [QUESTION])]
+    calls = dict(ask_stream(jobs))
+    assert [m.image_id for m in calls[0].members if m.answers["q1"] == "yes"] == ["d3"]
+    assert {m.call_id for m in calls[0].members} == {calls[0].call_id} != {calls[1].call_id}

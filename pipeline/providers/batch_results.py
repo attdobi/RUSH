@@ -1,9 +1,14 @@
 """Validate a shared prompt, then join multi-image replies by ID with exact usage totals."""
 from collections import Counter
+from collections.abc import Callable
+from typing import Any
 
 from pipeline.providers import kg_label
-from pipeline.providers.base import LabelResponse, abstain_response, coerce_label_fields
+from pipeline.providers.base import LabelRequest, LabelResponse, abstain_response, coerce_label_fields
 from pipeline.providers.pricing import compute_call_cost
+
+# Replies that reached us without a usable label for an image.
+NO_USABLE_ANSWER = frozenset({"parse_failed", "batch_id_mismatch", "invalid_batch_label"})
 
 
 def _image_alias(position: int) -> str:
@@ -110,3 +115,58 @@ def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, a
             prepared_image_height=image.height, prepared_image_mime_type=image.mime_type,
             prepared_image_byte_size=image.byte_size, **usage))
     return results
+
+
+def refused(response: LabelResponse) -> bool:
+    """The provider answered nothing at all, because of something in the request."""
+    return (response.raw_provider_payload or {}).get("batch_parse_failure") in {"blocked", "refusal"}
+
+
+def ask_again(client: Any, requests: list[LabelRequest], responses: list[LabelResponse], *,
+              observe: Callable[[str, list[LabelResponse]], None] = lambda model, got: None,
+              ) -> tuple[list[LabelResponse], list[LabelResponse]]:
+    """Ask once more when an image got no usable answer.
+
+    The second try holds the same images in the same order, so the judge
+    sees what it saw before. Answers it already gave stand.
+
+    A provider can refuse a whole request because of one image, and does so
+    on every try. Such a group is split in halves until the refused image is
+    alone, so that its neighbors still get an answer. They land in the same
+    smaller group in every pass. A reply that is only unreadable is never
+    split: that would change the judge's context and multiply the cost.
+
+    Returns the answers, and every response they replaced, which was billed.
+    ``observe`` hears of every further request.
+    """
+    replaced: list[LabelResponse] = []
+
+    def ask(group: list[LabelRequest], before: list[LabelResponse]) -> list[LabelResponse]:
+        try:
+            after = [client.label(group[0])] if len(group) == 1 else list(client.batch_label(group))
+        except Exception:
+            after = []
+        arrived = len(after) == len(group)
+        observe(before[0].model_id, after if arrived else [])
+        out = []
+        for i, old in enumerate(before):
+            attempts = max(1, old.attempts) + (max(1, after[i].attempts) if arrived else 1)
+            keep = after[i] if arrived and old.error is not None else old
+            if arrived:
+                replaced.append(old if keep is not old else after[i])
+            keep.attempts = attempts
+            out.append(keep)
+        return out
+
+    def settle(group: list[LabelRequest], got: list[LabelResponse]) -> list[LabelResponse]:
+        if len(group) == 1 or not all(refused(r) for r in got):
+            return got
+        half = len(group) // 2
+        return [r for part in (slice(None, half), slice(half, None))
+                for r in settle(group[part], ask(group[part], got[part]))]
+
+    if (not any(r.error in NO_USABLE_ANSWER for r in responses)
+            or len(requests) > 1 and not callable(getattr(client, "batch_label", None))):
+        return responses, []
+    everything = all(refused(r) for r in responses)
+    return settle(requests, responses if everything else ask(requests, responses)), replaced
