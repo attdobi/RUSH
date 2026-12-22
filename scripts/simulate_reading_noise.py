@@ -5,13 +5,16 @@ Judges change some answers when they are asked again. This makes up answers with
 the noise that Luna had in the baseline of 22 December 2026 and puts them
 through the real checks: the screen on training images, the gate and the final
 verdict. The two tables in ``docs/graph-vs-tree-rule.md`` come from here. It
-reads no image, calls no model and needs about two minutes::
+reads no image, calls no model and needs a few minutes::
 
     python -m scripts.simulate_reading_noise
 
 A made-up rule repairs a share of the AI images the reader misses and may break
-a share of the real photos. A graph reads its rules on every image, so all
-answers can move by chance as well.
+a share of the real photos. A *firm* rule repairs some images for good and does
+nothing for the others. A *thin* rule makes every missed image a little more
+likely to be right, and none of them certain. Nobody knows yet which kind a
+written rule is. A graph reads its rules on every image, so all answers can
+move by chance as well.
 """
 from __future__ import annotations
 
@@ -31,6 +34,7 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import verdict  # noqa: E402
+from pipeline.experiment.verdict import flip_p  # noqa: E402
 
 # How often Luna is right about one image: a beta distribution per class. Together they
 # give the baseline's accuracy (79.5% on AI images, 95.8% on real photos) and the share of
@@ -40,8 +44,17 @@ AI, REAL = (.475, .1226), (.407, .018)
 # change per request varies 1.3 times as much as without it, as it did in the baseline.
 SHARED = .3
 STEPS, BATCH, DRAFTS, VALIDATION, FINAL = 5, 80, 3, 1000, 1000
+# Three ways to count changed images, with the gate's limit for chance. The hidden-rule
+# study takes the majority of three readings and the growth studies the sum of right
+# answers. Counting only what repeats in all three was built and dropped before any run.
+MAJORITY, REPEATED, SUM = "majority", "repeated", "sum"
+ALPHA = {MAJORITY: .1, REPEATED: .1, SUM: .05}
 EFFECTS = ((0, 0), (.05, 0), (.1, 0), (.15, 0), (.2, 0), (.3, 0), (.1, .01), (.2, .01), (.3, .02))
-_normal = np.vectorize(lambda x: .5 * math.erfc(-x / math.sqrt(2)))
+RULES = tuple((*effect, False) for effect in EFFECTS) + tuple(
+    (*effect, True) for effect in EFFECTS if effect[0] and effect[0] != .15)
+# The normal distribution, read from a fine table.
+_X = np.linspace(-8, 8, 16001)
+_NORMAL = np.array([.5 * math.erfc(-x / math.sqrt(2)) for x in _X])
 
 
 class World:
@@ -52,66 +65,67 @@ class World:
         self.start = np.where(self.ai, rng.beta(*AI, n), rng.beta(*REAL, n))
         self.request = rng.permutation(n) // 10
 
-    def edited(self, repair: float, harm: float) -> np.ndarray:
-        """A rule that always works: what it repairs stays right and what it breaks stays wrong."""
+    def edited(self, repair: float, harm: float, thin: bool = False) -> np.ndarray:
+        """How often each image is right under a rule. What a firm one moves is always right or wrong."""
+        if thin:
+            return np.where(self.ai, self.start + repair * (1 - self.start), self.start * (1 - harm))
         moved = self.rng.random(self.n)
         return np.where(self.ai & (moved < repair), 1., np.where(~self.ai & (moved < harm), 0., self.start))
 
     def read(self, p: np.ndarray) -> np.ndarray:
         shared, own = self.rng.standard_normal(self.n)[self.request], self.rng.standard_normal(self.n)
-        return _normal(math.sqrt(SHARED) * shared + math.sqrt(1 - SHARED) * own) < p
+        return np.interp(math.sqrt(SHARED) * shared + math.sqrt(1 - SHARED) * own, _X, _NORMAL) < p
 
 
-def _comparison(ai: np.ndarray, fixed: np.ndarray, broken: np.ndarray) -> dict:
-    """What the checks read, as changes from a starting point of no matter."""
-    n_ai, n_real, good, bad = ai.sum(), (~ai).sum(), int(fixed.sum()), int(broken.sum())
-    return {"recall_before": .5, "recall_after": .5 + ((fixed & ai).sum() - (broken & ai).sum()) / n_ai,
-            "fpr_before": .5, "fpr_after": .5 + ((broken & ~ai).sum() - (fixed & ~ai).sum()) / n_real,
-            "recall_unit": 1 / n_ai, "fpr_unit": 1 / n_real,
-            "flips": {"good": good, "bad": bad, "sign_p": exp.sign_test_p(good, bad)}}
-
-
-def _changes(world: World, before: np.ndarray, p: np.ndarray, *, readings: int, repeated: bool,
+def _changes(world: World, before: np.ndarray, p: np.ndarray, *, readings: int, count: str,
              n: int | None = None) -> dict:
     """Read the edited policy and compare it with ``before``, the saved reading of the current one.
 
-    Each side is then read until it has ``readings`` readings. A change counts by
-    the majority of them, or only when it is in all of them.
+    Images whose answer changed are then asked until each side has ``readings``
+    readings, and counted by one of the three ways above. The rates are changes
+    from a point of no matter.
     """
     old = np.stack([before] + [world.read(world.start) for _ in range(readings - 1)]).sum(0)
     first = world.read(p)
     new = np.stack([first] + [world.read(p) for _ in range(readings - 1)]).sum(0)
-    if repeated:
-        fixed, broken = (old == 0) & (new == readings), (old == readings) & (new == 0)
-    else:
-        asked = first != before
-        fixed, broken = (asked & (2 * a < readings) & (2 * b > readings) for a, b in ((old, new), (new, old)))
-    seen = np.arange(world.n) < (n or world.n)
-    return _comparison(world.ai[seen], fixed[seen], broken[seen])
+    asked = (first != before) & (np.arange(world.n) < (n or world.n))
+    summed = count == SUM
+    moved = np.where(asked, {
+        MAJORITY: (2 * new > readings).astype(int) - (2 * old > readings),
+        REPEATED: (new - old) // readings * (new >= old) - (old - new) // readings * (new < old),
+        SUM: new - old}[count], 0)
+    ai, good, bad = world.ai[:n], int((moved > 0).sum()), int((moved < 0).sum())
+    flips = {"good": good, "bad": bad, "sign_p": exp.sign_test_p(good, bad)}
+    if summed:
+        sums = np.bincount(world.request, weights=moved).astype(int).tolist()
+        flips.update(gain=sum(sums), readings=readings, sign_p=flip_p(sums) / 2 if sum(sums) > 0 else 1)
+    share = readings if summed else 1
+    return {"recall_before": .5, "recall_after": .5 + moved[world.ai].sum() / share / ai.sum(),
+            "fpr_before": .5, "fpr_after": .5 - moved[~world.ai].sum() / share / (~ai).sum(),
+            "recall_unit": 1 / ai.sum(), "fpr_unit": 1 / (~ai).sum(), "flips": flips}
 
 
-def grow(effect: tuple[float, float], repeated: bool, seed: int) -> bool:
+def grow(rule: tuple, count: str, seed: int) -> bool:
     """One run whose drafts are all rules of the same kind. Did it keep one?
 
-    Not ``repeated`` is the hidden-rule test: one reading in the training check
-    and the majority of three at the gate.
+    With the majority, the check on training images uses one reading.
     """
     rng = np.random.default_rng(seed)
     training, validation = World(rng, STEPS * BATCH), World(rng, VALIDATION)
     seen, start = training.read(training.start), validation.read(validation.start)
     for step in range(1, STEPS + 1):
         for _ in range(DRAFTS):
-            check = _changes(training, seen, training.edited(*effect), readings=3 if repeated else 1,
-                             repeated=repeated, n=step * BATCH)
+            check = _changes(training, seen, training.edited(*rule), count=count, n=step * BATCH,
+                             readings=1 if count == MAJORITY else 3)
             if exp.screen_draft_rule(check)["pass"]:
-                gate = _changes(validation, start, validation.edited(*effect), readings=3, repeated=repeated)
-                if exp.recall_fpr_rule(gate)["pass"]:
+                gate = _changes(validation, start, validation.edited(*rule), readings=3, count=count)
+                if exp.recall_fpr_rule(gate, flip_alpha=ALPHA[count])["pass"]:
                     return True
                 break
     return False
 
 
-def judge(effect: tuple[float, float], readings: int, seed: int) -> str:
+def judge(rule: tuple, readings: int, seed: int) -> str:
     """The verdict on one learned policy, in a family with one that does nothing."""
     world = World(np.random.default_rng(seed), FINAL)
     names = [f"{'ai' if ai else 'real'}{i}" for i, ai in enumerate(world.ai)]
@@ -123,7 +137,7 @@ def judge(effect: tuple[float, float], readings: int, seed: int) -> str:
         return [{name: truth[name] if ok else wrong[truth[name]] for name, ok in zip(names, world.read(p))}
                 for _ in range(readings)]
 
-    simple, learned, idle = (read(p) for p in (world.start, world.edited(*effect), world.start))
+    simple, learned, idle = (read(p) for p in (world.start, world.edited(*rule), world.start))
     rows = {name: verdict.compare(truth, a, b, positive="ai", requests=requests)
             for name, a, b in (("learned", simple, learned), ("idle", simple, idle), ("pair", idle, learned))}
     return verdict.decide(rows)["learned"]["verdict"]
@@ -135,12 +149,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     seeds = range(args.runs)
     with get_context("spawn").Pool() as pool:
-        print("Repaired, broken | kept a rule: majority, only what repeats | better, and better, not proven: "
-              "one reading, five readings")
-        for effect in EFFECTS:
-            kept = [np.mean(pool.map(partial(grow, effect, repeated), seeds)) for repeated in (False, True)]
-            found = [Counter(pool.map(partial(judge, effect, n), seeds)) for n in (1, 5)]
-            print(f"{effect[0]:4.0%}, {effect[1]:3.0%} |", ", ".join(f"{share:4.0%}" for share in kept), "|",
+        print("Repaired, broken | kept a rule: majority, all three alike, sum | better, and better, not "
+              "proven: one reading, five readings")
+        for rule in RULES:
+            kept = [np.mean(pool.map(partial(grow, rule, count), seeds)) for count in ALPHA]
+            found = [Counter(pool.map(partial(judge, rule, n), seeds)) for n in (1, 5)]
+            print(f"{'thin' if rule[2] else 'firm'} {rule[0]:4.0%}, {rule[1]:3.0%} |",
+                  ", ".join(f"{share:4.0%}" for share in kept), "|",
                   ", ".join(f"{one[v] / args.runs:4.0%} and {one[w] / args.runs:4.0%}"
                             for one in found for v, w in ((verdict.BETTER, verdict.MAYBE_BETTER),)), flush=True)
     return 0

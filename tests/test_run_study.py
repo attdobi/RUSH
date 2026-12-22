@@ -423,7 +423,7 @@ def test_every_listed_study_is_runnable():
                 assert run_tree_experiment.starting_tree(args)[1] == "simple_prompt"
                 # A chat judge's own first answers come from outside, one set per further
                 # reading. A Decisions model answers the starting question in the run itself.
-                needs = args.gate_reask if args.only_repeated and PANEL[0] in step["models"] else 0
+                needs = args.gate_reask if args.sum_readings and PANEL[0] in step["models"] else 0
                 assert (earlier[again]["further_readings"] if again else 0) == needs
                 assert not again or earlier[again]["models"] == step["models"]
             elif step["kind"] == "final":
@@ -453,7 +453,7 @@ def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
                 continue
             graph, tree = (steps[step["policies"][name]] for name in ("graph", "tree"))
             if graph["area"] == AREA:           # Different readers, a descriptive comparison.
-                assert "--only-repeated" in graph["options"] and "--only-repeated" in tree["options"]
+                assert "--sum-readings" in graph["options"] and "--sum-readings" in tree["options"]
                 continue
             assert graph["models"] == tree["models"] == list(PANEL[:1])
             assert graph["plan"] == tree["plan"] and tree["start"][-1] == graph["id"]
@@ -467,7 +467,7 @@ def test_the_matched_pair_gets_equal_tries_and_the_same_evidence():
             assert g.drafter_model == t.drafter_model and g.drafter_effort == t.drafter_effort == "high"
             assert g.gate_reask == t.gate_reask and g.gate_flip_alpha == t.gate_flip_alpha
             # The hidden-rule test keeps the majority of three. It was released before this check.
-            assert g.only_repeated == t.only_repeated == (study["id"] != "hidden-rule")
+            assert g.sum_readings == t.sum_readings == (study["id"] != "hidden-rule")
             assert g.screen_scope == "seen" and g.drafter_feedback == t.drafter_feedback == "on"
             assert g.draft_screen == t.training_screen == "on"
             assert g.aligned_mode == t.examples_mode == "contrast"

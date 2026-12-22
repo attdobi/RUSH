@@ -15,20 +15,35 @@ def test_made_up_answers_have_the_noise_of_the_baseline():
 
 
 def test_a_rule_that_repairs_every_miss_is_kept_and_wins():
-    assert sim.grow((1, 0), True, 1) and sim.grow((1, 0), False, 1)
+    assert all(sim.grow((1, 0), count, 1) for count in sim.ALPHA)
     assert sim.judge((1, 0), 5, 1) == verdict.BETTER
     # One that only breaks real photos never gets through.
-    assert not sim.grow((0, .2), True, 1) and sim.judge((0, .2), 5, 1) == verdict.WORSE
+    assert not any(sim.grow((0, .2), count, 1) for count in sim.ALPHA) and sim.judge((0, .2), 5, 1) == verdict.WORSE
 
 
-def test_only_what_repeats_counts():
+def test_a_thin_rule_helps_every_missed_image_and_settles_none():
+    world = sim.World(np.random.default_rng(1), 1000)
+    firm, thin = world.edited(.2, 0), world.edited(.2, 0, True)
+    missed = world.ai & (world.start < .9)
+    assert (thin[missed] > world.start[missed]).all() and (thin[missed] < 1).all()
+    assert (thin[~world.ai] == world.start[~world.ai]).all()
+    assert thin[world.ai].mean() == pytest.approx(firm[world.ai].mean(), abs=.02)
+
+
+def test_the_three_ways_to_count():
     world = sim.World(np.random.default_rng(1), 10_000)
     before = world.read(world.start)
-    once, repeated = (sim._changes(world, before, world.start, readings=3, repeated=flag)["flips"]
-                      for flag in (False, True))
-    assert 0 < repeated["good"] + repeated["bad"] < once["good"] + once["bad"]
+    images, repeated, answers = (
+        sim._changes(world, before, world.edited(.3, 0), readings=3, count=count) for count in sim.ALPHA)
+    assert "gain" not in images["flips"] and answers["flips"]["readings"] == 3
+    # A firm repair is one image, or up to three right answers.
+    assert answers["flips"]["gain"] > 2 * (images["flips"]["good"] - images["flips"]["bad"]) > 0
+    assert answers["recall_after"] == pytest.approx(images["recall_after"], abs=.02)
+    # What repeats in all three readings is far from all of it, in both directions.
+    assert 0 < repeated["flips"]["good"] < images["flips"]["good"]
+    assert repeated["flips"]["bad"] < images["flips"]["bad"] / 3
 
 
 def test_the_table_prints(capsys):
     assert sim.main(["--runs", "1"]) == 0
-    assert len(capsys.readouterr().out.splitlines()) == 1 + len(sim.EFFECTS)
+    assert len(capsys.readouterr().out.splitlines()) == 1 + len(sim.RULES)

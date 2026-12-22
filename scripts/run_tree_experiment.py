@@ -199,7 +199,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     metavar="FILE",
                     help="The files of one more reading of the same questions by the same judges, "
                          "once for each reading that --gate-reask adds. Needed for "
-                         "--only-repeated with --root-answers.")
+                         "--sum-readings with --root-answers.")
     ap.add_argument("--examples-mode", choices=["random", "contrast"], default=None,
                     help="contrast: drafter examples come as pairs, a wrongly decided "
                          "image next to one of the other class decided the same way "
@@ -229,12 +229,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--redraft-images", type=int, default=0, metavar="N",
                     help="With --training-screen on: after a question fails, show the drafter up "
                          "to N training images it broke and has not seen (default 0).")
-    ap.add_argument("--only-repeated", action="store_true",
-                    help="With --training-screen on: count a change only when it repeats, wrong in "
-                         "every reading before the question and right in every reading with it, or "
-                         "the reverse. Applies to the training check and the gate, with "
-                         "--gate-reask further readings. The drafter sees only mistakes that "
-                         "repeat. The graph worker has the same option.")
+    ap.add_argument("--sum-readings", action="store_true",
+                    help="With --training-screen on: ask each changed image --gate-reask more times "
+                         "with and without the question and add up the right answers, instead of "
+                         "counting images by their majority. The question must gain more than "
+                         "--gate-flip-alpha allows for chance, judged by request of ten. Applies to "
+                         "the training check and the gate. The drafter sees only mistakes that "
+                         "repeat in every reading. The graph worker has the same option.")
     ap.add_argument("--examples-per-class", type=int, default=TreeConfig.examples_per_class,
                     metavar="N", help="Tree mode: images shown to the drafter for each class at "
                     "the leaf (default %(default)s).")
@@ -426,7 +427,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["question_bank"] = tuple(getattr(args, "question_bank_texts", None) or ())
         drafter_fix["training_screen"] = getattr(args, "training_screen", None) or "off"
         drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
-        drafter_fix["only_repeated"] = getattr(args, "only_repeated", False)
+        drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)
     candidates = _mode_default(args.candidates, 3, 8)
@@ -1122,9 +1123,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.judge_evidence:
                 evidence = judge_votes.drafter_evidence(
                     judge_votes.read_votes(args.judge_evidence, live=live), plan["fit_ids"])
-            if config.only_repeated and args.root_answers and (
+            if config.sum_readings and args.root_answers and (
                     len(args.root_answers_again) != config.gate_reask):
-                raise ValueError(f"--only-repeated needs --root-answers-again {config.gate_reask} "
+                raise ValueError(f"--sum-readings needs --root-answers-again {config.gate_reask} "
                                  "times, once for each further reading")
             if args.root_answers:
                 first_answers, *answers_again = (judge_votes.root_answers(

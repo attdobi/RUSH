@@ -18,9 +18,9 @@ One graph and one tree are named in advance. Both use the GenAI images, both are
 | Drafts per step | Up to 3, one idea each. The step ends with the first draft that passes the check on the training images | The same |
 | After a failed draft | The result of the check, and pictures of up to four training images the draft broke | The same |
 | Wording | No file details, sizes, image names or watermarks. A refused reply names the word and is asked again, up to three replies per draft | The same |
-| What counts as a change | When an answer changes, that image is read twice more with the edit and without it. The change counts only if the image is wrong in all three readings without the edit and right in all three with it, or the reverse. This holds in both checks below | The same |
-| Check before validation | On all training images seen so far, a draft must fix more images than it breaks and keep recall and FPR within the gate's 0.03 | The same check, after the tree's own test: the question must split the images better than shuffled labels would |
-| Gate | Recall and FPR, 0.03 each, only one may slip, sign test p ≤ 0.10 | The same |
+| How a change is counted | When an answer changes, that image is read twice more with the edit and without it. It scores its right answers with the edit minus those without, over all three readings. Both checks below add up these scores | The same |
+| Check before validation | On all training images seen so far, a draft must gain right answers and keep recall and FPR within the gate's 0.03 | The same check, after the tree's own test: the question must split the images better than shuffled labels would |
+| Gate | Recall and FPR, averaged over the three readings, 0.03 each, only one may slip. The gain in right answers must be more than chance explains, p ≤ 0.05, counted by request of ten images | The same |
 | Spending | No cap of its own. All paid calls share a limit of $60 a day | The same |
 
 **Why Luna.** A gain needs mistakes to fix. In the baseline, Luna got 11% and 13% of the 1,000 GenAI validation images wrong with the simple question, and the three-judge panel 5% both times. The graph would otherwise learn from the panel and the tree from a Decisions model, and a difference between them could come from the reader.
@@ -32,17 +32,20 @@ One graph and one tree are named in advance. Both use the GenAI images, both are
 - **Where a change applies.** A graph rule speaks to every image. A tree question changes one branch. If the simple question is close to guessing, as in the hidden-rule test, a tree needs two kept questions where a graph needs one rule.
 - **Which examples the drafter gets.** For the graph, up to 10 mistakes and 5 correct images from the step's new images. For the tree, up to 8 of each from the branch it works on, out of all training images so far.
 
-**Why only changes that repeat.** Luna changes about 7% of its answers when it is asked again, and a graph asks again for every image. In a [simulation](../scripts/simulate_reading_noise.py) with that noise, a run kept a rule this often:
+**Why the answers are added up.** Luna changes about 7% of its answers when it is asked again, and a graph asks again for every image. A count must therefore tell chance from a gain, and there are two kinds of gain. A *firm* rule settles some of the missed images for good. A *thin* one makes every missed image a little more likely to be caught and settles none. Nobody knows yet which kind a written rule is. In a [simulation](../scripts/simulate_reading_noise.py) with Luna's noise, a run kept a rule this often:
 
-| Rule in the simulation | Majority of three readings | Only changes that repeat |
-| --- | ---: | ---: |
-| Does nothing | 22 of 100 runs | 3 of 100 |
-| Repairs 5% of the missed AI images | 57 | 73 |
-| Repairs 10% | 88 | 99 |
-| Repairs 10% and breaks 1% of the real photos | 48 | 30 |
-| Repairs 30% and breaks 2% | 98 | 96 |
+| Rule in the simulation | Majority of three readings | Only changes that repeat in all three | Right answers added up |
+| --- | ---: | ---: | ---: |
+| Does nothing | 22 of 100 runs | 3 | 12 |
+| Firm, repairs 5% of the missed AI images | 57 | 73 | 51 |
+| Firm, repairs 10% | 88 | 99 | 88 |
+| Firm, repairs 10% and breaks 1% of the real photos | 48 | 30 | 39 |
+| Thin, repairs 5% | 45 | 4 | 36 |
+| Thin, repairs 10% | 73 | 12 | 73 |
+| Thin, repairs 20% | 100 | 53 | 100 |
+| Thin, repairs 10% and breaks 1% | 68 | 11 | 48 |
 
-The fourth row is the price. A small gain with a real cost is kept less often, because luck no longer helps it.
+The growth runs add up the right answers. That halves the chance keeps of a majority and sees both kinds of gain. The count in the middle was built first and never used in a run. It lets almost no useless rule through, but it misses nearly nine of ten thin gains of 10%, so "the graph kept nothing" would have said little. The price of the sum is in the first row: about one run in eight keeps a rule that does nothing. The final reading on fresh images is there to catch that.
 
 **The number of kept rules is still not a result.** A tree question that does nothing is almost never kept, because a tree leaves the other branches alone. Only the final reading compares the two.
 
@@ -80,6 +83,8 @@ Three comparisons form one family: graph against simple question, tree against s
 | Repairs 30% | 71% | 100% | 0% |
 | Repairs 20% and breaks 1% of the real photos | 16% | 61% | 31% |
 | Repairs 30% and breaks 2% | 14% | 36% | 56% |
+
+These are firm repairs. Thin ones of the same size are seen a little more often: "better" in 42% of the cases for a repair of 10%, and in 99% for 20%.
 
 The three-judge panel misses only 6% of the AI images and is read once, so its result cannot settle the question.
 
@@ -123,7 +128,7 @@ Labels follow a rule the judges are not told. The simple question, "Should this 
 - **Learned** means more of the 200 final images right than with the simple question, with p ≤ 0.05 after the same correction. The recall and FPR intervals are reported but not required, because 100 unflagged images are too few to rule out a slip of 0.03. **Solved** means at least 180 of 200 right on average. Each rule is judged by itself.
 - **The true rule.** Luna also reads the rule behind the labels, written by hand, five times. If Luna gets few images right even then, a graph or tree that falls short has met the reader's limit and not its own.
 - **Expected difficulty of the second rule.** "Flag 3, 5 and 8" alone gets 80% right and flags 40% of the other images. "Flag thin strokes" alone gets 85% right and flags 30% of them. Both are far beyond the 0.03 tolerance, so the gate can only keep a rule that has the digits and the strokes. A failure here may come from this gate and not from the graph or the tree.
-- **Counting changes.** This test was finished before the stricter count above and keeps the earlier one. At the gate, a changed image's answer is the majority of its three readings. The check on training images uses one reading, and the drafter sees every mistake of that reading. The expected effect is far larger than the noise.
+- **Counting changes.** This test was finished before the count above and keeps the earlier one. At the gate, a changed image's answer is the majority of its three readings. The check on training images uses one reading, and the drafter sees every mistake of that reading. The expected effect is far larger than the noise.
 - **What a pass shows.** The loop works when the reader lacks knowledge that a written rule can supply. The effect is about 50 points, so any check would see it. It says little about the growth runs. There a useful rule moves 1% to 3% of the images, while reading the same policy twice changes 7% of Luna's answers.
 - **Also reported.** The share of images Luna flags under the simple question, and how many of its answers change between the two readings.
 
@@ -142,4 +147,5 @@ All before any growth run.
 - **22 December, 19:15 UTC.** Tree questions pass the same check on the training images as graph drafts.
 - **22 December, 20:10 UTC,** after the design review and the baseline. Five readings per policy, and chance counted by request. The same training images in each step, the same wording rules, pictures of broken images, and a tree step that stops at its first question that passes. The drafter at high reasoning effort in both arms, because at medium it used about eight reasoning tokens per draft. The hidden-rule test reads the true rule. The remaining differences between the methods are listed.
 - **22 December, 20:40 UTC.** For the MNIST and GenAI growth runs: two more controls, a neutral rule and a repeated question. The cutoff is tuned within the gate's FPR limit. Only changes that repeat in all three readings count, and the drafter sees only mistakes that repeat.
+- **22 December, 21:10 UTC.** The count of 20:40 is replaced before any run used it. The right answers of all three readings are added up, with p ≤ 0.05 by request. The reviewer's second pass and our own simulation showed that the stricter count misses most gains that are spread over many images. The drafter still sees only mistakes that repeat.
 - **22 December, 20:32 UTC, the owner's decision.** A gain inside the tolerance gets a result of its own, "better, not proven". The strict test stays. The same results apply to the controls.

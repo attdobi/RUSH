@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
 
 from pipeline import experiment as exp
-from pipeline.experiment import cue_bank
+from pipeline.experiment import cue_bank, judge_pass
 from pipeline.experiment.spend import Spend, tree_stage, with_effort
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, growth, trace
@@ -244,14 +244,15 @@ class TreeConfig:
     #     order, applies the graph's wording rules and names no example cues.
     #   redraft_images: training images a failed question broke that the next
     #     draft of the step gets to see.
-    #   only_repeated: a change counts only when it repeats in every reading
-    #     (one plus gate_reask), in the training check and at the gate, and
-    #     the drafter sees only mistakes that repeat. As in the graph loop.
+    #   sum_readings: each changed image is asked one plus gate_reask times
+    #     with and without the split, and the right answers are added up, in
+    #     the training check and at the gate. The drafter sees only mistakes
+    #     that repeat in every reading. As in the graph loop.
     shortcut_check: str = "off"
     question_bank: tuple[str, ...] = ()
     training_screen: str = "off"
     redraft_images: int = 0
-    only_repeated: bool = False
+    sum_readings: bool = False
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -323,11 +324,11 @@ class TreeConfig:
             raise ValueError("training_screen must be off or on")
         if self.redraft_images < 0 or (self.redraft_images and self.training_screen != "on"):
             raise ValueError("redraft_images must be >= 0 and needs training_screen")
-        if self.only_repeated and (
+        if self.sum_readings and (
             type(self) is not TreeConfig or self.training_screen != "on" or self.gate_reask < 1
             or self.gate_objective != "recall_fpr" or self.binary_stump_bootstrap
         ):
-            raise ValueError("only_repeated needs a single tree with training_screen, a recall_fpr "
+            raise ValueError("sum_readings needs a single tree with training_screen, a recall_fpr "
                              "gate, gate_reask of at least 1 and no stump bootstrap")
         if len(self.question_bank) > MAX_QUESTION_BANK:
             raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
@@ -631,8 +632,8 @@ class TreeCrank:
                for first in (self._root_answers, *root_answers_again)):
             raise ValueError("first answers are for images or judges outside this run")
         if len(root_answers_again) != (
-                config.gate_reask if config.only_repeated and self._root_answers else 0):
-            raise ValueError("only_repeated needs one more set of first answers per further reading")
+                config.gate_reask if config.sum_readings and self._root_answers else 0):
+            raise ValueError("sum_readings needs one more set of first answers per further reading")
         if config.binary_stump_bootstrap and {self.truth[i] for i in self.gate_ids} != set(task.classes):
             raise ValueError("binary stump bootstrap requires both classes in validation")
         self._bootstrap_votes: list[dict[str, Any]] | None = None
@@ -644,14 +645,16 @@ class TreeCrank:
         # separate file that no growth step holds a handle on.
         self.store = AnswerStore(self.out_dir / "answers.jsonl")
         self.validation_store = AnswerStore(self.out_dir / "answers.validation.jsonl")
-        # only_repeated: the further readings. Each has its own first answers
+        # sum_readings: the further readings. Each has its own first answers
         # and, like the first reading, keeps every answer it has once been given.
         self._further = [AnswerStore(self.out_dir / f"answers.r{n}.jsonl")
-                         for n in range(2, config.gate_reask + 2)] if config.only_repeated else []
+                         for n in range(2, config.gate_reask + 2)] if config.sum_readings else []
         self._first_answers = dict(zip(self._further, root_answers_again))
-        # The start's answers on the gate images with the counted changes of
-        # every kept split. The gate's rates build on them.
-        self._standing: list[dict[str, Any]] | None = None
+        # The gate images that shared a request when the judge gave the first
+        # answers, and the comparison of the last kept split, where the gate's
+        # rates go on.
+        self._requests = judge_pass.requests_of(self.gate_ids)
+        self._standing: dict[str, Any] | None = None
 
         if init_tree is None:
             # Cold start from labels alone: one leaf. Its label is the first
@@ -975,7 +978,7 @@ class TreeCrank:
 
         A repeat reading uses the same first answer. Both trees it compares
         share that answer, so only the follow-up questions are asked again.
-        With ``only_repeated`` every reading has first answers of its own.
+        With ``sum_readings`` every reading has first answers of its own.
         """
         if not self._root_answers:
             return
@@ -1203,27 +1206,23 @@ class TreeCrank:
                 {"readings": 1 + len(self._further), "wrong_once": len(wrong),
                  "wrong_every_time": len(lasting)})
 
-    def _count_repeated(self, before: DecisionTree, after: DecisionTree,
-                        votes: tuple[list[dict[str, Any]], list[dict[str, Any]]],
-                        comparison: dict[str, Any], truth: dict[str, str], *, phase: str, k: int,
-                        standing: list[dict[str, Any]] | None = None,
-                        ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        """The votes after an edit and the comparison, with only the changes that repeat.
+    def _sum_readings(self, before: DecisionTree, after: DecisionTree,
+                      votes: tuple[list[dict[str, Any]], list[dict[str, Any]]],
+                      comparison: dict[str, Any], truth: dict[str, str], *, phase: str, k: int,
+                      **gate: Any) -> dict[str, Any]:
+        """The comparison of two trees over all readings (:func:`exp.summed_comparison`).
 
         Both trees answer again for the images that changed, once per further
-        reading. The graph loop counts in the same way (``--only-repeated``).
-        ``standing`` holds the answers with the changes counted for earlier edits.
+        reading. The graph loop counts in the same way (``--sum-readings``).
         """
         changed = exp.flipped_ids(comparison)
         for tree in (before, after):
             self._ensure_routed(tree, changed, phase=phase, k=k, stores=self._further)
         again = [[growth.votes_from_decisions(self._decide(tree, changed, store)[1])
                   for store in self._further] for tree in (before, after)]
-        base = standing or votes[0]
-        counted = exp.with_changes(base, votes[1], exp.repeated_changes(
-            [votes[0], *again[0]], [votes[1], *again[1]], changed, truth, task=self.task))
-        return counted, exp.gate_comparison(base, counted, truth, task=self.task,
-                                            basis=self.config.gate_basis)
+        return exp.summed_comparison(
+            [votes[0], *again[0]], [votes[1], *again[1]], changed, truth, task=self.task,
+            basis=self.config.gate_basis, **gate)
 
     def _write_cue_bank(self) -> None:
         """Every question this run asked on training images, scored on all of
@@ -1490,7 +1489,7 @@ class TreeCrank:
         }
         # What the drafter gets to see of the leaf.
         evidence = members
-        if cfg.only_repeated:
+        if cfg.sum_readings:
             evidence, record["repeated_mistakes"] = self._repeated_mistakes(
                 members, str(leaf.label), k=k)
             if not record["repeated_mistakes"]["wrong_every_time"]:
@@ -1550,9 +1549,9 @@ class TreeCrank:
                     "Before validation, the tree with your question is scored on every "
                     "training image seen so far. It must fix more images than it breaks and "
                     "keep recall and FPR within the same tolerances. "
-                    + (f"A change counts only when it repeats: wrong in {1 + len(self._further)} of "
-                       f"{1 + len(self._further)} readings without the question and right in all of "
-                       "them with it, or the reverse. " if self._further else "")
+                    + (f"Each image whose answer changed is asked {1 + len(self._further)} times "
+                       "with and without the question, and the right answers are added up. "
+                       if self._further else "")
                     + "previous_attempts gives "
                     "the result for each question of this step (good_ids and bad_ids name the "
                     "shown examples it fixed and broke). After a failed check, keep what the "
@@ -1803,12 +1802,12 @@ class TreeCrank:
         reask_ids = (exp.flipped_ids(comparison)
                      if cfg.gate_objective == "recall_fpr" and cfg.gate_reask else [])
         first_flips = comparison.get("flips") or {}
-        if cfg.only_repeated:
+        if cfg.sum_readings:
             self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
                         f"images, readings 2 to {cfg.gate_reask + 1} side by side")
-            votes_after, comparison = self._count_repeated(
+            comparison = self._sum_readings(
                 tree, candidate_tree, (votes_before, votes_after), comparison, gate_truth,
-                phase="gate", k=k, standing=self._standing)
+                phase="gate", k=k, requests=self._requests, standing=self._standing)
         elif reask_ids:
             again_before: list[list[dict[str, Any]]] = []
             again_after: list[list[dict[str, Any]]] = []
@@ -1836,9 +1835,9 @@ class TreeCrank:
             after_flips = comparison.get("flips") or {}
             record["gate_reask"] = {
                 "repeats": cfg.gate_reask, "ids": reask_ids,
-                "counts": "repeated" if cfg.only_repeated else "majority",
+                "counts": "sum" if cfg.sum_readings else "majority",
                 "first_reading": {key: first_flips.get(key) for key in ("good", "bad", "sign_p")},
-                "after_reask": {key: after_flips.get(key) for key in ("good", "bad", "sign_p")},
+                "after_reask": {key: after_flips[key] for key in exp.FLIP_TOTALS if key in after_flips},
             }
         gate_rule = None
         if cfg.binary_stump_bootstrap and tree.n_leaves == 1:
@@ -1861,7 +1860,7 @@ class TreeCrank:
             else:
                 _, start = self._decide(self.base_tree, self.gate_ids)
                 reference = growth.votes_from_decisions(start)
-            anchor = exp.gate_comparison(
+            anchor = exp.since_start(comparison) if cfg.sum_readings else exp.gate_comparison(
                 reference, votes_after,
                 gate_truth, task=self.task, basis=basis,
             )
@@ -1936,8 +1935,8 @@ class TreeCrank:
         if accept:
             carried.clear()  # the leaf is split; its children start fresh
             record["carry_next"] = []
-            if cfg.only_repeated:
-                self._standing = votes_after
+            if cfg.sum_readings:
+                self._standing = comparison
             self.tree = candidate_tree
             self.versions.append((k, candidate_tree))
             self.state["n_accepted"] = n_accepted + 1
@@ -2041,7 +2040,7 @@ class TreeCrank:
         """The graph drafter's training check, for the tree with this split.
 
         A split changes only the images at its leaf, and those have answered
-        the question. So calls are made only with ``only_repeated``, which
+        the question. So calls are made only with ``sum_readings``, which
         asks about the changed images again.
         """
         cfg = self.config
@@ -2049,10 +2048,9 @@ class TreeCrank:
         trees = self.tree, growth.apply_split(self.tree, ev, version="draft")
         votes = tuple(growth.votes_from_decisions(self._decide(tree, seen)[1]) for tree in trees)
         comparison = exp.gate_comparison(*votes, truth, task=self.task, basis=cfg.gate_basis)
-        first = comparison if cfg.only_repeated else None
+        first = comparison if cfg.sum_readings else None
         if first:
-            _, comparison = self._count_repeated(*trees, votes, first, truth,
-                                                 phase="candidates", k=k)
+            comparison = self._sum_readings(*trees, votes, first, truth, phase="candidates", k=k)
         return exp.screen_draft_rule(
             comparison, rel_tol=cfg.gate_rel_tol, abs_tol=cfg.gate_abs_tol, first=first,
             min_items=cfg.gate_min_items, recall_tol=cfg.gate_recall_tol, fpr_tol=cfg.gate_fpr_tol)

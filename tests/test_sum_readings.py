@@ -1,4 +1,4 @@
-"""A change or a mistake counts only when it repeats in every reading, in the graph and in the tree."""
+"""Changed images are asked three times on each side and their right answers added up, in graph and tree."""
 from collections import Counter
 import json
 
@@ -31,18 +31,53 @@ def _panel(*answers, judges=("a",)):
             for j, labels in zip(judges, answers) for i, label in enumerate(labels)]
 
 
-def test_a_change_counts_only_when_all_readings_agree_on_each_side():
-    truth = {str(i): AI for i in range(5)}
-    #                fixed  wavers before  wavers after  broken  missing once
-    before = [_panel([REAL, REAL, REAL, AI, REAL]), _panel([REAL, AI, REAL, AI, REAL]),
-              _panel([REAL, REAL, REAL, AI, REAL])]
-    after = [_panel([AI, AI, AI, REAL, AI]), _panel([AI, AI, REAL, REAL]),
-             _panel([AI, AI, AI, REAL, AI])]
-    kept = exp.repeated_changes(before, after, truth, truth, task=GENAI_BINARY)
-    assert kept == ["0", "3"]
-    counted = exp.with_changes(before[0], after[0], kept)
-    assert {v["image_id"]: v["label"] for v in counted} == {
-        "0": AI, "1": REAL, "2": REAL, "3": REAL, "4": REAL}
+def test_right_answers_are_added_up_over_all_readings():
+    truth = {**{str(i): AI for i in range(5)}, "5": REAL, "6": AI}
+    #  images 0 to 6: always fixed, fixed twice, luck, broken, no answer once (4 and 5), not changed
+    before = [_panel([REAL, REAL, REAL, AI, REAL, REAL, AI]), _panel([REAL, REAL, AI, AI, REAL, REAL, REAL]),
+              _panel([REAL, REAL, AI, AI, REAL, REAL, REAL])]
+    after = [_panel([AI, AI, AI, REAL, AI, AI, AI]), _panel([AI, AI, REAL, REAL]),
+             _panel([AI, REAL, REAL, REAL, AI, AI, REAL])]
+    changed = list("012345")
+    seen = exp.summed_comparison(before, after, changed, truth, task=GENAI_BINARY, basis="all",
+                                 requests=[["0", "3"], ["1", "2", "6"], ["4", "5"]])
+    flips = seen["flips"]
+    # Images 4 and 5 have no answer in one reading. As everywhere at the gate, that is "not flagged".
+    assert (flips["good_ids"], flips["bad_ids"], flips["gain"]) == (["0", "1", "4"], ["2", "3", "5"], 1)
+    assert flips["by_truth"] == {AI: {"good": 3, "bad": 2}, REAL: {"good": 0, "bad": 1}}
+    assert flips["sign_p"] == .5 and flips["readings"] == 3 and flips["requests"] == 1
+    # The rates start at the first reading and move by the average change over the readings.
+    assert seen["recall_before"] == pytest.approx(2 / 6) and seen["fpr_before"] == 0
+    assert seen["recall_after"] == pytest.approx(2 / 6 + (3 + 2 - 1 - 3 + 2) / 18, abs=1e-5)
+    assert seen["fpr_after"] == pytest.approx(2 / 3, abs=1e-5)
+
+
+def test_chance_is_judged_by_request():
+    truth = {str(i): AI for i in range(10)}
+    before, after = [_panel([REAL] * 10)] * 3, [_panel([AI] * 10)] * 3
+    alone = exp.summed_comparison(before, after, truth, truth, task=GENAI_BINARY)["flips"]
+    pairs = exp.summed_comparison(before, after, truth, truth, task=GENAI_BINARY,
+                                  requests=[[str(i), str(i + 1)] for i in range(0, 10, 2)])["flips"]
+    assert alone["gain"] == pairs["gain"] == 30
+    assert alone["sign_p"] == pytest.approx(1 / 2**10, abs=1e-6) and pairs["sign_p"] == 1 / 2**5
+    with pytest.raises(ValueError, match="needs a request"):
+        exp.summed_comparison(before, after, truth, truth, task=GENAI_BINARY, requests=[["0"]])
+
+
+def test_the_rates_go_on_where_the_last_kept_edit_left_them():
+    truth = {"0": AI, "1": AI, "2": REAL, "3": REAL}
+    a, b, c = (_panel(row) for row in ([REAL, REAL, REAL, REAL], [AI, REAL, AI, REAL], [AI, AI, REAL, REAL]))
+    one = exp.summed_comparison([a], [b], ["0", "2"], truth, task=GENAI_BINARY)
+    # The first reading of the kept edit was lucky: later readings of it are what counts now.
+    two = exp.summed_comparison([b, a], [c, c], ["1", "2"], truth, task=GENAI_BINARY, standing=one)
+    assert (one["recall_after"], one["fpr_after"]) == (two["recall_before"], two["fpr_before"]) == (.5, .5)
+    assert (two["recall_after"], two["fpr_after"]) == (1, .25)
+    start = exp.since_start(two)
+    assert (start["recall_before"], start["fpr_before"], start["recall_after"]) == (0, 0, 1)
+    # A step that changes nothing leaves the rates alone.
+    idle = exp.summed_comparison([c], [c], [], truth, task=GENAI_BINARY, standing=two)
+    assert (idle["recall_after"], idle["fpr_after"], idle["flips"]["gain"]) == (1, .25, 0)
+    assert not exp.recall_fpr_rule(idle, anchor=exp.since_start(idle))["pass"]
 
 
 def test_a_panel_is_counted_by_its_decision():
@@ -50,7 +85,7 @@ def test_a_panel_is_counted_by_its_decision():
     # Another judge is right each time, so no judge changes for good. The panel does.
     before = [_panel([AI], [REAL], [REAL], judges=judges), _panel([REAL], [AI], [REAL], judges=judges)]
     after = [_panel([AI], [AI], [REAL], judges=judges), _panel([REAL], [AI], [AI], judges=judges)]
-    assert exp.repeated_changes(before, after, truth, truth, task=GENAI_BINARY) == ["0"]
+    assert exp.summed_comparison(before, after, truth, truth, task=GENAI_BINARY)["flips"]["gain"] == 2
 
 
 def test_a_wrong_vote_that_does_not_repeat_is_not_shown():
@@ -84,17 +119,23 @@ def noisy(grow):  # noqa: F811
 
     def go(*replies, options=(), judge=judge):
         grow["judge"](judge)
-        return grow["go"](*replies, options=["--only-repeated", *options])
+        return grow["go"](*replies, options=["--sum-readings", *options])
 
-    return dict(grow, go=go, chance=chance, first=first, plain=judge)
+    def redraft(label, i):
+        """The second draft is right about everything, everybody else says no."""
+        ours = "screen 1" not in label and ("candidate" in label or "screen 2" in label
+                                            and "current" not in label)
+        return truth[i] if ours else "no_flag"
+
+    return dict(grow, go=go, chance=chance, first=first, plain=judge, redraft=redraft)
 
 
-def test_the_graph_counts_and_shows_only_what_repeats(noisy):
+def test_the_graph_adds_up_answers_and_shows_only_what_repeats(noisy):
     state, messages, _ = noisy["go"](reply())
     truth, chance = noisy["truth"], noisy["chance"]
     (cycle,) = [c for c in state["cycles"] if c["k"]]
     missed = {i for i in cycle["train_ids"] if truth[i] == "flag"}
-    assert state["only_repeated"] and missed & chance and missed - chance
+    assert state["sum_readings"] and missed & chance and missed - chance
     # The drafter reads no mistake that a second reading would have taken back.
     told = cycle["repeated_mistakes"]
     assert (told["readings"], told["wrong_once"], told["wrong_every_time"]) == (
@@ -103,37 +144,54 @@ def test_the_graph_counts_and_shows_only_what_repeats(noisy):
     assert not set(cycle["aligned_anchor_ids"]) & chance
     # The scripted record lists mistakes only. The chance misses still count as answered.
     assert cycle["n_without_decision"] == len(cycle["train_ids"]) - len(missed)
-    # In the training check and at the gate, the chance misses are no gain.
+    # A miss that repeats gives three right answers, one by chance only the first.
+    def gain(images):
+        return 3 * len(images - chance) + len(images & chance)
+
     (screen,) = cycle["draft_screen"]["screens"]
     assert screen["pass"] and screen["first_reading"] == {"good": len(missed), "bad": 0}
-    assert set(screen["good_ids"]) == missed - chance and len(screen["reask_runs"]) == 4
+    assert set(screen["good_ids"]) == missed and len(screen["reask_runs"]) == 4
+    assert (screen["gain"], screen["readings"]) == (gain(missed), 3)
     flagged = {i for i in state["splits"]["test_ids"] if truth[i] == "flag"}
-    assert cycle["gate_reask"]["counts"] == "repeated" and cycle["status"] == "accepted"
-    assert set(cycle["gate"]["flips"]["good_ids"]) == flagged - chance
-    assert cycle["gate"]["recall_after"] == pytest.approx(len(flagged - chance) / len(flagged))
-    # Both checks tell the drafter how changes are counted.
-    assert "Only changes that repeat count" in str(messages[0])
+    assert cycle["gate_reask"]["counts"] == "sum" and cycle["status"] == "accepted"
+    flips = cycle["gate"]["flips"]
+    assert set(flips["good_ids"]) == flagged and flips["gain"] == gain(flagged)
+    assert {key: flips[key] for key in exp.FLIP_TOTALS} == cycle["gate_reask"]["after_reask"]
+    # Judged by request of ten, and the rates are averages over the three readings.
+    assert 0 < flips["requests"] <= len(state["splits"]["test_ids"]) // 10
+    assert flips["sign_p"] == pytest.approx(1 / 2 ** flips["requests"], abs=1e-6)
+    assert cycle["gate"]["recall_after"] == pytest.approx(gain(flagged) / 3 / len(flagged), abs=1e-5)
+    assert f"{gain(flagged):+d} right answers over 3 readings" in cycle["gate"]["rule"]["reason"]
+    # The drafter is told how changes are counted.
+    assert "is asked 3 times with and without the edit" in str(messages[0])
 
 
 def test_a_lucky_draft_fails_the_graphs_training_check(noisy):
+    flagged = sorted(i for i, label in noisy["truth"].items() if label == "flag")
+    lasting = set(flagged[::3])
+
     def judge(label, i):
         ours = "screen 1" in label and "current" not in label
-        return "no_flag" if ours and not noisy["first"](label) else noisy["plain"](label, i)
+        if ours or i in lasting or noisy["first"](label):
+            # Right in its first reading only, where the current version is wrong only then.
+            return noisy["truth"][i] if ours and noisy["first"](label) else noisy["redraft"](label, i)
+        return noisy["truth"][i]
 
     state, messages, _ = noisy["go"](reply(title="Lucky"), reply(), judge=judge)
     (cycle,) = [c for c in state["cycles"] if c["k"]]
     first, second = cycle["draft_screen"]["screens"]
-    assert not first["pass"] and first["flips_good"] == 0 < first["first_reading"]["good"]
-    assert first["reason"].endswith("changed, and no change repeated") and second["pass"]
+    assert first["first_reading"]["good"] > first["first_reading"]["bad"] == 0
+    assert not first["pass"] and first["gain"] < 0 and "less often" in first["reason"] and second["pass"]
     told = json.loads(messages[1][-1]["content"])
-    assert "wrong in 3 of 3 readings without your edit" in told["instruction"]
+    assert "was asked 3 times with and without your edit" in told["instruction"]
+    assert told["screen_result"]["gain"] == first["gain"]
 
 
 def test_noise_of_a_kept_rule_is_no_drift_from_the_start(noisy):
     """The reading that let rule 1 in had false alarms by chance. Rule 2 is not blamed for them."""
     truth = noisy["truth"]
     real = sorted(i for i, label in truth.items() if label == "no_flag")
-    false_alarms, half = set(real[::8]), set(sorted(i for i in truth if truth[i] == "flag")[::2])
+    false_alarms, half = set(real[::12]), set(sorted(i for i in truth if truth[i] == "flag")[::2])
 
     def judge(label, i):
         step = int(label[1]) if label[0] == "k" and label[1].isdigit() else 0
@@ -147,29 +205,33 @@ def test_noise_of_a_kept_rule_is_no_drift_from_the_start(noisy):
                               options=["--k-max", "2", "--batch-n", "100"])
     one, two = [c for c in state["cycles"] if c["k"]]
     assert one["status"] == two["status"] == "accepted"
-    # The first reading of the kept rule holds the false alarms. The gate's rates do not, and
-    # step 2 starts where step 1 ended.
-    assert one["metrics"]["test_candidate"]["system"]["per_class"]["flag"]["fpr"] > .1
+    # The first reading of the kept rule holds all false alarms. The gate's rates hold a third of
+    # them, as they came in one reading of three, and step 2 starts where step 1 ended.
+    seen = one["metrics"]["test_candidate"]["system"]["per_class"]["flag"]["fpr"]
+    assert seen > .03
     before, after = ([c["gate"][f"{rate}_{side}"] for rate in ("recall", "fpr")]
                      for c, side in ((two, "before"), (one, "after")))
-    assert before == after == [.5, 0] and two["gate"]["recall_after"] == 1
-    assert two["gate"]["rule"]["anchor"]["fpr_candidate"] == 0
+    assert before == after == [.5, pytest.approx(seen / 3, abs=1e-5)]
+    assert (two["gate"]["recall_after"], two["gate"]["fpr_after"]) == (1, 0)
+    start = two["gate"]["rule"]["anchor"]
+    assert (start["recall_start"], start["fpr_start"], start["fpr_candidate"]) == (0, 0, 0)
 
 
 @pytest.mark.parametrize("options", [["--gate-reask", "0"], ["--draft-screen", "off"],
                                      ["--test-mode", "resample", "--gate-objective", "macro_f1"]])
 def test_the_graph_option_needs_checks_that_can_repeat(capsys, options):
     argv = ["--area", "Generative_AI", "--policy-version", "v0.1", "--models",
-            "openai/gpt-6-luna-low", "--only-repeated", *options]
+            "openai/gpt-6-luna-low", "--sum-readings", *options]
     assert graph_cli.main(argv) == 2
-    assert "--only-repeated needs" in capsys.readouterr().err
+    assert "--sum-readings needs" in capsys.readouterr().err
 
 
 # ---- the tree -----------------------------------------------------------------------------------
 
 
 def _tree(tmp_path, *rounds, **settings):
-    """Every third AI image is missed. Half of those misses, and all that LUCKY does, are chance."""
+    """Every third AI image is missed, half of them by chance. LUCKY says yes to all of those once,
+    and to some real photos every time."""
     plan, truth, images = _world(dev=120, gate_n=120, fit_n=120)
     asked = Counter()
 
@@ -178,7 +240,7 @@ def _tree(tmp_path, *rounds, **settings):
         asked[key] += 1
         n, first = int(image.image_id[-3:]), asked[key] == 1
         if question.text == LUCKY:
-            return truth[image.image_id] == AI and first
+            return first if truth[image.image_id] == AI else n % 7 == 0
         if question.text == GOOD:
             return truth[image.image_id] == AI
         return truth[image.image_id] == AI and (n % 3 != 0 or n % 2 == 0 and not first)
@@ -187,7 +249,7 @@ def _tree(tmp_path, *rounds, **settings):
     crank = _crank(tmp_path, plan=plan, truth=truth, images=images, drafter=drafter, models=["m1"],
                    routers=[FakeRouter("m1", strategy=answer)], init_tree=cli.starting_tree(_args())[0],
                    **{**dict(k_max=1, batch_n=120, candidates=1, carry_over=0, drafter_feedback="on",
-                             examples_mode="contrast", training_screen="on", only_repeated=True), **settings})
+                             examples_mode="contrast", training_screen="on", sum_readings=True), **settings})
     return crank, crank.run(), drafter.seen
 
 
@@ -195,7 +257,12 @@ def _lasting(ids):
     return {i for i in ids if AI in i and REAL not in i and int(i[-3:]) % 6 == 3}
 
 
-def test_the_tree_counts_and_shows_only_what_repeats(tmp_path):
+def _gain(missed):
+    """A miss that repeats gives three right answers, one by chance only the first."""
+    return 3 * len(_lasting(missed)) + len(missed) - len(_lasting(missed))
+
+
+def test_the_tree_adds_up_answers_and_shows_only_what_repeats(tmp_path):
     crank, state, seen = _tree(tmp_path, (LUCKY,), (GOOD,), refine_rounds=1)
     (split,) = state["cycles"][1]["splits"]
     missed = {i for i in crank.fit_pool if REAL not in i and int(i[-3:]) % 3 == 0}
@@ -204,15 +271,20 @@ def test_the_tree_counts_and_shows_only_what_repeats(tmp_path):
     shown = [i for i in split["example_ids"] if REAL not in i]
     assert shown and set(shown) <= _lasting(missed)
     lucky, good = (c["extra"]["training_check"] for c in split["candidates"])
-    assert not lucky["pass"] and lucky["flips_good"] == 0 and lucky["first_reading"]["good"] == len(missed)
-    assert "no change repeated" in split["candidates"][0]["reject_reason"]
-    assert good["pass"] and set(good["good_ids"]) == _lasting(missed)
+    seen_first = lucky["first_reading"]
+    assert seen_first["good"] == len(missed) > seen_first["bad"] > 0
+    assert not lucky["pass"] and lucky["gain"] == len(missed) - 3 * seen_first["bad"] < 0
+    assert "right answers over 3 readings" in split["candidates"][0]["reject_reason"]
+    assert good["pass"] and set(good["good_ids"]) == missed and good["gain"] == _gain(missed)
     # The gate counts in the same way.
-    assert split["status"] == "accepted" and split["gate_reask"]["counts"] == "repeated"
-    assert set(split["gate"]["flips"]["good_ids"]) == _lasting(crank.gate_ids)
+    assert split["status"] == "accepted" and split["gate_reask"]["counts"] == "sum"
+    gated, flips = {i for i in crank.gate_ids if REAL not in i and int(i[-3:]) % 3 == 0}, split["gate"]["flips"]
+    assert set(flips["good_ids"]) == gated and flips["gain"] == _gain(gated)
+    assert {key: flips[key] for key in exp.FLIP_TOTALS} == split["gate_reask"]["after_reask"]
+    assert flips["requests"] <= len(crank.gate_ids) // 10
     first, second = map(_payload, seen)
-    assert "wrong in 3 of 3 readings" in first["gate_context"]["training_check"]
-    assert "Only changes that repeat count" in first["gate_context"]["rule"]
+    assert "is asked 3 times with and without the question" in first["gate_context"]["training_check"]
+    assert "is asked 3 times with and without the edit" in first["gate_context"]["rule"]
     assert "first_reading" not in second["previous_attempts"][0]["training_check"]
 
 
@@ -227,7 +299,7 @@ def test_a_leaf_without_a_mistake_that_repeats_costs_no_draft(tmp_path):
     drafter = _drafter_sequence((GOOD,))
     state = _crank(tmp_path, plan=plan, truth=truth, images=images, drafter=drafter, models=["m1"],
                    routers=[FakeRouter("m1", strategy=answer)], init_tree=cli.starting_tree(_args())[0],
-                   k_max=1, batch_n=120, training_screen="on", only_repeated=True).run()
+                   k_max=1, batch_n=120, training_screen="on", sum_readings=True).run()
     (split,) = state["cycles"][1]["splits"]
     assert split["status"] == "no_valid_split" and "repeats in every reading" in split["reason"]
     assert not drafter.seen
@@ -248,14 +320,16 @@ def test_every_further_reading_of_a_tree_has_its_own_first_answers(tmp_path):
     readings = [first(lambda n: n % 3 == 0), first(lambda n: n % 6 == 3), first(lambda n: n % 6 == 3)]
     config = tc.TreeConfig(area=plan["area"], models=["m1"], seed=7, k_max=1, batch_n=120, candidates=1,
                            carry_over=0, min_leaf=2, permutations=100, training_screen="on",
-                           only_repeated=True)
+                           sum_readings=True)
     kwargs = dict(config=config, plan=plan, truth=truth, images=images, task=GENAI_BINARY,
                   routers=[FakeRouter("m1", strategy=answer)], drafter_chat=_drafter_sequence((GOOD,)),
                   init_tree=cli.starting_tree(_args())[0], log=lambda _: None, root_answers=readings[0])
     state = tc.TreeCrank(**kwargs, out_dir=tmp_path / "run", root_answers_again=readings[1:]).run()
     (split,) = state["cycles"][1]["splits"]
     assert split["status"] == "accepted"
-    assert set(split["gate"]["flips"]["good_ids"]) == _lasting(plan["gate_ids"])
+    missed = {i for i in plan["gate_ids"] if REAL not in i and int(i[-3:]) % 3 == 0}
+    flips = split["gate"]["flips"]
+    assert set(flips["good_ids"]) == missed and flips["gain"] == _gain(missed)
     with pytest.raises(ValueError, match="one more set of first answers"):
         tc.TreeCrank(**kwargs, out_dir=tmp_path / "other")
 
@@ -265,9 +339,9 @@ def test_the_tree_worker_asks_for_the_further_first_answers(tmp_path, manifest, 
     votes = str(save(tmp_path / "pass", [vote(i) for i in [*doc["fit_ids"], *doc["gate_ids"]]]))
     argv = ["--area", "Generative_AI", "--manifest", str(manifest), "--split-plan", str(plan), "--models", LUNA,
             "--k-max", "1", "--out-root", str(tmp_path / "out"), "--experiment-id", "again",
-            "--root-answers", votes, "--training-screen", "on", "--only-repeated"]
+            "--root-answers", votes, "--training-screen", "on", "--sum-readings"]
     assert cli.main([*argv, "--root-answers-again", votes]) == 2
     assert "2 times, once for each further reading" in capsys.readouterr().err
     assert cli.main([*argv, *["--root-answers-again", votes] * 2]) == 0
     state = json.loads((tmp_path / "out/again/experiment.json").read_text())
-    assert state["config"]["only_repeated"] and state["notes"]["root_answer_again_runs"] == [["pass"]] * 2
+    assert state["config"]["sum_readings"] and state["notes"]["root_answer_again_runs"] == [["pass"]] * 2
