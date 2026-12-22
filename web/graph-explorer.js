@@ -427,7 +427,7 @@
     const bar = document.createElement('div');
     bar.className = 'pgx-bar';
     bar.innerHTML = `<div class="pgx-modes" role="group" aria-label="Graph view">
-        <button type="button" data-graph-mode="map" aria-pressed="true" title="Every guideline and how they connect">Graph</button>
+        <button type="button" data-graph-mode="map" aria-pressed="true" title="Every guideline and how they connect">Map</button>
         <button type="button" data-graph-mode="records" aria-pressed="false" title="Every guideline as a table with its metadata">Records</button>
       </div>
       <div class="pgx-explore-tools">

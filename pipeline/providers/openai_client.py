@@ -34,6 +34,7 @@ from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
 )
+from pipeline.providers import kg_label
 from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
 from pipeline.providers.base import (
     ClientConfig,
@@ -199,7 +200,8 @@ class OpenAIClient(LabelClient):
         """
         if not request.model_id.startswith("openai/"):
             return None
-        return f"rush:{request.area}:{request.policy_graph_version}"
+        key = f"rush:{request.area}:{request.policy_graph_version}"
+        return f"{key}:{kg_label.VERSION}" if request.prompt_version == kg_label.VERSION else key
 
     def _build_api_params(
         self,
@@ -299,6 +301,8 @@ class OpenAIClient(LabelClient):
     # ------------------------------------------------------------------
 
     def label(self, request: LabelRequest) -> LabelResponse:
+        if request.prompt_version == kg_label.VERSION:
+            return self.batch_label([request])[0]
         prepared = prepare_image_for_labeling(
             request.image_path,
             max_size=request.max_image_size,
@@ -429,7 +433,8 @@ class OpenAIClient(LabelClient):
         """
         if not requests:
             return []
-        if len(requests) == 1:
+        compact = requests[0].prompt_version == kg_label.VERSION
+        if len(requests) == 1 and not compact:
             return [self.label(requests[0])]
 
         validate_group(requests)
@@ -442,7 +447,7 @@ class OpenAIClient(LabelClient):
             for request in requests
         ]
         ontology = get_ontology(requests[0].area)
-        batch_system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown)
+        batch_system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown, requests[0].prompt_version)
         user_content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
         for idx, prepared in enumerate(prepared_images, start=1):
             user_content.append(
@@ -519,7 +524,8 @@ class OpenAIClient(LabelClient):
             ]
 
         elapsed = int((time.monotonic() - start) * 1000)
-        text = self._extract_text(response)
+        complete = not compact or kg_label.finished(response, "choices")
+        text = self._extract_text(response) if complete else ""
         raw_payload = self._serialize_response(response, api_params)
         input_tokens, output_tokens = self._extract_usage_tokens(response)
         cached_tokens = self._extract_cached_tokens(response)
@@ -527,7 +533,7 @@ class OpenAIClient(LabelClient):
         if input_tokens is None and output_tokens is None:
             logger.info("usage_unknown for %s batch_size=%s", requests[0].model_id, len(requests))
         try:
-            parsed = parse_label_json(text)
+            parsed = kg_label.parse(text) if compact else parse_label_json(text)
         except (ValueError, TypeError):
             parsed = None
         items = parsed.get("items") if isinstance(parsed, dict) else None

@@ -61,6 +61,7 @@ if str(ROOT) not in sys.path:
 from pipeline import experiment as exp  # noqa: E402
 from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
+from pipeline.experiment import focused_training  # noqa: E402
 from pipeline.experiment import store as exp_store  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
@@ -80,6 +81,8 @@ from pipeline.policy_diff import (  # noqa: E402
     propose_diff,
     reject_proposal,
 )
+from pipeline.providers.kg_label import VERSION as LABEL_ONLY_PROMPT  # noqa: E402
+from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
 from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
 
@@ -350,6 +353,7 @@ def _run_child(
     allow_holdout: bool = False,
     bypass_label_cache: bool = False,
     batch_order: str | None = None,
+    judge_prompt: str = DEFAULT_PROMPT_VERSION,
     label: str,
     on_progress: Callable[[int, int, float], None] | None = None,
 ) -> dict:
@@ -373,6 +377,8 @@ def _run_child(
     ]
     if batch_order is not None:
         argv += ["--batch-order", batch_order]
+    if judge_prompt != DEFAULT_PROMPT_VERSION:
+        argv += ["--prompt-version", judge_prompt]
     if policy_dir is not None:
         argv += [
             "--policy-dir", str(policy_dir),
@@ -578,6 +584,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--area", default=MNIST_POLICY_AREA)
     ap.add_argument("--models", required=True,
                     help="Judge panel, comma-separated registry ids (2-5 recommended).")
+    ap.add_argument("--judge-prompt", choices=(DEFAULT_PROMPT_VERSION, LABEL_ONLY_PROMPT),
+                    default=DEFAULT_PROMPT_VERSION,
+                    help="Prompt for every judging pass. v0.1 keeps evidence and citations. "
+                         "kg-label-v1 asks hosted GenAI judges for labels alone.")
     ap.add_argument("--seed", type=int, default=None,
                     help="Master seed for the whole run (default: random, recorded).")
     ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
@@ -803,6 +813,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--focused-training", type=Path,
                     help="Private schedule of training-only GenAI error groups and matching controls. "
                          "Requires a frozen development plan, majority_first and contrast.")
+    ap.add_argument("--contrastive-drafter", action="store_true",
+                    help="Mark selected training targets and matched controls, ask for a shared "
+                         "mechanism and counterexample, and return rule-level feedback. "
+                         "Use with --focused-training, --single-rule and the metric-only rate gate.")
     ap.add_argument("--split-plan", type=Path, default=None,
                     help="Frozen training / validation (gate) / benchmark (test) plan (scripts/build_split_plan.py). "
                          "The plan's gate_ids become the validation (gate) set, its fit_ids the "
@@ -898,6 +912,24 @@ def main(argv: list[str] | None = None) -> int:
     area = args.area
     task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
     models = [m.strip() for m in args.models.split(",") if m.strip()]
+    label_only = args.judge_prompt == LABEL_ONLY_PROMPT
+    if label_only:
+        from pipeline.providers.registry import MODEL_REGISTRY
+
+        if area != "Generative_AI" or any(
+            m not in MODEL_REGISTRY or MODEL_REGISTRY[m].provider not in {"openai", "anthropic", "gemini"}
+            for m in models
+        ):
+            print("[experiment] kg-label-v1 requires hosted GenAI judges", file=sys.stderr)
+            return 2
+        if args.strategy in {"impurity_focus", "top_gradient"}:
+            print("[experiment] kg-label-v1 does not return node citations or confidence. "
+                  "Use --strategy majority_first or --judge-prompt v0.1.", file=sys.stderr)
+            return 2
+        if args.label_cache:
+            print("[experiment] kg-label-v1 requires fresh votes. Remove --label-cache.",
+                  file=sys.stderr)
+            return 2
     if not 2 <= len(models) <= 5:
         print("[experiment] judge panel should be 2-5 models", file=sys.stderr)
         if not models:
@@ -948,6 +980,16 @@ def main(argv: list[str] | None = None) -> int:
     _LABEL_CACHE_ARG = bool(args.label_cache)
     if args.drafter_context is None:
         args.drafter_context = exp.default_drafter_context(args.drafter_model)
+    if args.contrastive_drafter and (
+        args.focused_training is None or not args.single_rule or args.draft_screen != "on"
+        or args.gate_mode != "metric_only" or args.gate_objective != "recall_fpr"
+        or args.drafter_feedback != "on" or args.drafter_context != "text_and_images"
+        or args.drafter_images != "all" or args.max_anchors < 1 or args.max_aligned_anchors < 1
+    ):
+        print("[experiment] --contrastive-drafter requires focused training, single-rule drafts, "
+              "feedback and training screens on, all selected images with room for errors and "
+              "controls, and the metric_only recall_fpr gate", file=sys.stderr)
+        return 2
     if args.drafter_images != "all" and (
         area != "Generative_AI" or args.drafter_context != "text_and_images"
     ):
@@ -1016,8 +1058,7 @@ def main(argv: list[str] | None = None) -> int:
             fixed_batches = development_batches(
                 split_plan, batch_n=args.batch_n, steps=args.k_max, seed=seed)
             if args.focused_training is not None:
-                from pipeline.experiment.focused_training import load_schedule
-                focused, schedule_hash = load_schedule(
+                focused, schedule_hash = focused_training.load_schedule(
                     args.focused_training, split_plan, steps=args.k_max, batch_n=args.batch_n)
                 fixed_batches = [group["train_ids"] for group in focused]
         except (OSError, ValueError) as exc:
@@ -1127,6 +1168,7 @@ def main(argv: list[str] | None = None) -> int:
         "drafter_effort": args.drafter_effort,
         "stack_size": args.stack_size,
         "judge_models": models,
+        "judge_prompt": args.judge_prompt,
         "gate_model": args.gate_model,
         "gate_mode": args.gate_mode,
         "gate_persona": args.gate_persona,
@@ -1174,6 +1216,7 @@ def main(argv: list[str] | None = None) -> int:
         state["split_plan"] = plan_summary(split_plan)
         if focused:
             state["focused_training_sha256"] = schedule_hash
+            state["contrastive_drafter"] = args.contrastive_drafter
         state["splits"]["validation_split"] = validation_split_name
         state["splits"]["validation_n"] = len(validation_ids)
     exp.write_state(ROOT, state)
@@ -1213,6 +1256,8 @@ def main(argv: list[str] | None = None) -> int:
         exp.write_state(ROOT, state)
 
     def _label_pass(**kwargs) -> dict:
+        # A recheck must use the same instructions as both original readings.
+        kwargs["judge_prompt"] = args.judge_prompt
         if args.gate_reask_original_groups:
             kwargs["batch_order"] = "mixed"  # Pin the full readings and their rechecks together.
         try:
@@ -1654,9 +1699,11 @@ def main(argv: list[str] | None = None) -> int:
                         "recall_after" if kept else "recall_before")
                     gate_context["current_fpr"] = last_gate.get(
                         "fpr_after" if kept else "fpr_before")
+                history = (focused_training.contrastive_history(decided)
+                           if args.contrastive_drafter else exp.drafter_edit_history(decided))
                 feedback = {
                     "gate_context": gate_context,
-                    "edit_history": exp.drafter_edit_history(decided) or None,
+                    "edit_history": history or None,
                     "error_mix": exp.drafter_error_mix(anchors, opt_records,
                                                        train_ids=train_ids),
                 }
@@ -1706,6 +1753,8 @@ def main(argv: list[str] | None = None) -> int:
                 judge_health=cycle["judge_health"] or None,
                 **feedback,
                 growth_target=growth_target,
+                contrastive_group=cycle["focused_training"] if args.contrastive_drafter else None,
+                label_only=label_only,
             )
             if live and not gate_stack_now:
                 from pipeline.drafter_evidence import validate_packet
@@ -1714,7 +1763,7 @@ def main(argv: list[str] | None = None) -> int:
                     messages, require_images=with_images, train_ids=train_ids, focus=focus,
                 )
             chat = drafter_chat or exp.fake_drafter_callable(draft_base)
-            if focus is not None:
+            if focus is not None or (live and args.contrastive_drafter):
                 from pipeline.drafter_evidence import guard_drafter_retries
 
                 chat = guard_drafter_retries(chat, messages)
@@ -1876,6 +1925,9 @@ def main(argv: list[str] | None = None) -> int:
                     if not screen_on:
                         break
                     screen = _screen_draft(clip, attempt)
+                    if args.contrastive_drafter:
+                        screen["rule_summary"] = cycle["rule_focus"]["summary"]
+                        screen["contrasts"] = focused_training.screen_contrasts(screen, cycle)
                     screen_cost += screen["cost_usd"]
                     screens.append(screen)
                     _phase(f"cycle {k}/{args.k_max}: draft {attempt} screen "
@@ -1885,7 +1937,9 @@ def main(argv: list[str] | None = None) -> int:
                     messages = messages + [
                         {"role": "assistant", "content": (raw or "")[:12000]},
                         {"role": "user", "content": exp.drafter_screen_message(
-                            screen, k=k, attempt=attempt, attempts=draft_attempts)},
+                            screen, k=k, attempt=attempt, attempts=draft_attempts,
+                            shown_ids=(set(cycle["anchor_ids"] + cycle["aligned_anchor_ids"])
+                                       if args.contrastive_drafter else None))},
                     ]
             finally:
                 # Invalid edits and interrupted screens still incur writer charges.

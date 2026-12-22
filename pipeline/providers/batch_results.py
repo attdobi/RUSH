@@ -1,6 +1,7 @@
 """Validate a shared prompt, then join multi-image replies by ID with exact usage totals."""
 from collections import Counter
 
+from pipeline.providers import kg_label
 from pipeline.providers.base import LabelResponse, abstain_response, coerce_label_fields
 from pipeline.providers.pricing import compute_call_cost
 
@@ -15,8 +16,12 @@ def batch_caption(position: int) -> str:
     return f"IMAGE {position} image_id={_image_alias(position)}"
 
 
-def batch_prompt(ontology, policy):
+def batch_prompt(ontology, policy, prompt_version=None):
     """Retain the area-specific rubric and describe the same envelope to all judges."""
+    if prompt_version == kg_label.VERSION:
+        if ontology.area != "Generative_AI":
+            raise ValueError(f"{kg_label.VERSION} requires Generative_AI")
+        return kg_label.prompt(policy)
     labels = ", ".join(ontology.l1_classes)
     lines = []
     for line in ontology.system_prompt.splitlines():
@@ -75,7 +80,11 @@ def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, a
                      cache_creation_input_tokens=share(written, idx),
                      request_input_tokens=inputs, cost_usd=None if price is None else price / size)
         item = by_id.get(_image_alias(idx + 1))
-        fields = coerce_label_fields(item, ontology) if item is not None else {}
+        compact = req.prompt_version == kg_label.VERSION
+        if compact:
+            fields = kg_label.label_fields(item)
+        else:
+            fields = coerce_label_fields(item, ontology) if item is not None else {}
         if fields.get("label") not in ontology.l1_classes:
             error = ("parse_failed" if not valid else "batch_id_mismatch" if item is None
                      else "invalid_batch_label")
@@ -87,7 +96,7 @@ def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, a
         results.append(LabelResponse(
             image_id=req.image_id, model_id=req.model_id,
             label=fields["label"], l2_label=fields["l2_label"],
-            justification=fields["justification"] or "no justification provided",
+            justification="" if compact else fields["justification"] or "no justification provided",
             confidence=fields["confidence"], difficulty=fields["difficulty"],
             is_boundary=fields["is_boundary"], is_boundary_between=fields["is_boundary_between"],
             policy_citations=fields["policy_citations"], policy_quotes=fields["policy_quotes"],

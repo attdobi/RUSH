@@ -2218,20 +2218,37 @@ def screen_draft_rule(
 
 
 def drafter_screen_message(screen: dict[str, Any], *, k: int, attempt: int,
-                           attempts: int) -> str:
+                           attempts: int, shown_ids: set[str] | None = None) -> str:
     """The redraft request after a draft failed its training screen: a JSON
     user turn (the drafter's packets are JSON) with the measured numbers and
     which images each way, so the drafter can keep what helped and narrow
     what broke correct calls."""
+    result = {
+        key: screen.get(key) for key in (
+            "pass", "reason", "flips_good", "flips_bad", "good_ids", "bad_ids",
+            "recall_before", "recall_after", "fpr_before", "fpr_after", "n_common")
+    }
+    if shown_ids is not None:
+        for key in ("good_ids", "bad_ids"):
+            result[key] = [i for i in result[key] if i in shown_ids]
+        result["contrasts"] = screen["contrasts"]
+        return json.dumps({
+            "cycle_k": k, "redraft_attempt": attempt + 1, "redraft_attempts": attempts,
+            "screen_result": result,
+            "instruction": (
+                "Training only. The counts cover the batch. The lists identify shown "
+                "examples that improved (good_ids) or regressed (bad_ids). Compare "
+                "contrasts with the totals. Recheck the mechanism against the target "
+                "images and the closest correct example. Revise a failed trigger, "
+                "protect correct examples and avoid attributing unrelated changes to "
+                "the rule. Return a replacement edit in the same JSON format."
+            ),
+        }, sort_keys=True)
     return json.dumps({
         "cycle_k": k,
         "redraft_attempt": attempt + 1,
         "redraft_attempts": attempts,
-        "screen_result": {
-            key: screen.get(key) for key in (
-                "pass", "reason", "flips_good", "flips_bad", "good_ids", "bad_ids",
-                "recall_before", "recall_after", "fpr_before", "fpr_after", "n_common")
-        },
+        "screen_result": result,
         "instruction": (
             "Your edit was tried on this batch's training images before the "
             "validation gate. It did not pass the screen (screen_result). An edit "
@@ -2273,7 +2290,7 @@ def drafter_system_prompt(*, area: str, max_changes: int, body_edits: bool = Fal
     )
 
 
-def _anchor_sample_block(anchor: dict[str, Any]) -> dict[str, Any]:
+def _anchor_sample_block(anchor: dict[str, Any], *, label_only: bool = False) -> dict[str, Any]:
     """Compact per-anchor record for the drafter text payload."""
     return {
         "image_id": anchor.get("image_id"),
@@ -2285,10 +2302,12 @@ def _anchor_sample_block(anchor: dict[str, Any]) -> dict[str, Any]:
             {
                 "model": _common.labeler_id_for(v),
                 "label": v.get("label"),
-                "confidence": v.get("confidence"),
-                "is_boundary": v.get("is_boundary"),
-                "difficulty": v.get("difficulty"),
-                "justification": str(v.get("justification", ""))[:400],
+                **({} if label_only else {
+                    "confidence": v.get("confidence"),
+                    "is_boundary": v.get("is_boundary"),
+                    "difficulty": v.get("difficulty"),
+                    "justification": str(v.get("justification", ""))[:400],
+                }),
             }
             for v in anchor.get("votes", [])
         ],
@@ -2338,6 +2357,8 @@ def build_drafter_messages(
     edit_history: list[dict[str, Any]] | None = None,
     error_mix: dict[str, Any] | None = None,
     growth_target: dict[str, Any] | None = None,
+    contrastive_group: dict[str, list[str]] | None = None,
+    label_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Assemble the drafter packet: current bundle + both anchor sets + budget.
 
@@ -2350,8 +2371,8 @@ def build_drafter_messages(
     ``growth_target`` (``--strategy impurity_focus``): the node chosen by
     measured impurity, with its purity record; when given, the system prompt
     gains :data:`GROWTH_TARGET_GUIDANCE` (after the feedback guidance).
-    Without any of them the packet and the prompt are exactly what they
-    were before.
+    With ``contrastive_group`` the GenAI focused experiment replaces the
+    system prompt and marks only examples already selected for this packet.
 
     The drafter receives two sets of examples.
     ``anchors`` are the panel's misalignments (the SVM/boundary errors to
@@ -2383,12 +2404,20 @@ def build_drafter_messages(
         "area": area,
         "policy_markdown": policy_markdown,
     }
+    if label_only:
+        # Scoring records can include default difficulty and boundary fields
+        # even when the judge never supplied them. Do not invent evidence.
+        stable_payload["judge_output"] = (
+            "These judges were asked only for a label. They gave no explanation, "
+            "confidence or policy citations. Compare votes with the reference labels "
+            "and any attached images. Do not infer why a judge voted as it did."
+        )
     volatile_payload: dict[str, Any] = {
         "base_version": base_version,
         "cycle_k": k,
         "max_changes": max_changes,
-        "misaligned_samples": [_anchor_sample_block(a) for a in anchors],
-        "aligned_samples": [_anchor_sample_block(a) for a in aligned_anchors],
+        "misaligned_samples": [_anchor_sample_block(a, label_only=label_only) for a in anchors],
+        "aligned_samples": [_anchor_sample_block(a, label_only=label_only) for a in aligned_anchors],
     }
     if policy_blame:
         volatile_payload["policy_blame"] = policy_blame
@@ -2417,6 +2446,21 @@ def build_drafter_messages(
         if max_changes != 1:
             raise ValueError("Single-rule drafting requires a one-change budget")
         system_text = focus_prompt(system_text)
+    if contrastive_group is not None:
+        from pipeline.experiment.focused_training import contrastive_prompt, shown_roles
+
+        if area != "Generative_AI" or not single_rule or not gate_context or growth_target:
+            raise ValueError("Contrasts require a single-rule GenAI draft with gate feedback")
+        roles = shown_roles(contrastive_group, [a["image_id"] for a in anchors],
+                            [a["image_id"] for a in aligned_anchors])
+        for row in volatile_payload["misaligned_samples"] + volatile_payload["aligned_samples"]:
+            if row["image_id"] in roles:
+                row["training_role"] = roles[row["image_id"]]
+        system_text = contrastive_prompt()
+        stable_payload["task"] = (
+            "Repair one decision boundary using the strongest training contrast. "
+            "Preserve correct judgments across both classes."
+        )
     system = {
         "role": "system",
         "content": system_text,
@@ -2443,7 +2487,9 @@ def build_drafter_messages(
     ]
     _append_image_parts(
         parts, anchor_images or [], provider=provider,
-        lead=("The MISALIGNED anchor images follow, in order. At least one judge was "
+        lead=("The MISALIGNED anchor images follow, in order. Check each image against the "
+              "votes and reference label. Preserve correct votes." if label_only else
+              "The MISALIGNED anchor images follow, in order. At least one judge was "
               "wrong. Preserve any correct votes. Look at each: the visual evidence outranks any "
               "judge's justification."),
     )

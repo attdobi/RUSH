@@ -46,6 +46,7 @@ from .label_cache import (
     required_samples,
     serve_payload,
 )
+from .providers import kg_label
 from .providers._config import resolve_temperature
 from .providers.base import LabelClient, LabelRequest, LabelResponse
 from .providers.pricing import compute_call_cost, PRICING_VERSION
@@ -209,7 +210,7 @@ class DeterministicFakeClient(LabelClient):
             return "abstain" if bucket == 10 else str(bucket)
         # Cycle deterministically so test fixtures get a mix of labels.
         bucket = int(self._digest(request.image_id, "label")[:2], 16) % 5
-        if bucket == 0:
+        if bucket == 0 and request.prompt_version != kg_label.VERSION:
             return "abstain"
         return "gen_ai" if bucket % 2 == 0 else "not_gen_ai"
 
@@ -313,7 +314,16 @@ def _coerce_optional_confidence(value: object) -> float | None:
         return None
 
 
-def _build_llm_output(response: LabelResponse) -> dict:
+def _label_only(record: dict) -> None:
+    """Retain audited usage fields and mark missing evidence as unknown."""
+    record["prompt_version"] = kg_label.VERSION
+    record["confidence"] = None
+    for field in ("justification", "l2_label", "difficulty", "is_boundary", "is_boundary_between",
+                  "policy_citations", "policy_quotes", "justification_too_long"):
+        record.pop(field, None)
+
+
+def _build_llm_output(response: LabelResponse, *, prompt_version: str = DEFAULT_PROMPT_VERSION) -> dict:
     """Project a LabelResponse onto the llm-output.schema.json shape."""
     output: dict = {
         "label": response.label,
@@ -352,6 +362,8 @@ def _build_llm_output(response: LabelResponse) -> dict:
         output["cache_creation_input_tokens"] = int(response.cache_creation_input_tokens)
     if response.cost_usd is not None:
         output["cost_usd"] = float(response.cost_usd)
+    if prompt_version == kg_label.VERSION:
+        _label_only(output)
     return output
 
 
@@ -413,6 +425,10 @@ def _build_label_vote(
         vote["cache_creation_input_tokens"] = int(response.cache_creation_input_tokens)
     if response.cost_usd is not None:
         vote["cost_usd"] = float(response.cost_usd)
+    if prompt_version == kg_label.VERSION:
+        _label_only(vote)
+        vote["node_ids"] = []
+        vote["justification"] = ""  # LabelVote requires a string.
     return vote
 
 
@@ -829,6 +845,8 @@ def run_labeling(
     paths.ensure()
 
     run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
+    if prompt_version == kg_label.VERSION and run_area != "Generative_AI":
+        raise ValueError(f"{kg_label.VERSION} requires Generative_AI")
     manifest_policy_version = policy_version or (
         policy_graph_version.removeprefix(f"{run_area}.")
         if policy_graph_version.startswith(f"{run_area}.")
@@ -864,7 +882,9 @@ def run_labeling(
     cache: LabelCache | None = None
     prompt_fp: dict[str, str] = {}
     samples_required: dict[str, int] = {}
-    if label_cache and not dry_run:
+    # The compact study always requests fresh verdicts, including singleton
+    # groups. Provider-side reuse of identical policy prefixes is independent.
+    if label_cache and not dry_run and prompt_version != kg_label.VERSION:
         run_ontology = get_ontology(run_area)
         for spec in model_specs:
             # A cached verdict would change its neighbours' prompts. Never
@@ -1037,7 +1057,7 @@ def run_labeling(
             return False
 
         try:
-            llm_output = _build_llm_output(response)
+            llm_output = _build_llm_output(response, prompt_version=prompt_version)
             label_vote = _build_label_vote(
                 response,
                 run_id=rid,
@@ -1477,6 +1497,7 @@ def run_labeling(
             final_manifest["label_cache"] = {
                 "enabled": False,
                 "reason": ("dry runs never touch the label cache" if dry_run else
+                           "kg-label-v1 always requests fresh labels." if prompt_version == kg_label.VERSION else
                            "Batched judges neither reuse nor store labels in the label cache."),
             }
     persistence.write_run_manifest(paths, final_manifest)

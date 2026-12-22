@@ -344,3 +344,104 @@ def test_grouped_haiku_format_does_not_change_other_claude_models(tmp_path):
     client.config = replace(client.config, model_name="claude-sonnet-5-5", thinking_effort="medium")
     assert all(not r.error for r in client.batch_label(requests))
     assert send.call_args.kwargs["output_config"] == {"effort": "medium"}
+
+
+@pytest.mark.parametrize("size", [1, 10])
+def test_compact_kg_matches_audited_request_for_all_groups(tmp_path, model, size):
+    from pipeline.providers import kg_label
+    from scripts.luna_prompts import prompts
+
+    requests = [replace(r, prompt_version=kg_label.VERSION)
+                for r in _requests(tmp_path, model, size)]
+    items = [{"image_id": f"img{i + 1:03d}", "label": "gen_ai" if i % 2 else "not_gen_ai"}
+             for i in range(size)]
+    client, send = _mock_client(model, {"items": items[::-1]}, structured=model == FLASH and size == 1)
+    votes = [client.label(requests[0])] if size == 1 else client.batch_label(requests)
+    _assert_accounting(model, votes)
+    send.assert_called_once()
+    params = send.call_args.kwargs
+    blocks = _blocks(model, params)
+    assert len(blocks) == 1 + 2 * size
+    system, user = prompts("apply", requests[0].policy_markdown)
+    if model == FLASH:
+        assert blocks[0]["text"] == system + "\n\n" + user
+        schema = params["config"]["response_schema"]
+    else:
+        assert blocks[0]["text"] == user
+        if model == LUNA:
+            assert params["messages"][0]["content"] == system
+            assert params["response_format"] == {"type": "json_object"}
+            assert params["extra_body"]["prompt_cache_key"] == "rush:Generative_AI:v0.1:kg-label-v1"
+        else:
+            assert params["system"] == system
+            schema = params["output_config"]["format"]["schema"]
+    if model != LUNA:
+        row = schema["properties"]["items"]["items"]
+        assert row["required"] == list(row["properties"]) == ["image_id", "label"]
+        assert row.get("property_ordering", row["required"]) == row["required"]
+        assert row["properties"]["label"]["enum"] == list(GENAI_ONTOLOGY.l1_classes)
+    for i, vote in enumerate(votes):
+        assert blocks[2 * i + 1]["text"] == f"IMAGE {i + 1} image_id=img{i + 1:03d}"
+        assert vote.image_id == requests[i].image_id and vote.label == items[i]["label"]
+        assert vote.error is None and vote.confidence is None
+        assert vote.difficulty is None and vote.is_boundary is None
+        assert not vote.justification and not vote.policy_citations and not vote.l2_label
+
+
+def test_compact_kg_handles_bad_labels_as_missing(tmp_path, model):
+    requests = [replace(r, prompt_version="kg-label-v1") for r in _requests(tmp_path, model, 5)]
+    client, _ = _mock_client(model, {"items": [
+        {"image_id": "img001", "label": "gen_ai"}, {"image_id": "img002", "label": "unknown"},
+        {"image_id": "img003", "label": "not_gen_ai"}, {"image_id": "img003", "label": "gen_ai"},
+        {"image_id": "img004", "label": "not_gen_ai", "reason": "extra"},
+    ]})
+    votes = client.batch_label(requests)
+    assert [v.label for v in votes] == ["gen_ai", *(["abstain"] * 4)]
+    assert [v.error for v in votes] == [None, "invalid_batch_label", "batch_id_mismatch",
+                                        "invalid_batch_label", "batch_id_mismatch"]
+    _assert_accounting(model, votes)
+
+
+def test_compact_kg_requires_genai_and_complete_json(tmp_path, model):
+    client, send = _mock_client(model, '{"items":[{"image_id":"img001","label":"not_gen_ai"}]')
+    req = replace(_requests(tmp_path, model, 1)[0], prompt_version="kg-label-v1")
+    with pytest.raises(ValueError, match="requires Generative_AI"):
+        client.label(replace(req, area="MNIST_Digits"))
+    send.assert_not_called()
+    vote = client.batch_label([req])[0]
+    assert vote.label == "abstain" and vote.error == "parse_failed"
+
+
+def test_compact_incomplete_finish_is_not_a_prediction(tmp_path, model):
+    client, send = _mock_client(model, {"items": [{"image_id": "img001", "label": "not_gen_ai"}]})
+    req = replace(_requests(tmp_path, model, 1)[0], prompt_version="kg-label-v1")
+    if model == HAIKU:
+        send.return_value.stop_reason = "max_tokens"
+    elif model == LUNA:
+        send.return_value.choices[0].finish_reason = "length"
+    else:
+        send.return_value.candidates = [SimpleNamespace(finish_reason="MAX_TOKENS")]
+    vote = client.label(req)
+    assert vote.label == "abstain" and vote.error == "parse_failed"
+    _assert_accounting(model, [vote])
+
+
+def test_runner_charges_failed_compact_vote_without_inventing_a_real_label(tmp_path, model):
+    from pipeline.manifest import SampleRecord
+    from pipeline.runner import run_labeling
+
+    requests = _requests(tmp_path, model, 3)
+    samples = [SampleRecord(r.image_id, str(r.image_path), "dev_golden", "ai_generated",
+                            "gen_ai", "test", f"{i:064x}", "test") for i, r in enumerate(requests)]
+    # The first request omits its second prediction. The singleton tail still
+    # needs the same item envelope and request-local img001 alias.
+    client, send = _mock_client(model, {"items": [{"image_id": "img001", "label": "gen_ai"}]})
+    result = run_labeling(models=[model], samples=samples, runs_root=tmp_path, batch_size=2,
+                          prompt_version="kg-label-v1", client_factory=lambda _: client, dry_run=False)
+    assert send.call_count == 2
+    assert result.completed_calls == 2 and result.errored_calls == 1
+    votes = [json.loads(line) for line in result.paths.label_votes.read_text().splitlines()]
+    assert len(votes) == 2 and all(v["label"] == "gen_ai" and v["confidence"] is None for v in votes)
+    assert "batch_id_mismatch" in result.paths.errors.read_text()
+    ledger = [json.loads(line) for line in (result.paths.root / "costs.jsonl").read_text().splitlines()]
+    assert len(ledger) == 3 and sum(row["input_tokens"] for row in ledger) == INPUTS * 2

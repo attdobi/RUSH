@@ -3,15 +3,28 @@
   "title": "RUSH LLMOutput v1.2",
   "$comment": "v1.2: adds policy_citations and policy_quotes (provenance for the labeler's policy-grounded justification). v1.1 added cold-start GenAI labels (gen_ai, not_gen_ai) alongside warm-start violative/non_violative labels, and prepared_image_* audit fields for the downsampled JPEG actually sent to the provider (see pipeline/labeling/image_prep.py).",
   "type": "object",
-  "required": [
-    "label",
-    "l2_label",
-    "justification",
-    "confidence",
-    "difficulty",
-    "is_boundary"
-  ],
+  "required": ["label", "confidence"],
+  "if": {"required": ["prompt_version"]},
+  "then": {
+    "properties": {
+      "label": {"enum": ["gen_ai", "not_gen_ai"]},
+      "confidence": {"type": "null"},
+      "justification": false,
+      "l2_label": false,
+      "difficulty": false,
+      "is_boundary": false,
+      "is_boundary_between": false,
+      "policy_citations": false,
+      "policy_quotes": false,
+      "justification_too_long": false
+    }
+  },
+  "else": {"required": ["l2_label", "justification", "difficulty", "is_boundary"]},
   "properties": {
+    "prompt_version": {
+      "const": "kg-label-v1",
+      "description": "Only label-only GenAI responses carry this marker. These judges were not asked for evidence."
+    },
     "label": {
       "enum": [
         "violative",

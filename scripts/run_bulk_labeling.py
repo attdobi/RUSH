@@ -39,6 +39,7 @@ from pipeline.io_paths import (  # noqa: E402  (after sys.path edit)
 )
 from pipeline.manifest import HOLDOUT_SPLITS, load_records, select_samples  # noqa: E402
 from pipeline.policy_render import parse_compressed_models  # noqa: E402
+from pipeline.providers import kg_label  # noqa: E402
 from pipeline.providers._config import resolve_temperature  # noqa: E402
 from pipeline.runner import parse_batch_size_for  # noqa: E402
 from pipeline.runner import (  # noqa: E402
@@ -81,7 +82,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Pre-minted run id (names data/runs/<id>). Lets a parent "
                              "process — e.g. the experiment driver — watch progress "
                              "live instead of waiting for the exit trailer.")
-    parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION)
+    parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION,
+                        help=f"Use {kg_label.VERSION} for label-only GenAI judgments with the policy. "
+                             "Other versions use the full evidence prompt.")
     parser.add_argument(
         "--policy-version",
         default="v0.1",
@@ -282,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         area = normalize_policy_area(args.area)
+        if args.prompt_version == kg_label.VERSION and area != DEFAULT_POLICY_AREA:
+            raise ValueError(f"{kg_label.VERSION} requires {DEFAULT_POLICY_AREA}")
     except ValueError as exc:
         print(f"[X2] {exc}", file=sys.stderr)
         return 2
@@ -361,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
             "limit": args.limit,
             "area": area,
             "policy_version": args.policy_version,
+            "prompt_version": args.prompt_version,
             "batch_size": args.batch_size,
             "effective_batches": effective_batches,
             "n_samples": len(selected),
@@ -448,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
         "completed_with_errors": completed_with_errors,
         "fatal_error": fatal_error,
         "batch_size": summary.batch_size,
+        "prompt_version": args.prompt_version,
         "effective_batches": summary.effective_batches,
         "started_at": summary.started_at,
         "finished_at": summary.finished_at,

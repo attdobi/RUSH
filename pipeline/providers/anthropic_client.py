@@ -30,6 +30,7 @@ from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
 )
+from pipeline.providers import kg_label
 from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
 from pipeline.providers.base import (
     ClientConfig,
@@ -82,7 +83,7 @@ def _haiku_format(ontology: Ontology, *, grouped: bool) -> dict[str, Any]:
     return {"type": "json_schema", "schema": schema}
 
 
-def _haiku_batch_items(response: Any, text: str) -> tuple[list | None, str | None]:
+def _haiku_batch_items(response: Any, text: str, *, compact: bool = False) -> tuple[list | None, str | None]:
     """Require a complete response. Never salvage a fragment of an interrupted turn."""
     stop = response.get("stop_reason") if isinstance(response, dict) else getattr(response, "stop_reason", None)
     if stop in ("max_tokens", "refusal", "model_context_window_exceeded"):
@@ -92,7 +93,7 @@ def _haiku_batch_items(response: Any, text: str) -> tuple[list | None, str | Non
     if not text.strip():
         return None, "empty_text"
     try:
-        body = json.loads(text)
+        body = kg_label.parse(text) if compact else json.loads(text)
     except ValueError:
         return None, "invalid_json"
     if not isinstance(body, dict) or not isinstance(body.get("items"), list):
@@ -285,7 +286,8 @@ class AnthropicClient(LabelClient):
         """One Messages request with the policy once, then ID/image pairs."""
         if not requests:
             return []
-        if len(requests) == 1:
+        compact = requests[0].prompt_version == kg_label.VERSION
+        if len(requests) == 1 and not compact:
             return [self.label(requests[0])]
         validate_group(requests)
         first = requests[0]
@@ -295,7 +297,7 @@ class AnthropicClient(LabelClient):
                                        jpeg_quality=r.jpeg_quality) for r in requests
         ]
         # Keep the instructions and policy before the variable image IDs.
-        system, text = batch_prompt(ontology, first.policy_markdown)
+        system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version)
         blocks = [self._policy_block(text)]
         for i, image in enumerate(prepared, 1):
             blocks.append({"type": "text", "text": batch_caption(i)})
@@ -308,6 +310,9 @@ class AnthropicClient(LabelClient):
         if structured:
             params["output_config"] = {**params.get("output_config", {}),
                                        "format": _haiku_format(ontology, grouped=True)}
+            if compact:
+                schema = params["output_config"]["format"]["schema"]
+                kg_label.restrict_schema(schema["properties"]["items"]["items"])
         attempts = 0
 
         def send():
@@ -333,12 +338,12 @@ class AnthropicClient(LabelClient):
         raw = self._serialize_response(response, params)
         text = self._extract_text(response)
         if structured:
-            items, reason = _haiku_batch_items(response, text)
+            items, reason = _haiku_batch_items(response, text, compact=compact)
             if reason:
                 raw["batch_parse_failure"] = reason
         else:
             try:
-                parsed = parse_label_json(text)
+                parsed = kg_label.parse(text) if compact else parse_label_json(text)
                 items = parsed.get("items") if isinstance(parsed, dict) else None
             except (ValueError, TypeError):
                 items = None
@@ -347,6 +352,8 @@ class AnthropicClient(LabelClient):
                              cached=cached, written=written)
 
     def label(self, request: LabelRequest) -> LabelResponse:
+        if request.prompt_version == kg_label.VERSION:
+            return self.batch_label([request])[0]
         prepared = prepare_image_for_labeling(
             request.image_path,
             max_size=request.max_image_size,

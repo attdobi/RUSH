@@ -692,9 +692,14 @@
     els.run.title = state.example ? 'Example tree' : (state.forestId || state.runId || '');
     if (state.forest) { renderForestHead(); return; }
     const experiment = state.detail?.experiment;
+    // Count split attempts, not iterations. An iteration can try several
+    // splits, or none. Keep the same definition as the split trail.
+    const splits = (experiment?.cycles || []).filter(c => c?.k).flatMap(c => c.splits || []);
+    const kept = splits.filter(s => s.status === 'accepted').length;
     els.runNote.textContent = state.example
       ? (state.runs.length ? 'Choose a recorded run to see its tree.' : 'No tree run is recorded for this dataset yet.')
       : [
+        splits.length ? `${kept} of ${plural(splits.length, 'split')} kept in this tree run` : '',
         experiment?.seed != null ? `Seed ${experiment.seed}` : '',
         (experiment?.judge_models || []).length ? plural(experiment.judge_models.length, 'reader') : '',
         experiment?.splits?.gate_n ? `${experiment.splits.gate_n} validation items` : '',

@@ -47,14 +47,18 @@ function launcher(demo = 'genai') {
     '#experimentTestN': {value: '200', dataset: {}},
     '#experimentGateObjective': {value: 'recall_fpr'},
     '#experimentStudyBatch': {value: 'custom'},
+    '#experimentStrategy': {value:'majority_first', querySelector: () => ({})},
+    '#judgePromptVersion': {value:'kg-label-v1', dataset:{}},
+
   };
   const $ = id => fields[id] ??= {checked: false, checkValidity: () => true, valueAsNumber: 3};
   const form = {
-    $, models, sizes, selectedPanelModels: () => models, selectedCompressedModels: () => [],
+    $, models, sizes, panels: {default: [...models]}, selectedPanelModels: () => models, selectedCompressedModels: () => [],
     activeDemoId: () => demo, describeRoles() {},
     document: {querySelectorAll: s => s === '[data-request-size]' ? sizes : []},
   };
-  runInNewContext(source.slice(source.indexOf('  function imagesPerCall'), source.indexOf('  function renderPanelSummary'))
+  runInNewContext(source.slice(source.indexOf('  function judgeTemplate'), source.indexOf('  function filterPanel'))
+    + source.slice(source.indexOf('  function imagesPerCall'), source.indexOf('  function renderPanelSummary'))
     + source.slice(source.indexOf('  function studyBatch'), source.indexOf('  async function startExperiment')), form);
   form.renderRequestCounts();
   return form;
@@ -82,6 +86,7 @@ function draftLauncher(demo) {
 test('new GenAI custom jobs prioritize mistakes, attach selected examples and isolate one rule', () => {
   const form = draftLauncher('genai');
   const settings = form.experimentSettings();
+  assert.equal(settings.judge_prompt, 'kg-label-v1');
   assert.equal(settings.single_rule, true);
   assert.equal(settings.max_changes, 1);
   assert.equal(settings.drafter_context, 'text_and_images');
@@ -96,7 +101,7 @@ test('new GenAI custom jobs prioritize mistakes, attach selected examples and is
   form.$('#experimentDrafterImages').change();
   assert.equal(form.$('#drafterImageChoice').hidden, false);
   assert.equal(form.$('#draftFileLimit').hidden, true);
-  assert.match(form.$('#drafterScopeHint').textContent, /majority mistakes.*correct examples.*written evidence/);
+  assert.match(form.$('#drafterScopeHint').textContent, /majority mistakes.*correct examples.*reference label/);
   assert.match(scope.studyRecordHtml(form.experimentSettings()), /One rule.*four focused images/);
   form.$('#experimentEditMode').value = 'files';
   form.$('#experimentEditMode').change();
@@ -225,4 +230,17 @@ test('the audit separates structural rejections, retries and combined edits', ()
   assert.match(view.structureCheck({stack_gate:{validation_errors:['dangling_link']}}), /Combined edit rejected.*missing node/);
   assert.doesNotMatch(view.structureCheck({draft_validation:[{passed:false,errors:['<secret>']}]}), /secret/);
   assert.equal(view.failure({error:'Draft failed structural validation (duplicate_key)'}).short, 'invalid structure');
+});
+
+test('short instructions use fresh votes, respect custom choices and exclude digit tasks', () => {
+  const form = launcher();
+  form.$('#experimentLabelCache').checked = true;
+  assert.equal(form.experimentSettings().label_cache,false);
+  form.models.push('local/test');
+  assert.equal(form.experimentSettings().judge_prompt,'v0.1');
+  form.models.pop();
+  assert.equal(form.experimentSettings().judge_prompt,'kg-label-v1');
+  form.$('#judgePromptVersion').value = 'v0.1';
+  assert.equal(form.experimentSettings().judge_prompt,'v0.1');
+  assert.equal(launcher('mnist').experimentSettings().judge_prompt,undefined);
 });

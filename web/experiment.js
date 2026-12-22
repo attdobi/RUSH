@@ -348,8 +348,36 @@
     $('#fableNote').hidden = !!studyBatch() || !roles.some(id => id.includes('claude-fable-5-2'));
   }
 
-  // This changes visibility only. Hidden, checked judges remain in the estimate and payload.
+  // Keep an explicit user choice when temporarily viewing an unsupported panel.
+  function judgeTemplate(models) {
+    const field = $('#judgePromptVersion');
+    const eligible = activeDemoId() === 'genai' && models.length > 0 &&
+      models.every(m => panels.default.includes(m));
+
+    $('#judgePromptSettings').hidden = activeDemoId() !== 'genai';
+    field.disabled = !eligible;
+    if (!eligible && models.length && !field.dataset.restore) {
+      field.dataset.restore = field.value;
+      field.value = 'v0.1';
+    }
+    if (eligible && field.dataset.restore) {
+      field.value = field.dataset.restore;
+      delete field.dataset.restore;
+    }
+    const compact = eligible && field.value === 'kg-label-v1';
+    $('#experimentLabelCache').disabled = compact;
+    const strategy = $('#experimentStrategy');
+    const gradient = strategy.querySelector('[value="top_gradient"]');
+    if (gradient) gradient.disabled = compact;
+    if (compact && strategy.value === 'top_gradient') strategy.value = 'majority_first';
+    $('#judgePromptHint').textContent = !eligible ? 'Short prompts are available for Luna, Flash-Lite 3.1 and Haiku 5.5.'
+      : compact ? 'Fresh labels only. The drafter gets votes without explanations or rule citations.'
+      : 'Ask for labels, rule citations, confidence and explanations.';
+    return compact ? 'kg-label-v1' : 'v0.1';
+  }
+
   function filterPanel(models) {
+    judgeTemplate(models);
     const filter = $('#judgeFilter')?.value || 'all';
     const picker = $('#runTriggerModels');
     const status = $('#panelEstimate');
@@ -604,17 +632,19 @@
       : scope.drafter_images === 'scaled'
         ? 'At 20 training images the drafter gets up to two difficult examples and two correct. Each extra five adds one difficult example, up to six difficult and two correct at 40 or more. Majority mistakes come first.'
         : 'The drafter sees images for every selected example, up to the limits for errors or splits and correct examples.';
-    $('#drafterScopeHint').textContent = limits + ' ' + attachments + ' All selected examples keep their written evidence.';
+    $('#drafterScopeHint').textContent = limits + ' ' + attachments + ' Each selected example includes a reference label and the judges’ votes.';
   }
 
   function customPayload() {
     const models = selectedPanelModels();
+    const judgePrompt = judgeTemplate(models);
     const sizes = imagesPerCall();
     const seedRaw = ($('#experimentSeed')?.value || '').trim();
     const gate = gatePayload();
     if (!gate) return null;
     return {
       models,
+      ...(activeDemoId() === 'genai' ? { judge_prompt: judgePrompt } : {}),
       images_per_call: sizes,
       ...(syncGroupRecheck(models, sizes) ? { gate_reask_original_groups: true } : {}),
       anthropic_prompt_cache: $('#anthropicPromptCache').checked,
@@ -631,7 +661,7 @@
       drafter_context: $('#experimentDrafterContext')?.value || 'text_and_images',
       compressed_models: selectedCompressedModels(models),
       // Fresh paired rechecks always bypass the label cache.
-      label_cache: $('#experimentLabelCache')?.checked === true,
+      label_cache: judgePrompt !== 'kg-label-v1' && $('#experimentLabelCache')?.checked === true,
       // Protocol A label corruption (in-memory only; 0 = clean run). The UI
       // takes a PERCENT (0-60); the API and driver take a fraction.
       corrupt_labels: (Number($('#experimentCorruptLabels')?.value) || 0) / 100,
@@ -785,6 +815,7 @@
       return Number.isInteger(width) ? esc(modelName(model)) + ' × ' + width : '';
     }).filter(Boolean);
     const lines = [
+      exp.judge_prompt === 'kg-label-v1' ? 'Judge prompt · Short KG, label only' : '',
       perCall.length ? 'Images per call (maximum) · ' + perCall.join(' · ') : '',
       exp.single_rule ? 'One rule per training batch' : '',
       exp.strategy === 'majority_first' ? 'Majority mistakes first' : '',
@@ -1193,7 +1224,7 @@
     const selected = cycles.find(c => c.k === state.kgCycleK);
     const artifactLinks = `
       <span class="experiment-kg-note experiment-kg-artifact">
-        <span><strong>${policyLabel} ${esc(finalVersion)}</strong><br>${esc(keptPolicyNote(exp, finalVersion))}</span>
+        <span><strong>Run #${esc(exp.run_number)} · ${policyLabel} ${esc(finalVersion)}</strong><br>${esc(keptPolicyNote(exp, finalVersion))}</span>
         <span class="kg-policy-links">
           <a href="${artifactBase}&render=full" target="_blank" rel="noopener"
              title="View the full policy in use for this run">View${icon('out')}</a>
@@ -1208,7 +1239,7 @@
     const refocus = focused ? (focused.dataset.kgStep ? `[data-kg-step="${focused.dataset.kgStep}"]` : (focused.dataset.kgK ? 'chip' : '')) : '';
     host.innerHTML = `
       <div class="hx-stepper">
-        <span class="experiment-kg-strip-label">How the graph grew</span>
+        <span class="experiment-kg-strip-label">Edits tested</span>
         <button type="button" class="experiment-kg-step" data-kg-step="-1" aria-label="Previous iteration"${at <= 0 ? ' disabled' : ''}>${icon('chevron')}</button>
         <div class="experiment-kg-chip-row" role="group" aria-label="Iterations">${chips}</div>
         <button type="button" class="experiment-kg-step" data-kg-step="1" aria-label="Next iteration"${at >= ks.length - 1 ? ' disabled' : ''}>${icon('chevron')}</button>
@@ -2547,7 +2578,7 @@
       }).join('');
       const src = a.repo_rel_path ? thumbnailUrl(a.repo_rel_path) : '';
       const thumb = `<button type="button" class="hx-thumb${!src || missingThumbs.has(src) ? ' is-missing' : ''}" data-evidence-image="${esc(a.image_id)}"
-          aria-label="Open the full evidence for ${esc(a.image_id)}" title="Open the full LLM evidence: per-judge justification, sub-category, boundary, difficulty, confidence">
+          aria-label="Open the full evidence for ${esc(a.image_id)}" title="Inspect the recorded judge votes and any supporting evidence">
           ${src ? `<img src="${esc(src)}" alt="" loading="lazy" class="experiment-anchor-thumb" />` : ''}
           <span class="hx-thumb-fallback" aria-hidden="true">${icon('image')}<small>No image</small></span>
         </button>`;
@@ -3474,6 +3505,10 @@
   function init() {
     if (!$('#experiment')) return;
     syncGateControls();
+    $('#judgePromptVersion').addEventListener('change', () => {
+      $('#experimentAllowSpend').checked = false;
+      judgeTemplate(selectedPanelModels());
+    });
     $('#experimentStudyBatch').addEventListener('change', () => {
       $('#experimentAllowSpend').checked = false;
       syncStudyControls();
@@ -3639,19 +3674,26 @@
     loadList();
   }
 
-  const originCache = {};
+  const originCache = new Map();
   async function versionOrigin(version) {
-    const runs = state.list.filter((e) => e.accepted > 0 || e.current_version === version);
+    // Runs with zero accepted edits never created a version, even if
+    // their final version matches. Avoid loading their full audit records.
+    const runs = state.list.filter(e => e.accepted > 0 || (e.accepted == null && e.current_version === version));
     const madeBy = (exp) => (exp?.cycles || []).find((c) => c.status === 'accepted' && c.new_version === version);
     const cur = state.current && state.current.area === activeArea() ? state.current : null;
     if (madeBy(cur)) return { exp: cur, cycle: madeBy(cur) };
     for (const e of runs) {
-      if (!(e.experiment_id in originCache)) {
-        try { originCache[e.experiment_id] = await window.rushApiGetJson(`/api/experiments/${encodeURIComponent(e.experiment_id)}`); }
-        catch { originCache[e.experiment_id] = null; }
+      const id = e.experiment_id;
+      if (cur?.experiment_id === id) continue;
+      const key = `${id}/${e.accepted}/${e.current_version}`;
+      if (!originCache.has(key)) {
+        originCache.set(key, window.rushApiGetJson(`/api/experiments/${encodeURIComponent(id)}`));
       }
-      const c = madeBy(originCache[e.experiment_id]);
-      if (c) return { exp: originCache[e.experiment_id], cycle: c };
+      try {
+        const exp = await originCache.get(key);
+        const cycle = madeBy(exp);
+        if (cycle && exp.area === activeArea()) return { exp, cycle };
+      } catch { originCache.delete(key); }
     }
     return null;
   }
@@ -3662,20 +3704,24 @@
     if (!host) return;
     const token = ++originToken;
     if (!version || !state.list.length) { host.hidden = true; return; }
+    // This picker spans every recorded version. The selected run and the
+    // run that created the displayed graph can be different.
+    host.hidden = true;
     const found = await versionOrigin(version);
-    if (token !== originToken) return;
+    if (token !== originToken || version !== $('#policyGraphVersion')?.value) return;
     const startOf = state.list.filter((e) => e.base_version === version).length;
+    const selected = state.current?.area === activeArea() ? state.current : null;
     let html;
-    if (found && found.exp.experiment_id === state.current?.experiment_id &&
-        version === state.current?.current_version && found.exp.gate_mode !== 'off') {
-      host.hidden = true;
-      return;
-    }
     if (found) {
+      const otherRun = selected && found.exp.experiment_id !== selected.experiment_id;
       const detail = found.exp.gate_mode === 'off' ? ' · gate off' : '';
-      html = `<span class="ui-chip ui-chip--good">${esc(version)}</span><span>${esc(keptPolicyNote(found.exp, version))}${detail}</span>`;
+      html = `<span class="ui-chip ${otherRun ? 'ui-chip--warm' : 'ui-chip--good'}">Run #${esc(found.exp.run_number)}</span>`
+        + `<span>Kept ${esc(version)} at step ${esc(found.cycle.k)}${detail}</span>`;
     } else if (startOf) {
-      html = `<span class="ui-chip ui-chip--warm">Starting policy</span><span>${esc(version)} · ${version === 'v0.1' ? 'Handwritten' : 'Used'} · ${startOf} ${startOf === 1 ? 'run' : 'runs'}</span>`;
+      const unchanged = selected?.current_version === version && selected.base_version === version;
+      const status = unchanged ? `Run #${esc(selected.run_number)} kept no edits${selected.status === 'running' ? ' yet' : ''}`
+        : `Used to start ${startOf} ${startOf === 1 ? 'run' : 'runs'}`;
+      html = `<span class="ui-chip">${version === 'v0.1' ? 'Handwritten' : 'Start'} ${esc(version)}</span><span>${status}</span>`;
     } else {
       html = `<span class="ui-chip">No run record</span><span>The source of ${esc(version)} is unknown.</span>`;
     }

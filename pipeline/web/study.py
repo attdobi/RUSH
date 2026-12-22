@@ -36,7 +36,7 @@ def settings(area: str, n: int) -> dict:
         "study_batch_n": n, "seed": 42, "policy_version": "v0.1",
         "models": [LUNA, GEMINI, HAIKU],
         "drafter_model": "openai/gpt-6.3-astra-medium", "drafter_context": "text_and_images",
-        "strategy": "impurity_focus", "max_changes": 1, "max_anchors": 10,
+        "strategy": "majority_first", "judge_prompt": "kg-label-v1", "max_changes": 1, "max_anchors": 10,
         "max_aligned_anchors": 5, "label_cache": False, "compressed_models": [],
         "compliance_deweight": True, "corrupt_labels": 0, "concurrency": 4,
         "batch_n": n, "k_max": 80 // n, "test_n": 200, "test_mode": "fixed",
