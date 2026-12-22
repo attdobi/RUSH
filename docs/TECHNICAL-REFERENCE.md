@@ -208,6 +208,8 @@ Published studies are summarized as `web/*.json`. These hold totals and rule tex
 
 The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with no web framework. It listens on the local machine only and serves the pages in `web/` plus a JSON API. File paths outside an allow list are refused, job folders that start with `_` are never served, and local paths are removed from every JSON reply.
 
+**Launch password.** Every `POST` needs the password held in the server's `RUSH_LAUNCH_CODE` setting (`require_launch_code` in [`_safety.py`](../pipeline/web/_safety.py)), checked once before any route runs. With none set, or one shorter than 12 characters, every `POST` is refused. Reading needs no password. One read still writes: opening the insights of a run that was never scored scores it from the saved votes, which costs nothing.
+
 **Starting a run.** The Run page sends a request to `POST /api/experiments/start`. The server checks it, then starts the graph worker as a separate process, whose progress the page polls. For a hosted study the browser chooses only the dataset and the step size. [`study.py`](../pipeline/web/study.py) supplies everything else: judges, drafter, prompt, images per request, tolerances and plan. Custom settings can change the panel (two to five hosted judges) and the tolerances. They cannot change the start, the image roles or the benchmark lock.
 
 The study appears only when the plan's fingerprint, the image list's hash and the `v0.0` files all match the values in code. They are checked again when the job starts. If one is missing or changed, the study is hidden and nothing is substituted.

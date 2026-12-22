@@ -23,6 +23,7 @@ from . import handlers_dq, handlers_experiment, handlers_policy, handlers_tree, 
 from ._safety import (
     APIError,
     read_json_body,
+    require_launch_code,
     validate_cascade_payload,
     validate_experiment_payload,
     validate_start_payload,
@@ -183,6 +184,13 @@ def _filter_runs_for_query(
 def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
     path = urlsplit(handler.path).path.rstrip("/") or "/"
     try:
+        # Every POST writes or spends, so all of them need the launch code. One
+        # check ahead of the routes means a new route cannot miss it.
+        body_in: dict[str, Any] = {}
+        if method == "POST":
+            body_in = read_json_body(handler)
+            require_launch_code(body_in)
+
         if method == "GET" and path == "/api/training-traces":
             from . import training_traces
             training_traces.serve(handler)
@@ -225,7 +233,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
 
         if method == "POST" and path == "/api/runs/start":
-            payload = validate_start_payload(read_json_body(handler))
+            payload = validate_start_payload(body_in)
             state = registry.start_job(payload)
             run_token = state["job_id"]
             send_json(
@@ -241,7 +249,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
 
         if method == "POST" and path == "/api/runs/start-cascade":
-            payload = validate_cascade_payload(read_json_body(handler))
+            payload = validate_cascade_payload(body_in)
             state = registry.start_cascade_job(payload)
             run_token = state["job_id"]
             send_json(
@@ -271,7 +279,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
         if method == "POST" and path == "/api/genai/splits/mint":
             status, body = handlers_experiment.handle_mint_splits(
-                handler.repo_root, read_json_body(handler), registry
+                handler.repo_root, body_in, registry
             )
             send_json(handler, status, body)
             return
@@ -284,12 +292,12 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
         if method == "POST" and path == "/api/adjudication/review":
             status, body = handlers_experiment.handle_adjudication_review(
-                handler.repo_root, read_json_body(handler)
+                handler.repo_root, body_in
             )
             send_json(handler, status, body)
             return
         if method == "POST" and path == "/api/experiments/start":
-            payload = validate_experiment_payload(read_json_body(handler))
+            payload = validate_experiment_payload(body_in)
             state = registry.start_experiment_job(payload)
             job_token = state["job_id"]
             send_json(
@@ -354,7 +362,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                 return
             if method == "POST" and len(exp_parts) == 5 and exp_parts[4] == "review":
                 status, body = handlers_experiment.handle_gate_review(
-                    handler.repo_root, experiment_id, read_json_body(handler)
+                    handler.repo_root, experiment_id, body_in
                 )
                 send_json(handler, status, body)
                 return
@@ -424,7 +432,6 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
         if method == "POST" and path == "/api/policy/propose-diff":
             query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)
-            body_in = read_json_body(handler) or {}
             async_value = (query.get("async") or [body_in.get("async", "")])[0]
             async_requested = str(async_value).lower() in {"1", "true", "yes"}
             status, body = handlers_policy.handle_propose_diff(
@@ -433,21 +440,18 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             send_json(handler, status, body)
             return
         if method == "POST" and path == "/api/policy/cold-start":
-            body_in = read_json_body(handler) or {}
             status, body = handlers_policy.handle_cold_start(
                 handler.repo_root, body_in
             )
             send_json(handler, status, body)
             return
         if method == "POST" and path == "/api/policy/grow-batch":
-            body_in = read_json_body(handler) or {}
             status, body = handlers_policy.handle_grow_batch(
                 handler.repo_root, body_in
             )
             send_json(handler, status, body)
             return
         if method == "POST" and path == "/api/policy/build-pdf":
-            body_in = read_json_body(handler) or {}
             status, body = handlers_policy.handle_build_pdf(
                 handler.repo_root, body_in
             )

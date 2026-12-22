@@ -708,7 +708,7 @@
     const pinInput = $('#experimentLaunchPin');
     const launchPin = String(pinInput?.value || '').trim();
     if (!launchPin) {
-      statusEl.textContent = 'Enter code to run.';
+      statusEl.textContent = 'Enter the launch password.';
       pinInput?.focus();
       return;
     }
