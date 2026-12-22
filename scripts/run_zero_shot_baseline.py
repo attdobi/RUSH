@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Zero-shot Decisions API baseline: one question per image, no policy, no tree.
+"""Zero-shot Decisions API baseline: one question per image, no tree.
 
 The out-of-the-box test the tree and the knowledge graph have to beat. Each
 image of a frozen split plan's validation (gate) and benchmark sets is sent
-to a Decisions API with ONE question and nothing else:
+to a Decisions API with ONE question and nothing else. ``--policy-dir`` adds
+the rules of a learned graph to that question:
 
 * binary areas (Generative_AI): a yes/no question, "Is this image
   AI-generated ... rather than a real photograph?", answered as P(yes);
@@ -46,6 +47,7 @@ import secrets
 import sys
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -58,7 +60,8 @@ from pipeline import experiment as exp  # noqa: E402
 from pipeline.code_version import code_commit  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
-from pipeline.manifest import load_records  # noqa: E402
+from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
+from pipeline.providers import kg_label  # noqa: E402
 from pipeline.providers.decisions import (  # noqa: E402
     DECISIONS_APIS,
     INPUT_TEXT,
@@ -68,9 +71,9 @@ from pipeline.providers.decisions import (  # noqa: E402
     DecisionsClient,
     zero_shot_question,
 )
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS, ScoringTask  # noqa: E402
+from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
 from pipeline.scoring.thresholds import is_probability, pick_cut  # noqa: E402
-from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
+from pipeline.web.demo_area import FLAG_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
 
 TAG = "[zero-shot]"
 SETS = {"validation": "gate_ids", "benchmark": "validation_ids"}
@@ -316,6 +319,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--split-plan", type=Path, required=True)
     ap.add_argument("--apis", required=True,
                     help=f"Comma-separated, any of {', '.join(sorted(DECISIONS_APIS))}.")
+    ap.add_argument("--policy-dir", type=Path, default=None,
+                    help="A graph grown from v0.0. Its rules follow the question, as the judges "
+                         "get them. Default: the question alone.")
     ap.add_argument("--sets", default="validation,benchmark",
                     help="validation (the plan's gate images) and/or benchmark.")
     ap.add_argument("--limit", type=int, default=None,
@@ -360,7 +366,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{TAG} require unique sets/APIs and positive finite limits", file=sys.stderr)
         return 2
     area = args.area
-    task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
+    task = task_for_area(area)
+    if area == FLAG_POLICY_AREA and args.manifest is None:
+        print(f"{TAG} {area} has no default images. Name them with --manifest.", file=sys.stderr)
+        return 2
     manifest = args.manifest or (
         MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default())
     records = load_records(manifest)
@@ -393,6 +402,14 @@ def main(argv: list[str] | None = None) -> int:
 
     max_image_size = tuple(get_ontology(area).max_image_size)
     question = zero_shot_question(task.classes, task.positive_class)
+    rules: list[str] = []
+    if args.policy_dir is not None:
+        try:
+            rules = kg_label.learned_rules(load_policy_markdown(args.policy_dir), area)
+        except (OSError, ValueError) as exc:
+            print(f"{TAG} bad --policy-dir: {exc}", file=sys.stderr)
+            return 2
+        question = replace(question, instructions=kg_label.task_with_rules(question.instructions, rules))
     out_root = args.out_dir
     if out_root is None:
         if args.dry_run:
@@ -445,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
                          "instructions": question.instructions,
                          "choices": [{"value": v, "description": d}
                                      for v, d in question.choices]},
+            "policy": {"version": args.policy_dir.name if args.policy_dir else None, "rules": len(rules)},
             "input_text": INPUT_TEXT,
             "image_prep": {"function": "prepare_image_for_labeling",
                            "max_image_size": list(max_image_size)},

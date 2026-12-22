@@ -404,6 +404,10 @@ SAFETY_CODES = frozenset({"safety", "prohibited_content", "blocklist", "image_sa
 def zero_shot_question(area_classes: Sequence[str], positive_class: str | None) -> DecisionQuestion:
     """The out-of-the-box question for an area: one yes/no question for a
     binary area, one choice over the classes otherwise (MNIST digits)."""
+    if positive_class == "flag":
+        from pipeline.experiment.start_flag import QUESTION
+
+        return DecisionQuestion(name="is_flagged", kind="yes_no", instructions=QUESTION)
     if positive_class is not None:
         return DecisionQuestion(
             name="is_ai_generated", kind="yes_no",

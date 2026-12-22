@@ -5,13 +5,19 @@ from typing import Any
 
 DEFAULT_POLICY_AREA = "Generative_AI"
 MNIST_POLICY_AREA = "MNIST_Digits"
-ALLOWED_POLICY_AREAS = {DEFAULT_POLICY_AREA, MNIST_POLICY_AREA}
+# Handwritten digits labeled by a rule the judges are not told. See
+# docs/graph-vs-tree-rule.md, "The hidden-rule test".
+FLAG_POLICY_AREA = "Flagged_Digits"
+ALLOWED_POLICY_AREAS = {DEFAULT_POLICY_AREA, MNIST_POLICY_AREA, FLAG_POLICY_AREA}
+# Every image is one handwritten digit of the same size.
+DIGIT_IMAGE_AREAS = frozenset({MNIST_POLICY_AREA, FLAG_POLICY_AREA})
 
 _DEMO_TO_AREA = {
     "genai": DEFAULT_POLICY_AREA,
     "generative_ai": DEFAULT_POLICY_AREA,
     "mnist": MNIST_POLICY_AREA,
     "mnist_digits": MNIST_POLICY_AREA,
+    "flagged_digits": FLAG_POLICY_AREA,
 }
 
 

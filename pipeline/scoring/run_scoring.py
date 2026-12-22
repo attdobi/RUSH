@@ -5,6 +5,7 @@ web-triggered jobs can score in-process without shelling out.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from . import exporters as exporters_mod
 from . import misalignment as mis_mod
 from . import tasks as tasks_mod
 from ._common import load_ground_truth, load_label_votes, try_validate
-from pipeline.web.demo_area import MNIST_POLICY_AREA, area_from_policy_version, normalize_policy_area
+from pipeline.web.demo_area import area_from_policy_version, normalize_policy_area
 
 
 def _atomic_write_json(path: Path, data: Any) -> None:
@@ -59,7 +60,7 @@ def _task_for_manifest(manifest: dict[str, Any], fallback_version: str) -> tasks
         area = normalize_policy_area(raw_area)
     else:
         area = area_from_policy_version(manifest.get("policy_graph_version") or fallback_version)
-    return tasks_mod.MNIST_MULTICLASS if area == MNIST_POLICY_AREA else tasks_mod.DEFAULT_TASK
+    return tasks_mod.task_for_area(area)
 
 
 def _metrics_for_web(metrics: dict[str, Any]) -> dict[str, Any]:
@@ -151,11 +152,13 @@ def run_scoring(
         policy_graph_version = manifest_policy_version
     if manifest is None:
         manifest = _repo_path(root, run_manifest.get("sample_manifest_path"))
-    if resolved_task.is_multiclass:
+    # The binary pipeline below reads GenAI labels only. Any other yes/no area
+    # takes the generic path, which scores each label against the rest.
+    if resolved_task.classes != tasks_mod.GENAI_BINARY.classes:
         return run_scoring_multiclass(
             run_id,
             repo_root,
-            task=resolved_task,
+            task=replace(resolved_task, positive_class=None),
             runs_root=runs_root,
             manifest=manifest,
             policy_graph_version=policy_graph_version,

@@ -66,6 +66,8 @@ The 1,000-image plans for the [agreed studies](#studies) come from [`build_large
 
 Validation images choose the rules, so a score on them flatters the result. The final images take the validation role in a second plan, which lets the usual scripts read them. The new GenAI images exclude every image in a known manifest and any near-duplicate, and are balanced over source and class. The sealed benchmark is unchanged.
 
+The [hidden-rule test](graph-vs-tree-rule.md#the-hidden-rule-test) has its own dataset, `Flagged_Digits`, with labels `flag` and `no_flag`. [`build_hidden_rule.py`](../scripts/build_hidden_rule.py) draws 200 training, 200 validation and 200 final digits per rule. It has no default images, so every run names its image list.
+
 Bold marks the default. `development_batches` shuffles the training list once and cuts it into steps, so no training image repeats and two steps of 20 cover the same images as one step of 40.
 
 ## 3. Policy versions
@@ -78,6 +80,7 @@ A graph policy is a folder, `policy-graph/<dataset>/<version>/`. It holds one Ma
 | --- | --- |
 | GenAI | Is this image AI-generated (made by a generative image model) rather than a real photograph? |
 | MNIST | Review the image and return the digit in the image (0–9). |
+| Hidden-rule test | Should this handwritten digit be flagged? |
 
 A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, or a boundary such as `MD.boundary.4_vs_9` for MNIST. The new version is named `v<run>.<step>`, so `v23.2` would be the rule kept in step 2 of run 23. Old versions are never edited.
 
@@ -229,6 +232,8 @@ The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with n
 The study appears only when the plan's fingerprint, the image list's hash and the `v0.0` files all match the values in code. They are checked again when the job starts. If one is missing or changed, the study is hidden and nothing is substituted.
 
 <a id="studies"></a>**Agreed studies.** A study is a fixed list of runs under one spend cap, written in [`studies.json`](../scripts/studies.json) and run by [`run_study.py`](../scripts/run_study.py). `GET /api/studies` lists the studies and their results. `POST /api/studies/start` takes only the study's name and a yes to the spend. Each step gets what is left of the cap, and the first step that fails ends the study. The first one, `baseline`, reads the simple question twice with the three judges and once with the two Decisions models, on 1,000 validation images per dataset.
+
+**Final reading.** [`run_final_reading.py`](../scripts/run_final_reading.py) takes finished growth runs and has all five models answer the final images under the simple question, the graph's rules and the tree. The simple question is read twice by the judges. The second reading gives the tree its first answers and shows how much answers move by chance. Missing answers are asked once more, then count as wrong. It refuses a run that chose its rules on the final images, and a second reading of the same policies. The record, `data/final-readings/<id>/final.json`, holds every score, the [verdicts](graph-vs-tree-rule.md) and the simple question with a cutoff tuned on training images.
 
 **Two separate releases.** Merging to `main` does not update the site. The site runs from its own checkout. `GET /api/build-id` says which build is live.
 

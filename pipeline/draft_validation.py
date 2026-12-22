@@ -47,7 +47,7 @@ _DIAGNOSTICS = re.compile(
     r"dev_golden_\w+|(?:exp-)?\d{8}T\d{6}-[a-f\d]+)\b|(?:openai|anthropic|google)/[\w.-]+",
     re.IGNORECASE,
 )
-_NODE_REF = re.compile(r"\b(?:GA|MD)\.[\w.-]+")
+_NODE_REF = re.compile(r"\b(?:GA|MD|FD)\.[\w.-]+")
 _HEADER = re.compile(r"\A---\n(.*?)\n---(?:\n|\Z)", re.DOTALL)
 
 
@@ -242,7 +242,7 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
             errors.add("hidden_comment")
         if _DIAGNOSTICS.search(text):
             errors.add("judge_metadata")
-        if m.get("id") != key or area not in {"Generative_AI", "MNIST_Digits"}:
+        if m.get("id") != key or area not in {"Generative_AI", "MNIST_Digits", "Flagged_Digits"}:
             errors.add("node_identity")
         if prior and any(m.get(k) != prior.meta.get(k) for k in ("id", "area", "version", "node_type", "parent")):
             errors.add("node_identity")
@@ -251,7 +251,8 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
             if before and after and before[1] != after[1]:
                 errors.add("metadata_changed")
         elif (root or not re.fullmatch(re.escape(area) + r"\.v\d+\.\d+", m.get("version", ""))
-              or (area == "Generative_AI" and (not key.startswith("GA.") or m.get("node_type") == "digit_class"))):
+              or (area == "Generative_AI" and (not key.startswith("GA.") or m.get("node_type") == "digit_class"))
+              or (area == "Flagged_Digits" and not key.startswith("FD."))):
             errors.add("node_identity")
         if not any(_DECISION.match(section) and section.partition("\n")[2].strip()
                    for section in re.split(r"(?m)(?=^#{1,6}\s)", node.body)):

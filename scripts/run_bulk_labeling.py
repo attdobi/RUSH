@@ -49,7 +49,9 @@ from pipeline.runner import (  # noqa: E402
     run_completed_with_results,
     run_labeling,
 )
-from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA, normalize_policy_area  # noqa: E402
+from pipeline.web.demo_area import (  # noqa: E402
+    DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA, normalize_policy_area,
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -174,7 +176,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Skip automatic scoring after a successful labeling run.")
     args = parser.parse_args(argv)
     if args.batch_size is None:
-        args.batch_size = 10 if args.area.strip() == MNIST_POLICY_AREA and args.prompt_version == kg_label.BRIEF else 20
+        args.batch_size = 10 if args.area.strip() in DIGIT_IMAGE_AREAS and args.prompt_version == kg_label.BRIEF else 20
     return args
 
 
@@ -241,6 +243,8 @@ def _resolve_sample_manifest(area: str, manifest: Path | None) -> Path:
         return manifest
     if area == MNIST_POLICY_AREA:
         return MNIST_SAMPLE_MANIFEST
+    if area == FLAG_POLICY_AREA:
+        raise ValueError(f"{area} has no default images. Name them with --manifest.")
     return genai_manifest_default()
 
 
@@ -295,7 +299,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[X2] {exc}", file=sys.stderr)
         return 2
 
-    args.manifest = _resolve_sample_manifest(area, args.manifest)
+    try:
+        args.manifest = _resolve_sample_manifest(area, args.manifest)
+    except ValueError as exc:
+        print(f"[X2] {exc}", file=sys.stderr)
+        return 2
 
     if args.live and not args.allow_spend:
         print("[X2] refusing to dispatch live calls without --allow-spend", file=sys.stderr)
@@ -410,10 +418,10 @@ def main(argv: list[str] | None = None) -> int:
             f"{area}.{args.policy_version}" if area != DEFAULT_POLICY_AREA else args.policy_version
         )
 
-    if area == MNIST_POLICY_AREA and args.prompt_version == kg_label.BRIEF:
+    if area in DIGIT_IMAGE_AREAS and args.prompt_version == kg_label.BRIEF:
         from pipeline.manifest import load_policy_markdown
         try:
-            kg_label.mnist_start_prompt(load_policy_markdown(policy_graph_dir))
+            kg_label.check_start(load_policy_markdown(policy_graph_dir), area)
         except (OSError, ValueError) as exc:
             print(f"[X2] {exc}. No judge calls made.", file=sys.stderr)
             return 2

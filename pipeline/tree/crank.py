@@ -43,6 +43,7 @@ from pipeline.experiment.spend import Spend, tree_stage
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, growth, trace
 from pipeline.tree.answers import (
+    Answer,
     DECISIONS_PREFIX,
     RATE_LIMIT_RETRIES,
     AnswerStore,
@@ -67,6 +68,7 @@ from pipeline.tree.drafter import (
     parse_candidates,
 )
 from pipeline.tree.model import ROOT_ID, Decision, DecisionTree, depth_of, normalize_question
+from pipeline.web.demo_area import DIGIT_IMAGE_AREAS
 
 SCHEMA = "rush-tree-experiment/1"
 GATE_MODES = ("metric", "off")
@@ -533,6 +535,8 @@ class TreeCrank:
         notes: Mapping[str, Any] | None = None,
         image_meta: Mapping[str, Mapping[str, Any]] | None = None,
         root_examples: list[str] | None = None,
+        judge_evidence: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+        root_answers: Mapping[tuple[str, str], tuple[str, float | None]] | None = None,
     ) -> None:
         config.validate()
         config.validate_start(task, init_tree)
@@ -576,6 +580,15 @@ class TreeCrank:
             config.validate_root_examples(root_examples, fit_ids=self.fit_pool,
                                           truth=self.truth, task=task)
         self._root_examples = tuple(root_examples or ())
+        # What the judges said about each training image under the simple
+        # question (pipeline/tree/judge_votes.py), shown to the drafter.
+        self._judge_evidence = dict(judge_evidence or {})
+        if set(self._judge_evidence) - set(self.fit_pool):
+            raise ValueError("judge evidence may come from training images only")
+        # The same judges' answers as the tree's own first answers.
+        self._root_answers = dict(root_answers or {})
+        if set(self._root_answers) - {(i, m) for i in needed for m in config.models}:
+            raise ValueError("first answers are for images or judges outside this run")
         if config.binary_stump_bootstrap and {self.truth[i] for i in self.gate_ids} != set(task.classes):
             raise ValueError("binary stump bootstrap requires both classes in validation")
         self._bootstrap_votes: list[dict[str, Any]] | None = None
@@ -838,6 +851,7 @@ class TreeCrank:
         targets = list(stores) if stores else [store if store is not None else self.store]
         question_nodes = tree.question_nodes()
         root = tree.node(ROOT_ID)
+        self._put_root_answers(root, image_ids, targets)
         if not question_nodes:
             return
         jobs: list[tuple[Router, ImageRef, Sequence[Question]]] = []
@@ -896,6 +910,29 @@ class TreeCrank:
                         if not valid_digit_answer(row, require_live=not self.config.dry_run):
                             raise RouterFailing(f"{router.model_id} did not return a valid digit. "
                                                 "No score assigned to this incomplete reading.")
+
+    def _put_root_answers(self, root: Any, image_ids: Sequence[str],
+                          targets: Sequence[AnswerStore]) -> None:
+        """Copy the judges' recorded first answers into every reading.
+
+        A repeat reading uses the same first answer. Both trees it compares
+        share that answer, so only the follow-up questions are asked again.
+        """
+        if not self._root_answers:
+            return
+        for image_id in image_ids:
+            key = self.images[image_id].key
+            for model_id in self.config.models:
+                if (image_id, model_id) not in self._root_answers:
+                    continue
+                answer, probability = self._root_answers[image_id, model_id]
+                for target in targets:
+                    if not target.has(key, str(root.question_id), model_id):
+                        target.put(Answer(
+                            image_id=image_id, image_key=key, question_id=str(root.question_id),
+                            model_id=model_id, answer=answer, probability=probability,
+                            source="judge_votes", phase="root", cost_usd=0.0,
+                            recorded_at=_utcnow_iso()))
 
     def _asked_with(self, node: Any) -> tuple[list[Question], int]:
         """The questions ``node``'s question was screened and gated with, and
@@ -1356,6 +1393,9 @@ class TreeCrank:
         if not contrast_pairs:
             # Random mode, or a leaf with nothing to pair.
             examples = self._examples(members, k=k, leaf_id=leaf_id)
+        if self._judge_evidence:
+            examples = [{**e, "judges": self._judge_evidence.get(e["image_id"], [])}
+                        for e in examples]
         feedback = cfg.drafter_feedback == "on"
         gate_context = self._gate_context(tree) if feedback else None
         if gate_context is not None:
@@ -1441,7 +1481,7 @@ class TreeCrank:
                     # and "wider than tall" is a stroke question.
                     reject_format_cues=((feedback or bool(cfg.question_bank))
                                         and cfg.shortcut_check != "on"
-                                        and cfg.area != "MNIST_Digits"),
+                                        and cfg.area not in DIGIT_IMAGE_AREAS),
                 )
 
             parsed, meta = self._draft(messages, _parse, k=k, tag=f"drafter-s{j}-r{round_no}")
