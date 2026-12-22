@@ -2507,7 +2507,7 @@
       const reasked = rows.some((r) => r.first);
       const passed = rows.filter((r) => typeof r.p === 'number' && r.p <= r.alpha).length;
       const summed = typeof rows[0].gain === 'number';
-      const insight = reasked && firstTotal
+      const insight = reasked && firstTotal > afterTotal
         ? ` Asking the judges again about the images an edit changed removed ${firstTotal - afterTotal} of ${firstTotal} first-reading changes: that part was reading noise, not the edit.`
         : '';
       const rowHtml = rows.map((r) => {
@@ -2528,7 +2528,7 @@
       flipsHtml = `<div class="hx-flips">
           <h4>The flip check</h4>
           <p class="hx-why-sub">For each edit${gates.length ? ' or stack of edits' : ''} the gate saw: ${summed
-            ? `validation images right less often (left) and more often (right) over ${esc(rows[0].readings)} readings. An edit passes when chance would hardly give the right answers it gained (p ${esc(Number(rows[0].alpha).toFixed(2))} or less).`
+            ? `validation images right less often (left) and more often (right) over ${esc(rows[0].readings)} readings. An edit passes when it gains more right answers than chance would give (p ${esc(Number(rows[0].alpha).toFixed(2))} or less).`
             : `validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}).`} ${passed} of ${rows.length} passed.${esc(insight)}</p>
           <div class="hx-flip-axis" aria-hidden="true"><span>${summed ? 'right less often' : 'turned wrong'}</span><span>${summed ? 'right more often' : 'turned right'}</span></div>
           <div class="hx-flip-rows">${rowHtml}</div>

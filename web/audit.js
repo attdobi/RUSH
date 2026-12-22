@@ -1391,10 +1391,12 @@
         parts.push(`<div class="audit-story-sec"><h5>All ${groups.length} changes${stackKs ? ` · drafts of iterations ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${groups.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>${r.ks.length > 1 ? 'iterations' : 'iteration'} ${esc(r.ks.join(', '))}</small>` : ''}</span></li>`).join('')}${groups.length > 6 ? `<li><i>·</i><span>${groups.length - 6} more</span></li>` : ''}</ul></div>`);
       }
       // Why the gate decided.
+      const reason = rateGate(c.gate)?.rule?.reason;
       const why = c.status === 'stacked'
         ? `Its draft waited for the next drafts${typeof c.stack_gated_at === 'number' ? `; the gate judged the stack in iteration ${c.stack_gated_at}${c.stack_outcome ? `: ${c.stack_outcome}` : ''}` : ''}.`
-        : ruleWords(rateGate(c.gate)?.rule?.reason) || c.gate?.rationale || failure(c)?.long || '';
-      const facts = flipFacts(c.gate);
+        : ruleWords(reason) || c.gate?.rationale || failure(c)?.long || '';
+      // The rule's reason has the counts already, except when only a rate decided.
+      const facts = /image\(s\)/.test(reason) ? null : flipFacts(c.gate);
       const flips = !facts ? '' : facts.sum
         ? `${movedWords(facts.sum, facts.good, facts.bad, 'validation image')}${facts.p !== null ? ` (p ${pText(facts.p)})` : ''}.`
         : `${plural(facts.good, 'validation image')} went wrong → right and ${facts.bad} right → wrong${facts.p !== null ? ` (sign test p ${pText(facts.p)})` : ''}.`;

@@ -29,13 +29,13 @@ The project owner approved four experiments, run in this order and shown on the 
 
 **Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status, 21:10 UTC on 22 December.**
+**Status, 21:15 UTC on 22 December.**
 
 | Experiment | State |
 | --- | --- |
 | 1. Baseline | **Done** at 19:34 UTC for $3.29, and live on the site. [Results](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026). On photos Luna got 886 of 1,000 right and the three-judge majority 947. Luna changed 73 answers when asked again |
 | 2. Hidden rule | Built on `claude/project-thread-whtpy4`, not live. The design review cleared it. It needs the next release, which the owner approves by build |
-| 3. MNIST growth | Built there too, not live. All of the design review's points for it are in |
+| 3. MNIST growth | Waits. The owner wants deeper tree growth first, so `waits_for` in `scripts/studies.json` keeps it from starting. Remove the line in the commit that brings the new growth |
 | 4. GenAI growth | The same |
 
 Each study is one start with its steps in `scripts/studies.json`. It ends with a reading of fresh images by all five models (`scripts/run_final_reading.py`). All three growth studies ran to the end in a rehearsal of the paid path with stand-in models. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
@@ -475,5 +475,6 @@ Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1b
 - **Audit trail.** Each step shows its drafts or questions, what each fixed and broke, what the first reading alone showed, and which broken images the drafter saw next. A final reading opens image by image for every reader. The Prompt lab has an entry for the hidden-rule test (`?demo=mnist&task=flag`) and shows the exact prompt of every version (`render=judge`).
 - **Spending** has one place: today against the shared $60, and all time, by agent and model.
 - **Final images** stay closed on the server until a completed reading has used them (`pipeline/web/study_images.py`).
-- **Rehearsed** on a copy of the live layout, with stand-ins for the providers and made-up images. All three studies ran to the end there, and a stopped one went on. It found two faults that a normal clone does not show: a new area had no folder for its first kept rule, and the `v0.0` files of a new area gave a 404. Both are handled in the package.
-- **Left.** The owner's yes, the switch, then the three studies in order. The server holds only totals for GenAI runs 8 and 11 to 21 and MNIST runs 14 and 15, because they ran in other checkouts.
+- **Rehearsed** on a copy of the live layout, with stand-ins for the providers and made-up images. The hidden-rule and MNIST growth studies ran to the end there, and a stopped one went on. It found two faults that a normal clone does not show: a new area had no folder for its first kept rule, and the `v0.0` files of a new area gave a 404. Both are handled in the package.
+- **This release starts only the hidden-rule study.** The two growth studies are shown as waiting, because their trees will grow deeper first.
+- **Left.** The owner's yes, the switch, then the hidden-rule study. The growth studies need another release. The server holds only totals for GenAI runs 8 and 11 to 21 and MNIST runs 14 and 15, because they ran in other checkouts.

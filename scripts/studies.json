@@ -66,6 +66,7 @@
       "asks": "Does either one beat the simple question on fresh digits?",
       "cap_usd": 60,
       "estimate_usd": 12,
+      "waits_for": "deeper tree growth",
       "steps": [
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-1000.validation.json",
          "title": "Three judges answer the simple question on the training digits", "id": "start"},
@@ -91,6 +92,7 @@
       "asks": "Does growing a graph help? Does a tree? Which one is better?",
       "cap_usd": 60,
       "estimate_usd": 30,
+      "waits_for": "deeper tree growth",
       "steps": [
         {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-1000.validation.json",
          "title": "Luna answers the simple question on the training images", "id": "luna-start",
