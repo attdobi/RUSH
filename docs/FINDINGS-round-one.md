@@ -1,5 +1,7 @@
 # RUSH round one: findings (18 to 21 December 2026)
 
+> **Historical.** Two corrections apply throughout. The policy graph `v0.1` was an AI draft, not written by hand. The judges, starting policy and image grouping have changed since. See the [results for 20 to 22 December](RESULTS-2026-12-22.md) and the [technical reference](TECHNICAL-REFERENCE.md). The scores below keep their original setup.
+
 A summary of what the first round of the tree versus knowledge graph study measured, for whoever works on RUSH next, Claude or Codex. Start at [HANDOFF.md](../HANDOFF.md) for where the code is and how to run it, and read [ARCHITECTURE-apo.md](ARCHITECTURE-apo.md) for how the prompt optimization loop works.
 
 Every number is on the Generative_AI golden set (real photos against AI-generated images) unless it says MNIST. Paid numbers come from run folders on the RUSH machine, priced from API-reported usage at list rates. The full records, with every run id and commit, are in `docs/runbook-tree-vs-graph.md` (section 5) and `docs/ai-handoff/HANDOFF-decision-trees.md` (on `main` since PR 7 merged on 21 December), and in `docs/DESIGN-impurity-guided-growth.md` (sections 7, 8 and 13) on PR 10's branch.
@@ -8,7 +10,7 @@ Every number is on the Generative_AI golden set (real photos against AI-generate
 
 ## The short version
 
-1. **Among the policies, the hand-written graph read whole by Gemini 3.1 Flash-Lite is best, but one plain question with no policy does as well** (see "21 December: the plain-question bar" below). 173 of 200 benchmark images right (83% of AI images found, 9% of real photos flagged) at $1.31 per 1,000 images. No tree beat it: the 4-question seed tree got 158 and the grown tree 152. The graph's lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).
+1. **Among the policies, the AI-drafted graph `v0.1` read whole by Gemini 3.1 Flash-Lite is best, but one plain question with no policy does as well** (see "21 December: the plain-question bar" below). 173 of 200 benchmark images right (83% of AI images found, 9% of real photos flagged) at $1.31 per 1,000 images. No tree beat it: the 4-question seed tree got 158 and the grown tree 152. The graph's lead over both trees is beyond chance (paired tests, p 0.013 and 0.009).
 2. **The gate is now strict and statistically aware, and it changed what we learn.** Recall and false positive rate (FPR) are two separate gates with a fixed 0.03 tolerance, only one may regress per step, every gate image counts, flipped images are re-read twice, and a sign test must show that more images flipped right than wrong beyond chance. Under the old F1 gate a tree was accepted that tripled its false alarms; under the new gate it is refused.
 3. **Since the gate was fixed, no edit to a good policy has been kept, and the bottleneck moved to the proposals.** The last tree run kept 0 of 5 splits and the last graph run 0 of 5 edits. The graph edits were no longer bad (each held or raised recall with FPR flat), but they were too small: a net 0 to 5 images of 200, inside the reading noise.
 4. **Reading noise is as large as the edits.** Re-reading the flipped gate images removed 69 of 115 first-reading flips. Four of five edits would have passed on first readings alone.
@@ -25,10 +27,10 @@ Every number is on the Generative_AI golden set (real photos against AI-generate
 
 | Item | Value |
 | --- | --- |
-| Judges (the panel) | GPT-6 Luna at low reasoning (`openai/gpt-6-luna-low`) and Gemini 3.1 Flash-Lite (`google/gemini-3.1-flash-lite`). No Gemini 3.5 Flash-Lite in experiments. Anthropic judges paused for budget, except one third-judge test. |
+| Judges (the panel) | GPT-6 Luna at low reasoning (`openai/gpt-6-luna-low`) and Gemini 3.1 Flash-Lite (`google/gemini-3.1-flash-lite`). No Gemini 3.5 Flash-Lite in round one (it became the standard on 22 December). Anthropic judges paused for budget, except one third-judge test. |
 | Drafter | GPT-6.3 Astra at medium reasoning (`openai/gpt-6.3-astra-medium`). It proposes graph edits and tree questions. |
 | Images per call | Luna 10, Gemini 1 (`--batch-size 10 --batch-size-for google/gemini-3.1-flash-lite=1`), batches mixed across classes. |
-| Graph arm | The hand-written policy graph v0.1 (17 nodes), sent whole to the judge. |
+| Graph arm | The AI-drafted policy graph v0.1 (17 nodes), sent whole to the judge. |
 | Tree arm | Yes/no questions the judges answer per image, from a 4-question seed tree compiled from v0.1 or from one leaf. |
 | Split plans | Frozen and committed in `data/split-plans/`: 100 training, 100 or 200 validation (gate), 200 benchmark per plan. |
 

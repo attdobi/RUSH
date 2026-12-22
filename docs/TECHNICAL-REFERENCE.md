@@ -1,0 +1,328 @@
+# RUSH technical reference
+
+How the current system works, checked against the code on 22 December 2026. Read it before changing the loop, the judges or the site's launcher. For what the experiments found, read the [results report for 20 to 22 December](RESULTS-2026-12-22.md). For the short version of the protocol, read [standard growth](standard-growth.md).
+
+**In one paragraph.** RUSH improves the written instructions that AI judges follow. Model weights never change. Every run starts from one plain question and measures it. The run then labels a batch of training images and shows the mistakes to a stronger model, the drafter, which proposes one short rule. The rule has to help on the training batch, then pass a fixed check on separate validation images. Code makes that decision from two numbers, recall and false positive rate (FPR). A rule that passes becomes a new version of the policy. A rule that fails is recorded and dropped.
+
+**Contents.** [Map](#1-map) · [Image sets](#2-image-sets) · [Policy versions](#3-policy-versions) · [Judges](#4-judges) · [One step](#5-one-step) · [The gate](#6-the-gate) · [Trees](#7-trees) · [Records](#8-records) · [Website](#9-website) · [Costs](#10-costs-and-spending) · [Run and verify](#11-run-and-verify) · [Known limits](#12-known-limits) · [Settings](#13-settings-checked-by-a-test) · [Which document to trust](#14-which-document-to-trust)
+
+## 1. Map
+
+```mermaid
+flowchart LR
+    UI["Website<br/>web/"] --> API["Web server<br/>pipeline/web/"]
+    API -->|"starts a job"| KG["Graph worker<br/>scripts/run_experiment.py"]
+    CLI["Command line"] --> KG
+    CLI --> TREE["Tree worker<br/>scripts/run_tree_experiment.py"]
+    KG --> RUN["Labeling runner<br/>pipeline/runner.py"]
+    RUN --> J["Judges<br/>pipeline/providers/"]
+    KG --> S["Drafter and gate<br/>pipeline/experiment/"]
+    TREE --> S
+    TREE --> R["Decisions routers<br/>pipeline/tree/answers.py"]
+    S --> REC["Run records<br/>data/ and policy-graph/"]
+```
+
+The web server reads the run records back for the site's history, audit and graph views.
+
+| Role | Who does it now | What it decides |
+| --- | --- | --- |
+| Judges | GPT-6 Luna (low), Gemini 3.5 Flash-Lite, Claude Haiku 5.5 (low) | A label for each image, with a confidence and a short visible cue |
+| Panel | Code, by majority | One label per image. Without a majority there is no decision. |
+| Drafter | GPT-6.3 Astra (medium) | The wording of one proposed rule. It never scores anything. |
+| Gate | Code (`recall_fpr_rule`) | Whether the rule is kept |
+| Router (trees only) | GPT-6 Luna or Gemini Decision 2, through a Decisions API | Answers to the tree's questions. Code turns the answers into a label. |
+| People | Reviewers and the policy owner | Reference labels, and whether anything is released |
+
+Both workers share the gate and the split plans, so a graph and a tree can be compared on the same images under the same rule.
+
+## 2. Image sets
+
+| Set | Field in the plan | Used for | Who sees it |
+| --- | --- | --- | --- |
+| Training | `fit_ids` | Finding mistakes and screening drafts | Judges and drafter |
+| Validation (the gate) | `gate_ids` | Keeping or rejecting each rule. The same images every step. | Judges only |
+| Benchmark | `validation_ids` | One final reading of a frozen policy | Nobody during development |
+
+The benchmark's field name is historical. In conversation, "validation" always means the gate set.
+
+A **split plan** is a JSON file that fixes the three lists for one dataset and seed. Its fingerprint is a SHA-256 over the dataset, the seed and the three sorted lists (`plan_fingerprint` in [`split_plan.py`](../pipeline/experiment/split_plan.py)). Live growth needs a plan marked `development_only`, and loading one with benchmark scoring turned on is an error.
+
+The two hosted studies use private plans built by [`strict_role_plan.py`](../scripts/strict_role_plan.py). That script also excludes any image that had a conflicting role in an earlier run.
+
+| | GenAI images | MNIST digits |
+| --- | ---: | ---: |
+| Training images | 80 | 200 |
+| Validation images | 200 (100 AI, 100 real) | 200 (20 per digit) |
+| Seed | 42 | 42 |
+| Steps × images per step | **5 × 16**, 4 × 20 or 2 × 40 | **5 × 40** or 10 × 20 |
+
+Bold marks the default. `development_batches` shuffles the training list once and cuts it into steps, so no training image repeats and two steps of 20 cover the same images as one step of 40.
+
+## 3. Policy versions
+
+A graph policy is a folder, `policy-graph/<dataset>/<version>/`. It holds one Markdown file per node plus `edges.json`.
+
+**Step 0 is `v0.0`: one node, no edges and no rules.**
+
+| Dataset | Question sent to the judges |
+| --- | --- |
+| GenAI | Is this image AI-generated (made by a generative image model) rather than a real photograph? |
+| MNIST | Review the image and return the digit in the image (0–9). |
+
+A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, or a boundary such as `MD.boundary.4_vs_9` for MNIST. The new version is named `v<run>.<step>`, so `v23.2` would be the rule kept in step 2 of run 23. Old versions are never edited.
+
+**A live graph run can only start from the unmodified `v0.0`.** The worker compares the seed files with the template in code and refuses anything else, including an earlier kept version. Runs are therefore not chained. An older version can be named only in an offline rehearsal. `v0.1` is an AI draft from round one, kept for its records.
+
+## 4. Judges
+
+**The prompt.** With `kg-brief-v1` ([`kg_label.py`](../pipeline/providers/kg_label.py)) the user message is the question alone. Once rules are kept, a "Rules" list with one line per rule follows it. Node names, headers, votes and draft notes are never sent. The answer format is fixed in the system message and response schema: a label, a confidence in that label and one short visible reason, stored up to 25 tokens.
+
+**The request.** Each judge gets up to ten images per request, in an order that mixes the classes. A 200-image reading is 20 requests per judge, or 60 for the panel. Images are never cropped. GenAI images are reduced to at most 1,024 pixels on the longest side, and digits stay at their original 28. Each provider has its own set of parallel workers, so a slow provider does not hold up the others.
+
+**The answer.** Replies are matched to images by temporary ID. A live run stops the reading if any vote is missing, duplicated, outside the label list or without a confidence and reason (`_check_live_votes`). A partial reading never scores a rule. Batched judges never reuse saved answers. Providers may still reuse the shared start of the prompt at a lower price, which changes the cost and not the vote.
+
+**The vote.** The panel's label is the most common one. A tie is no decision: it counts as a miss for the true class and as a false alarm for no class. A judge that gives nearly the same label to a whole batch (at least 90% of ten or more votes) is flagged. The gate keeps the same judges for the whole run, fixed at the starting reading, so a flag on a later training batch cannot change who is counted.
+
+**Why Gemini 3.5 Flash-Lite.** It became the standard Gemini judge on 22 December. On the same 200 GenAI validation images, read twice each, it flagged 9.5% of real photos against 19.5% for 3.1 Flash-Lite, and caught 82% of AI images against 84.5% ([data](cold-start.md#gemini-flash-lite-on-the-simple-base-prompt)). Earlier runs used 3.1 and keep that label in their records. Do not pool scores from the two.
+
+## 5. One step
+
+```mermaid
+flowchart TD
+    A["Label the training batch<br/>with the current policy"] --> B["Choose up to 10 mistakes<br/>and 5 correct images"]
+    B --> C["Drafter writes one rule"]
+    C --> D{"Valid format?"}
+    D -->|"yes"| E{"Better on the<br/>training batch?"}
+    D -->|"no"| X{"Second attempt<br/>left?"}
+    E -->|"no"| X
+    X -->|"yes, with feedback"| C
+    X -->|"no"| Z["Keep the current policy"]
+    E -->|"yes"| F["Read all 200 validation images<br/>with the new rule"]
+    F --> H["Read changed images twice more<br/>under both policies"]
+    H --> I{"Gate passes?"}
+    I -->|"no"| Z
+    I -->|"yes"| K["Save the new version"]
+```
+
+1. **Label.** The panel reads the training batch with the current policy.
+2. **Choose examples.** `majority_first` puts images where most judges agreed on the same wrong label first, then other disagreements. Up to ten of these go to the drafter with up to five images the panel got right.
+3. **Draft.** The drafter sees those images with their reference labels, votes, confidences and reasons, the current validation rates, and the outcome of earlier steps in this run. It never sees a validation image. It returns four short fields: a title, a summary, a rule of at most 60 words, and either the class the cue favors (GenAI) or the pair of digits it separates (MNIST).
+4. **Check the format.** Code rejects rules that mention file details, image size or shape, watermarks, dataset or image IDs, or scores, because those describe the files and not the picture. Code also writes the node's header and link, so the drafter cannot change the graph's structure.
+5. **Screen on training.** The panel relabels the same batch with the rule added. It must fix more images than it breaks, improve recall or FPR, and keep both within tolerance. A failed draft goes back once, with the reason.
+6. **Validate.** The panel reads the validation images with the rule added, and the gate decides.
+7. **Record.** Kept or not, the step stores the rule, the votes, the changed images, the reason and the cost.
+
+**When something breaks.** If the starting reading, a training batch or a training screen cannot be completed, the run ends as failed. If the drafter's call fails, the step is skipped. If validation of a draft fails, that step is marked failed and the run continues with the current policy. If a provider refuses for billing or access, the run stops and says so.
+
+## 6. The gate
+
+Recall is the share of the positive class that is caught. FPR is the share of other images wrongly flagged. For GenAI the positive class is "AI-generated". For MNIST both rates are averaged over the ten digits, each against the other nine.
+
+A rule is kept only if **all four** checks pass:
+
+| Check | Rule |
+| --- | --- |
+| Something improves | Recall rises or FPR falls |
+| Nothing slips too far | Recall falls by at most 0.03, and FPR rises by at most 0.03 |
+| No drift from step 0 | The same limits hold against the starting question, and recall and FPR are not both worse than at the start |
+| Not chance | Fixes outnumber losses with a one-sided sign test at p ≤ 0.10 |
+
+```text
+slack      = max(0.03, one image's effect on that rate)
+within     = recall_after >= recall_before - recall_slack
+             and fpr_after <= fpr_before + fpr_slack
+improved   = recall_after > recall_before or fpr_after < fpr_before
+anchor_ok  = `within` also holds against step 0,
+             and recall and FPR are not both worse than at step 0
+flip_ok    = P(at least `fixed` heads in `fixed + broken` fair coin flips) <= 0.10
+keep       = improved and within and anchor_ok and flip_ok
+```
+
+**Second look at changed images.** Before the rule is applied, every image whose panel result changed between right and wrong is read twice more under both policies, in its original group of ten. Each judge's answer for that image becomes its majority over the three readings. Unchanged images keep their first reading.
+
+**What the chance check asks for:**
+
+| Images broken | Fixes needed to pass | p |
+| ---: | ---: | ---: |
+| 0 | 4 | 0.063 |
+| 1 | 6 | 0.063 |
+| 2 | 7 | 0.090 |
+| 3 | 9 | 0.073 |
+| 4 | 10 | 0.090 |
+
+This is why a strong starting question is hard to improve with 200 images. In GenAI run 21 the question got 195 of 200 right. On that reading, five images were left to fix, so a rule could pass only by fixing at least four of them and breaking none.
+
+**Worked example.** The one rule from run 21 that reached validation fixed four images and broke six. FPR fell by 3 points, which counts as an improvement. Recall fell by 5 points, which is past the limit of 3, and four fixes against six losses is no better than chance (p 0.83). It was dropped.
+
+**Why not F1.** A single F1 score can rise while more real photos are flagged. In trust and safety work that is the costly error, so the two rates are judged separately. F1 is still stored for older plots.
+
+**Starting versus kept.** Run history compares the *first* reading of each policy (`validation_panel`) on the same 200 images. The second looks explain the gate's decision and are not mixed into that comparison. If nothing was kept, the change is zero by construction and nothing is measured again.
+
+## 7. Trees
+
+A tree asks questions one at a time and code follows the answers to a leaf, so the same answers always give the same label ([`model.py`](../pipeline/tree/model.py)). Trees run from the command line only.
+
+| | GenAI tree | MNIST tree |
+| --- | --- | --- |
+| First question | The same yes/no question as the graph | Which handwritten digit, 0 to 9, does the image show? |
+| Starting shape | Two leaves | Ten leaves, one per digit |
+| Who answers | A Decisions router or an ordinary judge | `decisions/gpt-6-luna` or `decisions/gemini-decision-2` |
+| Result so far | Worse than the direct question ([results](RESULTS-2026-12-22.md#5-growing-a-tree-lost-to-asking-the-question-directly)) | Not measured from this start. Only offline rehearsals exist. |
+
+A Decisions API returns a probability for each allowed answer and no written text. A yes/no answer of 0.5 or more takes the "yes" branch.
+
+**Growing a tree.** Each step routes a training batch, picks the leaf with the most mistakes and asks the drafter for up to three yes/no questions. The routers answer them on the training images at that leaf. The question that separates the classes best wins (largest drop in Gini impurity), if each side keeps at least three images and the gain beats shuffled labels at 5%, corrected for the number of questions tried. The split then faces the same gate as a graph rule. The limits are a depth of four and 16 leaves, which leaves an MNIST tree at most six learned splits.
+
+**MNIST details.** The first question is always sent alone. An unusable digit stops the reading and is never guessed. When two routers disagree, the panel has a tie.
+
+**Other modes.** [`run_tree_forest.py`](../scripts/run_tree_forest.py) grows several trees from different seeds, measures how far they agree and merges them. `--mode boost` grows trees that each correct the last one, for two-class tasks only. The optional merge written by a model is also two-class only.
+
+Compare a tree with **its own router asked the direct question**. A graph score comes from different readers and a different kind of request, so the gap between the two is not evidence about trees versus graphs.
+
+## 8. Records
+
+| Folder | What it holds |
+| --- | --- |
+| `data/experiments/exp-…/` | One graph run. `experiment.json` has every setting, step and decision. `costs.jsonl` has the drafter's spend. `candidates/` has the proposed files. |
+| `data/runs/<run id>/` | One reading. `label_votes.jsonl` has every vote, `costs.jsonl` the cost, `errors.jsonl` the failures and `run_manifest.json` the settings. |
+| `data/tree-experiments/texp-…/` | One tree run: each tree version, the answers, and a trace of every image's path. |
+| `data/tree-forests/fexp-…/` | A set of trees with their merges and shared readings. |
+| `policy-graph/<dataset>/<version>/` | The policy versions. |
+
+To audit a decision, open `experiment.json` and read one entry of `cycles`. In the code a step is a "cycle", numbered `k`, and `k = 0` is the starting reading.
+
+| Field | Answers |
+| --- | --- |
+| `validation_panel` | What did the first reading of this policy score? |
+| `train_ids`, `anchor_ids`, `aligned_anchor_ids` | Which images were labeled, and which did the drafter see? |
+| `drafter`, `edit_summary`, `draft_screen` | What was proposed, and how did it do on training? |
+| `gate`, `gate_reask` | Both rates before and after, the fixed and broken images, p, and the reason |
+| `learned`, `status`, `new_version` | Was it kept, and as which version? |
+| `cost_usd` | What did the step cost? |
+
+A run also mirrors its results to Postgres when `RUSH_DB_URL` points at a reachable database. The files are the source of truth, and a missing database never stops a run.
+
+Published studies are summarized as `web/*.json`. These hold totals and rule texts, never images or individual answers. Split plans, image-level traces and raw votes of the strict studies stay on the machine that ran them.
+
+## 9. Website
+
+The server ([`pipeline/web/`](../pipeline/web/server.py)) is plain Python with no web framework. It listens on the local machine only and serves the pages in `web/` plus a JSON API. File paths outside an allow list are refused, job folders that start with `_` are never served, and local paths are removed from every JSON reply.
+
+**Starting a run.** The Run page sends a request to `POST /api/experiments/start`. The server checks it, then starts the graph worker as a separate process, whose progress the page polls. For a hosted study the browser chooses only the dataset and the step size. [`study.py`](../pipeline/web/study.py) supplies everything else: judges, drafter, prompt, images per request, tolerances and plan. Custom settings can change the panel (two to five hosted judges) and the tolerances. They cannot change the start, the image roles or the benchmark lock.
+
+The study appears only when the plan's fingerprint, the image list's hash and the `v0.0` files all match the values in code. They are checked again when the job starts. If one is missing or changed, the study is hidden and nothing is substituted.
+
+**Two separate releases.** Merging to `main` does not update the site. The site runs from its own checkout. `GET /api/build-id` says which build is live.
+
+**Publishing runs.** [`publish_runs.py`](../scripts/publish_runs.py) copies finished runs from a working checkout to the site's checkout. It only reports unless given `--apply`, never overwrites, checks text for private paths and writes a manifest that `--rollback` can undo.
+
+**Not on the site yet.** Tree and forest runs, and one-off comparisons, can be viewed after publishing but not started there.
+
+## 10. Costs and spending
+
+List prices in USD per million tokens, from [`pricing.py`](../pipeline/providers/pricing.py), checked against the providers' pages on 18 December 2026:
+
+| Model | Role | Input | Output |
+| --- | --- | ---: | ---: |
+| GPT-6 Luna | Judge | 0.10 | 0.50 |
+| Claude Haiku 5.5 | Judge | 0.10 | 0.50 |
+| Gemini 3.5 Flash-Lite | Judge | 0.30 | 2.50 |
+| GPT-6.3 Astra | Drafter | 8.00 | 40.00 |
+| Decisions APIs, both | Tree router | 0.10 | none |
+
+Costs in the records are computed from the token counts each provider reports, including cached tokens and failed replies that were billed. They are estimates and the provider's invoice is final. A five-step study on 200 training images cost $1.89 for GenAI and $1.11 for MNIST. In the GenAI run, about half went to the drafter.
+
+**Nothing is spent by default.** Both workers rehearse with offline stand-ins unless given `--live --allow-spend`. Trees and forests also require `--max-cost-usd`, which is checked before each call, and `--estimate` prints the worst case without calling anything. The graph worker's spend is bounded by its number of steps and images, not by a dollar amount.
+
+Keys are read from the environment or an untracked `.env` file. They are never written to a run record.
+
+## 11. Run and verify
+
+Set up with the [README quickstart](../README.md#quickstart), then:
+
+```sh
+# Rehearse a graph run. No model is called and the scores mean nothing.
+# The first use downloads a small tokenizer file (tiktoken, o200k_base).
+python scripts/run_experiment.py --area Generative_AI \
+  --models openai/gpt-6-luna-low,google/gemini-3.5-flash-lite,anthropic/claude-haiku-5-5-low
+
+# Estimate a tree run without calling a model.
+python scripts/run_tree_experiment.py --area MNIST_Digits --models decisions/gpt-6-luna \
+  --split-plan "<development-plan.json>" --batch-n 40 --k-max 5 --estimate
+
+# Check a change.
+python -m pytest -q tests
+node --test tests/*.test.cjs
+python scripts/validate_foundation.py
+node scripts/validate_web_sampler.js
+python scripts/summarize_december_results.py --check
+```
+
+Tests that need the private plans are skipped in a public clone. After editing prices, run `python -m scripts.sync_model_prices`.
+
+**Before trusting a result, check that:**
+
+1. The start and the final policy were read by the same judges, with the same prompt, groups and plan fingerprint.
+2. The comparison uses first readings, with ties counted as misses.
+3. Each judge is reported next to the panel. A steady panel can hide one judge improving while another gets worse.
+4. The score is called development evidence. The validation images have been read many times.
+
+## 12. Known limits
+
+- **Too few validation images.** At about 97% correct, 200 images leave almost nothing to fix. The [results report](RESULTS-2026-12-22.md) recommends a task where a written policy matters, or about 1,000 validation images.
+- **Repeated validation.** Every run reads the same 200 images. A fresh start stops rules carrying over, but the people and models designing the next study have still seen the earlier results. Final claims need untouched images.
+- **Noise.** Rereading an unchanged policy moves some answers. The second look covers only the images that changed, so noise on the others stays unmeasured.
+- **Self-reported confidence.** Judges state their own confidence. It is used only to rank examples and is not a calibrated probability.
+- **Shared sources.** Training and validation images come from the same three GenAI collections. The results say nothing yet about a new image generator.
+- **Trees cannot be started from the site,** and the MNIST ten-way tree has no paid measurement yet.
+- **Older docs disagree with each other.** See [section 14](#14-which-document-to-trust).
+
+## 13. Settings checked by a test
+
+[`tests/test_technical_reference.py`](../tests/test_technical_reference.py) compares this table with the code. If you change a value, update it here too.
+
+<!-- settings -->
+| Setting | Value | Where it is set |
+| --- | --- | --- |
+| Judge 1 | `openai/gpt-6-luna-low` | `pipeline/web/study.py` |
+| Judge 2 | `google/gemini-3.5-flash-lite` | `pipeline/web/study.py` |
+| Judge 3 | `anthropic/claude-haiku-5-5-low` | `pipeline/web/study.py` |
+| Drafter | `openai/gpt-6.3-astra-medium` | `scripts/run_experiment.py` |
+| Judge prompt | `kg-brief-v1` | `pipeline/providers/kg_label.py` |
+| Starting policy | `v0.0` | `scripts/run_experiment.py` |
+| GenAI images per step | `16, 20, 40` | `pipeline/web/study.py` |
+| MNIST images per step | `40, 20` | `pipeline/web/study.py` |
+| Images per request | `10` | `pipeline/web/study.py` |
+| Mistakes shown to the drafter | `10` | `pipeline/experiment/__init__.py` |
+| Correct images shown to the drafter | `5` | `pipeline/experiment/__init__.py` |
+| Drafts per step | `2` | `pipeline/experiment/__init__.py` |
+| Recall tolerance | `0.03` | `pipeline/experiment/__init__.py` |
+| FPR tolerance | `0.03` | `pipeline/experiment/__init__.py` |
+| Sign test level | `0.1` | `pipeline/experiment/__init__.py` |
+| Extra readings of changed images | `2` | `pipeline/experiment/__init__.py` |
+| Reason length, tokens | `25` | `pipeline/providers/kg_label.py` |
+| Tree depth | `4` | `pipeline/tree/crank.py` |
+| Tree leaves | `16` | `pipeline/tree/crank.py` |
+| Smallest tree branch, images | `3` | `pipeline/tree/crank.py` |
+| Tree chance level | `0.05` | `pipeline/tree/crank.py` |
+<!-- /settings -->
+
+## 14. Which document to trust
+
+| Question | Current | Historical |
+| --- | --- | --- |
+| How does it work? | This page, [standard growth](standard-growth.md), [drafter and gate](drafter-and-gate.md) | [Architecture, round one](ARCHITECTURE-apo.md), [technical report, July](TECHNICAL-REPORT.md) |
+| What did we learn? | [Results, 20 to 22 December](RESULTS-2026-12-22.md), [current experiments](../EXPERIMENTS.md) | [Round-one findings](FINDINGS-round-one.md), [full run log](../EXPERIMENTS-AND-LEARNINGS.md) |
+| What is in flight? | [HANDOFF.md](../HANDOFF.md) | Dated entries further down the same file |
+| How do I use the site? | [Web app guide](web-app-guide.md) | [Demo flow](DEMO-FLOW.md) |
+| Which models and prices? | [`registry.py`](../pipeline/providers/registry.py), [`pricing.py`](../pipeline/providers/pricing.py) | [Model check, 18 December](model-check.md) |
+
+Words that changed meaning:
+
+| Older text says | It means |
+| --- | --- |
+| "Validation", "holdout" or "locked test" in round-one notes | The benchmark |
+| "Gate", "test" or `--test-n` | The validation set |
+| "Fit" | The training set |
+| "Cycle" in code | One step |
+| "Seed" or "`v0.1` start" | The round-one AI draft, no longer used to start a live run |

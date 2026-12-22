@@ -3,7 +3,7 @@
 **22 December update.** The [ten-way MNIST tree](docs/standard-growth.md#mnist-tree-growth) is available for development studies. Its preview and offline checks add no model scores. [Current experiments](EXPERIMENTS.md) and the [standard protocol](docs/standard-growth.md) supersede the launch instructions below. Every live study starts from its own simple question. The project owner identifies the first graph, `v0.1`, as a round-one AI draft. Earlier descriptions of it as handwritten were mistaken. All historical values below keep their original controls. The development validation results from GenAI 21 and MNIST 15 are separate from the earlier benchmark table.
 
 
-What we ran, what it cost, what we learned, and whether the site shows it. The detailed numbers are in [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md), the tests as one argument with figures in `docs/tree-vs-graph-story.md` (PR 16), and status and next steps in [HANDOFF.md](HANDOFF.md).
+What we ran, what it cost, what we learned, and whether the site shows it. The detailed numbers are in [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md), the tests as one argument with figures in [the tree versus graph story](https://github.com/attdobi/RUSH/blob/claude/project-thread-8i5h30/docs/tree-vs-graph-story.md) (open PR 16, not on `main`), and status and next steps in [HANDOFF.md](HANDOFF.md).
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
@@ -339,7 +339,7 @@ Run ids for the grouped rows:
 ## Still open
 
 - **Run page.** Knowledge graph experiments now use recall and FPR by default with legacy F1 available. A higher F1 can hide rising false alarms, a critical risk for trust and safety. Development excludes benchmark scoring. Tree, boosted tree and forest launches and automatically saved one-off checks remain open work.
-- **Historical evidence.** [December coverage](web/audit-coverage.json) lists 45 distinct IDs from the study log. Fourteen have full site records, 21 have aggregate summaries, eight are log entries only and two were stopped. Some other checks lack IDs. See each dataset in Results → Findings. The inventory is dated and excludes dry rehearsals.
+- **Historical evidence.** [December coverage](web/audit-coverage.json) lists 391 distinct IDs from the study log: 68 runs or checks and 323 scoring passes inside them. Fourteen runs have full site records, eight are log entries only and three were stopped. The rest have aggregate summaries. Some other checks lack IDs. (The first inventory, on 21 December, counted 45 without scoring passes.) See each dataset in Results → Findings. The inventory is dated and excludes dry rehearsals.
 - **Built, not merged:** PR 10 (purity growth, forests, the Gemini Decision 2 reader), PR 16 (plain-question baseline and the story), PR 12 (priors note).
 - **Next tests:** compare every policy with the plain question asked of the same reader, and try an area where the label is a local rule (adult or racy content), where a written policy should matter. Then the priors 2x2 in PR 12, more validation images (needs the owner's OK to use about 19,000 unused source images), and a third judge or a tie-break.
 
