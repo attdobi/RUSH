@@ -43,7 +43,7 @@ def test_removed_judges_do_not_cast_majority_votes():
 
 
 def test_cli_and_web_expose_strategy_without_changing_legacy_defaults():
-    args = ["--models", "judge"]
+    args = ["--models", "judge", "--policy-version", "v0.1"]
     assert run_experiment.parse_args(args).strategy == "random_misalignment"
     assert run_experiment.parse_args([*args, "--strategy", "majority_first"]).strategy == "majority_first"
     assert _safety._experiment_strategy("majority_first") == "majority_first"

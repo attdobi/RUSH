@@ -183,7 +183,7 @@ def test_cli_preserves_historical_default_and_rejects_incompatible_modes(capsys,
     monkeypatch.setattr(worker, "signal", Mock())
     for key in ("_COMPRESSED_MODELS_ARG", "_BATCH_SIZE_FOR_ARG", "_ANTHROPIC_PROMPT_CACHE", "_LABEL_CACHE_ARG"):
         monkeypatch.setattr(worker, key, getattr(worker, key))
-    args = ["--models", "first,second"]
+    args = ["--models", "first,second", "--policy-version", "v0.1"]
     assert worker.parse_args(args).drafter_images == "all"
     for area, context in [("Generative_AI", "text_only"), ("MNIST_Digits", "text_and_images")]:
         assert worker.main(args + ["--drafter-images", selection, "--area", area,

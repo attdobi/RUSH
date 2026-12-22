@@ -26,7 +26,7 @@ def launcher(monkeypatch, tmp_path):
 ])
 def test_draft_controls_round_trip_to_state_and_worker(launcher, options, single, images, limit):
     registry, payload = launcher
-    request = _safety.validate_experiment_payload({**payload, **options})
+    request = _safety.validate_experiment_payload({**payload, "policy_version": "v0.1", **options})
     state = registry.start_experiment_job(request)
     argv = state["argv"]
     args = worker.parse_args(argv[3:])
@@ -68,13 +68,12 @@ def test_preset_fixes_draft_controls_even_with_default_override(launcher, size):
     state = registry.start_experiment_job(request)
     argv = state["argv"]
     args = worker.parse_args(argv[3:])
-    empty = size == study.COLD_BATCH
-    assert args.batch_n == size and args.drafter_images == "all" and args.single_rule is empty
-    assert ("--single-rule" in argv) is empty and ("--drafter-images" in argv) is empty
+    assert args.batch_n == size and args.drafter_images == "all" and args.single_rule
+    assert "--single-rule" in argv and "--drafter-images" in argv
     for key, value in (("single_rule", True), ("single_rule", False),
                        ("drafter_images", "focused"), ("drafter_images", "scaled"), ("drafter_images", "all")):
         assert key not in request
-        assert state["experiment_config"].get(key) == (getattr(args, key) if empty else None)
+        assert state["experiment_config"].get(key) == getattr(args, key)
         for validate in (_safety.validate_experiment_payload, registry.start_experiment_job):
             with pytest.raises(_safety.APIError) as exc:
                 validate({**request, key: value})

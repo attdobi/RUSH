@@ -33,25 +33,23 @@ def test_preset_plan(preset, batch, monkeypatch, tmp_path):
     assert args.test_n == 200 and args.test_mode == "fixed"
     assert args.drafter_context == "text_and_images"
     assert args.drafter_model == "openai/gpt-6.3-astra-medium"
-    cold = batch == 16
-    assert args.policy_version == ("v0.0" if cold else "v0.1")
+    assert args.policy_version == "v0.0"
     assert args.strategy == "majority_first"
-    prompt = "kg-brief-v1" if cold else "kg-label-v1"
+    prompt = "kg-brief-v1"
     assert args.judge_prompt == state["experiment_config"]["judge_prompt"] == prompt
     assert args.max_anchors == 10 and args.max_aligned_anchors == 5
     assert args.max_changes == args.stack_size == 1
-    assert args.draft_attempts == (2 if cold else 1)
-    if cold:
-        assert args.k_max == 5 and state["mode"] == "cold_start"
-        assert args.drafter_images == "all" and args.drafter_effort == "medium"
-        assert args.single_rule and args.gate_reask_original_groups and args.gate_reask == 2
-        assert args.drafter_feedback == args.draft_screen == "on"
-        assert args.gate_flip_alpha == 0.10 and args.gate_basis == "all"
-        assert args.aligned_mode == "contrast" and args.concurrency == 4
-        assert not args.focused_training and not args.contrastive_drafter
-        for key in study.worker_options(batch):
-            assert state["experiment_config"][key] == getattr(args, key)
-            assert state["argv"].count("--" + key.replace("_", "-")) == 1
+    assert args.draft_attempts == 2
+    assert state["mode"] == "cold_start"
+    assert args.drafter_images == "all" and args.drafter_effort == "medium"
+    assert args.single_rule and args.gate_reask_original_groups and args.gate_reask == 2
+    assert args.drafter_feedback == args.draft_screen == "on"
+    assert args.gate_flip_alpha == 0.10 and args.gate_basis == "all"
+    assert args.aligned_mode == "contrast" and args.concurrency == 4
+    assert not args.focused_training and not args.contrastive_drafter
+    for key in study.worker_options(batch):
+        assert state["experiment_config"][key] == getattr(args, key)
+        assert state["argv"].count("--" + key.replace("_", "-")) == 1
     assert request["models"] == state["models"] == args.models.split(",") == [
         "openai/gpt-6-luna-low", "google/gemini-3.5-flash-lite", "anthropic/claude-haiku-5-5-low"
     ]
@@ -65,7 +63,7 @@ def test_preset_plan(preset, batch, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("change", [
     {"area": "MNIST_Digits"}, {"seed": 43}, {"study_batch_n": 20.0}, {"study_batch_n": 10},
-    {"judge_prompt": "v0.1"}, {"judge_prompt": "kg-brief-v1"},
+    {"judge_prompt": "v0.1"}, {"judge_prompt": "kg-label-v1"},
     {"gate_mode": "off"}, {"test_mode": "resample"}, {"gate_objective": "macro_f1"},
     {"validation_final": True}, {"label_cache": True}, {"models": []}, {"batch_n": 40},
     {"models": [study.LUNA, study.GEMINI]},
@@ -147,7 +145,7 @@ def test_number_reserved_by_a_summary_only_run(preset, tmp_path, monkeypatch):
 def test_custom_template_version_is_pinned_for_worker_and_history(preset, monkeypatch, tmp_path, gemini):
     registry = run_registry.RunRegistry(tmp_path)
     monkeypatch.setattr(registry, "_spawn_and_monitor", lambda state, argv: state)
-    base = dict(area="Generative_AI", models=[study.LUNA, gemini, study.HAIKU], live=False)
+    base = dict(area="Generative_AI", models=[study.LUNA, gemini, study.HAIKU], live=False, policy_version="v0.1")
     for version in ("v0.1", "kg-label-v1", "kg-brief-v1"):
         strategy = "top_gradient" if version == "kg-brief-v1" else "majority_first"
         payload = _safety.validate_experiment_payload(
@@ -172,7 +170,7 @@ def test_empty_study_requires_unchanged_seed_at_dispatch(preset, monkeypatch, tm
 
     monkeypatch.setattr(study, "COLD_SEED", tmp_path)
     cold = {**preset, "study_batch_n": 16}
-    assert study.schedules("Generative_AI") == (20, 40)
+    assert not study.schedules("Generative_AI")
     assert study.schedules("MNIST_Digits") == ()
     with pytest.raises(_safety.APIError):
         _safety.validate_experiment_payload(cold)
@@ -186,7 +184,7 @@ def test_empty_study_requires_unchanged_seed_at_dispatch(preset, monkeypatch, tm
     for path, changed in [(root, start_empty.ROOT + "extra"), (tmp_path / "edges.json", "[1]"),
                           (tmp_path / "GA.seed.md", "unwanted")]:
         path.write_text(changed)
-        assert study.schedules("Generative_AI") == (20, 40)
+        assert not study.schedules("Generative_AI")
         with pytest.raises(_safety.APIError):
             registry.start_experiment_job(request)
         root.write_text(start_empty.ROOT)
@@ -216,3 +214,68 @@ def test_custom_job_cannot_inherit_task_only_seed(preset):
         _safety.validate_experiment_payload(dict(area="Generative_AI", models=list(study.PANEL),
                                                   policy_version="v0.0", live=False))
     assert exc.value.details == {"field": "policy_version"}
+
+
+@pytest.mark.parametrize("area, batch, steps", [
+    ("Generative_AI",16,5), ("Generative_AI",20,4), ("Generative_AI",40,2),
+    ("MNIST_Digits",40,5), ("MNIST_Digits",20,10),
+])
+def test_verified_starts_for_default_and_custom_panels(monkeypatch, tmp_path, area, batch, steps):
+    monkeypatch.setattr(_safety, "_dev_golden_pool_n", lambda area: 1000)
+    monkeypatch.setattr(study, "available", lambda area: True)
+    registry = run_registry.RunRegistry(tmp_path)
+    monkeypatch.setattr(registry, "_spawn_and_monitor", lambda state, argv: state)
+    base = dict(area=area,study_batch_n=batch,policy_version="v0.0",judge_prompt="kg-brief-v1",live=False)
+    for custom in ({},dict(study_custom=True,models=[study.LUNA,study.GEMINI],gate_fpr_tol=.01,
+                           max_anchors=7,max_aligned_anchors=3,strategy="top_gradient")):
+        request = _safety.validate_experiment_payload({**base,**custom})
+        state = registry.start_experiment_job(request)
+        args = parse_args(state["argv"][3:])
+        digit = area == "MNIST_Digits"
+        assert args.split_plan == (study.DIGIT_PLAN if digit else study.ACTIVE_PLAN)
+        assert args.manifest == (study.MNIST_SAMPLE_MANIFEST if digit else study.GENAI_PORTABLE_MANIFEST)
+        assert state["mode"] == "cold_start"
+        assert state["experiment_config"]["split_fingerprint"] == (
+            study.DIGIT_FINGERPRINT if digit else study.ACTIVE_FINGERPRINT)
+        assert args.k_max == steps and args.batch_n == batch
+        assert args.policy_version == "v0.0" and args.judge_prompt == "kg-brief-v1"
+        assert args.models.split(",") == custom.get("models", list(study.PANEL))
+        assert args.test_n == 200 and args.test_mode == "fixed" and args.seed == 42
+        assert args.gate_reask_original_groups and args.gate_reask == 2
+        assert args.gate_fpr_tol == custom.get("gate_fpr_tol",.03)
+        assert args.single_rule and args.drafter_feedback == "on" and args.draft_screen == "on"
+        assert args.drafter_images == "all" and args.max_aligned_anchors == custom.get("max_aligned_anchors",5)
+        assert not any([args.live,args.validation_final,args.holdout_final,args.label_cache])
+        for patch in (dict(policy_version="v0.1"),dict(policy_version="v9.2"),dict(holdout_final=True),
+                      dict(judge_prompt="kg-label-v1"),dict(single_rule=False),dict(draft_screen="off"),
+                      dict(max_aligned_anchors=0),dict(models=[study.LUNA,"local/fake"])):
+            with pytest.raises(_safety.APIError):
+                _safety.validate_experiment_payload({**base,**custom,**patch})
+            with pytest.raises(_safety.APIError):
+                registry.start_experiment_job({**request,**patch})
+
+
+def test_mnist_template_and_split_are_both_checked(monkeypatch, tmp_path):
+    import shutil
+    area = "MNIST_Digits"
+    seed = shutil.copytree(study.DIGIT_SEED,tmp_path/"seed")
+    monkeypatch.setattr(study,"DIGIT_SEED",seed)
+    assert [path.name for path in seed.glob("*.md")] == ["MD.root.md"]
+    assert json.loads((seed/"edges.json").read_text()) == []
+    manifest = tmp_path/"manifest"
+    manifest.write_text("inventory")
+    plan = dict(schema=SCHEMA,area=area,seed=42,validation_split="holdout",development_only=True,
+                fit_ids=[f"t{i}" for i in range(200)],gate_ids=[f"g{i}" for i in range(200)],
+                validation_ids=["locked"])
+    plan["fingerprint"] = plan_fingerprint(plan)
+    monkeypatch.setattr(study,"MNIST_SAMPLE_MANIFEST",manifest)
+    monkeypatch.setattr(study,"DIGIT_MANIFEST_HASH",hashlib.sha256(manifest.read_bytes()).hexdigest())
+    monkeypatch.setattr(study,"DIGIT_FINGERPRINT",plan["fingerprint"])
+    monkeypatch.setattr(study,"DIGIT_PLAN",tmp_path/"plan")
+    study.DIGIT_PLAN.write_text(json.dumps(plan))
+    assert study.schedules(area) == (40,20)
+    (seed/"MD.digit.1.md").write_text("extra")
+    assert not study.schedules(area)
+    (seed/"MD.digit.1.md").unlink()
+    manifest.write_text("different")
+    assert not study.schedules(area)

@@ -54,7 +54,7 @@ def prompt(policy: str) -> tuple[str, str]:
 
 
 def mnist_start_prompt(policy: str) -> str:
-    """Keep the task and learned digit boundaries. Never send the label stubs."""
+    """Keep the task and learned boundaries. Digit labels live in the output schema."""
     from pipeline.experiment.start_digits import SEED
 
     if _MNIST_ROOT not in policy:
@@ -68,7 +68,7 @@ def mnist_start_prompt(policy: str) -> str:
         if name in SEED and body.strip() == SEED[name].strip():
             continue
         pair = re.fullmatch(r"MD\.boundary\.([0-9])_vs_([0-9])\.md", name)
-        if not pair or pair[1] == pair[2]:
+        if not pair or pair[1] >= pair[2]:
             raise ValueError("Unexpected node in the MNIST graph grown from zero")
         rule = body.partition("\n## Decision rule\n")[2].strip()
         if not rule or "\n" in rule:

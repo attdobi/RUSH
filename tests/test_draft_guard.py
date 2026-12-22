@@ -112,7 +112,7 @@ def worker(tmp_path, monkeypatch, base):
 
         monkeypatch.setattr(exp, "fake_drafter_callable", lambda _: chat)
         assert driver.main(["--area", "Generative_AI", "--manifest", str(manifest), "--models", "judge-a,judge-b",
-                            "--seed", "2", "--k-max", "1", "--batch-n", "4", "--test-n", "4",
+                            "--policy-version", "v0.1", "--seed", "2", "--k-max", "1", "--batch-n", "4", "--test-n", "4",
                             "--gate-mode", "metric_only", "--gate-reask", "0",
                             "--draft-attempts", "1", *args]) == 0
         path = next((tmp_path / "data/experiments").glob("*/experiment.json"))

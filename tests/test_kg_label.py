@@ -152,7 +152,7 @@ def test_digit_boundary_prompt_keeps_only_the_task_and_decision(tmp_path):
     assert system == kg_label.brief_prompt(load_policy_markdown(seed))[0]
     with pytest.raises(ValueError, match="requires Generative_AI"):
         batch_prompt(MNIST_ONTOLOGY, policy, kg_label.VERSION)
-    for invalid in (policy.replace("# Digit 0", "# Digit 0 with a rule"),
+    for invalid in (policy.replace("# Read the handwritten digit", "# Modified task"),
                     policy.replace("## Decision rule", "## Unexpected"),
                     policy.replace(rule, rule + "\nOther text."), policy.replace("MD.root.md", "extra.md")):
         with pytest.raises(ValueError):

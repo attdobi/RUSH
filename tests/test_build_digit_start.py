@@ -60,18 +60,14 @@ def test_reject_wrong_plan_before_accessing_manifest(monkeypatch):
 
 @pytest.fixture
 def seed(tmp_path):
-    base = tmp_path / "v0.0"
-    base.mkdir()
-    for name, text in audit.start_digits.SEED.items():
-        (base / name).write_text(text)
-    (base / "edges.json").write_text(json.dumps(audit.start_digits.EDGES))
-    return base
+    # These reports must verify the exact historical graph packets.
+    return copytree(audit.BASE, tmp_path / "v0.0")
 
 
 def test_initial_prompt_contains_no_label_stubs_or_rules(seed):
     assert audit.seed_prompts(seed)["user"] == audit.kg_label.MNIST_QUESTION
     (seed / "MD.digit.0.md").write_text("extra rule")
-    with pytest.raises(ValueError, match="inventory"):
+    with pytest.raises(ValueError, match="historical seed"):
         audit.seed_prompts(seed)
 
 
@@ -79,7 +75,7 @@ def test_public_boundary_matches_review_and_scored_content(seed, tmp_path, monke
     raw = json.dumps(dict(title="Stroke crossing", pair="17", summary="Check the top bar.",
                           rule="Favor 7 over 1 when a long bar crosses the top."))
     dst = copytree(seed, tmp_path / "candidates" / "k1-screen1")
-    files, _, _ = audit.start_digits.parse(raw, base_dir=seed)
+    files, _, _ = audit.archived_rule(raw, seed, [])
     name, content = next(iter(files.items()))
     (dst / name).write_text(content)
     (tmp_path / "agents").mkdir()

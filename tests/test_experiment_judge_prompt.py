@@ -36,7 +36,7 @@ def test_incompatible_prompt_stops_before_labeling(args, monkeypatch, capsys):
 
 @pytest.mark.parametrize("prompt", ["v0.1", VERSION, BRIEF])
 def test_cli_sends_prompt_on_every_pass_and_records_the_choice(worker, monkeypatch, prompt):
-    assert driver.parse_args(["--models", PANEL]).judge_prompt == "v0.1"
+    assert driver.parse_args(["--models", PANEL, "--policy-version", "v0.1"]).judge_prompt == "v0.1"
     child = Mock(wraps=driver._run_child)
     monkeypatch.setattr(driver, "_run_child", child)
     state, calls, drafts = worker([GOOD], "--models", PANEL, "--judge-prompt", prompt,

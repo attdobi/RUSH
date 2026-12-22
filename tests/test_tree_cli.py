@@ -144,6 +144,7 @@ def test_live_run_stops_before_any_call_when_images_are_missing(
         raise AssertionError("a live router was built")
 
     monkeypatch.setattr(rte, "build_router", _no_router)
+    plan.write_text(json.dumps({**json.loads(plan.read_text()), "development_only": True}))
     code = rte.main(_tree_args(plan, manifest, tmp_path, "--live", "--allow-spend",
                                "--max-cost-usd", "1"))
     assert code == 2 and "nothing was called" in capsys.readouterr().err
@@ -198,8 +199,9 @@ def test_simulated_dry_run_grows_a_tree_and_says_it_is_a_simulation(
 def test_estimate_prints_bounds_and_touches_nothing(
     tmp_path: Path, manifest: Path, plan: Path, capsys
 ) -> None:
-    code = rte.main(_tree_args(plan, manifest, tmp_path, "--validation-final",
-                               "--flip-repeats", "3", "--flip-n", "10", "--estimate"))
+    code = rte.main(_tree_args(plan, manifest, tmp_path, "--stump-label", "gen_ai",
+                               "--validation-final", "--flip-repeats", "3", "--flip-n", "10",
+                               "--estimate"))
     assert code == 0 and not (tmp_path / "runs").exists()
     est = json.loads(capsys.readouterr().out)
     calls = est["worst_case_router_calls"]
@@ -213,8 +215,8 @@ def test_estimate_prints_bounds_and_touches_nothing(
     assert 0 < est["total_cost_usd_assumed"] < est["total_cost_usd_upper_bound"]
     assert "no call was made" in est["kind"]
 
-    tree_scope = rte.main(_tree_args(plan, manifest, tmp_path, "--validation-final",
-                                     "--ask-scope", "tree", "--estimate"))
+    tree_scope = rte.main(_tree_args(plan, manifest, tmp_path, "--stump-label", "gen_ai",
+                                     "--validation-final", "--ask-scope", "tree", "--estimate"))
     assert tree_scope == 0
     assert json.loads(capsys.readouterr().out)["worst_case_router_calls"]["validation"] == 60
 

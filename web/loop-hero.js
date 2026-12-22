@@ -69,7 +69,7 @@
     host.innerHTML = `
       <div class="lh-stage">
         <svg class="lh-svg" viewBox="0 0 680 520" aria-hidden="true" focusable="false"></svg>
-        <div class="lh-core" aria-hidden="true"><span>Policy graph</span><strong class="lh-version">v0.1</strong></div>
+        <div class="lh-core" aria-hidden="true"><span>Policy graph</span><strong class="lh-version">v0.0</strong></div>
         <div class="lh-stations" role="group" aria-label="Stages of the loop">
           ${STATIONS.map((s, i) => `
             <button type="button" class="lh-station lh-${s.corner} lh-tone-${s.tone}" data-station="${i}" aria-label="Step ${i + 1}: ${s.title}">
@@ -169,7 +169,7 @@
     host.dataset.loopHeroReady = 'true';
     const ui = build(host);
     const still = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let leg = 0, clock = 0, last = 0, arrived = false, version = 1, frame = 0, visible = true;
+    let leg = 0, clock = 0, last = 0, arrived = false, version = 0, frame = 0, visible = true;
 
     const setOrbit = (deg, trailOpacity) => {
       ui.orbit.setAttribute('transform', `rotate(${deg.toFixed(2)} ${CX} ${CY})`);
@@ -220,7 +220,7 @@
       Object.keys(ui.growth).forEach(id => setGrowth(id, 'hidden'));
       ui.buttons.forEach(button => button.classList.remove('is-active'));
       ui.stationDots.forEach(dot => dot.classList.remove('is-active'));
-      setVersion(1, 'is-reset');
+      setVersion(0, 'is-reset');
     };
 
     function tick(now) {
@@ -251,7 +251,7 @@
     };
     const showStill = () => {
       setGrowth('g1', 'solid'); setGrowth('g3', 'solid'); setGrowth('g2', 'candidate');
-      setVersion(3);
+      setVersion(2);
       setOrbit(stationAngle(2), 0);
       ui.buttons.forEach((button, i) => button.classList.toggle('is-active', i === 2));
       ui.stationDots.forEach((dot, i) => dot.classList.toggle('is-active', i === 2));

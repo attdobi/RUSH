@@ -146,7 +146,7 @@ async function testScreen(browser, width, height) {
     await at('#input-size').waitFor();
     const picks = await at('.prices tbody code').allTextContents();
     const core = ['anthropic/claude-haiku-5-5-low','google/gemini-3.5-flash-lite','openai/gpt-6-luna-low'];
-    const digitPanel = ['anthropic/claude-haiku-5-5-low','google/gemini-3.1-flash-lite','openai/gpt-6-luna-low'];
+    const digitPanel = core;
     const extended = [...core,'anthropic/claude-sonnet-5-5-medium','openai/gpt-6.1-terra-low'].sort();
     const frontier = ['anthropic/claude-opus-5-5-medium','google/gemini-4-carbon-medium','openai/gpt-6.3-astra-medium'];
     assert.deepEqual((await at('.prices tbody tr.is-pick code').allTextContents()).sort(), core);
@@ -191,7 +191,7 @@ async function testScreen(browser, width, height) {
     if (!(await at('#studySchedule').isHidden())) {
       if (await at('#experimentStudyBatch option[value="16"]').isEnabled()) {
         assert.equal(await at('#experimentStudyBatch').inputValue(), '16');
-        assert.match(await at('#studyLoopSummary').innerText(), /no rules/);
+        assert.match(await at('#studyScheduleHint').innerText(), /one node and no rules/);
         assert.match(await at('#studyJudgeOutput').innerText(), /confidence.*25 tokens/);
         assert.match(await at('#studyRecheckSummary').innerText(), /original groups/);
         await fit('cold launch settings');
@@ -201,19 +201,12 @@ async function testScreen(browser, width, height) {
     }
     const selected = await checks(false);
     assert.deepEqual(selected,core);
-    assert.equal(await at('#judgePromptVersion').inputValue(), 'kg-label-v1');
-    assert.ok(await at('#judgePromptVersion').isEnabled());
+    assert.equal(await at('#judgePromptVersion').inputValue(),'kg-brief-v1');
+    assert.ok(await at('#judgePromptVersion').isDisabled());
     assert.match(await at('#panelAdvice').textContent(), /Gemini 3\.5 Flash-Lite/);
     assert.ok(await at('#experimentLabelCache').isDisabled());
-    await at('#judgePromptVersion').selectOption('kg-brief-v1');
     assert.match(await at('#judgePromptHint').textContent(), /confidence.*25 tokens/);
-    assert.ok(await at('#experimentLabelCache').isDisabled());
-    assert.equal(await at('#experimentStrategy option[value="top_gradient"]').evaluate(o => o.disabled), false);
-    await fit('short KG prompt with confidence');
-    await spendOff();
-    await at('#judgePromptVersion').selectOption('kg-label-v1');
-    assert.equal(await at('#experimentStrategy option[value="top_gradient"]').evaluate(o => o.disabled), true);
-    assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.2-sol-medium');
+    assert.equal(await at('#experimentDrafterModel').inputValue(),'openai/gpt-6.3-astra-medium');
     assert.equal(await at('#experimentGateModel').inputValue(),'metric_only');
     assert.equal(await at('#panelEstimate').textContent(),'3 selected · $4.95 per 1,000 items');
     assert.equal(await at('#resetPanel small').textContent(),'3 judges');
@@ -225,7 +218,7 @@ async function testScreen(browser, width, height) {
     await changeTheme('light');
     await at('#editJudges').click();
     assert.ok((await checks(true)).length > selected.length);
-    for (const group of ['google','anthropic','openai','local']) {
+    for (const group of ['google','anthropic','openai']) {
       await at('#judgeFilter').selectOption(group);
       const visible = await checks(true);
       assert.ok(visible.length && visible.every(id => id.startsWith(group + '/')), group);
@@ -236,7 +229,7 @@ async function testScreen(browser, width, height) {
     await at('#frontierPanel').click();
     assert.deepEqual(await checks(false),frontier);
     assert.ok(await at('#judgePromptVersion').isDisabled());
-    assert.equal(await at('#judgePromptVersion').inputValue(), 'v0.1');
+    assert.equal(await at('#judgePromptVersion').inputValue(), 'kg-brief-v1');
     await fit('frontier');
     await spendOff();
     await shot('frontier');
@@ -254,25 +247,12 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('#experimentStrategy').inputValue(), 'majority_first');
     assert.ok(await at('#drafterImageChoice').isVisible());
     assert.ok(!await at('#draftFileLimit').isVisible());
-    await at('#experimentDrafterImages').selectOption('scaled');
-    assert.match(await at('#drafterScopeHint').textContent(), /six difficult and two correct/);
-    await at('#experimentDrafterImages').selectOption('focused');
-    assert.match(await at('#drafterScopeHint').textContent(), /two difficult images/);
-    await at('#experimentDrafterImages').selectOption('all');
-    await at('#experimentEditMode').selectOption('files');
-    assert.ok(await at('#draftFileLimit').isVisible());
-    await at('#experimentEditMode').selectOption('one');
-    assert.ok(!await at('#draftFileLimit').isVisible());
-    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_and_images');
-    assert.equal(await at('#experimentMaxAnchors').getAttribute('max'), '10');
-    assert.equal(await at('#experimentMaxAlignedAnchors').getAttribute('max'), '5');
-    assert.equal(await at('#experimentMaxAnchors').inputValue(), '10');
-    assert.equal(await at('#experimentMaxAlignedAnchors').inputValue(), '5');
-    await at('#experimentDrafterContext').selectOption('text_and_images');
-    await at('#experimentDrafterModel').selectOption('google/gemini-helium-low');
-    assert.equal(await at('#experimentDrafterContext').inputValue(), 'text_only');
-    assert.ok(!await at('#drafterImageChoice').isVisible());
-    assert.ok(await at('#experimentDrafterContext option[value="text_and_images"]').evaluate(option => option.disabled));
+    for (const id of ['experimentEditMode','experimentDrafterImages','experimentGateObjective','experimentGateModel']) {
+      assert.ok(await at('#'+id).isDisabled(),id+' is fixed for simple starts');
+    }
+    assert.equal(await at('#experimentMaxAnchors').inputValue(),'10');
+    assert.equal(await at('#experimentMaxAlignedAnchors').inputValue(),'5');
+    assert.equal(await at('#experimentDrafterModel option[value^="google/"]').count(),0);
     await at('#experimentDrafterModel').selectOption('anthropic/claude-fable-5-2-high');
     assert.ok(await at('#fableNote').isVisible());
     await at('#experimentDrafterModel').selectOption('openai/gpt-6.2-sol-medium');
@@ -785,8 +765,13 @@ async function testScreen(browser, width, height) {
     await shot('mnist-findings');
     await view('loop');
     assert.deepEqual(await checks(false), digitPanel);
-    assert.match(await at('#panelAdvice').textContent(), /Gemini 3\.1 Flash-Lite/);
-    assert.equal(await at('#judgePromptSettings').isVisible(), false);
+    assert.match(await at('#panelAdvice').textContent(), /Gemini 3\.5 Flash-Lite/);
+    await at('#experimentStudyBatch[data-loaded="true"]').waitFor({state:'attached'});
+    if (await at('#experimentStudyBatch option[value="40"]').isEnabled()) {
+      assert.equal(await at('#experimentStudyBatch').inputValue(),'40');
+      assert.match(await at('#studyQuestion').innerText(),/digit/);
+      assert.match(await at('#studyLoopSummary').innerText(),/5 batches of 40/);
+    }
     await spendOff();
     console.log(width, 'views passed, optional history files absent', missing.size);
     assert.deepEqual([...problems], []);

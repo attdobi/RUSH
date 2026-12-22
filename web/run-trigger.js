@@ -47,11 +47,7 @@
     { id: 'local/gemma-4-26b-a4b-qat', checked: false }
   ];
 
-  // Each dataset gets its own initial picker, presets and calculator defaults.
-  if (activeDemo().id === 'mnist') {
-    MODEL_LIST.find(entry => entry.id === 'google/gemini-3.5-flash-lite').checked = false;
-    MODEL_LIST.find(entry => entry.id === 'google/gemini-3.1-flash-lite').checked = true;
-  }
+  // Keep both run panels and cost previews aligned with the verified study.
   const defaults = MODEL_LIST.filter(entry => entry.checked).map(entry => entry.id);
   const panels = {
     default: defaults,

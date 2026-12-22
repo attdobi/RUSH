@@ -588,6 +588,8 @@ class RunRegistry:
         log tail. ``models`` is the judge panel so live run inference resolves
         to whichever child is currently labeling.
         """
+        if request.get("live", True) and "study_batch_n" not in request:
+            raise APIError(400, "validation_error", "A verified simple-prompt study is required.")
         request = apply_study_schedule(request, request.get("area") or DEFAULT_POLICY_AREA)
         request = {**request, **experiment_launch_settings(request)}
         job_id = _job_id()
@@ -642,7 +644,7 @@ class RunRegistry:
         if "study_batch_n" in request:
             from . import study
 
-            argv.extend(study.arguments(request["study_batch_n"]))
+            argv.extend(study.arguments(request["study_batch_n"], area=area))
         else:
             # Only selected hosted judges receive per-model overrides. Local
             # models retain the runner's single-image dispatch.
@@ -712,7 +714,7 @@ class RunRegistry:
             "experiment_config": {
                 key: request.get(key)
                 for key in (
-                    "seed", "k_max", "batch_n", "study_batch_n", "test_n", "max_changes",
+                    "seed", "k_max", "batch_n", "study_batch_n", "study_custom", "test_n", "max_changes",
                     "images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups",
                     "single_rule", "drafter_images", "judge_prompt",
                     "max_anchors", "max_aligned_anchors", "epsilon",
@@ -728,8 +730,11 @@ class RunRegistry:
             options = study.worker_options(request["study_batch_n"])
             state["experiment_config"].update(options)
             state["batch_size"] = options["batch_size"]
-            if request["study_batch_n"] == study.COLD_BATCH:
-                state["mode"] = "cold_start"
+            state["mode"] = "cold_start"
+            state["experiment_config"]["policy_version"] = request["policy_version"]
+            state["experiment_config"]["split_fingerprint"] = (
+                study.DIGIT_FINGERPRINT if area == MNIST_POLICY_AREA else study.ACTIVE_FINGERPRINT
+            )
         return self._spawn_and_monitor(state, argv)
 
     def _spawn_and_monitor(self, state: dict[str, Any], argv: list[str]) -> dict[str, Any]:

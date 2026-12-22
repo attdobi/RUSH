@@ -1,10 +1,13 @@
-"""Offline checks for a label-only digit graph and one boundary per proposal."""
+"""Offline checks for a one-node digit task and one boundary per proposal."""
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
-from pipeline.draft_validation import sync_declared_edges
+from pipeline.draft_validation import sync_declared_edges, validate_candidate
+from pipeline.manifest import load_policy_markdown
+from pipeline.providers import kg_label
 from pipeline.experiment import start_digits
 
 
@@ -28,15 +31,14 @@ def reply(**changes):
     return json.dumps({**fields, **changes})
 
 
-def test_seed_has_output_labels_but_no_rules(graph):
-    assert set(start_digits.SEED) == {"MD.root.md"} | {f"MD.digit.{i}.md" for i in range(10)}
-    for text in start_digits.SEED.values():
-        assert "##" not in text
-    edges = json.loads((graph / "edges.json").read_text())
-    assert len(edges) == 10
-    assert {(e["source_node_id"], e["target_node_id"], e["edge_type"]) for e in edges} == {
-        (f"MD.digit.{i}", "MD.root", "subtype_of") for i in range(10)
-    }
+def test_seed_has_one_task_no_edges_and_ten_legal_outputs(graph):
+    seed = Path(__file__).resolve().parents[1] / "policy-graph/MNIST_Digits/v0.0"
+    assert {p.name: p.read_text() for p in seed.glob("*.md")} == start_digits.SEED == {"MD.root.md": start_digits.ROOT}
+    assert json.loads((seed / "edges.json").read_text()) == start_digits.EDGES == []
+    assert "##" not in start_digits.ROOT
+    system, question = kg_label.brief_prompt(load_policy_markdown(graph))
+    assert 'a single digit string "0" through "9"' in system
+    assert question == kg_label.MNIST_QUESTION
 
 
 def test_leading_zero_pair_adds_one_boundary_and_cannot_be_repeated(graph, tmp_path):
@@ -46,7 +48,7 @@ def test_leading_zero_pair_adds_one_boundary_and_cannot_be_repeated(graph, tmp_p
     assert meta == {"node": node, "summary": json.loads(reply())["summary"], "change": "added"}
     assert not removed and list(files) == [node + ".md"]
     content = files[node + ".md"]
-    assert "parent: MD.digit.0" in content
+    assert "parent: MD.root" in content and "MD.digit." not in content
     assert "source_anchors: []" in content and "canonical_examples: []" in content
     assert content.endswith("## Decision rule\n\n" + json.loads(reply())["rule"] + "\n")
     assert {p.name: p.read_bytes() for p in graph.iterdir()} == before
@@ -55,10 +57,9 @@ def test_leading_zero_pair_adds_one_boundary_and_cannot_be_repeated(graph, tmp_p
     (grown / (node + ".md")).write_text(content)
     sync_declared_edges(base_dir=graph, out_dir=grown, files=files)
     edges = json.loads((grown / "edges.json").read_text())
-    assert len(edges) == 12 and edges[:10] == start_digits.EDGES
-    assert {(e["source_node_id"], e["target_node_id"], e["edge_type"]) for e in edges[10:]} == {
-        (node, "MD.digit.0", "confused_with"), (node, "MD.digit.6", "confused_with")
-    }
+    assert [(e["source_node_id"], e["target_node_id"], e["edge_type"]) for e in edges] == [
+        (node, "MD.root", "subtype_of")
+    ]
     with pytest.raises(ValueError):
         start_digits.parse(reply(title="Different wording"), base_dir=grown)
     with pytest.raises(ValueError):
@@ -68,6 +69,15 @@ def test_leading_zero_pair_adds_one_boundary_and_cannot_be_repeated(graph, tmp_p
         rule="A long top bar favors 7 over 1 unless it continues down a vertical stem.",
     ), base_dir=grown)
     assert list(next_files) == ["MD.boundary.1_vs_7.md"]
+    second = shutil.copytree(grown, tmp_path / "second")
+    for name, text in next_files.items():
+        (second / name).write_text(text)
+    sync_declared_edges(base_dir=grown, out_dir=second, files=next_files)
+    assert len(list(second.glob("*.md"))) == 3
+    assert len(json.loads((second / "edges.json").read_text())) == 2
+    question = kg_label.mnist_start_prompt(load_policy_markdown(second))
+    assert question.startswith(kg_label.MNIST_QUESTION + "\n\nRules\n- ")
+    assert question.count("\n- ") == 2 and "MD." not in question
 
 
 @pytest.mark.parametrize("raw", [
@@ -93,8 +103,39 @@ def test_reject_invalid_or_sensitive_proposals_without_echoing_identifiers(graph
     assert not list(graph.glob("MD.boundary.*"))
 
 
-@pytest.mark.parametrize("missing", ["MD.digit.6.md", "edges.json"])
-def test_requires_both_digits_and_an_edge_manifest(graph, missing):
+@pytest.mark.parametrize("missing", ["MD.root.md", "edges.json"])
+def test_requires_the_root_and_an_edge_manifest(graph, missing):
     (graph / missing).unlink()
     with pytest.raises(ValueError):
         start_digits.parse(reply(), base_dir=graph)
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("type: subtype_of", "type: confused_with"),
+    ("to: MD.root", "to: MD.digit.0"),
+    ("parent: MD.root", "parent: MD.digit.0"),
+    ("version: MNIST_Digits.v0.0", "version: MNIST_Digits.v0.1"),
+])
+def test_root_boundaries_require_the_single_declared_edge(graph, old, new):
+    files, _, _ = start_digits.parse(reply(), base_dir=graph)
+    name, content = next(iter(files.items()))
+    assert validate_candidate(base_dir=graph, files={name: content.replace(old, new)}, removed=[])
+
+
+def test_digit_inventory_is_replay_only(graph, tmp_path):
+    from scripts import build_digit_start as archive
+
+    assert archive.size(archive.BASE) == (11, 10)
+    assert archive.BASE.parent.name == "mnist-label-inventory"
+    assert archive.seed_prompts(archive.BASE)["user"] == kg_label.MNIST_QUESTION
+    assert archive.archived_prompt(archive.BASE) == kg_label.brief_prompt(load_policy_markdown(graph))
+    with pytest.raises(ValueError):
+        kg_label.mnist_start_prompt(load_policy_markdown(archive.BASE))
+    with pytest.raises(ValueError):
+        start_digits.parse(reply(), base_dir=archive.BASE)
+    files, _, _ = archive.archived_rule(reply(), archive.BASE, [])
+    assert next(iter(files.values())).count("type: confused_with") == 2
+    copy = shutil.copytree(archive.BASE, tmp_path / "archive")
+    (copy / "MD.digit.0.md").write_text("# Digit 0 with an added hint")
+    with pytest.raises(ValueError):
+        archive.archived_prompt(copy)
