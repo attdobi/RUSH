@@ -1,15 +1,16 @@
-"""List every published study run with its first validation reading and its spending.
+"""List every published study run with its spending, and graph runs with their first reading.
 
 python -m scripts.build_study_runs --records <data folder of the checkout that ran them>
 
-Scores come from the published study files in web/. Spending comes from the run records: the
-judges' cost by model in each run manifest, and the drafter's and reviewer's calls in costs.jsonl.
+Scores come from the published study files in web/. Spending comes from the run records, split by
+pipeline.experiment.spend.
 The output holds totals only: no image, prompt, answer or run folder path.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,26 @@ OUT = WEB / "study-runs.json"
 SCHEMA = "rush.study-runs/1"
 TOKENS = ("calls", "input_tokens", "cached_input_tokens", "output_tokens")
 STOPPED_EARLY = "exp-20261221T173128-8a8406"
+STOPPED_READING = "20261221T173128-bcadefab"
+DRAFT_CHECK = re.compile(r"^k(\d+) draft screen")
+# Studies of the Decisions APIs. Each groups the runs that answer one question.
+TREES = (
+    ("Generative_AI", "Luna · Direct question, then a grown tree", "#treeStudy",
+     ("texp-20261222T040215-21aa16", "texp-20261222T040239-109fee", "texp-20261222T040451-0c8ad9")),
+    ("Generative_AI", "Luna · Growing from random or low-confidence examples", "#treeStudy",
+     ("texp-20261222T040542-a38309", "texp-20261222T040742-fc73e0", "texp-20261222T040635-b00666",
+      "texp-20261222T040757-f57396")),
+    ("Generative_AI", "Gemini · Direct question, then a grown tree", "#treeStudy",
+     ("texp-20261222T040215-e07720", "texp-20261222T040239-eeddc3", "texp-20261222T040451-d6692a")),
+    ("Generative_AI", "Gemini · Growing from random or low-confidence examples", "#treeStudy",
+     ("texp-20261222T040542-be52b6", "texp-20261222T040635-ee70c7")),
+    ("Generative_AI", "Both routers · Growing without and with split guidance", "#apo-comparison",
+     ("texp-20261221T150502-954cfa", "texp-20261221T152028-e25a84")),
+    ("Generative_AI", "Both routers · Round one tree against the direct question", "#decisions-audit",
+     ("texp-20261221T070352-9c08b2",)),
+    ("MNIST_Digits", "Both routers · Round one tree against the direct question", "#decisions-audit",
+     ("texp-20261221T070425-a45fac",)),
+)
 # Offline checks of the driver with simulated answers. They cost nothing and score nothing.
 REHEARSALS = {"Generative_AI": [7, 9, 10], "MNIST_Digits": []}
 
@@ -113,17 +134,41 @@ def build(spend_of) -> dict[str, Any]:
         "spend": compact(spend_of(STOPPED_EARLY)),
     })
     runs.sort(key=lambda r: r["started_at"], reverse=True)
-    return {"schema": SCHEMA, "rehearsals": REHEARSALS, "runs": runs}
+    trees = [{"area": area, "label": label, "section": section, "started_at": started(ids[0]),
+              "runs": [{"experiment_id": i, "spend": compact(spend_of(i))} for i in ids]}
+             for area, label, section, ids in TREES]
+    trees.sort(key=lambda r: r["started_at"], reverse=True)
+    return {"schema": SCHEMA, "rehearsals": REHEARSALS, "runs": runs, "trees": trees}
+
+
+def spend_reader(records: Path):
+    from pipeline.experiment.spend import graph_spend, rebuild_spend
+
+    runs_dir = records / "runs"
+
+    def spend_of(identifier: str) -> dict[str, Any]:
+        if identifier.startswith("texp-"):
+            return rebuild_spend(records / "tree-experiments" / identifier, runs_dir)
+        folder = records / "experiments" / identifier
+        state = json.loads((folder / "experiment.json").read_text(encoding="utf-8"))
+        # A draft check that a stopped run never used is named only in its request log.
+        screens = [(DRAFT_CHECK.match(p["label"]), p["run_id"]) for p in state.get("judge_requests") or []]
+        loose = [{"run_id": run_id, "step": int(found.group(1)), "stage": "draft_check"}
+                 for found, run_id in screens if found]
+        if identifier == STOPPED_EARLY:
+            loose = [{"run_id": STOPPED_READING, "step": 0, "stage": "start"}]
+        if loose:
+            state["passes"] = [*(state.get("passes") or []), *loose]
+        return graph_spend(folder, runs_dir, state)
+
+    return spend_of
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", type=Path, required=True)
     args = parser.parse_args()
-    from pipeline.experiment.spend import rebuild_spend
-
-    report = build(lambda identifier: rebuild_spend(
-        args.records / "experiments" / identifier, args.records / "runs"))
+    report = build(spend_reader(args.records))
     OUT.write_text(json.dumps(report, separators=(",", ":")) + "\n", encoding="utf-8")
 
 

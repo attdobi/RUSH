@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ._safety import APIError
+from .run_spend import run_spend
 
 TREE_EXPERIMENT_SCHEMA = "rush-tree-experiment/1"
 POLICY_TREE_SCHEMA = "rush-policy-tree/1"
@@ -329,7 +330,7 @@ def handle_get_tree_experiment(
     if state is None:
         raise APIError(404, "not_found", f"unknown tree experiment: {experiment_id}")
     return 200, {
-        "experiment": public_state(state),
+        "experiment": {**public_state(state), "spend": run_spend(repo_root, run_dir, state)},
         "trees": _load_trees(run_dir),
         "graph_runs": matching_graph_runs(repo_root, state),
     }
@@ -522,4 +523,4 @@ def handle_get_tree_forest(repo_root: Path | str, forest_id: str) -> tuple[int, 
     record = _load_forest(forest_dir)
     if record is None:
         raise APIError(404, "not_found", f"unknown forest: {forest_id}")
-    return 200, {"forest": public_forest(record)}
+    return 200, {"forest": {**public_forest(record), "spend": run_spend(repo_root, forest_dir, record)}}

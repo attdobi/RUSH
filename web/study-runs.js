@@ -1,6 +1,6 @@
 // Run history: every run of this dataset in one list, newest first. The studies after run 6 ran
 // from the command line, so their totals come from study-runs.json (scripts/build_study_runs.py).
-// Older runs come from the site's own run records and open in the picker below.
+// Older graph runs, tree runs and forests come from the site's own run records.
 (() => {
   'use strict';
   const host = document.getElementById('allRuns');
@@ -8,6 +8,10 @@
   if (!host || !['genai', 'mnist'].includes(demo)) return;
   const area = demo === 'mnist' ? 'MNIST_Digits' : 'Generative_AI';
   const src = new URL(document.currentScript.src);
+  const published = fetch(new URL('study-runs.json' + src.search, src), { mode: 'same-origin' })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  // The tree view reads the spending of its published trees from the same file.
+  window.rushStudyRuns = published;
   const SHORT = 6;
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -15,7 +19,7 @@
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const picker = () => window.rushRunPicker;
-  let studies = [], archived = [], rehearsals = [], all = false, ready = false;
+  let studies = [], treeStudies = [], archived = [], archivedTrees = [], rehearsals = [], all = false, ready = false;
 
   function studyRow(run) {
     const stopped = run.status === 'stopped';
@@ -36,37 +40,62 @@
     return {
       id: e.experiment_id, name: picker()?.runName?.(e) || `Run #${e.run_number}`, started: e.started_at, cost: e.cost_usd_total,
       setup: `${e.status === 'stopped' ? 'Stopped after ' : ''}${plural(steps, 'step')}, ${e.batch_n ?? '—'} training images each, from ${e.base_version}`,
-      result: '', kept: e.accepted ?? 0, trained: true, spend: null, record: true,
+      result: '', kept: e.accepted ?? 0, trained: true, spend: null, record: '/api/experiments/',
       link: `<button type="button" class="ui-btn" data-open-run="${esc(e.experiment_id)}">Open the full record</button>`
     };
   }
-  const rowHtml = (r) => `<details class="run-row" data-run="${esc(r.id)}"${r.record ? ' data-record' : ''}>
+  function treeStudyRow(study) {
+    const cost = study.runs.reduce((sum, r) => sum + r.spend.total_usd, 0);
+    return {
+      id: study.runs[0].experiment_id, name: study.runs.length > 1 ? 'Tree study' : 'Tree check', started: study.started_at,
+      cost, setup: study.label, result: study.runs.length > 1 ? plural(study.runs.length, 'run') : '', trained: false,
+      spend: study.runs.map((r) => r.spend), link: `<a href="${esc(study.section)}">See this study →</a>`
+    };
+  }
+  function archivedTreeRow(e) {
+    const forest = Boolean(e.forest_id);
+    const id = e.forest_id || e.experiment_id;
+    const rounds = e.cycles_done ?? e.k_max;
+    return {
+      id, name: forest ? 'Tree forest' : 'Tree run', started: e.started_at, cost: e.cost_usd_total,
+      setup: forest ? `${plural(e.n_trees, 'tree')} grown apart, then merged`
+        : `${plural(rounds ?? 0, 'round')}${e.batch_n ? `, ${e.batch_n} training images each` : ''}`,
+      result: '', kept: e.n_accepted ?? 0, trained: !forest, keptWord: 'split', spend: null,
+      record: `/api/tree-${forest ? 'forests' : 'experiments'}/`,
+      link: `<a href="?demo=${demo}&amp;tree=${encodeURIComponent(id)}#policy-tree">Open in the tree view →</a>`
+    };
+  }
+  const rowHtml = (r) => `<details class="run-row" data-run="${esc(r.id)}"${r.record ? ` data-record="${r.record}"` : ''}>
     <summary>
       <span class="run-row-name"><b>${esc(r.name)}</b><small>${esc(day(r.started))}</small></span>
       <span class="run-row-what"><span>${esc(r.setup)}</span>${r.result ? `<small>${r.result}</small>` : ''}</span>
-      <span class="run-row-kept">${r.kept ? `Kept ${plural(r.kept, 'edit')}` : r.trained ? 'Kept no edit' : ''}</span>
-      <span class="run-row-cost">${window.rushSpend.money(r.cost || 0)}</span>
+      <span class="run-row-kept">${r.kept ? `Kept ${plural(r.kept, r.keptWord || 'edit')}` : r.trained ? `Kept no ${r.keptWord || 'edit'}` : ''}</span>
+      <span class="run-row-cost">${window.rushSpend.money(r.cost || 0, 1)}</span>
     </summary>
     <div class="run-row-body"><div class="run-row-spend">${r.spend ? window.rushSpend.html(r.spend) : ''}</div>${r.link}</div>
   </details>`;
 
   function render() {
     if (!ready) return;
-    const known = new Set(studies.map((r) => r.experiment_id));
-    const rows = [...studies.map(studyRow), ...archived.filter((e) => !known.has(e.experiment_id)).map(archivedRow)]
+    const known = new Set([...studies, ...treeStudies.flatMap((s) => s.runs)].map((r) => r.experiment_id));
+    const fresh = (e) => !known.has(e.experiment_id || e.forest_id);
+    const rows = [...studies.map(studyRow), ...treeStudies.map(treeStudyRow),
+      ...archived.filter(fresh).map(archivedRow), ...archivedTrees.filter(fresh).map(archivedTreeRow)]
       .sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
     if (!rows.length) { host.hidden = true; return; }
     const open = new Set([...host.querySelectorAll('.run-row[open]')].map((el) => el.dataset.run));
     const shown = all ? rows : rows.slice(0, SHORT);
     const spent = rows.reduce((sum, r) => sum + (r.cost || 0), 0);
+    const first = [...studies, ...treeStudies].map((r) => r.started_at).sort()[0];
+    const later = [...studies.map((r) => r.spend), ...treeStudies.flatMap((s) => s.runs.map((r) => r.spend))];
     const dry = rehearsals.length
       ? ` Runs ${rehearsals.slice(0, -1).join(', ')} and ${rehearsals.at(-1)} were rehearsals with simulated answers and cost nothing.` : '';
     host.innerHTML = `<header><h3>Every run</h3>
         <p>${rows.length} runs, ${window.rushSpend.money(spent)} in total. Open a run to see what each model and agent cost.${all ? dry : ''}</p></header>
       <div class="run-rows">${shown.map(rowHtml).join('')}</div>
       ${rows.length > SHORT ? `<button type="button" class="ui-btn run-rows-more" aria-expanded="${all}">${all ? 'Show the newest runs only' : `Show all ${rows.length} runs`}</button>` : ''}
-      ${studies.length ? `<details class="run-total"><summary>Spending across the ${studies.length} later studies</summary>${
-        window.rushSpend.html(studies.map((r) => r.spend), { title: 'All later studies' })}</details>` : ''}`;
+      ${later.length ? `<details class="run-total"><summary>Spending since ${esc(day(first))}, by agent and model</summary>${
+        window.rushSpend.html(later, { title: 'Runs and tree studies' })}</details>` : ''}`;
     host.hidden = false;
     for (const el of host.querySelectorAll('.run-row')) if (open.has(el.dataset.run)) el.open = true;
   }
@@ -80,7 +109,8 @@
     slot.dataset.asked = '1';
     slot.innerHTML = '<p class="spend-note" role="status">Reading the run record…</p>';
     try {
-      const run = await window.rushApiGetJson(`/api/experiments/${encodeURIComponent(row.dataset.run)}`);
+      const answer = await window.rushApiGetJson(row.dataset.record + encodeURIComponent(row.dataset.run));
+      const run = answer.experiment || answer.forest || answer;
       slot.innerHTML = window.rushSpend.html(run.spend) || '<p class="spend-note">This run has no split by model.</p>';
     } catch {
       slot.innerHTML = '<p class="spend-note">The run record could not be read.</p>';
@@ -105,22 +135,25 @@
     records.scrollIntoView({ block: 'start' });
   });
 
-  const published = fetch(new URL('study-runs.json' + src.search, src), { mode: 'same-origin' })
-    .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-    .then((data) => {
-      studies = (data?.runs || []).filter((r) => r.area === area);
-      rehearsals = data?.rehearsals?.[area] || [];
-    });
+  // The published studies stand on their own when the server is away.
+  const recorded = (path) => window.rushApiGetJson(path).catch(() => null);
   async function records() {
-    try {
-      const payload = await window.rushApiGetJson('/api/experiments');
-      const rp = picker();
-      rp?.nameRuns?.(payload?.experiments || []);
-      archived = (payload?.experiments || []).filter((e) => e.area === area && !e.dry_run)
-        .map(rp?.settle || ((e) => e)).filter(rp?.shown || (() => true));
-      render();
-    } catch { /* The published studies stand on their own when the server is away. */ }
+    const [graphs, trees, forests] = await Promise.all([recorded('/api/experiments'),
+      recorded(`/api/tree-experiments?area=${area}`), recorded(`/api/tree-forests?area=${area}`)]);
+    const rp = picker();
+    rp?.nameRuns?.(graphs?.experiments || []);
+    archived = (graphs?.experiments || []).filter((e) => e.area === area && !e.dry_run)
+      .map(rp?.settle || ((e) => e)).filter(rp?.shown || (() => true));
+    archivedTrees = [...(trees?.experiments || []).filter((e) => !e.dry_run && !e.simulated),
+      ...(forests?.forests || []).filter((e) => e.live)];
+    render();
   }
-  published.then(() => { ready = true; render(); });
+  published.then((data) => {
+    studies = (data?.runs || []).filter((r) => r.area === area);
+    treeStudies = (data?.trees || []).filter((r) => r.area === area);
+    rehearsals = data?.rehearsals?.[area] || [];
+    ready = true;
+    render();
+  });
   if (window.rushApiOnReady) window.rushApiOnReady(records);
 })();

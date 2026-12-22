@@ -29,6 +29,7 @@
 #judgeAudit pre code {white-space:pre-wrap;overflow-wrap:anywhere}
 #judgeAudit .ja-facts div {padding:6px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #judgeAudit .ja-links {margin-top:10px;font-size:14px;font-weight:600}
+#judgeAudit .ja-links a {color:var(--nav-ink)}
 #judgeAudit :is(button,summary,select,a):focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
 @media(max-width:600px){
   #judgeAudit #judgeOther {grid-template-columns:minmax(0,1fr)}

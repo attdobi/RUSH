@@ -47,11 +47,20 @@ test('the list repeats the published scores, sizes and costs', () => {
 });
 
 test('each run total is fully split by agent and model', () => {
-  for (const run of list.runs) {
+  for (const run of [...list.runs, ...list.trees.flatMap((t) => t.runs)]) {
     const sum = run.spend.rows.reduce((total, r) => total + r.cost_usd, 0);
     assert.ok(Math.abs(sum + run.spend.unattributed_usd - run.spend.total_usd) < 1e-4, run.experiment_id);
     assert.ok(run.spend.rows.every((r) => r.role && r.model_id && Number.isInteger(r.step)));
   }
+});
+
+test('tree studies are listed once each, with the runs that spent', () => {
+  const ids = list.trees.flatMap((t) => t.runs.map((r) => r.experiment_id));
+  assert.equal(new Set(ids).size, ids.length);
+  const [published] = study('tree-study').studies;
+  for (const run of published.runs) assert.ok(ids.includes(run.experiment_id) && ids.includes(run.direct_id));
+  const roles = new Set(list.trees.flatMap((t) => t.runs.flatMap((r) => r.spend.rows.map((row) => row.role))));
+  assert.deepEqual([...roles].sort(), ['drafter', 'router']);
 });
 
 test('the list holds no image, folder or answer', () => {
