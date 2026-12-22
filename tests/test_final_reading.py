@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.experiment import final_reading as final
+from pipeline.experiment import judge_pass
 from pipeline.experiment import start_flag
 from pipeline.experiment.spend import Spend
 from pipeline.experiment.split_plan import plan_fingerprint, plan_summary
@@ -103,7 +104,7 @@ def world(tmp_path, monkeypatch):
     def call(self, argv):
         calls.append(argv)
         models = (arg(argv, "--models") or arg(argv, "--apis")).split(",")
-        if argv[0] == cli.CHILD:
+        if argv[0] == judge_pass.SCRIPT:
             folder = tmp_path / "data/runs" / arg(argv, "--run-id")
             folder.mkdir(parents=True)
             wanted = arg(argv, "--sample-ids").split(",")
@@ -178,7 +179,7 @@ def test_five_readers_three_policies_one_verdict(world):
 def test_judges_start_the_tree_from_their_second_reading(world):
     world["go"]("--max-cost-usd", "5")
     walks = [c for c in world["calls"] if c[0].endswith("run_tree_experiment.py")]
-    second = [c for c in world["calls"] if c[0] == cli.CHILD][1]
+    second = [c for c in world["calls"] if c[0] == judge_pass.SCRIPT][1]
     votes = walks[0][walks[0].index("--root-answers") + 1]
     assert Path(votes).parent.name == second[second.index("--run-id") + 1]
     assert "--root-answers" not in walks[1]

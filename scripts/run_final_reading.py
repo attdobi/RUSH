@@ -42,10 +42,10 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
-from pipeline.experiment.spend import Spend, direct_spend, judge_rows  # noqa: E402
+from pipeline.experiment import judge_pass  # noqa: E402
+from pipeline.experiment.spend import Spend, direct_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
-from pipeline.io_paths import mint_run_id  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
 from pipeline.providers import kg_label  # noqa: E402
@@ -60,7 +60,6 @@ from pipeline.web.study import LUNA, PANEL  # noqa: E402
 SCHEMA = "rush.final-reading/1"
 TAG = "[final]"
 DECISIONS = ("decisions/gpt-6-luna", "decisions/gemini-decision-2")
-CHILD = "scripts/run_bulk_labeling.py"
 # What one judge may cost per 1,000 images before a reading has shown it.
 FIRST_PASS_USD = 0.5
 # Exit code of a direct reading that finished but left some images unanswered.
@@ -190,32 +189,15 @@ class Reading:
         """All judges on all images, then once more on what a judge left out."""
         self._left(need=self.pass_usd if self.pass_usd is not None else
                    FIRST_PASS_USD * len(self.judges) * len(self.ids) / 1000)
-        spend, run_ids, votes = Spend(), [], []
-        todo = [(self.judges, self.ids)]
-        for attempt in (1, 2):
-            for models, ids in todo:
-                run_id = mint_run_id()
-                self._call([CHILD, "--area", self.area, "--models", ",".join(models),
-                            "--policy-version", version, "--manifest", str(self.args.manifest),
-                            "--sample-ids", ",".join(ids), "--prompt-version", kg_label.BRIEF,
-                            "--batch-size", "10", "--concurrency", str(self.args.concurrency),
-                            "--run-id", run_id, *self._paid()])
-                folder = ROOT / "data" / "runs" / run_id
-                run_ids.append(run_id)
-                for row in judge_rows(folder):
-                    spend.add(step=0, stage="final", role="judge", **row)
-                if (folder / "label_votes.jsonl").is_file():
-                    votes += exp.load_votes(folder)
-            answers = final.judge_answers(votes, self.task)
-            todo = [([m], missing) for m in self.judges
-                    if (missing := [i for i in self.ids if i not in answers.get(m, {})])]
-            if attempt == 1 and any(len(missing) == len(self.ids) for _, missing in todo):
-                self._done(policy, "judges", run_ids, spend, answers, self.judges)
-                raise Stopped("a judge answered nothing")
-        self.pass_usd = max(self.pass_usd or 0.0, spend.split_usd)
-        self._done(policy, "judges", run_ids, spend, answers, self.judges)
-        return [path for run_id in run_ids
-                if (path := ROOT / "data" / "runs" / run_id / "label_votes.jsonl").is_file()]
+        got = judge_pass.ask(self._call, ROOT, area=self.area, task=self.task, models=self.judges,
+                             ids=self.ids, manifest=self.args.manifest, version=version,
+                             concurrency=self.args.concurrency, stage="final", paid=self._paid())
+        self.pass_usd = max(self.pass_usd or 0.0, got.spend.split_usd)
+        self._done(policy, "judges", got.run_ids, got.spend,
+                   final.judge_answers(got.votes, self.task), self.judges)
+        if any(len(left) == len(self.ids) for left in got.missing.values()):
+            raise Stopped("a judge answered nothing")
+        return judge_pass.vote_files(ROOT, got.run_ids)
 
     def walk_tree(self, policy: dict, readers: list[str], first_answers: list[Path]) -> None:
         key = mint_tree_experiment_id()
