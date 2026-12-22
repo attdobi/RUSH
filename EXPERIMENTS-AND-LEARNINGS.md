@@ -4,6 +4,66 @@ What we ran, what it cost, what we learned, and whether the site shows it. The d
 
 Scores are images right out of the same 200 benchmark images per area (for GenAI, 100 AI images and 100 real photos) unless marked. Reading noise is about ±10 at 170 of 200, so smaller gaps need a paired test. The project's rule since 21 December: a result counts once the site shows its run with the audit trail. The last column of the table says which runs it shows.
 
+## GenAI mixed and focused training on 21 December 2026
+
+**[Mixed and focused GenAI training](docs/focused-batches.md)** · [Plot](docs/focused-batches.svg) · [Audit](web/focused-batches.json). Three of five focused batches produced a draft that passed training, compared with one of five mixed batches. All four drafts lost recall after rechecks and none reduced false alarms. Both runs kept v0.1. These are development results. The benchmark stayed closed.
+
+Both runs used the same 80 training images, the same 200 development validation images, and the same starting policy. They differed in how they grouped training mistakes and prioritized examples. Run IDs use UTC, which puts both runs on 22 December. The estimated **$5.5422** includes all drafts, training passes and grouped validation rechecks. See Results → GenAI → Findings → Compare training batches.
+
+| Run | Training batches | Writer USD | Judges USD | Total USD |
+|---|---|---:|---:|---:|
+| `exp-20261222T000613-8d0f53` | Mixed | 1.13662 | 0.96368 | 2.10029 |
+| `exp-20261222T000716-a6f543` | Focused | 1.37312 | 2.06881 | 3.44193 |
+
+| Pass ID | Run | Step | Purpose | Images | Estimated USD |
+|---|---:|---:|---|---:|---:|
+| `20261222T000613-009314b0` | 15 | 0 | Starting policy | 200 | 0.221570 |
+| `20261222T000731-2d168abe` | 15 | 1 | Training | 16 | 0.017870 |
+| `20261222T000801-0cc2cb2a` | 15 | 1 | Training with draft 1 | 16 | 0.022539 |
+| `20261222T000827-7c4da45a` | 15 | 1 | Training with draft 2 | 16 | 0.022076 |
+| `20261222T000843-3ba717e4` | 15 | 2 | Training | 16 | 0.017645 |
+| `20261222T000915-af41b84d` | 15 | 2 | Training with draft 2 | 16 | 0.020556 |
+| `20261222T000933-97fef0f9` | 15 | 3 | Training | 16 | 0.017246 |
+| `20261222T001000-47a9d0dd` | 15 | 3 | Training with draft 1 | 16 | 0.022832 |
+| `20261222T001025-0e971927` | 15 | 3 | Training with draft 2 | 16 | 0.020406 |
+| `20261222T001043-5a52d8ea` | 15 | 4 | Training | 16 | 0.018568 |
+| `20261222T001112-2ff0c8f9` | 15 | 4 | Training with draft 2 | 16 | 0.019528 |
+| `20261222T001128-e27b4207` | 15 | 5 | Training | 16 | 0.017382 |
+| `20261222T001153-691117a2` | 15 | 5 | Training with draft 1 | 16 | 0.021454 |
+| `20261222T001209-169597d3` | 15 | 5 | Validation with candidate | 200 | 0.212419 |
+| `20261222T001332-6623b9c1` | 15 | 5 | Recheck current · reading 2 | 80 | 0.070424 |
+| `20261222T001444-27300484` | 15 | 5 | Recheck current · reading 3 | 80 | 0.073851 |
+| `20261222T001408-be862ccb` | 15 | 5 | Recheck candidate · reading 2 | 80 | 0.077745 |
+| `20261222T001523-4871474e` | 15 | 5 | Recheck candidate · reading 3 | 80 | 0.069566 |
+| `20261222T000716-139b46d9` | 16 | 0 | Starting policy | 200 | 0.179571 |
+| `20261222T000836-74046c13` | 16 | 1 | Training | 16 | 0.017778 |
+| `20261222T000902-8ecd6f2b` | 16 | 1 | Training with draft 1 | 16 | 0.020272 |
+| `20261222T000918-ec16f7b7` | 16 | 1 | Validation with candidate | 200 | 0.211337 |
+| `20261222T001039-367e2ea3` | 16 | 1 | Recheck current · reading 2 | 90 | 0.078935 |
+| `20261222T001208-11005b48` | 16 | 1 | Recheck current · reading 3 | 90 | 0.079032 |
+| `20261222T001125-f31ce62d` | 16 | 1 | Recheck candidate · reading 2 | 90 | 0.078543 |
+| `20261222T001256-15023f9a` | 16 | 1 | Recheck candidate · reading 3 | 90 | 0.083046 |
+| `20261222T001346-4a00c241` | 16 | 2 | Training | 16 | 0.017350 |
+| `20261222T001421-670f93ac` | 16 | 2 | Training with draft 2 | 16 | 0.021325 |
+| `20261222T001442-a020b7dc` | 16 | 2 | Validation with candidate | 200 | 0.212135 |
+| `20261222T001606-1c7fead2` | 16 | 2 | Recheck current · reading 2 | 80 | 0.076648 |
+| `20261222T001719-1bc5a9a9` | 16 | 2 | Recheck current · reading 3 | 80 | 0.071067 |
+| `20261222T001643-69791ea6` | 16 | 2 | Recheck candidate · reading 2 | 80 | 0.075875 |
+| `20261222T001755-6616bddb` | 16 | 2 | Recheck candidate · reading 3 | 80 | 0.072484 |
+| `20261222T001832-09a7daed` | 16 | 3 | Training | 16 | 0.017292 |
+| `20261222T001857-5baefc59` | 16 | 3 | Training with draft 1 | 16 | 0.020294 |
+| `20261222T001924-c3e9bb5d` | 16 | 3 | Training with draft 2 | 16 | 0.022065 |
+| `20261222T001947-350134bd` | 16 | 4 | Training | 16 | 0.017587 |
+| `20261222T002010-230bb14a` | 16 | 4 | Training with draft 1 | 16 | 0.020907 |
+| `20261222T002037-14fd24e7` | 16 | 4 | Training with draft 2 | 16 | 0.025836 |
+| `20261222T002058-24d9fea0` | 16 | 4 | Validation with candidate | 200 | 0.214751 |
+| `20261222T002217-0a33c906` | 16 | 4 | Recheck current · reading 2 | 110 | 0.107044 |
+| `20261222T002356-6431b3f3` | 16 | 4 | Recheck current · reading 3 | 110 | 0.096052 |
+| `20261222T002305-fec40048` | 16 | 4 | Recheck candidate · reading 2 | 110 | 0.097147 |
+| `20261222T002444-6171b64a` | 16 | 4 | Recheck candidate · reading 3 | 110 | 0.096289 |
+| `20261222T002533-9a0dc815` | 16 | 5 | Training | 16 | 0.017674 |
+| `20261222T002607-dc875517` | 16 | 5 | Training with draft 2 | 16 | 0.020474 |
+
 ## GenAI graph growth on 21 December 2026
 
 **[Five steps of GenAI prompt optimization](docs/kg-growth.md)** · [Plot](docs/kg-growth.svg) · [Audit](web/kg-growth.json). Only one of nine scored drafts improved training decisions. After rechecks, it caught 73 of 100 AI images, down from 75, with one false alarm in both cases. No edit passed. Combining five proposals grew the graph from 17 to 20 nodes. Across three paired readings, mean recall rose from 69.7% to 70.3%, but the false positive rate rose from 1% to 3%. False alarms increased every time. The benchmark remained closed.

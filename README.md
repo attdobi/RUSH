@@ -16,6 +16,8 @@ The GenAI follow-up kept zero of five KG edits. Four passed training, all four f
 
 ## What do images add to the GenAI drafter?
 
+**[Mixed and focused GenAI training](docs/focused-batches.md)** · [Plot](docs/focused-batches.svg) · [Audit](web/focused-batches.json). Three of five focused batches produced a draft that passed training, compared with one of five mixed batches. All four drafts lost recall after rechecks and none reduced false alarms. Both runs kept v0.1. These are development results. The benchmark stayed closed.
+
 **[Five steps of GenAI prompt optimization](docs/kg-growth.md)** · [Plot](docs/kg-growth.svg) · [Audit](web/kg-growth.json). Only one of nine scored drafts improved training decisions. After rechecks, it caught 73 of 100 AI images, down from 75, with one false alarm in both cases. No edit passed. Combining five proposals grew the graph from 17 to 20 nodes. Across three paired readings, mean recall rose from 69.7% to 70.3%, but the false positive rate rose from 1% to 3%. False alarms increased every time. The benchmark remained closed.
 
 **[One rule per batch](docs/rule-study.md)** · [Plot](docs/rule-study.svg) · [Results](web/rule-study.json). All six training batches now have comparable results. Using all selected images gave the strongest edited averages at 73% recall and 1.5% false positives. The unchanged policy averaged 74% and 1.33%. The improvements did not repeat reliably. No proposal was adopted and the benchmark remained closed.

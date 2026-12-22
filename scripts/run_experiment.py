@@ -800,6 +800,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "same images every run) under start + final versions — the "
                          "benchmark numbers for comparing run numbers/strategies.")
     ap.add_argument("--manifest", type=Path, default=None)
+    ap.add_argument("--focused-training", type=Path,
+                    help="Private schedule of training-only GenAI error groups and matching controls. "
+                         "Requires a frozen development plan, majority_first and contrast.")
     ap.add_argument("--split-plan", type=Path, default=None,
                     help="Frozen training / validation (gate) / benchmark (test) plan (scripts/build_split_plan.py). "
                          "The plan's gate_ids become the validation (gate) set, its fit_ids the "
@@ -822,6 +825,14 @@ def main(argv: list[str] | None = None) -> int:
     live = bool(args.live and args.allow_spend)
     if args.live and not args.allow_spend:
         print("[experiment] refusing --live without --allow-spend", file=sys.stderr)
+        return 2
+    if args.focused_training is not None and (
+        args.split_plan is None or args.area != "Generative_AI"
+        or args.validation_final or args.holdout_final or args.corrupt_labels
+        or args.strategy != "majority_first" or args.aligned_mode != "contrast"
+    ):
+        print("[experiment] focused training requires GenAI development data, majority_first, "
+              "contrast, unmodified labels and no final evaluation", file=sys.stderr)
         return 2
     if args.gate_objective == "recall_fpr" and args.test_mode == "resample":
         # The starting policy was scored once. On a fresh sample its missing
@@ -994,13 +1005,22 @@ def main(argv: list[str] | None = None) -> int:
         seed = int(split_plan["seed"])
     else:
         seed = _secrets.randbits(32)
+    focused = None
+    if args.focused_training is not None and not (split_plan and split_plan.get("development_only")):
+        print("[experiment] focused training requires a frozen development plan", file=sys.stderr)
+        return 2
     fixed_batches = None
     if split_plan and split_plan.get("development_only"):
         from pipeline.experiment.split_plan import development_batches
         try:
             fixed_batches = development_batches(
                 split_plan, batch_n=args.batch_n, steps=args.k_max, seed=seed)
-        except ValueError as exc:
+            if args.focused_training is not None:
+                from pipeline.experiment.focused_training import load_schedule
+                focused, schedule_hash = load_schedule(
+                    args.focused_training, split_plan, steps=args.k_max, batch_n=args.batch_n)
+                fixed_batches = [group["train_ids"] for group in focused]
+        except (OSError, ValueError) as exc:
             print(f"[experiment] {exc}", file=sys.stderr)
             return 2
     experiment_id = exp.mint_experiment_id()
@@ -1152,6 +1172,8 @@ def main(argv: list[str] | None = None) -> int:
         from pipeline.experiment.split_plan import plan_summary
 
         state["split_plan"] = plan_summary(split_plan)
+        if focused:
+            state["focused_training_sha256"] = schedule_hash
         state["splits"]["validation_split"] = validation_split_name
         state["splits"]["validation_n"] = len(validation_ids)
     exp.write_state(ROOT, state)
@@ -1413,6 +1435,8 @@ def main(argv: list[str] | None = None) -> int:
             train_ids = fixed_batches[k - 1] if fixed_batches else exp.sample_train_batch(
                 train_pool, used_train_ids, seed=seed, k=k, batch_n=args.batch_n
             )
+            if focused:
+                cycle["focused_training"] = {name: focused[k - 1][name] for name in ("targets", "controls")}
             used_train_ids.update(train_ids)
             cycle["train_ids"] = train_ids
             _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
@@ -1519,6 +1543,7 @@ def main(argv: list[str] | None = None) -> int:
                 opt_records, seed=seed, k=k, max_anchors=args.max_anchors,
                 train_ids=train_ids, strategy=args.strategy,
                 blamed_nodes=blamed_node_ids or None, focus_nodes=focus_nodes,
+                preferred_errors=focused[k - 1]["targets"] if focused else (),
             )
             # Include correct calls alongside errors so the drafter can
             # preserve cases the policy already handles.
@@ -1534,6 +1559,7 @@ def main(argv: list[str] | None = None) -> int:
                 aligned_anchors = exp.select_contrast_aligned_anchors(
                     opt_records, anchors, seed=seed, k=k,
                     max_aligned=args.max_aligned_anchors, train_ids=train_ids,
+                    preferred_controls=focused[k - 1]["controls"] if focused else (),
                 )
             else:
                 aligned_anchors = exp.select_aligned_anchors(
