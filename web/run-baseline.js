@@ -72,7 +72,7 @@
         <tbody><tr><th scope="row">Correct</th><td>${a.correct}</td></tr><tr><th scope="row">Recall</th><td>${share(a.recall)}</td></tr>
           <tr><th scope="row"><abbr title="False positive rate">FPR</abbr></th><td>${share(a.fpr)}</td></tr></tbody>
       </table>
-      <p>First pass on ${n} fixed validation images. This run tried no edits.${averaged(area)}${a.undecided ? ` Undecided images count as misses (${a.undecided}).` : ''}</p>`;
+      <p>First pass on ${Number(n).toLocaleString('en-US')} fixed validation images. This run tried no edits.${averaged(area)}${a.undecided ? ` Undecided images count as misses (${a.undecided}).` : ''}</p>`;
   }
 
   function table({a,b,n,initial,kept,live,current,area}) {

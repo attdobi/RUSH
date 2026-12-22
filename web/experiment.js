@@ -1464,7 +1464,7 @@
       completed: 'finished',
       running: `is running, ${plural(tried.length, 'iteration')} of ${exp.k_max ?? '?'} done`,
       stopped: `stopped after ${plural(tried.length, 'iteration')}`,
-      failed: `failed after ${plural(tried.length, 'iteration')}`,
+      failed: cycles.length ? `failed after ${plural(tried.length, 'iteration')}` : 'stopped before it had a score',
       unfinished: `stopped without finishing${lastUpdate(exp) ? ` on ${longDate(lastUpdate(exp))}` : ''}, ${cycles.some((c) => c.k >= 1 && c.status === 'open')
         ? `during iteration ${cycles.filter((c) => c.k >= 1 && c.status === 'open').pop().k}` : `after ${plural(tried.length, 'iteration')}`} of ${exp.k_max ?? '?'}`
     }[exp.status] || String(exp.status || '');
@@ -1476,6 +1476,7 @@
       ? `It took ${plural(stackDrafts, 'draft')} to the gate in ${plural(stackGates.length, 'stack')} and kept ${keptStacks ? plural(keptStacks, 'stack') : 'none'}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
       : tried.length
       ? `It kept ${accepted.length} of ${plural(tried.length, 'edit')}${policyMoved ? `, taking the policy from ${esc(exp.base_version)} to ${esc(exp.current_version)}` : `, so the policy stayed ${esc(exp.base_version)}`}.`
+      : exp.status === 'failed' && /judge votes/.test(exp.error || '') ? 'A judge left too many images without a usable answer.'
       : exp.k_max === 0 ? `It only read the starting policy, ${esc(exp.base_version)}.`
       : `No edit has been tried yet; the policy is ${esc(exp.base_version)}.`;
     const startScores = baseline?.metrics?.test?.system;

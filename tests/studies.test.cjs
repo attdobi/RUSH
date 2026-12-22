@@ -64,7 +64,9 @@ test('a stopped study can go on with what is left of its cap', async () => {
 test('a step that started again keeps its first try, with its cost and record', async () => {
   const steps = [{ title: 'Read twice', area: 'Generative_AI', status: 'completed', cost_usd: 1.2, records: [{ kind: 'graph', id: 'exp-2' }],
     earlier_tries: [{ cost_usd: 0.74, records: [{ kind: 'graph', id: 'exp-1' }] }] }];
-  const { host } = await page({ running: false, studies: [], records: [{ ...record, steps }] });
+  const resumed = [{ at: '2026-12-22T21:00:00Z', git_commit: 'b'.repeat(40) }];
+  const { host } = await page({ running: false, studies: [], records: [{ ...record, git_commit: 'a'.repeat(40), resumed, steps }] });
+  assert.match(host.innerHTML, /run by [^,]*code version <code>aaaaaaa<\/code><\/a>, continued Dec 22, [^<]* by [^,]*code version <code>bbbbbbb<\/code>/);
   assert.match(host.innerHTML, /Read twice<\/b><span>Done · \$1\.20<\/span>/);
   assert.match(host.innerHTML, /An earlier try stopped · \$0\.74<\/span><a href="\?demo=genai&run=exp-1#run-history">/);
 });
@@ -95,8 +97,8 @@ test('a record shows one table per dataset, this dataset first, with its spendin
   assert.match(html, /\$1\.50 of \$4/);
   assert.match(html, /gpt-6-luna · Decisions API/);
   assert.match(html, /All judges, by majority, <\/span>Reading 2<\/th>/);
-  assert.match(html, /<td>970<\/td><td>97%<\/td><td>0\.3%<\/td><td>—<\/td>/);
-  assert.match(html, /<td>971<\/td><td>97\.1%<\/td><td>0\.3%<\/td><td>7<\/td>/);
+  assert.match(html, /<td>970<\/td><td>97%<\/td><td>0\.33%<\/td><td>—<\/td>/);
+  assert.match(html, /<td>971<\/td><td>97\.1%<\/td><td>0\.32%<\/td><td>7<\/td>/);
   assert.match(html, /Judges<\/b><span>\$1\.50 · 100%/);
 });
 
@@ -159,8 +161,8 @@ test('ties and unanswered images stay visible beside the count of right answers'
   const [first] = record.results;
   const { host } = await page({ running: false, studies: [], records: [{ ...record, results: [
     { ...first, unanswered: 14 }, { ...first, reader: 'google/gemini-3.5-flash-lite', right: 940, unanswered: 2 }, { ...first, reader: 'openai/gpt-6-luna-low', unanswered: 0 }] }] });
-  assert.match(host.innerHTML, /<td>970<small>14 ties<\/small><\/td>/);
-  assert.match(host.innerHTML, /<td>940<small>2 unanswered<\/small><\/td>/);
-  assert.match(host.innerHTML, /<td>970<\/td>/);
+  assert.match(host.innerHTML, /<small>14 ties<\/small><\/th>\s*<td>970<\/td>/);
+  assert.match(host.innerHTML, /<small>2 not answered<\/small><\/th>\s*<td>940<\/td>/);
+  assert.equal(host.innerHTML.match(/<\/small><\/th>/g).length, 2);
   assert.match(host.innerHTML, /never counted as right/);
 });

@@ -30,7 +30,7 @@ main #experiment .study-table thead th {color:var(--muted);font-size:14px}
 main #experiment .study-table tr:has(+ .is-again) :is(th,td) {border-bottom:0;padding-bottom:2px}
 main #experiment .study-table .is-again :is(th,td) {padding-top:2px}
 main #experiment .study-table .is-again th {color:var(--muted)}
-main #experiment .study-table td small {display:block}
+main #experiment .study-table th small {display:block;font-size:13px;color:var(--muted)}
 #experiment #agreedStudies .study-table p {margin-top:8px;color:var(--muted);font-size:14px}
 #experiment #agreedStudies .study-steps ol {display:grid;gap:12px;margin-top:10px;padding:0;list-style:none}
 #experiment .study-steps li {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding-bottom:12px;border-bottom:1px solid var(--line)}
@@ -69,4 +69,7 @@ main #experiment .study-table td small {display:block}
   #experiment .study-reading {padding:14px}
   #experiment .study-reading .reading-answers {grid-template-columns:repeat(2,minmax(0,1fr))}
   #experiment .study-reading .reading-answers.is-judged {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:350px) {
+  main #experiment .study-table :is(th,td) {padding-left:7px;font-size:13px}
 }

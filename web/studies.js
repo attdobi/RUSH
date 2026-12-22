@@ -18,8 +18,8 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const dollars = (n) => `$${Number(n).toFixed(Number.isInteger(n) ? 0 : 2)}`;
-  // A false alarm rate of 0.2% must not read as 0%.
-  const pct = (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(1))}%` : '—');
+  // A false alarm rate of 0.02% must not read as 0%.
+  const pct = (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(n < 0.01 ? 2 : 1))}%` : '—');
   const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const clock = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const label = (value) => ({ gen_ai: 'AI', not_gen_ai: 'Photo' }[value] || value);
@@ -65,12 +65,12 @@
       const rows = [...found].sort((a, b) => rank(a) - rank(b) || a.reading - b.reading);
       const several = new Set(rows.map((r) => r.policy)).size > 1;
       const again = rows.some((r) => Number.isInteger(r.changed));
-      const open = (r) => (!r.unanswered ? '' : `<small>${r.reader === 'panel' ? plural(r.unanswered, 'tie') : `${count(r.unanswered)} unanswered`}</small>`);
+      const open = (r) => (!r.unanswered ? '' : `<small>${r.reader === 'panel' ? plural(r.unanswered, 'tie') : `${count(r.unanswered)} not answered`}</small>`);
       return `<div class="study-table"><table><caption>${esc(AREAS[area] || area)} · ${rows[0].n.toLocaleString('en-US')} validation images</caption>
         <thead><tr><th scope="col">Reader</th>${several ? '<th scope="col">Policy</th>' : ''}
           <th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th>${again ? '<th scope="col">Changed</th>' : ''}</tr></thead>
-        <tbody>${rows.map((r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${esc(readerName(r.reader))}, </span>Reading ${esc(r.reading)}` : esc(readerName(r.reader))}</th>${several ? `<td>${esc(r.policy)}</td>` : ''}
-          <td>${esc(r.right)}${open(r)}</td><td>${pct(r.recall)}</td><td>${pct(r.fpr)}</td>${
+        <tbody>${rows.map((r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${esc(readerName(r.reader))}, </span>Reading ${esc(r.reading)}` : esc(readerName(r.reader))}${open(r)}</th>${several ? `<td>${esc(r.policy)}</td>` : ''}
+          <td>${esc(r.right)}</td><td>${pct(r.recall)}</td><td>${pct(r.fpr)}</td>${
           again ? `<td>${Number.isInteger(r.changed) ? r.changed : '—'}</td>` : ''}</tr>`).join('')}</tbody></table>${
         again ? '<p>Changed counts the answers that differ from the first reading.</p>' : ''}${
         rows.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}</div>`;
@@ -177,9 +177,12 @@
         <div class="study-steps"><h3>What ran</h3><ol>${record.steps.map((s) => stepHtml(s, record.study_id, running ? 'Waiting' : 'Not run')).join('')}</ol></div>
         ${readingHtml(record)}
         ${window.rushSpend.html(record.spend)}
-        <p class="study-id">Record <code>${esc(record.study_id)}</code>${record.git_commit ? `, run by <a href="https://github.com/attdobi/RUSH/commit/${encodeURIComponent(record.git_commit)}" target="_blank" rel="noopener">code version <code>${esc(record.git_commit.slice(0, 7))}</code></a>` : ''}</p>
+        <p class="study-id">Record <code>${esc(record.study_id)}</code>${record.git_commit ? `, run by ${version(record.git_commit)}` : ''}${
+          (record.resumed || []).map((r) => (r.git_commit ? `, continued ${esc(clock(r.at))} by ${version(r.git_commit)}` : '')).join('')}</p>
       </div></details>`;
   }
+
+  const version = (commit) => `<a href="https://github.com/attdobi/RUSH/commit/${encodeURIComponent(commit)}" target="_blank" rel="noopener">code version <code>${esc(commit.slice(0, 7))}</code></a>`;
 
   function render() {
     const { studies = [], records = [] } = data || {};
