@@ -966,6 +966,8 @@
   // Rank only kept parent/child pairs. A gate can remeasure the parent on this
   // step's images, so p.from (not the previous plotted point) is the reference.
   // Raw judge scores need complete coverage of the same fixed validation set.
+  // An edit that improved one rate and left the other alone comes first. When there is none, the
+  // kept edits that gave up a little of one rate for the other are shown with both numbers.
   function largestGains(exp, cycles, steps) {
     const parents = new Map();
     let parentK = 0;
@@ -987,8 +989,11 @@
           !(p.n > 0) || p.n !== from.n || (n != null && p.n !== n))) continue;
       const recall = p.recall - from.recall;
       const fpr = from.fpr - p.fpr;
-      if (recall >= -eps && fpr >= -eps) pairs.push({ p, recall, fpr });
+      if (recall > eps || fpr > eps) pairs.push({ p, recall, fpr });
     }
+    const clean = pairs.filter(row => row.recall >= -eps && row.fpr >= -eps);
+    if (clean.length) pairs.splice(0, pairs.length, ...clean);
+    const size = v => Number((Math.abs(v) * 100).toPrecision(6));
     const gains = new Map();
     for (const metric of ['recall', 'fpr']) {
       const best = Math.max(0, ...pairs.map(row => row[metric]));
@@ -997,8 +1002,10 @@
         if (row[metric] <= eps || best - row[metric] > eps) continue;
         const k = row.p.c.k;
         if (!gains.has(k)) gains.set(k, { p: row.p, labels: [] });
-        const points = Number((row[metric] * 100).toPrecision(6));
+        const points = size(row[metric]);
         gains.get(k).labels.push(metric === 'recall' ? `Largest recall gain +${points} pp` : `Largest FPR drop −${points} pp`);
+        if (row.recall < -eps) gains.get(k).cost = `Recall −${size(row.recall)} pp`;
+        if (row.fpr < -eps) gains.get(k).cost = `FPR +${size(row.fpr)} pp`;
       }
     }
     return gains;
@@ -1020,8 +1027,8 @@
 
   function gainsHtml(a, cycles, gains, selectedK) {
     if (!gains.size) return cycles.some(c => c.k > 0 && c.status === 'accepted')
-      ? '<p>No comparable kept edit improved one rate without worsening the other.</p>' : '';
-    const buttons = [...gains.values()].map(({ p, labels }) => {
+      ? '<p>No kept edit with comparable readings improved recall or FPR on validation.</p>' : '';
+    const buttons = [...gains.values()].map(({ p, labels, cost }) => {
       const { c } = p;
       const { stackKs, groups, summary } = stepRules(c, cycles);
       const title = stackKs ? `Shared result for iterations ${stackKs.join(', ')}`
@@ -1030,9 +1037,12 @@
       return `<button type="button" data-story-step="${c.k}" aria-pressed="${c.k === selectedK}">
         <span>Iteration ${c.k} · ${a.esc(p.from.version)} → ${a.esc(p.version)}</span>
         ${labels.map(label => `<b>${a.esc(label)}</b>`).join('')}
+        ${cost ? `<span>${a.esc(cost)}</span>` : ''}
         <span>${a.esc(title)}</span></button>`;
     }).join('');
-    return `<p>These kept edits improved one validation rate without worsening the other. Changes are in percentage points (pp) from the previous policy. Select an edit to see its evidence.</p>${buttons}`;
+    const traded = [...gains.values()].some(({ cost }) => cost);
+    return `<p>${traded ? 'These kept edits improved one validation rate at some cost to the other, as shown.'
+      : 'These kept edits improved one validation rate without worsening the other.'} Changes are in percentage points (pp) from the previous policy. Select an edit to see its evidence.</p>${buttons}`;
   }
 
   // The band's half-widths for the picked cycle: the gate's recorded slack, else the what-if tolerance.

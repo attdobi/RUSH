@@ -12,13 +12,13 @@ const grown = (comparisons, extra = {}) => ({ study_id: 'study-2', title: 'Hidde
   steps: [{ title: 'Final', kind: 'final', area: 'MNIST_Digits', final: { primary_reader: luna, policies: [{ name: 'graph', learned: 1 }], ...comparisons }, ...extra }] });
 
 async function page(records) {
-  const line = { innerHTML: '', hidden: false }, top = { innerHTML: '', hidden: true };
+  const line = { innerHTML: '', hidden: false }, top = { innerHTML: '', hidden: true }, card = { innerHTML: '', hidden: true };
   const window = { rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushAreaQuery: (area) => `area=${area}`,
     rushStudies: Promise.resolve(records && { records }) };
-  const scope = { window, Intl, document: { getElementById: (id) => ({ introStanding: line, studyStanding: top }[id]) } };
+  const scope = { window, Intl, document: { getElementById: (id) => ({ introStanding: line, studyStanding: top, introNewest: card }[id]) } };
   for (const name of ['study-format.js', 'study-verdicts.js', 'standing.js']) runInNewContext(source(name), scope);
   await new Promise((resolve) => setImmediate(resolve));
-  return { line, top };
+  return { line, top, card };
 }
 
 test('the number to beat comes from the finished baseline, best single reader included', async () => {
@@ -76,11 +76,32 @@ test('a study with several rules is headed by its question and counts the rules 
   assert.equal((await page([two])).line.innerHTML, 'A learned graph beat the simple question on 2 of 2 rules, a learned tree on 1 of 2 rules in the newest test.');
 });
 
-test('a newer study of another dataset is named above the results of this one', async () => {
-  const other = grown({ verdicts: {} }, { area: 'Flagged_Digits' });
-  const { line, top } = await page([other, baseline]);
-  assert.match(top.innerHTML, /^<p[^>]*>Newest study, Dec 23, 2026: <a href="\?area=Flagged_Digits#findings">Hidden rule: can it be learned\?.*The number to beat/s);
-  assert.match(line.innerHTML, /No learned rule has beaten it yet/);
+test('the newest result of another dataset stands above this one, with the rule it learned', async () => {
+  const area = 'Flagged_Digits', group = 'Rule 1: flag 3, 5 and 8';
+  const other = grown({ verdicts: { 'graph against simple question': { verdict: 'better', n: 200, readings: 5, right_before: 99, right_after: 198 } } }, { area, group });
+  const [final] = other.steps;
+  other.steps = [{ title: 'Graph', kind: 'graph', area, group, growth: { kept: 1, learned: [{ text: 'Flag <3>, 5 and 8.' }] } },
+    { title: 'Graph', kind: 'graph', area, group: 'Rule 2', growth: { kept: 1, learned: [{ text: 'Not this one.' }] } }, final];
+  const { line, top, card } = await page([other, baseline]);
+  for (const html of [top.innerHTML, card.innerHTML]) {
+    assert.match(html, /^<article class="standing-newest">\s*<div class="sr-meta">Newest result · Dec 23, 2026<.*from 99 to 198 of 200 digits right<\/h2>/s);
+    assert.match(html, /What it learned, for rule 1: flag 3, 5 and 8<\/b>.*<q>Flag &lt;3&gt;, 5 and 8\.<\/q>/s);
+    assert.match(html, /<a href="\?area=Flagged_Digits#findings">See the whole result/);
+    assert.doesNotMatch(html, /Not this one/);
+  }
+  assert.match(top.innerHTML, /The number to beat/);
+  assert.match(line.innerHTML, /No learned rule has beaten it yet\..*Newest result \(.*\): <a href="\?area=Flagged_Digits#findings">A learned graph took/s);
+});
+
+test('a study shows its finished readings while it runs, with remarks, and older studies are folded', async () => {
+  const tree = { 'tree against simple question': { verdict: 'did not grow', why: 'the run kept no rule' } };
+  const now = { ...grown({ verdicts: tree }, { group: 'Rule 1', remarks: { tree: 'A reading <problem>.' } }), status: 'running' };
+  now.steps.push({ title: 'Final', kind: 'final', area: 'MNIST_Digits', group: 'Rule 2', status: 'waiting' });
+  const { top, card } = await page([now, { ...grown({ verdicts: tree }), study_id: 'study-0', status: 'stopped', started_at: '2026-12-21T20:00:00Z' }]);
+  assert.match(top.innerHTML, /Dec 23, 2026, still running<.*<h3>Rule 1<\/h3>.*A reading &lt;problem&gt;\./s);
+  assert.doesNotMatch(top.innerHTML, /Rule 2|standing-newest/, 'on its own page the newest result is not told twice');
+  assert.match(top.innerHTML, /<summary>Earlier study, Dec 21, 2026: Hidden rule.*stopped early/s);
+  assert.match(card.innerHTML, /No learned graph or tree beat the simple question/);
 });
 
 test('unfinished studies and a missing server leave both places empty', async () => {

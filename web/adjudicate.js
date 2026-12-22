@@ -54,6 +54,8 @@
 
   const state = {
     items: null,
+    every: [],             // the whole queue; items leaves out what only archived runs flagged
+    archived: false,
     heldOut: 0,            // flagged benchmark images, which stay out of review
     loaded: false,
     loadToken: 0,
@@ -358,8 +360,8 @@
       if (verdict === 'overturn') payload.new_label = newLabel;
       const res = await window.rushApiPostJson('/api/adjudication/review', payload);
       if (res?.queue?.items) {
-        state.items = res.queue.items;
-        setStatus(`${res.queue.n_open} open · ${state.items.length} total · recorded ${verdict}`);
+        fill(res.queue.items);
+        setStatus(`${queueSize()} · recorded ${verdict}`);
       } else {
         await loadQueue();
       }
@@ -369,6 +371,15 @@
       state.busy = null;
       render();
     }
+  }
+
+  function fill(items) {
+    state.every = items;
+    state.items = state.archived ? items : items.filter((it) => !it.archived);
+  }
+  function queueSize() {
+    const n = state.items.length, more = state.every.length - n;
+    return `${n} item${n === 1 ? '' : 's'} in the queue${more ? ` · ${more} more from archived runs` : ''}`;
   }
 
   async function loadQueue() {
@@ -396,12 +407,12 @@
       return;
     }
     if (token !== state.loadToken) return;
-    state.items = payload?.items || [];
+    fill(payload?.items || []);
     state.heldOut = payload?.n_benchmark_held_out || 0;
     state.loaded = true;
     state.expanded.clear();
     state.page = 0;
-    setStatus(`${state.items.length} items in the queue`);
+    setStatus(queueSize());
     render();
   }
 
@@ -650,6 +661,14 @@
     $('#adjudicateRefresh')?.addEventListener('click', () => loadQueue());
     $('#adjudicateHideResolved')?.addEventListener('change', (e) => {
       state.hideResolved = e.target.checked; state.page = 0; render();
+    });
+    $('#adjudicateArchived')?.addEventListener('change', (e) => {
+      state.archived = e.target.checked;
+      state.page = 0;
+      if (!state.loaded) return;
+      fill(state.every);
+      setStatus(queueSize());
+      render();
     });
     window.addEventListener('rush-api-catalog', () => { if (state.loaded) loadQueue(); });
     window.addEventListener('rush-view-changed', (event) => {

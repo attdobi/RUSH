@@ -51,20 +51,26 @@
   const grouped = (steps, html) => [...new Set(steps.map((s) => s.group || ''))].map((group) => html(group, steps.filter((s) => (s.group || '') === group))).join('');
 
   function studyHtml(study) {
-    const button = (word, resume) => `<button type="button" class="ui-btn${resume || !study.resume ? ' ui-btn--primary' : ''}" data-start-study="${esc(study.id)}"${
+    const button = (word, resume) => `<button type="button" class="ui-btn${resume || !(study.resume || done) ? ' ui-btn--primary' : ''}" data-start-study="${esc(study.id)}"${
       resume ? ` data-resume="${esc(resume)}"` : ''}${starting ? ' disabled' : ''}>${word}</button>`;
-    const start = `${study.resume ? 'Start again' : 'Start'}, about ${dollars(study.estimate_usd)}`;
-    const note = study.waits_for ? `This waits for ${esc(study.waits_for)}.`
+    const [newest] = (data.records || []).filter((r) => r.study === study.id);
+    const done = newest?.status === 'completed', now = newest?.status === 'running';
+    const start = `${done ? 'Run again' : study.resume ? 'Start again' : 'Start'}, about ${dollars(study.estimate_usd)}`;
+    const wait = study.waits_for ? `This waits for ${esc(study.waits_for)}.`
       : !study.ready ? 'The images for this study are not on this server yet.'
       : data.running ? 'A run is in progress. This can start when it ends.'
         : data.day.reached ? 'Today’s limit is reached. This can start after midnight.' : '';
+    // What happened to the study comes before what keeps it from starting again.
+    const see = now || done ? `<button type="button" class="ui-btn" data-see-record="${esc(newest.study_id)}">${now ? 'Follow it' : 'See the results'}</button>` : '';
+    const note = now ? 'This study is running.' : done ? `Finished, started ${esc(day(newest.started_at))}.` : wait;
+    const again = wait ? '' : button(start);
     return `<article class="study-card" data-study="${esc(study.id)}">
       <div><h3>${esc(study.title)}</h3><p>${esc(study.asks)}</p>
         <details><summary data-keep="steps">${plural(study.steps.length, 'step')}</summary>${grouped(study.steps, (group, steps) => `${
           group ? `<p>${esc(group)}</p>` : ''}<ol>${steps.map((step) => `<li>${esc(step.title)}</li>`).join('')}</ol>`)}</details></div>
       <div class="study-start">
         ${study.resume ? '<p>The last run stopped early. Its finished steps keep their results.</p>' : ''}
-        ${note ? `<p>${note}</p>` : `${study.resume ? button('Continue', study.resume) : ''}${button(start)}`}
+        ${note ? `<p>${note}</p>` : ''}${see}${again && study.resume ? button('Continue', study.resume) : ''}${again}
       </div></article>`;
   }
 
@@ -123,8 +129,9 @@
 
   function recordHtml(record, at) {
     const running = record.status === 'running';
-    const step = record.steps.findIndex((s) => s.status === 'running');
-    const state = running ? `Running, step ${Math.max(0, step) + 1} of ${record.steps.length}`
+    // Steps that don't need each other can run at once.
+    const now = record.steps.flatMap((s, i) => (s.status === 'running' ? [i + 1] : []));
+    const state = running ? `Running, ${now.length > 1 ? `steps ${now.slice(0, -1).join(', ')} and ${now.at(-1)}` : `step ${now[0] || 1}`} of ${record.steps.length}`
       : record.status === 'completed' ? 'Finished' : STOPPED[record.stop_reason] || 'Stopped';
     return `<details class="study-record" data-study="${esc(record.study_id)}"${running || at === 0 ? ' open' : ''}>
       <summary data-keep="record"><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
@@ -226,6 +233,12 @@
     const on = (name) => event.target.closest(`[data-${name}]`);
     const study = on('start-study'), answers = on('reading');
     if (study) start(study.dataset.startStudy, study.dataset.resume);
+    else if (on('see-record')) {
+      const record = [...host.querySelectorAll('.study-record')].find((el) => el.dataset.study === on('see-record').dataset.seeRecord);
+      record.open = true;
+      record.scrollIntoView({ block: 'start' });
+      record.querySelector('summary').focus({ preventScroll: true });
+    }
     else if (on('cancel-study')) cancel();
     else if (answers) openReading(answers.dataset);
     else if (on('reading-every')) { Object.assign(reading, { every: !reading.every, shown: PAGE }); render(); }

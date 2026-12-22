@@ -184,6 +184,34 @@ def test_a_running_growth_step_says_how_far_it_is(web_server, plans, tmp_path, m
     assert progress() is None
     run("texp-20261222T211201-bbbbbb", "MNIST_Digits", 7, current_tree={"max_depth": 2}, grown_tree={"max_depth": 5})
     assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "of": 20, "depth": 5}
+    # Steps can run at once, so a study may name each one's run.
+    run("texp-20261222T211202-cccccc", "MNIST_Digits", 3)
+    _record(tmp_path, 1, status="running", stop_reason=None, steps=[step | {"run_id": "texp-20261222T211201-bbbbbb"}])
+    assert progress()["id"] == "texp-20261222T211201-bbbbbb"
+
+
+def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
+    agreed = studies._agreed()
+    monkeypatch.setattr(studies, "_agreed", lambda: agreed | {"remarks": {"texp-1": "It misread the question."}})
+    chosen = lambda text: {"question": text, "label": "yes"}
+    for folder, run, cycles in (
+            ("experiments", "exp-1", [{"k": 0}, {"k": 1, "learned": [
+                {"title": "Shape", "rule": "Flag a closed loop.", "accepted": True}, {"rule": "Flag thin ink.", "accepted": False}]}]),
+            ("tree-experiments", "texp-1", [{"k": 1, "splits": [{"status": "rejected_gate", "chosen": chosen("Is it thin?")}]}]),
+            ("tree-experiments", "texp-2", [{"k": 1, "splits": [{"status": "accepted", "chosen": chosen("Is it round?")}]}])):
+        (tmp_path / "data" / folder / run).mkdir(parents=True)
+        (tmp_path / "data" / folder / run / "experiment.json").write_text(json.dumps(dict(experiment_id=run, cycles=cycles)))
+    grow = lambda kind, run, group, kept: dict(title="Grow", kind=kind, area="Flagged_Digits", group=group, status="completed",
+                                               records=[{"kind": kind, "id": run}], growth={"steps": 1, "kept": kept})
+    read = lambda group: dict(title="Read", kind="final", area="Flagged_Digits", group=group, status="waiting", records=[])
+    _record(tmp_path, 1, steps=[grow("graph", "exp-1", "Rule 1", 1), grow("tree", "texp-1", "Rule 1", 0), read("Rule 1"),
+                                grow("tree", "texp-2", "Rule 2", 1), read("Rule 2")])
+    graph, tree, final, second, other = _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"]
+    assert graph["growth"]["learned"] == [{"k": 1, "title": "Shape", "text": "Flag a closed loop."}]
+    assert second["growth"]["learned"] == [{"k": 1, "text": "Is it round?"}]
+    assert "learned" not in tree["growth"]
+    assert tree["remarks"] == final["remarks"] == {"tree": "It misread the question."}
+    assert "remarks" not in second and "remarks" not in other
 
 
 def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, plans, tmp_path):  # noqa: F811

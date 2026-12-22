@@ -2124,7 +2124,8 @@ async function rushApiLoadCatalog() {
   window.RUSH_API.catalog = {
     runs: filterRunsForActiveDemo(Array.isArray(runsPayload.runs) ? runsPayload.runs : []),
     policyVersions: versions,
-    currentPolicyVersion: versionsPayload.current || versions[0]?.version || activeDemo().policyGraph?.version || ''
+    currentPolicyVersion: versionsPayload.current || versions[0]?.version || activeDemo().policyGraph?.version || '',
+    opensOnPolicyVersion: versionsPayload.opens_on || ''
   };
   window.dispatchEvent(new CustomEvent('rush-api-catalog', { detail: window.RUSH_API.catalog }));
   return window.RUSH_API.catalog;

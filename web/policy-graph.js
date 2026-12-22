@@ -40,6 +40,10 @@
   let currentVersion = '';
   let currentFocus = null;
   let availableVersions = [];
+  // Where the versions came from, as the server read it from the runs: `archived` ones go back to
+  // the graph written by hand, and `grewFrom` names the version that each one was grown from.
+  let archived = new Set();
+  let grewFrom = {};
   let view = null;
   let loadToken = 0;
   let measureContext = null;
@@ -286,10 +290,18 @@
       updatePlayButton();
       return;
     }
-    select.innerHTML = list.map(version => rushApiOptionHtml(version, version, version === selected)).join('');
+    const options = versions => versions.map(version => rushApiOptionHtml(version, version, version === selected)).join('');
+    const old = list.filter(version => archived.has(version));
+    select.innerHTML = options(list.filter(version => !archived.has(version)))
+      + (old.length ? `<optgroup label="Archive, from the hand-written graph">${options(old)}</optgroup>` : '');
     select.value = selected || list[list.length - 1];
     updateVersionStepper(select.value);
     updatePlayButton();
+  }
+
+  // The versions that belong with this one: an archived version steps through the archive only.
+  function versionsWith(version) {
+    return availableVersions.filter(other => other && archived.has(other) === archived.has(version));
   }
 
   // The run record is authoritative. A version number can also come from
@@ -417,10 +429,11 @@
     const select = qs('#policyGraphVersion');
     if (!select || !availableVersions.length) return;
     const current = select.value || currentVersion || availableVersions[availableVersions.length - 1];
-    const index = Math.max(0, availableVersions.indexOf(current));
+    const list = versionsWith(current);
+    const index = Math.max(0, list.indexOf(current));
     const nextIndex = index + delta;
-    if (nextIndex < 0 || nextIndex >= availableVersions.length) return;
-    select.value = availableVersions[nextIndex];
+    if (nextIndex < 0 || nextIndex >= list.length) return;
+    select.value = list[nextIndex];
     select.dispatchEvent(new Event('change', { bubbles: true }));
     updateVersionStepper(select.value);
   }
@@ -432,8 +445,8 @@
     const prev = qs('#policyGraphPrevVersion');
     const next = qs('#policyGraphNextVersion');
     const note = qs('#policyGraphNextNote');
-    const list = availableVersions.filter(Boolean);
-    const current = selected || qs('#policyGraphVersion')?.value || currentVersion || list[list.length - 1] || '';
+    const current = selected || qs('#policyGraphVersion')?.value || currentVersion || availableVersions[availableVersions.length - 1] || '';
+    const list = versionsWith(current);
     const index = list.indexOf(current);
     const hasPrevious = index > 0;
     const hasNext = index >= 0 && index < list.length - 1;
@@ -476,7 +489,9 @@
       const payload = await rushApiGetJson(`/api/policy/versions?area=${encodeURIComponent(area)}`);
       const versions = Array.isArray(payload.versions) ? payload.versions : [];
       const current = payload.current || versions[versions.length - 1]?.version || versions[versions.length - 1] || fallbackVersion;
-      return { versions: versions.length ? versions : [fallbackVersion], current };
+      archived = new Set(payload.archived || []);
+      grewFrom = payload.grew_from || {};
+      return { versions: versions.length ? versions : [fallbackVersion], current, opensOn: payload.opens_on || current };
     } catch (error) {
       return { versions: [fallbackVersion], current: fallbackVersion };
     }
@@ -785,6 +800,12 @@
   }
 
   function baselineFor(version) {
+    // A version that a run made is compared with the one it was grown from. The number before it
+    // can belong to another run.
+    if (grewFrom[version]) {
+      const memo = versionMemo.get(memoKey(grewFrom[version]));
+      return memo ? { version: grewFrom[version], ...memo } : null;
+    }
     const index = availableVersions.indexOf(version);
     for (let i = index - 1; i >= 0; i -= 1) {
       const memo = versionMemo.get(memoKey(availableVersions[i]));
@@ -1486,7 +1507,7 @@
 
   function playList() {
     const select = qs('#policyGraphVersion');
-    return lineageFor(select?.value || currentVersion)?.versions || availableVersions.filter(Boolean);
+    return lineageFor(select?.value || currentVersion)?.versions || versionsWith(select?.value || currentVersion);
   }
 
   function nodeAria(node, model) {
@@ -2059,6 +2080,7 @@
     get version() { return currentVersion; },
     get focus() { return currentFocus; },
     get versions() { return availableVersions.slice(); },
+    isArchived: version => archived.has(version),
     get view() { return view; },
     area: policyGraphArea,
     offline: demoUsesLocalPolicyGraph,
@@ -2333,16 +2355,16 @@
     }
     const versionPayload = await loadPolicyVersionsForArea();
     // The field starts empty, so a value here was set while the list loaded: the picked run's
-    // version (the Run page follows it). Keep it, or the graph opens on the newest version
-    // while the run's ledger names an older one.
+    // version (the Run page follows it). Keep it, or the graph opens on another version than the
+    // run's ledger names. Otherwise it opens on what the newest run from the bare question ended with.
     const early = qs('#policyGraphVersion')?.value || '';
     catalogLatest = catalogLatest || versionPayload.current || '';
-    populateVersions(versionPayload.versions, early || versionPayload.current);
+    populateVersions(versionPayload.versions, early || versionPayload.opensOn);
     if (window.RUSH_API?.catalog) {
       window.RUSH_API.catalog.policyVersions = versionPayload.versions;
       window.RUSH_API.catalog.currentPolicyVersion = versionPayload.current;
     }
-    const selected = qs('#policyGraphVersion')?.value || versionPayload.current || '';
+    const selected = qs('#policyGraphVersion')?.value || versionPayload.opensOn || '';
     qs('#policyGraphVersion')?.addEventListener('change', event => loadGraph(event.target.value));
     await loadGraph(selected);
   }
@@ -2356,9 +2378,10 @@
     // Move to a new newest version only from the newest one, or from nothing. A version picked
     // on purpose (a run's version, a ledger link, the field) stays on show.
     const shown = qs('#policyGraphVersion')?.value || currentVersion || '';
-    const onNewest = !shown || shown === catalogLatest;
+    const onNewest = shown === catalogLatest;
     if (latest) catalogLatest = latest;
-    if (latest && latest !== currentVersion && onNewest) loadGraph(latest);
+    const next = shown ? latest : event.detail?.opensOnPolicyVersion || latest;
+    if (next && next !== currentVersion && (!shown || onNewest)) loadGraph(next);
   });
   window.addEventListener('rush-policy-accepted', event => {
     const files = [

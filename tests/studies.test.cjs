@@ -92,6 +92,17 @@ test('closing the password dialog spends nothing', async () => {
   assert.equal(posts.length, 0);
 });
 
+test('a study that ran says so, and running it again comes second to its results', async () => {
+  const finished = { ...record, status: 'completed', stop_reason: null };
+  const running = { ...finished, status: 'running', steps: ['completed', 'running', 'running', 'waiting'].map((status) => ({ title: 'Read', status })) };
+  const { host } = await page({ running: false, studies: [study], records: [finished] });
+  assert.match(host.innerHTML, /Finished, started Dec 22, 2026\..*data-see-record="study-1">See the results<.*class="ui-btn" data-start-study="one">Run again, about \$2\.50</s);
+  const { host: busy } = await page({ running: true, studies: [study, { ...study, id: 'two' }], records: [running] });
+  assert.match(busy.innerHTML, /This study is running\..*data-see-record="study-1">Follow it<.*A run is in progress/s);
+  assert.match(busy.innerHTML, /Running, steps 2 and 3 of 4/);
+  assert.doesNotMatch(busy.innerHTML, /data-start-study/);
+});
+
 test('no start button while a run is in progress or before the images are there', async () => {
   for (const [answer, words] of [
     [{ running: false, studies: [{ ...study, waits_for: 'the review' }], records: [] }, /This waits for the review\./],

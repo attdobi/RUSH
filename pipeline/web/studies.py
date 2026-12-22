@@ -21,6 +21,7 @@ from .run_spend import run_spend
 _STUDY_ID = re.compile(r"study-\d{8}T\d{6}-[0-9a-f]{6}")
 # The worker starts no step with less than this left for the day.
 _MIN_LEFT_USD = 0.05
+_RUN_FOLDERS = {"graph": ("experiments", "exp"), "tree": ("tree-experiments", "texp")}
 _FIRST_RUN = datetime(2026, 1, 1, tzinfo=timezone.utc)
 # What a direct reading shows. Everything else in its files stays private.
 _READING_FIELDS = (
@@ -32,11 +33,15 @@ _ANSWER_FIELDS = ("image_id", "truth", "confidence", "probabilities", "input_tok
                   "latency_ms", "at")
 
 
-def definitions() -> list[dict[str, Any]]:
+def _agreed() -> dict[str, Any]:
     path = Path(run_registry.EXPERIMENT_DRIVER).with_name("studies.json")
     if not path.is_absolute():
         path = Path(__file__).resolve().parents[2] / path
-    return json.loads(path.read_text(encoding="utf-8"))["studies"]
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def definitions() -> list[dict[str, Any]]:
+    return _agreed()["studies"]
 
 
 def ready(study: dict[str, Any]) -> bool:
@@ -126,12 +131,18 @@ def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
 
 def _progress(repo_root: Path, step: dict[str, Any]) -> dict[str, Any] | None:
     """How far the growth of a running step is. The study lists the run itself once it is done."""
-    folder, prefix = {"graph": ("experiments", "exp"), "tree": ("tree-experiments", "texp")}[step["kind"]]
+    folder, prefix = _RUN_FOLDERS[step["kind"]]
+    if step.get("run_id"):
+        return _far(_json(repo_root / "data" / folder / str(step["run_id"]) / "experiment.json"), step)
+    # Older studies did not name the run while it was going.
     since = re.sub(r"\D", "", step["started_at"])[:14]
     named = [(re.fullmatch(prefix + r"-(\d{8})T(\d{6})-[0-9a-f]+", path.name), path)
              for path in (repo_root / "data" / folder).glob(prefix + "-*")]
     started = [(match[1] + match[2], path) for match, path in named if match and match[1] + match[2] >= since]
-    run = _json(max(started)[1] / "experiment.json") if started else {}
+    return _far(_json(max(started)[1] / "experiment.json") if started else {}, step)
+
+
+def _far(run: dict[str, Any], step: dict[str, Any]) -> dict[str, Any] | None:
     if not run.get("cycles") or run.get("area") != step["area"]:
         return None
     tree = run.get("grown_tree") or run.get("current_tree") or {}
@@ -139,9 +150,40 @@ def _progress(repo_root: Path, step: dict[str, Any]) -> dict[str, Any] | None:
             "of": run["k_max"], "depth": tree.get("max_depth")}
 
 
+@lru_cache(maxsize=64)
+def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
+    """What a run learned and kept, in its own words: a graph's rules or a tree's questions."""
+    out = []
+    for cycle in _json(path).get("cycles") or []:
+        out += [{"k": cycle["k"], "title": item.get("title"), "text": item["rule"]}
+                for item in cycle.get("learned") or [] if item.get("accepted") and item.get("rule")]
+        out += [{"k": cycle["k"], "text": split["chosen"]["question"]}
+                for split in cycle.get("splits") or [] if split["status"] == "accepted" and split.get("chosen")]
+    return out
+
+
+def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[str, str]) -> None:
+    """Add what each graph or tree learned, and the remark written about its run after it ended.
+    The remark also stands beside the final reading of the same rule."""
+    said: dict[Any, dict[str, str]] = {}
+    for step in steps:
+        about = said.setdefault((step.get("area"), step.get("group")), {})
+        if step["kind"] in _RUN_FOLDERS:
+            run = next((item["id"] for item in step["records"] if item["kind"] == step["kind"]), None)
+            path = repo_root / "data" / _RUN_FOLDERS[step["kind"]][0] / str(run) / "experiment.json"
+            if (step.get("growth") or {}).get("kept") and path.is_file():
+                step["growth"]["learned"] = _kept_words(path, path.stat().st_mtime_ns)
+            if run in remarks:
+                about[step["kind"]] = remarks[run]
+        if about and step["kind"] in (*_RUN_FOLDERS, "final"):
+            step["remarks"] = about
+
+
 def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     running = _running(registry)
     found = records(repo_root, running=running)
+    for state in found:
+        _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
     for step in (step for state in found if state["status"] == "running" for step in state["steps"]):
         if step["status"] == "running" and step["kind"] in ("graph", "tree"):
             step["progress"] = _progress(Path(repo_root), step)

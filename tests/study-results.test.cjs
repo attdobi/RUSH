@@ -7,13 +7,13 @@ const {join}=require('node:path');
 const read=file=>readFileSync(join(__dirname,'..','web',file),'utf8');
 const study=name=>JSON.parse(read(name+'.json'));
 async function render(demo, alter=()=>{}) {
-  const extra={innerHTML:''}, review={innerHTML:''};
+  const extra={innerHTML:''}, review={innerHTML:''}, archived={innerHTML:''};
   const host={innerHTML:'',dataset:{},querySelector:s=>s==='#srExtra'?extra:review};
   const requests=[];
   runInNewContext(read('study-results.js'),{
     URL,location:{hash:''},window:{rushActiveDemo:()=>({id:demo})},
     document:{currentScript:{src:'https://example.test/web/study-results.js?v=rev'},
-      getElementById:id=>id==='studyResults'?host:null},
+      getElementById:id=>({studyResults:host,archivedPrompts:archived})[id]||null},
     fetch:async (url,options)=>{
       const path=new URL(url);
       requests.push([path.origin,path.pathname,path.search,options.mode,options.method||'GET']);
@@ -23,11 +23,11 @@ async function render(demo, alter=()=>{}) {
     }
   });
   await new Promise(resolve=>setImmediate(resolve));
-  return {host,extra,requests,review};
+  return {host,extra,requests,review,archived};
 }
 
 test('GenAI separates retained score, paired gate, training and prompt checks',async()=>{
-  const {host,extra,requests}=await render('genai');
+  const {host,extra,requests,archived}=await render('genai');
   assert.equal(host.dataset.ready,'true');
   assert.match(host.innerHTML,/195<\/strong> \/ 200/);
   assert.equal(host.innerHTML.match(/<i class="sr-ok"/g).length,195);
@@ -35,19 +35,20 @@ test('GenAI separates retained score, paired gate, training and prompt checks',a
   assert.equal(host.innerHTML.match(/<i class="sr-flag"/g).length,3);
   for (const text of ['195 → 193','98% → 93%','3% → 0%','4 fixed · 6 newly wrong',
     '193 → 190','3 fixed · 6 newly wrong','9</b> drafts','0</b> kept']) assert.ok(host.innerHTML.includes(text),text);
-  assert.match(extra.innerHTML,/39% to 78%/);
-  assert.match(extra.innerHTML,/from 1 to 3/);
+  // The prompt test used the hand-written graph, so it stands in the archive.
+  assert.match(archived.innerHTML,/39% to 78%.*from 1 to 3/s);
+  assert.doesNotMatch(extra.innerHTML,/39% to 78%/);
   assert.match(extra.innerHTML,/164\/200.*127.*177.*100/);
   assert.deepEqual(requests,['cold-expanded','training-impact','tree-study','luna-audit'].map(name=>
     ['https://example.test','/web/'+name+'.json','?v=rev','same-origin','GET']));
 });
 
 test('MNIST uses separate rechecks, panel ties and no GenAI comparisons',async()=>{
-  const {host,extra,requests}=await render('mnist');
+  const {host,extra,requests,archived}=await render('mnist');
   assert.equal(host.dataset.ready,'true');
   for (const text of ['194</strong> / 200','4 wrong digits','2 ties','195 → 197','194 → 192',
     '195 → 194','0.222% → 0.167%','Ties 1 → 3','8</b> drafts']) assert.ok(host.innerHTML.includes(text),text);
-  assert.equal(extra.innerHTML,'');
+  assert.equal(extra.innerHTML+archived.innerHTML,'');
   assert.equal(requests.length,2);
   assert.match(requests[0][1],/digit-expanded/);
 });

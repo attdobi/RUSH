@@ -100,6 +100,24 @@ test('names and models are escaped', () => {
   assert.doesNotMatch(html, /<img|<b><\/b>/);
 });
 
+test('a run in progress or cut short does not read as finished', async () => {
+  const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };
+  let ready;
+  const run = (n, status) => ({ experiment_id: `exp-20261222T00000${n}-abcdef`, run_number: 90 + n, area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z', status, cycles_done: 3, k_max: 5, batch_n: 40, base_version: 'v0.0' });
+  const tree = (n, status) => ({ experiment_id: `texp-20261222T00000${n}-abcdef`, run_number: 90 + n, kind: 'decision_tree', area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z', status, cycles_done: 3, k_max: 5, batch_n: 40 });
+  const answers = { '/api/experiments': [run(1, 'running'), run(2, 'stopped'), run(3, 'completed')], '/api/tree-experiments': [tree(4, 'open'), tree(5, 'stopped_budget'), tree(6, 'completed')] };
+  const window = { rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }), rushAreaQuery: (area) => `area=${area}`,
+    rushApiGetJson: async (path) => ({ experiments: Object.entries(answers).find(([at]) => path.startsWith(at))?.[1] || [] }),
+    rushApiOnReady: (start) => { ready = start; }, rushSpend: spend(), rushStudies: Promise.resolve(null) };
+  const document = { currentScript: { src: 'https://site.test/study-runs.js?v=1' }, getElementById: () => host, querySelectorAll: () => [] };
+  runInNewContext(readFileSync(web('study-runs.js'), 'utf8'), { window, document, URL, fetch: async () => ({ ok: true, json: async () => ({ ...list, runs: [], trees: [] }) }) });
+  await window.rushStudyRuns;
+  await ready();
+  const rows = host.innerHTML.split('<details').slice(1);
+  assert.deepEqual(rows.map((html) => /Still running|Stopped after/.exec(html)?.[0] || ''), ['Still running', 'Stopped after', '', 'Still running', 'Stopped after', '']);
+  rows.filter((html) => /Still running/.test(html)).forEach((html) => assert.doesNotMatch(html, /Kept no/));
+});
+
 test('the run pickers say where runs without a full record are', async () => {
   const note = { hidden: true, innerHTML: '' };
   const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };

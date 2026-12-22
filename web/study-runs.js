@@ -35,13 +35,16 @@
       link: run.section ? `<a href="${esc(run.section)}">See this study →</a>` : ''
     };
   }
+  // How far a run got. A tree run's status also says what stopped it, such as "stopped_budget".
+  const running = (e) => ['running', 'open'].includes(e.status);
+  const progress = (e, done) => (running(e) ? `Still running, ${done} so far` : /^(stopped|failed)/.test(e.status) ? `Stopped after ${done}` : done);
   function archivedRow(e) {
     const steps = e.cycles_done ?? 0;
     return {
       id: e.experiment_id, name: picker()?.runName?.(e) || `Run #${e.run_number}`, started: e.started_at, cost: e.cost_usd_total,
       setup: e.k_max === 0 ? `Starting policy only, ${e.base_version}`
-        : `${e.status === 'stopped' ? 'Stopped after ' : ''}${plural(steps, 'step')}, ${e.batch_n ?? '—'} training images each, from ${e.base_version}`,
-      result: '', kept: e.accepted ?? 0, trained: e.k_max !== 0, spend: null, record: '/api/experiments/',
+        : `${progress(e, plural(steps, 'step'))}, ${e.batch_n ?? '—'} training images each, from ${e.base_version}`,
+      result: '', kept: e.accepted ?? 0, trained: e.k_max !== 0 && !running(e), spend: null, record: '/api/experiments/',
       link: `<button type="button" class="ui-btn" data-open-run="${esc(e.experiment_id)}">Open the full record</button>`
     };
   }
@@ -59,9 +62,9 @@
     const rounds = e.cycles_done ?? e.k_max;
     return {
       id, name: forest ? 'Tree forest' : 'Tree run', started: e.started_at, cost: e.cost_usd_total,
-      setup: forest ? `${plural(e.n_trees, 'tree')} grown apart, then merged`
-        : `${plural(rounds ?? 0, 'round')}${e.batch_n ? `, ${e.batch_n} training images each` : ''}`,
-      result: '', kept: e.n_accepted ?? 0, trained: !forest, keptWord: 'split', spend: null,
+      setup: forest ? `${running(e) ? 'Still running, ' : ''}${plural(e.n_trees, 'tree')} grown apart, then merged`
+        : `${progress(e, plural(rounds ?? 0, 'round'))}${e.batch_n ? `, ${e.batch_n} training images each` : ''}`,
+      result: '', kept: e.n_accepted ?? 0, trained: !forest && !running(e), keptWord: 'split', spend: null,
       record: `/api/tree-${forest ? 'forests' : 'experiments'}/`,
       link: `<a href="?${esc(window.rushAreaQuery(area))}&amp;tree=${encodeURIComponent(id)}#policy-tree">Open in the tree view →</a>`
     };

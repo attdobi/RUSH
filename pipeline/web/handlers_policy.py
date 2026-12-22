@@ -29,6 +29,7 @@ from pipeline.policy_diff import (
     seed_cold_start_proposal,
 )
 from pipeline.policy_iterator import strip_leading_markers
+from pipeline.web import policy_origins
 from pipeline.web.demo_area import (
     DEFAULT_POLICY_AREA,
     FLAG_POLICY_AREA,
@@ -483,7 +484,9 @@ def handle_policy_graph(
 def handle_policy_versions(repo_root: Path | str, area: str | None = None) -> tuple[int, dict[str, Any]]:
     try:
         domain = normalize_policy_area(area)
-        return 200, list_policy_versions(repo_root=repo_root, domain=domain)
+        payload = list_policy_versions(repo_root=repo_root, domain=domain)
+        versions = [item["version"] for item in payload["versions"]]
+        return 200, {**payload, **policy_origins.origins(repo_root, domain, versions)}
     except ValueError as exc:
         return _bad_request(exc)
     except Exception as exc:  # noqa: BLE001 - surface to local web UI

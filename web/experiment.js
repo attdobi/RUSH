@@ -118,14 +118,15 @@
       if (button && button.isConnected && document.activeElement !== button) button.focus({ preventScroll: true });
     }
     function route() {
-      const anchor = location.hash.slice(1);
+      // The archive took the place of the benchmark page, whose address still works.
+      const anchor = location.hash === '#archive' ? 'benchmarks' : location.hash.slice(1);
       const inArchive = ['rule-study','kg-growth','focused-batches','findings-versus'].includes(anchor) ||
         Boolean(anchor && document.getElementById(anchor)?.closest('#historicalFindings'));
       const inStudy = ['studyNotes','treeReportMount','treeStudy','briefStudy','coldGraph','studyResults','evidenceReview'].includes(anchor);
       if (inArchive) $('#historicalFindings').open=true;
       if (inStudy && !['studyResults','evidenceReview'].includes(anchor)) $('#studyNotes').open=true;
       const view = !anchor || anchor.startsWith('about-') ? 'about' :
-        (inStudy || inArchive) ? 'findings' :
+        inStudy ? 'findings' : inArchive ? 'benchmarks' :
         (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
       applyView(view);
       if (!anchor || VIEWS.includes(anchor)) window.scrollTo({ top: 0, behavior: 'instant' });
@@ -136,10 +137,11 @@
       keepFocus();
     }
     const go = (view, button) => {
+      const address = view === 'benchmarks' ? 'archive' : view;
       refocus = button && document.activeElement === button ? button : null;
-      if (location.hash === '#' + view) route();
+      if (location.hash === '#' + address) route();
       else {
-        location.hash = view;
+        location.hash = address;
         if (refocus) refocus.focus({ preventScroll: true });
       }
     };
@@ -153,7 +155,7 @@
     window.addEventListener('hashchange', route);
     // A fragment matching the section's ID can otherwise hide the navigation.
     window.addEventListener('load', () => {
-      if (VIEWS.includes(location.hash.slice(1))) window.scrollTo({ top: 0, behavior: 'instant' });
+      if ([...VIEWS, 'archive'].includes(location.hash.slice(1))) window.scrollTo({ top: 0, behavior: 'instant' });
     });
   }
 
@@ -826,12 +828,10 @@
     return `${runName(e)} · ${day}${time} · ${STATUS_WORD[e.status] || e.status || '—'}${e.dry_run ? ' · dry run' : ''}`;
   }
   function runOptionsHtml(list, escape = esc) {
-    const option = (e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`;
-    const recent = list.filter((e) => !isOldRun(e));
-    const older = list.filter(isOldRun);
-    if (!older.length) return recent.map(option).join('');
-    return (recent.length ? `<optgroup label="Last ${OLD_RUN_DAYS} days">${recent.map(option).join('')}</optgroup>` : '')
-      + `<optgroup label="Older runs">${older.map(option).join('')}</optgroup>`;
+    const options = (runs) => runs.map((e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`).join('');
+    const old = list.filter((e) => e.archived);
+    return options(list.filter((e) => !e.archived))
+      + (old.length ? `<optgroup label="Archive, from the hand-written graph">${options(old)}</optgroup>` : '');
   }
   const cycleName = (k) => (Number(k) === 0 ? 'Start' : `Iteration ${k}`);
 
@@ -3838,7 +3838,8 @@
       const unchanged = selected?.current_version === version && selected.base_version === version;
       const status = unchanged ? `${esc(runName(selected))} kept no edits${selected.status === 'running' ? ' yet' : ''}`
         : `Used to start ${startOf} ${startOf === 1 ? 'run' : 'runs'}`;
-      html = `<span class="ui-chip">${version === 'v0.1' ? 'Round one' : 'Start'} ${esc(version)}</span><span>${status}.</span>`;
+      html = `<span class="ui-chip">${version === 'v0.1' ? 'Round one' : 'Start'} ${esc(version)}</span><span>${
+        version === 'v0.0' ? 'The question alone, with no rules yet. ' : ''}${status}.</span>`;
     } else {
       html = `<span class="ui-chip">No run record</span><span>The source of ${esc(version)} is unknown.</span>`;
     }

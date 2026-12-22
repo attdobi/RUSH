@@ -83,11 +83,24 @@ test('shared outcomes for stacked drafts and multiple rules never single out a w
 test('no winners for an empty run, flat rates, missing parents or unusable gate records', () => {
   const c = accepted(1, .7, .02, .8, .02);
   assert.equal(trace([base]).html, '');
-  assert.match(trace([base, accepted(1, .7, .02, .7, .02)]).html, /No comparable kept edit/);
+  assert.match(trace([base, accepted(1, .7, .02, .7, .02)]).html, /No kept edit with comparable readings improved/);
   assert.deepEqual(trace([base, { ...c, generator_before: 'MD.v7.3' }]).keys, []);
   assert.deepEqual(trace([base, { ...c, gate: null }, accepted(2, .8, .02, .9, .02)]).keys, []);
   assert.deepEqual(trace([base, accepted(1, .7, .02, 1.1, .02)]).keys, []);
   assert.deepEqual(trace([base, { ...c, gate: { ...c.gate, comparison: { n_common: 0 } } }]).keys, []);
+});
+
+test('a kept edit that gave up a little of one rate shows its gain with that cost', () => {
+  // The hidden-rule graph: recall from 1 to 100%, one more digit wrongly flagged.
+  const { keys, html } = trace([base, accepted(1, .01, .02, 1, .03)]);
+  assert.deepEqual(keys, [1]);
+  assert.match(html, /Largest recall gain \+99 pp/);
+  assert.match(html, /<span>FPR \+1 pp<\/span>/);
+  assert.match(html, /at some cost to the other, as shown/);
+  assert.doesNotMatch(html, /No kept edit/);
+  // The other way round, and an edit without a cost stands before one with it.
+  assert.match(trace([base, accepted(1, .80, .06, .79, .01)]).html, /Largest FPR drop −5 pp[\s\S]*Recall −1 pp/);
+  assert.deepEqual(trace([base, accepted(1, .7, .02, .9, .03), accepted(2, .9, .03, .91, .03)]).keys, [2]);
 });
 
 test('judge view requires a common, complete fixed validation set and uses the positive class', () => {

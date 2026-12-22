@@ -609,7 +609,7 @@
       <button type="button" data-view-link="findings" aria-pressed="false">Findings</button>
       <button type="button" data-view-link="summary" aria-pressed="false">Summary</button>
       <button type="button" data-view-link="adjudicate" aria-pressed="false">Review</button>
-      <button type="button" data-view-link="benchmarks" aria-pressed="false">Benchmarks</button>
+      <button type="button" data-view-link="benchmarks" aria-pressed="false">Archive</button>
     </nav>
     <section id="findings" data-view="findings" class="section api-section findings" aria-labelledby="findings-title">
       <div id="studyStanding" hidden></div>
@@ -618,10 +618,6 @@
         <summary>Study notes and run records</summary>
         <section id="coldGraph" aria-label="Learning a graph from scratch"></section>
         <div id="treeReportMount"></div>
-      </details>
-      <details id="historicalFindings" class="results-folder">
-        <summary>Earlier experiments and comparisons</summary>
-        <div id="findingsContent"></div>
       </details>
     </section>
     <section id="summary" data-view="summary" class="section api-section">
@@ -657,6 +653,7 @@
       <div class="run-controls results-toolbar" aria-label="Adjudication controls">
         <p class="hint adjudicate-action-hint">Select Review to inspect votes and decide on a label. Open an image to see its full record.</p>
         <label class="checkbox-label"><input id="adjudicateHideResolved" type="checkbox" /> Hide resolved</label>
+        <label class="checkbox-label"><input id="adjudicateArchived" type="checkbox" /> Include archived runs</label>
         <button id="adjudicateRefresh" type="button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5l1.7-2M20 20v-4.5h-4.5"/></svg>Refresh</button>
         <span id="adjudicateStatusLine" class="status-line" role="status"></span>
       </div>
@@ -665,10 +662,19 @@
     </section>
     <section id="benchmarks" data-view="benchmarks" class="section api-section">
       <div class="section-head compact">
-        <p class="eyebrow">Benchmarks</p>
-        <h2>Earlier benchmark scores</h2>
-        <p>This is the archive of early runs, scored by macro F1 before and after their edits. The benchmark images changed between runs, so read each row on its own. Later studies report recall and false positive rate on validation images and keep the benchmark sealed.</p>
+        <p class="eyebrow">Archive</p>
+        <h2>Results with the hand-written graph</h2>
+        <p>The first runs, up to December 21, 2026, began with a policy graph that was written by hand, v0.1. Later runs begin with the question alone and have to learn every rule themselves, so the two can’t be compared. Nothing was removed: the archived graphs and runs also stand at the end of each picker.</p>
         <p><a class="inline-link" href="#findings">See the current results in Findings →</a> <a class="inline-link" href="#allRuns">See every run →</a></p>
+      </div>
+      <details id="historicalFindings" class="results-folder">
+        <summary>Experiments and comparisons</summary>
+        <div id="findingsContent"></div>
+      </details>
+      <div id="archivedPrompts"></div>
+      <div class="section-head compact">
+        <h3>Benchmark scores</h3>
+        <p>Macro F1 before and after each run’s edits. The benchmark images changed between runs, so read each row on its own. Later studies report recall and false positive rate on validation images and keep the benchmark sealed.</p>
       </div>
       <div class="run-controls results-toolbar" aria-label="Benchmark controls">
         <span id="benchmarksStatusLine" class="status-line" role="status"></span>
