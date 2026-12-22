@@ -1828,7 +1828,9 @@ function applyDemoChrome() {
   // Support the prominent segmented demo control.
   const selector = document.getElementById('demoSelector');
   if (selector) {
-    if ('value' in selector) selector.value = demo.task || demo.id;
+    // The side test has no place of its own in the list. It shows only while it is open.
+    if (demo.task && 'value' in selector) selector.insertAdjacentHTML('beforeend', '<option value="side">Side test (archive)</option>');
+    if ('value' in selector) selector.value = demo.task ? 'side' : demo.id;
     selector.querySelectorAll('[data-demo-id]').forEach(button => {
       const active = button.dataset.demoId === demo.id;
       button.classList.toggle('active', active);
@@ -1858,16 +1860,13 @@ function bindDemoSelector() {
   if (!selector) return;
   // Segmented buttons are the primary UI; keep a select fallback for older
   // markup or test fixtures.
-  const activateDemo = choice => {
-    // The hidden-rule test is a second question on the digits.
-    const [id, task] = choice === 'flag' ? ['mnist', 'flag'] : [choice];
+  const activateDemo = id => {
     if (!window.RUSH_DEMOS || !window.RUSH_DEMOS[id]) return;
     try { window.localStorage.setItem('rush_active_demo', id); } catch (error) { /* ignore */ }
     const url = new URL(window.location.href);
     url.searchParams.set('demo', id);
     // These name a run or a question of the dataset being left.
-    for (const name of ['task', 'run', 'tree']) url.searchParams.delete(name);
-    if (task) url.searchParams.set('task', task);
+    for (const name of ['task', 'run', 'tree', 'archive']) url.searchParams.delete(name);
     window.location.href = url.toString();
   };
   selector.addEventListener('click', event => {
@@ -2125,7 +2124,6 @@ async function rushApiLoadCatalog() {
     runs: filterRunsForActiveDemo(Array.isArray(runsPayload.runs) ? runsPayload.runs : []),
     policyVersions: versions,
     currentPolicyVersion: versionsPayload.current || versions[0]?.version || activeDemo().policyGraph?.version || '',
-    opensOnPolicyVersion: versionsPayload.opens_on || ''
   };
   window.dispatchEvent(new CustomEvent('rush-api-catalog', { detail: window.RUSH_API.catalog }));
   return window.RUSH_API.catalog;

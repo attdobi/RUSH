@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
+const scoped = require('./scope.cjs');
 const RushRateAxes = require('../web/rate-axes.js');
 const source = readFileSync(join(__dirname, '..', 'web/kg-growth.js'), 'utf8');
 
@@ -71,6 +72,7 @@ async function show(data, opts = {}) {
   const views = [], requests = [], mounted = [], links = [];
   window.dispatchEvent = e => window.events[e.type]?.();
   window.location = {hash: opts.hash || '#findings'};
+  Object.assign(window, scoped('?archive=1'));
   window.rushActiveDemo = () => ({id: opts.demo || 'genai'});
   window.rushShowView = name => views.push(name);
   above.dataset.ready = opts.delayed ? 'false' : 'true';
@@ -150,7 +152,7 @@ test('direct link waits for the previous report, even if this one loads first', 
   assert.deepEqual(views, []);
   above.dataset.ready = 'true';
   window.events['rush:rule-study-ready']();
-  assert.deepEqual(views, ['findings']);
+  assert.deepEqual(views, ['benchmarks']);
   assert.equal(host.jumps, 1);
   window.location.hash = '#rule-study';
   window.events.hashchange();

@@ -80,19 +80,18 @@
 #evidenceReview :is(th,td) {padding:6px 2px;text-align:center;border-bottom:1px solid var(--line)}
 
 /* The newest result, on the Overview and above the results of another dataset, and what was learned. */
-.intro-newest {margin:clamp(26px,3vw,40px) auto;max-width:900px;min-width:0}
-.intro-newest[hidden] {display:none}
-.standing-newest {
-  display:grid;gap:12px;min-width:0;padding:clamp(18px,2.4vw,30px);border:1px solid var(--line);border-radius:var(--r-lg);
-  background:var(--panel);color:var(--text);font:16px/1.5 var(--font-sans);font-variant-numeric:tabular-nums;
-}
-.standing-newest .sr-meta {font:560 12px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.065em;color:var(--nav-ink)}
-#studyStanding .standing-newest h2, .standing-newest h2 {margin:0;font:var(--display-weight) clamp(23px,2.5vw,32px)/1.12 var(--font-display);letter-spacing:var(--display-tracking);color:var(--text);text-wrap:balance}
-.standing-newest p {margin:0;color:var(--muted);text-wrap:pretty}
-.standing-name {white-space:nowrap}
-.standing-newest a {color:var(--action);text-decoration:underline;text-underline-offset:3px}
+.intro-experiments {margin:clamp(26px,3vw,40px) auto;max-width:900px;min-width:0}
+.intro-experiments[hidden] {display:none}
+.intro-experiments > div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:12px}
+.standing-experiment {display:grid;gap:12px;align-content:start;padding:20px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel)}
+.standing-experiment h3 {margin:0;font:var(--display-weight) 24px/1.12 var(--font-display);letter-spacing:var(--display-tracking);color:var(--text)}
+.standing-experiment p {margin:0;color:var(--muted);text-wrap:pretty}
+.standing-experiment a {display:inline-flex;gap:5px;align-items:center;min-height:40px;color:var(--action);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.standing-experiment blockquote {margin:0;padding:2px 0 2px 16px;border-left:3px solid var(--nav-ink);font-size:18px;font-weight:600;line-height:1.35;color:var(--text)}
+.standing-experiment .standing-score {color:var(--text)}
+.standing-experiment .standing-score b {font:var(--display-weight) 30px/1.1 var(--font-display)}
+.standing-experiment .standing-score small {display:block;margin-top:2px;color:var(--muted);font-size:14px}
 .standing-words {display:grid;gap:6px;min-width:0;max-width:900px;margin:0 0 16px;padding:2px 0 2px 16px;border-left:3px solid var(--nav-ink)}
-.standing-newest .standing-words {margin:0}
 .standing-words > b {font-size:14px;font-weight:620;color:var(--muted)}
 .study-words {display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .study-words q {quotes:'“' '”';color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}

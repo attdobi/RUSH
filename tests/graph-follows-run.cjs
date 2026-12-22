@@ -41,7 +41,7 @@ assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
         if (url.pathname === '/api/policy/versions') await new Promise(resolve => setTimeout(resolve, 1500));
         return route.continue();
       });
-      await page.goto(origin + '/web/?demo=mnist#' + hash, { waitUntil: 'load' });
+      await page.goto(origin + '/web/?archive=1&demo=mnist#' + hash, { waitUntil: 'load' });
       await page.waitForFunction(() => window.rushRunAudit?.run() && window.rushPolicyGraph?.version, null, { timeout: 15000 });
       await page.waitForTimeout(4000);
       const seen = await page.evaluate(() => {

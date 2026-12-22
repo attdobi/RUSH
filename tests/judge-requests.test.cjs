@@ -3,10 +3,11 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
+const scoped = require('./scope.cjs');
 
 const source = readFileSync(join(__dirname, '..', 'web/experiment.js'), 'utf8');
 const scope = {
-  modelName: name => name,
+  modelName: name => name, startName: scoped().rushStartName,
   esc: value => String(value).replaceAll('<', '&lt;')
 };
 runInNewContext(source.slice(source.indexOf('  function studyRecordHtml'), source.indexOf('  // Who the panel')), scope);
@@ -125,7 +126,7 @@ for (const [demo, sizes, count] of [['genai',[16,20,40],80],['mnist',[40,20],200
       assert.deepEqual({...form.experimentSettings()},{study_batch_n:n,policy_version:'v0.0',
         judge_prompt:'kg-brief-v1',validation_final:false,holdout_final:false});
       assert.match(form.$('#studyLoopSummary').textContent,new RegExp((count/n)+' batches of '+n));
-      assert.match(form.$('#studyScheduleHint').textContent,/one node and no rules/);
+      assert.match(form.$('#studyScheduleHint').textContent,/Then the run looks for rules/);
       assert.match(form.$('#studyJudgeOutput').textContent,/confidence.*25 tokens/);
       assert.match(form.$('#studyDraftSummary').textContent,/one rule.*two attempts/);
       assert.match(form.$('#studyRecheckSummary').textContent,/twice.*original groups/);
@@ -171,7 +172,7 @@ for (const [demo, sizes, count] of [['genai',[16,20,40],80],['mnist',[40,20],200
 test('the audit words follow how the run counted, also when no draft reached the gate', () => {
   const audit = readFileSync(join(__dirname, '..', 'web/audit.js'), 'utf8');
   const view = {window: {}, RushRateAxes: {digits: () => 1}, plural: (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`};
-  runInNewContext(audit.slice(audit.indexOf('  const closed = '), audit.indexOf('  // ---- policy size per version')) + ';this.trainingWords = trainingWords', view);
+  runInNewContext(audit.slice(audit.indexOf('  const closed = '), audit.indexOf('  // ---- prompt length per version')) + ';this.trainingWords = trainingWords', view);
   const settings = {gate_objective: 'recall_fpr', gate_recall_tol: .03, gate_fpr_tol: .03, gate_min_items: 1,
     gate_flip_alpha: .05, gate_mode: 'metric_only', gate_reask: 2, cycles: [{k: 1, status: 'skipped'}]};
   assert.match(view.gateRule({...settings, sum_readings: true}).sentence,

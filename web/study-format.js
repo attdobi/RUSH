@@ -2,12 +2,17 @@
 (() => {
   'use strict';
   const LABELS = { gen_ai: 'AI', not_gen_ai: 'Photo', flag: 'Flag', no_flag: 'No flag' };
-  const AREAS = { Generative_AI: 'GenAI images', MNIST_Digits: 'MNIST digits', Flagged_Digits: 'Digits, hidden rule' };
+  const AREAS = { Generative_AI: 'GenAI images', MNIST_Digits: 'MNIST digits', Flagged_Digits: 'Digits with made-up labels' };
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const count = (n) => Number(n).toLocaleString('en-US');
+  // The question in everything a judge reads: it stands under "Question", before any learned rules.
+  const questionIn = (text) => /\nQuestion\n\n([\s\S]+?)\s*(?:\n\nRules\n|$)/.exec(text)?.[1].trim() || '';
   window.rushStudyFormat = {
-    esc, count,
+    esc, count, questionIn,
+    // The simple question of a dataset in the exact words the judges get.
+    simpleQuestion: (area) => fetch(`/api/policy/render?area=${encodeURIComponent(area)}&version=v0.0&render=judge`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.text() : '')).then(questionIn).catch(() => ''),
     plural: (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`,
     dollars: (n) => `$${Number(n).toFixed(Number.isInteger(n) ? 0 : 2)}`,
     // A false alarm rate of 0.02% must not read as 0%.

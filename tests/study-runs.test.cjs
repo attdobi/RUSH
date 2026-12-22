@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
+const scoped = require('./scope.cjs');
 
 const web = (name) => join(__dirname, '../web', name);
 const study = (name) => require(web(`${name}.json`));
@@ -103,10 +104,10 @@ test('names and models are escaped', () => {
 test('a run in progress or cut short does not read as finished', async () => {
   const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };
   let ready;
-  const run = (n, status) => ({ experiment_id: `exp-20261222T00000${n}-abcdef`, run_number: 90 + n, area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z', status, cycles_done: 3, k_max: 5, batch_n: 40, base_version: 'v0.0' });
-  const tree = (n, status) => ({ experiment_id: `texp-20261222T00000${n}-abcdef`, run_number: 90 + n, kind: 'decision_tree', area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z', status, cycles_done: 3, k_max: 5, batch_n: 40 });
+  const run = (n, status) => ({ experiment_id: `exp-20261222T18000${n}-abcdef`, run_number: 90 + n, area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z', status, cycles_done: 3, k_max: 5, batch_n: 40, base_version: 'v0.0' });
+  const tree = (n, status) => ({ experiment_id: `texp-20261222T18000${n}-abcdef`, run_number: 90 + n, kind: 'decision_tree', area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z', status, cycles_done: 3, k_max: 5, batch_n: 40 });
   const answers = { '/api/experiments': [run(1, 'running'), run(2, 'stopped'), run(3, 'completed')], '/api/tree-experiments': [tree(4, 'open'), tree(5, 'stopped_budget'), tree(6, 'completed')] };
-  const window = { rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }), rushAreaQuery: (area) => `area=${area}`,
+  const window = { rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }), ...scoped(), rushAreaQuery: (area) => `area=${area}`,
     rushApiGetJson: async (path) => ({ experiments: Object.entries(answers).find(([at]) => path.startsWith(at))?.[1] || [] }),
     rushApiOnReady: (start) => { ready = start; }, rushSpend: spend(), rushStudies: Promise.resolve(null) };
   const document = { currentScript: { src: 'https://site.test/study-runs.js?v=1' }, getElementById: () => host, querySelectorAll: () => [] };
@@ -123,7 +124,7 @@ test('the run pickers say where runs without a full record are', async () => {
   const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };
   let ready;
   const window = {
-    rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }),
+    ...scoped('?archive=1'), rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }),
     rushApiGetJson: async () => ({ experiments: [{ experiment_id: row('Generative_AI', 21).experiment_id, run_number: 21, area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z' }] }),
     rushApiOnReady: (run) => { ready = run; }, rushSpend: spend(), rushStudies: Promise.resolve(null)
   };

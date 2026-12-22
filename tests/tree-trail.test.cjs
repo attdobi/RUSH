@@ -50,10 +50,10 @@ test('questions judged together share one validation row, after the last of them
     { ...split(2, 'cut', { cut_reason: 'both answers predict AI' }), stack: { outcome: 'kept', gated_at: 2 }, gate, gate_reask: {}, stack_gate: { cycles: [1, 2], outcome: 'kept' }, new_version: 't1' },
     { ...split(3, 'stacked'), stack: { size: 4 } }
   ], [{ name: 't0' }, { name: 'k1' }, { name: 't1' }], 2);
-  assert.match(html, /3 splits tried in 3 iterations, 1 kept\./);
-  assert.match(html, /Iteration 1<.*Kept<\/b><small>in iteration 2<.*Iteration 2<.*Taken out<.*Validation<.*The questions of iterations 1\+2, judged together.*Kept<.*became <code>t1<.*Iteration 3<.*Waits for validation</s);
+  assert.match(html, /3 tries in 3 iterations, 1 kept\./);
+  assert.match(html, /Iteration 1<.*Kept<\/b><small>in iteration 2<.*Iteration 2<.*Taken out<.*Validation<.*The questions of iterations 1\+2, judged together.*Kept<.*Iteration 3<.*Waits for validation</s);
   assert.match(html, /tt-check is-kept is-shown/);
-  assert.match(open('2:check'), /75\.0% → 79\.0%.*asked again.*Show t1 in the tree/s);
+  assert.match(open('2:check'), /75\.0% → 79\.0%.*asked again.*Show this check in the tree/s);
   const rows = open('2:0');
   assert.match(rows, /Taken out again before validation\. Both answers predict AI\./);
   assert.match(open('1:0'), /Judged together with other questions in iteration 2\..*Show this iteration in the tree/s);

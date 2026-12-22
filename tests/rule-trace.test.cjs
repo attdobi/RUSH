@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
+const scoped = require('./scope.cjs');
 const RushRateAxes = require('../web/rate-axes.js');
 
 // Exercise the chart's real pairing, ranking and HTML using only synthetic
@@ -31,6 +32,7 @@ function trace(cycles, { who = 'system', selected = 1, ...opts } = {}) {
     versionInForceAfter(k) {
       return cycles.filter(c => c.k <= k && c.status === 'accepted').at(-1)?.new_version ?? 'v0.1';
     },
+    policyName: version => (version === 'v0.1' ? 'starting rules' : `after ${version}`),
     esc: s => String(s).replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   };
   const { steps } = chart.tradeData(api, exp, cycles, who);
@@ -52,7 +54,7 @@ test('rank the paired gate readings, skipping proposals and any regression on th
   assert.deepEqual(keys, [1, 3]);
   assert.match(html, /Largest recall gain \+4 pp/);
   assert.match(html, /Largest FPR drop −0\.0001 pp/);
-  assert.match(html, /Iteration 3 · v1\.1 → v1\.3/);
+  assert.match(html, /Iteration 3 · after v1\.1 → after v1\.3/);
   assert.match(html, /data-story-step="1" aria-pressed="true"/);
   assert.match(html, /data-story-step="3" aria-pressed="false"/);
 });
@@ -146,7 +148,7 @@ test('a phone-sized chart draws the highlight and the selected rule beside the s
       { k: 4, status: 'skipped' },
       { ...accepted(5, .8, .02, .72, .04), status: 'rejected' }
     ] }), selectedK: () => 1,
-    versionInForceAfter: k => k === 1 ? c.new_version : 'v0.1', esc: String, fmtPct: String, flowHtml: String, deltaChip: String
+    versionInForceAfter: k => k === 1 ? c.new_version : 'v0.1', policyName: String, esc: String, fmtPct: String, flowHtml: String, deltaChip: String
   };
   const root = new Element();
   const svg = { clientWidth: 310, setAttribute() {} };
@@ -164,7 +166,7 @@ test('a phone-sized chart draws the highlight and the selected rule beside the s
   assert.equal(segments[0][1], segments[1][0]);
   assert.equal(segments[1][1], segments[2][0], 'dropped proposal is in the chronological path');
   assert.match(svg.innerHTML, /class="audit-gain-ring"/);
-  assert.match(svg.innerHTML, /aria-label="Iteration 1, kept as v1.1, Largest recall gain/);
+  assert.match(svg.innerHTML, /aria-label="Iteration 1, kept, [^,]+, Largest recall gain/);
   assert.equal(fields['[data-scale-mode]'].textContent, 'Auto');
   assert.match(group.innerHTML, /Check the joint/);
   assert.match(story.innerHTML, /Check the joint/);

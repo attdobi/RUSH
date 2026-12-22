@@ -22,6 +22,16 @@
   const count = (value) => (isNum(value) ? Math.round(value).toLocaleString('en-US') : '—');
   const label = (value) => String(value ?? '').replace(/_/g, ' ');
   const sentence = (text) => { const t = String(text || '').trim(); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };
+  // Why no question was picked, and a place in the tree, in plain words.
+  const NONE = {
+    'the drafter returned no usable question': 'The drafter suggested no usable question.'
+  };
+  const place = (id) => {
+    const steps = String(id || '').split('.').slice(1);
+    if (!id) return '—';
+    if (!steps.length) return 'the first question';
+    return steps.every((s) => s === 'y' || s === 'n') ? `after ${steps.map((s) => (s === 'y' ? 'yes' : 'no')).join(', ')}` : id;
+  };
   const open = new Set();
   const state = { run: '' };
 
@@ -29,7 +39,7 @@
     accepted: ['Kept', 'is-kept'],
     skipped: ['Not kept', 'is-dropped'],
     rejected: ['Rejected', 'is-dropped'],
-    no_valid_split: ['No valid question', 'is-none'],
+    no_valid_split: ['None passed', 'is-none'],
     no_split_candidate: ['No split tried', 'is-none'],
     failed: ['Failed', 'is-dropped']
   };
@@ -130,13 +140,13 @@
         <button type="button" class="tt-sum" data-tt-row="${id}" aria-expanded="${open.has(id)}" aria-controls="tt-${c.k}-check">
           <span class="tt-k"><b>Validation</b><small>iteration ${esc(c.k)}</small></span>
           <span class="tt-q">The questions of ${esc(judged(c))}, judged together</span>
-          <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${made ? `<small>became <code>${esc(made)}</code></small>` : ''}${gateLine(c.gate)}</span>
+          <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${gateLine(c.gate)}</span>
           ${CHEVRON}
         </button>
         <div class="tt-detail" id="tt-${c.k}-check"${open.has(id) ? '' : ' hidden'}>${open.has(id) ? `<div class="tt-detail-grid">
-          <h5>Gate</h5>
+          <h5>Check on validation images</h5>
           ${gateHtml(c.gate, c)}
-          ${showHtml(made || `check${c.k}`, made || 'this check')}
+          ${showHtml(made || `check${c.k}`, 'this check')}
         </div>` : ''}</div>
       </li>`;
   }
@@ -162,10 +172,10 @@
     return `<li class="tt-row ${cls}${shown ? ' is-shown' : ''}">
         <button type="button" class="tt-sum" data-tt-row="${esc(id)}" aria-expanded="${open.has(id)}" aria-controls="tt-${esc(id.replace(':', '-'))}">
           <span class="tt-k"><b>Iteration ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
-          <span class="tt-leaf"><i>Leaf</i><code>${esc(split?.leaf_id || '—')}</code><small>${split ? `${count(split.n_samples)} answers` : 'none picked'}</small></span>
-          <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? label(split.reason) : !split && c.note ? sentence(c.note) : closest(candidates) || 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'candidate')} passed the guards` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
+          <span class="tt-leaf"><i>Where</i><b>${esc(place(split?.leaf_id))}</b><small>${split ? `${count(split.n_samples)} answers` : 'none picked'}</small></span>
+          <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? closest(candidates) || (candidates.length ? `“${candidates[0].question}” did not pass the first checks.` : NONE[label(split.reason)] || label(split.reason)) : !split && c.note ? sentence(c.note) : closest(candidates) || 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'suggested question')} passed the first checks` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
           <span class="tt-stats">${chosen ? `<span><i>drop</i>${drop(chosen.gain)}</span><span><i>p</i>${isNum(chosen.p_value) ? (chosen.p_value < 0.001 ? '<0.001' : chosen.p_value.toFixed(3)) : '—'}</span>` : ''}</span>
-          <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${made ? `<small>became <code>${esc(made)}</code></small>` : ''}${later ? `<small>in iteration ${esc(later)}</small>` : ''}${gate ? gateLine(gate) : ''}</span>
+          <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${later ? `<small>in iteration ${esc(later)}</small>` : ''}${gate ? gateLine(gate) : ''}</span>
           <span class="tt-cost">${usd(c.cost_usd)}</span>
           ${CHEVRON}
         </button>
@@ -182,12 +192,12 @@
   function candidatesHtml(split) {
     // counterexample_ids holds one list per question: the images it broke that the drafter saw next.
     const list = (split?.candidates || []).map((cand, at) => ({ ...cand, saw: split.counterexample_ids?.[at]?.length || 0 }));
-    if (!list.length) return '<p class="hint">No candidate questions were recorded.</p>';
+    if (!list.length) return '<p class="hint">No suggested questions were recorded.</p>';
     const chosenId = split.chosen?.question_id;
     list.sort((a, b) => (b.question_id === chosenId) - (a.question_id === chosenId) || (b.valid - a.valid) || ((b.gain || 0) - (a.gain || 0)));
     const body = list.map((cand) => {
       const chosen = cand.question_id === chosenId;
-      const result = chosen ? '<b class="tt-pick">Chosen</b>' : cand.valid ? 'Passed, lower drop' : esc(reason(cand) || 'Failed a guard');
+      const result = chosen ? '<b class="tt-pick">Chosen</b>' : cand.valid ? 'Passed, lower drop' : esc(reason(cand) || 'Failed a first check');
       return `<tr class="${chosen ? 'is-chosen' : cand.valid ? '' : 'is-invalid'}">
           <th scope="row"><span class="tt-cq">${esc(cand.question)}</span>${cand.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}${cand.rationale ? `<small class="tt-why">${esc(cand.rationale)}</small>` : ''}</th>
           <td><span class="tt-branch is-yes">Yes → ${esc(label(cand.yes_label))}</span><span class="tt-branch is-no">No → ${esc(label(cand.no_label))}</span></td>
@@ -263,7 +273,7 @@
 
   function gateNote(c, split) {
     if (split.status === 'cut') return `<p class="tt-line">Taken out again before validation. ${esc(sentence(split.cut_reason))}</p>`;
-    if (!split.chosen || !(c.stack || split.status === 'stacked')) return '<p class="hint">No gate record: the split was not put to the gate.</p>';
+    if (!split.chosen || !(c.stack || split.status === 'stacked')) return '<p class="hint">It never reached the check on validation images.</p>';
     return `<p class="tt-line">${c.stack?.gated_at ? `Judged together with other questions in iteration ${esc(c.stack.gated_at)}.` : 'Waits for the next validation check.'}</p>`;
   }
 
@@ -288,15 +298,15 @@
     const drafter = Object.entries(drafters).map(([name, d]) => `${esc(name)} in ${plural(d.calls, 'call')}${d.thought ? ` with ${count(d.thought)} reasoning tokens` : ''}${d.failed ? ', with an error' : ''}`).join(', ');
     const made = split.status === 'accepted' ? split.new_version : '';
     return `<div class="tt-detail-grid">
-        <p class="tt-line">Leaf <code>${esc(split.leaf_id)}</code> at depth ${esc(split.depth ?? '—')} labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}${split.repeated_mistakes ? ` ${plural(split.repeated_mistakes.wrong_once, 'training image')} wrong here in the first reading, ${count(split.repeated_mistakes.wrong_every_time)} in all ${count(split.repeated_mistakes.readings)}. The drafter saw only mistakes that repeated.` : ''}</p>
-        <h5>Candidate questions</h5>
+        <p class="tt-line">This place in the tree (${esc(place(split.leaf_id))}, depth ${esc(split.depth ?? '—')}) was labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}${split.repeated_mistakes ? ` ${plural(split.repeated_mistakes.wrong_once, 'training image')} wrong here in the first reading, ${count(split.repeated_mistakes.wrong_every_time)} in all ${count(split.repeated_mistakes.readings)}. The drafter saw only mistakes that repeated.` : ''}</p>
+        <h5>Questions the drafter suggested</h5>
         ${candidatesHtml(split)}
         ${refusedHtml(split)}
-        <h5>Gate</h5>
+        <h5>Check on validation images</h5>
         ${gateHtml(gate, split) || gateNote(c, split)}
         <h5>Calls and cost</h5>
         ${ledgerHtml(c) || '<p class="hint">No call ledger for this iteration.</p>'}
-        ${made ? showHtml(made, made) : showHtml(`k${c.k}`, 'this iteration')}
+        ${made ? showHtml(made, 'this question') : showHtml(`k${c.k}`, 'this iteration')}
       </div>`;
   }
 
@@ -330,10 +340,10 @@
     if (host.dataset.sig === sig) return;
     host.dataset.sig = sig;
     host.innerHTML = `<div class="tt-head">
-        <h4 id="tvTrailTitle">Split trail${flag}</h4>
+        <h4 id="tvTrailTitle"><span class="ui-sr">Every question it tried</span>${flag}</h4>
         <p>${tried
-          ? `${plural(tried, 'split')} tried in ${plural(cycles, 'iteration')}, ${kept} kept.${spend} Each row is one try: the leaf, the question chosen from the drafter's candidates, and the gate's decision${tried < list.length - checks ? ', or an iteration that tried none' : ''}.${checks ? ' A question that helped on its training images waits until validation judges several together.' : ''} Open a row for every candidate and the reason it lost.`
-          : `No split tried in ${plural(cycles, 'iteration')}.${spend} Open an iteration for what it recorded.`}</p>
+          ? `${plural(tried, 'try', 'tries')} in ${plural(cycles, 'iteration')}, ${kept} kept.${spend}${checks ? ' A question that helped on its training images waits until validation judges several together.' : ''} Open a row for every question the drafter suggested there and why each was kept or refused.`
+          : `Nothing was tried in ${plural(cycles, 'iteration')}.${spend} Open an iteration for what it recorded.`}</p>
       </div>
       <ol class="tt-rows">${list.map((row) => summaryHtml(row, shownName)).join('')}</ol>`;
   }

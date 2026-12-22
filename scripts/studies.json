@@ -22,6 +22,7 @@
       "id": "hidden-rule",
       "title": "Hidden rule: can a graph or a tree learn a rule nobody told it?",
       "asks": "Labels follow a rule the judges are not told. Does each method find it, and does it hold on fresh digits?",
+      "waits_for": "a new plan",
       "cap_usd": 60,
       "estimate_usd": 8,
       "steps": [
@@ -66,7 +67,7 @@
       "asks": "Does either one beat the simple question on fresh digits?",
       "cap_usd": 60,
       "estimate_usd": 12,
-      "waits_for": "deeper tree growth",
+      "waits_for": "a new plan",
       "steps": [
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-1000.validation.json",
          "title": "Three judges answer the simple question on the training digits", "id": "start"},
@@ -92,7 +93,7 @@
       "asks": "Does growing a graph help? Does a tree? Which one is better?",
       "cap_usd": 60,
       "estimate_usd": 30,
-      "waits_for": "deeper tree growth",
+      "waits_for": "a new plan",
       "steps": [
         {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-1000.validation.json",
          "title": "Luna answers the simple question on the training images", "id": "luna-start",
@@ -129,6 +130,6 @@
     }
   ],
   "remarks": {
-    "texp-20261222T213119-fd40d5": "The drafter asked the right question, “Is the handwritten digit one of 3, 5, or 8?”, but the training check refused it. Luna saw one digit per request there and said yes to some digits it should not. In a test on 200 training digits it wrongly said yes to 8 of 100 that way, and to none with ten digits per request. So this is a reading problem and not a result about trees. Graph and tree run again with ten digits per request."
+    "texp-20261222T213119-fd40d5": "The drafter asked the right question, “Is the handwritten digit one of 3, 5, or 8?”, but the training check refused it. Luna saw one digit per request there and said yes to some digits it should not. In a test on 200 training digits it wrongly said yes to 8 of 100 that way, and to none with ten digits per request. So this is a reading problem and not a result about trees."
   }
 }

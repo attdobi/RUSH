@@ -390,3 +390,6 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
 @media(pointer:coarse) {
   html[data-theme] {--control-h:44px}
 }
+
+/* The current experiments and the archive share one page but never one screen (demos.js). */
+html:not([data-scope="archive"]) [data-only="archive"], [data-scope="archive"] [data-only="now"] {display:none!important}

@@ -489,3 +489,16 @@ Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1b
 - **Deep trees fit.** Eight levels fit on a desktop. On a phone the map scrolls sideways and the chosen question stays in view.
 - **Follow an image through the tree.** `web/tree-images.js` shows the validation images at a question or a prediction, and one image's whole path with every answer. It reads `traces/gate-<version>.jsonl` through `GET /api/tree-experiments/<id>/images/<version>`. An image that `pipeline/web/study_images.py` does not open is left out with its label and answers, so final images appear only after their paid reading. A run without these files shows nothing new. Two optional additions on the run side: `reason` in each step of `path`, and `gate-k<k>.jsonl` for the working tree of each check.
 - **Left.** Check against real records of the new growth, rehearse both growth studies in a copy of the live layout, release.
+
+### 22 December 2026 · Two experiments, plain names, one archive
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. A release of its own, ahead of the growth studies. The owner stopped all work at 22:08 UTC because the Prompt lab opened on a July graph called "v5.3".
+
+- **MNIST and GenAI are separate everywhere.** Each has its own question, result, spending and next step. The Overview shows both side by side (`experimentHtml` in `web/standing.js`), and Run, Results and Prompt lab show only the dataset that is open. No page gives a combined verdict or prefers one over the other. The archived findings lost their list "What both areas showed"; the same facts stand under each dataset.
+- **Three scopes** (`web/demos.js`): the current experiments (from 22 December, 17:00 UTC), the archive (`?archive=1`, or a link to an older run) and the hidden-rule side test (`?demo=mnist&task=flag`). `data-only="now"` and `data-only="archive"` mark what belongs to one of them. The menu always leads to the current experiments. Nothing was deleted.
+- **The hidden-rule test is out** at the owner's word: its question was a bad start. It is linked only from the archive, as a stopped side test, and `scripts/studies.json` keeps all three growth studies from starting (`waits_for`).
+- **Prompt lab opens on an experiment** (`web/lab-experiments.js`), not on a run or a version. With nothing learned yet it shows the exact question the judges get, read from the server's own render, and what each judge gets right with it. If the wording of the question changes, its baseline must be read again, or old numbers stand beside a new question.
+- **No version numbers or raw labels** on a current page. `versionName` in `web/policy-graph.js` and `policyName` name a version by what it is. Summary and Review say AI, Photo and "Most disagree" in place of field names.
+- **Also fixed:** direct links to archived reports opened an empty page, the archived graph could belong to another run than the one picked, and Results was blank while it loaded.
+- **Tests.** `tests/two-experiments.test.cjs` and `tests/scope.cjs` are new. The browser suites check the current pages first and open older runs with `?archive=1`.
+- **Left.** The growth studies start after the owner's yes to the new plan. README still describes the older pages.

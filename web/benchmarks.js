@@ -153,7 +153,7 @@
       if (!version) return '';
       const base = `/api/policy/render?area=${encodeURIComponent(e.area)}&version=${encodeURIComponent(version)}`;
       return `<span class="result-policy-links"><a href="${base}&render=full" target="_blank" rel="noopener"
-           title="View the final policy bundle — the optimized prompt this run produced">View ↗</a>
+           title="View the final policy bundle — what the judges read at the end of this run">View ↗</a>
         <a href="${base}&render=full" download="${esc(e.area)}-${esc(version)}-policy.md"
            title="Download the final policy bundle as one markdown file">Download</a>
         <a href="${base}&render=compressed" target="_blank" rel="noopener"
@@ -185,7 +185,7 @@
       return `<tr class="result-entry">
         <td data-field="Run" data-col="run" class="benchmarks-run-cell"><span class="benchmarks-run"><strong>${esc(runName(e))}</strong></span>${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
         <td data-field="Status" data-col="status">${statusChip(e.status)}<span class="hint">${(e.accepted ?? 0) ? `kept an edit in ${esc(e.accepted)} of ${esc(done)} iteration${done === 1 ? '' : 's'}` : `kept no edit in ${esc(done)} iteration${done === 1 ? '' : 's'}`}</span></td>
-        <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(e.base_version)} ${ARROW} ${e.current_version ? `<strong>${esc(e.current_version)}</strong>` : '<span class="result-none">—</span>'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
+        <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(window.rushStartName(e.base_version))}${e.accepted ? ` ${ARROW} <strong>${esc(e.accepted)} edit${e.accepted === 1 ? '' : 's'} later</strong>` : ', unchanged'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
         <td data-field="Gate" data-col="gate">${gate}</td>
         <td data-field="Settings" data-col="setup"><details class="benchmarks-setup"><summary>Settings</summary>
           <dl class="result-facts">

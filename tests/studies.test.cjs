@@ -20,7 +20,7 @@ async function page(answer, { code = 'typed', demo = 'genai', readings = {} } = 
   const host = { dataset: {}, hidden: true, innerHTML: '', querySelectorAll: () => [], querySelector: () => null, contains: () => false,
     addEventListener: (name, run) => { events[name] = run; } };
   const window = {
-    rushActiveDemo: () => ({ id: demo, policyGraph: { area: demo === 'genai' ? 'Generative_AI' : 'MNIST_Digits' } }),
+    rushSideTest: demo === 'flag', rushActiveDemo: () => ({ id: demo === 'flag' ? 'mnist' : demo, policyGraph: { area: { genai: 'Generative_AI', mnist: 'MNIST_Digits', flag: 'Flagged_Digits' }[demo] } }),
     rushAreaQuery: (area) => `area=${area}`, setTimeout: () => 0, clearTimeout() {},
     rushApiGetJson: async (path) => (path === '/api/studies' ? { day: { spent_usd: 1.5, limit_usd: 60, reached: false }, ...answer }
       : readings[path] || { jobs: [{ kind: 'study', job_id: 'job-1' }] }),
@@ -139,6 +139,22 @@ test('cancel stops the job that runs the study', async () => {
   assert.equal(posts[0][0], '/api/runs/job-1/cancel');
 });
 
+test('the page holds only its own dataset, and says what the whole study cost', async () => {
+  const steps = [
+    { title: 'Read the digits', area: 'MNIST_Digits', status: 'completed', cost_usd: 1, records: [] },
+    { title: 'Read the photos', area: 'Generative_AI', status: 'completed', cost_usd: 0.5, split_fingerprint: 'f'.repeat(64), manifest_sha256: 'e'.repeat(64), records: [{ kind: 'graph', id: 'exp-1' }] }];
+  const { host } = await page({ running: false, records: [{ ...record, steps }],
+    studies: [{ ...study, steps }, { ...study, id: 'digits', title: 'Digits only', steps: [steps[0]] }] });
+  const html = host.innerHTML;
+  assert.match(html, /<caption>GenAI images · 1,000/);
+  assert.doesNotMatch(html, /<caption>MNIST|Read the digits|Digits only/);
+  assert.match(html, /1 step here, 1 on the other dataset/);
+  assert.match(html, /study-cost">\$0\.50<.*In total it cost \$1\.50\./s);
+  assert.match(html, /href="\?area=Generative_AI&run=exp-1#run-history"/);
+  assert.match(html, /href="\?area=Generative_AI&run=exp-1#summary"/);
+  assert.match(html, /<code>ffffffffffff<\/code>, image list <code>eeeeeeeeeeee<\/code>/);
+});
+
 test('every step links to its record, and a direct reading lists its wrong answers first', async () => {
   const steps = [
     { title: 'Judges', area: 'MNIST_Digits', status: 'completed', cost_usd: 1, split_fingerprint: 'f'.repeat(64), manifest_sha256: 'e'.repeat(64),
@@ -148,9 +164,7 @@ test('every step links to its record, and a direct reading lists its wrong answe
   const { host, click } = await page({ running: false, studies: [], records: [{ ...record, steps }] }, { readings: {
     '/api/studies/readings/zs-1': { provider_model: 'luna', calls: 3, known_cost_usd: 0.5, price_input_per_mtok_usd: 1, answers: [
       row('right', 'gen_ai'), row('wrong', 'not_gen_ai'), row('silent', null, { error: 'no_<answer>' })] } } });
-  assert.match(host.innerHTML, /href="\?area=MNIST_Digits&run=exp-1#run-history"/);
-  assert.match(host.innerHTML, /href="\?area=MNIST_Digits&run=exp-1#summary"/);
-  assert.match(host.innerHTML, /<code>ffffffffffff<\/code>, image list <code>eeeeeeeeeeee<\/code>/);
+  assert.doesNotMatch(host.innerHTML, /MNIST_Digits/);
   await click('[data-reading]', { reading: 'zs-1', studyId: 'study-1' });
   assert.match(host.innerHTML, /1 right, 1 wrong, 1 without an answer/);
   assert.match(host.innerHTML, /Said <b>Photo<\/b>, probability 90%/);
@@ -232,7 +246,7 @@ test('a growth step says how far it is while it runs, and how deep the tree got 
 });
 
 test('each rule of a growth study shows its verdicts, its results and what grew', async () => {
-  const { host } = await page({ running: false, studies: [], records: [growth] }, { demo: 'mnist' });
+  const { host } = await page({ running: false, studies: [], records: [growth] }, { demo: 'flag' });
   const [, one, two] = host.innerHTML.split('<section class="study-group">');
   assert.match(one, /<h3>Rule 1<\/h3>/);
   assert.match(one, /gpt-6-luna-low read 200 final images that no earlier step had used/);
@@ -244,7 +258,7 @@ test('each rule of a growth study shows its verdicts, its results and what grew'
   assert.match(one, /The simple question against itself: 102 → 101 right, p = 0\.750\. No sign that whole readings drift\./);
   assert.match(one, /Other readers and policies<\/summary>.*gemini-3\.5-flash-lite<\/th><\/tr><tr><th scope="row">Graph<\/th><td>104 → 197<\/td><td>97 \/ 2<\/td><td>&lt; 0\.001<\/td><\/tr><tr><th scope="row">Graph against tree<\/th>/s);
   assert.doesNotMatch(two, /Controls and checks|Other readers/);
-  assert.match(one, /Digits, hidden rule · 200 final images/);
+  assert.match(one, /Digits with made-up labels · 200 final images/);
   assert.match(one, /class="is-reader"><th scope="rowgroup" colspan="4">gpt-6-luna-low<\/th><\/tr><tr><th scope="row">Simple question<\/th><td>102<\/td>.*<th scope="row">Graph<\/th><td>197<\/td>/s);
   assert.match(two, /<th scope="row">gpt-6-luna-low<\/th><td>99<\/td>/);
   assert.match(one, /Kept 2 rules in 5 iterations\./);
@@ -283,7 +297,7 @@ test('a gain that a control may explain says so', async () => {
   const [, , last] = growth.steps, gain = (verdict) => ({ ...comparison, verdict, p_adjusted: 0.02 });
   const shown = async (result, tuned, neutral, alone) => (await page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ ...last, final: { ...last.final,
     verdicts: { 'graph against simple question': gain(result) }, against_tuned_cutoff: { graph: gain(tuned) }, against_control: { graph: gain(neutral), tree: gain('no answer') },
-    controls_against_simple: { 'simple question, tuned cutoff': gain(alone), 'simple question with a neutral rule': gain('no answer') } } }] }] })).host.innerHTML;
+    controls_against_simple: { 'simple question, tuned cutoff': gain(alone), 'simple question with a neutral rule': gain('no answer') } } }] }] }, { demo: 'flag' })).host.innerHTML;
   assert.match(await shown('better', 'no answer', 'better, not proven', 'better'), /It did not surely beat a tuned cutoff or a neutral rule, so that may explain the gain\./);
   assert.doesNotMatch(await shown('better', 'better', 'better', 'better'), /did not surely beat/);
   const open = await shown('better, not proven', 'no answer', 'no answer', 'better, not proven');
@@ -300,7 +314,7 @@ test('each further reading by the judges has its own link', async () => {
 test('a final reading shows what each policy changed, for any reader', async () => {
   const columns = [['simple question', luna], ['simple question, second reading', luna], ['graph', luna], ['simple question', gemini]]
     .map(([policy, reader]) => ({ policy, reader }));
-  const { host, click, pick } = await page({ running: false, studies: [], records: [growth] }, { readings: {
+  const { host, click, pick } = await page({ running: false, studies: [], records: [growth] }, { demo: 'flag', readings: {
     '/api/studies/readings/final-1': { primary_reader: luna, columns, answers: [
       { image_id: 'steady', truth: 'flag', repo_rel_path: 'a.png', said: ['flag', 'no_flag', 'flag', 'flag'] },
       { image_id: 'fixed', truth: 'flag', repo_rel_path: 'b.png', said: ['no_flag', 'no_flag', 'flag', null] },
@@ -325,7 +339,7 @@ test('a policy read several times is shown as an average, with what moved most f
   const five = { ...comparison, readings: 5, right_before: 871, right_after: 912, n: 1000, fixed: 97, broken: 1 };
   const [, , last] = growth.steps;
   const { host, click } = await page({ running: false, studies: [], records: [{ ...growth, steps: [{ ...last, final: { ...last.final, verdicts: { 'graph against simple question': five } } }],
-    results: [{ ...growth.results[0], readings: 5 }] }] }, { readings: {
+    results: [{ ...growth.results[0], readings: 5 }] }] }, { demo: 'flag', readings: {
     '/api/studies/readings/final-1': { primary_reader: luna, columns: ['simple question', 'graph'].flatMap((policy) => [1, 2, 3].map((reading) => ({ policy, reader: luna, reading }))), answers: [
       { image_id: 'chance', truth: 'flag', repo_rel_path: 'a.png', said: ['flag', 'flag', 'no_flag', 'flag', 'flag', 'flag'] },
       { image_id: 'fixed', truth: 'flag', repo_rel_path: 'b.png', said: ['no_flag', 'no_flag', null, 'flag', 'flag', 'flag'] },

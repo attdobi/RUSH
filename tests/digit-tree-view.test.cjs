@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
+const scoped = require('./scope.cjs');
 const d3 = require('../web/vendor/d3.v7.min.js');
 const source = ['tree-images.js', 'tree-view.js'].map(name => readFileSync(join(__dirname, '../web', name), 'utf8')).join('\n');
 
@@ -42,7 +43,7 @@ async function fixture({search='', rows=[], detail=recorded()} = {}) {
     Element, URLSearchParams, CustomEvent:class {},
     document:{getElementById:()=>host, createElement:()=>({getContext:()=>null})},
     window:{
-      location:{search}, dispatchEvent(){},
+      ...scoped('?archive=1'), location:{search}, dispatchEvent(){},
       rushActiveDemo:()=>({policyGraph:{area:'MNIST_Digits'}}),
       rushApiGetJson:async url=>{
         calls.push(url);
@@ -162,13 +163,13 @@ test('a run that judges several questions together shows each addition and each 
   assert.equal(view.state.index,versions.length-1);
   assert.equal(versions.at(-1).tree.questions,3);
   assert.deepEqual([...versions.at(-1).numbers.values()].sort().join(' '),'1 2 3');
-  assert.match(ids['#tvVersions'].innerHTML,/The kept tree, t1\. 3 questions .* Growth stopped: no leaf had enough mistakes left\./);
+  assert.match(ids['#tvVersions'].innerHTML,/The tree that was kept\. 3 questions .* Growth stopped: no leaf had enough mistakes left\./);
   const note=(i)=>{ view.showVersion(i); return ids['#tvVersions'].innerHTML; };
   assert.match(note(0),/>Starting tree\. 1 question/);
   assert.match(note(3),/Iteration 3 added Q4, “Is the top closed\?”/);
   assert.match(ids['#tvPanel'].innerHTML,/Added in iteration 3.*Taken out before validation: Both answers predict 9\./s);
   assert.deepEqual([...versions[3].waiting].sort().join(' '),'r.1 r.1.n r.4');
-  assert.match(note(4),/Validation kept the questions of iterations 1 to 3 as t1\. Recall 95\.0% → 97\.0%, FPR 0\.5% → 0\.4%/);
+  assert.match(note(4),/Validation kept the questions of iterations 1 to 3\. Recall 95\.0% → 97\.0%, FPR 0\.5% → 0\.4%/);
   assert.equal(versions[4].waiting.size,0);
   // The same place asks another question later, so it has another number.
   assert.match(note(5),/Iteration 5 added Q5, “Is there a loop\?”/);

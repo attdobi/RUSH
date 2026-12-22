@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Mapping
 from pipeline import experiment as exp
 
 from ._safety import APIError
-from . import policy_origins, study
+from . import study
 from .run_spend import run_spend
 
 
@@ -108,9 +108,6 @@ def handle_list_experiments(
             except (FileNotFoundError, ValueError, OSError, json.JSONDecodeError):
                 state = entry
             annotate_liveness(entry, state, jobs)
-    archived = policy_origins.archived_runs(repo_root)
-    for entry in entries:
-        entry["archived"] = entry["experiment_id"] in archived
     return 200, {"experiments": entries}
 
 
@@ -328,16 +325,7 @@ def handle_adjudication_queue(
     aggregated at read time from every experiment.json (dry runs excluded —
     their deterministic fake votes are not human work)."""
     area = ((query or {}).get("area") or [""])[0].strip() or None
-    return 200, _queue(repo_root, area)
-
-
-def _queue(repo_root: Path | str, area: str | None) -> dict[str, Any]:
-    """The queue, with the items that only archived runs flagged marked as such."""
-    queue = exp.aggregate_readjudication(repo_root, area=area)
-    archived = policy_origins.archived_runs(repo_root)
-    for item in queue["items"]:
-        item["archived"] = all(run["experiment_id"] in archived for run in item["runs"])
-    return queue
+    return 200, exp.aggregate_readjudication(repo_root, area=area)
 
 
 def handle_adjudication_review(
@@ -372,7 +360,7 @@ def handle_adjudication_review(
     except ValueError as excinfo:
         raise APIError(400, "validation_error", str(excinfo)) from excinfo
     return 200, {"recorded": record,
-                 "queue": _queue(repo_root, area)}
+                 "queue": exp.aggregate_readjudication(repo_root, area=area)}
 
 
 def handle_gate_review(

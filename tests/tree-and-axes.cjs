@@ -37,14 +37,16 @@ async function preview(browser, width, check) {
 
 async function selectNodes(page, dataset, width) {
   const mobile = width < 600;
-  await page.goto(origin + '/web/?demo=' + dataset + '#policy-tree', { waitUntil:'load' });
+  await page.goto(origin + '/web/?archive=1&demo=' + dataset + '#policy-tree', { waitUntil:'load' });
   await page.locator('#policy-tree #tvSvg g.tv-node.kind-leaf').first().waitFor();
-  await page.evaluate(async () => {
+  await page.evaluate(async mobile => {
     await document.fonts.ready;
     const tree = document.querySelector('#tvCanvas');
-    tree.scrollIntoView({ block: 'center', behavior: 'instant' });
+    // On a phone the details cover the foot of the screen, so the tree goes under the menu.
+    tree.scrollIntoView({ block: mobile ? 'start' : 'center', behavior: 'instant' });
+    if (mobile) scrollBy({ top: -130, behavior: 'instant' });
     tree.scrollLeft = tree.scrollWidth - tree.clientWidth;
-  });
+  }, mobile);
   await page.waitForTimeout(700);
   const readPosition = () => {
     const tree = document.querySelector('#tvCanvas');
@@ -77,7 +79,11 @@ async function selectNodes(page, dataset, width) {
     assert.equal(await details.locator('h4').innerText(), expected);
     assert.deepEqual(await page.evaluate(readPosition), before, dataset + ' ' + width + ' ' + kind + ': tree moved');
     const graph = await page.locator('#tvCanvas').boundingBox(), panel = await details.boundingBox();
-    if (mobile) assert.ok(panel.y >= graph.y + graph.height, 'Details belong below the diagram');
+    if (mobile) {
+      // On a phone the details slide up over the foot of the page, and the tap can be undone.
+      const foot = await page.evaluate(() => innerHeight);
+      assert.ok(panel.y >= graph.y + 40 && panel.y + panel.height <= foot + 1, 'Details stay on screen and leave part of the tree free');
+    }
     else assert.ok(panel.x >= graph.x + graph.width, 'Details belong beside the diagram on desktop');
   }
   console.log(dataset, width, 'position preserved, pan', before.left);
@@ -90,7 +96,7 @@ async function adjustAxes(page, width, demo, view, scope) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   };
   const run = demo === 'genai' ? '&run=exp-20261220T203715-1b5796' : '';
-  await page.goto(origin + '/web/?demo=' + demo + run + '#' + view, {waitUntil:'load'});
+  await page.goto(origin + '/web/?archive=1&demo=' + demo + run + '#' + view, {waitUntil:'load'});
   const root = page.locator(scope);
   const at = q => root.locator(q).first();
   if (view==='lab-history' && !await page.locator('#runTimeline').evaluate(el=>el.open)) await page.locator('#runTimeline > summary').click();
@@ -159,7 +165,7 @@ async function adjustAxes(page, width, demo, view, scope) {
 
 // Run 13 is a validation example with two mistakes and several undecided votes.
 async function checkDigits(page, view, scope) {
-  await page.goto(origin + '/web/?demo=mnist&run=exp-20261220T210144-9cc0f1#' + view);
+  await page.goto(origin + '/web/?archive=1&demo=mnist&run=exp-20261220T210144-9cc0f1#' + view);
   if (view==='lab-history' && !await page.locator('#runTimeline').evaluate(el=>el.open)) await page.locator('#runTimeline > summary').click();
   const chart = page.locator(scope);
   const matrix = chart.locator('.digit-matrix');

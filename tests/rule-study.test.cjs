@@ -146,9 +146,9 @@ test('only the direct link switches view, on load and subsequent hash navigation
     window.location.hash = hash;
     window.events.hashchange();
   }
-  assert.deepEqual(views, ['findings']);
+  assert.deepEqual(views, ['benchmarks']);
   assert.equal(host.jumped, true);
-  assert.deepEqual((await show(fixture(), { hash: '#rule-study' })).views, ['findings']);
+  assert.deepEqual((await show(fixture(), { hash: '#rule-study' })).views, ['benchmarks']);
 });
 
 test('skip MNIST and duplicate mounts, and never fabricate missing scores', async () => {

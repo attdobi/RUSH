@@ -445,7 +445,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   /* A deep tree is taller than the screen. The card of the chosen question stays in view below it. */
   #policy-tree .tv-layout {display:flex;flex-direction:column;gap:12px}
   #policy-tree .tv-panel {align-self:stretch;position:static;max-height:none;overflow:visible}
-  #policy-tree .tv-stage:has(>.tv-canvas:not([hidden])) + .tv-panel:not(:has(>.tv-hint)) {position:sticky;top:auto;bottom:10px;z-index:3;max-height:44vh;overflow:auto;background:var(--panel);box-shadow:var(--shadow-2)}
+  #policy-tree .tv-stage:has(>.tv-canvas:not([hidden])) + .tv-panel:not(:has(>.tv-hint)) {position:sticky;top:auto;bottom:10px;z-index:3;max-height:40vh;overflow:auto;background:var(--panel);box-shadow:var(--shadow-2)}
   #policy-tree .tv-panel:has(>.tv-hint) {background:none;border:none;padding:0}
   #policy-tree .tv-breakdown {display:none}
   #policy-tree .tv-key {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}

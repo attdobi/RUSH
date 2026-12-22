@@ -1,0 +1,94 @@
+'use strict';
+// MNIST and GenAI are two experiments. Each has its own question, result and next step, and Prompt lab
+// opens on the dataset's newest one. Old runs and the side test stay in the archive.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+const scoped = require('./scope.cjs');
+
+const source = (name) => readFileSync(join(__dirname, '../web', name), 'utf8');
+const row = (area, reader, right, extra = {}) => ({ area, policy: 'simple question', reader, reading: 1, n: 1000, right, ...extra });
+const baseline = { study_id: 'study-1', study: 'baseline', status: 'completed', started_at: '2026-12-22T19:00:00Z', steps: [
+  { title: 'Digits', area: 'MNIST_Digits', kind: 'graph', status: 'completed', records: [{ kind: 'graph', id: 'exp-digits' }] },
+  { title: 'Photos', area: 'Generative_AI', kind: 'graph', status: 'completed', records: [{ kind: 'graph', id: 'exp-photos' }] }],
+results: [row('MNIST_Digits', 'openai/luna', 965), row('MNIST_Digits', 'panel', 955), row('MNIST_Digits', 'decisions/luna', 866),
+  row('MNIST_Digits', 'openai/luna', 111, { images: 'final' }), row('Generative_AI', 'panel', 947), row('Generative_AI', 'openai/luna', 886)] };
+const grew = (area, id, kept, extra = {}) => ({ study_id: id, study: id, status: 'completed', started_at: '2026-12-23T19:00:00Z', results: [], steps: [
+  { title: 'Grow', area, kind: 'graph', status: 'completed', records: [{ kind: 'graph', id: `exp-${id}` }],
+    growth: { steps: 20, kept, before: { luna: { right: 965, n: 1000 } }, after: { luna: { right: 978, n: 1000 } } }, ...extra }] });
+
+async function lab(records, { studies = [], area = 'MNIST_Digits', search = '', mode = 'graph' } = {}) {
+  const element = () => ({ innerHTML: '', hidden: true, dataset: { labMode: mode }, flags: {}, options: [], value: '', dispatchEvent() {},
+    toggleAttribute(name, on) { this.flags[name] = on; }, addEventListener(name, run) { this[name] = run; } });
+  const parts = { labExperiment: element(), labNothing: element(), policyEvolution: element(), experimentSelect: element(), tvArchive: {} };
+  const opened = [];
+  const window = { location: { search, href: '' }, rushArchive: false, rushStudies: Promise.resolve({ records, studies }), addEventListener() {},
+    rushActiveDemo: () => ({ policyGraph: { area } }), rushAreaQuery: (id) => `area=${id}`, rushTreeView: { open: (id) => opened.push(id) } };
+  const scope = { window, Intl, URLSearchParams, Event: class {}, MutationObserver: class { observe() {} }, document: { getElementById: (id) => parts[id] },
+    fetch: async (url) => ({ ok: true, text: async () => `Instructions\n\nQuestion\n\nWhat is it, ${/area=(\w+)/.exec(url)[1]}?\n\nRules\n- One.` }) };
+  for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
+  const first = await window.rushLabExperiment;
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  return { first, host: parts.labExperiment, card: parts.labNothing, window, parts, opened };
+}
+
+test('only the archive and the side test leave the current experiments', () => {
+  const at = (search) => { const { rushArchive, rushSideTest } = scoped(search); return [!!rushArchive, !!rushSideTest]; };
+  assert.deepEqual(at(''), [false, false]);
+  assert.deepEqual(at('?demo=mnist'), [false, false]);
+  assert.deepEqual(at('?archive=1'), [true, false]);
+  assert.deepEqual(at('?run=exp-20260709T010203-aaaaaa'), [true, false], 'a link to a July run opens the archive');
+  assert.deepEqual(at('?run=exp-20261222T184200-aaaaaa'), [false, false]);
+  assert.deepEqual(at('?demo=mnist&task=flag'), [false, true]);
+});
+
+test('an address for another scope drops the run it was opened with', () => {
+  const url = scoped('?demo=mnist&task=flag&run=exp-1&tree=texp-1').rushScopeUrl(false, '#lab');
+  assert.doesNotMatch(url, /task=|run=|tree=|archive=/);
+  assert.match(url, /demo=mnist.*#lab$/);
+  assert.match(scoped('?demo=mnist').rushScopeUrl(true, '#benchmarks'), /archive=1.*#benchmarks$/);
+});
+
+test('with nothing learned yet, the lab shows the exact question and what the judges get right', async () => {
+  const waiting = { id: 'digits', waits_for: 'a new plan', steps: [{ area: 'MNIST_Digits', kind: 'graph' }] };
+  const { first, host, card } = await lab([baseline], { studies: [waiting] });
+  assert.equal(first.graph, null, 'the baseline grew no graph, so there is none to open');
+  assert.doesNotMatch(host.innerHTML, /<select/, 'one experiment needs no picker');
+  assert.match(host.innerHTML, /So far only the simple question was tested here, on Dec 22\./);
+  assert.equal(card.hidden, false);
+  assert.match(card.innerHTML, /No graph yet.*<blockquote>What is it, MNIST_Digits\?<\/blockquote>/s);
+  assert.match(card.innerHTML, /by majority.*<b>955<\/b> of 1,000.*luna.*<b>965<\/b> of 1,000/s);
+  assert.doesNotMatch(card.innerHTML, /866|111|947|Generative_AI|exp-|v0\.0/, 'no other dataset, final image, Decisions reading or run name');
+  assert.match(card.innerHTML, /planned and waits for a new plan\. It has to beat these numbers\./);
+});
+
+test('the lab opens on the newest experiment that grew something, and lists only this dataset', async () => {
+  const records = [grew('Generative_AI', 'photos', 3), grew('MNIST_Digits', 'digits', 2), baseline];
+  const { first, host, card, opened } = await lab(records);
+  assert.equal(first.graph, 'exp-digits');
+  assert.match(host.innerHTML, /<select.*Rules learned from the simple question · Dec 23 · 978 of 1,000 right<.*The simple question alone · Dec 22 · 955 of 1,000 right</s);
+  assert.doesNotMatch(host.innerHTML, /photos|exp-digits/);
+  assert.equal(card.hidden, true);
+  host.change({ target: { value: 'study-1|MNIST_Digits|' } });
+  assert.equal(card.hidden, false);
+  assert.deepEqual(opened, [null]);
+});
+
+test('a graph that learned nothing says so in place of a diagram', async () => {
+  const { card, parts } = await lab([grew('MNIST_Digits', 'digits', 0, { remarks: { graph: 'Each rule broke as much as it fixed.' } }), baseline]);
+  assert.match(card.innerHTML, /This graph learned nothing.*Each rule broke as much as it fixed\. So the judges still get only this question:/s);
+  assert.equal(parts.policyEvolution.flags['data-lab-nothing'], true);
+});
+
+test('an address with a run opens the experiment of that run', async () => {
+  const { host } = await lab([grew('MNIST_Digits', 'digits', 2), baseline], { search: '?run=exp-digits' });
+  assert.match(host.innerHTML, /So far only the simple question|selected>/);
+});
+
+test('without any study the lab says so', async () => {
+  const { host, card } = await lab([]);
+  assert.match(host.innerHTML, /No experiment has run on this dataset yet\./);
+  assert.match(card.innerHTML, /No graph yet/);
+});

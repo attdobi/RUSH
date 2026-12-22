@@ -8,7 +8,10 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[ch]);
 
+  // A thousand cards make a page nobody scrolls. The wrong answers come first.
+  const PAGE = 40;
   const state = {
+    limit: PAGE,
     list: [],          // experiment summaries for the active area
     exp: null,         // selected experiment detail
     records: null,     // misalignment records of the selected child run
@@ -96,16 +99,24 @@
     const area = activeArea();
     const settle = window.rushRunPicker?.settle || ((e) => e);
     const nameRuns = window.rushRunPicker?.nameRuns || ((list) => list);
-    state.list = nameRuns(payload?.experiments || []).filter((e) => e.area === area).map(settle)
+    state.list = nameRuns(payload?.experiments || []).filter((e) => e.area === area && window.rushRunPicker.inScope(e)).map(settle)
       .filter(window.rushRunPicker?.shown || (() => true));
     const select = $('#summaryRunSelect');
     const previous = preserve ? select.value : '';
-    select.innerHTML = state.list.length
+    const listRuns = () => { select.innerHTML = state.list.length
       ? (window.rushRunPicker ? window.rushRunPicker.optionsHtml(state.list, esc) : state.list.map((e) => {
         const label = `Run #${e.run_number ?? '?'} · ${e.status}${e.dry_run ? ' · dry run' : ''}`;
         return `<option value="${esc(e.experiment_id)}">${esc(label)}</option>`;
       }).join(''))
-      : '<option value="">No runs yet</option>';
+      : '<option value="">No runs yet</option>'; };
+    listRuns();
+    // The runs get their plain names once the studies are read.
+    window.rushLabExperiment?.then(() => {
+      const { value } = select;
+      listRuns();
+      if (value) select.value = value;
+      renderCycleCard();
+    });
     // A link with ?run=<id> opens that run once, on the first load.
     const wanted = previous || askedRun;
     askedRun = null;
@@ -134,7 +145,11 @@
     }
     if (token !== state.expToken) return; // superseded by a newer selection
     state.exp = window.rushRunPicker?.settle ? window.rushRunPicker.settle(exp) : exp;
-    const cycles = (state.exp.cycles || []).filter((c) => typeof c.k === 'number');
+    const all = (state.exp.cycles || []).filter((c) => typeof c.k === 'number');
+    // Only what has answers to show. A run of one reading needs no choice of iteration.
+    const read = all.filter((c) => c.candidate_run_id || c.test_run_id || c.train_run_id);
+    const cycles = read.length ? read : all;
+    $('#summaryCycleSelect').closest('label').hidden = cycles.length < 2;
     const cycleSelect = $('#summaryCycleSelect');
     cycleSelect.innerHTML = cycles.map((c) => {
       const label = c.k === 0 ? 'Start' : `Iteration ${c.k} · ${cycleWord(c)}`;
@@ -160,9 +175,9 @@
     if (cycle) {
       // The validation images come first: they decide; the training batch is what the drafter learned from.
       if (cycle.candidate_run_id) options.push([cycle.candidate_run_id, cycle.status === 'accepted' ? 'Validation images · with the edit (kept)' : 'Validation images · with the edit (not kept)']);
-      if (cycle.test_run_id) options.push([cycle.test_run_id, cycle.k === 0 ? 'Validation images · starting policy' : 'Validation images · policy before the edit']);
+      if (cycle.test_run_id) options.push([cycle.test_run_id, cycle.k === 0 ? 'Validation images · at the start' : 'Validation images · policy before the edit']);
       for (const again of cycle.start_readings?.readings || []) {
-        options.push([again.run_id, `Validation images · starting policy, reading ${again.reading}`]);
+        options.push([again.run_id, `Validation images · at the start, reading ${again.reading}`]);
       }
       if (cycle.train_run_id) {
         const n = (cycle.train_ids || []).length;
@@ -180,6 +195,7 @@
     const runId = $('#summaryEvalSelect')?.value || '';
     const token = ++state.loadToken;
     state.expanded.clear();
+    state.limit = PAGE;
     if (!runId) {
       state.records = null;
       state.recordsRunId = null;
@@ -199,7 +215,7 @@
     if (token !== state.loadToken) return;
     state.records = records;
     state.recordsRunId = runId;
-    setStatus(records ? `${records.length} images` : 'No answers stored for these images.');
+    setStatus(records ? '' : 'No answers stored for these images.');
     const statusEl = $('#summaryStatusLine');
     if (statusEl) statusEl.title = runId;
     renderAll();
@@ -259,9 +275,9 @@
     if (!host) return;
     if (!exp || !cycle) { host.innerHTML = ''; return; }
     const gate = cycle.gate || {};
-    const ver = (gen) => { const m = /(v\d+(?:\.\d+)*)$/.exec(String(gen || '')); return m ? m[1] : String(gen || ''); };
-    const before = esc(ver(cycle.generator_before) || exp.base_version || '');
-    const after = esc(cycle.new_version || '');
+    const holds = (version) => esc(window.rushRunAudit.policyName(version, exp));
+    const before = holds(/(v\d+(?:\.\d+)*)$/.exec(String(cycle.generator_before || ''))?.[1] || exp.base_version);
+    const after = holds(cycle.new_version);
     const num = (x) => typeof x === 'number';
     const pts = (a, b) => {
       if (!num(a) || !num(b)) return '';
@@ -269,19 +285,20 @@
       return Math.abs(d) < 0.05 ? ' (no change)' : ` (${d > 0 ? '+' : '\u2212'}${Math.abs(d).toFixed(1)} points)`;
     };
     let head;
-    if (cycle.k === 0) head = `<b>The start of ${esc(runNameInline(exp))}.</b> The judges answered with policy ${esc(exp.base_version || before)}.`;
+    if (cycle.k === 0 && (exp.cycles || []).every((c) => !c.k)) head = `<b>The judges got ${esc(window.rushStartName(exp.base_version))} and nothing else.</b> This run learned no rules.`;
+    else if (cycle.k === 0) head = `<b>The start of ${esc(runNameInline(exp))}.</b> The judges got ${esc(window.rushStartName(exp.base_version))}.`;
     else if (stackKs(cycle).length > 1 && (cycle.status === 'accepted' || cycle.status === 'skipped')) {
-      head = `<b>Iteration ${esc(cycle.k)} took the drafts of iterations ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy stayed ${before}.`}`;
+      head = `<b>Iteration ${esc(cycle.k)} took the drafts of iterations ${esc(listKs(stackKs(cycle)))} to the gate together${cycle.status === 'accepted' ? ' and kept them' : '; the gate did not keep them'}.</b> ${cycle.status === 'accepted' ? `The policy went from ${before} to ${after}.` : `The policy still held ${before}.`}`;
     } else if (cycle.status === 'stacked') {
-      head = `<b>Iteration ${esc(cycle.k)}’s draft passed its training check and joined a stack.</b> ${cycle.stack_outcome ? `The gate judged the stack${typeof cycle.stack_gated_at === 'number' ? ` in iteration ${esc(cycle.stack_gated_at)}` : ''}: ${esc(cycle.stack_outcome)}.` : 'It waits for the gate with the next drafts.'} The policy stayed ${before} in this iteration.`;
+      head = `<b>Iteration ${esc(cycle.k)}’s draft passed its training check and joined a stack.</b> ${cycle.stack_outcome ? `The gate judged the stack${typeof cycle.stack_gated_at === 'number' ? ` in iteration ${esc(cycle.stack_gated_at)}` : ''}: ${esc(cycle.stack_outcome)}.` : 'It waits for the gate with the next drafts.'} The policy still held ${before}.`;
     } else if (cycle.status === 'accepted') head = `<b>Iteration ${esc(cycle.k)} kept its edit.</b> The policy went from ${before} to ${after}.`;
     else if (cycle.status === 'skipped' && !Object.keys(cycle.gate || {}).length) {
       // No gate ran: say why, as the record has it, rather than "did not keep its edit".
       const why = /^drafter_error:/.test(String(cycle.error || '')) ? 'the drafter’s answer could not be read'
         : cycle.draft_screen?.screens && !cycle.draft_screen?.passed ? 'no draft passed the check on the training images'
           : 'the drafter proposed no change';
-      head = `<b>Iteration ${esc(cycle.k)} sent nothing to the gate:</b> ${why}. The policy stayed ${before}.`;
-    } else if (cycle.status === 'skipped') head = `<b>Iteration ${esc(cycle.k)} did not keep its edit.</b> The policy stayed ${before}.`;
+      head = `<b>Iteration ${esc(cycle.k)} sent nothing to the gate:</b> ${why}. The policy still held ${before}.`;
+    } else if (cycle.status === 'skipped') head = `<b>Iteration ${esc(cycle.k)} did not keep its edit.</b> The policy still held ${before}.`;
     else if (cycle.status === 'open' && exp.status === 'unfinished') head = `<b>Iteration ${esc(cycle.k)} did not finish.</b> The run stopped before this iteration ended; these are the answers stored by then.`;
     else head = `<b>Iteration ${esc(cycle.k)}: ${esc(cycleWord(cycle))}.</b>`;
     let scores = '';
@@ -297,6 +314,9 @@
     host.innerHTML = `${runNote(exp)}<p class="summary-cycle-note">${head}${scores}${wrong}${cost}</p>`;
   }
 
+  // A label in words: AI or Photo instead of gen_ai or not_gen_ai.
+  const word = (label) => window.rushStudyFormat.label(String(label ?? '—'));
+
   function voteChip(vote, truth) {
     const label = String(vote.label ?? '—');
     const model = judgeName(vote.model_id || vote.labeler_id);
@@ -305,9 +325,9 @@
     else cls += String(label) === String(truth) ? ' summary-vote--right' : ' summary-vote--wrong';
     const conf = (vote.confidence === null || vote.confidence === undefined || !Number.isFinite(Number(vote.confidence))) ? '' : `${Math.round(Number(vote.confidence) * 100)}%`;
     const pair = (vote.is_boundary_between || []).map(String).join('↔');
-    const title = `${vote.model_id || vote.labeler_id} answered ${label}, ${conf ? `${conf} sure` : 'no confidence given'} · difficulty ${vote.difficulty ?? '—'}`
+    const title = `${vote.model_id || vote.labeler_id} answered ${word(label)}, ${conf ? `${conf} sure` : 'no confidence given'} · difficulty ${vote.difficulty ?? '—'}`
       + (vote.is_boundary ? ` · marked borderline${pair ? ` between ${pair}` : ''}` : '');
-    return `<span class="${cls}" title="${esc(title)}"><span class="result-vote-model">${esc(model)}</span><span class="results-vh">: </span><strong class="result-vote-label">${esc(label)}</strong>${
+    return `<span class="${cls}" title="${esc(title)}"><span class="result-vote-model">${esc(model)}</span><span class="results-vh">: </span><strong class="result-vote-label">${esc(word(label))}</strong>${
       conf ? `<span class="results-vh"> · </span><span class="result-vote-conf">${esc(conf)}</span>` : ''}${
       vote.is_boundary ? `${ICON.boundary}<span class="results-vh"> boundary</span>` : ''}</span>`;
   }
@@ -423,7 +443,7 @@
       return `<article class="summary-justification-card summary-justification-card--${tone}">
         <header>
           <h5 title="${esc(fullId)}">${esc(judgeName(fullId))}</h5>
-          <span class="summary-vote summary-vote--${tone}"><span class="result-vote-model">label</span> <strong class="result-vote-label">${esc(label)}</strong></span>
+          <span class="summary-vote summary-vote--${tone}"><span class="result-vote-model">said</span> <strong class="result-vote-label">${esc(word(label))}</strong></span>
         </header>
         <dl class="result-facts">${facts}</dl>
         ${vote.justification ? `<p class="summary-justification-text">${proseText(vote.justification)}</p>` : '<p class="hint">no justification returned</p>'}
@@ -463,7 +483,7 @@
         <div class="result-segbar" aria-hidden="true">${segments}</div>
         <ul class="result-legend" aria-label="Images by agreement type">${legend}</ul>
       </div>
-      <p class="result-howto">Each card shows the expert’s label, the panel’s majority answer and every judge’s answer with how sure it was; red answers differ from the expert. ${ICON.boundary}<span class="results-vh">The square icon</span> marks an answer the judge called borderline. Open Details to read each judge’s reasoning.</p>
+      <p class="result-howto">Each card shows the right answer, what most judges said, and each judge’s answer with how sure it was. Wrong answers are red. ${ICON.boundary}<span class="results-vh">The square icon</span> marks an answer the judge called borderline. Open Details to read each judge’s reasoning.</p>
     </div>`;
   }
 
@@ -476,13 +496,12 @@
         host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
           'Start a run on the Run page. Each judge’s votes will be listed here for every iteration.', toRun);
       } else if (!state.exp) {
-        host.innerHTML = emptyState(ICON.pick, 'Select a run', 'Select a run to see its evaluations.');
+        host.innerHTML = emptyState(ICON.pick, 'Select a run', 'Its answers appear here.');
       } else if (state.recordsRunId) {
-        host.innerHTML = emptyState(ICON.file, 'No scoring file for this evaluation',
-          'The run record lists this evaluation, but no scoring artifact for that child run is available yet. Try another iteration or evaluation.');
+        host.innerHTML = emptyState(ICON.file, 'These answers are not on this server',
+          'The run names them, but their file is missing. Try another iteration or another set of images.');
       } else {
-        host.innerHTML = emptyState(ICON.pick, 'Pick an iteration and evaluation',
-          'Pick an iteration and evaluation above. An iteration with no child runs has nothing to list.');
+        host.innerHTML = emptyState(ICON.pick, 'No answers are stored here', 'Pick another iteration or another set of images above.');
       }
       return;
     }
@@ -495,13 +514,13 @@
       || String(a.r.image_id).localeCompare(String(b.r.image_id))
     ));
     if (!state.records.length) {
-      host.innerHTML = emptyState(ICON.file, 'No images in this evaluation', 'The scoring file for this evaluation lists no images.');
+      host.innerHTML = emptyState(ICON.file, 'No images here', 'Pick another iteration or another set of images above.');
       return;
     }
     const overview = agreementBar(state.records, ranked.length);
     if (!ranked.length) {
-      host.innerHTML = `${overview}${emptyState(ICON.filter, 'No rows match the current filter',
-        'No image in this evaluation is marked as misaligned.',
+      host.innerHTML = `${overview}${emptyState(ICON.filter, 'Every judge was right',
+        'No judge got any of these images wrong.',
         '<button type="button" class="ui-btn" data-summary-show-all>Show all images</button>')}`;
       host.querySelector('[data-summary-show-all]')?.addEventListener('click', () => {
         const box = $('#summaryOnlyMisaligned');
@@ -516,7 +535,7 @@
     const asked = [...new Set(state.records.flatMap((r) => (r.votes || []).map(idOf)))];
     const open = (r) => asked.filter((id) => !(r.votes || []).some((v) => idOf(v) === id)).map((id) =>
       `<span class="summary-vote summary-vote--abstain" title="No usable answer to this image"><span class="result-vote-model">${esc(judgeName(id))}</span><span class="results-vh">: </span><strong class="result-vote-label">no answer</strong></span>`);
-    const body = ranked.map(({ r, d }) => {
+    const body = ranked.slice(0, state.limit).map(({ r, d }) => {
       const expanded = state.expanded.has(r.image_id);
       const img = r.repo_rel_path
         ? `<button type="button" class="result-thumb" data-summary-evidence="${esc(r.image_id)}" aria-label="Full evidence for ${esc(r.image_id)}" title="Open the full record for this image"><img src="/api/thumbnail?path=${encodeURIComponent(r.repo_rel_path)}" alt="" loading="lazy" /></button>`
@@ -532,8 +551,8 @@
       const type = r.misalignment_type;
       const row = `<tr class="result-entry ${tone}">
         <td data-field="" data-col="image">${img}<span class="hint result-id">${esc(r.image_id)}</span></td>
-        <td data-field="Expert" data-col="truth">${labelToken(r.sme_truth)}</td>
-        <td data-field="Panel" data-col="majority">${majorityTone === 'none' ? '<span class="result-none">—</span>' : labelToken(majority, majorityTone)}</td>
+        <td data-field="Right answer" data-col="truth">${labelToken(word(r.sme_truth))}</td>
+        <td data-field="Majority" data-col="majority">${majorityTone === 'none' ? '<span class="result-none">—</span>' : labelToken(word(majority), majorityTone)}</td>
         <td data-field="Judge responses" data-col="votes"><div class="summary-votes">${votes}</div>${cites}</td>
         <td data-field="Agreement" data-col="type">${type ? `<span class="ui-chip ui-chip--dot summary-type ${type === 'all_agree' ? 'summary-type--agree' : `ui-chip--${TYPE_TONE[type] || 'none'}`}">${esc(TYPE_LABEL[type] || type)}</span>` : ''}${degreeMark(d)}${!type && !d.decisive ? '<span class="result-none">—</span>' : ''}</td>
         <td data-field="" data-col="expand"><button type="button" class="experiment-detail-toggle" data-image="${esc(r.image_id)}" aria-label="Judge responses for ${esc(r.image_id)}" aria-expanded="${expanded}">${expanded ? 'Close' : 'Details'}${ICON.chevron}</button></td>
@@ -547,12 +566,18 @@
     host.innerHTML = `${overview}
       <div class="summary-table-wrap"><table class="summary-table" aria-label="Judge responses by image">
         <thead><tr>
-          <th scope="col">Image</th><th scope="col" title="The expert's label">Expert</th><th scope="col" title="The panel's majority answer">Panel</th>
-          <th scope="col">Judge responses</th>
-          <th scope="col" title="Agreement type, with the count of decisive votes disagreeing with SME truth">Agreement</th><th scope="col"><span class="results-vh">Details</span></th>
+          <th scope="col">Image</th><th scope="col">Right answer</th><th scope="col" title="What most judges answered">Majority</th>
+          <th scope="col">What each judge said</th>
+          <th scope="col" title="How many judges were wrong">Agreement</th><th scope="col"><span class="results-vh">Details</span></th>
         </tr></thead>
         <tbody>${body}</tbody>
-      </table></div>`;
+      </table></div>${ranked.length > state.limit ? `<button type="button" class="ui-btn summary-more" data-summary-more>Show ${Math.min(PAGE, ranked.length - state.limit)} more of ${ranked.length - state.limit}</button>` : ''}`;
+    host.querySelector('[data-summary-more]')?.addEventListener('click', () => {
+      const next = state.limit;
+      state.limit += PAGE;
+      renderTable();
+      host.querySelectorAll('.experiment-detail-toggle[data-image]')[next]?.focus({ preventScroll: true });
+    });
     host.querySelectorAll('.experiment-detail-toggle').forEach((button) => {
       button.addEventListener('click', () => {
         const id = button.dataset.image;
@@ -585,7 +610,7 @@
     $('#summaryRunSelect')?.addEventListener('change', (event) => loadExperiment(event.target.value));
     $('#summaryCycleSelect')?.addEventListener('change', () => { populateEvalSelect(); loadRecords(); });
     $('#summaryEvalSelect')?.addEventListener('change', () => loadRecords());
-    $('#summaryOnlyMisaligned')?.addEventListener('change', renderTable);
+    $('#summaryOnlyMisaligned')?.addEventListener('change', () => { state.limit = PAGE; renderTable(); });
     $('#summaryRefresh')?.addEventListener('click', () => loadRuns());
     window.addEventListener('rush-api-catalog', () => loadRuns());
     // Lazy-load the first time the view is opened (cheap no-op afterwards).

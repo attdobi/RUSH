@@ -66,7 +66,7 @@
     const again = wait ? '' : button(start);
     return `<article class="study-card" data-study="${esc(study.id)}">
       <div><h3>${esc(study.title)}</h3><p>${esc(study.asks)}</p>
-        <details><summary data-keep="steps">${plural(study.steps.length, 'step')}</summary>${grouped(study.steps, (group, steps) => `${
+        <details><summary data-keep="steps">${plural(study.steps.length, 'step')}${study.others ? ` here, ${study.others} on the other dataset` : ''}</summary>${grouped(study.steps, (group, steps) => `${
           group ? `<p>${esc(group)}</p>` : ''}<ol>${steps.map((step) => `<li>${esc(step.title)}</li>`).join('')}</ol>`)}</details></div>
       <div class="study-start">
         ${study.resume ? '<p>The last run stopped early. Its finished steps keep their results.</p>' : ''}
@@ -87,7 +87,7 @@
     return `<a href="${to('run')}#run-history">Run record</a>${stopped ? answers('What the judges answered') : `<a href="${to('run')}#summary">Every image and judge</a>`}`;
   }
 
-  function stepHtml(step, study, waiting) {
+  function stepHtml(step, study, waiting, told) {
     const word = { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
     const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, all.slice(0, at).some((r) => r.reading === record.reading), { area: step.area, study, stopped })).join('');
     const links = linksOf(step, step.status === 'stopped');
@@ -102,7 +102,7 @@
     const watch = id ? `<div class="study-links"><a href="?${window.rushAreaQuery(step.area)}&${step.kind === 'tree' ? 'tree' : 'run'}=${encodeURIComponent(id)}#${
       step.kind === 'tree' ? 'policy-tree' : 'run-history'}">Follow this run</a></div>` : '';
     return `<li><b>${esc(step.title)}</b><span>${esc(word)}${far}${step.cost_usd ? ` · ${window.rushSpend.money(step.cost_usd, 1)}` : ''}</span>
-      ${window.rushStudyVerdicts.growth(step)}${watch}${links ? `<div class="study-links">${links}</div>` : ''}${earlier}${images}</li>`;
+      ${window.rushStudyVerdicts.growth(step, told)}${watch}${links ? `<div class="study-links">${links}</div>` : ''}${earlier}${images}</li>`;
   }
 
   function readingHtml(record) {
@@ -121,7 +121,7 @@
     const results = (record.results || []).filter((r) => (r.group || '') === group);
     const inner = `${steps.map((s) => window.rushStudyVerdicts.final(s)).join('')}
       ${window.rushStudyVerdicts.tables(results, here)}
-      <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting)).join('')}</ol></div>`;
+      <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final))).join('')}</ol></div>`;
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
   });
 
@@ -141,17 +141,34 @@
         ${groupsHtml(record, running ? 'Waiting' : 'Not run')}
         ${readingHtml(record)}
         ${window.rushSpend.html(record.spend)}
+        ${record.whole_usd ? `<p class="study-id">This study also read the other dataset. In total it cost ${window.rushSpend.money(record.whole_usd, 1)}.</p>` : ''}
         <p class="study-id">Record <code>${esc(record.study_id)}</code>${record.git_commit ? `, run by ${version(record.git_commit)}` : ''}${
           (record.resumed || []).map((r) => (r.git_commit ? `, continued ${esc(clock(r.at))} by ${version(r.git_commit)}` : '')).join('')}</p>
       </div></details>`;
   }
 
+  // Each dataset is an experiment of its own, so the page holds only its studies, steps, answers and
+  // spending. The day's total still counts every run.
+  const mine = (part) => !part.area || part.area === here;
+  function onShow({ studies = [], records = [] }) {
+    return {
+      studies: window.rushSideTest ? [] : studies.filter((s) => s.steps.some(mine)).map((s) => ({ ...s, steps: s.steps.filter(mine), others: s.steps.filter((step) => !mine(step)).length })),
+      records: records.filter((r) => r.steps.some(mine)).map((r) => {
+        const steps = r.steps.filter(mine);
+        if (steps.length === r.steps.length) return r;
+        const ran = steps.flatMap((s) => [s, ...(s.earlier_tries || [])]);
+        return { ...r, steps, results: (r.results || []).filter(mine), whole_usd: r.cost_usd_total, spend: ran.map((s) => s.spend),
+          cost_usd_total: ran.reduce((sum, s) => sum + (s.cost_usd || 0), 0) };
+      })
+    };
+  }
+
   function render() {
-    const { studies = [], records = [] } = data || {};
+    const { studies, records } = onShow(data || {});
     host.hidden = !studies.length && !records.length;
     if (host.hidden) return;
-    const markup = `<header><h2>Agreed studies</h2>
-        <p>Each one runs a fixed plan. Nothing here can be changed from the page.</p></header>
+    const markup = `<header><h2>${window.rushSideTest ? 'What the side test ran' : `Agreed studies on ${esc(areaName(here))}`}</h2>
+        ${window.rushSideTest ? '' : '<p>Each one runs a fixed plan. Nothing here can be changed from the page.</p>'}</header>
       ${dayHtml()}
       ${studies.map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>

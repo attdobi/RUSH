@@ -161,7 +161,8 @@
       learned.length > shown ? `<p>And ${count(learned.length - shown)} more.</p>` : ''}` : '';
   };
 
-  function growth(step) {
+  // told: the verdict above already carries the remark on this step.
+  function growth(step, told = false) {
     const { steps, kept, before, after, depth, grown } = step.growth || {};
     if (!steps) return '';
     const word = step.kind === 'tree' ? 'question' : 'rule';
@@ -174,12 +175,17 @@
         : `${count(a.right)} of ${count(a.n)} validation images right, recall ${pct(a.recall)}, FPR ${pct(a.fpr)}`}</li>`;
     }).join('');
     return `<div class="study-growth"><p>${kept ? `Kept ${plural(kept, word)} in ${plural(steps, 'iteration')}.` : `Kept no ${word} in ${plural(steps, 'iteration')}.`}${size}</p>
-      ${words(step)}${step.remarks?.[step.kind] ? `<p>${esc(step.remarks[step.kind])}</p>` : ''}
+      ${words(step)}${!told && step.remarks?.[step.kind] ? `<p>${esc(step.remarks[step.kind])}</p>` : ''}
       ${rows ? `<ul>${rows}</ul>` : ''}</div>`;
   }
 
   const rate = (value, range) => `${pct(value)}${range ? `<small>${pct(range[0]).slice(0, -1)} to ${pct(range[1])}</small>` : ''}`;
 
+  const RATES = {
+    Generative_AI: 'Recall: how many of the AI images the reader caught. FPR, the false positive rate: how many real photos it wrongly called AI.',
+    MNIST_Digits: 'Recall: how often a digit was read as what it is. FPR, the false positive rate: how often it was seen where another digit stood. Both are averages over the ten digits.',
+    other: 'Recall: how many of the images to flag were flagged. FPR, the false positive rate: how many others were flagged by mistake.'
+  };
   // One table per dataset and image set, `here` first. The final images, read once, come before the rest.
   function tables(results, here) {
     const sets = [...new Set(results.map((r) => `${r.area}|${r.images || 'validation'}`))].map((key) => key.split('|'))
@@ -196,11 +202,12 @@
         r.unanswered && (r.reader === 'panel' ? plural(r.unanswered, 'tie') : `${count(r.unanswered)} not answered`)].filter(Boolean).join(', ');
       const row = (r) => `<tr${r.reading > 1 ? ' class="is-again"' : ''}><th scope="row">${r.reading > 1 ? `<span class="ui-sr">${name(r)}, </span>Asked again` : name(r)}${
         notes(r) ? `<small>${notes(r)}</small>` : ''}</th><td>${esc(r.right)}</td><td>${rate(r.recall, r.recall_range)}</td><td>${rate(r.fpr, r.fpr_range)}</td></tr>`;
-      const body = [...new Set(found.map((r) => r.reader))].map((reader) => `<tbody>${several ? `<tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}</th></tr>` : ''}${
+      const readers = [...new Set(found.map((r) => r.reader))].sort((a, b) => (b === 'panel') - (a === 'panel'));
+      const body = readers.map((reader) => `<tbody>${several ? `<tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}</th></tr>` : ''}${
         found.filter((r) => r.reader === reader).sort((x, y) => policies.indexOf(x.policy) - policies.indexOf(y.policy) || x.reading - y.reading).map(row).join('')}</tbody>`).join('');
       return `<div class="study-table"><table><caption>${esc(areaName(area))} · ${count(found[0].n)} ${esc(images)} images</caption>
         <thead><tr><th scope="col">${several ? 'Reader and policy' : 'Reader'}</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th></tr></thead>
-        ${body}</table>${ranged ? '<p>Below each rate stands its 95% range: where the true rate probably lies, given this many images.</p>' : ''}${
+        ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range: where the true rate probably lies, given this many images.</p>' : ''}${
         found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}</div>`;
     }).join('');
   }

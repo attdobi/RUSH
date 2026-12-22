@@ -147,7 +147,7 @@
       </div>
       <figure data-loop-hero></figure>
     </div>
-    <div class="intro-newest" id="introNewest" hidden></div>
+    <section class="intro-experiments" id="introExperiments" aria-label="The two experiments" hidden></section>
     <nav class="about-jumps" aria-label="On this page">
       <span class="ui-kicker" aria-hidden="true">On this page</span>
       <a href="#about-rules">${icon('M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8Z')}The core idea ${down}</a>
