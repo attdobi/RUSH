@@ -47,9 +47,30 @@ flowchart TD
 
 The [GenAI tree driver](../scripts/run_tree_experiment.py) starts with the same question. A Decisions API score of 0.5 or higher routes to AI. The other branch predicts a real photograph. The root counts as depth one and zero learned splits. Constant predictions and the earlier first-split exception are offline comparisons.
 
-By default the tree tries one split per step at an eligible leaf with the most training errors. It ranks questions by Gini impurity reduction, requires at least three training images per child, tests for chance gains and applies the rate gate from the first learned split. Default limits are depth four and 16 leaves. Live MNIST tree growth remains disabled because the binary router cannot represent the direct ten-way answer. For GenAI, boosted and forest runs use the same question. Live runs require a development-only plan. Forest readout and reanalysis use the development split on that plan. Resume checks bind the record to the plan fingerprint. Historical simulations and saved trees remain available as offline controls.
+By default the tree tries one split per step at an eligible leaf with the most training errors. It ranks questions by Gini impurity reduction, requires at least three training images per child, tests for chance gains and applies the rate gate from the first learned split. Default limits are depth four and 16 leaves. For GenAI, boosted and forest runs use the same question. Live runs require a development-only plan. Forest readout and reanalysis use the development split on that plan. Resume checks bind the record to the plan fingerprint. Historical simulations and saved trees remain available as offline controls.
 
 A tree and a KG can share the question while using different scoring interfaces. Keep the same router and cutoff within each tree comparison. Report direct versus grown scores separately for each judge or router. Compare APIs in a separate experiment.
+
+### MNIST tree growth
+
+At `t0`, ask **“Which handwritten digit, 0 to 9, does the image show?”** This is the direct Decisions baseline. A single call for one image returns one choice from ten possible answers. The graph uses its own brief-output question. Compare each method to its own measured starting point.
+
+* **Route.** Choose `decisions/gpt-6-luna` or `decisions/gemini-decision-2`. A paired panel is also supported. The ordered choices are `0` through `9`. The choice has its own cache key. In particular, `0` and `1` are literal digits. Never bundle the initial choice with the yes/no questions.
+* **Record.** Keep the supplied digit, distribution, probability for the chosen branch and provider confidence separately. If the choice is absent, only a unique probability maximum can supply it. A malformed or unresolved choice stops the reading. A valid disagreement between judges counts as a panel tie. The full validation denominator includes ties as misses for the true digit.
+* **Grow.** At depth one there are ten leaves and zero learned splits. With the default limit of 16 leaves, at most six additional splits fit. Each accepted split adds one leaf. For example, an image initially read as 1 could receive a question about a closed loop. Only the images on that branch need the follow-up in path mode. This example illustrates routing and makes no claim about a learned rule.
+* **Evaluate.** The default single-tree schedule adds 40 training items per step for five steps. Rank eligible leaves by their training errors. Test the best supported visual question by impurity reduction and the chance screen. Apply the paired recall and FPR gate against the incumbent and the initial question from the first split. Keep the first readings separate from rechecks. Report macro averages over ten one-vs-rest classes.
+* **Audit.** In MNIST → Prompt lab → Tree, select **Preview · One question** or a recorded tree. The preview has no measurements. Completed direct-root runs with saved `validation_panel` readings can show the start and retained scores. The Run tab launches KG studies. The tree driver remains separate.
+
+A read-only estimate for an installed, audited development plan uses the following command. Substitute its location for the placeholder. Run the same command for the other router so the first comparison is per router.
+
+```sh
+python scripts/run_tree_experiment.py --area MNIST_Digits \
+  --models decisions/gpt-6-luna --split-plan "<development-plan.json>" \
+  --seed 42 --batch-n 40 --k-max 5 --examples-mode contrast \
+  --drafter-feedback on --gate-objective recall_fpr --estimate
+```
+
+The estimate makes no model calls. Live growth requires the existing spend flags and an explicit cap. Use only the frozen development plan. Neither benchmark nor document readout is available during live growth. Forest fits retain the direct question and exclude it from learned-rule counts. Boosting and the optional model-based forest merger remain binary-only.
 
 ## Read the result
 

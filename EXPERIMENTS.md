@@ -4,7 +4,13 @@
 
 [Standard growth protocol and diagram](docs/standard-growth.md) · [Round-one run log](EXPERIMENTS-AND-LEARNINGS.md) · [Handoff](HANDOFF.md)
 
-## What the last five-step studies found
+## MNIST tree status · 22 December 2026
+
+[Tree growth now supports a direct ten-way root](docs/standard-growth.md#mnist-tree-growth). Each of the ten answers can acquire a yes/no refinement. A five-step offline rehearsal used the strict 200 training and 200 validation roles and zero benchmark items. A separate planted-error test learned a split below one digit and exercised the gate and rechecks. These checks establish that routing and learning work on synthetic answers. Neither measures model quality.
+
+The next measurement is a separate run per Decisions router, recording direct and retained correct counts, macro recall, macro FPR, undecided cases, accepted splits, calls, elapsed time and estimated spend. Keep the data roles and seed fixed across the two runs. Do not pool the results with the KG table below.
+
+## What the last five-step graph studies found
 
 Both used 200 training images and a separate 200-image development validation set. Each step used 40 training examples. Both panels used Luna, Gemini 3.5 Flash-Lite and Haiku. These are **previously recorded** results. The protocol update on 22 December produced no new paid observations.
 
@@ -27,4 +33,4 @@ Neither study retained a rule. The final values carry forward the original measu
 4. **Report within-run effects.** In Run history, compare correct counts and both rates in percentage points. Inspect rechecks, proposed rules, fixed and lost decisions, calls, cost and time separately. Compare a grown tree with its own direct router at the same cutoff. Keep judge and router results separate.
 5. **Freeze before final evaluation.** Reusing earlier rules would import earlier decisions. Resetting the prompt prevents that carryover. Repeated validation still influences selection. Reserve previously unseen data for a separate frozen test.
 
-**Open question.** Does feeding earlier outcomes to the drafter improve how often a rule generalizes? A matched comparison would keep the root, panel, examples, ordering, request sizes and gate fixed while changing only the feedback. This is a proposed experiment. Current live growth requires feedback. Ten-way MNIST tree growth also remains open.
+**Open question.** Does feeding earlier outcomes to the drafter improve how often a rule generalizes? A matched comparison would keep the root, panel, examples, ordering, request sizes and gate fixed while changing only the feedback. This is a proposed experiment. Current live growth requires feedback.
