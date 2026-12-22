@@ -132,7 +132,8 @@ slack      = max(0.03, one image's effect on that rate)
 within     = recall_after >= recall_before - recall_slack
              and fpr_after <= fpr_before + fpr_slack
 improved   = recall_after > recall_before or fpr_after < fpr_before
-anchor_ok  = within(start, candidate) and not (recall and FPR both worse than the start)
+anchor_ok  = `within` also holds against step 0,
+             and recall and FPR are not both worse than at step 0
 flip_ok    = P(at least `fixed` heads in `fixed + broken` fair coin flips) <= 0.10
 keep       = improved and within and anchor_ok and flip_ok
 ```
@@ -166,7 +167,7 @@ A tree asks questions one at a time and code follows the answers to a leaf, so t
 | First question | The same yes/no question as the graph | Which handwritten digit, 0 to 9, does the image show? |
 | Starting shape | Two leaves | Ten leaves, one per digit |
 | Who answers | A Decisions router or an ordinary judge | `decisions/gpt-6-luna` or `decisions/gemini-decision-2` |
-| Result so far | Worse than the direct question ([results](RESULTS-2026-12-22.md#5-growing-a-tree-lost-to-asking-the-question-directly)) | Not measured. Only offline rehearsals exist. |
+| Result so far | Worse than the direct question ([results](RESULTS-2026-12-22.md#5-growing-a-tree-lost-to-asking-the-question-directly)) | Not measured from this start. Only offline rehearsals exist. |
 
 A Decisions API returns a probability for each allowed answer and no written text. A yes/no answer of 0.5 or more takes the "yes" branch.
 
