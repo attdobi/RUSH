@@ -1,0 +1,71 @@
+# How we decide whether the graph or the tree wins
+
+Written on 22 December 2026, before any growth run of the [four agreed experiments](../HANDOFF.md#four-agreed-experiments--22-december-2026). Change this page only before the final images are read, and say so in the notes log.
+
+The questions come from the project owner. Does growing a graph beat the simple question? Does a decision tree? Which of the two is better? Quality means recall and false alarms (false positive rate, FPR), with a tolerance of 0.03 on each.
+
+## The main comparison
+
+One graph and one tree are named in advance. Both use the GenAI images, both are read by one model, and both start from the same answers.
+
+| | Graph | Tree |
+| --- | --- | --- |
+| Reader, while learning and at the end | GPT-6 Luna, low reasoning | The same |
+| Start | The simple question, no rules | The simple question, no learned splits |
+| Images | 400 training in 5 steps of 80, 1,000 validation | The same images in the same order |
+| What the drafter sees | Images, correct labels, and Luna's label, confidence and short reason | The same |
+| Drafts per step | Up to 3, one idea each, with feedback after each failure | The same |
+| Check before validation | All training images seen so far | The same |
+| Gate | Recall and FPR, 0.03 each, only one may slip, sign test p ≤ 0.10 | The same |
+| Spend cap | Equal | Equal |
+
+**Why Luna.** A gain needs mistakes to fix. Luna gets about 14% of the GenAI validation images wrong with the simple question. The three-judge panel gets 3% to 4% wrong. The graph would otherwise learn from the panel and the tree from a Decisions model, and a difference between them could come from the reader.
+
+**One difference stays.** A tree keeps the reader's first answer and asks follow-up questions on some images. A graph sends the question and its rules again for every image, so its answers also move by chance. For the final reading, both get a fresh reading of their own.
+
+## The verdict
+
+Luna reads the 1,000 final GenAI images under the simple question, the final graph and the final tree. No step has used these images. A second reading of the simple question supplies the tree's first answers and shows how much answers move by chance.
+
+Three comparisons form one family: graph against simple question, tree against simple question, graph against tree. Each uses the images that one policy got right and the other got wrong.
+
+| Verdict | Condition |
+| --- | --- |
+| **Better** | More images fixed than broken. The two-sided exact sign test gives p ≤ 0.05 after Holm's correction. The 95% interval rules out losing 0.03 or more on recall or on FPR |
+| **Worse** | The same with the two policies swapped |
+| **No answer** | Everything else, including a gain on one rate paid for by the other |
+
+- **No growth.** If a run keeps no rule, its verdict is "did not grow" and it is not read again. If either run keeps no rule, there is no graph against tree verdict. The correction counts only the comparisons that are made.
+- **Missing answers** count as wrong for the policy that lost them. Failed calls are asked again first.
+- **Broken runs.** A run that dies for a technical reason starts again from the beginning with the same settings, and the notes log says so. A run that finishes is final, whatever it shows.
+- **The code** is [`pipeline/experiment/verdict.py`](../pipeline/experiment/verdict.py).
+
+**What it can detect.** In a simulation with Luna's error rate and some reading noise, a graph or tree that repairs 30% of Luna's missed AI images is called better 95% of the time, one that repairs 20% in 70%, and one that repairs 10% in 20%. For a reader with only 5% misses, even a 30% repair is found 15% of the time. The panel's result therefore cannot settle the question.
+
+## The cutoff control
+
+A policy can look better by flagging more images. An earlier test raised Luna's recall from 74% to 99% by lowering the cutoff on a Decisions model, and FPR rose from 0% to 13%.
+
+So the simple question is also scored with a tuned cutoff. The cutoff is the one with the largest recall minus FPR on the 400 training images, and the one closest to 0.5 if several tie. A graph or tree that wins without beating the tuned question has found nothing that a cutoff could not.
+
+## Secondary results
+
+These are reported with the same counts and intervals, and they do not change the verdict.
+
+- The other four models (Haiku 5.5, Gemini 3.5 Flash-Lite and the two Decisions models) read the same graph and tree.
+- The three-judge graph and the two trees grown with Decisions models, each against its own start.
+- **MNIST.** Its trees need a Decisions model for the ten-way first question, so graph and tree have different readers. FPR is near 0.2%, so the 0.03 tolerance can't bind there. The MNIST comparison is descriptive.
+
+## The hidden-rule test
+
+Labels follow a rule the judges are not told, such as "flag 3, 5 and 8". The simple question can only guess, so this shows whether each loop can learn at all. It runs before the growth runs.
+
+- Both drafters get the same instructions. Neither has to name a digit pair, and neither is barred from asking which digit it is.
+- Half of the images are flagged.
+- A second rule has an exception, because one sentence can state "flag 3, 5 and 8".
+
+## What these runs cannot show
+
+- **Why one wins.** Judges receive the graph as a question followed by a flat list of rules. The links between rules are not in the prompt. A graph win would credit rules read freely, not graph structure or prior knowledge.
+- **New domains.** Final and validation images come from the same three sources. A transfer test needs a source that no step has seen.
+- **How sure the method is.** One graph and one tree are single draws. Another seed could end differently.

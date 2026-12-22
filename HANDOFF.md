@@ -27,9 +27,13 @@ The project owner approved four experiments, to be started from the site and run
 3. **MNIST growth.** One graph and two trees, 400 training and 1,000 validation images.
 4. **GenAI growth.** The same on photos.
 
-**Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? For a fair answer, at the end all five models read the simple question, the final graph and the final tree on 1,000 final images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
+**Questions they must answer,** each against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? **[How the winner is decided](docs/graph-vs-tree-rule.md)** was written before any growth run. One graph and one tree are named in advance, both read by Luna on GenAI images. The final reading uses 1,000 images that no step has used. The benchmark stays sealed. That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins.
 
-**Status.** Built, not live: the baseline study, the spend split by agent and model, and the script that builds the image sets. Not built: the other three studies, the reading of final graphs and trees by all five models, and the judges' label, confidence and reason in the tree drafter's input. No paid run has started. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
+**Status.** The image sets are saved and checked on the computer that serves the site. The baseline study and the spend split by agent and model are built and go live with the site thread's next release. The owner has approved starting the baseline, up to $4. It starts through the job registry once that release is live. No paid run has started. How it works: [Technical reference](docs/TECHNICAL-REFERENCE.md#studies).
+
+**Not built yet:** the shared start and equal drafts for the matched graph and tree, the judges' label, confidence and reason in the tree drafter's input, the graph draft check on all training images seen so far, the cutoff control, the final reading by all five models, and the hidden-rule task.
+
+**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Priors and hypotheses: thread "Write priors and fundamental rules tech doc". Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
 **At release,** put the plans and manifests from `scripts/build_large_validation.py` in the folder that holds `study.PLAN`, and the images in the data checkout. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder.
 
@@ -361,3 +365,20 @@ Claude thread "Write priors and fundamental rules tech doc", branch `claude/proj
 - **Corrected.** `v0.1` is an AI draft, not hand-written. The round-one lead of the graph over the tree did not carry over to the simple question. Runs are not chained.
 - **Linked** from AGENTS.md, the README, the technical reference, the research questions and the top of this file.
 - **Left.** Tests E0 to E7 in the document are proposals. None is agreed, built or run. The four experiments agreed on 22 December come first. When one finishes, add its result to the hypothesis table. The rule template, the invariance check and the rule level in the audit trail are not built.
+
+### 22 December 2026 · Independent review of the four-experiment plan
+
+Claude Duet reviewed the plan at commit `9258e25`, read only. Its verdict: the baseline can start, and findings 1, 2 and 5 must be settled before the hidden-rule or growth runs. Thread "Continue policy learning experiments" checked each finding against the code. All six hold and all six are taken. Status as of 18:20 UTC.
+
+| Finding | What we do | Status |
+| --- | --- | --- |
+| 1. The graph learned from three judges and the trees from Decisions models, so a final reading could not separate the method from the reader | One graph and one tree on GenAI with Luna (low) as the only reader, starting from the same answers. The three-judge graph and the Decisions trees still run, as secondary results. MNIST is descriptive | Designed, not built |
+| 2. Write the verdict rule first | [The rule](docs/graph-vs-tree-rule.md) and `pipeline/experiment/verdict.py`. One change from the proposal: all three tests are two-sided, so a loss is judged as strictly as a win | Done |
+| 3. A 40-image batch holds about 1.4 panel mistakes, so a useful graph rule rarely passes its training check | Graph drafts are checked on every training image seen so far, as tree drafts are | Not built |
+| 4. A tree could win only by flagging more | The simple question is also scored with a cutoff tuned on training images | Not built |
+| 5. In the hidden-rule test, the graph writer must name one digit pair and the tree writer may not ask which digit it is | Both get the same instructions without either limit, half of the images are flagged, and a second rule has an exception | Not built |
+| 6. Unequal tries | Three drafts of one idea per step for each, with the same evidence, feedback and cap | Not built |
+
+Also from the review: judges read the graph as a flat list of rules without links, so a graph win would not credit graph structure or priors. The results must say so.
+
+The review puts the added cost at about $11 on top of about $22. The limit for the four experiments is $60.
