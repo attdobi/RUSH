@@ -32,10 +32,11 @@ compare. The new pair is named after its number of training images::
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
-from itertools import islice
+from itertools import islice, zip_longest
 import json
 from pathlib import Path
 
@@ -98,7 +99,11 @@ def _numbered(chosen: list[tuple], sets: dict[str, str]) -> list[tuple[str, tupl
 def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir: Path,
                 n: int = SET_N, workers: int = 8, sets: dict[str, str] = SETS
                 ) -> tuple[list[dict], dict]:
-    """Each set is balanced over source and class. IDs and file names reveal neither."""
+    """Each set is balanced over source and class. IDs and file names reveal neither.
+
+    When a source runs out, the other sources fill up its class in the training
+    images. A validation or final set must be balanced.
+    """
     paths = {row.get("source_repo_rel_path") or row["repo_rel_path"] for row in known}
     hashes = {row[key] for row in known for key in ("sha256", "source_sha256") if row.get(key)}
     on_disk = [root / path for path in sorted(paths) if (root / path).is_file()]
@@ -130,11 +135,22 @@ def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir:
     streams = [unused(*cell) for cell in cells]
     chosen: list[tuple] = []
     for use in sets:
+        short: Counter[str] = Counter()
         for index, (cell, stream) in enumerate(zip(cells, streams)):
             need = base + (index < extra)
             picked = [(use, *item) for item in islice(stream, need)]
             if len(picked) < need:
-                raise ValueError(f"Only {len(picked)} of {need} unused {use} images for {'/'.join(cell)}")
+                if use not in MORE_TRAINING:
+                    raise ValueError(
+                        f"Only {len(picked)} of {need} unused {use} images for {'/'.join(cell)}")
+                short[cell[1]] += need - len(picked)
+            chosen += picked
+        for label, need in short.items():
+            others = [stream for cell, stream in zip(cells, streams) if cell[1] == label]
+            in_turn = (item for turn in zip_longest(*others) for item in turn if item is not None)
+            picked = [(use, *item) for item in islice(in_turn, need)]
+            if len(picked) < need:
+                raise ValueError(f"{need - len(picked)} unused {label} images too few")
             chosen += picked
 
     def encode(numbered):

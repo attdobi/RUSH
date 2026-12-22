@@ -47,6 +47,23 @@ def test_photos_are_balanced_new_and_unmarked(photos):
     assert again == rows
 
 
+def test_only_training_images_may_fill_a_gap_from_other_sources(photos):
+    root, source = photos
+    for i in range(2, 8):
+        (source / f"wfir/ai_generated/p{i}.png").unlink()
+    where = {"root": root, "images_dir": root / "out", "n": 18, "workers": 2}
+    with pytest.raises(ValueError, match="Only 2 of 3 unused validation images for wfir/ai_generated"):
+        build.draw_photos(source, [], **where)
+    rows, _ = build.draw_photos(source, [], sets=build.MORE_TRAINING, **where)
+    count = Counter((r["dataset"], r["label"]) for r in rows)
+    assert count.pop(("wfir", "ai_generated")) == 2
+    assert Counter(r["label"] for r in rows) == {label: 9 for label in build.LABELS}
+    assert sorted(count.values()) == [3, 3, 3, 3, 4]
+    assert len({r["source_repo_rel_path"] for r in rows}) == 18
+    with pytest.raises(ValueError, match="too few"):
+        build.draw_photos(source, [], sets=build.MORE_TRAINING, **{**where, "n": 60})
+
+
 def test_missing_known_image_stops_the_draw(photos):
     root, source = photos
     with pytest.raises(ValueError, match="missing"):
