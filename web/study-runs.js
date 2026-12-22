@@ -19,7 +19,7 @@
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const picker = () => window.rushRunPicker;
-  let studies = [], treeStudies = [], archived = [], archivedTrees = [], rehearsals = [], all = false, ready = false;
+  let studies = [], treeStudies = [], archived = [], archivedTrees = [], agreedStudies = [], rehearsals = [], all = false, ready = false;
 
   function studyRow(run) {
     const stopped = run.status === 'stopped';
@@ -39,8 +39,9 @@
     const steps = e.cycles_done ?? 0;
     return {
       id: e.experiment_id, name: picker()?.runName?.(e) || `Run #${e.run_number}`, started: e.started_at, cost: e.cost_usd_total,
-      setup: `${e.status === 'stopped' ? 'Stopped after ' : ''}${plural(steps, 'step')}, ${e.batch_n ?? '—'} training images each, from ${e.base_version}`,
-      result: '', kept: e.accepted ?? 0, trained: true, spend: null, record: '/api/experiments/',
+      setup: e.k_max === 0 ? `Starting policy only, ${e.base_version}`
+        : `${e.status === 'stopped' ? 'Stopped after ' : ''}${plural(steps, 'step')}, ${e.batch_n ?? '—'} training images each, from ${e.base_version}`,
+      result: '', kept: e.accepted ?? 0, trained: e.k_max !== 0, spend: null, record: '/api/experiments/',
       link: `<button type="button" class="ui-btn" data-open-run="${esc(e.experiment_id)}">Open the full record</button>`
     };
   }
@@ -65,6 +66,17 @@
       link: `<a href="?demo=${demo}&amp;tree=${encodeURIComponent(id)}#policy-tree">Open in the tree view →</a>`
     };
   }
+  // A study reads both datasets. Each list shows the part that belongs to it.
+  function agreedStudyRow(record) {
+    const steps = record.steps.filter((s) => s.area === area && s.records.length);
+    if (!steps.length) return null;
+    const last = { running: 'Still running', stopped: 'Stopped early' }[record.status] || '';
+    return {
+      id: record.study_id, name: 'Study', started: record.started_at, setup: record.title, result: last, trained: false,
+      cost: steps.reduce((sum, s) => sum + (s.cost_usd || 0), 0), spend: steps.map((s) => s.spend),
+      link: '<a href="#agreedStudies">See its results →</a>', ids: steps.flatMap((s) => s.records.map((r) => r.id))
+    };
+  }
   const rowHtml = (r) => `<details class="run-row" data-run="${esc(r.id)}"${r.record ? ` data-record="${r.record}"` : ''}>
     <summary>
       <span class="run-row-name"><b>${esc(r.name)}</b><small>${esc(day(r.started))}</small></span>
@@ -77,9 +89,11 @@
 
   function render() {
     if (!ready) return;
-    const known = new Set([...studies, ...treeStudies.flatMap((s) => s.runs)].map((r) => r.experiment_id));
+    const agreed = agreedStudies.map(agreedStudyRow).filter(Boolean);
+    const known = new Set([...[...studies, ...treeStudies.flatMap((s) => s.runs)].map((r) => r.experiment_id),
+      ...agreed.flatMap((r) => r.ids)]);
     const fresh = (e) => !known.has(e.experiment_id || e.forest_id);
-    const rows = [...studies.map(studyRow), ...treeStudies.map(treeStudyRow),
+    const rows = [...agreed, ...studies.map(studyRow), ...treeStudies.map(treeStudyRow),
       ...archived.filter(fresh).map(archivedRow), ...archivedTrees.filter(fresh).map(archivedTreeRow)]
       .sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
     if (!rows.length) { host.hidden = true; return; }
@@ -138,8 +152,9 @@
   // The published studies stand on their own when the server is away.
   const recorded = (path) => window.rushApiGetJson(path).catch(() => null);
   async function records() {
-    const [graphs, trees, forests] = await Promise.all([recorded('/api/experiments'),
-      recorded(`/api/tree-experiments?area=${area}`), recorded(`/api/tree-forests?area=${area}`)]);
+    const [graphs, trees, forests, planned] = await Promise.all([recorded('/api/experiments'),
+      recorded(`/api/tree-experiments?area=${area}`), recorded(`/api/tree-forests?area=${area}`), window.rushStudies]);
+    agreedStudies = planned?.records || [];
     const rp = picker();
     rp?.nameRuns?.(graphs?.experiments || []);
     archived = (graphs?.experiments || []).filter((e) => e.area === area && !e.dry_run)

@@ -1,0 +1,92 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+
+const source = (name) => readFileSync(join(__dirname, '../web', name), 'utf8');
+const study = { id: 'one', title: 'First <b>study</b>', asks: 'What changes?', cap_usd: 4, estimate_usd: 2.5, steps: ['Read twice'], ready: true };
+const spend = { schema: 1, total_usd: 1.5, unattributed_usd: 0, rows: [
+  { step: 0, stage: 'start', role: 'judge', model_id: 'openai/gpt-6-luna-low', calls: 2, input_tokens: 9, output_tokens: 1, cost_usd: 1.5 }] };
+const record = { study_id: 'study-1', study: 'one', title: 'First study', status: 'stopped', stop_reason: 'cost_cap', started_at: '2026-12-22T19:00:00Z',
+  cap_usd: 4, cost_usd_total: 1.5, spend, steps: [{ title: 'Read twice', status: 'completed' }, { title: 'Read again', status: 'waiting' }], results: [
+    { area: 'MNIST_Digits', policy: 'simple question', reader: 'panel', reading: 1, n: 1000, right: 970, recall: 0.97, fpr: 0.0033, changed: null },
+    { area: 'MNIST_Digits', policy: 'simple question', reader: 'panel', reading: 2, n: 1000, right: 971, recall: 0.971, fpr: 0.0032, changed: 7 },
+    { area: 'Generative_AI', policy: 'simple question', reader: 'decisions/gpt-6-luna', reading: 1, n: 1000, right: 900, recall: 0.9, fpr: 0, changed: null }] };
+
+async function page(answer, { code = 'typed', demo = 'genai' } = {}) {
+  const posts = [], asked = [], events = {};
+  const host = { dataset: {}, hidden: true, innerHTML: '', querySelectorAll: () => [], querySelector: () => null,
+    addEventListener: (name, run) => { events[name] = run; } };
+  const window = {
+    rushActiveDemo: () => ({ id: demo }), setTimeout: () => 0, clearTimeout() {},
+    rushApiGetJson: async (path) => (path === '/api/studies' ? answer : { jobs: [{ kind: 'study', job_id: 'job-1' }] }),
+    rushApiPostJson: async (...args) => { posts.push(args); return {}; },
+    rushAskLaunchCode: async (message) => { asked.push(message); return code; },
+    rushApiOnReady: (run) => run({ available: true })
+  };
+  const scope = { window, Intl, document: { getElementById: () => host } };
+  runInNewContext(source('spend.js'), scope);
+  runInNewContext(source('studies.js'), scope);
+  await window.rushStudies;
+  const click = async (selector, dataset = {}) => {
+    events.click({ target: { closest: (wanted) => (wanted === selector ? { dataset } : null) } });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  return { host, posts, asked, click };
+}
+
+test('a ready study states its cap and starts with the study name alone', async () => {
+  const { host, posts, asked, click } = await page({ running: false, studies: [study], records: [] });
+  assert.equal(host.hidden, false);
+  assert.match(host.innerHTML, /About \$2\.50\. It stops at \$4\./);
+  assert.match(host.innerHTML, /data-start-study="one">Start, up to \$4</);
+  assert.doesNotMatch(host.innerHTML, /<b>study/);
+  for (let n = 1; n <= 2; n += 1) {
+    await click('[data-start-study]', { startStudy: 'one' });
+    assert.equal(asked.length, n, 'the password is asked every time');
+  }
+  assert.match(asked[0], /can spend up to \$4/);
+  assert.deepEqual(JSON.parse(JSON.stringify(posts[0])), ['/api/studies/start', { study: 'one', allow_spend: true, launch_pin: 'typed' }]);
+});
+
+test('closing the password dialog spends nothing', async () => {
+  const { posts, click } = await page({ running: false, studies: [study], records: [] }, { code: '' });
+  await click('[data-start-study]', { startStudy: 'one' });
+  assert.equal(posts.length, 0);
+});
+
+test('no start button while a run is in progress or before the images are there', async () => {
+  for (const [answer, words] of [
+    [{ running: true, studies: [study], records: [] }, /A run is in progress/],
+    [{ running: false, studies: [{ ...study, ready: false }], records: [] }, /not on this server yet/]]) {
+    const { host } = await page(answer);
+    assert.doesNotMatch(host.innerHTML, /data-start-study/);
+    assert.match(host.innerHTML, words);
+  }
+  assert.equal((await page({ running: false, studies: [], records: [] })).host.hidden, true);
+});
+
+test('a record shows one table per dataset, this dataset first, with its spending', async () => {
+  const { host } = await page({ running: false, studies: [], records: [record] });
+  const html = host.innerHTML;
+  assert.ok(html.indexOf('GenAI images · 1,000') < html.indexOf('MNIST digits · 1,000'));
+  assert.match(html, /Stopped at its spending cap/);
+  assert.match(html, /Read again · not run/);
+  assert.match(html, /\$1\.50 of \$4/);
+  assert.match(html, /gpt-6-luna · Decisions API/);
+  assert.match(html, /All judges, by majority, <\/span>Reading 2<\/th>/);
+  assert.match(html, /<td>970<\/td><td>97%<\/td><td>0\.3%<\/td><td>—<\/td>/);
+  assert.match(html, /<td>971<\/td><td>97\.1%<\/td><td>0\.3%<\/td><td>7<\/td>/);
+  assert.match(html, /Judges<\/b><span>\$1\.50 · 100%/);
+});
+
+test('cancel stops the job that runs the study', async () => {
+  const running = { ...record, status: 'running', stop_reason: null, steps: [{ title: 'Read twice', status: 'running' }, record.steps[1]] };
+  const { host, posts, click } = await page({ running: true, studies: [study], records: [running] });
+  assert.match(host.innerHTML, /Running, step 1 of 2/);
+  await click('[data-cancel-study]');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(posts[0][0], '/api/runs/job-1/cancel');
+});
