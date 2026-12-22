@@ -294,22 +294,28 @@
       hasFlow: !!root?.flow && root.kind === 'question',
       leaves: list.filter(node => node.kind === 'leaf').length,
       questions: list.filter(node => node.kind === 'question').length,
+      // One question can be asked in several branches.
+      different: new Set(list.filter(node => node.kind === 'question').map(node => node.question)).size,
       depth: list.reduce((max, node) => Math.max(max, node.depth), 0)
     };
   }
 
-  // A place in the tree can hold another question later in the run, so a number belongs to
-  // the place and its question. Kept versions count without gaps, and dropped questions follow.
+  // A question keeps its number wherever a tree asks it, in the order the run added them. Kept
+  // versions count without gaps, and dropped questions follow.
   function numberQuestions(versions) {
     const numbers = new Map();
-    const key = node => `${node.id}|${node.question}`;
+    const when = node => node.provenance?.cycle ?? 0;
+    const at = node => node.id.replace(/y/g, 'a');      // Yes comes before no, and digits count up.
     const asked = version => [...version.tree.nodes.values()].filter(node => node.kind === 'question')
-      .sort((a, b) => a.depth - b.depth || (a.id < b.id ? 1 : -1));
+      .sort((a, b) => when(a) - when(b) || a.depth - b.depth || (at(a) < at(b) ? -1 : 1));
     [...versions.filter(v => !v.working), ...versions.filter(v => v.working)].forEach(version =>
-      asked(version).forEach(node => { if (!numbers.has(key(node))) numbers.set(key(node), numbers.size + 1); }));
-    versions.forEach(version => { version.numbers = new Map(asked(version).map(node => [node.id, numbers.get(key(node))])); });
+      asked(version).forEach(({ question }) => { if (!numbers.has(question)) numbers.set(question, numbers.size + 1); }));
+    versions.forEach(version => { version.numbers = new Map(asked(version).map(node => [node.id, numbers.get(node.question)])); });
     state.qNumber = current().numbers;
   }
+
+  // In how many branches a tree asks this question.
+  const branchesOf = (tree, { question }) => [...tree.nodes.values()].filter(node => node.kind === 'question' && node.question === question).length;
 
   function leaveForest() {
     state.forest = null;
@@ -877,7 +883,7 @@
     seedNote.hidden = !state.study && !shown.root.options;
     if (shown.root.options) seedNote.textContent = state.example
       ? 'Preview · 10 possible digits · No scores'
-      : 'One digit question · ' + plural(shown.questions - 1, 'learned split');
+      : 'One digit question · ' + plural(shown.different - 1, 'learned question');
     if (state.study) seedNote.textContent = 'Initially predicted AI for every image · '+plural(shown.questions,'split')+' kept';
     if (els.runHtml !== options) { els.run.innerHTML = options; els.runHtml = options; }
     els.run.value = state.forest ? `forest:${state.forestId}` : (state.runId || '');
@@ -943,7 +949,7 @@
     els.size.hidden = most === last;
     if (els.size.hidden) { els.size.innerHTML = ''; return; }
     const button = (at, words, title) => `<button type="button" data-tv-version="${at}" aria-pressed="${state.index === at}" title="${title}">${words}</button>`;
-    const size = tree => (kept.depth === grown.depth ? plural(tree.questions, 'question') : `depth ${tree.depth}`);
+    const size = tree => (kept.depth === grown.depth ? plural(tree.different, 'question') : `depth ${tree.depth}`);
     els.size.innerHTML = button(last, `Kept · ${size(kept)}`, `The tree that validation kept: ${treeSize(kept)}`)
       + button(most, `Largest · ${size(grown)}`, `The largest tree this run grew, with questions that validation did not confirm: ${treeSize(grown)}`);
   }
@@ -1010,7 +1016,7 @@
   }
 
   function treeSize(tree) {
-    return `${plural(tree.questions, 'question')} · ${plural(tree.leaves, 'path')} · depth ${tree.depth}`;
+    return `${plural(tree.different, 'question')}${tree.questions > tree.different ? ` in ${tree.questions} places` : ''} · ${plural(tree.leaves, 'path')} · depth ${tree.depth}`;
   }
 
   // Only the saved all-image panel includes ties. Older system scores
@@ -1063,8 +1069,8 @@
         || `Validation could not confirm ${what}. They stay on trial, and the next questions join them.`, rateMoves(check.gate), size].filter(Boolean).join(' ');
     }
     if (!version.working) return `Starting tree. ${size}`;
-    const question = tree.nodes.get(version.split)?.question;
-    return `Iteration ${version.cycle} added ${question ? `Q${state.qNumber.get(version.split)}, “${question}”` : 'a question'} ${size}`;
+    const node = tree.nodes.get(version.split), places = node && branchesOf(tree, node);
+    return `Iteration ${version.cycle} added ${node?.question ? `Q${state.qNumber.get(version.split)}${places > 1 ? ` in ${places} branches` : ''}, “${node.question}”` : 'a question'} ${size}`;
   }
 
   // Which iteration added a question, and what validation said about it.
@@ -1601,9 +1607,12 @@
     const chosen = picked();
     const tabStop = chosen && tree.nodes.has(chosen) ? chosen : 'r';
     const svg = d3.select(els.svg);
+    // The other branches that ask the same question.
+    const same = lit && tree.nodes.get(lit)?.kind === 'question' ? tree.nodes.get(lit).question : null;
     svg.classed('has-path', onPath.size > 0);
     svg.selectAll('g.tv-node')
       .classed('is-path', d => onPath.has(d.id))
+      .classed('is-same', d => Boolean(same) && d.id !== lit && d.node.question === same)
       .classed('is-selected', d => d.id === chosen)
       .attr('aria-pressed', d => String(d.id === chosen))
       .attr('tabindex', d => (d.id === tabStop ? 0 : -1));
@@ -1818,6 +1827,11 @@
     return steps.length ? `<ol class="tv-path">${steps.join('')}</ol>` : '';
   }
 
+  function placesNote(tree, node) {
+    const places = branchesOf(tree, node);
+    return places > 1 ? `<p class="tv-places">Asked in ${places} branches${node.id === state.selected && !els.canvas.hidden ? ', all marked in the diagram' : ''}.</p>` : '';
+  }
+
   // While a stack grows, the card shows the question that was just added, or what a check decided.
   function framePanel(version) {
     const { check, tree } = version;
@@ -1825,6 +1839,7 @@
     if (node?.question) {
       return `<span class="tv-kicker kind-question">Q${state.qNumber.get(node.id)} · Added in iteration ${version.cycle}</span>
         <h4>${esc(node.question)}</h4>
+        ${placesNote(tree, node)}
         ${nextChoices(node)}
         <p class="tv-fine">${esc(questionStory(node)?.[1])}</p>`;
     }
@@ -1895,6 +1910,7 @@
       const story = questionStory(node);
       els.panel.innerHTML = `${top}
         <h4>${esc(node.question)}</h4>
+        ${placesNote(tree, node)}
         ${nextChoices(node)}
         ${!els.canvas.hidden ? `<div class="tv-fold-row"><button type="button" class="tv-quiet" data-tv-action="fold" aria-pressed="${state.folded.has(node.id)}">${state.folded.has(node.id) ? `Open this branch (${plural(node.below.leaves, 'leaf', 'leaves')})` : 'Fold this branch'}</button></div>` : ''}
         ${node.defaultBranch ? `<p class="tv-fine">When a router gives no usable answer, the tree follows the <b>${esc(node.defaultBranch)}</b> branch.</p>` : ''}

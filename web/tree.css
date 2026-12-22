@@ -171,11 +171,12 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #tvSvg .tv-node-new {display:none;fill:var(--good-ink);stroke:var(--tv-canvas);stroke-width:2;pointer-events:none}
 #tvSvg .tv-node.is-new .tv-node-new {display:block}
 
-#tvSvg.has-path .tv-node:not(.is-path) {opacity:.4}
+#tvSvg.has-path .tv-node:not(.is-path,.is-same) {opacity:.4}
 #tvSvg.has-path .tv-link:not(.is-path) {opacity:.22}
 #tvSvg .tv-link.is-path path {stroke:var(--nav-ink);stroke-width:max(2.6px,var(--tv-w,0px))}
 #tvSvg .tv-link.is-path .tv-branch {fill:var(--text)}
-#tvSvg .tv-node.is-path .tv-node-shape {stroke-width:2.6}
+#tvSvg .tv-node:is(.is-path,.is-same) .tv-node-shape {stroke-width:2.6}
+#tvSvg .kind-question.is-same .tv-node-shape {fill:color-mix(in srgb,var(--tv-question) 26%,var(--panel))}
 #tvSvg .kind-question.is-selected .tv-node-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--tv-question) 36%,var(--panel))}
 #tvSvg .kind-leaf.is-selected .tv-node-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--tv-leaf) 36%,var(--panel))}
 

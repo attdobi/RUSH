@@ -153,6 +153,26 @@ function stacked(last='rejected') {
   ]}};
 }
 
+test('a question asked in several branches has one number and says where else it stands',async()=>{
+  const detail=recorded(), {t1}=detail.trees, asked='Is there a long top bar?';
+  for (const [at,k,text,yes] of [['r.9',1,asked,'7'],['r.0',2,'Is it open?','6']]) {
+    t1.nodes=t1.nodes.filter(n=>n.node_id!==at);
+    t1.nodes.push({node_id:at,kind:'question',question:text,default_branch:'no',provenance:{cycle:k}},leaf(at+'.y',yes),leaf(at+'.n',at[2]));
+  }
+  t1.nodes.find(n=>n.node_id==='r.1').provenance={cycle:1};
+  const {view,ids}=await fixture({rows:[summary],detail});
+  const {tree,numbers}=view.state.versions[1];
+  assert.deepEqual(['r','r.1','r.9','r.0'].map(id=>numbers.get(id)).join(' '),'1 2 2 3','numbers follow the order in which the run added the questions');
+  assert.deepEqual([tree.questions,tree.different].join(' '),'4 3');
+  assert.match(ids['#tvVersions'].innerHTML,/3 questions in 4 places · 13 paths · depth 2/);
+  assert.equal(ids['#tvStart'].textContent,'One digit question · 2 learned questions');
+  const pick=id=>{ const target={dataset:{tvNode:id},closest(){return this;}}; Object.setPrototypeOf(target,Object.getPrototypeOf(ids['#tvPanel'])); ids['#tvPanel'].listeners.click({target}); };
+  pick('r.9');
+  assert.match(ids['#tvPanel'].innerHTML,/Q1 · 9 → Q2.*Asked in 2 branches/s);
+  pick('r.0');
+  assert.doesNotMatch(ids['#tvPanel'].innerHTML,/Asked in/);
+});
+
 test('a run that judges several questions together shows each addition and each check',async()=>{
   const {view,ids}=await fixture({rows:[summary],detail:stacked()});
   const versions=view.state.versions;

@@ -159,22 +159,29 @@ def _far(path: Path, step: dict[str, Any]) -> dict[str, Any] | None:
     run = _json(path)
     if not run.get("cycles") or run.get("area") != step["area"]:
         return None
-    tree = run.get("grown_tree") or run.get("current_tree") or {}
     return {"id": run["experiment_id"], "done": max(cycle["k"] for cycle in run["cycles"]),
-            "of": run["k_max"], "depth": tree.get("max_depth"),
+            "of": run["k_max"], "depth": (run.get("current_tree") or {}).get("max_depth"),
             "learned": _kept_words(path, path.stat().st_mtime_ns)}
 
 
 @lru_cache(maxsize=64)
 def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
     """What a run learned and kept, in its own words: a graph's rules or a tree's questions."""
-    out = []
-    for cycle in _json(path).get("cycles") or []:
-        out += [{"k": cycle["k"], "title": item.get("title"), "text": item["rule"]}
-                for item in cycle.get("learned") or [] if item.get("accepted") and item.get("rule")]
-        out += [{"k": cycle["k"], "text": split["chosen"]["question"]}
-                for split in cycle.get("splits") or [] if split["status"] == "accepted" and split.get("chosen")]
-    return out
+    run = _json(path)
+    if "current_tree" in run:
+        return _questions(path.parent, run["current_tree"])
+    return [{"k": cycle["k"], "title": item.get("title"), "text": item["rule"]} for cycle in run.get("cycles") or []
+            for item in cycle.get("learned") or [] if item.get("accepted") and item.get("rule")]
+
+
+def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
+    """The questions a tree learned, oldest first. One question can sit in several of its branches."""
+    found: dict[str, dict[str, Any]] = {}
+    for node in _json(folder / "trees" / f"{tree.get('version')}.json").get("nodes", []):
+        k = (node.get("provenance") or {}).get("cycle")
+        if node["kind"] == "question" and k is not None:
+            found.setdefault(node["question"], {"k": k, "text": node["question"], "branches": 0})["branches"] += 1
+    return sorted(found.values(), key=lambda item: item["k"])
 
 
 def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[str, str]) -> None:
@@ -186,8 +193,11 @@ def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[
         if step["kind"] in _RUN_FOLDERS:
             run = next((item["id"] for item in step["records"] if item["kind"] == step["kind"]), None)
             path = repo_root / "data" / _RUN_FOLDERS[step["kind"]][0] / str(run) / "experiment.json"
-            if (step.get("growth") or {}).get("kept") and path.is_file():
-                step["growth"]["learned"] = _kept_words(path, path.stat().st_mtime_ns)
+            growth = step.get("growth") or {}
+            if growth.get("kept") and path.is_file():
+                growth["learned"] = _kept_words(path, path.stat().st_mtime_ns)
+            if growth.get("grown"):
+                growth["grown"]["questions"] = len(_questions(path.parent, _json(path).get("grown_tree") or {}))
             if run in remarks:
                 about[step["kind"]] = remarks[run]
         if about and step["kind"] in (*_RUN_FOLDERS, "final"):

@@ -182,17 +182,19 @@
   // What a growth step kept, or has kept so far, in the drafter's words.
   const words = (step, shown = Infinity) => {
     const { learned = [] } = step.growth || step.progress || {};
-    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text }) => `<li><q>${esc(text)}</q></li>`).join('')}</ul>${
+    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text, branches }) => `<li><q>${esc(text)}</q>${branches > 1 ? ` Asked in ${count(branches)} branches.` : ''}</li>`).join('')}</ul>${
       learned.length > shown ? `<p>And ${count(learned.length - shown)} more.</p>` : ''}` : '';
   };
 
   // told: the verdict above already carries the remark on this step.
   function growth(step, told = false) {
-    const { steps, kept, before, after, depth, grown } = step.growth || {};
+    const { steps, kept: nodes, learned, before, after, depth, grown } = step.growth || {};
     if (!steps) return words(step);
     const word = step.kind === 'tree' ? 'question' : 'rule';
+    // One question can sit in several branches of a tree, and counts once.
+    const kept = learned?.length || nodes;
     const size = [kept && depth ? ` The tree is ${plural(depth, 'question')} deep.` : '',
-      grown?.kept > kept ? ` It had grown to ${plural(grown.kept, 'question')}${grown.depth ? `, ${grown.depth} deep` : ''}, but validation did not confirm ${kept ? 'the rest' : 'them'}.` : ''].join('');
+      grown?.kept > nodes ? ` It had grown to ${plural(grown.questions || grown.kept, 'question')}${grown.depth ? `, ${grown.depth} deep` : ''}, but validation did not confirm ${kept ? 'the rest' : 'them'}.` : ''].join('');
     const rows = Object.entries(before || {}).map(([reader, a]) => {
       const b = after?.[reader] || a;
       return `<li>${esc(readerName(reader))}: ${kept

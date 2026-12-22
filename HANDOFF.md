@@ -540,3 +540,13 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - The digit tree's drafter did not get the current recall and FPR, and the graph's did. Now both do.
 
 **Left.** The release with this code, on the site and in the checkout the judge worker runs from. Then both studies. `python -m scripts.summarize_study <study id>` prints a study as tables.
+
+### 22 December 2026 · Pages that follow the two growth runs
+
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, on top of the release that opens each page on the newest work (`7c712c5`). It carries the final growth code of `claude/project-thread-whtpy4` (`b9c3c0d`).
+
+- **While a run grows.** `studies.js` asks the server every six seconds and tells the other pages (`rush-studies-changed`). Overview, Results, the Run page and the Prompt lab say the iteration and what was kept, and draw the graph or tree again when something new was kept. `rushStudyFormat.refill` rewrites a page only when it changed and puts open folds and the focus back.
+- **Final results.** Each area's page sets the graph and the tree beside the area's best model without any learning. More right answers with more false alarms have words of their own and are no win.
+- **One question in several branches** counts once, has one number, and all its places light up when one is selected (`tree-view.js`, `studies._questions`). A tree of 50 places and six levels fits a phone.
+- **Faults found on the way.** A running study read as stopped on the site, because the job list did not name the study. The 3,040 new training images could not be opened, because the image routes did not know their folder and names. The Cancel button of a study did nothing. The run list read every record on each request; it now keeps what it read until the file changes.
+- **Not seen yet:** real records of either study. The pages were checked on rehearsal records with made-up answers.

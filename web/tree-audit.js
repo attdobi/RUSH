@@ -169,11 +169,12 @@
     const valid = candidates.filter((cand) => cand.valid).length;
     const gate = split?.gate || null;
     const made = split?.status === 'accepted' ? split.new_version : '';
+    const places = 1 + (chosen?.also_at?.length || 0);
     const shown = shownName && (made || `k${k}`) === shownName;
     return `<li class="tt-row ${cls}${shown ? ' is-shown' : ''}">
         <button type="button" class="tt-sum" data-tt-row="${esc(id)}" aria-expanded="${open.has(id)}" aria-controls="tt-${esc(id.replace(':', '-'))}">
           <span class="tt-k"><b>Iteration ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
-          <span class="tt-leaf"><i>Where</i><b>${esc(place(split?.leaf_id))}</b><small>${split ? `${count(split.n_samples)} answers` : 'none picked'}</small></span>
+          <span class="tt-leaf"><i>Where</i><b>${places > 1 ? `in ${places} branches` : esc(place(split?.leaf_id))}</b><small>${split ? `${places > 1 ? `written for one with ` : ''}${count(split.n_samples)} answers` : 'none picked'}</small></span>
           <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? closest(candidates) || (candidates.length ? `“${candidates[0].question}” did not pass the first checks.` : NONE[label(split.reason)] || label(split.reason)) : !split && c.note ? sentence(c.note) : closest(candidates) || 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'suggested question')} passed the first checks` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
           <span class="tt-stats">${chosen ? `<span><i>drop</i>${drop(chosen.gain)}</span><span><i>p</i>${isNum(chosen.p_value) ? (chosen.p_value < 0.001 ? '<0.001' : chosen.p_value.toFixed(3)) : '—'}</span>` : ''}</span>
           <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${later ? `<small>in iteration ${esc(later)}</small>` : ''}${gate ? gateLine(gate) : ''}</span>
@@ -190,6 +191,8 @@
     return check ? `<small>${window.rushAudit.trainingWords(check)}${saw ? ` The drafter then saw ${count(saw)} of those it broke.` : ''}</small>` : '';
   }
 
+  const total = (rows, key) => rows.reduce((sum, row) => sum + (row[key] || 0), 0);
+
   function candidatesHtml(split) {
     // counterexample_ids holds one list per question: the images it broke that the drafter saw next.
     const list = (split?.candidates || []).map((cand, at) => ({ ...cand, saw: split.counterexample_ids?.[at]?.length || 0 }));
@@ -202,7 +205,7 @@
       return `<tr class="${chosen ? 'is-chosen' : cand.valid ? '' : 'is-invalid'}">
           <th scope="row"><span class="tt-cq">${esc(cand.question)}</span>${cand.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}${cand.rationale ? `<small class="tt-why">${esc(cand.rationale)}</small>` : ''}</th>
           <td><span class="tt-branch is-yes">Yes → ${esc(label(cand.yes_label))}</span><span class="tt-branch is-no">No → ${esc(label(cand.no_label))}</span></td>
-          <td>${count(cand.n_yes)} / ${count(cand.n_no)}${cand.n_unknown ? ` <small title="Answers that were neither yes nor no follow the branch most answers took, so they are counted in the two numbers before.">incl. ${count(cand.n_unknown)} unclear</small>` : ''}</td>
+          <td>${count(cand.n_yes)} / ${count(cand.n_no)}${cand.also?.length ? ` <small>and ${count(total(cand.also, 'n_yes'))} / ${count(total(cand.also, 'n_no'))} in ${plural(cand.also.length, 'other branch', 'other branches')}</small>` : ''}${cand.n_unknown ? ` <small title="Answers that were neither yes nor no follow the branch most answers took, so they are counted in the two numbers before.">incl. ${count(cand.n_unknown)} unclear</small>` : ''}</td>
           <td>${drop(cand.gain)}</td>
           <td>${isNum(cand.p_value) ? (cand.p_value < 0.001 ? '&lt;0.001' : cand.p_value.toFixed(3)) : '—'}${isNum(cand.extra?.n_test) ? ` <small title="${esc(`The chance test ran on the ${cand.extra.n_test} answers added since the question was carried over${isNum(cand.extra.test_gain) ? `, where its drop was ${drop(cand.extra.test_gain)}` : ''}.`)}">on ${count(cand.extra.n_test)} new</small>` : ''}</td>
           <td>${pct(cand.router_agreement, 0)}</td>
@@ -288,7 +291,7 @@
         </div>`;
     }
     const gate = split.gate;
-    const counts = split.class_counts ? Object.entries(split.class_counts).map(([name, n]) => `${esc(label(name))} ${count(n)}`).join(' · ') : '';
+    const counts = split.class_counts ? Object.entries(split.class_counts).map(([name, n]) => `${esc(label(name))}: ${count(n)}`).join(' · ') : '';
     const drafters = {};
     for (const d of split.drafter || []) {
       const row = drafters[drafterName(d)] ??= { calls: 0, thought: 0, failed: false };
@@ -299,7 +302,7 @@
     const drafter = Object.entries(drafters).map(([name, d]) => `${esc(name)} in ${plural(d.calls, 'call')}${d.thought ? ` with ${count(d.thought)} reasoning tokens` : ''}${d.failed ? ', with an error' : ''}`).join(', ');
     const made = split.status === 'accepted' ? split.new_version : '';
     return `<div class="tt-detail-grid">
-        <p class="tt-line">This place in the tree (${esc(place(split.leaf_id))}, depth ${esc(split.depth ?? '—')}) was labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}${split.repeated_mistakes ? ` ${plural(split.repeated_mistakes.wrong_once, 'training image')} wrong here in the first reading, ${count(split.repeated_mistakes.wrong_every_time)} in all ${count(split.repeated_mistakes.readings)}. The drafter saw only mistakes that repeated.` : ''}</p>
+        <p class="tt-line">${split.chosen?.also_at?.length ? `Written for one branch and added to ${count(split.chosen.also_at.length)} more, where it helps too: ${split.chosen.also_at.map((id) => esc(place(id))).join('; ')}. One check covered them all. ` : ''}This place in the tree (${esc(place(split.leaf_id))}, depth ${esc(split.depth ?? '—')}) was labelled <b>${esc(label(split.leaf_label))}</b>${counts ? `, reference labels ${counts}` : ''}.${drafter ? ` Questions drafted by ${drafter}.` : ''}${split.repeated_mistakes ? ` ${plural(split.repeated_mistakes.wrong_once, 'training image')} wrong here in the first reading, ${count(split.repeated_mistakes.wrong_every_time)} in all ${count(split.repeated_mistakes.readings)}${isNum(split.repeated_mistakes.in_requests) ? `, spread over ${plural(split.repeated_mistakes.in_requests, 'request')}` : ''}. The drafter saw only mistakes that repeated.` : ''}</p>
         <h5>Questions the drafter suggested</h5>
         ${candidatesHtml(split)}
         ${refusedHtml(split)}
@@ -326,7 +329,7 @@
     if (state.run !== experiment.experiment_id) { state.run = experiment.experiment_id; open.clear(); }
     const shownName = st.versions?.[st.index]?.name || '';
     const list = rows(experiment);
-    const kept = list.filter((r) => r.split?.status === 'accepted').length;
+    const kept = list.filter((r) => r.split && verdict(r.c, r.split)[1] === 'is-kept').length;
     const checks = list.filter((r) => r.check).length;
     // A cycle with no split still gets a row, but it is not a try.
     const tried = list.filter((r) => r.split).length;
