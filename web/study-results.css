@@ -7,7 +7,8 @@
 }
 #studyResults:empty, #srExtra:empty {display:none}
 #studyStanding[hidden] {display:none}
-#studyStanding > section {margin-bottom:36px}
+#studyStanding > article {margin-bottom:36px}
+#studyStanding article :not(.sr-head) + h3 {margin-top:26px}
 #studyStanding .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
 #studyStanding :is(.study-table,.study-verdicts) {max-width:900px}
 #studyStanding .study-verdicts p {color:var(--text)}

@@ -61,7 +61,7 @@
     const line = document.getElementById('introStanding'), top = document.getElementById('studyStanding');
     if (line) { line.innerHTML = lineHtml(base, grown); line.hidden = !base; }
     if (!top) return;
-    top.innerHTML = [grown && growthHtml(grown), base && baselineHtml(base)].filter(Boolean).map((part) => `<section>${part}</section>`).join('');
+    top.innerHTML = [grown && growthHtml(grown), base && baselineHtml(base)].filter(Boolean).map((part) => `<article>${part}</article>`).join('');
     top.hidden = !base && !grown;
   });
 })();

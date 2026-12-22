@@ -83,9 +83,7 @@ window.RUSH_DEMOS = {
       policyGraphBlurb: 'This graph is the current MNIST policy version: ten digit guidelines (0–9) under a root, plus confused_with edges for the boundary pairs the demo optimizes. Hover to trace neighbors; click to read a digit\u2019s guideline.'
     },
     heroCopy: {
-      // eyebrow/h1 intentionally unset: the cascade-thesis hero in
-      // web/index.html serves both demos; only the lede is digit-specific.
-      lede: 'Compare digit labels, inspect confusions such as 4 versus 9 and test a proposed change against a fixed set of examples.',
+      // eyebrow, h1 and lede intentionally unset: the text in web/index.html serves both demos.
       cta: 'Start MNIST demo'
     }
   }

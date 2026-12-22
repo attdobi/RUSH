@@ -27,12 +27,12 @@
     const { spent_usd: spent, limit_usd: limit, spend } = data.day;
     const fold = (key, title, inner) => `<details><summary data-keep="${key}">${title}</summary>${inner}</details>`;
     const split = (block, title) => window.rushSpend.html([block], { title });
-    return `<section class="study-day" aria-label="Spending in total">
+    return `<div class="study-day" role="group" aria-label="Spending in total">
       <p><b>${window.rushSpend.money(spent, 1)}</b> spent today. All paid runs share a limit of ${dollars(limit)} a day.</p>
       <span class="spend-bar" aria-hidden="true"><i style="width:${Math.min(100, (spent / limit) * 100).toFixed(1)}%"></i></span>
       ${spent ? fold('today', 'Today, by agent and model', split(spend, 'Today')) : ''}
       ${fold('all-time', 'All time, both datasets', allTime?.spend ? split(allTime.spend, 'Every run on record')
-    : `<p class="spend-note" role="status">${esc(allTime?.error || 'Adding up every run…')}</p>`)}</section>`;
+    : `<p class="spend-note" role="status">${esc(allTime?.error || 'Adding up every run…')}</p>`)}</div>`;
   }
 
   async function addUp() {
@@ -141,7 +141,7 @@
       ${dayHtml()}
       ${studies.map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>
-      ${records.map(recordHtml).join('')}`;
+      ${records.length ? `<h2 class="study-results">Results</h2>${records.map(recordHtml).join('')}` : ''}`;
     if (host.dataset.shown === markup) return;
     // The page is written anew, so what was open and the control in use are put back.
     const folds = () => [...host.querySelectorAll('summary[data-keep]')];
