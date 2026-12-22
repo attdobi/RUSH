@@ -439,14 +439,15 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 ### 22 December 2026 · Controls, and only changes that repeat
 
-Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. This finishes the design review's points for the MNIST and GenAI growth studies. The hidden-rule study keeps its earlier path, because it was already packaged for release.
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. This finishes the design review's points for the MNIST and GenAI growth studies. The hidden-rule study keeps the earlier way of counting, because it was already packaged for release.
 
-- **Only what repeats counts** (`--only-repeated`, points 6 and 7, both arms). A change counts if the image is wrong in all three readings before the edit and right in all three with it, or the reverse. The drafter sees only mistakes made in all three readings, and the full text of every rule that failed before. In a simulation with the baseline's noise, runs whose rules do nothing keep one in 6 of 100 cases instead of 33. A rule that repairs a tenth of the misses is kept in 97 instead of 84. A rule that also breaks 1% of the real photos is kept less often, 30 instead of 50. The numbers are on [the rule page](docs/graph-vs-tree-rule.md#the-main-comparison).
+- **Only what repeats counts** (`--only-repeated`, points 6 and 7, both arms). A change counts if the image is wrong in all three readings before the edit and right in all three with it, or the reverse. The drafter sees only mistakes made in all three readings. In a simulation with the baseline's noise (`scripts/simulate_reading_noise.py`), runs whose rules do nothing keep one in 3 of 100 cases instead of 22. A rule that repairs a tenth of the misses is kept in 99 instead of 88. A rule that also breaks 1% of the real photos is kept less often, 30 instead of 48. The numbers are on [the rule page](docs/graph-vs-tree-rule.md#the-main-comparison).
+- **Failed rules in full,** in every graph run. The graph's drafter used to get only the last failed draft of a step, by title. It now gets each one with its text and result, as the tree's drafter always did.
 - **The gate's rates** start from step 0 and move by counted changes only. Comparing first readings would have mixed the noise of two readings into the drift check.
 - **Two controls** (`--controls`, point 1). Luna also reads the simple question with a neutral rule, and a tree that only repeats the question on the branches the grown tree split. Each grown policy is tested against its own control.
 - **The cutoff** (point 2) is tuned with FPR at most 0.03 above the plain answer, and both grown policies are tested against it.
 - **More readings in a study.** A judges' step can ask for `further_readings`, and a tree step names it in `start_again`.
-- **Rejected on the way.** Counting repeats at the gate alone. A useless draft would still pass the training check 47% of the time instead of 22%, and use up its step.
+- **Rejected on the way.** Counting repeats at the gate alone. A useless draft would still pass the training check 44% of the time instead of 17%, and use up its step.
 - **A middle result** (point 3, the owner's decision at 20:32 UTC). "Better, not proven" stands for a gain inside the tolerance: one rate is better by its own test, and the other slipped by less than 0.03 in the average reading. It works in both directions and for the controls too (`controls_against_simple`), so a grown policy's result can be set beside what its control reaches alone. It is not a win.
 - **Open.** Points 9 and 10 of the review are optional and not built.
 

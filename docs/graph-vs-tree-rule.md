@@ -32,16 +32,17 @@ One graph and one tree are named in advance. Both use the GenAI images, both are
 - **Where a change applies.** A graph rule speaks to every image. A tree question changes one branch. If the simple question is close to guessing, as in the hidden-rule test, a tree needs two kept questions where a graph needs one rule.
 - **Which examples the drafter gets.** For the graph, up to 10 mistakes and 5 correct images from the step's new images. For the tree, up to 8 of each from the branch it works on, out of all training images so far.
 
-**Why only changes that repeat.** Luna changes about 7% of its answers when it is asked again, and a graph asks again for every image. In a simulation with that noise, graph runs whose rules did nothing still kept one of them this often:
+**Why only changes that repeat.** Luna changes about 7% of its answers when it is asked again, and a graph asks again for every image. In a [simulation](../scripts/simulate_reading_noise.py) with that noise, a run kept a rule this often:
 
 | Rule in the simulation | Majority of three readings | Only changes that repeat |
 | --- | ---: | ---: |
-| Does nothing | 33 of 100 runs | 6 of 100 |
-| Repairs 5% of the missed AI images | 64 | 69 |
-| Repairs 10% | 84 | 97 |
-| Repairs 10% and breaks 1% of the real photos | 50 | 30 |
+| Does nothing | 22 of 100 runs | 3 of 100 |
+| Repairs 5% of the missed AI images | 57 | 73 |
+| Repairs 10% | 88 | 99 |
+| Repairs 10% and breaks 1% of the real photos | 48 | 30 |
+| Repairs 30% and breaks 2% | 98 | 96 |
 
-The last row is the price. A rule with a real cost is kept less often, because luck no longer helps it.
+The fourth row is the price. A small gain with a real cost is kept less often, because luck no longer helps it.
 
 **The number of kept rules is still not a result.** A tree question that does nothing is almost never kept, because a tree leaves the other branches alone. Only the final reading compares the two.
 
@@ -68,17 +69,19 @@ Three comparisons form one family: graph against simple question, tree against s
 - **Broken runs.** A run that dies for a technical reason starts again from the beginning with the same settings, and the notes log says so. A run that finishes is final, whatever it shows.
 - **The code** is [`pipeline/experiment/verdict.py`](../pipeline/experiment/verdict.py).
 
-**What it can detect.** This simulation runs the written rule on made-up answers with the noise measured in the baseline. It gives how often a policy that repairs part of Luna's missed AI images is called "better".
+**What it can detect.** The same simulation puts made-up answers through this rule. A policy that repairs part of Luna's missed AI images gets these verdicts:
 
-| Missed AI images repaired | One reading | Five readings |
-| ---: | ---: | ---: |
-| None | 1% | 2% |
-| 10%, about 10 images | 9% | 33% |
-| 15% | 15% | 71% |
-| 20% | 31% | 91% |
-| 30% | 72% | 100% |
+| What the policy does | Better, one reading | Better, five readings | Better, not proven, five readings |
+| --- | ---: | ---: | ---: |
+| Nothing | 1% | 1% | 0% |
+| Repairs 10% of the missed AI images, about 10 | 7% | 33% | 2% |
+| Repairs 15% | 18% | 72% | 3% |
+| Repairs 20% | 35% | 91% | 3% |
+| Repairs 30% | 71% | 100% | 0% |
+| Repairs 20% and breaks 1% of the real photos | 16% | 61% | 31% |
+| Repairs 30% and breaks 2% | 14% | 36% | 56% |
 
-For a reader with only 5% misses, even a 30% repair is found 15% of the time with one reading. The panel's result therefore cannot settle the question.
+The three-judge panel misses only 6% of the AI images and is read once, so its result cannot settle the question.
 
 **Do whole readings drift?** Luna's second baseline reading caught 19 fewer AI images than its first, with the same number of false alarms. That is at the edge of what chance does (p 0.049 by request). The record therefore keeps recall and FPR of every reading and puts the simple question against itself with the same test. If that comparison gives a small p value, whole readings drift and no verdict is safe.
 
