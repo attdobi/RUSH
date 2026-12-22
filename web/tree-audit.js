@@ -112,7 +112,7 @@
   // Since 2026-12-22 a question must also help on the training images before it goes to the gate.
   function trainingCheck({ extra, saw }) {
     const check = extra?.training_check;
-    return check ? `<small>On training: ${count(check.flips_good)} turned right${check.first_reading ? ' in every reading' : ''}, ${count(check.flips_bad)} wrong.${window.rushAudit?.firstLook?.(check) || ''}${saw ? ` The drafter then saw ${count(saw)} of those it broke.` : ''}</small>` : '';
+    return check ? `<small>${window.rushAudit.trainingWords(check)}${saw ? ` The drafter then saw ${count(saw)} of those it broke.` : ''}</small>` : '';
   }
 
   function candidatesHtml(split) {

@@ -167,3 +167,33 @@ for (const [demo, sizes, count] of [['genai',[16,20,40],80],['mnist',[40,20],200
     assert.equal(form.experimentSettings(),null);
   });
 }
+
+test('the audit words follow how the run counted, also when no draft reached the gate', () => {
+  const audit = readFileSync(join(__dirname, '..', 'web/audit.js'), 'utf8');
+  const view = {window: {}, RushRateAxes: {digits: () => 1}, plural: (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`};
+  runInNewContext(audit.slice(audit.indexOf('  const closed = '), audit.indexOf('  // ---- policy size per version')) + ';this.trainingWords = trainingWords', view);
+  const settings = {gate_objective: 'recall_fpr', gate_recall_tol: .03, gate_fpr_tol: .03, gate_min_items: 1,
+    gate_flip_alpha: .05, gate_mode: 'metric_only', gate_reask: 2, cycles: [{k: 1, status: 'skipped'}]};
+  assert.match(view.gateRule({...settings, sum_readings: true}).sentence,
+    /by no more than 3 points.*asked 3 times before and after.*p 0.05 or less/);
+  assert.match(view.gateRule(settings).sentence, /sign test p 0.05 or less/);
+
+  const draft = {flips_good: 12, flips_bad: 5, gain: 9, readings: 3, first_reading: {good: 14, bad: 8}};
+  assert.equal(view.trainingWords(draft), '12 training images right more often, 5 less often, 9 right answers gained over 3 readings. The first reading alone showed 14 and 8.');
+  assert.equal(view.trainingWords({flips_good: 1, flips_bad: 0}), '1 training image turned right, 0 turned wrong.');
+
+  const gate = {objective: 'recall_fpr', flip_alpha: .05, rule: {flip_checked: true, flip_ok: true},
+    comparison: {rates_basis: 'positive class gen_ai'},
+    flips: {good: 9, bad: 2, gain: 11, readings: 3, requests: 7, sign_p: .012, by_truth: {gen_ai: {good: 8, bad: 1}, not_gen_ai: {good: 1, bad: 1}}}};
+  const box = view.flipsKv(gate);
+  assert.match(box, /9 right more often.*8 caught more often · 1 flagged less often.*2 right less often.*1 missed more often · 1 flagged more often/);
+  assert.match(box, /11 right answers gained over 3 readings, in 7 requests. p 0.012, needs 0.05 or less/);
+  assert.doesNotMatch(box, /sign test/);
+  assert.match(view.flipsKv({...gate, flips: {good: 9, bad: 2, sign_p: .03}}), /9 wrong → right.*sign test p 0.03/);
+
+  const why = reason => view.failure({error: `no draft passed the training screen in 3 attempt(s): ${reason}`});
+  assert.equal(why('the edit changed no answer on its own training images').long,
+    'None of its 3 drafts passed the check on the training images. The last one: it changed no answer there.');
+  assert.match(why('3 training image(s) went wrong to right and 5 right to wrong; FPR rose 0.0800, more than its tolerance 0.0300').long,
+    /last one: 3 training images went from wrong to right and 5 from right to wrong. False positives rose 8 points/);
+});

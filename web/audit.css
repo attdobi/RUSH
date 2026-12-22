@@ -103,7 +103,7 @@ html[data-theme] main #experiment #labAudit .audit-col:focus-visible {outline:2p
 #labAudit .audit-col:hover .audit-cell--policy :is(b,small) {background:color-mix(in srgb,var(--hover) 70%,var(--panel))}
 #labAudit .audit-col[aria-pressed="true"] .audit-cell--policy :is(b,small) {background:color-mix(in srgb,var(--active) 80%,var(--panel))}
 
-#labAudit .audit-marks {display:inline-flex;gap:4px}
+#labAudit .audit-marks {display:inline-flex;align-items:baseline;gap:4px}
 #labAudit .audit-marks em {
   padding:1px 6px;border-radius:var(--r-pill);font:600 13px/1.5 var(--mono);font-style:normal;
 }

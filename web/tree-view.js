@@ -758,7 +758,9 @@
     else if (run.status && run.status !== 'completed') bits.push(String(run.status).replace(/_/g, ' '));
     const date = runDate(run.experiment_id, run.started_at);
     const type = run.k_max===0 ? 'Reading of a tree' : run.n_accepted===0 ? 'Starting tree' : run.n_accepted>0 ? 'Grown tree' : 'Tree';
-    const name = date ? `${type} · ${date}` : run.experiment_id.replace(/^texp-/, '');
+    // Trees grown with one reader each differ by that reader.
+    const [reader, ...others] = run.judge_models || [];
+    const name = date ? `${type} · ${date}${reader && !others.length ? ` · ${modelLabel(reader)}` : ''}` : run.experiment_id.replace(/^texp-/, '');
     const details = [run.experiment_id, `seed ${run.seed ?? 'not set'}`, plural(run.n_accepted || 0, 'split')];
     return `<option value="${esc(run.experiment_id)}" title="${esc(details.join(' · '))}">${esc([name, ...bits].join(' · '))}</option>`;
   }

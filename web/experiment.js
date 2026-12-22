@@ -2413,6 +2413,8 @@
   }
   // The gate's flips; a record that kept only the re-ask block has them as its after_reask.
   const gateFlips = (c) => c?.gate?.flips || c?.gate_reask?.after_reask || null;
+  // A run that adds up the right answers of all readings counts images right more often or less often.
+  const turned = (flips) => (typeof flips?.gain === 'number' ? ['right more often', 'less often'] : ['turned right', 'turned wrong']);
   const flipAlpha = (c) => {
     const g = c?.gate || {};
     const v = g.flip_alpha ?? g.rule?.flip_alpha;
@@ -2466,8 +2468,9 @@
     const tiles = staged.map(({ c, stage }) => {
       const tone = (STAGES.find(([key]) => key === stage) || [])[2] || 'flat';
       const flips = gateFlips(c);
+      const [right, wrong] = turned(flips);
       const moved = flips && (typeof flips.good === 'number' || typeof flips.bad === 'number')
-        ? `<small>${esc(flips.good ?? 0)} turned right, ${esc(flips.bad ?? 0)} turned wrong</small>` : '';
+        ? `<small>${esc(flips.good ?? 0)} ${right}, ${esc(flips.bad ?? 0)} ${wrong}</small>` : '';
       const ks = stackOf(c);
       const stackNote = ks && ks.length > 1 ? `<small>Iterations ${esc(listK(ks))} together</small>`
         : stage === 'stacked' && c.stack_outcome
@@ -2488,7 +2491,7 @@
       return { c, stage, good: Number(flips.good) || 0, bad: Number(flips.bad) || 0, p: flips.sign_p ?? flips.p_value ?? null,
         first: first ? { good: Number(first.good) || 0, bad: Number(first.bad) || 0, p: first.sign_p ?? null } : null,
         asked: Array.isArray(c.gate_reask?.ids) ? c.gate_reask.ids.length : null, repeats: c.gate_reask?.repeats ?? null,
-        alpha: flipAlpha(c), ok: c.gate?.rule?.flip_ok };
+        alpha: flipAlpha(c), ok: c.gate?.rule?.flip_ok, words: turned(flips), gain: flips.gain, readings: flips.readings };
     }).filter(Boolean);
     let flipsHtml = '';
     if (rows.length) {
@@ -2503,6 +2506,7 @@
       const afterTotal = rows.reduce((sum, r) => sum + (r.first ? r.good + r.bad : 0), 0);
       const reasked = rows.some((r) => r.first);
       const passed = rows.filter((r) => typeof r.p === 'number' && r.p <= r.alpha).length;
+      const summed = typeof rows[0].gain === 'number';
       const insight = reasked && firstTotal
         ? ` Asking the judges again about the images an edit changed removed ${firstTotal - afterTotal} of ${firstTotal} first-reading changes: that part was reading noise, not the edit.`
         : '';
@@ -2510,8 +2514,8 @@
         const pass = typeof r.p === 'number' ? r.p <= r.alpha : null;
         const ks = stackOf(r.c);
         const others = ks && ks.length > 1 ? ks.filter((k) => k !== r.c.k) : [];
-        const label = `${cycleName(r.c.k)}${others.length ? ` (the stack of iterations ${listK(ks)})` : ''}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} turned right and ${r.bad} turned wrong`
-          + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, sign test p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
+        const label = `${cycleName(r.c.k)}${others.length ? ` (the stack of iterations ${listK(ks)})` : ''}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} ${r.words[0]} and ${r.bad} ${r.words[1]}`
+          + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, ${summed ? '' : 'sign test '}p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
         return `<button type="button" class="hx-flip-row" data-why-k="${r.c.k}" aria-label="${esc(label)}" title="${esc(label)}">
             <span class="hx-flip-k">${esc(cycleName(r.c.k))}${others.length ? `<small>with ${esc(others.join(', '))}</small>` : ''}</span>
             <span class="hx-flip-bars" aria-hidden="true">
@@ -2523,10 +2527,12 @@
       }).join('');
       flipsHtml = `<div class="hx-flips">
           <h4>The flip check</h4>
-          <p class="hx-why-sub">For each edit${gates.length ? ' or stack of edits' : ''} the gate saw: validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}). ${passed} of ${rows.length} passed.${esc(insight)}</p>
-          <div class="hx-flip-axis" aria-hidden="true"><span>turned wrong</span><span>turned right</span></div>
+          <p class="hx-why-sub">For each edit${gates.length ? ' or stack of edits' : ''} the gate saw: ${summed
+            ? `validation images right less often (left) and more often (right) over ${esc(rows[0].readings)} readings. An edit passes when chance would hardly give the right answers it gained (p ${esc(Number(rows[0].alpha).toFixed(2))} or less).`
+            : `validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}).`} ${passed} of ${rows.length} passed.${esc(insight)}</p>
+          <div class="hx-flip-axis" aria-hidden="true"><span>${summed ? 'right less often' : 'turned wrong'}</span><span>${summed ? 'right more often' : 'turned right'}</span></div>
           <div class="hx-flip-rows">${rowHtml}</div>
-          ${reasked ? '<p class="hx-why-key"><i class="is-first"></i>first reading <i class="is-now"></i>' + (rows.some((r) => r.c.gate_reask?.counts === 'repeated') ? 'repeated in every reading' : 'after asking again') + '</p>' : ''}
+          ${reasked ? '<p class="hx-why-key"><i class="is-first"></i>first reading <i class="is-now"></i>' + (summed ? 'over all readings' : 'after asking again') + '</p>' : ''}
         </div>`;
     }
     host.innerHTML = `${lead}<div class="hx-why-tiles" role="list">${tiles}</div>${flipsHtml}`;

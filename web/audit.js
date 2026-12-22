@@ -92,9 +92,17 @@
     ? { recall: `Recall of ${cls.replace(/_/g, ' ')}`, fpr: `False positive rate of ${cls.replace(/_/g, ' ')}`, short: cls.replace(/_/g, ' ') }
     : { recall: 'Macro recall', fpr: 'Macro false positive rate', short: 'macro' });
 
-  // A run can count only the changes that repeat in every reading (--only-repeated). What the first
-  // reading showed on its own.
-  const firstLook = ({ first_reading: first }) => (first ? ` The first reading alone showed ${first.good} and ${first.bad}.` : '');
+  // A run can ask again about every image an edit changed and add up the right answers of all readings
+  // (--sum-readings). Good and bad are then the images right more often and less often.
+  const summed = (s) => typeof s?.gain === 'number' && s.readings > 1;
+  const gained = (s) => `${plural(Math.abs(s.gain), 'right answer')} ${s.gain < 0 ? 'lost' : 'gained'} over ${s.readings} readings`;
+  const movedWords = (s, good, bad, thing) => (summed(s)
+    ? good + bad === 0 ? `No ${thing} was right more or less often over ${s.readings} readings`
+      : `${plural(good, thing)} right more often, ${bad} less often, ${gained(s)}`
+    : `${plural(good, thing)} turned right, ${bad} turned wrong`);
+  // How a draft or question did on the training images, and what the first reading showed on its own.
+  const trainingWords = (s) => `${movedWords(s, s.flips_good || 0, s.flips_bad || 0, 'training image')}.${s.first_reading
+    ? ` The first reading alone showed ${s.first_reading.good} and ${s.first_reading.bad}.` : ''}`;
 
   // Every draft of one iteration, how its check on the training images went, and what the drafter was
   // shown before it wrote the next one.
@@ -106,7 +114,7 @@
       const names = (s.learned || []).map((l) => l.title).filter(Boolean).join(', ');
       const saw = s.counterexample_ids?.length;
       return `<li><b>Draft ${esc(s.attempt)}${names ? `: ${esc(names)}` : ''}</b> <span class="ui-chip${s.pass ? ' ui-chip--good' : ''}">${s.pass ? 'passed training' : 'failed training'}</span>
-        <small>${plural(s.flips_good || 0, 'training image')} turned right${s.first_reading ? ' in every reading' : ''}, ${s.flips_bad || 0} turned wrong.${firstLook(s)}${saw ? ` The drafter then saw ${saw === 1 ? 'the one it broke' : `${saw} of those it broke`}: ${s.counterexample_ids.map(esc).join(', ')}.` : ''}</small></li>`;
+        <small>${trainingWords(s)}${saw ? ` The drafter then saw ${saw === 1 ? 'the one it broke' : `${saw} of those it broke`}: ${s.counterexample_ids.map(esc).join(', ')}.` : ''}</small></li>`;
     }).join('')}${refused.map((why) => `<li><b>Reply turned down and asked again</b><small>${esc(why)}</small></li>`).join('')}</ul>`;
   }
 
@@ -126,9 +134,11 @@
     const describe = codes => Array.isArray(codes) && codes.length
       ? codes.map(k => Object.hasOwn(labels, k) ? labels[k] : 'invalid policy structure').join(', ')
       : 'invalid policy structure';
-    return [...attempts.map((item, i) => item.passed
-      ? `Draft ${i + 1} passed structure checks.`
-      : `Draft ${i + 1} was rejected before scoring (${describe(item.errors)}).`),
+    const clean = attempts.length && attempts.every(item => item.passed);
+    return [...clean ? [attempts.length === 1 ? 'Its draft passed structure checks.' : `All ${attempts.length} drafts passed structure checks.`]
+      : attempts.map((item, i) => item.passed
+        ? `Draft ${i + 1} passed structure checks.`
+        : `Draft ${i + 1} was rejected before scoring (${describe(item.errors)}).`),
       ...(combined?.length ? [`Combined edit rejected (${describe(combined)}).`] : [])].join(' ');
   }
 
@@ -141,6 +151,12 @@
     if (/^drafter_error:/.test(text)) return { short: 'drafter failed', long: `The drafter's answer could not be used (${text.replace(/^drafter_error:\s*/, '')}), so the iteration was skipped.` };
     if (/no effective changes/.test(text)) return { short: 'no change applied', long: 'The drafter proposed no change that could be applied, so the iteration was skipped.' };
     if (/train run scoring failed/.test(text)) return { short: 'scoring failed', long: 'Scoring the training batch failed, so the iteration was skipped before any edit.' };
+    const [, tries, reason] = text.match(/^no draft passed the training screen in (\d+) attempt\(s\): (.+)$/) || [];
+    if (tries) {
+      const why = ruleWords(reason);
+      return { short: 'failed on training', long: tries === '1' ? `Its draft did not pass the check on the training images. ${why}`
+        : `None of its ${tries} drafts passed the check on the training images. The last one: ${why.charAt(0).toLowerCase()}${why.slice(1)}` };
+    }
     return { short: c.status === 'stopped' ? 'stopped' : 'failed', long: `The iteration ended early: ${text}` };
   }
 
@@ -161,7 +177,11 @@
     }
     return `<span class="audit-kv" title="Validation images both the policy in force and the candidate decided"><i>Compared on</i><b>${a.esc(cmp.n_common ?? '—')}${cmp.n_expected ? ` of ${a.esc(cmp.n_expected)}` : ''} images</b><small>both versions decided</small></span>`;
   }
-  const runRateGate = (exp) => closed(exp).map((c) => rateGate(c.gate)).find(Boolean) || null;
+  // From the first gate decision or, where no draft got that far, from the run's settings.
+  const runRateGate = (exp) => closed(exp).map((c) => rateGate(c.gate)).find(Boolean) || rateGate({
+    objective: exp.gate_objective, basis: exp.gate_basis, recall_tol: exp.gate_recall_tol, fpr_tol: exp.gate_fpr_tol,
+    abs_tol: exp.gate_abs_tol, rel_tol: exp.gate_rel_tol, min_items: exp.gate_min_items
+  });
   // The gate's reason as the run recorded it, in words and points (the record uses fractions).
   // Since PR 7's d1f5bd0 a failed gate lists every failed check, joined by "; ".
   function ruleWords(reason) {
@@ -174,7 +194,10 @@
     const pts = (v) => `${+(Number(v) * 100).toFixed(2)} points`;
     const moved = text.match(/^(recall fell|fpr rose) (\d*\.?\d+), more than its tolerance (\d*\.?\d+)$/i);
     if (moved) return `${/^recall/i.test(moved[1]) ? 'Recall fell' : 'False positives rose'} ${pts(moved[2])}, more than its tolerance of ${pts(moved[3])}.`;
+    const own = text.match(/^(\d+) training image\(s\) went wrong to right and (\d+) right to wrong$/);
+    if (own) return `${plural(Number(own[1]), 'training image')} went from wrong to right and ${own[2]} from right to wrong.`;
     const known = {
+      'the edit changed no answer on its own training images': 'It changed no answer there.',
       'neither rate regressed past its tolerance and at least one improved': 'Neither rate moved past its tolerance, and at least one improved.',
       'neither recall nor fpr improved': 'Neither recall nor false positives improved.',
       "drifted past the tolerance against the run's starting policy": 'Within the tolerance of the step before, but past it against the policy the run started from.',
@@ -243,7 +266,7 @@
       const neg = Object.keys(by).filter((key) => key !== pos).reduce((sum, key) => ({ good: sum.good + row(key).good, bad: sum.bad + row(key).bad }), { good: 0, bad: 0 });
       split = { pos: row(pos), neg };
     }
-    return { good: f.good, bad: f.bad, p, alpha, checked, ok, split };
+    return { good: f.good, bad: f.bad, p, alpha, checked, ok, split, sum: summed(f) ? f : null };
   }
   const pText = (v) => (v < 0.0001 ? 'below 0.0001' : String(+v.toFixed(4)));
   function flipsKv(g, esc = String) {
@@ -251,12 +274,20 @@
     if (!f) return '';
     const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
     const sub = (parts) => { const said = parts.filter(Boolean).join(' · '); return said ? ` <span class="audit-kv-sub">${esc(said)}</span>` : ''; };
-    const goodSub = f.split ? sub([f.split.pos.good ? n(f.split.pos.good, 'miss caught', 'misses caught') : '', f.split.neg.good ? n(f.split.neg.good, 'false alarm removed', 'false alarms removed') : '']) : '';
-    const badSub = f.split ? sub([f.split.pos.bad ? n(f.split.pos.bad, 'new miss', 'new misses') : '', f.split.neg.bad ? n(f.split.neg.bad, 'new false alarm', 'new false alarms') : '']) : '';
+    const kinds = f.sum
+      ? { caught: ['caught more often'], spared: ['flagged less often'], missed: ['missed more often'], flagged: ['flagged more often'] }
+      : { caught: ['miss caught', 'misses caught'], spared: ['false alarm removed', 'false alarms removed'], missed: ['new miss', 'new misses'], flagged: ['new false alarm', 'new false alarms'] };
+    const kind = (v, [one, many = one]) => (v ? n(v, one, many) : '');
+    const goodSub = f.split ? sub([kind(f.split.pos.good, kinds.caught), kind(f.split.neg.good, kinds.spared)]) : '';
+    const badSub = f.split ? sub([kind(f.split.pos.bad, kinds.missed), kind(f.split.neg.bad, kinds.flagged)]) : '';
     const need = f.checked && f.alpha !== null ? `, needs ${pText(f.alpha)} or less` : '';
     const verdict = !f.checked ? '<span class="audit-ok">not checked</span>'
       : f.ok === true ? '<span class="audit-ok is-ok" title="More went right than chance would give">passes</span>'
         : f.ok === false ? '<span class="audit-ok is-bad" title="As many could have gone right by chance">could be chance</span>' : '';
+    if (f.sum) {
+      const how = `Each changed image was asked ${f.sum.readings} times before and after. The gate adds up the right answers gained or lost in each request and asks whether chance alone could give that.`;
+      return `<span class="audit-kv" title="${esc(how)}"><i>Images it changed</i><b>${f.good} right more often${goodSub}</b><b>${f.bad} right less often${badSub}</b><small>${esc(gained(f.sum))}${f.sum.requests ? `, in ${n(f.sum.requests, 'request', 'requests')}` : ''}. ${f.p !== null ? `p ${esc(pText(f.p))}${esc(need)} ` : ''}${verdict}</small></span>`;
+    }
     const title = `The validation images whose answer this edit changed. A one-sided sign test asks whether more went from wrong to right than a coin flip would give${f.checked && f.alpha !== null ? `; the gate needs p of ${pText(f.alpha)} or less (four fixed and none broken give 0.0625, three and none 0.125)` : '; this run did not require it'}.`;
     return `<span class="audit-kv" title="${esc(title)}"><i>Images it changed</i><b>${f.good} wrong → right${goodSub}</b><b>${f.bad} right → wrong${badSub}</b><small>${f.p !== null ? `sign test p ${esc(pText(f.p))}${esc(need)} ` : ''}${verdict}</small></span>`;
   }
@@ -273,11 +304,11 @@
       ? `<span class="audit-kv"><i>Original image groups</i><b>${plural(context, 'image')} for context only</b><small>Per judge, per pass. Only cases where panel correctness changed were scored again.</small></span>`
       : '';
     if (!first || typeof first.good !== 'number' || typeof first.bad !== 'number') return groups;
-    const p = typeof first.sign_p === 'number' ? ` · sign test p ${pText(first.sign_p)}` : '';
+    const sum = r.counts === 'sum';
+    const p = typeof first.sign_p === 'number' ? ` · ${sum ? '' : 'sign test '}p ${pText(first.sign_p)}` : '';
     const reads = typeof r.repeats === 'number' ? `${r.repeats} more reading${r.repeats === 1 ? '' : 's'}` : 'more readings';
-    const repeated = r.counts === 'repeated';
-    const detail = `${n === null ? reads : `${plural(n, 'image')} scored again, ${reads} per policy`}${repeated ? '. Only changes in every reading count' : ''}`;
-    return `<span class="audit-kv" title="Judges can change their answers. The gate rechecked changed answers under both policies and counted ${repeated ? 'a change only if every reading repeated it' : 'each judge’s majority answer'}.">
+    const detail = n === null ? reads : `${plural(n, 'image')} scored again, ${reads} per policy`;
+    return `<span class="audit-kv" title="Judges can change their answers. The gate rechecked changed answers under both policies and ${sum ? 'added up the right answers of all readings' : 'counted each judge’s majority answer'}.">
       <i>First reading, before asking again</i><b>${first.good} wrong → right</b><b>${first.bad} right → wrong</b>
       <small>${esc(detail + p)}</small></span>${groups}`;
   }
@@ -290,7 +321,13 @@
     const rg = runRateGate(exp);
     if (rg && exp.gate_mode !== 'off' && exp.gate_mode !== 'agent_only') {
       return {
-        sentence: `An edit was kept when ${(() => { const t = tolWords(rg); const w = (x) => x.replace(/, whichever is more$/, ' (whichever is more)'); return t.both ? `recall fell and false positives rose by no more than ${w(t.both)}` : `recall fell by no more than ${w(t.recall)} and false positives rose by no more than ${w(t.fpr)}`; })()}, one of the two got better, and the same held against the policy the run started from${(() => { const f = closed(exp).map((c) => flipFacts(c.gate)).find(Boolean); return f && f.checked && f.alpha !== null ? `; the images it changed also had to lean right, more from wrong to right than chance would give (sign test p ${pText(f.alpha)} or less)` : ''; })()}${exp.gate_mode === 'agent' ? `, and ${agent} agreed` : ''}.${exp.only_repeated ? ` A change counted only if all ${exp.gate_reask + 1} readings showed it.` : ''}`,
+        sentence: `An edit was kept when ${(() => { const t = tolWords(rg); const w = (x) => x.replace(/, whichever is more$/, ' (whichever is more)'); return t.both ? `recall fell and false positives rose by no more than ${w(t.both)}` : `recall fell by no more than ${w(t.recall)} and false positives rose by no more than ${w(t.fpr)}`; })()}, one of the two got better, and the same held against the policy the run started from${(() => {
+          const f = closed(exp).map((c) => flipFacts(c.gate)).find(Boolean);
+          const alpha = f ? f.checked && f.alpha : exp.gate_flip_alpha < 1 && exp.gate_flip_alpha;
+          return !alpha ? '' : exp.sum_readings
+            ? `; each image it changed was asked ${exp.gate_reask + 1} times before and after, and the right answers it gained had to be more than chance would give (p ${pText(alpha)} or less)`
+            : `; the images it changed also had to lean right, more from wrong to right than chance would give (sign test p ${pText(alpha)} or less)`;
+        })()}${exp.gate_mode === 'agent' ? `, and ${agent} agreed` : ''}.`,
         metricDecides: true
       };
     }
@@ -317,7 +354,7 @@
     if (n.modified) parts.push(`<em class="audit-n-edit" title="${plural(n.modified, 'guideline')} edited">~${n.modified}</em>`);
     if (n.removed) parts.push(`<em class="audit-n-del" title="${plural(n.removed, 'guideline')} removed">${MINUS}${n.removed}</em>`);
     if (!parts.length) return '';
-    return `<span class="audit-marks${tried ? ' is-tried' : ''}">${parts.join('')}</span>`;
+    return `<span class="audit-marks${tried ? ' is-tried' : ''}">${parts.join('')}${tried ? '<small>tried</small>' : ''}</span>`;
   }
 
   // ---- policy size per version: guidelines and prompt length ------------------
@@ -436,9 +473,9 @@
 
   const LANES = [
     ['policy', 'Policy', 'version in force'],
-    ['nodes', 'Guidelines', 'nodes in the graph'],
-    ['size', 'Prompt', 'full render, tokens'],
-    ['evidence', 'Evidence', 'images a judge got wrong'],
+    ['nodes', 'Guidelines', 'in the graph'],
+    ['size', 'Prompt', 'tokens'],
+    ['evidence', 'Evidence', 'images misread'],
     ['gate', 'Gate', 'decision'],
     ['cost', 'Cost', 'this iteration']
   ];
@@ -453,17 +490,16 @@
     const [decision, decisionCls] = DECISION[gate.decision] || [c.status === 'stopped' ? 'Stopped' : failed ? (c.status === 'failed' ? 'Failed' : 'Skipped') : (base ? '' : '—'), failed ? 'is-dropped' : 'is-none'];
     const batch = (c.train_ids || []).length;
     const wrong = c.n_misaligned ?? (Array.isArray(c.anchors) && c.anchors.length ? c.anchors.length : null);
-    const keptCount = (c.aligned_anchors || c.aligned_anchor_ids || []).length;
     const f1 = inForce(c);
     const stop = base ? 'is-base' : kept ? 'is-kept' : 'is-dropped';
     const label = base
       ? `Baseline, policy ${version}`
       : `Iteration ${c.k}, ${decision ? decision.toLowerCase() : c.status}, policy ${version} in force afterwards`;
     const cells = {
-      policy: `<span class="audit-stop ${stop}" aria-hidden="true"></span><b>${esc(version)}</b>${!base && !kept ? '<small>unchanged</small>' : ''}`,
+      policy: `<span class="audit-stop ${stop}" aria-hidden="true"></span><b>${esc(version)}</b>${!base && !kept ? '<small>same</small>' : ''}`,
       nodes: `<b data-audit-size="nodes" data-version="${esc(version)}">…</b>${base ? '' : changeMarks(c, { tried: !kept })}`,
       size: `<b data-audit-size="tokens" data-version="${esc(version)}">…</b><small data-audit-size="delta" data-version="${esc(version)}" data-prev="${esc(index ? a.versionInForceAfter(cycles[index - 1].k) : '')}"></small>`,
-      evidence: base ? '<small>before any edit</small>' : (batch && wrong !== null ? `<b>${esc(wrong)}</b><small>of ${esc(batch)}${keptCount ? ` · ${keptCount} agreed kept` : ''}</small>` : '<small>—</small>'),
+      evidence: base ? '<small>before any edit</small>' : (batch && wrong !== null ? `<b>${esc(wrong)}</b><small>of ${esc(batch)}</small>` : '<small>—</small>'),
       gate: base ? '<small>—</small>' : `<b class="audit-decision ${decisionCls}">${esc(decision)}</b><small>${esc(gate.decided_by ? a.DECIDED_BY[gate.decided_by] || '' : failed?.short || '')}</small>`,
       cost: base ? baseCost(a, exp, cycles) : `<b>${typeof c.cost_usd === 'number' ? fmtUsd(c.cost_usd) : '—'}</b>`
     };
@@ -482,8 +518,9 @@
     // While a run is running, or after it stopped, the total also holds the unfinished cycle.
     if (exp.status !== 'completed') return '<small title="Not recorded on its own: the run total also holds the unfinished iteration">—</small>';
     const rest = typeof total === 'number' ? total - spent : null;
+    const parts = exp.benchmark || exp.holdout ? 'baseline and benchmark' : 'baseline';
     return rest !== null && rest > 0.00005
-      ? `<b title="The run's total less its iterations: the baseline run on the validation set and the benchmark (test)">${a.fmtUsd(rest)}</b><small>baseline and benchmark</small>`
+      ? `<b title="The run's total less its iterations">${a.fmtUsd(rest)}</b><small>${parts}</small>`
       : '<small>—</small>';
   }
 
@@ -792,9 +829,9 @@
       ? `<span class="audit-trade-tol" title="The tolerance this run's gate used">Gate tolerance: ${esc(tolLabel(rg))}</span>`
       : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === st.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} point${t === 0.01 ? '' : 's'}` : 'none'}</option>`).join('')}</select></label>`;
     const what = cls ? `the share of “${cls.replace(/_/g, ' ')}” items it missed (1 − recall)` : 'the share of items it missed, averaged over the classes (1 − macro recall)';
-    const note = rg
-      ? `The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A judge's view uses that judge's own validation scores.`
-      : onlyStart ? 'This run read its starting policy and tried no edits, so its gate had nothing to decide.'
+    const note = onlyStart ? 'This run read its starting policy and tried no edits, so its gate had nothing to decide.'
+      : rg && !gateTrade(a, exp, cycles) ? 'No draft reached the gate, so only the start is plotted.'
+      : rg ? `The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A judge's view uses that judge's own validation scores.`
       : `This run's gate ${exp.gate_mode === 'agent_only' ? 'was its agent alone' : exp.gate_mode === 'off' ? 'was off' : 'decided on macro F1'}, so the shaded area is a what-if: where a missed and false positive gate with the tolerance above would have let a candidate through. It is a view, not the run's decision.`;
     return `<section class="audit-trade" aria-labelledby="${ctx.idp}TradeTitle">
         <div class="audit-trade-head">
@@ -838,7 +875,7 @@
     }
     const reask = p.c?.gate_reask;
     if (reask && Array.isArray(reask.ids) && reask.ids.length) {
-      why.push(`the gate asked the judges again about the ${reask.ids.length} images this edit changed and ${reask.counts === 'repeated' ? 'counted only changes in every reading' : 'took the majority answer, for both versions'}`);
+      why.push(`the gate asked the judges again about the ${reask.ids.length} images this edit changed and ${reask.counts === 'sum' ? 'counted all readings' : 'took the majority answer'}, for both versions`);
     }
     const nNow = p.c?.gate?.comparison?.n_common;
     const nBefore = p.prev?.n;
@@ -994,7 +1031,7 @@
     if (rule && typeof rule.recall_slack === 'number' && typeof rule.fpr_slack === 'number') {
       return { recall: rule.recall_slack, fpr: rule.fpr_slack, recorded: true };
     }
-    if (ctx.st.tradeWho !== 'system' || !from) return null;
+    if (ctx.st.tradeWho !== 'system' || !from || runRateGate(api().run())) return null;
     const t = ctx.st.tradeTol;
     if (!t) return null;
     const unit = imageUnits(from.c?.metrics?.test?.system, positiveClass(api()?.run()));
@@ -1348,8 +1385,10 @@
         ? `Its draft waited for the next drafts${typeof c.stack_gated_at === 'number' ? `; the gate judged the stack in iteration ${c.stack_gated_at}${c.stack_outcome ? `: ${c.stack_outcome}` : ''}` : ''}.`
         : ruleWords(rateGate(c.gate)?.rule?.reason) || c.gate?.rationale || failure(c)?.long || '';
       const facts = flipFacts(c.gate);
-      const flips = facts ? `${plural(facts.good, 'validation image')} went wrong → right and ${facts.bad} right → wrong${facts.p !== null ? ` (sign test p ${pText(facts.p)})` : ''}.` : '';
-      if (why || flips) parts.push(`<div class="audit-story-sec"><h5>Why the gate ${kept ? 'kept it' : c.status === 'stacked' ? 'waited' : 'decided so'}</h5>${why ? `<p>${esc(why.length > 320 ? `${why.slice(0, 319)}…` : why)}</p>` : ''}${flips ? `<p class="audit-story-small">${esc(flips)}</p>` : ''}</div>`);
+      const flips = !facts ? '' : facts.sum
+        ? `${movedWords(facts.sum, facts.good, facts.bad, 'validation image')}${facts.p !== null ? ` (p ${pText(facts.p)})` : ''}.`
+        : `${plural(facts.good, 'validation image')} went wrong → right and ${facts.bad} right → wrong${facts.p !== null ? ` (sign test p ${pText(facts.p)})` : ''}.`;
+      if (why || flips) parts.push(`<div class="audit-story-sec"><h5>${kept ? 'Why the gate kept it' : c.status === 'stacked' ? 'Why the gate waited' : c.gate ? 'Why the gate decided so' : 'Why it ended early'}</h5>${why ? `<p>${esc(why.length > 320 ? `${why.slice(0, 319)}…` : why)}</p>` : ''}${flips ? `<p class="audit-story-small">${esc(flips)}</p>` : ''}</div>`);
     }
     if (!p || p.recall === null) {
       if (c.k > 0 && c.status !== 'stacked') parts.unshift('<p class="audit-story-small">No point on the plot: this iteration has no scored candidate.</p>');
@@ -2015,7 +2054,7 @@
     };
   }
 
-  window.rushAudit = { render: () => render({ force: true }), open, touches, ruleWords, flipsKv, reaskKv, firstLook, mountTrade };
+  window.rushAudit = { render: () => render({ force: true }), open, touches, ruleWords, flipsKv, reaskKv, movedWords, trainingWords, mountTrade };
   window.dispatchEvent(new CustomEvent('rush-audit-ready'));
   render();
 })();
