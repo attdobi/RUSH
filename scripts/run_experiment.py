@@ -30,7 +30,7 @@ Offline dry run (no network, deterministic fake judges — exercises the whole
 loop shape; fake labels are policy-independent so every gate skips)::
 
     python scripts/run_experiment.py --area MNIST_Digits \
-        --models openai/gpt-5.4-mini-low,google/gemini-3.1-flash-lite \
+        --models openai/gpt-6-luna-low,google/gemini-3.5-flash-lite,anthropic/claude-haiku-5-5-low \
         --policy-version v0.0 --seed 42 --k-max 2 --batch-n 8 --test-n 20
 
 Live growth starts from the task question alone. A frozen split plan fixes
@@ -40,7 +40,7 @@ only for explicitly selected offline comparisons. Dry runs default to v0.0.
 Live crank (spends money)::
 
     python scripts/run_experiment.py --area MNIST_Digits \
-        --models openai/gpt-5.4-mini-low,google/gemini-3.1-flash-lite \
+        --models openai/gpt-6-luna-low,google/gemini-3.5-flash-lite,anthropic/claude-haiku-5-5-low \
         --split-plan path/to/frozen-plan.json --k-max 5 --batch-n 40 \
         --live --allow-spend --concurrency 4
 """
@@ -192,6 +192,10 @@ class LabelPassFailed(RuntimeError):
     def __init__(self, message: str, run_id: str):
         super().__init__(message)
         self.run_id = run_id
+
+
+class CostCapReached(ExperimentStopped):
+    """The run's own spend cap. Finished steps stand and the run ends ``stopped``."""
 
 
 class BillingRefused(ExperimentStopped):
@@ -624,6 +628,41 @@ def _validation_panel(
             "undecided": len(truth) - len(labels), "recall": rates["recall"], "fpr": rates["fpr"]}
 
 
+def _reread_start(
+    first: list[dict[str, Any]], truth: dict[str, str], *, task: ScoringTask,
+    system_exclude: frozenset[str], repeats: int, read: Callable[[int], dict[str, Any]],
+) -> dict[str, Any]:
+    """Ask the starting question again and count the answers that change.
+
+    This is the noise a learned rule has to beat. A missing answer in either
+    reading counts as a change for that judge.
+    """
+    def answers(votes: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+        out: dict[str, dict[str, str]] = {}
+        for vote in votes:
+            if str(vote.get("image_id")) in truth:
+                out.setdefault(str(vote["model_id"]), {})[str(vote["image_id"])] = vote.get("label")
+        out[exp.SYSTEM_SCORER] = exp.system_decisions(
+            votes, truth, task=task, system_exclude=system_exclude)
+        return out
+
+    before = answers(first)
+    readings = []
+    for reading in range(2, repeats + 2):
+        again = read(reading)
+        votes = again.pop("votes")
+        after = answers(votes)
+        readings.append({
+            "reading": reading, **again,
+            "validation_panel": _validation_panel(
+                votes, truth, task=task, system_exclude=system_exclude),
+            "changed": {scorer: sum(before.get(scorer, {}).get(i) != after.get(scorer, {}).get(i)
+                                    for i in truth)
+                        for scorer in sorted({*before, *after})},
+        })
+    return {"n": len(truth), "readings": readings}
+
+
 def _start_defaults(args: argparse.Namespace) -> None:
     """Resolve an omitted version independently of the newest saved map.
 
@@ -673,8 +712,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "confidence and a visual cue of up to 25 tokens.")
     ap.add_argument("--seed", type=int, default=None,
                     help="Master seed for the whole run (default: random, recorded).")
-    ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles).")
+    ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles). 0 only scores the start.")
     ap.add_argument("--batch-n", type=int, help="Training images per cycle (v0.0 GenAI 16, MNIST 40).")
+    ap.add_argument("--start-readings", type=int, default=1,
+                    help="Times the starting policy reads the validation images (default 1). "
+                         "Later readings measure how many answers change by themselves.")
+    ap.add_argument("--max-cost-usd", type=float,
+                    help="Stop before the next judge pass or draft once the run has spent this much.")
     ap.add_argument("--test-n", type=int, default=100,
                     help="Fixed seeded validation (gate) set size.")
     ap.add_argument("--test-mode", choices=["fixed", "resample"], default="fixed",
@@ -952,10 +996,19 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.max_changes <= exp.MAX_CHANGES_HARD_CAP:
         print(f"[experiment] --max-changes must be 1..{exp.MAX_CHANGES_HARD_CAP}", file=sys.stderr)
         return 2
-    if args.k_max < 1 or args.batch_n < 1:
-        print("[experiment] --k-max and --batch-n must be >= 1", file=sys.stderr)
+    if args.k_max < 0 or args.batch_n < 1:
+        print("[experiment] --batch-n must be >= 1 and --k-max >= 0 (0 only scores the start)",
+              file=sys.stderr)
+        return 2
+    if not 1 <= args.start_readings <= 5:
+        print("[experiment] --start-readings must be 1..5", file=sys.stderr)
         return 2
     import math
+
+    if args.max_cost_usd is not None and not (
+            math.isfinite(args.max_cost_usd) and args.max_cost_usd > 0):
+        print("[experiment] --max-cost-usd must be a positive number", file=sys.stderr)
+        return 2
 
     tols = (args.gate_rel_tol, args.gate_abs_tol, args.gate_recall_tol, args.gate_fpr_tol)
     if not (all(math.isfinite(t) and t >= 0 for t in tols)
@@ -1188,7 +1241,7 @@ def main(argv: list[str] | None = None) -> int:
     if split_plan and split_plan.get("development_only"):
         from pipeline.experiment.split_plan import development_batches
         try:
-            fixed_batches = development_batches(
+            fixed_batches = [] if args.k_max == 0 else development_batches(
                 split_plan, batch_n=args.batch_n, steps=args.k_max, seed=seed)
             if args.focused_training is not None:
                 focused, schedule_hash = focused_training.load_schedule(
@@ -1289,6 +1342,8 @@ def main(argv: list[str] | None = None) -> int:
         "gate_flip_alpha": args.gate_flip_alpha,
         "gate_reask": args.gate_reask,
         "gate_reask_original_groups": args.gate_reask_original_groups,
+        "start_readings": args.start_readings,
+        "max_cost_usd": args.max_cost_usd,
         "batch_size": args.batch_size,
         "batch_size_for": batch_size_for,
         "anthropic_prompt_cache": args.anthropic_prompt_cache,
@@ -1393,7 +1448,13 @@ def main(argv: list[str] | None = None) -> int:
         state["store_synced"] = exp_store.try_sync_state(state) if live else False
         _write_state()
 
+    def _check_cap(label: str) -> None:
+        if args.max_cost_usd is not None and state["cost_usd_total"] >= args.max_cost_usd:
+            raise CostCapReached(f"{label}: spent ${state['cost_usd_total']:.2f} of the "
+                                 f"${args.max_cost_usd:.2f} cap")
+
     def _label_pass(*, step: int, stage: str, **kwargs) -> dict:
+        _check_cap(kwargs["label"])
         # Noted before the first paid call, so a pass that dies midway still
         # shows up in the run's spend.
         launched = {"run_id": mint_run_id(), "step": step, "stage": stage}
@@ -1581,6 +1642,23 @@ def main(argv: list[str] | None = None) -> int:
                    f"k=0-misaligned labels in memory (mode anchors, "
                    f"rho {args.corrupt_labels})")
 
+        def _read_start_again(reading: int) -> dict[str, Any]:
+            note = f"reading the starting question again, {reading} of {args.start_readings}"
+            _phase(note)
+            run = _label_pass(
+                models=models, area=area, sample_ids=test_ids, manifest=manifest,
+                concurrency=args.concurrency, batch_size=args.batch_size, live=live,
+                bypass_label_cache=True,
+                policy_version=base_version, label=f"baseline reading {reading}",
+                step=0, stage="start", on_progress=_progress_phase(note),
+            )
+            run_cost = _run_cost(run["run_id"])
+            _add_cost(run_cost)
+            return {"run_id": run["run_id"], "cost_usd": run_cost,
+                    "errored_calls": run.get("errored_calls") or 0,
+                    "votes": exp.load_votes(_run_dir(run["run_id"])),
+                    "metrics": _dev_panel_metrics(_run_dir(run["run_id"]), test_ids, gate_exclude)}
+
         # Give the first draft the same aggregate rates the rule will use,
         # including ties when the configured basis is all gate examples.
         starting_rates = {}
@@ -1590,6 +1668,10 @@ def main(argv: list[str] | None = None) -> int:
             if report_panel:
                 state["cycles"][0]["validation_panel"] = _validation_panel(
                     baseline_votes, test_truth, task=task, system_exclude=gate_exclude)
+            if args.start_readings > 1:
+                state["cycles"][0]["start_readings"] = _reread_start(
+                    baseline_votes, test_truth, task=task, system_exclude=gate_exclude,
+                    repeats=args.start_readings - 1, read=_read_start_again)
             initial = exp.gate_comparison(
                 baseline_votes, baseline_votes, test_truth, task=task,
                 system_exclude=gate_exclude, basis=gate_basis,
@@ -2025,6 +2107,7 @@ def main(argv: list[str] | None = None) -> int:
 
             try:
                 for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
+                    _check_cap(f"k{k} draft {attempt}")
                     cycle.pop("rule_focus", None)
                     draft_errors = []
                     try:
@@ -2756,6 +2839,10 @@ def main(argv: list[str] | None = None) -> int:
             state["error"] = f"billing refusal at {stop_exc}: {stop_exc.detail}"[:600]
             print(f"[experiment] STOPPED, provider billing or access refused: "
                   f"{state['error']}", file=sys.stderr, flush=True)
+        elif isinstance(stop_exc, CostCapReached):
+            state["stop_reason"] = "cost_cap"
+            state["error"] = f"stopped before {stop_exc}"[:600]
+            print(f"[experiment] STOPPED {state['error']}", file=sys.stderr, flush=True)
         _archive_inflight_proposal("experiment stopped")
         # Best-effort spend capture for a child terminated mid-flight.
         if getattr(stop_exc, "run_id", None):
