@@ -5,15 +5,14 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# New panels use all three hosted providers. Local models remain opt-in.
+# The default GenAI panel uses all three providers. MNIST stays on Flash-Lite 3.1.
 EXPECTED_DEFAULT_CHECKED = {
     "anthropic/claude-haiku-5-5-low",
     "openai/gpt-6-luna-low",
-    "google/gemini-3.1-flash-lite",
+    "google/gemini-3.5-flash-lite",
 }
 
-# July defaults that are no longer checked. Gemini 3.1 Flash-Lite was the
-# fourth and is checked again.
+# July defaults that are no longer checked.
 JULY_DEFAULTS = {
     "openai/gpt-5.4-mini-low",
     "local/qwen2.5-vl-7b",
@@ -21,7 +20,7 @@ JULY_DEFAULTS = {
 }
 
 GEMINI_ALTERNATIVES = {
-    "google/gemini-3.5-flash-lite",
+    "google/gemini-3.1-flash-lite",
     "google/gemini-helium-low",
 }
 

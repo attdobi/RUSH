@@ -84,6 +84,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "live instead of waiting for the exit trailer.")
     parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION,
                         help=f"Use {kg_label.VERSION} for label-only GenAI judgments with the policy. "
+                             f"Use {kg_label.BRIEF} for a score and a short cue. "
                              "Other versions use the full evidence prompt.")
     parser.add_argument(
         "--policy-version",
@@ -116,8 +117,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--concurrency", type=int, default=1,
                         help="In-flight provider calls per provider (default 1; max recommended: 4).")
-    parser.add_argument("--batch-size", type=int, default=20,
-                        help="Images per logical provider batch (default 20).")
+    parser.add_argument("--batch-size", type=int, default=None,
+                        help="Images per logical provider batch (10 for MNIST brief, otherwise 20).")
     parser.add_argument("--batch-size-for", default="",
                         help="Images per call for named judges, overriding --batch-size: "
                              "model=N[,model=N]. Example: "
@@ -171,7 +172,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Print the dispatch plan and exit without touching disk.")
     parser.add_argument("--no-score", action="store_true",
                         help="Skip automatic scoring after a successful labeling run.")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.batch_size is None:
+        args.batch_size = 10 if args.area.strip() == MNIST_POLICY_AREA and args.prompt_version == kg_label.BRIEF else 20
+    return args
 
 
 def _parse_local_reasoning_arg(raw: str | None) -> dict[str, bool | str]:
@@ -286,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         area = normalize_policy_area(args.area)
         if args.prompt_version == kg_label.VERSION and area != DEFAULT_POLICY_AREA:
-            raise ValueError(f"{kg_label.VERSION} requires {DEFAULT_POLICY_AREA}")
+            raise ValueError(f"{args.prompt_version} requires {DEFAULT_POLICY_AREA}")
     except ValueError as exc:
         print(f"[X2] {exc}", file=sys.stderr)
         return 2
@@ -378,6 +382,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write("\n")
         return 0
 
+    if args.prompt_version == kg_label.BRIEF:
+        try:
+            kg_label.encoding()
+        except RuntimeError as exc:
+            print(f"[X2] {exc}. No judge calls made.", file=sys.stderr)
+            return 2
+
     if args.policy_dir is not None:
         # Experiment-crank path: evaluate a staged candidate bundle that is not
         # (yet) an accepted policy-graph version. The explicit label keeps the
@@ -398,6 +409,14 @@ def main(argv: list[str] | None = None) -> int:
         policy_graph_version = (
             f"{area}.{args.policy_version}" if area != DEFAULT_POLICY_AREA else args.policy_version
         )
+
+    if area == MNIST_POLICY_AREA and args.prompt_version == kg_label.BRIEF:
+        from pipeline.manifest import load_policy_markdown
+        try:
+            kg_label.mnist_start_prompt(load_policy_markdown(policy_graph_dir))
+        except (OSError, ValueError) as exc:
+            print(f"[X2] {exc}. No judge calls made.", file=sys.stderr)
+            return 2
 
     factory = _resolve_factory(
         use_live=args.live,

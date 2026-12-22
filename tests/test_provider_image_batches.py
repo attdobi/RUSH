@@ -445,3 +445,157 @@ def test_runner_charges_failed_compact_vote_without_inventing_a_real_label(tmp_p
     assert "batch_id_mismatch" in result.paths.errors.read_text()
     ledger = [json.loads(line) for line in (result.paths.root / "costs.jsonl").read_text().splitlines()]
     assert len(ledger) == 3 and sum(row["input_tokens"] for row in ledger) == INPUTS * 2
+
+
+@pytest.mark.parametrize("reader", [LUNA, FLASH, "google/gemini-3.5-flash-lite", HAIKU])
+@pytest.mark.parametrize("size", [1, 10])
+@pytest.mark.parametrize("ontology", [GENAI_ONTOLOGY, MNIST_ONTOLOGY], ids=["genai", "mnist"])
+def test_brief_kg_wire_and_vote_contract(tmp_path, reader, size, monkeypatch, ontology):
+    from pathlib import Path
+    from pipeline.manifest import load_policy_markdown
+    from pipeline.providers import kg_label
+    from pipeline.runner import _build_label_vote, _build_llm_output
+    from pipeline import persistence
+
+    # Synthetic token counts. No tokenizer installation or network needed.
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+    digits = ontology == MNIST_ONTOLOGY
+    requests = [replace(r, prompt_version=kg_label.BRIEF) for r in _requests(tmp_path, reader, size, ontology)]
+    if digits:
+        policy = load_policy_markdown(Path(__file__).resolve().parents[1] / "policy-graph/MNIST_Digits/v0.0")
+        requests = [replace(r, policy_markdown=policy, policy_graph_version="MNIST_Digits.v0.0") for r in requests]
+    rows = [{"image_id": f"img{i + 1:03d}", "label": str(i) if digits else ("gen_ai" if i % 2 else "not_gen_ai"),
+             "conf_score": i / 10, "reasoning": "The stroke has a loop." if digits else "The shadows align."}
+            for i in range(size)]
+    client, send = _mock_client(reader, {"items": rows[::-1]})
+    votes = client.batch_label(requests) if size > 1 else [client.label(requests[0])]
+    send.assert_called_once()
+    params = send.call_args.kwargs
+    system, user = kg_label.brief_prompt(requests[0].policy_markdown)
+    if digits:
+        assert user == "Review the image and return the digit in the image (0–9)."
+        assert "digit string" in system
+        assert not any(s in json.dumps(params) for s in ("gen_ai", "Generative_AI", "MD.digit", "private-source"))
+    else:
+        assert user == kg_label.prompt(requests[0].policy_markdown)[1]
+    assert "25 tokens" in system and "chosen label" in system
+    if reader == LUNA:
+        assert params["messages"][0]["content"] == system
+        assert params["messages"][1]["content"][0]["text"] == user
+        assert params["extra_body"]["prompt_cache_key"].endswith(":kg-brief-v1")
+    elif reader == HAIKU:
+        assert params["system"] == system
+        assert params["messages"][0]["content"][0]["text"] == user
+        schema = params["output_config"]["format"]["schema"]
+    else:
+        assert params["contents"][0]["parts"][0]["text"] == system + "\n\n" + user
+        schema = params["config"]["response_schema"]
+    if reader != LUNA:
+        item = schema["properties"]["items"]["items"]
+        assert item["required"] == list(item["properties"]) == list(rows[0])
+        assert item["properties"]["label"]["enum"] == list(ontology.l1_classes)
+        assert item["properties"]["conf_score"] == {"type": "number"}
+        assert item["properties"]["reasoning"] == {"type": "string"}
+    for row, vote in zip(rows, votes, strict=True):
+        assert vote.label == row["label"] and vote.confidence == row["conf_score"]
+        assert vote.justification == row["reasoning"] and not vote.justification_too_long
+        assert not vote.l2_label and not vote.policy_citations and not vote.policy_quotes
+        out = _build_llm_output(vote, prompt_version=kg_label.BRIEF, area=ontology.area)
+        record = _build_label_vote(vote, run_id="mock", policy_graph_version=requests[0].policy_graph_version,
+                                   prompt_version=kg_label.BRIEF)
+        assert not persistence.validate_record(out, persistence.LLM_OUTPUT_SCHEMA)
+        assert not persistence.validate_record(record, persistence.LABEL_VOTE_SCHEMA)
+        for data in (record, out):
+            assert data["confidence"] == row["conf_score"] and data["justification"] == row["reasoning"]
+            assert not {"difficulty", "l2_label", "is_boundary", "policy_citations"} & data.keys()
+
+
+def test_brief_length_and_confidence_are_persisted_with_no_verdict_cache(tmp_path, monkeypatch):
+    from pipeline.manifest import SampleRecord
+    from pipeline.providers import kg_label
+    from pipeline.runner import run_labeling
+    from pipeline.scoring.misalignment import _vote_block
+
+    tokenizer = SimpleNamespace(encode_ordinary=str.split, decode=lambda words, **kw: " ".join(words))
+    monkeypatch.setattr(kg_label, "encoding", lambda: tokenizer)
+    monkeypatch.setattr("pipeline.runner.LabelCache", lambda: pytest.fail("unexpected cache access"))
+    req = _requests(tmp_path, LUNA, 1)[0]
+    sample = SampleRecord(req.image_id, str(req.image_path), "dev_golden", "ai_generated",
+                          "gen_ai", "test", "0" * 64, "test")
+    reason = " ".join(["shadow"] * 26)
+    client, send = _mock_client(LUNA, {"items": [{"image_id": "img001", "label": "not_gen_ai",
+                                                "conf_score": 0.89, "reasoning": reason}]})
+    summary = run_labeling(models=[LUNA], samples=[sample], runs_root=tmp_path, batch_size=1,
+                           prompt_version=kg_label.BRIEF, client_factory=lambda _: client,
+                           dry_run=False, label_cache=True)
+    send.assert_called_once()
+    assert summary.completed_calls == 1 and summary.errored_calls == 0
+    vote = json.loads(summary.paths.label_votes.read_text())
+    output = json.loads(summary.paths.llm_outputs.read_text())["output"]
+    for row in [vote, output, _vote_block(vote)]:
+        assert row["label"] == "not_gen_ai" and row["confidence"] == 0.89
+        assert row["justification"] == " ".join(["shadow"] * 25)
+        assert row["justification_too_long"] is True
+
+
+def test_brief_tokenizer_failure_blocks_provider_before_sending(tmp_path, model, monkeypatch):
+    from pipeline.providers import kg_label
+
+    def unavailable():
+        raise RuntimeError("no tokenizer")
+
+    monkeypatch.setattr(kg_label, "encoding", unavailable)
+    req = replace(_requests(tmp_path, model, 1)[0], prompt_version=kg_label.BRIEF)
+    client, send = _mock_client(model, {"items": []})
+    with pytest.raises(RuntimeError, match="no tokenizer"):
+        client.label(req)
+    send.assert_not_called()
+
+
+def test_mnist_brief_runner_dispatches_one_ten_digit_call_per_reader(tmp_path, monkeypatch):
+    from pathlib import Path
+    from pipeline.manifest import SampleRecord
+    from pipeline.providers import kg_label
+    from pipeline.runner import run_labeling
+
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+    panel = (LUNA, "google/gemini-3.5-flash-lite", HAIKU)
+    requests = _requests(tmp_path, LUNA, 10, MNIST_ONTOLOGY)
+    samples = [SampleRecord(req.image_id, str(req.image_path), "dev_golden", str(i), str(i),
+                            "test", f"{i:064x}", "test") for i, req in enumerate(requests)]
+    rows = [{"image_id": f"img{i + 1:03d}", "label": str(i), "conf_score": .7,
+             "reasoning": "The main stroke curves back into the loop."} for i in range(10)]
+    mocks = {model: _mock_client(model, {"items": rows[::-1]}) for model in panel}
+    result = run_labeling(models=panel, samples=samples, runs_root=tmp_path,
+                          policy_graph_dir=Path(__file__).resolve().parents[1] / "policy-graph/MNIST_Digits/v0.0",
+                          policy_graph_version="MNIST_Digits.v0.0", prompt_version=kg_label.BRIEF,
+                          client_factory=lambda spec: mocks[spec.model_id][0], dry_run=False)
+    assert result.completed_calls == 30 and result.errored_calls == 0
+    for _, send in mocks.values():
+        send.assert_called_once()
+    votes = [json.loads(line) for line in result.paths.label_votes.read_text().splitlines()]
+    outputs = [json.loads(line)["output"] for line in result.paths.llm_outputs.read_text().splitlines()]
+    assert len(outputs) == len(votes) == 30
+    assert all(o["area"] == "MNIST_Digits" for o in outputs)
+    assert all(x["confidence"] == .7 and x["justification"] == rows[0]["reasoning"] for x in votes + outputs)
+    for model in panel:
+        assert sorted(v["label"] for v in votes if v["model_id"] == model) == list("0123456789")
+
+
+@pytest.mark.parametrize("ontology,wrong", [
+    (MNIST_ONTOLOGY, "gen_ai"), (MNIST_ONTOLOGY, "not_gen_ai"), (MNIST_ONTOLOGY, 3),
+    (MNIST_ONTOLOGY, "10"), (GENAI_ONTOLOGY, "0"), (GENAI_ONTOLOGY, "9"),
+])
+def test_wrong_task_or_type_never_becomes_a_brief_vote(ontology, wrong, tmp_path, monkeypatch):
+    from pathlib import Path
+    from pipeline.manifest import load_policy_markdown
+    from pipeline.providers import kg_label
+
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+    seed = Path(__file__).resolve().parents[1] / "policy-graph" / ontology.area / "v0.0"
+    req = replace(_requests(tmp_path, LUNA, 1, ontology)[0], policy_markdown=load_policy_markdown(seed),
+                  prompt_version=kg_label.BRIEF)
+    client, _ = _mock_client(LUNA, {"items": [dict(image_id="img001", label=wrong, conf_score=.8,
+                                                   reasoning="The stroke forms a loop.")]})
+    vote = client.label(req)
+    assert vote.error == "invalid_batch_label" and vote.label == "abstain"

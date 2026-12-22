@@ -63,15 +63,18 @@ def test_reject_incompatible_settings_before_dispatch(launcher, invalid, selecti
 @pytest.mark.parametrize("size", study.SCHEDULES)
 def test_preset_fixes_draft_controls_even_with_default_override(launcher, size):
     registry, payload = launcher
-    request = _safety.validate_experiment_payload({**payload, "study_batch_n": size})
+    request = _safety.validate_experiment_payload(
+        {**payload, "models": list(study.PANEL), "study_batch_n": size})
     state = registry.start_experiment_job(request)
     argv = state["argv"]
     args = worker.parse_args(argv[3:])
-    assert args.batch_n == size and args.drafter_images == "all" and not args.single_rule
-    assert "--single-rule" not in argv and "--drafter-images" not in argv
+    empty = size == study.COLD_BATCH
+    assert args.batch_n == size and args.drafter_images == "all" and args.single_rule is empty
+    assert ("--single-rule" in argv) is empty and ("--drafter-images" in argv) is empty
     for key, value in (("single_rule", True), ("single_rule", False),
                        ("drafter_images", "focused"), ("drafter_images", "scaled"), ("drafter_images", "all")):
-        assert key not in request and state["experiment_config"].get(key) is None
+        assert key not in request
+        assert state["experiment_config"].get(key) == (getattr(args, key) if empty else None)
         for validate in (_safety.validate_experiment_payload, registry.start_experiment_job):
             with pytest.raises(_safety.APIError) as exc:
                 validate({**request, key: value})

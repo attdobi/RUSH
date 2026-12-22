@@ -1,5 +1,6 @@
 """Exercise prompt selection, repeat reads and the writer packet without a live call."""
 import json
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -7,14 +8,15 @@ import pytest
 
 from pipeline import experiment as exp
 from pipeline.drafter_evidence import validate_packet
-from pipeline.providers.kg_label import VERSION
-from pipeline.web.study import GEMINI, HAIKU, LUNA
+from pipeline.providers import kg_label
+from pipeline.providers.kg_label import BRIEF, VERSION
+from pipeline.web.study import GEMINI, GEMINI_35, HAIKU, LUNA
 from scripts import run_experiment as driver
 from tests.test_draft_guard import GOOD, base, worker  # noqa: F401 (shared fixtures)
 from tests.test_focused_inputs import ALIGNED, HARD, TRAIN, _image
 
 
-PANEL = ",".join((LUNA, GEMINI, HAIKU))
+PANEL = ",".join((LUNA, GEMINI_35, HAIKU))
 
 
 @pytest.mark.parametrize("args", [
@@ -32,7 +34,7 @@ def test_incompatible_prompt_stops_before_labeling(args, monkeypatch, capsys):
     assert VERSION in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("prompt", ["v0.1", VERSION])
+@pytest.mark.parametrize("prompt", ["v0.1", VERSION, BRIEF])
 def test_cli_sends_prompt_on_every_pass_and_records_the_choice(worker, monkeypatch, prompt):
     assert driver.parse_args(["--models", PANEL]).judge_prompt == "v0.1"
     child = Mock(wraps=driver._run_child)
@@ -45,11 +47,11 @@ def test_cli_sends_prompt_on_every_pass_and_records_the_choice(worker, monkeypat
     assert all(call.kwargs["judge_prompt"] == prompt for call in child.call_args_list)
     assert sum(bool(c.kwargs.get("bypass_label_cache")) for c in child.call_args_list) == 4
     packet = json.loads(drafts[0][1]["content"])
-    assert ("judge_output" in packet) == (prompt == VERSION)
+    assert ("judge_output" in packet) == (prompt in kg_label.VERSIONS)
     assert packet["misaligned_samples"]
 
 
-@pytest.mark.parametrize("prompt", ["v0.1", VERSION])
+@pytest.mark.parametrize("prompt", ["v0.1", VERSION, BRIEF])
 def test_bulk_command_preserves_historical_default_and_selects_compact(prompt, tmp_path, monkeypatch):
     capture = Mock(side_effect=RuntimeError("stopped before dispatch"))
     monkeypatch.setattr(driver, "subprocess", SimpleNamespace(Popen=capture, PIPE=-1))
@@ -59,8 +61,8 @@ def test_bulk_command_preserves_historical_default_and_selects_compact(prompt, t
             manifest=tmp_path / "unused", concurrency=1, batch_size=10, live=False,
             policy_version="v0.1", judge_prompt=prompt, label="recheck")
     argv = capture.call_args.args[0]
-    if prompt == VERSION:
-        assert argv[argv.index("--prompt-version") + 1] == VERSION
+    if prompt in kg_label.VERSIONS:
+        assert argv[argv.index("--prompt-version") + 1] == prompt
     else:
         assert "--prompt-version" not in argv
 
@@ -97,3 +99,51 @@ def test_no_evidence_does_not_penalize_a_decisive_judge():
     health = exp.judge_health(rows)
     assert exp.noncompliant_judges(health) == {LUNA}
     assert exp.policy_blame(rows, min_models=1) == []
+
+
+def test_brief_tokenizer_required_before_live_evaluation(monkeypatch, capsys):
+    monkeypatch.setattr(driver.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(driver, "_run_child", lambda **kw: pytest.fail("Unexpected labeling run"))
+    tokenizer = Mock(side_effect=RuntimeError("Tokenizer unavailable"))
+    monkeypatch.setattr(kg_label, "encoding", tokenizer)
+    assert driver.main(["--models", PANEL, "--area", "Generative_AI",
+                        "--judge-prompt", BRIEF, "--strategy", "top_gradient",
+                        "--live", "--allow-spend"]) == 2
+    tokenizer.assert_called_once_with()
+    assert "o200k_base" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("contrastive", [False, True])
+def test_brief_keeps_only_requested_evidence_with_training_images_and_feedback(contrastive):
+    args = dict(area="Generative_AI", k=2, base_version="v0.1", policy_markdown="Example",
+                max_changes=1, single_rule=True, gate_context={"rule": "metric only"},
+                edit_history=[{"training": {"flips_good": 1, "flips_bad": 1}}],
+                anchors=exp.drafting_records(deepcopy(HARD), train_ids=TRAIN),
+                aligned_anchors=exp.drafting_records(deepcopy(ALIGNED), train_ids=TRAIN),
+                anchor_images=list(map(_image, HARD)), aligned_images=list(map(_image, ALIGNED)))
+    if contrastive:
+        args["contrastive_group"] = dict(targets=["b"], controls=["e"])
+    for row in args["anchors"] + args["aligned_anchors"]:
+        for vote in row["votes"]:
+            vote.update(confidence=0.81, is_boundary=False, difficulty="medium",
+                        policy_quotes=["private quote"], policy_citations=["GA.root"])
+    packet = exp.build_drafter_messages(**args, brief_evidence=True)
+    counts = validate_packet(packet, require_images=True, train_ids=TRAIN)
+    assert (counts["misaligned_images"], counts["aligned_images"]) == (4, 3)
+    stable, cycle = [json.loads(p["text"]) for p in packet[1]["content"][:2]]
+    assert "self-reported" in stable["judge_output"]
+    assert cycle["edit_history"] == args["edit_history"]
+    assert cycle["gate_context"] == args["gate_context"]
+    rows = {r["image_id"]: r for r in cycle["misaligned_samples"] + cycle["aligned_samples"]}
+    assert rows.keys() == TRAIN
+    if contrastive:
+        assert rows["b"]["training_role"] == "target"
+        assert rows["e"]["training_role"] == "matched_control"
+    for key, row in rows.items():
+        for vote in row["votes"]:
+            assert set(vote) == {"model", "label", "confidence", "justification"}
+            assert vote["confidence"] == 0.81
+            assert vote["justification"].startswith(f"explanation {key}-")
+    assert "private quote" not in json.dumps(packet)
+    with pytest.raises(ValueError, match="one judge output"):
+        exp.build_drafter_messages(**args, label_only=True, brief_evidence=True)

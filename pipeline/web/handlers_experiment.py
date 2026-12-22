@@ -272,7 +272,7 @@ def handle_area_stats(
         "next_run_number": exp.next_run_number(REPO_ROOT, area, also_count=EXPERIMENT_ARCHIVES),
         "manifest": _public_manifest_path(manifest, REPO_ROOT),
         "splits": splits,
-        "study_schedules": list(study.SCHEDULES) if study.available(area) else [],
+        "study_schedules": list(study.schedules(area)),
         "default_gate_objective": exp.DEFAULT_GATE_OBJECTIVE,
         "default_gate_recall_tol": exp.DEFAULT_GATE_RECALL_TOL,
         "default_gate_fpr_tol": exp.DEFAULT_GATE_FPR_TOL,

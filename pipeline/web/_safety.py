@@ -537,8 +537,10 @@ def _experiment_provider_settings(payload: dict[str, Any], objective: str) -> di
     """Validate provider grouping both at the API boundary and before dispatch."""
     if "study_batch_n" in payload:
         # The fixed study owns its own CLI options, including request sizes.
-        for key in ("images_per_call", "anthropic_prompt_cache", "gate_reask_original_groups",
-                    "single_rule", "drafter_images"):
+        from . import study
+        for key in ("images_per_call", "gate_reask_original_groups", "single_rule", "drafter_images",
+                    "stack_size", "focused_training", "contrastive_drafter", "split_plan", "manifest",
+                    *study.worker_options(payload["study_batch_n"])):
             if key in payload:
                 raise APIError(400, "validation_error", f"The study fixes {key}.",
                                details={"field": key})
@@ -626,6 +628,7 @@ def _experiment_provider_settings(payload: dict[str, Any], objective: str) -> di
 def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
     """Apply the driver defaults and keep web experiments on development data."""
     from pipeline import experiment as exp
+    from pipeline.providers import kg_label
 
     objective = payload.get("gate_objective", exp.DEFAULT_GATE_OBJECTIVE)
     if not isinstance(objective, str) or objective not in exp.GATE_OBJECTIVES:
@@ -667,19 +670,30 @@ def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
             )
         return float(value)
 
+    if (payload.get("policy_version") == "v0.0" and "study_batch_n" not in payload
+            and normalize_policy_area(payload.get("area"), demo=payload.get("demo")) == "Generative_AI"):
+        raise APIError(400, "validation_error", "For GenAI without starting rules choose the 16-image study.",
+                       details={"field": "policy_version"})
+
     prompt = payload.get("judge_prompt", "v0.1")
-    if prompt not in ("v0.1", "kg-label-v1"):
+    if prompt not in ("v0.1", *kg_label.VERSIONS):
         raise APIError(400, "validation_error", "Unknown judge prompt.", details={"field": "judge_prompt"})
-    if prompt == "kg-label-v1":
+    if prompt in kg_label.VERSIONS:
         from . import study
         models = payload.get("models")
         if (normalize_policy_area(payload.get("area"), demo=payload.get("demo")) != "Generative_AI"
                 or not isinstance(models, list) or not models
-                or any(m not in (study.LUNA, study.GEMINI, study.HAIKU) for m in models)
-                or payload.get("label_cache") or payload.get("strategy") in ("impurity_focus", "top_gradient")):
+                or any(m not in (*study.PANEL, study.GEMINI) for m in models)
+                or payload.get("label_cache")):
             raise APIError(400, "validation_error",
-                           "The short prompt needs GenAI, the study judges, fresh votes and a strategy independent of confidence and citations.",
+                           "Short prompts require GenAI, supported hosted judges and fresh votes.",
                            details={"field": "judge_prompt"})
+        if payload.get("strategy") == "impurity_focus":
+            raise APIError(400, "validation_error", "Impurity targeting needs a prompt with rule citations.",
+                           details={"field": "strategy"})
+        if prompt == kg_label.VERSION and payload.get("strategy") == "top_gradient":
+            raise APIError(400, "validation_error", "Gradient ranking needs a prompt with confidence scores.",
+                           details={"field": "strategy"})
     return {
         **({"judge_prompt": prompt} if "judge_prompt" in payload else {}),
         **_experiment_provider_settings(payload, objective),

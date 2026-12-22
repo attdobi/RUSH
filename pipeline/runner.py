@@ -210,7 +210,7 @@ class DeterministicFakeClient(LabelClient):
             return "abstain" if bucket == 10 else str(bucket)
         # Cycle deterministically so test fixtures get a mix of labels.
         bucket = int(self._digest(request.image_id, "label")[:2], 16) % 5
-        if bucket == 0 and request.prompt_version != kg_label.VERSION:
+        if bucket == 0 and request.prompt_version not in kg_label.VERSIONS:
             return "abstain"
         return "gen_ai" if bucket % 2 == 0 else "not_gen_ai"
 
@@ -314,16 +314,24 @@ def _coerce_optional_confidence(value: object) -> float | None:
         return None
 
 
-def _label_only(record: dict) -> None:
-    """Retain audited usage fields and mark missing evidence as unknown."""
-    record["prompt_version"] = kg_label.VERSION
-    record["confidence"] = None
-    for field in ("justification", "l2_label", "difficulty", "is_boundary", "is_boundary_between",
-                  "policy_citations", "policy_quotes", "justification_too_long"):
+def _compact_output(record: dict, version: str) -> None:
+    """Retain only the evidence the compact judge was asked to supply."""
+    record["prompt_version"] = version
+    for field in ("l2_label", "difficulty", "is_boundary", "is_boundary_between",
+                  "policy_citations", "policy_quotes"):
         record.pop(field, None)
+    if version == kg_label.VERSION:
+        record["confidence"] = None
+        record.pop("justification", None)
+        record.pop("justification_too_long", None)
+    else:
+        record["justification"], trimmed = kg_label.short_reason(record["justification"])
+        if trimmed:
+            record["justification_too_long"] = True
 
 
-def _build_llm_output(response: LabelResponse, *, prompt_version: str = DEFAULT_PROMPT_VERSION) -> dict:
+def _build_llm_output(response: LabelResponse, *, prompt_version: str = DEFAULT_PROMPT_VERSION,
+                      area: str = "Generative_AI") -> dict:
     """Project a LabelResponse onto the llm-output.schema.json shape."""
     output: dict = {
         "label": response.label,
@@ -362,8 +370,10 @@ def _build_llm_output(response: LabelResponse, *, prompt_version: str = DEFAULT_
         output["cache_creation_input_tokens"] = int(response.cache_creation_input_tokens)
     if response.cost_usd is not None:
         output["cost_usd"] = float(response.cost_usd)
-    if prompt_version == kg_label.VERSION:
-        _label_only(output)
+    if prompt_version in kg_label.VERSIONS:
+        _compact_output(output, prompt_version)
+        if area == "MNIST_Digits":
+            output["area"] = area
     return output
 
 
@@ -425,10 +435,11 @@ def _build_label_vote(
         vote["cache_creation_input_tokens"] = int(response.cache_creation_input_tokens)
     if response.cost_usd is not None:
         vote["cost_usd"] = float(response.cost_usd)
-    if prompt_version == kg_label.VERSION:
-        _label_only(vote)
+    if prompt_version in kg_label.VERSIONS:
+        vote["justification"] = response.justification
+        _compact_output(vote, prompt_version)
         vote["node_ids"] = []
-        vote["justification"] = ""  # LabelVote requires a string.
+        vote.setdefault("justification", "")  # LabelVote requires a string.
     return vote
 
 
@@ -781,7 +792,7 @@ def run_labeling(
     sampling_version: str = "genai-gold-sampling-v1",
     client_factory: ClientFactory = deterministic_fake_factory,
     concurrency: int = 1,
-    batch_size: int = 20,
+    batch_size: int | None = None,
     allow_holdout: bool = False,
     run_id: str | None = None,
     dry_run: bool = True,
@@ -812,6 +823,10 @@ def run_labeling(
     a missing/unreachable Postgres disables the cache and the run proceeds
     fully live, with the reason recorded in the manifest.
     """
+    run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
+    digit_brief = run_area == "MNIST_Digits" and prompt_version == kg_label.BRIEF
+    if batch_size is None:
+        batch_size = 10 if digit_brief else 20
     if concurrency < 1:
         raise ValueError(f"concurrency must be >= 1, got {concurrency}")
     if batch_size < 1:
@@ -844,9 +859,10 @@ def run_labeling(
     paths = run_paths(rid, runs_root=runs_root)
     paths.ensure()
 
-    run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
     if prompt_version == kg_label.VERSION and run_area != "Generative_AI":
-        raise ValueError(f"{kg_label.VERSION} requires Generative_AI")
+        raise ValueError(f"{prompt_version} requires Generative_AI")
+    if prompt_version == kg_label.BRIEF:
+        kg_label.encoding()
     manifest_policy_version = policy_version or (
         policy_graph_version.removeprefix(f"{run_area}.")
         if policy_graph_version.startswith(f"{run_area}.")
@@ -855,6 +871,10 @@ def run_labeling(
 
     policy_dir = policy_graph_dir or DEFAULT_POLICY_GRAPH_DIR
     policy_markdown = load_policy_markdown(policy_dir)
+    if digit_brief:
+        if compressed_models:
+            raise ValueError("MNIST brief judgments require the original digit boundary text")
+        kg_label.mnist_start_prompt(policy_markdown)
     compressed_ids = frozenset(compressed_models or ())
     unknown_compressed = compressed_ids - {s.model_id for s in model_specs}
     if unknown_compressed:
@@ -884,7 +904,7 @@ def run_labeling(
     samples_required: dict[str, int] = {}
     # The compact study always requests fresh verdicts, including singleton
     # groups. Provider-side reuse of identical policy prefixes is independent.
-    if label_cache and not dry_run and prompt_version != kg_label.VERSION:
+    if label_cache and not dry_run and prompt_version not in kg_label.VERSIONS:
         run_ontology = get_ontology(run_area)
         for spec in model_specs:
             # A cached verdict would change its neighbours' prompts. Never
@@ -1057,7 +1077,7 @@ def run_labeling(
             return False
 
         try:
-            llm_output = _build_llm_output(response, prompt_version=prompt_version)
+            llm_output = _build_llm_output(response, prompt_version=prompt_version, area=run_area)
             label_vote = _build_label_vote(
                 response,
                 run_id=rid,
@@ -1497,7 +1517,7 @@ def run_labeling(
             final_manifest["label_cache"] = {
                 "enabled": False,
                 "reason": ("dry runs never touch the label cache" if dry_run else
-                           "kg-label-v1 always requests fresh labels." if prompt_version == kg_label.VERSION else
+                           f"{prompt_version} always requests fresh labels." if prompt_version in kg_label.VERSIONS else
                            "Batched judges neither reuse nor store labels in the label cache."),
             }
     persistence.write_run_manifest(paths, final_manifest)

@@ -21,7 +21,15 @@ Pair the starting and edited policies on the same examples for each AI reader. T
 
 A direct question through Decisions and one through a standard model API are separate controls. The standard model generates a label and explanation. The Decisions reader returns choices or scores. A stronger KG result with different readers cannot establish a structural advantage.
 
-## Next development comparison
+## Cold-start milestone and next evaluation
+
+[GenAI run 20 and MNIST run 14](cold-start.md#larger-training-batches) both completed two steps of 40 from zero rules. Neither graph grew. Keep judge-level results alongside the vote. The next tree comparison should begin with no learned splits, use only development examples for growth and compare each model against its own simple question on matched inputs. A tree that changes the API, request grouping or output contract needs a separate direct-question control.
+
+[GenAI run 19](cold-start.md) tested the simple base prompt, two training winners, and an expanded drafter–gate feedback loop. No rule was retained. Three batches had 16/16 majority decisions correct at the outset. Measure each judge’s errors in addition to majority accuracy before running more prompt optimization. Keep the 200-image development gate and existing tolerances fixed.
+
+For a separate FPR pilot, lock the rules first, then use 500 previously unseen real photos plus a separate AI sample for recall. Record repeated readings separately and estimate uncertainty on distinct images. Targeted difficult examples belong in development. This expansion has not been run. Keep the protected benchmark closed during iteration.
+
+## Previous development comparisons
 
 [Runs 12 and 13](kg-schedules.md) produced six edits. Two passed training and neither passed validation. The [controlled rechecks and paired drafter study](repeatability.md) found substantial variation with unchanged rules. Keeping the same groups of ten did not give enough evidence to keep either edit. Preserve the existing gates.
 

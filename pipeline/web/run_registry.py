@@ -635,14 +635,14 @@ class RunRegistry:
             "--concurrency",
             str(request["concurrency"]),
         ]
-        if request.get("judge_prompt") == "kg-label-v1":
-            argv.extend(["--judge-prompt", "kg-label-v1"])
+        if request.get("judge_prompt", "v0.1") != "v0.1":
+            argv.extend(["--judge-prompt", request["judge_prompt"]])
         for archive in EXPERIMENT_ARCHIVES:
             argv.extend(["--count-runs-in", str(archive)])
         if "study_batch_n" in request:
             from . import study
 
-            argv.extend(study.arguments())
+            argv.extend(study.arguments(request["study_batch_n"]))
         else:
             # Only selected hosted judges receive per-model overrides. Local
             # models retain the runner's single-image dispatch.
@@ -724,6 +724,12 @@ class RunRegistry:
                 )
             },
         }
+        if "study_batch_n" in request:
+            options = study.worker_options(request["study_batch_n"])
+            state["experiment_config"].update(options)
+            state["batch_size"] = options["batch_size"]
+            if request["study_batch_n"] == study.COLD_BATCH:
+                state["mode"] = "cold_start"
         return self._spawn_and_monitor(state, argv)
 
     def _spawn_and_monitor(self, state: dict[str, Any], argv: list[str]) -> dict[str, Any]:
