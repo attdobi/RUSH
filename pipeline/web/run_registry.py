@@ -737,6 +737,26 @@ class RunRegistry:
             )
         return self._spawn_and_monitor(state, argv)
 
+    def start_study_job(self, study: dict[str, Any]) -> dict[str, Any]:
+        """Launch one agreed study. Its steps, models and spend cap live in
+        ``scripts/studies.json``, so the request only names the study."""
+        from . import study as standard
+
+        driver = Path(EXPERIMENT_DRIVER).with_name("run_study.py")
+        argv = [_runner_python(self.repo_root), "-u", str(driver), "--study", study["id"],
+                "--plans", str(standard.PLAN.parent), "--live", "--allow-spend"]
+        for archive in EXPERIMENT_ARCHIVES:
+            argv.extend(["--count-runs-in", str(archive)])
+        state: dict[str, Any] = {
+            "job_id": _job_id(), "kind": "study", "study": study["id"],
+            "experiment_id": None, "run_id": None, "pid": None, "argv": argv,
+            "started_at": utcnow_iso(), "finished_at": None, "returncode": None,
+            "models": list(standard.PANEL), "area": None, "split": "dev_golden",
+            "allow_spend": True, "allow_holdout": False, "sample_ids": None,
+            "experiment_config": {"study": study["id"], "cap_usd": study["cap_usd"]},
+        }
+        return self._spawn_and_monitor(state, argv)
+
     def _spawn_and_monitor(self, state: dict[str, Any], argv: list[str]) -> dict[str, Any]:
         job_id = state["job_id"]
         self._write_state(state)
@@ -1226,7 +1246,7 @@ class RunRegistry:
         # newest child so the card tracks the pass that is labeling right now.
         if (
             state is not None
-            and str(state.get("kind") or "") == "experiment"
+            and str(state.get("kind") or "") in ("experiment", "study")
             and self.is_job_running(str(state.get("job_id") or token))
         ):
             live_child = self._latest_experiment_child(state)

@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Freeze 1,000 validation images that no run or plan has used before.
+"""Freeze 1,000 validation and 1,000 final images that nothing has used before.
 
-Writes the images, a manifest that adds them to the current one and a
-development plan with 400 training images. The sealed benchmark of the base
-plan is carried over unchanged. Nothing here calls a model.
+Validation images decide which rules are kept, so a score on them flatters the
+result. Final images are read once, after growth, to compare the starting
+question with what was learned. The sealed benchmark is neither: it is carried
+over from the base plan unchanged.
+
+Writes the images, a manifest that adds them to the current one and two
+development plans with the same 400 training images. In the final plan the
+final images take the validation role, so the usual scripts can score them.
+Nothing here calls a model.
 
 Generative_AI draws from the local source image tree, balanced over source and
 class. Every image listed in a known manifest is excluded, by path, by file
@@ -21,6 +27,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
+from itertools import islice
 import json
 from pathlib import Path
 
@@ -38,7 +45,9 @@ from scripts.build_portable_fixture import DEFAULT_JPEG_MAX_EDGE, DEFAULT_JPEG_Q
 VERSION = "validation-1000-v1"
 SEED = 42
 FIT_N = 400
-GATE_N = 1000
+SET_N = 1000
+# Set name to the prefix of its image IDs.
+SETS = {"validation": "val1k", "final": "fin1k"}
 # Of 64 bits. Re-encodes and small crops of one picture stay within this.
 MAX_DISTANCE = 4
 SOURCES = ("midjourney", "sdv1_4", "wfir")
@@ -54,11 +63,12 @@ def _rows(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def _row(sample_id: str, label: str, path: Path, payload: bytes, root: Path, **extra) -> dict:
+def _row(use: str, sample_id: str, label: str, path: Path, payload: bytes, root: Path,
+         **extra) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(payload)
     return {
-        "sample_id": sample_id, "label": label, "split": POOL_SPLIT, "policy_use": "validation_only",
+        "sample_id": sample_id, "label": label, "split": POOL_SPLIT, "policy_use": f"{use}_only",
         "truth_tier": "gold_candidate", "sampling_version": VERSION, "seed": SEED,
         "original_filename": path.name, "file_ext": path.suffix[1:],
         "repo_rel_path": path.relative_to(root).as_posix(),
@@ -66,9 +76,19 @@ def _row(sample_id: str, label: str, path: Path, payload: bytes, root: Path, **e
     }
 
 
+def _numbered(chosen: list[tuple]) -> list[tuple[str, tuple]]:
+    """One shuffled ID sequence per set, so an ID says nothing about its image."""
+    out = []
+    for use, prefix in SETS.items():
+        members = sorted((item for item in chosen if item[0] == use),
+                         key=lambda item: _rank(f"order:{item[-2]}"))
+        out += [(f"{prefix}_{number:04d}", item) for number, item in enumerate(members, 1)]
+    return out
+
+
 def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir: Path,
-                n: int = GATE_N, workers: int = 8) -> tuple[list[dict], dict]:
-    """Balanced over source and class. IDs and file names do not reveal either."""
+                n: int = SET_N, workers: int = 8) -> tuple[list[dict], dict]:
+    """Each set is balanced over source and class. IDs and file names reveal neither."""
     paths = {row.get("source_repo_rel_path") or row["repo_rel_path"] for row in known}
     hashes = {row[key] for row in known for key in ("sha256", "source_sha256") if row.get(key)}
     on_disk = [root / path for path in sorted(paths) if (root / path).is_file()]
@@ -79,18 +99,14 @@ def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir:
         seen = list(pool.map(dhash, on_disk))
     base, extra = divmod(n, len(SOURCES) * len(LABELS))
     skipped = {"known": 0, "near_duplicate": 0}
-    chosen: list[tuple[str, str, Path]] = []
-    cells = [(source, label) for source in SOURCES for label in LABELS]
-    for index, (source, label) in enumerate(cells):
-        need = base + (index < extra)
-        files = sorted((p for p in (source_root / source / label).iterdir()
-                        if p.suffix.lower() in SUFFIXES),
-                       key=lambda p: _rank(f"{source}/{label}/{p.name}"))
-        for path in files:
-            if not need:
-                break
-            if (path.relative_to(root).as_posix() in paths
-                    or hashlib.sha256(path.read_bytes()).hexdigest() in hashes):
+
+    def unused(source: str, label: str):
+        for path in sorted((p for p in (source_root / source / label).iterdir()
+                            if p.suffix.lower() in SUFFIXES),
+                           key=lambda p: _rank(f"{source}/{label}/{p.name}")):
+            name = path.relative_to(root).as_posix()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if name in paths or digest in hashes:
                 skipped["known"] += 1
                 continue
             value = dhash(path)
@@ -98,31 +114,36 @@ def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir:
                 skipped["near_duplicate"] += 1
                 continue
             seen.append(value)
-            chosen.append((source, label, path))
-            need -= 1
-        if need:
-            raise ValueError(f"Only {base + (index < extra) - need} unused images for {source}/{label}")
-    chosen.sort(key=lambda item: _rank("order:" + item[2].as_posix().removeprefix(root.as_posix())))
+            yield source, label, path, name, digest
+
+    cells = [(source, label) for source in SOURCES for label in LABELS]
+    streams = [unused(*cell) for cell in cells]
+    chosen: list[tuple] = []
+    for use in SETS:
+        for index, (cell, stream) in enumerate(zip(cells, streams)):
+            need = base + (index < extra)
+            picked = [(use, *item) for item in islice(stream, need)]
+            if len(picked) < need:
+                raise ValueError(f"Only {len(picked)} of {need} unused {use} images for {'/'.join(cell)}")
+            chosen += picked
 
     def encode(numbered):
-        number, (source, label, path) = numbered
+        sample_id, (use, source, label, path, name, digest) = numbered
         payload, width, height = jpeg_payload(
             path, max_edge=DEFAULT_JPEG_MAX_EDGE, quality=DEFAULT_JPEG_QUALITY)
-        sample_id = f"val1k_{number:04d}"
-        return _row(sample_id, label, images_dir / f"{sample_id}.jpg", payload, root,
+        return _row(use, sample_id, label, images_dir / f"{sample_id}.jpg", payload, root,
                     dataset=source, label_int=int(label == "ai_generated"),
-                    source_repo_rel_path=path.relative_to(root).as_posix(),
-                    source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                    source_repo_rel_path=name, source_sha256=digest,
                     portable_width=width, portable_height=height, portable_encoding="jpeg")
 
     with ThreadPoolExecutor(workers) as pool:
-        rows = list(pool.map(encode, enumerate(chosen, 1)))
+        rows = list(pool.map(encode, _numbered(chosen)))
     return rows, skipped
 
 
 def draw_digits(archive: Path, known: list[dict], *, root: Path, images_dir: Path,
-                n: int = GATE_N) -> tuple[list[dict], dict]:
-    """Equal numbers of each digit from the training rows of the MNIST archive."""
+                n: int = SET_N) -> tuple[list[dict], dict]:
+    """Each set has equal numbers of each digit, from the archive's training rows."""
     import numpy as np
 
     with np.load(archive) as data:
@@ -130,49 +151,50 @@ def draw_digits(archive: Path, known: list[dict], *, root: Path, images_dir: Pat
     used = {int(row["source_index"]) for row in known if row.get("source_index") is not None}
     pixels = {images[i].tobytes() for i in used if i < len(images)}
     skipped = {"known": 0, "near_duplicate": 0}
-    chosen = []
-    for digit in range(10):
-        need = n // 10
-        candidates = sorted((int(i) for i in np.flatnonzero(labels == digit)),
-                            key=lambda i: _rank(f"mnist/{i}"))
-        for index in candidates:
-            if not need:
-                break
+
+    def unused(digit: int):
+        for index in sorted((int(i) for i in np.flatnonzero(labels == digit)),
+                            key=lambda i: _rank(f"mnist/{i}")):
             if index in used:
                 skipped["known"] += 1
             elif images[index].tobytes() in pixels:
                 skipped["near_duplicate"] += 1
             else:
                 pixels.add(images[index].tobytes())
-                chosen.append((digit, index))
-                need -= 1
-        if need:
-            raise ValueError(f"Too few unused examples of {digit}")
-    chosen.sort(key=lambda item: _rank(f"order:{item[1]}"))
+                yield digit, index, None
+
+    streams = [unused(digit) for digit in range(10)]
+    chosen: list[tuple] = []
+    for use in SETS:
+        for digit, stream in enumerate(streams):
+            picked = [(use, *item) for item in islice(stream, n // 10)]
+            if len(picked) < n // 10:
+                raise ValueError(f"Too few unused examples of {digit}")
+            chosen += picked
     rows = []
-    for number, (digit, index) in enumerate(chosen, 1):
+    for sample_id, (use, digit, index, _) in _numbered(chosen):
         out = io.BytesIO()
         Image.fromarray(images[index], mode="L").save(out, format="PNG")
-        sample_id = f"val1k_{number:04d}"
-        rows.append(_row(sample_id, str(digit), images_dir / f"{sample_id}.png", out.getvalue(),
-                         root, dataset="mnist", label_int=digit, source_index=index,
-                         source_split="train"))
+        rows.append(_row(use, sample_id, str(digit), images_dir / f"{sample_id}.png",
+                         out.getvalue(), root, dataset="mnist", label_int=digit,
+                         source_index=index, source_split="train"))
     return rows, skipped
 
 
-def freeze_plan(base: dict, current: list, new: list[dict], *, manifest: str, checks: dict,
-                fit_n: int = FIT_N) -> dict:
-    """Any earlier development image may train here, because every validation
-    image is new. The benchmark stays the one the base plan sealed."""
+def freeze_plan(base: dict, current: list, new: list[dict], use: str, *, manifest: str,
+                checks: dict, fit_n: int = FIT_N) -> dict:
+    """Any earlier development image may train here, because every image in the
+    validation role is new. The benchmark stays the one the base plan sealed."""
     pool = [r for r in current if r.split == POOL_SPLIT]
     plan = {
         "schema": base["schema"], "area": base["area"], "seed": SEED, "development_only": True,
         "manifest": manifest, "pool_split": POOL_SPLIT, "validation_split": base["validation_split"],
         "fit_ids": stratified_sample(pool, fit_n, tag=f"{SEED}:{VERSION}:fit"),
-        "gate_ids": sorted(row["sample_id"] for row in new),
+        "gate_ids": sorted(row["sample_id"] for row in new if row["policy_use"] == f"{use}_only"),
         "validation_ids": sorted(base["validation_ids"]),
     }
     plan["counts"] = {role: len(plan[f"{role}_ids"]) for role in ("fit", "gate", "validation")}
+    plan["gate_role"] = use
     plan["leak_checks"] = {"base": base["fingerprint"], "gate_never_used_before": True, **checks}
     plan["fingerprint"] = plan_fingerprint(plan)
     return plan
@@ -186,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--known-manifest", action="append", default=[], type=Path,
                         help="Also exclude every image in this manifest. Repeatable.")
     parser.add_argument("--out-dir", required=True, type=Path,
-                        help="Private folder for the plan and its manifest.")
+                        help="Private folder for the plans and their manifest.")
     parser.add_argument("--root", type=Path, default=REPO_ROOT,
                         help="Checkout that holds the images (default: this one).")
     args = parser.parse_args(argv)
@@ -198,11 +220,11 @@ def main(argv: list[str] | None = None) -> int:
     known = [row for path in (current_path, *args.known_manifest) for row in _rows(path)]
     root = args.root.resolve()
     data = root / "data/images" / ("genai-classification" if photos else "mnist-classification")
-    images_dir = data / "validation-1000"
+    images_dir = data / "study-1000"
     name = "GenAI" if photos else "MNIST"
-    plan_path = args.out_dir / f"{name}-{FIT_N}-{GATE_N}.json"
-    manifest_path = args.out_dir / f"{name}-{FIT_N}-{GATE_N}.manifest.jsonl"
-    if images_dir.exists() or plan_path.exists() or manifest_path.exists():
+    manifest_path = args.out_dir / f"{name}-1000.manifest.jsonl"
+    plan_paths = {use: args.out_dir / f"{name}-1000.{use}.json" for use in SETS}
+    if any(path.exists() for path in (images_dir, manifest_path, *plan_paths.values())):
         raise SystemExit("This set already exists. A frozen set is never replaced.")
     if photos:
         new, skipped = draw_photos(data / "source-datasets", known, root=root, images_dir=images_dir)
@@ -213,14 +235,16 @@ def main(argv: list[str] | None = None) -> int:
     manifest_path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
                              encoding="utf-8")
     records = load_records(manifest_path)
-    plan = freeze_plan(base, load_records(current_path), new, manifest=manifest_path.name, checks={
-        "near_duplicate_distance": MAX_DISTANCE if photos else 0, "known_images": len(known), **{
-            f"skipped_{key}": value for key, value in skipped.items()}})
-    validate_split_plan(plan, records)
-    save_split_plan(plan, plan_path)
-    print(json.dumps({"plan": plan_path.name, "fingerprint": plan["fingerprint"],
-                      "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
-                      "counts": plan["counts"], "leak_checks": plan["leak_checks"]}, indent=1))
+    checks = {"near_duplicate_distance": MAX_DISTANCE if photos else 0, "known_images": len(known),
+              **{f"skipped_{key}": value for key, value in skipped.items()}}
+    summary = {"manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(), **checks}
+    for use, path in plan_paths.items():
+        plan = freeze_plan(base, load_records(current_path), new, use,
+                           manifest=manifest_path.name, checks=checks)
+        validate_split_plan(plan, records)
+        save_split_plan(plan, path)
+        summary[use] = {"fingerprint": plan["fingerprint"], **plan["counts"]}
+    print(json.dumps(summary, indent=1))
     return 0
 
 
