@@ -183,6 +183,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "in presentation order. Replaces the random sample at the root only. "
                          "Requires --binary-stump-bootstrap, --k-max 1, --examples-mode random "
                          "and --batch-n equal to the training set size.")
+    ap.add_argument("--judge-evidence", type=Path, action="append", default=[], metavar="FILE",
+                    help="label_votes.jsonl of a judge pass on the simple question over the "
+                         "training images (repeatable). The drafter then sees each judge's "
+                         "label, confidence and short reason beside every example.")
+    ap.add_argument("--root-answers", type=Path, action="append", default=[], metavar="FILE",
+                    help="label_votes.jsonl of passes in which the --models judges answered the "
+                         "simple question on every training and validation image (repeatable). "
+                         "The tree starts from those answers and asks only follow-up questions, "
+                         "so a graph and a tree with one judge share the same start. Yes/no "
+                         "tasks and the simple starting question only.")
     ap.add_argument("--examples-mode", choices=["random", "contrast"], default=None,
                     help="contrast: drafter examples come as pairs, a wrongly decided "
                          "image next to one of the other class decided the same way "
@@ -1054,6 +1064,24 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(estimate, indent=1))
         return 0
 
+    evidence = first_answers = None
+    if args.judge_evidence or args.root_answers:
+        from pipeline.tree import judge_votes
+
+        try:
+            if boost_mode or start_kind != "simple_prompt":
+                raise ValueError("needs a single tree that starts from the simple question")
+            if args.judge_evidence:
+                evidence = judge_votes.drafter_evidence(
+                    judge_votes.read_votes(args.judge_evidence, live=live), plan["fit_ids"])
+            if args.root_answers:
+                first_answers = judge_votes.root_answers(
+                    judge_votes.read_votes(args.root_answers, live=live),
+                    image_ids=planned, models=models, task=task)
+        except (OSError, ValueError) as exc:
+            print(f"{tag} judge votes: {exc}", file=sys.stderr)
+            return 2
+
     if config.binary_stump_bootstrap and {truth.get(i) for i in plan["gate_ids"]} != set(task.classes):
         print(f"{tag} binary stump bootstrap requires both classes in validation", file=sys.stderr)
         return 2
@@ -1071,6 +1099,11 @@ def main(argv: list[str] | None = None) -> int:
     usage: list[dict[str, Any]] = []
     notes: dict[str, Any] = {"tree_start": start_kind, "manifest": _public_path(manifest),
                              "split_plan_file": _public_path(args.split_plan)}
+    # The passes the votes came from, so the record can be traced back.
+    for name, files in (("judge_evidence_runs", args.judge_evidence),
+                        ("root_answer_runs", args.root_answers)):
+        if files:
+            notes[name] = [path.resolve().parent.name for path in files]
     drafter_provider = "openai"
     if live:
         missing = [i for i in planned if not images[i].path.is_file()]  # type: ignore[union-attr]
@@ -1148,7 +1181,7 @@ def main(argv: list[str] | None = None) -> int:
         drafter_chat=drafter_chat, out_dir=out_dir, experiment_id=experiment_id,
         init_tree=init_tree, image_loader=_image_loader, drafter_usage=usage,
         drafter_provider=drafter_provider, notes=notes,
-        root_examples=root_examples,
+        root_examples=root_examples, judge_evidence=evidence, root_answers=first_answers,
         image_meta=_image_meta(manifest, planned, images, by_id),
     )
     state = crank.run()
