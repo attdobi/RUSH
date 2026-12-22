@@ -494,7 +494,8 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
   .prices td:not([colspan])::before {display:inline;margin:0;font:inherit;letter-spacing:0;text-transform:none}
   .prices td:nth-child(2):not([colspan])::before {content:'In '}
   .prices td:nth-child(3)::before {content:'Out '}
-  .prices td:nth-child(3)::after {content:' per 1M tokens'}
+  .prices td:nth-child(3) {white-space:nowrap}
+  .prices td:nth-child(3)::after {content:' / 1M tokens'}
   .prices td:nth-child(4)::before {content:none}
   .prices td[colspan] {grid-column:1/-1;grid-row:2}
   .cost-bar {bottom:9px;height:4px}

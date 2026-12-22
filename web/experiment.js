@@ -511,7 +511,7 @@
     else if (previous!=='custom' && !enabled.includes(Number(previous))) select.value='';
     if (previous!==select.value || !enabled.length) $('#experimentAllowSpend').checked=false;
     select.dataset.loaded='true';
-    $('#studySchedule').hidden=false;
+    $('#studySchedule').hidden=!enabled.length;
     select.disabled=!enabled.length;
     $('#studyQuestion').textContent=digits ? 'Review the image and return the digit in the image (0–9).'
       : 'Is this image AI-generated (made by a generative image model) rather than a real photograph?';
@@ -526,7 +526,8 @@
     document.querySelectorAll('[data-study-fixed]').forEach(el=>{el.hidden=custom || !batch;});
     $('#studyScheduleHint').textContent=batch
       ? 'Step 0 scores this question on 200 validation images. Each new run starts with one node and no rules.'
-      : 'A verified starting question and development split are required. Choose an available schedule to run.';
+      : $('#experimentStudyBatch').disabled ? 'This server has no verified data split for this dataset, so it cannot start a run.'
+        : 'Choose a schedule to run.';
     $('#studyLoopSummary').textContent=batch ? (count/batch)+' batches of '+batch+' training images · '+count+' total.' : '';
     $('#studyJudgeOutput').textContent='Judges return a label, confidence and one visual clue of up to 25 tokens.';
     $('#studyDraftSummary').textContent='The drafter gets prior feedback and proposes one rule per step, with up to two attempts.';

@@ -14,7 +14,7 @@
 .sr-main,.sr-more {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .sr-main {border:1px solid var(--line);border-radius:var(--r-lg) var(--r-lg) 0 0;background:var(--panel);overflow:hidden}
 .sr-main>div {padding:var(--sr-pad);min-width:0}
-.sr-main .sr-score {display:grid;align-content:center;gap:8px;background:color-mix(in srgb,var(--good-ink) 4%,var(--panel))}
+.sr-main .sr-score {display:grid;align-content:start;gap:8px;background:color-mix(in srgb,var(--good-ink) 4%,var(--panel))}
 .sr-line,.sr-total,.sr-key,.sr-flow,.sr-train,.sr-money {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;justify-content:space-between}
 .sr-line span {color:var(--muted);font-size:14px}
 .sr-total {color:var(--muted);justify-content:start;gap:8px;font-size:17px}

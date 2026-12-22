@@ -1,5 +1,5 @@
 /* Run history: the list of every run (web/study-runs.js) and where the money went (web/spend.js). */
-#experiment #allRuns {margin:16px 0;min-width:0;color:var(--text)}
+#experiment #allRuns {margin:28px 0 16px;min-width:0;color:var(--text)}
 #experiment #allRuns[hidden] {display:none}
 #experiment #allRuns > header h3 {margin:0 0 4px;font:650 18px/1.3 var(--font-sans);letter-spacing:-.02em}
 #experiment #allRuns > header p {max-width:72ch;margin:0 0 12px;color:var(--muted);font:400 14px/1.5 var(--font-sans)}
