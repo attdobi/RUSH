@@ -273,6 +273,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --writers: a question of the pool is worth a check when it sets at "
                          "least N more images right than wrong on the half it was asked on, and new "
                          "questions are written when none is (default %(default)s).")
+    ap.add_argument("--short-trials", action=argparse.BooleanOptionalAction, default=TreeConfig.short_trials,
+                    help="With --writers and --question-shape judge: a chat judge answers yes or no alone "
+                         "while the questions of the pool are only ranked. Every check keeps the score and "
+                         "the reason. The graph worker has the same option.")
     ap.add_argument("--question-shape", choices=QUESTION_SHAPES, default=TreeConfig.question_shape,
                     help="single: one image per call. judge: a chat judge gets ten images per "
                          "request and answers with a confidence and a short reason, as it does "
@@ -470,7 +474,8 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
         drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
         for name in ("screen_alpha", "first_batch_n", "min_mistakes", "waiting_questions",
-                     "every_branch", "question_shape", "contrast_pairs", "writers", "pool_min_net"):
+                     "every_branch", "question_shape", "contrast_pairs", "writers", "pool_min_net",
+                     "short_trials"):
             drafter_fix[name] = getattr(args, name, getattr(TreeConfig, name))
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)

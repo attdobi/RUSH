@@ -916,6 +916,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --writers: a rule is worth a training check when it sets at least N more "
                          "answers right than wrong when it is tried out, and new rules are written when "
                          "none is (default %(default)s).")
+    ap.add_argument("--short-trials", action=argparse.BooleanOptionalAction, default=False,
+                    help="With --writers: the judges name the label alone when a rule is tried out, and "
+                         "once without a new rule as well. This only ranks the rules, every check keeps the "
+                         "score and the reason. Compare both forms for a new area first: digits take half "
+                         "the time, but with photos and a rule Haiku thinks before a short answer.")
     ap.add_argument("--gate-reask-original-groups", action=argparse.BooleanOptionalAction, default=None,
                     help="Re-read each affected group of ten with the same peers and order. "
                          "Default for v0.0 with a shared ten-image batch size. "
@@ -1477,6 +1482,7 @@ def main(argv: list[str] | None = None) -> int:
         "screen_alpha": args.screen_alpha, "draft_scope": args.draft_scope,
         "first_batch_n": args.first_batch_n,
         "writers": args.writers, "pool_min_net": args.pool_min_net if args.writers else None,
+        "short_trials": args.short_trials,
         "start_readings": args.start_readings,
         "max_cost_usd": args.max_cost_usd,
         "batch_size": args.batch_size,
@@ -2255,15 +2261,17 @@ def main(argv: list[str] | None = None) -> int:
             def _try_out(some: list[rule_pool.Rule]) -> float:
                 """The judges read each rule on some of the images that writers look at.
 
-                This only ranks the rules, so the judges name the label alone. They do that once
-                without a new rule, too: a rule is not blamed for what the shorter answer changes.
+                This only ranks the rules. With short trials the judges name the label alone. They do
+                that once without a new rule, too: a rule is not blamed for what the shorter answer
+                changes.
                 """
                 asked = [(rule, ids) for rule in some
                          if (ids := rule_pool.trial_images(rule, look_requests, lasting, look_truth))]
                 if not asked:
                     return 0.0
                 version = state["current_version"]
-                short = {"judge_prompt": kg_label.LABEL_ONLY} if args.judge_prompt == kg_label.BRIEF else {}
+                short = {"judge_prompt": kg_label.LABEL_ONLY} if (
+                    args.short_trials and args.judge_prompt == kg_label.BRIEF) else {}
                 cost = 0.0
                 if short and version not in short_answers:
                     _phase(f"cycle {k}/{args.k_max}: the judges answer without a new rule, by the label alone")

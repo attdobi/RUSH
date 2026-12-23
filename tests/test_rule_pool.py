@@ -227,7 +227,7 @@ def test_a_rule_from_the_pool_can_be_checked_when_the_mistakes_it_was_written_fo
 
 
 def test_writers_look_at_one_half_and_the_check_uses_the_other(wide):
-    state, steps, told = wide["go"]("Half one", "Nothing", "Half two", options=["--k-max", "2"])
+    state, steps, told = wide["go"]("Half one", "Nothing", "Half two", options=["--k-max", "2", "--short-trials"])
     every = steps[0]["train_ids"]
     look = question_pool.half_to_look_at(every)
     shown = {i for row in steps[0]["pool"]["sheets"] for name in ("wrong_ids", "right_ids", "right_elsewhere_ids")
@@ -236,7 +236,7 @@ def test_writers_look_at_one_half_and_the_check_uses_the_other(wide):
     assert shown and shown <= look and set(reads["k1 rule k1-w1 tried out"]) <= look
     assert set(reads["k1 draft screen 1"]) == set(every) - look
     assert reads["k1 train batch"] == every == sorted(every)
-    # Trials only rank the rules, so the judges name the label alone. Every other reading is complete.
+    # Short trials only rank the rules: the judges name the label alone. Every other reading is complete.
     assert {name for name, prompt in wide["prompts"].items() if prompt == LABEL_ONLY} == {
         name for name in reads if name.endswith(("tried out", "without a new rule"))}
     # Once per policy they do that without a new rule.
@@ -261,7 +261,7 @@ def test_a_rule_is_not_blamed_for_what_the_shorter_answer_changes(wide):
     truth = wide["truth"]
     wide["odd"].update(sorted(i for i in truth if truth[i] == "no_flag")[::5])
     wide["odd"].update(sorted(wide["one"])[:6])
-    state, _, _ = wide["go"]("Half one", "Nothing", "Nothing 2", options=["--k-max", "1"])
+    state, _, _ = wide["go"]("Half one", "Nothing", "Nothing 2", options=["--k-max", "1", "--short-trials"])
     trials = {row["title"]: row["trial"] for row in state["pool"]}
     # Six mistakes are gone without any rule. What is left of them in the trial is the rule's own work.
     assert trials["Nothing"]["fixed"] == trials["Nothing"]["broke"] == trials["Nothing 2"]["net"] == 0
@@ -273,6 +273,7 @@ def test_later_writers_get_a_rule_that_breaks_too_much_and_can_improve_it(wide):
     # "Too wide" catches half of the mistakes and flags as many images that are not to be flagged.
     state, steps, told = wide["go"]("Too wide", options=["--k-max", "2"])
     improving = [p for p in told if "rule_to_improve" in p["gate_context"]]
+    assert set(wide["prompts"].values()) == {BRIEF}       # full answers throughout, unless told otherwise
     # The first round has nothing to improve. After that, it is every other writer's task.
     assert [row["improves"] for row in steps[0]["pool"]["sheets"]] == [None] * 3
     improves = [row["improves"] for row in steps[1]["pool"]["sheets"]]

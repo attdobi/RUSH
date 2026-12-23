@@ -173,6 +173,22 @@ def test_only_photos_without_a_lasting_upload_are_sent(photos, plan, capsys):
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["known"] == 3
 
 
+def test_after_a_change_of_preparation_only_the_photos_that_look_different_are_sent(photos, plan, capsys):
+    before = files.Uploads(photos.index)
+    before.prepared_as["min_edge"] = 200
+    one, two = before.files.values()
+    one["expires_at"] = two["expires_at"] = time.time() + 170_000
+    two["sha256"] = "another picture"
+    before.save()
+    # A rehearsal counts and leaves the index as it was.
+    assert upload_photos.main(plan.argv) == 0 and files.Uploads(photos.index).prepared_as == before.prepared_as
+    assert json.loads(capsys.readouterr().out) == dict(kind="uploads", known=1, uploaded=0, to_upload=2)
+    assert upload_photos.main([*plan.argv, "--live"]) == 0 and plan.upload.call_count == 2
+    after = files.Uploads(photos.index)
+    assert after.prepared_as == files.settings(max_size=(1024, 1024), jpeg_quality=85)
+    assert sorted(row["file_id"] for row in after.files.values()) == ["file_0", "new_1", "new_2"]
+
+
 def test_a_plan_with_sealed_images_uploads_nothing(plan, capsys):
     plan.path.write_text(json.dumps({**plan.doc, "development_only": False}))
     assert upload_photos.main([*plan.argv, "--live"]) == 2 and not plan.upload.called

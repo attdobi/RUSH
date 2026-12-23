@@ -811,8 +811,10 @@ def test_both_areas_grow_with_the_same_settings():
         # The tree's first level is the question that the judges and the graph start from.
         question = run_tree_experiment.starting_tree(t)[0].node(ROOT_ID).question
         assert question in kg_label.task_of(tree["area"])
+        # Short answers rank drafts like full ones for digits. For photos they save too little.
+        assert g.short_trials == t.short_trials == (tree["area"] == "MNIST_Digits")
         # With writers, every training image is there from the first step.
-        own = ("area", "models", "concurrency", "batch_n")
+        own = ("area", "models", "concurrency", "batch_n", "short_trials")
         seen[study["id"]] = [{k: v for k, v in vars(args).items() if k not in own} for args in (g, t)]
     assert set(seen) == {"genai-growth-3", "mnist-growth-3"} and seen["genai-growth-3"] == seen["mnist-growth-3"]
 
