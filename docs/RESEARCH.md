@@ -32,6 +32,8 @@ beat it to earn its keep.
 
 ## Q1 — Overfitting / generalization: "the blue ring is hot" vs "fire is hot"
 
+> **Current version:** [Priors and fundamental rules](DESIGN-priors-and-fundamental-rules.md) has the full idea, the hypotheses and the results so far.
+
 When the drafter turns a handful of misaligned anchors into a policy edit, does
 it learn a **general** rule ("fire is hot" — transfers to every heat source) or a
 **hyper-specific** one ("the blue ring [of a stove] is hot" — fails on the red

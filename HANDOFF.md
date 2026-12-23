@@ -1,0 +1,580 @@
+# RUSH: shared working notes (start here)
+
+The running record for everyone who works on RUSH: Claude Code threads, Codex sessions and the project owner. It is a shared log, not a one-way handover. Read it before you start. Before you stop, add a dated entry to the [notes log](#notes-log): what you did, on which branch, and what is left.
+
+The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
+
+## The core idea
+
+**Learn the rule, not the example.** Burn a hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you don't test the neighbor's stove, turn your hand or try a campfire. The project owner calls this the core of RUSH: with strong priors, a labeler should learn a rule that holds from a few examples. [Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md) has the reasoning, eight hypotheses and what the results show for each. That the graph will beat the tree is one of those hypotheses. On 22 December, neither had beaten the simple question.
+
+## Read in this order
+
+1. [AGENTS.md](AGENTS.md): repo rules, who owns which files, how to verify a change.
+2. This file: status, branches, standing decisions, next steps. Then [docs/DESIGN-priors-and-fundamental-rules.md](docs/DESIGN-priors-and-fundamental-rules.md), the core idea and the hypotheses the experiments test.
+3. [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md): every round-one run in one table, with its cost and result and whether the site shows it, and the ten lessons.
+4. [docs/RESULTS-2026-12-22.md](docs/RESULTS-2026-12-22.md): what the 20 to 22 December studies found, pooled in one report. Then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one in detail.
+5. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md): how the system works now, checked against the code. [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) and [docs/TECHNICAL-REPORT.md](docs/TECHNICAL-REPORT.md) are the historical versions.
+6. [The tree versus graph story](docs/tree-vs-graph-story.md) tells the round-one tests as one argument, with figures and paired tests. One note is only on an open pull request, not on `main`: [the impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
+7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm and `HANDOFF-ui-design-system.md` for the site.
+
+## AI photos and digits, two separate growth studies · 22 December 2026
+
+**Two work streams.** Each area has its own start, result and next step. No score or conclusion covers both, neither waits for the other, and they may run at the same time. They share the growth loop, which is generic: [how both arms grow and how the winner is decided](docs/graph-vs-tree-rule.md), written before either ran.
+
+| | AI photos | Digits |
+| --- | --- | --- |
+| Study in `scripts/studies.json` | `genai-growth` | `mnist-growth` |
+| Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
+| Who learns | GPT-6 Luna, 886 of 1,000 right with the question alone | Claude Haiku 5.5, 863 |
+| Also compared with | Haiku with the question alone, 950 | Luna with the question alone, 965 |
+| Images | 1,920 training, 1,000 validation, 1,000 final | The same |
+| Expected cost | About $50, up to $75 | About $15, up to $20 |
+| State | Agreed at 22:43 UTC, not started | Agreed at 22:43 UTC, not started |
+
+**What each one must answer,** against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins. The benchmark stays sealed.
+
+**The start.** A cold start is one simple question that shows a reasonable understanding of the area, and it is also the baseline. Judges, graph, tree and Decisions models get it word for word. The [baseline](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026) with these questions is done ($3.29). The hidden-rule test, which had another question, was [stopped and dropped](EXPERIMENTS.md#hidden-rule-test--stopped-on-22-december-2026).
+
+**Spending.** All paid calls together may cost $60 a day. The owner raised it to $130 for 22 December only. No run has a cap of its own.
+
+**Before they start.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-1920.*` and `MNIST-1920.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
+
+**Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
+
+**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
+
+## MNIST trees enabled · 22 December 2026
+
+**Polishing handoff.** Start with **MNIST digits → Prompt lab → Tree**. The stable preview link is `?demo=mnist&tree=mnist-start#policy-tree`. Keep the diagram first and the selected details below. The preview is explicitly unscored. History stays accessible from the picker. Use [the tree protocol](docs/standard-growth.md#mnist-tree-growth) and [experiment status](EXPERIMENTS.md) when writing the results.
+
+* The GenAI and MNIST graph protocol is unchanged. The separate tree and forest drivers now accept the direct MNIST digit choice on both Decisions routers. The choice root has depth one, ten outputs and no learned rules. Each accepted yes/no split refines a leaf. The first split faces the regular gate. Boosting and the optional model-based forest merger remain binary-only.
+* Preserve the exact direct question and ten answer labels. The initial choice is sent alone. Read the provider’s selected digit and preserve the complete distribution and confidence separately. An unusable choice stops scoring. A valid panel disagreement is recorded as a tie. Review each router separately before interpreting a combined panel.
+* The new `cycles[].validation_panel` readings include every validation image. The original decision paths supply the first pass. The extra readings explain selection. The historical system metric may exclude undecided cases. The step-zero comparison must keep the same denominator. The protected benchmark remains closed.
+* No new paid evidence. A rehearsal with offline routers and a separate synthetic learned correction verified the plumbing. The next research step after polishing is to run each Decisions router from the same direct root and frozen split. Record validation deltas and cost before drawing conclusions. Public merges and hosted build IDs have separate records.
+
+## Standard starts and the baseline comparison · 22 December 2026
+
+**Start every new study from the task.** [Current experiments](EXPERIMENTS.md) records the evidence. [Standard growth](docs/standard-growth.md) documents the data roles, diagram, defaults, checks and remaining limitations. This entry supersedes older guidance about chaining runs, warm starts and the first-split exception.
+
+* GenAI and MNIST KGs start from `v0.0`, one question with no edges. The ten digit options are outputs. The project owner identifies `v0.1` as a round-one AI draft. A saved version in Prompt lab is for inspection. Dry KG runs also default to the question. Specify an older version only to reproduce history offline.
+* The web launcher, dispatch guard and KG worker enforce the start. Hosted presets use 80 training images for GenAI or 200 for MNIST and 200 separate fixed validation images. Verified schedules also constrain custom settings. Missing or altered seed files and plans stop launch. Check the manifest and historical roles whenever extending the pool. Do not silently substitute another plan.
+* Record step 0 before any proposal. The brief judge response includes a label, confidence and a short visual cue. Each step tests one rule using up to ten misalignments and five correct training images. The drafter sees the prior outcomes within this run. The metric gate checks recall and FPR against the incumbent and start. Preserve ten-image groups on recheck. F1 alone can hide an increase in false alarms.
+* Run history reads first-pass `cycles[].validation_panel` on the same validation set and panel. Gate rechecks belong to the iteration record. No accepted edit means zero change by construction. The published GenAI 21 and MNIST 15 comparisons appear separately from older run records. Their historical scores remain development evidence. Neither establishes a gain from prompt optimization.
+* GenAI trees, boosted models and forests start with the direct Decisions question and require a development-only plan for live growth. The root has depth one and zero learned splits. Forest readout and reanalysis respect the plan. The subsequent MNIST update above enables the ten-way root. The hosted Run tab starts KGs. Tree experiments use their own drivers.
+
+No new paid study ran. The protected benchmark remains unscored. A fresh start prevents a prior policy entering the next study. It cannot undo repeated validation selection. Freeze the method and use independent test data for final claims. The public merge and the hosted build are separate releases.
+
+## Prompt lab and Results · 22 December 2026
+
+The graph opens the latest saved map unless the reader chooses a run. GenAI v5.3 came from run 5 and MNIST v9.2 from run 9. Both began at round-one v0.1. The new simple-prompt runs (GenAI 21, MNIST 15) kept zero rules. Results separates their scores from the older maps. GenAI Tree opens the four-round Luna run. Its initial leaf predicted AI for every image. One split survived. Direct questions were scored separately.
+
+Results shows the paired validation checks, training mistakes seen by the drafter, earlier outcomes included in each step and estimated costs. Open Study notes for the detailed plots. Traces uses the existing authenticated download account. Only the three training galleries can be served. Keep the files outside the web root and out of Git.
+
+## Tree growth and larger cold starts · 21 December 2026
+
+[Run card](docs/tree-growth.md) · [Tree comparisons](web/tree-study.json) · [GenAI 21](web/cold-expanded.json) · [MNIST 15](web/digit-expanded.json) · [Difficulty counts](web/training-impact.json).
+
+The direct Decisions question beat the learned tree for both routers on these development images. Choosing 12 uncertain examples surfaced more training errors. Luna's new split also produced 40 more false alarms than its random alternative. Gemini kept no split. Keep the direct baseline. The historical first-split exception is restricted to offline comparisons. Later splits still face both rate gates. Both larger graph runs kept zero rules.
+
+Use the revised role plans. Prior image aliases crossed training and validation roles across historical runs. The hosted GenAI preset checks the strict 80/200 fingerprint and fails closed. The larger 200/200 studies used the offline driver. Development validation is reused. Leave the protected benchmark sealed. Training image traces remain private. Difficulty and observed fixes or losses are descriptive only. Golden labels and objective weights are unchanged.
+
+## Simple base prompt and cold starts · 21 December 2026
+
+[Findings and plot](docs/cold-start.md) · [GenAI 19](web/cold-start.json) · [GenAI 20](web/cold-wide.json) · [MNIST 14](web/digit-start.json) · [Drafter feedback](web/drafter-memory.json). The two datasets have separate Graph views in Prompt Lab. Dashed branches show unapproved drafts. Select a rule to see the exact text and paired validation results. Select a judge to inspect costs and, on MNIST, the confusion matrix. The older graph explorer is historical. Judge and Drafter include GenAI prompt comparisons and the feedback experiment.
+
+Both v0.0 seeds start with no visual rules. The three standard judges use ten images per full request, a forced choice, confidence and a visible cue capped at 25 stored tokens. The drafter gets at most ten errors or disagreements plus five correct controls, with images, votes, labels and prior gate feedback. It proposes one relationship and exception. The worker constructs and checks the graph. The metric gate tracks recall and FPR separately. A higher F1 can hide more false alarms, particularly costly at low prevalence.
+
+GenAI 19 and 20 had 12 proposals combined, three training wins and no retained rule. MNIST 14 had two training wins, also zero retained. Luna led MNIST with 193/200. Haiku led GenAI 20 with 98% recall and 4% FPR. The drafter feedback pilot tied. The protected benchmark stayed closed. Keep the gate fixed. The next tree test needs matched direct controls. The existing tree router asks several questions about a single image per call, so check grouping before comparing with ten-image KG requests.
+
+On installations with the frozen study plan, Run offers the GenAI cold-start preset. MNIST 14 used the CLI. The hosted MNIST defaults are unchanged. At handoff the public changes are ready for review and the separate site release is pending. Check the site build before inferring deployment from the public branch.
+
+## GenAI judge prompt audit · 21 December 2026
+
+[Findings](docs/genai-judge-prompts.md) · [Aggregate audit](web/luna-audit.json) · [Templates](web/judge-prompts.json). Open Prompt Lab → Judge to compare instructions, model scores, panel results and cache controls. Prompt Lab → Drafter covers runs 14–16 and separates the historical instructions from the proposed revision. The graph picker marks the run that produced the viewed version separately from the selected run. A rejected draft does not create a retained version.
+
+The detailed prompt cut Luna recall from 77% without a graph to 39% with v0.1. Explicit short KG instructions gave 78% and a repeat gave 74%. Their FPRs were 4%, 1%, 4% and 3%, respectively. Removing cache reads gave just 42% recall on the detailed prompt. All standard requests ended normally. The three-reader panel moved from 70% recall / 1% FPR to 94% / 1% and then 91% / 3%. The plain question got 95% / 4%. No score proves a benefit from learned rules. All 5,400 labels reuse 200 development images. The protected benchmark stayed closed. Total estimated cost was $1.1870.
+
+New GenAI web studies use `kg-label-v1` with majority errors first. The three supported readers see the KG once per batch. They return the image ID and one label without rule citations or confidence. Malformed answers stay missing. Choose Detailed in custom settings for node attribution. Existing API and CLI clients that omit the prompt version keep the historical behavior. The new opt-in contrastive writer marks paired mistakes and correct controls, separates feedback and allows a pair to suggest a rule. Only its input construction has been tested. The numerical gate still evaluates recall and FPR independently. Next measure targeted edits against unchanged readings with one frozen judge template and grouped rechecks. Do not use the benchmark for this.
+
+## Mixed versus focused GenAI training · 21 December 2026
+
+**[Report and limitations](docs/focused-batches.md)** · [Figure](docs/focused-batches.svg) · [Aggregate evidence](web/focused-batches.json). Fresh runs 15 and 16 used the same 80 training images once each and the same 200 development validation images. The focused schedule paired ten prior training misses by visual challenge and prioritized correct controls. It sent three edits to validation versus one for the original mixed schedule. All four lost recall without an FPR reduction on recheck. Both runs ended at v0.1. Neither used the protected benchmark. Estimated cost $5.5422, including all 46 judging passes and both writer ledgers.
+
+The identical starting policy disagreed on nine images across two readings. Luna was dropped from selecting writer examples in mixed steps 3–5 after predicting one class on 15 of 16 images. All three judges scored both runs. Eight unmatched Luna replies in the last recheck of focused step 4 included one scored case. Its earlier votes agreed. Both possible third votes leave every majority unchanged. Keep the original evidence. The study was exploratory and combines regrouping, prioritization and control selection. The next proposed experiment marks paired mistakes explicitly in the writer prompt and adds unchanged-policy training checks.
+
+**Release record.** Branch `codex/focus-training-batches` from `500a954`, implementation `c0468a8`. The new private training schedule is opt-in via `scripts/run_experiment.py` and `pipeline/experiment/focused_training.py`. It preserves the existing split and default behavior. Changes cover the selector, offline audit builders, GenAI report and chart, Run and Findings links, audit inventory, experiment log, plan, README and tests. The schedule and per-image records stay private. The aggregate route is `?demo=genai#focused-batches`. Verified 1,808 Python tests with three private-fixture skips, 85 web tests, foundation and sampler checks, plus read-only desktop and phone previews and delayed loads. The prior growth report regenerated unchanged. This handoff precedes the hosted release. Verify the public download and site after deployment.
+
+## GenAI graph growth · 21 December 2026
+
+**[Run 14 and the cumulative replay](docs/kg-growth.md)** · [Plot](docs/kg-growth.svg) · [Aggregate report](web/kg-growth.json). In five batches of 16, Astra saw the 10 panel mistakes first within their respective batches, 22 other splits and 25 unanimous controls. The writer had image and text evidence with feedback from earlier steps. One of ten drafts failed structural checks. One of nine scored drafts improved training. After rechecks it reduced recall by two points without reducing FPR. No edit survived, so the final version remains v0.1. Reusing the starting score is intentional.
+
+The separate replay applied one proposal per batch without promotion. It grew from 17 nodes and 30 links to 20 nodes and 33 links. Mean recall across three paired readings rose from 69.7% to 70.3% while FPR rose from 1% to 3%. Majority voting across readings gave 71% → 70% recall and 1% → 3% FPR. Do not treat the 200 reused development images as a fresh benchmark. The protected set stayed closed. The estimated $4.3352 includes one full replacement for a pass with eight unmatched image IDs. All 30 judging pass IDs and the parent ID are in the experiment log.
+
+**Release handoff.** Branch `codex/measure-kg-growth`, implementation `c14be18`, base `3fd538d`. The two offline scripts build the report from private records and reconstruct the proposed edits separately. Changes cover the README, experiment plan and log, study notes and plot, GenAI Findings, Run link, audit inventory, browser checks and Python and JavaScript tests. The site route is `?demo=genai#kg-growth`. Local checks passed for the foundation, sampler, 80 web tests and read-only phone and desktop previews, including delayed report loading. The isolated suite passed 1,761 tests with three private-fixture skips. This entry precedes the separate hosted release. Verify the build and report after deployment. The site exposes aggregate evidence only. It does not install the replay policy.
+
+**Next test.** Group recurring majority errors with matched correct controls, then compare against mixed batches at equal cost. Hold the two rate gates fixed. Keep the protected benchmark for a frozen final comparison.
+
+## Dashed paths on the two-rate plots · 21 December 2026
+
+The dashed line in [GenAI Findings](docs/rule-study.md) follows proposal order from the starting point. All six drafts independently changed v0.1. In Run and Audit, the dashed path follows scored iterations in order, including rejected proposals, and stops at unmeasured steps. Gain labels still compare the actual parent with the retained edit. No new scoring or billing.
+
+## One-rule GenAI comparison · 21 December 2026
+
+[Results and plot](docs/rule-study.md) · [Aggregate report](web/rule-study.json) · [Training options](docs/drafter-and-gate.md). All 18 independent proposals passed structural checks after three format repairs. All selected images led the edited conditions at 73% recall and 1.5% FPR. The starting KG averaged 74% and 1.33% over three readings. No repeatable gain, adoption or benchmark access. The separate eight-image follow-up added one majority error and seven split votes across two larger batches. All 31 passes were complete. Estimated total for this study including the follow-up was $10.2457.
+
+New custom GenAI jobs use up to ten difficult and five correct examples with images, majority mistakes first and one rule per batch. Lower either limit or choose four images or scaled sampling for cost tests. These defaults are a research choice. The replay kept the original training selections. It did not test the new ranking or grow a cumulative KG. Historical presets and CLI defaults are unchanged. The numerical gate still tracks recall and false positives independently. F1 can rise while false alarms worsen.
+
+**Next.** Run a short gated sequence under frozen settings. Review repeated unchanged controls, per-reader rates and the largest retained changes against their actual parents. Keep protected evaluation closed. The separate website release record tracks deployment.
+
+## Automatic graph checks and GenAI training images · 21 December 2026
+
+**[Study, limitations and plots](docs/anchor-study.md)** · [aggregate data](web/anchor-study.json). Four-image drafts cost $0.186 versus $0.254 for all selected images, based on recorded token usage. On the three complete steps they averaged 74.7% recall and 1.0% false positives. The larger selection averaged 73.3% and 1.3%. One step drove the difference. The seven rejected drafts all changed the authentic-photo header. Both steps from the 40-image training batches are missing from the paired results. Do not generalize or change the default from this sample.
+
+**Implementation.** Check each clipped edit before scoring, validate stacked edits and verify proposals at adoption. New graph nodes must declare valid relationships. Existing nodes have immutable metadata. The worker asks for Markdown bodies and supplies the original header. The separate six-request body check passed on all six with no further judgments. This is structural evidence only. The guard covers typed graphs. Initial imports and unstructured Markdown retain their prior behavior.
+
+**Original follow-up, now covered above.** Repeat the comparison with this format in all three conditions, independent writer draws and the same unchanged controls. Keep ten images per judge call and unchanged recall/FPR thresholds. No policy changes or protected evaluation occurred. Estimated follow-up cost $7.4455. See the ledger for 11 scored drafts and two controls.
+
+## GenAI writer images and original groups · 21 December 2026
+
+**Development results.** [Six pairs, costs and plots](docs/repeatability.md) and [public aggregates](web/repeatability.json). On the same 200 validation examples, text → images moved panel recall from 71.7% to 74.0% and false positives from 2.0% to 1.7%. Both run 12 step 2 drafts and the original candidate included a comment naming a judge. Without this pair, recall moved 72.6% → 73.2% and false positives held at 1.8%. A fresh writer call adds about $0.109 with images under matched caching. The full follow-up cost an estimated $5.125 including one incomplete pass and its replacement. No benchmark, adoption or new policy version.
+
+**Rechecks.** Repeating the unchanged graph changed 12–16 majority decisions out of 200 between readings. Preserving the original groups gave two net fixes and zero in steps 2 and 3. Neither met the evidence threshold. Keep the current recall and false positive limits and ten images per judge request. Custom fixed validation can now opt in to `gate_reask_original_groups`. It rescores only changes in panel correctness, logs the extra context and costs more. The fixed schedules stay unchanged.
+
+**Follow-up complete.** See the new automatic graph checks and focused training image comparison above.
+
+## GenAI KG training and Haiku replies · 21 December 2026
+
+**[Runs 12 and 13](docs/kg-schedules.md) are complete.** The two schedules used the same 80 training images in order, the same separate 200 validation images and groups of up to ten per API request. Four batches of 20 produced two proposals that passed training. Neither passed validation. Both proposals from two batches of 40 stopped in training. Each run retained KG v0.1. The unedited starting policies already differed on 13 decisions. The benchmark stayed sealed.
+
+**Reliability.** Grouped and single Haiku 5.5 judgments now use a constrained response schema with active labels. A standalone repeat of the same 20 groups returned 200 of 200 usable votes. Across that check and the learning runs, Haiku returned 1,440 of 1,440. Original failure text was unavailable. Fixed failure categories now distinguish incomplete replies and missing arrays. All six drafts included challenging and correct training images, text and votes. Later steps received edit feedback. See [the ledger](EXPERIMENTS-AND-LEARNINGS.md) and Results → GenAI → Findings for per-step outcomes and the [aggregate download](web/kg-schedules.json).
+
+**Follow-up complete.** See the original-group comparison above. The earlier rechecks grouped 15 changed cases into calls of ten and five.
+
+## Three judges and images per request · 21 December 2026
+
+**First request-size study complete.** [GenAI validation findings](docs/image-batching.md) cover four passes on the same 200 development images with KG v0.1. Keep 10 for all three judges. At 20, total cost fell 22% but majority recall fell outside the prespecified margin. Three unreadable Haiku replies in round 2 at 10 caused 30 missing votes and 12 images without a majority. Among the 188 with majorities at both sizes, batches of 10 caught 71 of 91 AI images and batches of 20 caught 64. The benchmark stayed sealed. No policy updates were attempted.
+
+**Cache behavior.** In a separate three-call check on 30 of those images, an explicit boundary after the shared text let hosted Luna read 6,838 cached tokens on each of two new groups. The four earlier passes used implicit caching. All five runs cost an estimated $0.78069 combined. See [aggregate data](web/image-batching.json) and Results → GenAI findings.
+
+**Earlier interruption.** Run 11 stopped during starting-policy validation, before any training. No benchmark was requested. The [run ledger](EXPERIMENTS-AND-LEARNINGS.md) reports $0.4458 from the child logs, including two rejected Haiku replies. The interrupted parent had no completed pass to total. Exclude this attempt from quality comparisons.
+
+**Run → Custom settings → Images per API request** sets independent limits for OpenAI, Google Gemini and Anthropic Claude. The KG default and both fixed GenAI schedules use 10. The three judges were GPT-6 Luna low, Gemini 3.1 Flash-Lite and Claude Haiku 5.5 low (3.5 Flash-Lite replaced 3.1 on 22 December). Each judge processes the full pass. A provider can reuse the policy prefix, but batched judges never reuse saved answers. Open the request section in new run histories to see observed request sizes, cache usage and costs. Old records retain their original settings.
+
+**Request limits.** Keep 10 for all three. In the separate fixed-policy comparison, Luna alone gained seven catches with one extra false alarm at 20 in each round. Keep any future change of grouping separate from the test of policy edits.
+
+## MNIST digit errors · 21 December 2026
+
+**Live at 16:46:23 UTC.** Build `20261221-1646-8cf5` adds a confusion matrix below the two-axis plot in **Run** and **Prompt lab → Audit**. The [web guide](docs/web-app-guide.md#see-which-mnist-digits-were-confused) explains rows, columns and undecided votes. Select a reader and a scored iteration to see its initial validation counts. A rejected proposal can have a reading without becoming the final policy.
+
+In run 13 the start and iteration 3 had the same two wrong predictions. One 1 was read as 7 and one 8 as 6. Correct answers went from 89 to 90 while undecided votes fell from 9 to 8. The proposal was dropped. The matrix uses the saved first reading, so repeat votes or changes in which images count can make gate rates differ. No protected test data enters this view.
+
+## Tree selection and error rates · 21 December 2026
+
+**Live at 16:38:24 UTC.** Build `20261221-1638-6e2d` keeps tree questions and leaves in place on tap, including a sideways pan. Read the selected details below the diagram on phones and beside it on desktop. In **Run** and **Prompt lab → Audit**, each axis fits the measured rates independently. Open **Axis ranges** for percent limits, **Auto** per axis, **Show 0–100%** or **Reset** for both axes. A change of run or reader restores Auto. See the [web guide](docs/web-app-guide.md#inspect-small-changes-in-error-rates).
+
+GenAI run 6 had zero panel FPR at every plotted point. The old collision handling moved nearby points sideways. The chart now moves only a crowded label and draws a line to its measurement. The table follows the selected reader. Scale changes have no effect on model scores or decisions.
+
+## Hosted graph experiments and Prompt lab · 21 December 2026
+
+**Live at 16:12:29 UTC.** Build `20261221-1612-ff89` runs the current knowledge graph worker from **Run**. Both dataset endpoints advertise `recall_fpr`, with separate recall and false positive rate limits of three percentage points and a one-image minimum. One rate must improve. The other must stay within tolerance against the previous and starting policies. Rechecks bypass the label cache. Macro F1 is available for legacy comparisons because a gain can hide a rise in false alarms and wrongful removals in trust and safety. Cost and time are recorded and remain future objectives. The numerical rule is binding in metric and veto modes. Critic-only and off are experimental overrides.
+
+**What to open.** In Prompt lab the selected run shows the final version it kept. MNIST run 13 kept v0.1. The v9.2 edit came from run 9, iteration 2. The number identifies a saved edit and says nothing about quality. The tree explains multiple paths to the same digit. **Results → Findings → December records** inventoried 45 IDs that day, including 14 full trials, 21 summaries, eight log-only entries and two stopped runs. It now lists 391, of which 323 are scoring passes inside runs. One-offs without IDs remain explicitly separate. Tree and forest launch controls remain future work.
+
+**Next research step (done).** The [fixed development schedules](docs/experiment-plan.md) ran later that day as [runs 12 and 13](docs/kg-schedules.md) and kept no rule. Both started with KG v0.1 to compare retained versus starting instructions for each reader. The two presets appeared on the GenAI endpoint only. Dry runs confirmed identical training order. The historical pilot and these dry runs establish no repeatable improvement from prompt edits. The source families overlap. Keep the protected benchmark closed until prompts, readers, cutoffs and analysis are frozen.
+
+## Learning follow-up · 21 December 2026
+
+**Live since 15:36 UTC, PR 22.** Build `20261221-1536-dc86` shows the separate effect on each model in development run 8. Analysis reconstructed every panel comparison from the saved votes after selective rechecks. Iteration 5 improved one reader and harmed the other while leaving the panel unchanged. A policy that clarifies a boundary should help across readers. That hypothesis still needs independent readers and blinded human evaluation.
+
+**Start with the [experiment plan](docs/experiment-plan.md).** The main comparison is retained versus starting policy for the same reader. A direct question, a cutoff change, a tree and subgraph routing each need separate controls. See the [drafter and gate investigation](docs/drafter-and-gate.md) and [aggregate evidence](web/apo-comparison.json). The pilot has not established a repeatable learning gain.
+
+**Development only.** The repeatedly read pilot sets are exploratory. The fresh protected evaluation stays closed until policies and comparisons are frozen. Run 8 completed all five training cycles and was stopped before the scheduled benchmark read. No benchmark job launched for it. Four proposals reached validation and the numerical check rejected all four. GPT-5.5 agreed each time. No reviewer veto, no threshold change. The paired tree pilots kept zero splits. Estimated total across all three runs was $4.44. Keep raw transcripts, images, split lists and private document links local.
+
+**Next training comparison (since run as [runs 12 and 13](docs/kg-schedules.md)).** The archived roles across 23 runs reveal crossovers. The replacement GenAI development plan, fingerprint `a018fbd7046646e8e1d03f32671b15afb44a5acfcbf715c697cf2c1bffcf90a9`, excludes them. It uses 80 training images and 200 validation images, with four groups of 20 or two of 40 in matching order. The KG and tree drivers refuse benchmark scoring on this plan. Check near duplicates and group by source before any confirmatory study. The later 16:12 release replaced that hosted F1 worker.
+
+## Decisions follow-up · 21 December 2026
+
+**Live since 2026-12-21 14:56 UTC.** Build `20261221-1456-6a02` includes PRs 15, 19 and 20 plus the four one-question controls and the cutoff explanation. All 64 public web assets matched the release. Both dataset pages passed the public browser checks. The hosted launcher remains on the older worker.
+
+**Latest code.** Start with [the eight-run audit](docs/decisions-audit.md), [the threshold replay](docs/zero-shot-baseline.md) and [how the tree and graph grow](docs/DESIGN-impurity-guided-growth.md). Code from PRs 10 and 16 was integrated selectively on top of PR 19. Compare outstanding diffs before bringing any further work over from those branches. The notes below marked 06:00 describe the earlier state.
+
+**Site.** Results → Findings has separate pages for GenAI images and MNIST digits. Inspect runs shows aggregates and links to replay code. All eight follow-up runs were started separately. They do not change the hosted job launcher. That worker still uses the older F1 gate. The interface reports the worker’s gate. The current command-line optimizers use the recall and false positive gates.
+
+**Experiment boundaries.** Tune on the 100-image development gate only. The reused 200-image benchmark is exploratory. The fresh final evaluation remains locked. A fall in either error rate can hide a rise in the other when summarized by F1. Show misses (1 − recall) against false positives with lower left as the goal, annotate the rule at each step, and retain the separate checks against the previous and starting policies. Keep the default 0.03 absolute tolerance with a one-item floor. Do not relax the paired flip check based on these replays.
+
+**Open work.** Make the current launcher record new runs on the site, retain audit records for historical one-off checks, and test the optional Haiku vote on fresh development data. Check the reliability of Gemini chat parsing before interpreting small routing gains. Local accelerators stay opt-in.
+
+## Historical status (21 December 2026, 06:00 UTC)
+
+**Live on the site.** Build `20261221-0147-f17f` (PR 13 at `054f241`), live since 01:47 UTC. Rollback: `20261220-2306-c8d9`. It has the new look; the Prompt lab (graph with its growth strip, decision tree, many trees and their merge, learning sandbox, audit trail, judge prompt); the Findings page, with each finding linked to its run; the plot of missed against false positives with the key rule behind each step; and the stove example on About. Runs on the site: the 20 December graph and tree runs, and the five-tree MNIST forest since 03:25 UTC. Finished runs publish every 15 minutes. A new build goes live only with the owner's word.
+
+**On `main`, not live.** PR 15 (site) merged at 05:51 UTC on 21 December and goes live with the next release, on the owner's go. It adds a Findings figure comparing tree, graph and one plain question on quality, cost and time, plus the story, a models table, the chat judges with no policy and the deeper MNIST tree, and run links that open the run. These notes (PR 14) merged at the same time.
+
+**On `main`, not used by the site's Run page.** PR 7 (which carried PR 3) merged at 03:32 UTC on 21 December. It brought the tree arm, the split plans, the recall and FPR gate with the flip check and re-asks, the drafter fixes, stacked drafts, the MNIST graph arm, the Decisions API read-outs and cascade, the routed sub-graph and the speed note. The Run page still starts the July runner with the F1 gate.
+
+**Built, not live** (open PRs):
+- PR 16: the plain-question baseline (`scripts/run_zero_shot_baseline.py`, `pipeline/providers/decisions.py`, `docs/zero-shot-baseline.md`); the story and its figures (`docs/tree-vs-graph-story.md`, `scripts/plot_tree_vs_graph.py`, `docs/data/tree-vs-graph.comparison.json`); and the graph arm at 8 calls in flight.
+- PR 10: purity-guided growth, boosted question trees, forests and merges, the cue bank, the shortcut check, one call shape from screen to gate, a lane per judge (4.8 times faster), stops on provider errors, the Gemini Decision 2 reader, and Astra as the default tree drafter.
+- PR 12: the priors note (docs only). Merged since, on 22 December.
+
+**Not built:**
+- The first gap: the Run page does not start graph, tree, boosted or forest runs on the current code, and one-off checks are not saved as site records. That covers the plain question, chat judges with no policy, Decisions read-outs, call shape, the third judge, images per call and Luna with reasoning off.
+- A third judge or a confidence-weighted tie-break; the cue bank for the graph arm; the first cycle's start as the anchor across chained cycles, and credit for each rule inside a stack.
+- A proposal funnel for the tree arms; the three accounting fixes; validation sets of 500 to 1,000 images; isolation-forest mining of hard items; stronger protection for paid runs started from the public site.
+
+## Pull requests at 06:00 UTC
+
+| PR | Branch | State | What it holds |
+| --- | --- | --- | --- |
+| 7, 3 | `claude/project-thread-8i5h30`, `claude/project-thread-3uzc1s` | merged 21 Dec 03:32 UTC | Tree arm, recall and FPR gate, drafter fixes, stacked drafts, MNIST graph arm, Decisions read-outs; runbook `docs/runbook-tree-vs-graph.md` |
+| 16 | `claude/project-thread-8i5h30` | open, tip `cdef3d3` | Plain-question baseline, story and figures, graph arm concurrency |
+| 10 | `claude/project-thread-e3gvoa` | open, tip `c889e57` | Purity growth, boosting, forests, cue bank, shortcut check, lanes per judge, Gemini Decision 2 reader |
+| 15 | `claude/project-thread-q6v8xe` | merged 21 Dec 05:51 UTC, not released | Site: tree against graph against the plain question, story, models table |
+| 12 | `claude/project-thread-753lba` | merged 22 Dec 18:12 UTC (`fee9559`) | Priors and fundamental rules note |
+| 5 | `claude/project-thread-sm1qim` | open | Research plan note |
+| 1 | `codex/labeling-workspace` | draft since November | Earlier Codex labeling workspace, not reviewed |
+| 14 | `claude/project-thread-9sqwn2` | merged 21 Dec | These notes, EXPERIMENTS-AND-LEARNINGS.md, findings, architecture (docs only) |
+| 2, 4, 6, 8, 9, 11, 13 | | merged | Model catalog, site redesign, Prompt lab, Findings page, web app guide |
+
+Start new work from the latest `main`. Preserve other branches. A merge and a site deployment are separate events.
+
+## How to run things
+
+- Set up as in the [README](README.md) Quickstart. Tests: `python -m pytest -q tests`; site unit tests: `node --test tests/*.test.cjs`.
+- Every experiment script is a dry run unless it gets `--live --allow-spend`. Tree arms take `--estimate`. Fake judges (`pipeline/tree/simulate.py`, the graph loop's dry judges) are rehearsals, not measurements.
+- With the full source images on disk, set `RUSH_PORTABLE=1`, or the committed GenAI split plan fails to load. Point `RUSH_DB_URL` at a scratch database for test runs.
+- Current commands are in the [technical reference](docs/TECHNICAL-REFERENCE.md#11-run-and-verify). Round-one commands are in `docs/runbook-tree-vs-graph.md` (graph and tree arms, Decisions read-outs) and `docs/zero-shot-baseline.md` (plain question). `scripts/run_tree_forest.py` and `scripts/run_tree_experiment.py --mode boost` describe their own options. For an offline check of the three-judge settings, run `python -m pytest -q tests/test_study_schedule.py tests/test_experiment_batching.py tests/test_provider_image_batches.py`. The hosted GenAI study menu owns the fixed panel, frozen split and launch settings. Avoid the old benchmark commands during development.
+
+- The GenAI seed tree (`data/seed-trees/Generative_AI.v0.1.tree.json`) is not committed. Build it from the v0.1 bundle with `scripts/compile_policy_tree.py`. The MNIST plain-question seed tree (`data/seed-trees/MNIST_Digits.direct-question.tree.json`) and its 500/1,000/200 split plan (`data/split-plans/MNIST_Digits.seed42.fit500.gate1000.val200.json`) are committed.
+- **No paid experiment is running at handoff.** Do not restart an interrupted job automatically. Use the approved budget and the web launcher for learning runs. Validation-only comparisons use the same worker directly to keep training disabled. Keep keys in the environment.
+
+## Standing decisions (set by the project owner)
+
+- **Learn the rule, not the example (core principle, 20 and 22 December).** The [stove example](docs/DESIGN-priors-and-fundamental-rules.md#the-stove-example) is a core part of RUSH and stays documented for every handoff.
+- **The start of an area (22 December).** A baseline and a cold start are the same thing: one simple question that shows "a reasonable understanding of the domain or area", such as "what number is this, 0 to 9?" or "is this image AI-generated?". No made-up tests ahead of the real tasks. Show the exact starting question at the top of every plan.
+- **MNIST and GenAI are separate work streams (22 December).** No shared score, no ranking, and neither waits for the other. The optimization loop is generic. An area supplies its question, labels, images and the rates that count, and no drafter is told what to look for.
+- **Baseline first (22 December).** Compare with the simple question before anything else. Then answer, in order: does growing a graph help, does a tree improve recall and FPR within the tolerances, and which of the two is better.
+- **Everything through the site (first rule, 21 December).** Every experiment and finding, one-off checks included, is started from the web UI and leaves a run record that the site shows with its audit trail. A result that lives only in a command-line run folder or a chat message is not a finding yet. *Not met yet:* GenAI run 21, MNIST runs 14 and 15 and all the tree studies were started from the command line. Their aggregates are on the site.
+- **Gate:** recall and FPR are two gates with a fixed 0.03 tolerance each. One must improve and only one may get worse, per step and against the run's start. The gate is hard in every arm; a soft gate is opt-in for the boosted arm only. F1 stays only in the one-dimensional plots. In trust and safety work a rising FPR is the costly error.
+- **Plots:** keep the one-dimensional plots and the 2D plot of missed positives (1 − recall) against FPR. Each step on the 2D path names the key rule that drove it (the primary driver).
+- **Growth pace:** grow one or two rules per iteration, run 10 to 20 iterations per cycle, and allow several cycles in a row. In the code an iteration is a cycle (`k`) and a cycle is a run. Since 22 December every live run starts from the plain question (`v0.0`), and the worker refuses to start from an earlier kept policy, so runs are not chained.
+- **Names:** training; validation (the gate set, part of development); benchmark, or test (locked and read once at the end). Never call the benchmark "validation".
+- **Judges.** The standard KG panel is GPT-6 Luna low, Gemini 3.5 Flash-Lite and Claude Haiku 5.5 low. The owner chose 3.5 over 3.1 on 22 December for its lower false positive rate (9.5% against 19.5% over two readings, [measurements](docs/cold-start.md#gemini-flash-lite-on-the-simple-base-prompt)). Earlier runs used 3.1, so label the version and never pool the two. Terra costs about ten times Luna and is not a default. Drafter: GPT-6.3 Astra at medium. Image labels use reasoning off or the lowest setting, but trees keep Luna at low (see the findings).
+- **No image cropping** unless an attention layer is added. A size or shape rule stays only if it really helps to classify; the shortcut check decides.
+- **Data:** 1,000 validation images per dataset since 22 December, strictly separate from training, so that false alarms can be measured. Report every rate with its range. The final benchmark `test200` stays unread until the end.
+- **Trees:** depth, maximum leaves and split purity matter. Up to six levels (22 December), and every report says how deep a tree grew and why it stopped. Growing several trees and merging them is the planned convergence test for a paper.
+- **Write-ups** go to Google Docs in the owner's Drive; working notes go here.
+- **Pace:** few, bundled updates. Every status report labels each item as live on the site, built but not live, or not built.
+
+## Research documents
+
+The analysis and research plan include plots of both datasets, routing costs and error tradeoffs. Keep their private links in local notes. The [public audit](docs/decisions-audit.md) is the source for sharing aggregate results.
+
+## Next steps (round two: more tests, solidify the logic)
+
+Written on 21 December. The [results report](docs/RESULTS-2026-12-22.md#what-we-recommend-next) has the current recommendation: a task where the written policy matters, or about 1,000 validation images.
+
+0. **Put every experiment on the site first** (the first gap). The Run page starts every arm on the current code, and every one-off check leaves a run record with its audit trail.
+1. **Use the plain question as the control.** Compare every policy and tree with the plain question asked of the same reader. On these areas the model's own judgment is the bar (GenAI 172 to 174, MNIST 169 to 194).
+2. **Test where a written policy should matter:** an area whose label is a local rule (adult or racy content) rather than a fact about the image. Then the [priors 2x2](docs/DESIGN-priors-and-fundamental-rules.md#experiments) (rich or poor priors, tree or graph).
+3. **Grow from the prior.** Split off only the few images the plain question gets wrong (untried: count the minimum leaf size on the wrong images). Whether to loosen the flip check from p 0.10 is the owner's call: a split that fixed 5 images and broke 1 missed it at 0.109.
+4. **Separate the comparison.** All three judges vote on every image in the KG study. Calling Haiku only to settle disagreements is a different, historical routing experiment.
+5. **Better proposals:** the cue bank for the graph arm, and a drafter that reasons (`--drafter-effort high`).
+6. **Iterations and cycles as the owner described them:** 10 to 20 iterations of one or two rules each. Chaining runs from the last kept policy is off since 22 December. Still open: credit for each rule in a stack, and the primary driver per step on the site.
+7. **Solidify the logic:** the three accounting fixes (benchmark runs recorded as development, system score and gate counting different judges, one judge's failed call letting the other decide alone); a proposal funnel for the tree arms; Luna on the Responses API with cache breakpoints. Add an offline test for each fix.
+8. **More data:** approved on 22 December. `scripts/build_large_validation.py` draws 1,000 validation and 1,000 final images per dataset.
+9. Review the remaining narrative and figures from PRs 10, 12 and 16 against the integrated code.
+10. Keep `test200` locked until the end.
+
+## Notes log
+
+Newest last. One entry per working session: date, who (Claude thread or Codex session, no personal names), branch, what changed, what is left.
+
+- **2026-12-20 to 21, Claude (cloud thread "Write round one handoff and findings"), branch `claude/project-thread-9sqwn2`, docs only.** Wrote this file, the findings and the architecture note, and pointed AGENTS.md and the README here. Made the Google Docs (analysis, story) and kept them current, in place since the Google Docs connector was connected. Lesson: Drive's HTML import turns text between two dollar signs into an equation when the second sign follows a character, so write ", at $x" rather than "($x". No code changed and no paid call.
+- **2026-12-21 06:00 UTC, Claude (same thread and branch), docs only.** Added EXPERIMENTS-AND-LEARNINGS.md, rewrote this file shorter with the status after PR 7 merged, merged `main` into the branch, and added 21 December's tests to the findings and the analysis Doc. Merged PR 14 into `main` on the owner's request ("document and push to main"); the site thread merged PR 15 at the same time, not live yet. Left: everything under next steps.
+- **2026-12-21, Codex, `codex/decisions-audit` from `fd13840d`, runner revision `c016b1c0`.** Integrated the tree and graph growth code and Decisions clients in `pipeline/`, added runner and offline audit scripts, tests, ignore rules and the linked experiment notes. The Findings UI in `web/` separates datasets, distinguishes routing from tree traversal and shows all eight follow-up records. The report rebuilt byte for byte from private logs. Estimated usage was $1.3100284 across 3,466 calls. No new tree growth in this batch. The selected seed and merged tree were held fixed. Ran the offline Python suite with the two reserved-set checks deselected (1,263 passed, three skipped), nine Node tests, the foundation and sampler validators, and read-only browser checks across both demos and widths 320–1440. The last verified live build before this release was `20261221-0147-f17f`. Verify deployment separately. The hosted launcher and historical one-off imports remain open.
+- **2026-12-21, Codex, `codex/public-site-privacy` from PR 20 merge `8654c4b2`.** The Findings chart shows the original four direct baselines with run IDs. The follow-up distinguishes cutoff tuning from policy edits and reports optional Haiku latency. See the exact zero-shot questions in [the audit](docs/decisions-audit.md). Updated web assets and browser checks, the aggregate builder and fixture, README and handoff. Removed personal references from browser comments. No new provider spend. Verified the rebuilt report, 14 targeted Python tests and nine Node tests. The site package passed 84 tests. One mobile graph-path timeout cleared on a full rerun. The published build and remaining launcher work are listed above.
+
+- **2026-12-21, Codex, branch `codex/apo-image-evidence` from `cd1f8c2`.** Graph and tree drivers, experiment helpers and tests cover visual evidence, more representative correct examples, gate feedback and isolated splits. The comparison generator, Findings, iteration details, smoke tests, README, experiment log and two new method notes explain what changed. Visual tree at `a53773f`, single-edit graph at `04aa5d7`, tree with split guidance at `831af0c`, comparison and scheduling at `4ef54fd`. Verified 1,308 Python tests passed, three skipped and two protected-set tests intentionally excluded. Nine Node tests, foundation and sampler checks, matched offline schedules, data regeneration and both dataset previews passed. Remaining work is the matched development study and eventual migration of the launcher.
+
+- **2026-12-21 · `codex/hosted-recall-fpr` from `7ab360f`, implementation `f817625`.** Updated `pipeline/web`, the graph driver, experiment summary, development overlap check, UI and audit coverage, README, experiment log, plan, gate notes, web guide and tests. Release `20261221-1612-ff89` confirmed a two-rate default and matching API settings. 1,392 Python tests passed, three skipped, two protected-split checks excluded, 14 Node tests passed, both foundation checks passed. The release harness passed 90 runtime tests and nine Node tests. Both datasets passed read-only mobile and desktop preview checks. Simulated 20/40 schedules and legacy F1 cost zero. No model run or final evaluation was started. See the opening entry for remaining work.
+
+- **2026-12-21 · Codex, `codex/tree-scroll-axis-controls` from `b38728d`, UI `b693f91`.** Updated the tree viewer and styles, both audit charts, the Run table, rate helpers, asset list, web guide and tests. Read-only Chromium and WebKit checks covered GenAI and MNIST taps, panning, limits, precision, a hidden point warning, changing readers and resetting. Passed 23 Node tests, four public hygiene tests, sampler and foundation validators, layout, smoke, Prompt lab, graph and run switch checks. The public build matched all 69 assets. No paid calls or protected evaluation. Next, make digit confusions easier to inspect alongside the MNIST rates.
+
+- **2026-12-21 · Codex, `codex/mnist-iteration-matrix` from `594cbf0`, UI `a73e4d8`.** Updated `web/digit-matrix.js`, Audit, Run, styles, asset list, guide, data tests and browser checks. Matched the reader and child validation run exactly. The 18 available summaries contained 78 reader matrices. The 24 missing summaries were all from July 6–7. Show an unavailable message for missing data. Verification passed in Chromium and WebKit on both datasets. The browser checks isolate each page to avoid cancelling earlier network reads during WebKit navigation. Passed 28 Node tests, four public hygiene checks, foundation and sampler validation, smoke, layout, Prompt lab, graph and run switch checks. No model call or protected scoring. Review the UI before starting the development study.
+
+- **2026-12-21 · Codex, `codex/three-judge-study` from `69891c7`, implementation `8a241f9`.** Updated the three provider clients and shared response validation, runner, KG worker, web settings, expense audit, controls, experiment notes, tests and study plan. The release candidate passed 546 targeted Python tests, 30 JavaScript tests, four public hygiene checks, both static validators and read-only mobile and desktop previews. The installed worker also passed the provider and launcher tests offline. No new paid batch results. Deployment is tracked separately from the code merge. The preceding verified build was `20261221-1646-8cf5`.
+
+- **2026-12-21 · Codex, `codex/judge-request-pilot` from `1bdf899`, implementation `ea0c31a`.** Added aggregate reconstruction, the five-run ledger, GenAI Findings comparison, cache audit and explicit hosted Luna policy boundary. Updated the README, plan, web guide, illustrated study and provider, report, audit and browser tests. The report rebuilt byte-for-byte from local records. Passed 314 targeted Python tests, 33 Node tests, sampler and foundation validation and read-only previews at 390 and 1440 px. The previous live build at review was `20261221-1755-2287`. The site release record tracks deployment separately. No further paid jobs scheduled. Investigate missing Haiku replies before comparing training schedules.
+
+
+- **2026-12-21 · Codex, `codex/haiku-structured-kg` from `e5384e1`, provider `ebf5d7e`, results `3c5d42d`.** Changed the Haiku adapter and runner, added the schedule report builder, Findings card, coverage, chart, study notes and tests. Used the worker with the site study settings in an isolated research checkout. Local files are the audit source. Database sync was disabled. The public record contains aggregates and child run IDs. The three new runs cost an estimated $2.97456 combined. Passed 327 targeted Python tests, 40 Node tests, foundation and sampler checks, report regeneration and read-only 390 and 1440 px preview checks. Previous build at review was `20261221-1837-d1a0`. The separate site handoff tracks deployment. No further paid jobs scheduled.
+
+- **2026-12-21 · Codex, `codex/group-preserved-validation` from `a280b65`, implementation `015eefa`.** Compared six matched GenAI draft pairs and repeated three policies in their original groups. See [the study](docs/repeatability.md) and the ledger for 18 complete and one excluded judge pass. Changed the graph writer instructions, custom launcher, worker and audit, added replay and report scripts, web/repeatability assets, aggregate coverage and documentation. The follow-up uses the selected three-judge defaults and updates two stale test expectations. Verified aggregate reproduction, 516 targeted Python checks, 49 JavaScript checks, foundation and sampler, 91 release tests, 279 runtime checks and read-only desktop and mobile previews. The release preview includes the GenAI findings and opt-in rechecks. The public merge and separate hosted rollout follow this entry. No benchmark or promotion. Next add automatic graph checks before comparing smaller sets of anchor images.
+
+
+- **2026-12-21 · Codex, `codex/validate-focused-drafts` from `a63434f`, worker and audit scripts `aaf58fd`.** Added draft validation, a header-preserving format, feedback on rejected edits, checks at adoption, aggregate study data, documentation, web/anchor-study assets and audit coverage. Verified 1,618 Python tests with three private-data skips, 56 Node checks, foundation and sampler, 91 release checks, 217 runtime tests and read-only phone and desktop previews. This note precedes merge and deployment. The separate release handoff records the actual build. Next repeat with the fixed format across all three conditions before deciding whether to change defaults.
+
+- **2026-12-21 · Codex, `codex/one-rule-steps` from `16f5a44`, implementation `6ee561e`.** Updated the graph worker, example selection, web launch checks, validation plots, Findings, audit ledger, study builders, guides and tests. Verified the isolated checkout with 1,756 Python checks and three fixture skips, 74 JavaScript tests, foundation and sampler validation. Rebuilt the prior study unchanged and reconciled the new 31 judging passes. The read-only site preview passed at 390 and 1440 pixels, including the direct study link and scale controls. Release verification follows separately. No protected evaluation, raw records or images were published.
+
+- **2026-12-21 · Codex, `codex/dashed-iteration-path` from `ea28844`, implementation `dfa4c11`.** Updated the rule study and audit scripts, styles, asset versions, chart tests, smoke checks and web guide. All 74 JavaScript checks passed. Read-only preview covered the direct study link, manual scale and reset at 390 and 1440 pixels. This visualization ships with the preceding change. Release verification is tracked separately.
+
+- **2026-12-21 · Codex, `codex/stable-rule-link` from `c951d48`, implementation `45f6100`.** A delayed report on mobile could displace the destination of `#rule-study`. Updated the Findings route, study placement, asset versions, smoke and unit tests. A delayed-response check held the heading in view at 390 and 1440 pixels. All 74 JavaScript tests passed. Recheck both widths on the public release. No change to scoring or study data.
+
+- **2026-12-21 · Codex, `codex/audit-luna-labels` from `de28e6a`, implementation `615973c`.** Updated provider clients and batch handling, output schema and runner, experiment driver and focused training, development launcher, audit exports, Prompt Lab, graph and tree labels, tests, README, experiment log and study report. The offline builder reproduced all aggregates. Verification passed for 1,883 Python tests with three private fixture skips, 95 web tests, foundation and web sampler, five release checks and read-only browser previews on phone and desktop. The compact worker completed 60 paid requests. No new graph or tree was installed. This entry precedes the separate site rollout. Verify the public assets and both prompt routes after release.
+
+- **2026-12-21 · Codex, `codex/brief-judge-evidence` from `468dd88`, implementation `d8ca32c`.** Changed the experiment worker, provider output schema and token cap, web launcher, v0.0 seeds, offline report builders, Prompt Lab, run inventory, tests, README and study plan. Verified 2,093 Python tests in a clean snapshot with four private fixture skips, 112 JavaScript tests, the foundation and sampler checks, and 16 local checks including the feedback fixture. The two latest reports matched their offline rebuilds byte for byte. Read-only preview checks passed at phone and desktop widths. Next are the separate site release and a matched tree study. No new tree, Decisions or protected evaluation was run.
+
+### 21 December 2026 · Tree sampling and training traces
+
+Branch `codex/cold-tree-comparison`, implementation `de638f1` from `7e10b93`. Updated tree crank and driver, strict role planner and hosted schedule, graph/tree audit builders, private review generator, Prompt Lab, evidence sort, public run inventory, study notes and regression coverage. The 12 tree trials and two training scans plus 46 graph records cost an estimated $4.5993 combined. New reports reproduce from the private ledgers. No benchmark evaluations or promotions.
+
+A clean export passed 2,195 Python tests with four absent private fixtures skipped. The focused checks passed 89 tests. All 125 JavaScript tests, foundation and web sampler checks passed. Read-only preview passed mobile and desktop, including the revised schedule, direct links and per-step difficulty counts. The release is tracked separately from this repository. The previous cold-start release was live at preparation. Verify the hosted build after merging. For follow-up, preserve direct answers and test exceptions against both rates across multiple draws before drawing conclusions.
+
+### 22 December 2026 · Diagram navigation and validation feedback
+
+Branch `codex/visual-first-prompt-lab` from `eff1b48`, implementation `f2ef635`. Updated the web shell, graph, tree, audit and findings views, added study results and training traces, extended the tree and impact builders and refreshed their aggregate reports. Added the read-only route in `pipeline/web/handlers_runs.py` and `training_traces.py`, plus browser, authentication and result tests.
+
+A clean export passed 2,214 Python tests with four private fixture skips. All 136 JavaScript tests, foundation, sampler and both aggregate rebuilds passed. The read-only preview covered both datasets, phone and desktop diagrams, trace filtering and locking, tree taps, axis controls and digit matrices. One optional history file was absent. The hosted release is tracked separately. No model calls or protected benchmark reads were needed. The feedback comparison describes which outcomes were supplied. Its effect still needs a controlled test.
+
+### 22 December 2026 · One-question baseline and data separation
+
+Branch `codex/plain-start-baselines` from `3271b91`, implementation `f4bb386`. Changed the KG, tree and forest scripts, digit seed and replay builder, graph validation and rendering, hosted schedule and dispatch guards, Run controls, comparison card, history, findings, tests, README, experiments sheets and web guide. The original ten digit stubs now live in the offline report fixture. Both earlier MNIST aggregate reports reproduced byte for byte.
+
+A clean export passed 2,285 Python tests with four unavailable private fixtures skipped. All 139 JavaScript tests, foundation and sampler passed. Offline replay checked 8,640 saved votes across 44 passes. Read-only browser checks covered both datasets at 340, 390 and 1440 pixels for the start and comparison, plus phone and desktop navigation. One optional history file was absent. The hosted build ID belongs in the deployment handoff. No validation or benchmark images were sent to a provider during verification.
+
+### 22 December 2026 · Digit choice and learned branches
+
+Branch `codex/mnist-direct-root` from `05f1da7`, implementation `4f7ccff`. Changed the tree model, compiler, answer adapters, growth loop, traces, forest and both tree drivers. Updated the public forest metadata, tree viewer, styling, tests, README, web guide, protocol and experiment sheets. Keep personal data, images and full traces outside the public repository.
+
+A clean export passed 2,348 Python checks with four private-data skips. A follow-up run of 50 tests covered the final CLI output and an additional preflight case. All 143 JavaScript checks, foundation and sampler passed. Offline rehearsal covered five steps on 200 training and 200 validation items, checking zero protected items in the answer log. A separate controlled test learned a refinement under one branch. Read-only preview verified the ten choices, saved binary trees, tap position and direct links at 340, 390 and 1440 pixels. Full navigation passed with one optional history file absent. No live provider calls or new accuracy claims.
+
+### 22 December 2026 · Results report for 20 to 22 December, and technical documentation
+
+Claude thread "Write technical docs and experiment results", branch `claude/project-thread-ik6fle` from `05f1da7`, with `0b159f4` (PR 42) merged in. Two documentation changes that land separately. No paid calls, no benchmark reads, no change to the web app or the worker.
+
+- **Results report, PR 41.** [`docs/RESULTS-2026-12-22.md`](docs/RESULTS-2026-12-22.md) pools the 12 graph runs, the prompt audit, the graph and question controls, the tree study and the smaller tests. `scripts/summarize_december_results.py --write` rebuilds its tables and two figures from the public aggregates in `web/*.json`. `tests/test_december_results.py` fails if they drift. Add a new study as a new dated report, and leave this one as the record of those days.
+- **Technical reference, second pull request.** [`docs/TECHNICAL-REFERENCE.md`](docs/TECHNICAL-REFERENCE.md) describes the current system: image sets, policy versions, judges, one step, the gate, trees, records, the site, costs and known limits. It was checked against the code at `c24a594`. `tests/test_technical_reference.py` compares its settings table, questions, sign-test table, prices and links with the code, so a changed default fails the test until the page is updated.
+- **Records corrected in the same pull request**, from a read-only review at PR 40. The standard Gemini judge is 3.5 Flash-Lite. Live runs start only from `v0.0` and are not chained. The 20 against 40 comparison did run, as GenAI runs 12 and 13. GenAI run 21, MNIST runs 14 and 15 and the tree studies did not start on the site. The study inventory holds 391 IDs, 68 of them runs or checks. `v0.1` was an AI draft. Notes that exist only on PRs 10, 12 and 16 now link to those branches. The July technical report, the round-one architecture, findings and runbook carry a "historical" notice that points here. Scores and settings in past-run records are unchanged.
+- **Checks.** 2,401 Python tests passed with five private-data skips, 143 JavaScript tests passed, and the foundation, sampler and results-table checks passed. Both diagrams were rendered. No paid calls and no benchmark reads. A graph rehearsal could not run on this machine, because the tokenizer download is blocked here, so that command is covered by the tests only.
+- **Left.** A few tools still name 3.1 Flash-Lite, for example the default in `scripts/run_kg_subgraph.py` and the usage examples at the top of `scripts/run_experiment.py`. The site thread has those. The next studies are the recommendations in the results report.
+
+A separate Claude thread is checking and polishing the site.
+
+- **2026-12-22, Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, launch password.** Every `POST` now needs a launch password that the server reads from `RUSH_LAUNCH_CODE` (12 characters or more). It is checked once in `handle_api`, before any route, so a new route is covered without extra code. With no password set, runs and changes are off. The page asks once and keeps the password in memory only. Tests set a test password in `tests/conftest.py`, and `test_every_post_needs_the_launch_code` walks every address. This is live since 17:43 UTC on 22 December, build `20261222-1743-38d4`. **Only the owner sets the password. Never put it in a file, a pull request or a chat.** Left: opening the insights of an unscored run still scores it without a password (no cost), and the site polish continues on this branch.
+
+- **2026-12-22, Claude (cloud thread "Continue policy learning experiments"), branch `claude/project-thread-whtpy4`, agreed studies.** Built the four-experiment plan's first part, on top of PR 44. New: `pipeline/experiment/spend.py`, `scripts/build_large_validation.py`, `scripts/run_study.py`, `scripts/studies.json`, `pipeline/web/studies.py`. The graph worker gained `--k-max 0` (score the start only), `--start-readings` and `--max-cost-usd`. The image script was tried on the real source images without saving anything. Left: the Run page control, the release, then the other three studies.
+- **2026-12-22, Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, site polish and the baseline's audit trail.** On top of the launch password and the agreed studies. The Run page has an "Agreed studies" block with the Start button, one results table per dataset, spending by agent and model, and **What ran**: a link to each run record and its images, the image split and list fingerprints, the code version, and every answer of the direct readings (`GET /api/studies/readings/<id>`, validation images of listed studies only). Every graph and tree record shows its spending (`pipeline/web/run_spend.py` rebuilds it for older ones, `scripts/build_study_runs.py` writes `web/study-runs.json`). The Prompt lab opens on `v0.0`, 3.5 Flash-Lite is the default Gemini judge, protected benchmark images are out of the public Review queue, and layout faults from 320 to 1366 pixels are fixed.
+  - **A release is not a checkout.** It carries `policy-graph/<dataset>/v0.0` beside its code, so read versions through `policy_diff._version_dir`. It names its public commit in `RUSH_CODE_COMMIT`, and `pipeline/code_version.py` puts that on each study record. Rehearse the assembled release, not only the repository: that is how the missing `v0.0` was found.
+  - **Final claims need fresh images.** 83 GenAI and 22 MNIST benchmark images were readable in the Review queue before this change.
+  - **Live** since 18:39 UTC on 22 December, build `20261222-1839-191f`, code `5042feb`. Checked on the public site at 390 and 1440 pixels for both datasets, with read requests only. No launch password is set yet, so nothing can start from the page. A study started on the host goes through the same job registry as the button, so the page shows it as running.
+  - Left: the results of the baseline on Findings once it has run, the site side of the other three studies, and a second release for them.
+- **2026-12-22, Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, a small release so the baseline can finish.** It merges the experiments thread's two commits: a judge that refuses one image keeps its other answers, and `run_study.py --resume` goes on with a stopped study. On the site: **Continue** on a stopped study, with the first try and its cost still listed, and what each judge had answered when a step stopped (`GET /api/studies/readings/<id>` now covers graph runs).
+  - **Corrected on the way.** The images of the 1,000-image sets load, and final images (`fin1k_…`) stay closed. A panel tie counts as a miss everywhere a run stored its score on all images, so the Run page and the study table agree. A run without steps no longer mentions a drafter, a gate or kept edits. Decisions answers show the model's probability instead of the service's confidence scale. The agreed studies count in the spending since 21 December.
+  - **Rehearsed** in the live release's folder layout with stand-ins for all three providers, through the paid code path: the old release stopped at the refused photos, the new one continued the same record to the end.
+  - Left: this release's switch, then the photo results. In the release after it: the pages for the other three studies, today's spending against the $60 a day, and the older runs that the run picker lacks (GenAI 12 to 21, MNIST 14 and 15 have published totals only).
+
+### 22 December 2026 · Priors and fundamental rules, updated with the results
+
+Claude thread "Write priors and fundamental rules tech doc", branch `claude/project-thread-753lba` (PR 12), `main` merged in at `33fc19d`. Documentation only. No paid calls, no benchmark reads, no change to code or the site.
+
+- **[docs/DESIGN-priors-and-fundamental-rules.md](docs/DESIGN-priors-and-fundamental-rules.md)** is rewritten around the owner's stove example. It now has working rules for anyone changing RUSH, the owner's three baseline-first questions with the answers so far, and eight hypotheses with the evidence for and against each. H6 to H8 are new and are the owner's: the graph beats the tree, the graph is more natural for people and AI, and labelers, policy teams and Decisions APIs prefer free traversal.
+- **Corrected.** `v0.1` is an AI draft, not hand-written. The round-one lead of the graph over the tree did not carry over to the simple question. Runs are not chained.
+- **Linked** from AGENTS.md, the README, the technical reference, the research questions and the top of this file.
+- **Left.** Tests E0 to E7 in the document are proposals. None is agreed, built or run. The four experiments agreed on 22 December come first. When one finishes, add its result to the hypothesis table. The rule template, the invariance check and the rule level in the audit trail are not built.
+
+### 22 December 2026 · Independent review of the four-experiment plan
+
+Claude Duet reviewed the plan at commit `9258e25`, read only. Its verdict: the baseline can start, and findings 1, 2 and 5 must be settled before the hidden-rule or growth runs. Thread "Continue policy learning experiments" checked each finding against the code. All six hold and all six are taken. Status as of 18:40 UTC.
+
+| Finding | What we do | Status |
+| --- | --- | --- |
+| 1. The graph learned from three judges and the trees from Decisions models, so a final reading could not separate the method from the reader | One graph and one tree on GenAI with Luna (low) as the only reader, starting from the same answers. The three-judge graph and the Decisions trees still run, as secondary results. MNIST is descriptive | Built. `hidden-rule` and `genai-growth` run the pair |
+| 2. Write the verdict rule first | [The rule](docs/graph-vs-tree-rule.md) and `pipeline/experiment/verdict.py`. One change from the proposal: all three tests are two-sided, so a loss is judged as strictly as a win | Done |
+| 3. A 40-image batch holds about 1.4 panel mistakes, so a useful graph rule rarely passes its training check | Graph drafts are checked on every training image seen so far, as tree drafts are | Built (`--screen-scope seen`) |
+| 4. A tree could win only by flagging more | The simple question is also scored with a cutoff tuned on training images | Built (`scripts/run_final_reading.py --tune-votes`) |
+| 5. In the hidden-rule test, the graph writer must name one digit pair and the tree writer may not ask which digit it is | Both get the same instructions without either limit, half of the images are flagged, and a second rule has an exception | Built (area `Flagged_Digits`) |
+| 6. Unequal tries | Three drafts of one idea per step for each, with the same evidence, feedback and cap | Built. A test compares the settings of the pair |
+
+Also from the review: judges read the graph as a flat list of rules without links, so a graph win would not credit graph structure or priors. The results must say so.
+
+The review puts the added cost at about $11 on top of about $22. The limit is $60 a day.
+
+### 22 December 2026 · Growth studies ready, and three faults found by rehearsing them
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. The three growth studies were run from start to end on the paid path, with stand-ins for the providers. No paid calls except a 2 cent check of the refused photos.
+
+- **Refused photos** ended the live baseline. Fixed on `main`'s code as two small commits, `bce75fb` and `5204329` (`--resume`).
+- **One refused digit** would have ended an MNIST tree run. It is now asked once more, then counts as wrong. The run still stops when a router leaves out more than 2% of the images.
+- **Unequal checks.** A design review found that graph drafts had to keep recall and FPR within tolerance on the training images, while tree questions only had to split them well. A broad tree question therefore reached the gate, failed there and used up its step. The trees in these studies now pass the same check (`--training-screen on`). This changed [the rule page](docs/graph-vs-tree-rule.md) before any growth run.
+- **Saved for the site.** A completed final reading writes every answer to `answers.json`.
+- **Left.** The second release, then the hidden-rule study. The two growth studies wait for the rest of the design review. Results go into EXPERIMENTS.md and the hypothesis table in the priors document.
+
+### 22 December 2026 · Baseline done, design review in, graph and tree made equal
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. The only paid calls were the baseline's, $3.29.
+
+**The design review** ran in the thread "Review graph and tree growth design" and is a Claude Doc in the project's library, "RUSH design review before the growth runs". It read the code at `e7a7f5a` and recounted the December runs. Its main finding: the December drafts did not overfit. Over 84 checks on training images they fixed 39 and broke 35. Answers move by chance, the training check passes a one-image margin, and the three-judge panel had almost nothing left to learn. We take all its points.
+
+| Point | What we do | Status |
+| --- | --- | --- |
+| 1. Two controls in the GenAI final reading: a neutral rule, and a tree that repeats the question | Luna reads both five times | Built, see the next entry |
+| 2. The tuned cutoff leaves the gate's FPR limit | Tune it within that limit, and test against it in writing | Built, see the next entry |
+| 3. A gain in recall with a small rise in FPR ends as "no answer" | The owner chose a middle result, "better, not proven" | Built, see the next entry |
+| 4. The rule page said "the same" where the code differed | Same training images in each step, same wording rules, 8 and 8 example images for the yes/no trees, and a tree step stops at its first question that passes | Built |
+| 5. Kept rules cannot be compared between the two | Said on the rule page | Done |
+| 6. Count a changed answer only when it repeats | Built, then replaced. The reviewer's second pass and our own simulation showed that it misses thin gains. Both arms now add up the right answers of three readings | Built, see [Adding up the readings](#22-december-2026--adding-up-the-readings) |
+| 7. Show the drafter confirmed facts | Pictures of the images its draft broke, only mistakes that repeat, and the text of earlier rules with their results | Built, see the next entry |
+| 8. The drafter hardly reasons | "medium" reaches the API, but the model spent about 8 reasoning tokens per draft. Both arms now send high effort, with room for 25,000 tokens | Built |
+
+**Also in this change.**
+
+- **Five readings.** Luna reads each policy five times in the final test, because it changes 7% of its answers from one reading to the next. Chance is counted by request of ten images: in the baseline, changes came in clusters. `pipeline/experiment/verdict.py` has the test, and [the rule page](docs/graph-vs-tree-rule.md) what it can detect.
+- **The true rule.** In the hidden-rule test Luna also reads the rule behind the labels. That separates "the loop did not find it" from "the reader cannot apply it".
+- **The simple question against itself.** Every final reading runs the same test on two readings of the same question. A small p value means that whole readings drift.
+- **A study that runs out of money** now says so (`cost_cap`), also when a tree or a final reading was the step that stopped.
+
+**Left.** The second release, then the hidden-rule study.
+
+### 22 December 2026 · Controls, and only changes that repeat
+
+**The counting in this entry was replaced** before any run used it, see [the next entry](#22-december-2026--adding-up-the-readings). The rest stands.
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. This finishes the design review's points for the MNIST and GenAI growth studies. The hidden-rule study keeps the earlier way of counting, because it was already packaged for release.
+
+- **Only what repeats counts** (`--only-repeated`, points 6 and 7, both arms). A change counts if the image is wrong in all three readings before the edit and right in all three with it, or the reverse. The drafter sees only mistakes made in all three readings. In a simulation with the baseline's noise (`scripts/simulate_reading_noise.py`), runs whose rules do nothing keep one in 3 of 100 cases instead of 22. A rule that repairs a tenth of the misses is kept in 99 instead of 88. A rule that also breaks 1% of the real photos is kept less often, 30 instead of 48. The numbers are on [the rule page](docs/graph-vs-tree-rule.md#how-both-arms-grow).
+- **Failed rules in full,** in every graph run. The graph's drafter used to get only the last failed draft of a step, by title. It now gets each one with its text and result, as the tree's drafter always did.
+- **The gate's rates** start from step 0 and move by counted changes only. Comparing first readings would have mixed the noise of two readings into the drift check.
+- **Two controls** (`--controls`, point 1). Luna also reads the simple question with a neutral rule, and a tree that only repeats the question on the branches the grown tree split. Each grown policy is tested against its own control.
+- **The cutoff** (point 2) is tuned with FPR at most 0.03 above the plain answer, and both grown policies are tested against it.
+- **More readings in a study.** A judges' step can ask for `further_readings`, and a tree step names it in `start_again`.
+- **Rejected on the way.** Counting repeats at the gate alone. A useless draft would still pass the training check 44% of the time instead of 17%, and use up its step.
+- **A middle result** (point 3, the owner's decision at 20:32 UTC). "Better, not proven" stands for a gain inside the tolerance: one rate is better by its own test, and the other slipped by less than 0.03 in the average reading. It works in both directions and for the controls too (`controls_against_simple`), so a grown policy's result can be set beside what its control reaches alone. It is not a win.
+- **Open.** Points 9 and 10 of the review are optional and not built.
+
+**Left.** The release, then the hidden-rule study, then the two growth studies.
+
+### 22 December 2026 · Adding up the readings
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls. It changes how the MNIST and GenAI growth studies count, before either has run. The hidden-rule study is not affected.
+
+- **What was wrong.** The count "only changes that repeat in all three readings" is nearly blind to a gain that is spread thinly: every missed image caught a little more often, none for certain. The reviewer pointed this out in its second pass. Our simulation agrees: a rule that wins back 10% of the misses in this way was kept in 12 of 100 runs. So "the graph kept nothing" would have said little, after $42 of spending.
+- **The count now** (`--sum-readings` in both arms, `exp.summed_comparison`). A changed image is still asked three times on each side. It scores its right answers with the edit minus those without it. The training check needs a total above 0. The gate adds up the scores of each request of ten and asks for p ≤ 0.05 (one-sided, exact), and recall and FPR are averages over the readings. The same thin rule is kept in 73 of 100 runs, and a rule that does nothing in 12 instead of the majority's 22. No reading was added, so the cost stays the same. [All numbers](docs/graph-vs-tree-rule.md#how-both-arms-grow).
+- **What stays.** The drafter still sees only mistakes that Luna makes in all three readings, and the gate's rates still go on where the last kept rule left them.
+- **Looked at and not used.** Reading all 1,000 validation images three times on both sides sees thin gains better (67 instead of 48 of 100 at the same limit of 0.02) but asks the tree's questions about twice as often. A limit of 0.02 instead of 0.05 halves the chance keeps, and 15 to 20 more of 100 small gains are lost. We prefer the gains, because the final reading on fresh images catches a rule that does nothing.
+- **If whole readings drift,** every count that uses averages lets more chance through: in a trial with a made-up drift, a useless rule was kept in about 30 of 100 runs. The final reading tests the simple question against itself for this reason. Each growth run can also be checked for free, by scoring the second reading of the start as if it were a candidate.
+
+**Left.** The release, then the hidden-rule study, then the two growth studies.
+
+### 22 December 2026 · Pages for the growth studies, and the package for the second release
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls.
+
+- **Results on the site.** The Run page, the Overview and Findings read the verdicts, the controls and every other comparison from the study records. A gain says so when a control may explain it: the policy did not beat its control, or the control gets as far alone (`doubts` in `web/study-verdicts.js`). On ten digits a policy counts as better only if every reader shown gained beyond chance.
+- **Audit trail.** Each step shows its drafts or questions, what each fixed and broke, what the first reading alone showed, and which broken images the drafter saw next. A final reading opens image by image for every reader. The Prompt lab has an entry for the hidden-rule test (`?demo=mnist&task=flag`) and shows the exact prompt of every version (`render=judge`).
+- **Spending** has one place: today against the shared $60, and all time, by agent and model.
+- **Final images** stay closed on the server until a completed reading has used them (`pipeline/web/study_images.py`).
+- **Rehearsed** on a copy of the live layout, with stand-ins for the providers and made-up images. The hidden-rule and MNIST growth studies ran to the end there, and a stopped one went on. It found two faults that a normal clone does not show: a new area had no folder for its first kept rule, and the `v0.0` files of a new area gave a 404. Both are handled in the package.
+- **This release starts only the hidden-rule study.** The two growth studies are shown as waiting, because their trees will grow deeper first.
+- **Live** since 21:22 UTC as build `20261222-2122-4241`. The hidden-rule study started at 21:24. The growth studies need another release. The server holds only totals for GenAI runs 8 and 11 to 21 and MNIST runs 14 and 15, because they ran in other checkouts.
+
+### 22 December 2026 · Pages for deeper trees
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. Not live: it goes out with the deeper growth of the two growth studies.
+
+- **Growth, question by question.** A run may stack several questions between two validation checks. `web/tree-view.js` (`growthFrames`) plays each addition and each check. It reads the working tree of an iteration from `trees/k<k>.json`, next to the kept versions `t<n>.json`. Without those files a run looks as before.
+- **What the page expects in the record:** `cycles[].stack_gate` {`cycles`, `outcome`}, `cycles[].gate`, `gate_reask` and `new_version` on the iteration that holds a check, `cycles[].stack` {`outcome`, `gated_at`} on each question's iteration, `splits[].status` with "stacked" and "cut" (`cut_reason`), and `grown_tree` and `growth_stopped` on the run.
+- **Study page.** A growth step says how far it is while it runs and links to the run. When it is done it says how deep the kept tree is and how large it had grown (`growth.depth`, `growth.grown`).
+- **Deep trees fit.** Eight levels fit on a desktop. On a phone the map scrolls sideways and the chosen question stays in view.
+- **Follow an image through the tree.** `web/tree-images.js` shows the validation images at a question or a prediction, and one image's whole path with every answer. It reads `traces/gate-<version>.jsonl` through `GET /api/tree-experiments/<id>/images/<version>`. An image that `pipeline/web/study_images.py` does not open is left out with its label and answers, so final images appear only after their paid reading. A run without these files shows nothing new. Two optional additions on the run side: `reason` in each step of `path`, and `gate-k<k>.jsonl` for the working tree of each check.
+- **Left.** Check against real records of the new growth, rehearse both growth studies in a copy of the live layout, release.
+
+### 22 December 2026 · Two experiments, plain names, one archive
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. No paid calls. A release of its own, ahead of the growth studies. The owner stopped all work at 22:08 UTC because the Prompt lab opened on a July graph called "v5.3".
+
+- **MNIST and GenAI are separate everywhere.** Each has its own question, result, spending and next step. The Overview shows both side by side (`experimentHtml` in `web/standing.js`), and Run, Results and Prompt lab show only the dataset that is open. No page gives a combined verdict or prefers one over the other. The archived findings lost their list "What both areas showed"; the same facts stand under each dataset.
+- **Three scopes** (`web/demos.js`): the current experiments (from 22 December, 17:00 UTC), the archive (`?archive=1`, or a link to an older run) and the hidden-rule side test (`?demo=mnist&task=flag`). `data-only="now"` and `data-only="archive"` mark what belongs to one of them. The menu always leads to the current experiments. Nothing was deleted.
+- **The hidden-rule test is out** at the owner's word: its question was a bad start. It is linked only from the archive, as a stopped side test, and `scripts/studies.json` keeps all three growth studies from starting (`waits_for`).
+- **Prompt lab opens on an experiment** (`web/lab-experiments.js`), not on a run or a version. With nothing learned yet it shows the exact question the judges get, read from the server's own render, and what each judge gets right with it. If the wording of the question changes, its baseline must be read again, or old numbers stand beside a new question.
+- **No version numbers or raw labels** on a current page. `versionName` in `web/policy-graph.js` and `policyName` name a version by what it is. Summary and Review say AI, Photo and "Most disagree" in place of field names.
+- **Also fixed:** direct links to archived reports opened an empty page, the archived graph could belong to another run than the one picked, and Results was blank while it loaded.
+- **Tests.** `tests/two-experiments.test.cjs` and `tests/scope.cjs` are new. The browser suites check the current pages first and open older runs with `?archive=1`.
+- **Left.** The growth studies start after the owner's yes to the new plan. README still describes the older pages.
+
+### 22 December 2026 · One loop for every area, and deeper trees
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. No paid calls, except $0.43 for the question format check. The branch includes the site thread's pages up to `7c712c5` (PR 46). Neither growth study has run.
+
+**What the owner decided**
+
+- MNIST and GenAI are two separate work streams, and the loop is generic. The hidden-rule test is out. Runs start from the simple question.
+- Trees may grow deeper, to at most six levels. Validation sets are large enough to measure false alarms.
+
+**What Claude Duet found, and what we did.** All five points are taken, the owner agrees with them.
+
+1. *The tree's drafter was still told what to look for* (hands, shadows, loops, stems). The lists are gone from its prompt and from the feedback text, in every area. `tests/test_equal_arms.py` checks both drafters' instructions for them.
+2. *The digit graph could only write rules about two digits.* It now has the general form that photos always had: one visible rule, its exception, and the label it speaks for, or `several` (`pipeline/experiment/rule_writer.py`). Rules are named `MD.learned.rule_001`. Older `MD.boundary…` nodes stay readable. Both drafters get one shared sentence on label names: say what to look for, the name of a label is no evidence.
+3. *The study list had to hold the agreed settings.* `growth_options` in `scripts/studies.json` holds one set for both areas, and tests check it.
+4. *Photos waited for digits.* They don't any more. Studies of two areas can run at the same time, on one spending limit.
+5. *A learner's own start is not the only bar.* Each result is also compared with the area's best model on the simple question alone, `--best-start` and `against_best_start`: Haiku for photos, Luna for digits.
+
+**What an area may supply:** its question, how its labels are named, its labels, its images and the rates that count. **What still differs:** the final test's controls need a yes/no question, so digits have none. The check that refuses a question which simply asks for the label knows each area's label words. One sentence on false alarms in the feedback is for photos only. Next: controls for digits, and one settings file per area.
+
+**Deeper trees.** Trees stopped at one or two levels because of five short steps, checks on a handful of images and a reader that got one image per request.
+
+- 1,920 training images in 20 steps, 1,730 of them from the first step on. Six levels, any number of leaves, up to three drafts a step.
+- A question is written for one branch and asked in every other branch where it corrects answers (`--every-branch`).
+- A branch needs repeated mistakes in eight requests of ten images (`--min-mistakes 8`).
+- A question that changes no answer by itself may wait in the tree for the one below it (`--waiting-questions`).
+- The training check asks for more than chance on images the drafter was not shown, and leaves the limits on recall and FPR to the gate (`--screen-alpha`, both arms).
+- A judge reads a tree's questions as it reads a policy, ten images per request (`--question-shape judge`).
+
+**The hidden-rule trees say nothing about trees.** Both runs of `study-20261222T212455-a7f6e9` refused good questions, among them "Is the handwritten digit one of 3, 5, or 8?". Luna misread single digits with a bare question, and the FPR limit applied to a few training images. Do not quote them as a loss for trees.
+
+**Rehearsed three times.** Both studies ran side by side, with 1,920 made-up training images each, twice to the end and once at the real models' pace. The real OpenAI, Anthropic and Gemini clients talked to stand-in servers that checked every request. What the first rehearsal found:
+
+- The digit tree kept nothing in 20 steps, and no question could have passed. The starting question splits digits into ten branches. In the first steps each held about 40 images in four requests, and the chance check counts by request. Haiku's mistakes are also spread: 40 of its 119 lasting mistakes in the baseline are eights, read as seven other digits. Hence `--every-branch`, the larger first step and the new minimum, for both areas. [Details](docs/graph-vs-tree-rule.md#how-both-arms-grow).
+- The graph's drafter was told, after a failed rule, to "edit the node the judges cite", although it may only add a rule. It also got the names of images it had never seen. Both are corrected (`exp.rule_redraft_message`).
+- The digit tree's drafter did not get the current recall and FPR, and the graph's did. Now both do.
+
+What the third one found, at the real models' pace and with the line cut now and then:
+
+- **Time.** The first stand-ins answered at once and hid it. Luna needs 10 seconds for ten photos. With 8 requests at a time the photo graph alone would have taken six hours. Now it is 24, and the checks of one change run side by side. Expect about four hours for the photos and two for the digits. Ten photos are 1.5 MB, so more than 24 would fill a home connection's upload line.
+- **Lost connections.** The clients try again for half a minute. After that a judges' pass counted as failed, a final reading would have scored the lost answers as wrong, and one lost call of a Decisions model or the drafter could end a reading or a step. Now all of them [wait and go on](docs/TECHNICAL-REFERENCE.md#studies).
+- **A stop** ends every pass that runs, counts what each has cost, and `--resume` starts the step again.
+- **The final test refused a large tree.** Reading a finished digit tree with more than 16 leaves failed on the default growth limits. They now hold for growth only.
+- The offline digits study stopped at its tree, because the offline judge left out one digit in 11. It answers all of them now.
+
+**What the site thread's review of `run_study.py` found.** All four are fixed, and canceling, killing and going on were rehearsed in the middle of a step.
+
+- A study whose runner was killed could not go on, although the site offered it. Now it can, and the open step's cost comes from the logs of its runs. A canceled tree run is closed too. Its worker ends at once and used to leave its record open.
+- A step got a fixed part of the day's limit when it began, whatever the other study still spent. Now a step may use all that is left, and the runner stops it when the day's total reaches the limit. It looks every minute.
+- Two final readings at the same time could take each other's Decisions answers, because both areas name their images alike. The label has to fit now.
+- What a run spent after midnight counted for neither day. Calls now count by their own time.
+
+**Left.** The release with this code, then both studies. `python -m scripts.summarize_study <study id>` prints a study as tables. A saving, not built: a draft that gains nothing in its first reading could stop there. In the rehearsals about seven of ten drafts did, and none of them passed later.
+
+### 22 December 2026 · Pages that follow the two growth runs
+
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, on top of the release that opens each page on the newest work (`7c712c5`). It carries the final growth code of `claude/project-thread-whtpy4` (`6aef131`).
+
+- **While a run grows.** `studies.js` asks the server every six seconds and tells the other pages (`rush-studies-changed`). Overview, Results, the Run page and the Prompt lab say the iteration and what was kept, and draw the graph or tree again when something new was kept. `rushStudyFormat.refill` rewrites a page only when it changed and puts open folds and the focus back.
+- **Final results.** Each area's page sets the graph and the tree beside the area's best model without any learning. More right answers with more false alarms have words of their own and are no win.
+- **One question in several branches** counts once, has one number, and all its places light up when one is selected (`tree-view.js`, `studies._questions`). A tree of 50 places and six levels fits a phone.
+- **Faults found on the way.** A running study read as stopped on the site, because the job list did not name the study. The 3,040 new training images could not be opened, because the image routes did not know their folder and names. The Cancel button of a study did nothing. The run list read every record on each request; it now keeps what it read until the file changes. Every page waited up to five seconds for the study list, because each ended study made the server read the manifests of all runs. In the same search a study that died could take over a pass of the other study and close its record. Studies are no longer searched for.
+- **While a step grows,** the study's total, its spending by agent and the step itself include what the step has cost so far. The study's own record adds a step once it is done.
+- **Judge passes of a final reading** are left out of all lists and files until that reading is complete, like the images (`study_images.is_closed_run`). Stored run files leave the server without the folders of the host.
+- **Cancel** gives a study a minute, not five seconds, so that it can wait for its drafter and close its record.
+- **Not seen yet:** real records of either study. The pages were checked on rehearsal records with made-up answers.
+
+### 23 December 2026 · The tree versus graph story, checked and brought to main
+
+Claude thread "Set up tree versus graph experiment", branch `claude/project-thread-8i5h30`, PR 16. Documents, figures, one start tree, one split plan and two offline scripts. No paid calls, and nothing on the site changes.
+
+- **New on `main` with this change:** [the story](docs/tree-vs-graph-story.md) of round one as one argument, its two figures (`scripts/plot_tree_vs_graph.py`), the table behind them ([`tree-vs-graph.comparison.json`](docs/data/tree-vs-graph.comparison.json)) and 57 [paired tests](docs/data/paired-tests.md) (`scripts/paired_rows.py`, needs the run folders).
+- **Checked** against the run records on the RUSH machine. 23 corrections, listed in [HANDOFF-decision-trees.md](docs/ai-handoff/HANDOFF-decision-trees.md). Chapter 5, the models, the methodology and the figures were checked by one session only.
+- **Corrected in the older documents too:** the best GenAI tree scored 156 to 157 of 200, not 157 to 158. A Decisions API walks a tree for $0.07 to $0.16 per 1,000 images, not $0.14 to $0.16. The one graph edit that round one kept lowered each reader a little on the benchmark (173 to 170 and 150 to 146). No conclusion changes.
+- **Kept from `main`** where both had a version: the plain-question page and its runner, the Decisions client and the report on a tree's cutoff.
+- **Left.** The story ends before the growth studies of 22 December. When they are done, their result is its next chapter.

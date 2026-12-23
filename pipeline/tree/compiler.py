@@ -1,15 +1,8 @@
-"""Compile an existing policy bundle into a seed decision tree.
+"""Compile historical policy bundles and exchange nested decision trees.
 
-The knowledge-graph arm starts from a hand-written ``v0.1`` bundle. For a
-like-for-like start the tree arm can begin from the SAME text, rewritten as a
-tree: one model call reads the bundle and returns nested yes/no questions
-with a label at every leaf. No labeled item and no image is shown, so the
-seed tree carries exactly the information ``v0.1`` carries and nothing from
-the golden sets.
-
-The cold-start alternative is :meth:`DecisionTree.stump` (one leaf, grown
-from labels alone). Both are valid starting points for
-``scripts/run_tree_experiment.py``; which one a study uses is a design choice.
+The compiler produces binary questions. The nested format also supports
+the direct MNIST choice and any learned binary refinements below it.
+Live experiments always create the direct question from the task.
 """
 from __future__ import annotations
 
@@ -96,10 +89,10 @@ def tree_from_nested(
     allow_label_questions: bool = False,
     meta: Mapping[str, Any] | None = None,
 ) -> DecisionTree:
-    """Build a :class:`DecisionTree` from nested ``question/yes/no`` JSON.
+    """Build a :class:`DecisionTree` from nested question nodes.
 
-    Raises ``ValueError`` on a malformed node, an unknown label, a question
-    that asks for the label, or a tree over the depth/leaf budget.
+    The only ten-way node is the digit root. Below it the usual label-leak
+    and size constraints apply to all refinements.
     """
     class_set = {str(c) for c in classes}
     nodes: dict[str, TreeNode] = {}
@@ -107,6 +100,20 @@ def tree_from_nested(
     def _visit(raw: Any, node_id: str) -> None:
         if not isinstance(raw, Mapping):
             raise ValueError(f"node {node_id} is not an object")
+        if "options" in raw or "children" in raw:
+            children = raw.get("children")
+            if (node_id != ROOT_ID or set(raw) != {"question", "options", "children"}
+                    or not isinstance(raw["question"], str) or raw["options"] != list(classes)
+                    or not isinstance(children, Mapping) or set(children) != class_set):
+                raise ValueError("expected one digit root with one child for each option")
+            root = DecisionTree.digit_root(area=area, classes=classes, question=raw["question"])
+            nodes[ROOT_ID] = root.node(ROOT_ID)
+            for digit in nodes[ROOT_ID].options:
+                child = child_id(ROOT_ID, digit)
+                _visit(children[digit], child)
+                if not nodes[child].is_leaf:
+                    nodes[child].label = digit
+            return
         if "question" in raw:
             text = normalize_question(str(raw.get("question") or ""))
             if not text:
@@ -152,6 +159,8 @@ def parse_compiled_tree(raw: str, **kwargs: Any) -> DecisionTree:
     """Parse the compiler's reply (``{"tree": <node>}`` or a bare node)."""
     obj = _loads_object(raw)
     nested = obj.get("tree", obj) if isinstance(obj, dict) else obj
+    if isinstance(nested, Mapping) and "options" in nested:
+        raise ValueError("the compiler can only propose binary questions")
     return tree_from_nested(nested, **kwargs)
 
 
@@ -162,6 +171,12 @@ def tree_to_nested(tree: DecisionTree) -> dict[str, Any]:
         node = tree.node(node_id)
         if node.is_leaf:
             return {"label": node.label}
+        if node.options:
+            return {
+                "question": node.question,
+                "options": list(node.options),
+                "children": {b: _node(child_id(node_id, b)) for b in node.options},
+            }
         return {
             "question": node.question,
             "default": node.default_branch,

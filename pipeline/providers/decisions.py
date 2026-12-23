@@ -28,6 +28,7 @@ provider refused for money or access (the caller stops at once).
 from __future__ import annotations
 
 import base64
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -35,6 +36,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from pipeline.providers.base import is_billing_refusal
+from pipeline.providers.kg_label import GENAI_QUESTION, MNIST_QUESTION
 
 # Prices and endpoints. A cache multiplier is an assumption where the
 # provider's page gives no rate (same as RUSH's chat pricing for OpenAI).
@@ -56,7 +58,7 @@ DECISIONS_APIS: dict[str, dict[str, Any]] = {
     },
 }
 TIMEOUT_S = 120.0
-RETRIES = 2  # retries after the first attempt, as the OpenAI SDK's default
+RETRIES = 6  # After the first attempt. They bridge about 20 seconds without a connection.
 INPUT_TEXT = "Look at the image and answer the question."
 YES, NO = "yes", "no"
 
@@ -76,6 +78,11 @@ class DecisionQuestion:
             raise ValueError(f"unknown question kind {self.kind!r}")
         if self.kind == "choice" and len(self.choices) < 2:
             raise ValueError("a choice question needs at least two choices")
+        if self.kind == "choice":
+            if any(not isinstance(v, str) or not v.strip() for v in self.options):
+                raise ValueError("choice values must be nonempty strings")
+            if len(set(self.options)) != len(self.options):
+                raise ValueError("choice values must be unique")
 
     @property
     def options(self) -> tuple[str, ...]:
@@ -98,6 +105,10 @@ class DecisionResult:
     attempts: int = 1
     error: str | None = None
     billing: bool = False
+    # Keep the API's explicit choice separate from the prediction used for scoring.
+    # In particular, a malformed distribution can still carry a choice for audit.
+    provider_choice: str | None = None
+    confidence_source: str | None = None  # "provider" or "derived" from P(yes)
 
 
 class DecisionsHTTPError(Exception):
@@ -133,11 +144,34 @@ def _field(obj: Any, name: str) -> Any:
     return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
-def _clip(value: Any) -> float | None:
-    try:
-        return max(0.0, min(1.0, float(value)))
-    except (TypeError, ValueError):
+def _probability(value: Any) -> float | None:
+    """Accept finite JSON numbers in [0, 1]. Booleans are not probabilities."""
+    if type(value) in (int, float) and 0 <= value <= 1:
+        return float(value)
+    return None
+
+
+def _distribution(raw: Any, options: tuple[str, ...]) -> dict[str, float] | None:
+    """Validate every requested option, preserving the provider's rounded values."""
+    if isinstance(raw, dict):
+        items = raw.items()
+    elif isinstance(raw, (list, tuple)):
+        items = ((_field(x, "value"), _field(x, "probability")) for x in raw)
+    else:
         return None
+    probs: dict[str, float] = {}
+    for value, score in items:
+        p = _probability(score)
+        if not isinstance(value, str) or value not in options or value in probs or p is None:
+            return None
+        probs[value] = p
+    if len(probs) != len(options):
+        return None
+    # A reported probability can be rounded to two decimals. Do not renormalize.
+    tolerance = min(0.05, len(probs) * 0.005) + 1e-9
+    if not math.isclose(math.fsum(probs.values()), 1.0, abs_tol=tolerance):
+        return None
+    return probs
 
 
 class DecisionsClient:
@@ -246,60 +280,82 @@ class DecisionsClient:
                           sleep=self._sleep, label="gemini.decisions")
 
     # -- reading ----------------------------------------------------------
-    def _parse(self, body: Any, question: DecisionQuestion) -> tuple[dict[str, float], float | None]:
+    def _parse(self, body: Any, question: DecisionQuestion) -> DecisionResult:
+        answers = _field(body, "answers")
+        if answers is None:
+            return DecisionResult(self.api, error="missing_answer")
         if self.provider == "openai":
-            entry = None
-            for item in _field(body, "answers") or []:
-                if _field(item, "name") == question.name:
-                    entry = item
-                    break
+            if not isinstance(answers, (list, tuple)):
+                return DecisionResult(self.api, error="invalid_answers")
+            matches = [item for item in answers if _field(item, "name") == question.name]
+            if len(matches) > 1:
+                return DecisionResult(self.api, error="duplicate_answer")
+            entry = matches[0] if matches else None
         else:
-            answers = _field(body, "answers")
-            entry = answers.get(question.name) if isinstance(answers, dict) else None
+            if not isinstance(answers, dict):
+                return DecisionResult(self.api, error="invalid_answers")
+            entry = answers.get(question.name)
         if entry is None:
-            return {}, None
+            return DecisionResult(self.api, error="missing_answer")
         kind = _field(entry, "type")
+        if kind == "refusal":
+            return DecisionResult(self.api, error="refusal")
+        choice = _field(entry, "choice") if kind == "choice" else None
+        if choice is not None and choice not in question.options:
+            return DecisionResult(self.api, error="invalid_choice")
+        raw_confidence = _field(entry, "confidence")
+        conf = _probability(raw_confidence)
+        if raw_confidence is not None and conf is None:
+            return DecisionResult(self.api, provider_choice=choice, error="invalid_confidence")
         if question.kind == "yes_no":
-            p = _clip(_field(entry, "probability" if self.provider == "openai" else "noul"))
-            if kind not in ("predicate", "noul") or p is None:
-                return {}, None
-            conf = _clip(_field(entry, "confidence"))
-            return {YES: p, NO: 1.0 - p}, conf if conf is not None else max(p, 1.0 - p)
+            expected = "predicate" if self.provider == "openai" else "noul"
+            if kind != expected:
+                return DecisionResult(self.api, error="invalid_answer_type")
+            p = _probability(_field(entry, "probability" if expected == "predicate" else "noul"))
+            if p is None:
+                return DecisionResult(self.api, error="invalid_probability")
+            return DecisionResult(
+                self.api, probabilities={YES: p, NO: 1.0 - p}, top=YES if p >= 0.5 else NO,
+                confidence=conf if conf is not None else max(p, 1.0 - p),
+                confidence_source="provider" if conf is not None else "derived",
+            )
         if kind != "choice":
-            return {}, None
-        raw = _field(entry, "probabilities")
-        probs: dict[str, float] = {}
-        if isinstance(raw, dict):
-            items = list(raw.items())
-        else:
-            items = [(_field(x, "value"), _field(x, "probability")) for x in raw or []]
-        for value, p in items:
-            pc = _clip(p)
-            if value is not None and str(value) in question.options and pc is not None:
-                probs[str(value)] = pc
-        if not probs:
-            top = _field(entry, "choice")
-            if top is not None and str(top) in question.options:
-                probs = {str(top): 1.0}
-        return probs, _clip(_field(entry, "confidence"))
+            return DecisionResult(self.api, error="invalid_answer_type")
+        probs = _distribution(_field(entry, "probabilities"), question.options)
+        if probs is None:
+            return DecisionResult(self.api, provider_choice=choice, error="invalid_probabilities")
+        # The service can choose between options whose displayed scores tie.
+        # Never use the JSON key order as a tie breaker.
+        top = choice
+        if top is None:
+            best = max(probs.values())
+            if list(probs.values()).count(best) != 1:
+                return DecisionResult(self.api, error="ambiguous_choice")
+            top = max(probs, key=probs.__getitem__)
+        return DecisionResult(
+            self.api, probabilities=probs, provider_choice=choice, top=top,
+            confidence=conf, confidence_source="provider" if conf is not None else None,
+        )
 
     def _usage(self, body: Any) -> tuple[int | None, int | None, int | None]:
         usage = _field(body, "usage")
         if usage is None:
             return None, None, None
-        try:
-            if self.provider == "openai":
-                details = _field(usage, "input_tokens_details")
-                tokens = _field(usage, "input_tokens")
-                cached = _field(details, "cached_tokens") if details is not None else None
-                written = _field(details, "cache_write_tokens") if details is not None else None
-                return (None if tokens is None else int(tokens),
-                        None if cached is None else int(cached),
-                        None if written is None else int(written))
+        if self.provider == "openai":
+            details = _field(usage, "input_tokens_details")
+            tokens = _field(usage, "input_tokens")
+            cached = _field(details, "cached_tokens")
+            written = _field(details, "cache_write_tokens")
+        else:
             tokens = _field(usage, "total_input_tokens")
-            return (None if tokens is None else int(tokens), 0, 0)
-        except (TypeError, ValueError):
+            cached = written = 0
+        # Missing or inconsistent usage is unpriced. Do not truncate fractions
+        # or let a negative count reduce the ledger.
+        if any(type(n) is not int or not 0 <= n < 2**63 for n in (tokens, cached, written) if n is not None):
             return None, None, None
+        if not tokens or (cached or 0) + (written or 0) > tokens:
+            return None, None, None
+        return tokens, cached, written
 
     def cost_for(self, tokens: int | None, cached: int | None, written: int | None) -> float | None:
         if tokens is None:
@@ -332,16 +388,13 @@ class DecisionsClient:
                          f"{'billing_refusal:' if billing else ''}{str(exc)[:200]}")
             return DecisionResult(api=self.api, latency_ms=int((time.monotonic() - start) * 1000),
                                   attempts=max(1, attempts["n"]), error=error, billing=billing)
-        probs, confidence = self._parse(body, question)
+        result = self._parse(body, question)
         tokens, cached, written = self._usage(body)
-        top = max(probs, key=lambda k: probs[k]) if probs else None
-        return DecisionResult(
-            api=self.api, probabilities=probs, top=top, confidence=confidence,
-            input_tokens=tokens, cached_tokens=cached, cache_write_tokens=written,
-            cost_usd=self.cost_for(tokens, cached, written),
-            latency_ms=int((time.monotonic() - start) * 1000), attempts=max(1, attempts["n"]),
-            error=None if probs else "no_usable_answer",
-        )
+        result.input_tokens, result.cached_tokens, result.cache_write_tokens = tokens, cached, written
+        result.cost_usd = self.cost_for(tokens, cached, written)
+        result.latency_ms = int((time.monotonic() - start) * 1000)
+        result.attempts = max(1, attempts["n"])
+        return result
 
 
 # Google answers a safety block with HTTP 400 and one of these codes.
@@ -350,18 +403,18 @@ SAFETY_CODES = frozenset({"safety", "prohibited_content", "blocklist", "image_sa
 
 
 def zero_shot_question(area_classes: Sequence[str], positive_class: str | None) -> DecisionQuestion:
-    """The out-of-the-box question for an area: one yes/no question for a
-    binary area, one choice over the classes otherwise (MNIST digits)."""
+    """The question the judges get before any rule, word for word: one yes/no
+    question for a binary area, one choice over the classes otherwise (MNIST digits)."""
+    if positive_class == "flag":
+        from pipeline.experiment.start_flag import QUESTION
+
+        return DecisionQuestion(name="is_flagged", kind="yes_no", instructions=QUESTION)
     if positive_class is not None:
-        return DecisionQuestion(
-            name="is_ai_generated", kind="yes_no",
-            instructions=("Is this image AI-generated (made by a generative image model) "
-                          "rather than a real photograph?"))
+        return DecisionQuestion(name="is_ai_generated", kind="yes_no", instructions=GENAI_QUESTION)
     names = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five",
              "6": "six", "7": "seven", "8": "eight", "9": "nine"}
     return DecisionQuestion(
-        name="digit", kind="choice",
-        instructions="Which handwritten digit, 0 to 9, does the image show?",
+        name="digit", kind="choice", instructions=MNIST_QUESTION,
         choices=tuple((c, f"The digit {c} ({names.get(c, c)})") for c in area_classes))
 
 

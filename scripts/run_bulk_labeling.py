@@ -39,6 +39,7 @@ from pipeline.io_paths import (  # noqa: E402  (after sys.path edit)
 )
 from pipeline.manifest import HOLDOUT_SPLITS, load_records, select_samples  # noqa: E402
 from pipeline.policy_render import parse_compressed_models  # noqa: E402
+from pipeline.providers import kg_label  # noqa: E402
 from pipeline.providers._config import resolve_temperature  # noqa: E402
 from pipeline.runner import parse_batch_size_for  # noqa: E402
 from pipeline.runner import (  # noqa: E402
@@ -48,7 +49,9 @@ from pipeline.runner import (  # noqa: E402
     run_completed_with_results,
     run_labeling,
 )
-from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA, normalize_policy_area  # noqa: E402
+from pipeline.web.demo_area import (  # noqa: E402
+    DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA, normalize_policy_area,
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -81,7 +84,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Pre-minted run id (names data/runs/<id>). Lets a parent "
                              "process — e.g. the experiment driver — watch progress "
                              "live instead of waiting for the exit trailer.")
-    parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION)
+    parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION,
+                        help=f"Use {kg_label.VERSION} for label-only GenAI judgments with the policy. "
+                             f"Use {kg_label.BRIEF} for a score and a short cue. "
+                             "Other versions use the full evidence prompt.")
     parser.add_argument(
         "--policy-version",
         default="v0.1",
@@ -113,8 +119,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--concurrency", type=int, default=1,
                         help="In-flight provider calls per provider (default 1; max recommended: 4).")
-    parser.add_argument("--batch-size", type=int, default=20,
-                        help="Images per logical provider batch (default 20).")
+    parser.add_argument("--batch-size", type=int, default=None,
+                        help="Images per logical provider batch (10 for MNIST brief, otherwise 20).")
     parser.add_argument("--batch-size-for", default="",
                         help="Images per call for named judges, overriding --batch-size: "
                              "model=N[,model=N]. Example: "
@@ -168,7 +174,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Print the dispatch plan and exit without touching disk.")
     parser.add_argument("--no-score", action="store_true",
                         help="Skip automatic scoring after a successful labeling run.")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.batch_size is None:
+        args.batch_size = 10 if args.area.strip() in DIGIT_IMAGE_AREAS and args.prompt_version == kg_label.BRIEF else 20
+    return args
 
 
 def _parse_local_reasoning_arg(raw: str | None) -> dict[str, bool | str]:
@@ -234,6 +243,8 @@ def _resolve_sample_manifest(area: str, manifest: Path | None) -> Path:
         return manifest
     if area == MNIST_POLICY_AREA:
         return MNIST_SAMPLE_MANIFEST
+    if area == FLAG_POLICY_AREA:
+        raise ValueError(f"{area} has no default images. Name them with --manifest.")
     return genai_manifest_default()
 
 
@@ -282,11 +293,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         area = normalize_policy_area(args.area)
+        if args.prompt_version == kg_label.VERSION and area != DEFAULT_POLICY_AREA:
+            raise ValueError(f"{args.prompt_version} requires {DEFAULT_POLICY_AREA}")
     except ValueError as exc:
         print(f"[X2] {exc}", file=sys.stderr)
         return 2
 
-    args.manifest = _resolve_sample_manifest(area, args.manifest)
+    try:
+        args.manifest = _resolve_sample_manifest(area, args.manifest)
+    except ValueError as exc:
+        print(f"[X2] {exc}", file=sys.stderr)
+        return 2
 
     if args.live and not args.allow_spend:
         print("[X2] refusing to dispatch live calls without --allow-spend", file=sys.stderr)
@@ -361,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
             "limit": args.limit,
             "area": area,
             "policy_version": args.policy_version,
+            "prompt_version": args.prompt_version,
             "batch_size": args.batch_size,
             "effective_batches": effective_batches,
             "n_samples": len(selected),
@@ -371,6 +389,13 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(plan, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
         return 0
+
+    if args.prompt_version == kg_label.BRIEF:
+        try:
+            kg_label.encoding()
+        except RuntimeError as exc:
+            print(f"[X2] {exc}. No judge calls made.", file=sys.stderr)
+            return 2
 
     if args.policy_dir is not None:
         # Experiment-crank path: evaluate a staged candidate bundle that is not
@@ -392,6 +417,14 @@ def main(argv: list[str] | None = None) -> int:
         policy_graph_version = (
             f"{area}.{args.policy_version}" if area != DEFAULT_POLICY_AREA else args.policy_version
         )
+
+    if area in DIGIT_IMAGE_AREAS and args.prompt_version == kg_label.BRIEF:
+        from pipeline.manifest import load_policy_markdown
+        try:
+            kg_label.check_start(load_policy_markdown(policy_graph_dir), area)
+        except (OSError, ValueError) as exc:
+            print(f"[X2] {exc}. No judge calls made.", file=sys.stderr)
+            return 2
 
     factory = _resolve_factory(
         use_live=args.live,
@@ -448,6 +481,7 @@ def main(argv: list[str] | None = None) -> int:
         "completed_with_errors": completed_with_errors,
         "fatal_error": fatal_error,
         "batch_size": summary.batch_size,
+        "prompt_version": args.prompt_version,
         "effective_batches": summary.effective_batches,
         "started_at": summary.started_at,
         "finished_at": summary.finished_at,

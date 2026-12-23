@@ -89,27 +89,29 @@ def test_openai_predicate_and_choice_payloads_and_answers(image: Path) -> None:
     assert parts[1]["type"] == "input_image" and parts[1]["image_url"].startswith("data:image/")
     assert res.error is None and res.top == "yes"
     assert res.probabilities == {"yes": 0.8, "no": pytest.approx(0.2)}
-    assert res.confidence == 0.8
+    assert res.confidence == 0.8 and res.confidence_source == "derived"
     assert res.cost_usd == pytest.approx((200 + 100 * 0.1) * 0.10 / 1e6)
 
+    scores = dict.fromkeys(DIGIT.options, 0.0)
+    scores.update({"7": 0.6, "1": 0.3, "3": 0.1})
     client = _OpenAI(SimpleNamespace(
         answers=[SimpleNamespace(type="choice", name="digit", choice="7", confidence=0.6,
-                                 probabilities=[SimpleNamespace(value="7", probability=0.6),
-                                                SimpleNamespace(value="1", probability=0.3),
-                                                SimpleNamespace(value="x", probability=0.1)])],
+                                 probabilities=[SimpleNamespace(value=k, probability=v)
+                                                for k, v in scores.items()])],
         usage=SimpleNamespace(input_tokens=500, input_tokens_details=None)))
     res = dec.DecisionsClient("decisions/gpt-6-luna", client=client).ask(image, DIGIT)
     q = client.payloads[0]["questions"][0]
     assert q["type"] == "choice" and [c["value"] for c in q["choices"]] == list("0123456789")
     assert q["choices"][3]["description"] == "The digit 3 (three)"
-    assert res.top == "7" and res.probabilities == {"7": 0.6, "1": 0.3}  # unknown value dropped
+    assert res.top == res.provider_choice == "7" and res.probabilities == scores
+    assert res.confidence_source == "provider"
     assert res.confidence == 0.6 and res.cost_usd == pytest.approx(500 * 0.10 / 1e6)
 
 
-def test_openai_refusal_is_no_usable_answer(image: Path) -> None:
+def test_openai_refusal_is_explicit(image: Path) -> None:
     client = _OpenAI({"answers": [{"type": "refusal", "name": "is_ai_generated"}], "usage": {}})
     res = dec.DecisionsClient("decisions/gpt-6-luna", client=client).ask(image, YES_NO)
-    assert res.error == "no_usable_answer" and res.probabilities == {} and res.top is None
+    assert res.error == "refusal" and res.probabilities == {} and res.top is None
 
 
 def test_gemini_noul_and_choice_payloads_and_answers(image: Path) -> None:
@@ -125,16 +127,18 @@ def test_gemini_noul_and_choice_payloads_and_answers(image: Path) -> None:
     img = body["input"][1]
     assert img["type"] == "image" and base64.b64decode(img["data"]) and img["mime_type"]
     assert res.top == "no" and res.probabilities["yes"] == 0.03 and res.confidence == 0.97
+    assert res.confidence_source == "provider"
     assert res.cost_usd == pytest.approx(1400 * 0.10 / 1e6) and res.cached_tokens == 0
 
     client, http = _gemini(_Resp(200, {
         "answers": {"digit": {"type": "choice", "choice": "4", "confidence": 0.9,
-                              "probabilities": {"4": 0.9, "9": 0.1}}},
+                              "probabilities": {**dict.fromkeys(DIGIT.options, 0.0),
+                                                "4": 0.9, "9": 0.1}}},
         "usage": {"total_input_tokens": 400}}))
     res = client.ask(image, DIGIT)
     q = http.posts[0]["json"]["questions"]["digit"]
     assert q["type"] == "choice" and q["criteria"]["0"] == "The digit 0 (zero)"
-    assert res.top == "4" and res.confidence == 0.9
+    assert res.top == res.provider_choice == "4" and res.confidence == 0.9
 
 
 def test_gemini_rate_limit_is_retried_and_billing_stops(image: Path) -> None:

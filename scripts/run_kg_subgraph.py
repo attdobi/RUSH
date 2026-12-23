@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Knowledge graph with a router: the judge sees only the policy nodes that apply.
 
-Attila's step 4 (2026-12-20): a cheap router (the OpenAI Decisions API by
-default) answers one applicability question per routed policy node for each
+A router (the OpenAI Decisions API by default) answers one
+applicability question per routed policy node for each
 image ("Are any hands visible?"), all in one call. The judge then labels the
 image under that sub-graph instead of the whole policy, which cuts its input
 tokens. This script measures what that saves and what it costs in quality,
@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 import threading
 import time
@@ -61,13 +62,15 @@ from pipeline.tree.answers import (  # noqa: E402
     ImageRef,
     Question,
     build_router,
+    is_billing_error,
 )
+from pipeline.tree.crank import USD_DIGITS, router_call_counts  # noqa: E402
 from pipeline.tree.model import question_id  # noqa: E402
 from pipeline.tree.trace import label_metrics  # noqa: E402
 from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
 
 ARMS = ("full", "subgraph", "compressed", "subgraph_compressed")
-DEFAULT_JUDGES = "openai/gpt-6-luna-low,google/gemini-3.1-flash-lite"
+DEFAULT_JUDGES = "openai/gpt-6-luna-low,google/gemini-3.5-flash-lite"
 PROMPT_VERSION = "v0.1"
 # Reader-facing names of the split-plan roles (the --role values stay as they are).
 ROLE_NAMES = {"validation": "benchmark (test)", "gate": "validation (gate)", "fit": "training"}
@@ -88,14 +91,34 @@ class Spend:
     cap: float | None
     total: float = 0.0
     lock: threading.Lock = field(default_factory=threading.Lock)
+    unknown_cost_calls: int = 0
+    stopped_status: str | None = None
 
-    def add(self, cost: float | None) -> None:
+    def add(self, cost: float | None, *, error: str | None = None,
+            unpriced: bool = False) -> float | None:
+        """Book all replies, including those in flight when another call stopped the run."""
         with self.lock:
-            self.total += float(cost or 0.0)
+            if is_billing_error(error):
+                self.stopped_status = "stopped_billing"
+            elif unpriced and not self.stopped_status:
+                self.stopped_status = "stopped_router_errors"
+            if unpriced or cost is None or not math.isfinite(cost) or cost < 0:
+                self.unknown_cost_calls += 1
+                return None
+            self.total = round(self.total + cost, USD_DIGITS)
+            return cost
 
     def exceeded(self) -> bool:
         with self.lock:
             return self.cap is not None and self.total >= self.cap
+
+    def skip_reason(self) -> str | None:
+        with self.lock:
+            if self.stopped_status:
+                return f"skipped: {self.stopped_status}"
+            if self.cap is not None and self.total >= self.cap:
+                return "skipped: spend cap reached"
+            return None
 
 
 @dataclass
@@ -141,14 +164,15 @@ def arm_markdown(policy: Policy, selected: Sequence[str]) -> dict[str, str]:
 # Dry-run stand-ins (no provider call)
 
 
-def simulated_router(truth: Mapping[str, str], seed: int = 7) -> FakeRouter:
+def simulated_router(truth: Mapping[str, str], seed: int = 7, *,
+                     model_id: str = "decisions/gpt-6-luna") -> FakeRouter:
     """Router whose P(yes) is a stable hash per (image, question)."""
 
     def _strategy(model_id: str, image: ImageRef, q: Question) -> float:
         digest = hashlib.sha256(f"{seed}|{image.key}|{q.question_id}".encode()).digest()
         return round(digest[0] / 255, 2)
 
-    return FakeRouter("decisions/gpt-6-luna", strategy=_strategy)
+    return FakeRouter(model_id, strategy=_strategy)
 
 
 class SimulatedJudge:
@@ -181,15 +205,19 @@ class SimulatedJudge:
 def route_images(policy: Policy, router: Any, images: Sequence[ImageRef], *,
                  threshold: float, spend: Spend, concurrency: int) -> list[dict[str, Any]]:
     pairs = policy.questions()
-    by_qid = {q.question_id: node_id for node_id, q in pairs}
-    questions = [q for _, q in pairs]
+    questions = list({q.question_id: q for _, q in pairs}.values())
 
     def _one(image: ImageRef) -> dict[str, Any]:
-        if spend.exceeded():
-            return {"image_id": image.image_id, "error": "skipped: spend cap reached"}
+        if reason := spend.skip_reason():
+            return {"image_id": image.image_id, "error": reason}
         call = router.ask(image, questions)
-        spend.add(call.cost_usd)
-        probs = {by_qid[qid]: p for qid, p in call.probabilities.items()}
+        unpriced = bool(router_call_counts(call)["unpriced_calls"])
+        cost = spend.add(call.cost_usd, error=call.error, unpriced=unpriced)
+        errors = {node: call.question_errors[q.question_id] for node, q in pairs
+                  if q.question_id in call.question_errors}
+        # A failed question keeps its node. Valid siblings still use their own probability.
+        probs = {node: None if node in errors else call.probabilities.get(q.question_id)
+                 for node, q in pairs}
         selection = sg.select_nodes(probs, policy.routing, policy.meta, policy.edges,
                                     threshold=threshold)
         texts = arm_markdown(policy, selection.selected)
@@ -201,7 +229,8 @@ def route_images(policy: Policy, router: Any, images: Sequence[ImageRef], *,
             "policy_chars": {arm: len(t) for arm, t in texts.items()},
             "input_tokens": call.input_tokens, "cached_input_tokens": call.cached_input_tokens,
             "cache_write_tokens": call.cache_creation_input_tokens,
-            "cost_usd": call.cost_usd, "latency_ms": call.latency_ms, "error": call.error,
+            "cost_usd": cost, "latency_ms": call.latency_ms, "error": call.error,
+            "question_errors": errors, "unpriced": unpriced,
         }
 
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
@@ -223,8 +252,8 @@ def label_images(policy: Policy, routes: Sequence[Mapping[str, Any]], images: Ma
     def _one(judge: str, client: Any, route: Mapping[str, Any], arm: str) -> dict[str, Any]:
         image_id = route["image_id"]
         base = {"image_id": image_id, "judge": judge, "arm": arm, "truth": truth[image_id]}
-        if spend.exceeded():
-            return {**base, "error": "skipped: spend cap reached"}
+        if reason := spend.skip_reason():
+            return {**base, "error": reason}
         text = arm_markdown(policy, route["selected"])[arm]
         request = LabelRequest(
             image_path=images[image_id].path, image_id=image_id, policy_markdown=text,
@@ -232,14 +261,16 @@ def label_images(policy: Policy, routes: Sequence[Mapping[str, Any]], images: Ma
             prompt_version=PROMPT_VERSION, model_id=judge, area=area,
         )
         start = time.monotonic()
+        if reason := spend.skip_reason():
+            return {**base, "error": reason}
         response = client.label(request)
-        spend.add(response.cost_usd)
+        cost = spend.add(response.cost_usd, error=response.error)
         return {
             **base, "label": response.label, "correct": response.label == truth[image_id],
             "policy_chars": len(text), "input_tokens": response.input_tokens,
             "cached_input_tokens": response.cached_input_tokens,
             "cache_write_tokens": response.cache_creation_input_tokens,
-            "output_tokens": response.output_tokens, "cost_usd": response.cost_usd,
+            "output_tokens": response.output_tokens, "cost_usd": cost,
             "latency_ms": response.latency_ms or int((time.monotonic() - start) * 1000),
             "citations": list(response.policy_citations or []),
             "confidence": response.confidence, "error": response.error,
@@ -249,7 +280,7 @@ def label_images(policy: Policy, routes: Sequence[Mapping[str, Any]], images: Ma
     lock = threading.Lock()
 
     def _lane(judge: str) -> None:
-        client = client_for(judge)
+        client = None if spend.skip_reason() or not jobs[judge] else client_for(judge)
         workers = 1 if judge.startswith("local/") else max(1, concurrency)
         with ThreadPoolExecutor(max_workers=workers) as pool:
             rows = list(pool.map(lambda job: _one(judge, client, *job), jobs[judge]))
@@ -270,12 +301,21 @@ def _mean(values: Sequence[float | int | None]) -> float | None:
     return round(sum(vals) / len(vals), 2) if vals else None
 
 
+def _costs(calls: Sequence[Mapping[str, Any]]) -> tuple[float | None, float | None, int]:
+    """Unknown charges invalidate totals and rates. Skipped work isn't a call."""
+    unknown = sum(r.get("cost_usd") is None for r in calls)
+    if unknown:
+        return None, None, unknown
+    total = round(math.fsum(r["cost_usd"] for r in calls), USD_DIGITS)
+    return total, round(total / len(calls) * 1000, 8) if calls else None, 0
+
+
 def summarize(policy: Policy, routes: Sequence[Mapping[str, Any]],
               labels: Sequence[Mapping[str, Any]], classes: Sequence[str]) -> dict[str, Any]:
     routed = [r for r in routes if "selected" in r]
     n_img = len(routed)
-    router_cost = sum(float(r.get("cost_usd") or 0.0) for r in routed)
-    router_per_1k = round(router_cost / n_img * 1000, 4) if n_img else None
+    router_cost, router_per_1k, unknown_costs = _costs(routed)
+    errors = [e for r in routed for e in (r.get("question_errors") or {}).values()]
     share = {node: round(sum(1 for r in routed if node in r["selected"]) / n_img, 3)
              for node in policy.chunks} if n_img else {}
     selected_of = {r["image_id"]: set(r["selected"]) for r in routed}
@@ -292,14 +332,20 @@ def summarize(policy: Policy, routes: Sequence[Mapping[str, Any]],
                 continue
             done = [lab for lab in mine if not lab.get("error") and lab.get("label")]
             metrics = label_metrics([(lab["label"], lab["truth"]) for lab in done], classes)
-            cost = sum(float(lab.get("cost_usd") or 0.0) for lab in mine)
-            per_1k = round(cost / len(mine) * 1000, 4) if mine else None
+            attempted = [lab for lab in mine if not str(lab.get("error")).startswith("skipped:")]
+            cost, per_1k, unknown = _costs(attempted)
             routed_arm = arm.startswith("subgraph")
+            total_per_1k = per_1k
+            if routed_arm:
+                total_per_1k = (round(per_1k + router_per_1k, 8)
+                                if per_1k is not None and router_per_1k is not None else None)
             row = {
                 "judge": judge, "arm": arm, "n": len(mine), "errors": len(mine) - len(done),
+                "n_attempted": len(attempted), "n_skipped": len(routes) - len(attempted),
+                "unknown_cost_calls": unknown,
                 "accuracy": metrics["accuracy"], "macro_f1": metrics["macro_f1"],
-                "accuracy_all_items": (round(sum(1 for lab in done if lab["correct"]) / len(mine), 4)
-                                       if mine else None),
+                "accuracy_all_items": (round(sum(1 for lab in done if lab["correct"]) / len(routes), 4)
+                                       if routes else None),
                 "mean_policy_chars": _mean([lab.get("policy_chars") for lab in mine]),
                 # Token means are per billed call, over every call (an empty
                 # reply is billed too); a call that reported input but no
@@ -312,10 +358,9 @@ def summarize(policy: Policy, routes: Sequence[Mapping[str, Any]],
                     if lab.get("input_tokens") is not None else None for lab in mine
                 ]),
                 "mean_output_tokens": _mean([lab.get("output_tokens") for lab in mine]),
-                "judge_cost_usd": round(cost, 6), "judge_cost_per_1k_usd": per_1k,
+                "judge_cost_usd": cost, "judge_cost_per_1k_usd": per_1k,
                 "router_cost_per_1k_usd": router_per_1k if routed_arm else 0.0,
-                "total_cost_per_1k_usd": (round((per_1k or 0.0) + (router_per_1k or 0.0), 4)
-                                          if routed_arm else per_1k),
+                "total_cost_per_1k_usd": total_per_1k,
                 "mean_latency_ms": _mean([lab.get("latency_ms") for lab in done]),
             }
             if arm != "full" and full_label:
@@ -330,12 +375,17 @@ def summarize(policy: Policy, routes: Sequence[Mapping[str, Any]],
                 row["full_arm_citations_kept"] = round(kept / len(cited), 4) if cited else None
             rows.append(row)
     return {
-        "n_images": n_img,
+        "n_images": n_img, "n_requested": len(routes),
         "router": {
             "model": routed[0].get("router") if routed else None,
             "errors": sum(1 for r in routed if r.get("error")),
+            "n_skipped": len(routes) - n_img,
+            "question_errors": len(errors), "refusals": errors.count("refusal"),
+            "safety_blocks": sum(str(r.get("error")).startswith("safety_block:") for r in routed),
+            "unpriced_calls": sum(bool(r.get("unpriced")) for r in routed),
+            "unknown_cost_calls": unknown_costs,
             "mean_input_tokens": _mean([r.get("input_tokens") for r in routed]),
-            "cost_usd": round(router_cost, 6), "cost_per_1k_usd": router_per_1k,
+            "cost_usd": router_cost, "cost_per_1k_usd": router_per_1k,
             "mean_nodes": _mean([r["n_nodes"] for r in routed]),
             "n_nodes_total": len(policy.chunks),
             "mean_policy_chars": {arm: _mean([r["policy_chars"][arm] for r in routed])
@@ -362,15 +412,21 @@ def render_markdown(summary: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
         f"{num(chars['full'], '{:,.0f}')}, sub-graph {num(chars['subgraph'], '{:,.0f}')}, "
         f"compressed {num(chars['compressed'], '{:,.0f}')}, sub-graph compressed "
         f"{num(chars['subgraph_compressed'], '{:,.0f}')}. Router cost {num(r['cost_per_1k_usd'], '${:.4f}')} "
-        f"per 1,000 images, {r['errors']} error(s).",
+        f"per 1,000 images, {r['errors']} call errors and {r['question_errors']} question errors "
+        f"including {r['refusals']} refusals. Unanswered nodes stay in the prompt.",
         "",
-        "| Judge | Arm | Accuracy | Macro F1 | Input tokens | Judge $/1k | With router $/1k | "
+        f"Status `{meta['status']}`. Routed {summary['n_images']} of {summary['n_requested']} "
+        f"requested images. {meta['unknown_cost_calls']} calls have unknown costs. "
+        f"Known spend is ${meta['known_spend_usd']:.8f}.",
+        "",
+        "| Judge | Arm | Answered | Accuracy | Macro F1 | Input tokens | Judge $/1k | With router $/1k | "
         "Same label as full | Full arm's cited nodes kept |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for row in summary["arms"]:
         lines.append(
-            f"| {row['judge']} | {row['arm']} | {num(row['accuracy'])} | {num(row['macro_f1'])} | "
+            f"| {row['judge']} | {row['arm']} | {row['n_answered']}/{summary['n_requested']} | "
+            f"{num(row['accuracy'])} | {num(row['macro_f1'])} | "
             f"{num(row['mean_input_tokens'], '{:,.0f}')} | {num(row['judge_cost_per_1k_usd'], '${:.4f}')} | "
             f"{num(row['total_cost_per_1k_usd'], '${:.4f}')} | {num(row.get('same_label_as_full'))} | "
             f"{num(row.get('full_arm_citations_kept'))} |"
@@ -401,21 +457,21 @@ def estimate(policy: Policy, n_images: int, judges: Sequence[str], arms: Sequenc
     policy_tokens = {"full": full_tokens, "subgraph": full_tokens * EST_SUBGRAPH_SHARE,
                      "compressed": comp_tokens,
                      "subgraph_compressed": comp_tokens * EST_SUBGRAPH_SHARE}
-    rate = float(DECISIONS_MODELS[router_model]["input_per_mtok"]) / 1e6 \
-        if router_model in DECISIONS_MODELS else 0.0
-    router_cost = n_images * EST_ROUTER_INPUT_TOKENS * rate
+    rate = (DECISIONS_MODELS.get(router_model) or {}).get("input_per_mtok")
+    router_cost = n_images * EST_ROUTER_INPUT_TOKENS * rate / 1e6 if rate is not None else None
     judge_cost = {}
     for judge in judges:
         for arm in arms:
             tokens = int(policy_tokens[arm] + EST_NON_POLICY_TOKENS)
             per_call = compute_call_cost(judge, tokens, estimate_output_tokens_for(judge),
-                                         image_count=1) or 0.0
-            judge_cost[f"{judge} {arm}"] = round(per_call * n_images, 4)
-    total = router_cost + sum(judge_cost.values())
+                                         image_count=1)
+            judge_cost[f"{judge} {arm}"] = (round(per_call * n_images, USD_DIGITS)
+                                            if per_call is not None else None)
+    total = (None if router_cost is None or None in judge_cost.values()
+             else round(router_cost + sum(judge_cost.values()), USD_DIGITS))
     return {"images": n_images, "router_calls": n_images,
             "judge_calls": n_images * len(judges) * len(arms),
-            "assumed_usd": {"router": round(router_cost, 4), **judge_cost,
-                            "total": round(total, 4)},
+            "assumed_usd": {"router": router_cost, **judge_cost, "total": total},
             "note": "Assumed: no cache discount, sub-graph at 65% of the policy. "
                     "Measured runs report real usage."}
 
@@ -454,8 +510,12 @@ def main(argv: list[str] | None = None,
     if args.live and not args.allow_spend:
         print(f"{tag} refusing --live without --allow-spend", file=sys.stderr)
         return 2
-    if live and args.max_cost_usd is None:
-        print(f"{tag} a live run needs --max-cost-usd (a hard spend cap)", file=sys.stderr)
+    if live and (args.max_cost_usd is None or not math.isfinite(args.max_cost_usd)
+                 or args.max_cost_usd < 0):
+        print(f"{tag} a live run needs a finite, non-negative --max-cost-usd", file=sys.stderr)
+        return 2
+    if not 0 <= args.threshold <= 1:
+        print(f"{tag} --threshold must be between 0 and 1", file=sys.stderr)
         return 2
     arms = [a.strip() for a in args.arms.split(",") if a.strip()]
     if not arms or any(a not in ARMS for a in arms):
@@ -501,7 +561,7 @@ def main(argv: list[str] | None = None,
         router = router or build_router(args.router)
         client_for = client_for or (lambda judge: build_client(judge))
     else:
-        router = router or simulated_router(truth)
+        router = router or simulated_router(truth, model_id=args.router)
         client_for = client_for or (lambda judge: SimulatedJudge(judge, truth, task.classes))
 
     run_id = "kgs-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
@@ -522,24 +582,31 @@ def main(argv: list[str] | None = None,
                           spend=spend, concurrency=args.concurrency)
     _write_jsonl(out / "routing.jsonl", routes)
     print(f"{tag} labeling: {len(judges)} judge(s) x {len(arms)} arm(s), "
-          f"spend so far ${spend.total:.4f}", file=sys.stderr)
+          f"known spend so far ${spend.total:.8f}", file=sys.stderr)
     labels = label_images(policy, routes, images, truth, judges=judges, arms=arms,
                           client_for=client_for, area=area, spend=spend,
                           concurrency=args.concurrency)
     _write_jsonl(out / "labels.jsonl", labels)
     summary = summarize(policy, routes, labels, task.classes)
-    meta.update({"finished_at": _utcnow(), "spend_usd": round(spend.total, 6),
-                 "stopped_by_cap": spend.exceeded(),
-                 "n_skipped": sum(1 for row in [*routes, *labels]
-                                  if str(row.get("error") or "").startswith("skipped"))})
+    skipped = sum(str(row.get("error") or "").startswith("skipped:") for row in [*routes, *labels])
+    stopped_by_cap = bool(skipped and spend.exceeded() and not spend.stopped_status)
+    partial = (summary["router"]["errors"] or summary["router"]["question_errors"]
+               or any(row["n_answered"] < len(ids) for row in summary["arms"])
+               or len(labels) < len(ids) * len(judges) * len(arms) or spend.unknown_cost_calls)
+    status = spend.stopped_status or ("stopped_budget" if stopped_by_cap
+                                      else "partial" if partial else "completed")
+    meta.update({"finished_at": _utcnow(), "status": status,
+                 "spend_usd": None if spend.unknown_cost_calls else spend.total,
+                 "known_spend_usd": spend.total, "unknown_cost_calls": spend.unknown_cost_calls,
+                 "stopped_by_cap": stopped_by_cap, "n_skipped": skipped})
     (out / "summary.json").write_text(
         json.dumps({**meta, **summary}, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     markdown = render_markdown(summary, meta)
     (out / "summary.md").write_text(markdown, encoding="utf-8")
     print(markdown)
     print(f"{tag} wrote {out.relative_to(ROOT) if out.is_relative_to(ROOT) else out.name} "
-          f"(spend ${spend.total:.4f})", file=sys.stderr)
-    return 0
+          f"({status}, known spend ${spend.total:.8f})", file=sys.stderr)
+    return 4 if spend.stopped_status else 3 if stopped_by_cap else 0
 
 
 def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:

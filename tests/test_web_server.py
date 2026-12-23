@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 
 from pipeline.web._safety import (
     APIError,
+    LAUNCH_CODE_ENV,
     safe_static_path,
     validate_cascade_payload,
     validate_start_payload,
@@ -23,7 +25,6 @@ _VALID = {
     "policy_version": "v0.1",
     "mode": "cold_start",
     "allow_spend": True,
-    "launch_pin": "4850",
     "concurrency": 1,
 }
 
@@ -35,7 +36,6 @@ _VALID_CASCADE = {
     "policy_version": "v0.1",
     "mode": "cold_start",
     "allow_spend": True,
-    "launch_pin": "4850",
     "concurrency": 2,
 }
 
@@ -49,32 +49,6 @@ def test_validate_cascade_payload_accepts_two_tier_request() -> None:
     ]
     assert normalized["escalate_models"] == ["anthropic/claude-sonnet-5-medium"]
     assert normalized["limit"] == 20
-
-
-@pytest.mark.parametrize(
-    ("mutate", "code"),
-    [
-        (lambda p: p.pop("launch_pin"), "launch_pin_required"),
-        (lambda p: p.update({"launch_pin": "1234"}), "launch_pin_invalid"),
-        (lambda p: p.update({"launch_pin": 4850}), "launch_pin_invalid"),
-    ],
-)
-def test_validate_start_payload_requires_launch_pin(mutate, code: str) -> None:
-    payload = dict(_VALID)
-    mutate(payload)
-
-    with pytest.raises(APIError) as excinfo:
-        validate_start_payload(payload)
-
-    assert excinfo.value.status == 403
-    assert excinfo.value.code == code
-    assert excinfo.value.details == {"field": "launch_pin"}
-
-
-def test_validate_start_payload_does_not_persist_launch_pin() -> None:
-    normalized = validate_start_payload(dict(_VALID))
-
-    assert "launch_pin" not in normalized
 
 
 def test_validate_cascade_payload_requires_escalate_models() -> None:
@@ -160,19 +134,66 @@ def _post_json(server, path: str, payload: dict) -> tuple[int, dict]:
 def test_post_start_rejects_invalid_payloads(web_server, mutate, code: str) -> None:
     payload = dict(_VALID)
     mutate(payload)
+    payload["launch_pin"] = os.environ[LAUNCH_CODE_ENV]
     status, data = _post_json(web_server, "/api/runs/start", payload)
     assert status == 400
     assert data["error"]["code"] == code
 
 
-def test_post_start_rejects_missing_launch_pin(web_server) -> None:
-    payload = dict(_VALID)
-    payload.pop("launch_pin")
+# Every route that writes or spends. The check sits ahead of the routes, so the
+# unknown address at the end is refused the same way.
+_POST_PATHS = [
+    "/api/runs/start",
+    "/api/runs/start-cascade",
+    "/api/runs/run-1/cancel",
+    "/api/runs/run-1/score",
+    "/api/runs/run-1/compute-now",
+    "/api/experiments/start",
+    "/api/experiments/exp-1/review",
+    "/api/genai/splits/mint",
+    "/api/adjudication/review",
+    "/api/policy/propose-diff",
+    "/api/policy/propose-diff?async=1",
+    "/api/policy/cold-start",
+    "/api/policy/grow-batch",
+    "/api/policy/build-pdf",
+    "/api/policy/proposals/p-1/accept",
+    "/api/policy/proposals/p-1/reject",
+    "/api/not-a-route",
+]
 
-    status, data = _post_json(web_server, "/api/runs/start", payload)
 
-    assert status == 403
-    assert data["error"]["code"] == "launch_pin_required"
+@pytest.mark.parametrize("path", _POST_PATHS)
+def test_every_post_needs_the_launch_code(web_server, monkeypatch, path: str) -> None:
+    for payload, code in (
+        ({}, "launch_pin_required"),
+        ({"launch_pin": " "}, "launch_pin_required"),
+        ({"launch_pin": 123456789012}, "launch_pin_required"),
+        ({"launch_pin": "not-the-launch-code"}, "launch_pin_invalid"),
+    ):
+        status, data = _post_json(web_server, path, payload)
+        assert (status, data["error"]["code"]) == (403, code)
+
+    # No code set, or one short enough to guess: nobody can start or save.
+    for configured in (None, "", "123456"):
+        if configured is None:
+            monkeypatch.delenv(LAUNCH_CODE_ENV)
+        else:
+            monkeypatch.setenv(LAUNCH_CODE_ENV, configured)
+        status, data = _post_json(web_server, path, {"launch_pin": configured or ""})
+        assert (status, data["error"]["code"]) == (503, "launch_code_not_set")
+
+
+def test_the_launch_code_never_reaches_a_handler(web_server, monkeypatch) -> None:
+    from pipeline.web import handlers_policy
+
+    seen: list[dict] = []
+    monkeypatch.setattr(handlers_policy, "handle_cold_start",
+                        lambda _root, body: (seen.append(body), (200, {"ok": True}))[1])
+    status, _data = _post_json(web_server, "/api/policy/cold-start",
+                               {"task_description": "x", "launch_pin": os.environ[LAUNCH_CODE_ENV]})
+    assert status == 200
+    assert seen == [{"task_description": "x"}]
 
 
 def test_validate_start_payload_allows_missing_reasoning_effort_with_variants() -> None:
@@ -281,8 +302,7 @@ def _experiment_payload(**overrides):
         "area": "MNIST_Digits",
         "models": ["openai/gpt-5.4-mini-low", "google/gemini-3.1-flash-lite"],
         "allow_spend": True,
-        "launch_pin": "4850",
-        "live": True,
+        "live": False,
     }
     payload.update(overrides)
     return payload
@@ -306,19 +326,6 @@ def test_validate_experiment_payload_defaults() -> None:
     assert request["seed"] is None
     assert request["epsilon"] == 0.0
     assert "launch_pin" not in request
-
-
-def test_validate_experiment_payload_live_requires_launch_pin() -> None:
-    from pipeline.web._safety import APIError, validate_experiment_payload
-
-    payload = _experiment_payload()
-    payload.pop("launch_pin")
-
-    with pytest.raises(APIError) as excinfo:
-        validate_experiment_payload(payload)
-
-    assert excinfo.value.status == 403
-    assert excinfo.value.code == "launch_pin_required"
 
 
 def test_validate_experiment_payload_gemini_drafter_text_only() -> None:
@@ -425,16 +432,16 @@ def test_validate_experiment_payload_rejects_bad_fields() -> None:
         validate_experiment_payload(_experiment_payload(policy_version="../etc"))
     with pytest.raises(APIError):
         # Live without allow_spend refuses (402).
-        validate_experiment_payload(_experiment_payload(allow_spend=False))
+        validate_experiment_payload(_experiment_payload(live=True, allow_spend=False))
 
 
-def test_validate_experiment_payload_gate_off_live() -> None:
-    from pipeline.web._safety import validate_experiment_payload
+@pytest.mark.parametrize("changes", [{}, {"gate_mode": "off"}, {"policy_version": "v0.1"},
+                                      {"policy_version": "v5.3"}, {"study_custom": True}])
+def test_live_growth_never_uses_an_unverified_start(changes):
+    from pipeline.web._safety import APIError, validate_experiment_payload
 
-    request = validate_experiment_payload(_experiment_payload(gate_mode="off"))
-    assert request["gate_mode"] == "off"
-    # The agent model field stays valid (unused when the gate is off).
-    assert request["gate_model"] == "openai/gpt-5.5"
+    with pytest.raises(APIError, match="verified"):
+        validate_experiment_payload(_experiment_payload(live=True, **changes))
 
 
 def test_validate_experiment_payload_gate_agent_only() -> None:

@@ -2,13 +2,15 @@
 
 *Started 21 December 2026. One document that ties the tree versus graph tests into one line of argument: each test below says what question it answered, what it ruled out, and why the next test followed. Numbers come from stored run records; the table behind the right-of-200, cost and time figures is [`docs/data/tree-vs-graph.comparison.json`](data/tree-vs-graph.comparison.json), and the paired tests are in [`docs/data/paired-tests.md`](data/paired-tests.md). The gate, noise and drafter counts of chapter 2 come straight from the run records.*
 
+> **Since then (22 December 2026).** This page covers round one, 19 to 21 December. The control of chapter 4 became the rule: every run now starts from the simple question, and each result is compared with it. The two agreed growth studies, AI photos and digits as separate work streams, let a graph and a tree grow from that question under the same settings, on 1,920 training and 1,000 validation images per area: [how the winner is decided](graph-vs-tree-rule.md), [the studies of 20 to 22 December](RESULTS-2026-12-22.md). The standard Gemini judge is now 3.5 Flash-Lite; every Gemini chat row below was read by 3.1 Flash-Lite. The 200 benchmark images used here have been read many times, so take these numbers as exploratory.
+
 ## The question
 
 RUSH asks whether an AI labeler can learn a small, readable policy from a few examples, the way a person does, and label with it reliably and cheaply. The project's bet is the stove example in [DESIGN-priors-and-fundamental-rules.md](DESIGN-priors-and-fundamental-rules.md): a person who touches a stove learns "fire causes heat, and heat damages skin", not "the blue ring hurts". Strong priors, written as fundamental rules, should beat rules grown from labeled examples, because they don't overfit.
 
 The two ways of writing a policy we compare:
 
-- **Knowledge graph:** a policy of rules written before any learning run (v0.1), which a learning loop edits. A chat judge (Gemini 3.1 Flash-Lite or Luna low) reads the whole policy in each call (Gemini one image per call, Luna ten).
+- **Knowledge graph:** a policy of rules drafted by an AI before any learning run (v0.1), which a learning loop edits. A chat judge (Gemini 3.1 Flash-Lite or Luna low) reads the whole policy in each call (Gemini one image per call, Luna ten).
 - **Decision tree:** yes/no questions grown from labeled images by a drafter (Astra), one split at a time, walked per image by a judge or a Decisions API.
 
 Since the runs started at 06:34 UTC on 20 December, every edit to either one has to pass the same gate on validation images: recall or false positive rate must improve, the other may get worse by at most 0.03, and the images the edit flips must lean the right way (one-sided sign test, p at most 0.10, after two re-asks). The three edits kept before that passed older gates: the two GenAI tree splits a macro-F1 gate, the one graph edit a recall and false positive rate gate with a 5% relative tolerance and no flip check. No edit, split or cut is chosen on the 200 benchmark images. Each run reads them once per frozen policy after learning stops, so the unchanged v0.1 graph was read four times on GenAI and three times on MNIST. Where this document calls a tree "best" or quotes one reader, that pick is by benchmark count.
@@ -126,7 +128,7 @@ Checked on 21 December 2026 against each provider's own page.
 |---|---|---|---|
 | Google Decisions API reader | `gemini-decision-2` (Gemini Decision 2, released 15 December 2026) | [launch post](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/), [model page](https://aistudio.google.com/docs/models/gemini-decision-2), [API docs](https://aistudio.google.com/docs/decisions-api); no model card published | Yes: Google calls it its latest decision model. Gemini Decision 1 is still offered |
 | OpenAI Decisions API reader | `gpt-6-luna` through `POST /v1/decisions` | [Decisions guide](https://developers.openai.com/api/docs/guides/decisions), [model page](https://developers.openai.com/api/docs/models/gpt-6-luna) | Yes; the only model the API accepts, one snapshot |
-| Chat judge | `gemini-3.1-flash-lite` (Gemini 3.1 Flash-Lite) | [model card](https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/) (published 3 March 2026) | No: [Gemini 3.5 Flash-Lite](https://deepmind.google/models/model-cards/gemini-3-5-flash-lite/) is newer; the project uses 3.1 by the owner's choice (20 December 2026) |
+| Chat judge | `gemini-3.1-flash-lite` (Gemini 3.1 Flash-Lite) | [model card](https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/) (published 3 March 2026) | No: [Gemini 3.5 Flash-Lite](https://deepmind.google/models/model-cards/gemini-3-5-flash-lite/) is newer. These runs used 3.1 by the owner's choice; 3.5 is the standard judge since 22 December 2026 |
 | Chat judge | `gpt-6-luna`, reasoning effort low | [model page](https://developers.openai.com/api/docs/models/gpt-6-luna) | Yes; marked "Latest" |
 | Drafter (writes tree questions and graph edits; also merged the MNIST forest, that one call at reasoning effort high) | `gpt-6.3-astra`, reasoning effort medium | [model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | Yes; marked "Latest" |
 
@@ -148,8 +150,10 @@ Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about o
 
 ## What we would test next, and why
 
+*Written on 21 December. Test 2 is what the growth studies of 22 December do, with fresh images and for both the graph and the tree. The rest are proposals.*
+
 1. **Why v0.1 hurts Luna on GenAI:** read Luna's answers where the graph flips a right plain answer to wrong (stored records, no calls). That tells which rules mislead a reader.
-2. **GenAI from the plain question:** chapter 5 found nothing to add on MNIST, where the model already knows the label. GenAI leaves more to fix (13% of images wrong, and the graph's text did help Gemini there), so the same run on GenAI is the fairer test of learned rules on top of the prior. It needs a bigger validation set: the 19,000 unused source images, which wait on the project owner's OK.
+2. **GenAI from the plain question:** chapter 5 found nothing to add on MNIST, where the model already knows the label. GenAI leaves more to fix (13% of images wrong, and the graph's text did help Gemini there), so the same run on GenAI is the fairer test of learned rules on top of the prior. It needs a bigger validation set, drawn from the unused source images.
 3. **An area where the label is a local policy, not common knowledge** (for example adult or racy content under one platform's rules). There the model's own judgment should fall short of the policy, and a written policy should matter. That is the case RUSH exists for.
 4. **H3 directly:** the 2x2 of priors and format (experiment E1 in the priors document) on the same images.
 
@@ -160,3 +164,4 @@ Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about o
 - 2026-12-21: chapter 5 result (no split in 15 cycles; 177 of 200), its row in both figures; chapter 3 diagnosis of OpenAI's Decisions walks; noise range.
 - 2026-12-21: paired tests section; claims in chapters 4 and 5 qualified by them; Luna's fourth graph reading (131).
 - 2026-12-23: numbers checked against the run records by four independent checkers (chapters 1 to 4), the rest by the experiment session alone; 23 corrections, listed in `docs/ai-handoff/HANDOFF-decision-trees.md`. Paired-test script and results added (`scripts/paired_rows.py`, `docs/data/paired-tests.md`). Models table rechecked against the run records and the seven provider pages.
+- 2026-12-23: brought to `main`. Added what changed since 22 December (standard judge, runs that start from the question, the growth studies) and who drafted v0.1.

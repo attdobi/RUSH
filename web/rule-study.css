@@ -1,0 +1,85 @@
+#findingsContent .rs-jump {
+  display:inline-flex;align-items:center;min-height:44px;font-size:16px;font-weight:620;
+  color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px
+}
+#rule-study {
+  container-type:inline-size;min-width:0;padding:clamp(14px,2.4vw,28px);scroll-margin-top:calc(var(--topbar-h,60px) + 16px);
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);
+  font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#rule-study:empty,#rule-study p:empty {display:none}
+#rule-study .rs-meta {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 14px;
+  font-size:15px;font-weight:620;color:var(--nav-ink)
+}
+#rule-study a {color:inherit;text-decoration:underline;text-underline-offset:3px}
+#rule-study h3 {margin:10px 0 0;font-size:clamp(20px,1.8vw,24px);font-weight:650;line-height:1.28;letter-spacing:-.015em}
+#rule-study h4 {margin:0 0 4px;font-size:17px;font-weight:650;line-height:1.35;color:var(--text)}
+#rule-study > h4 {margin-top:22px}
+#rule-study p {margin:8px 0 0;line-height:1.5;color:var(--muted);font-size:inherit;text-wrap:pretty}
+#rule-study :is(.rs-lead,.rs-rule) {color:var(--text);font-weight:620;font-size:16px}
+#rule-study :is(.rs-body,.rs-arms,.rs-checks,.rs-highlights) {
+  display:grid;gap:10px;grid-template-columns:minmax(0,1fr);margin:12px 0
+}
+#rule-study .rs-body {align-items:start;margin-top:20px;gap:16px}
+#rule-study .rs-body > div {min-width:0;font-size:15px}
+#rule-study :is(.rs-arm,.rs-detail,.rs-checks span) {
+  min-width:0;background:var(--well);border-radius:var(--r-md);padding:14px;font-size:15px;color:var(--muted)
+}
+#rule-study .rs-checks span {padding:9px 12px;color:var(--text)}
+#rule-study .rs-arm dl {display:grid;grid-template-columns:1fr auto;gap:5px;margin:10px 0 0}
+#rule-study .rs-arm dd {margin:0;text-align:right;color:var(--text);font-weight:650}
+#rule-study :is(.rs-detail,.rs-scaled) table {width:100%;min-width:0;margin:14px 0 0;border-collapse:collapse;color:var(--text);background:none;font-size:15px}
+#rule-study .rs-scaled {margin:20px 0 16px}
+#rule-study .rs-scaled > div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:10px;margin-top:10px}
+#rule-study .rs-scaled article {min-width:0;padding:14px;background:var(--well);border-radius:var(--r-md);font-size:15px}
+#rule-study .rs-scaled h5 {margin:0;font-size:16px;font-weight:650}
+#rule-study .rs-scaled b {color:var(--text)}
+#rule-study caption {font-weight:650;text-align:left;margin:0 0 4px}
+#rule-study :is(td,th) {padding:7px 0;border-bottom:1px solid var(--line);text-align:right;white-space:normal;background:none;font:inherit}
+#rule-study td {white-space:nowrap}
+#rule-study th:first-child {text-align:left}
+#rule-study thead th {color:var(--muted);font-weight:620}
+#rule-study tr > * + * {padding-left:6px}
+#rule-study .rs-chart {display:block;width:100%;height:auto;min-width:0;font:550 13px var(--font-sans);overflow:visible}
+#rule-study .rs-grid path {stroke:var(--line);stroke-width:1}
+#rule-study .rs-grid text {fill:var(--muted)}
+#rule-study .rs-order {fill:none;stroke:var(--nav-ink);stroke-dasharray:5 5;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;opacity:.72;pointer-events:none}
+#rule-study .rs-lines path {stroke:var(--muted);stroke-width:1.3}
+#rule-study .rs-lines circle {fill:var(--text)}
+#rule-study .rs-mark {--tone:var(--nav-ink);cursor:pointer}
+#rule-study .rs-start {--tone:var(--text);cursor:default}
+#rule-study .rs-best {--tone:var(--good-ink)}
+#rule-study .rs-mark circle {fill:var(--tone);stroke:var(--panel);stroke-width:1.5}
+#rule-study .rs-mark text {text-anchor:middle;fill:var(--panel);font-weight:700}
+#rule-study .rs-mark .rs-halo {fill:transparent;stroke:none}
+#rule-study .rs-mark:is(:hover,:focus-visible,[aria-pressed="true"]) .rs-halo {stroke:var(--tone);stroke-width:2}
+#rule-study .rs-mark:focus-visible {outline:2px solid var(--nav-ink);outline-offset:3px}
+#rule-study .rs-picks {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin:8px 0 0}
+#rule-study button {
+  min-width:0;height:auto;min-height:44px;cursor:pointer;padding:6px 10px;white-space:normal;
+  font:inherit;font-size:15px;color:var(--nav-ink);border-radius:var(--r-sm,8px);border:1px solid var(--line);background:var(--panel);box-shadow:none
+}
+#rule-study button:hover {border-color:var(--nav-ink)}
+#rule-study .rs-pick {font-weight:650;padding:6px 0}
+#rule-study .rs-pick[aria-pressed="true"] {background:var(--nav-ink);color:var(--panel);border-color:var(--nav-ink)}
+#rule-study .rs-highlights {grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+#rule-study .rs-highlights p {grid-column:1 / -1;font-size:15px}
+#rule-study .rs-highlights button {display:block;text-align:left;color:var(--text);padding:10px 12px;line-height:1.45}
+#rule-study .rs-highlights button[aria-pressed="true"] {border-color:var(--nav-ink);background:var(--active)}
+#rule-study .rs-highlights b {display:block;color:var(--good-ink)}
+#rule-study details {border-top:1px solid var(--line);margin-top:8px}
+#rule-study summary {display:list-item;list-style-position:inside;cursor:pointer;padding:10px 0;font-size:15px;font-weight:620;color:var(--nav-ink)}
+#rule-study .rs-scale {border:0;margin:0}
+#rule-study .rs-scale form {padding-bottom:10px}
+#rule-study .rs-scale form div {display:grid;gap:6px;grid-template-columns:1.5fr 1fr 1fr;align-items:center;margin-bottom:8px}
+#rule-study .rs-scale input {width:100%;min-width:0;min-height:40px;box-sizing:border-box;font-size:16px}
+#rule-study .rs-scale [role="alert"] {color:var(--risk-ink)}
+#rule-study :is(summary,a,button,input):focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+#rule-study ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px 18px;list-style:none;padding:0;margin:12px 0 0}
+#rule-study li {font-size:15px}
+#rule-study code {font:500 14px/1.45 var(--mono);white-space:normal;overflow-wrap:anywhere}
+@container (min-width:720px) {
+  #rule-study .rs-body {grid-template-columns:minmax(0,1.4fr) minmax(290px,1fr)}
+  #rule-study :is(.rs-arms,.rs-checks) {grid-template-columns:repeat(3,minmax(0,1fr))}
+}

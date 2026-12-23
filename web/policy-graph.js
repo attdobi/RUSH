@@ -9,12 +9,12 @@
   // already loaded. Set this to true to also request the preceding version's graph (one more
   // GET of /api/policy/graph) so that the marks are there on first load.
   const PREFETCH_BASELINE = false;
-  const LABEL_FONT = '560 12.5px "Geist Variable", system-ui, sans-serif';
-  const CALLOUT_FONT = '620 13px "Geist Variable", system-ui, sans-serif';
-  const CALLOUT_ID_FONT = '500 11px "Geist Mono Variable", ui-monospace, monospace';
+  const LABEL_FONT = '560 14px "Geist Variable", system-ui, sans-serif';
+  const CALLOUT_FONT = '620 14.5px "Geist Variable", system-ui, sans-serif';
+  const CALLOUT_ID_FONT = '500 12.5px "Geist Mono Variable", ui-monospace, monospace';
   const NODE_KINDS = ['root', 'positive', 'boundary', 'exception', 'negative', 'provenance', 'other'];
   const LINK_KINDS = [
-    ['root-link', 'links to root'],
+    ['root-link', 'belongs to the main question'],
     ['same-family', 'within one family'],
     ['cross-family', 'between families'],
     ['confused-with', 'often confused']
@@ -40,6 +40,8 @@
   let currentVersion = '';
   let currentFocus = null;
   let availableVersions = [];
+  // Which run made each version, as the server read it from the runs: { run, from, change, of }.
+  let made = {};
   let view = null;
   let loadToken = 0;
   let measureContext = null;
@@ -53,7 +55,7 @@
   // them while the version on show is one of them, so playback shows that run's growth.
   let lineage = null;
   // The newest version the catalog named last, so a catalog refresh can tell whether the graph was on it.
-  let catalogLatest = '';
+  const graphOrigin = document.getElementById('policyGraphOrigin');
   // Playback steps the version picker forward on a timer. internal marks the picker changes it makes itself.
   const play = { on: false, timer: 0, internal: false };
   const PLAY_STEP_MS = 1900;
@@ -75,7 +77,7 @@
     return typeof window.rushActiveDemo === 'function' ? window.rushActiveDemo() : null;
   }
   function isMnistDemo() {
-    return activeDemo()?.id === 'mnist';
+    return policyGraphArea() === 'MNIST_Digits';
   }
   function policyGraphArea() {
     return activeDemo()?.policyGraph?.area || 'Generative_AI';
@@ -146,7 +148,7 @@
     const id = String(node.id || '');
     const type = String(node.node_type || '').toLowerCase();
     const polarity = String(node.polarity || '').toLowerCase();
-    if (type === 'root' || id === 'GA.root' || id === 'MD.root') return 'root';
+    if (type === 'root' || id.endsWith('.root')) return 'root';
     if (id.startsWith('MD.digit.') || type === 'digit_class') return 'positive';
     if (id.includes('.boundary.') || type === 'boundary') return 'boundary';
     if (id.includes('.exception.') || type === 'exception') return 'exception';
@@ -165,7 +167,8 @@
   }
 
   function kindLabel(kind) {
-    if (kind === 'positive') return isMnistDemo() ? 'digit' : 'positive';
+    if (kind === 'root') return 'main question';
+    if (kind === 'positive') return isMnistDemo() ? 'digit' : 'rule';
     return kind;
   }
 
@@ -186,8 +189,7 @@
   function linkClass(edge) {
     const type = String(edge.type || edge.edge_type || '').toLowerCase();
     if (type === 'confused_with') return 'confused-with';
-    if (edge.sourceId === 'GA.root' || edge.targetId === 'GA.root') return 'root-link';
-    if (edge.sourceId === 'MD.root' || edge.targetId === 'MD.root') return 'root-link';
+    if ([edge.sourceId, edge.targetId].some(id => String(id).endsWith('.root'))) return 'root-link';
     return familyOf(edge.sourceId) === familyOf(edge.targetId) ? 'same-family' : 'cross-family';
   }
 
@@ -201,7 +203,7 @@
 
   function nodeLabel(node) {
     if (isMnistDemo()) {
-      if (node.id === 'MD.root') return 'Prompt root';
+      if (node.id === 'MD.root') return isLearned(currentPayload) ? node.title : 'Prompt root';
       if (node.digit) return String(node.digit);
       const digit = /^MD\.digit\.(\d)$/.exec(String(node.id || ''));
       if (digit) return digit[1];
@@ -223,10 +225,6 @@
       cur = cur.parent && cur.parent !== cur.id ? byId.get(cur.parent) : null;
     }
     return path.reverse();
-  }
-
-  function promptVersionLabel(version = currentVersion) {
-    return `Policy graph ${version || 'v_n'}`;
   }
 
   function truncate(text, max = 26) {
@@ -286,10 +284,39 @@
       updatePlayButton();
       return;
     }
-    select.innerHTML = list.map(version => rushApiOptionHtml(version, version, version === selected)).join('');
+    // The archive has a picker of its own graphs. Elsewhere the experiment sets the graph.
+    select.innerHTML = list.filter(version => version === selected || version === 'v0.0' || isOld(version) === window.rushArchive)
+      .map(version => rushApiOptionHtml(version, versionName(version), version === selected)).join('');
     select.value = selected || list[list.length - 1];
     updateVersionStepper(select.value);
     updatePlayButton();
+  }
+
+  // The versions on show are the run's own: what it began with, then each change it kept. The
+  // policy it began with is in the path of every run, so it keeps the path it was reached from.
+  let path = [];
+  function versionsWith(version) {
+    const run = made[version]?.run;
+    if (run) {
+      const kept = Object.keys(made).filter(other => made[other].run === run).sort((a, b) => made[a].change - made[b].change);
+      path = [made[version].from, ...kept].filter(other => availableVersions.includes(other));
+    } else if (!path.includes(version)) {
+      path = lineageFor(version)?.versions || [version];
+    }
+    return path;
+  }
+
+  const isOld = version => (made[version] ? window.rushIsArchived(made[version].run) : version !== 'v0.0');
+  // A graph is named by how far its run had come, and in the archive also by the run's date.
+  function versionName(version) {
+    const { run, change, of } = made[version] || {};
+    if (!change) {
+      const [, draft] = /^v0\.(\d+)$/.exec(version || '') || [];
+      return draft === '0' ? 'The simple question' : draft ? `Rules written by hand${draft === '1' ? '' : `, draft ${draft}`}` : 'A graph without a run record';
+    }
+    if (!isOld(version)) return `Rule ${change} of ${of}`;
+    const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(run).map(Number);
+    return `${new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · change ${change} of ${of}`;
   }
 
   function setupVersionStepper() {
@@ -326,17 +353,11 @@
     if (!button) return;
     const list = playList();
     const many = list.length > 1;
-    const run = lineageFor(qs('#policyGraphVersion')?.value || currentVersion);
     button.disabled = !many;
     button.setAttribute('aria-pressed', String(play.on));
     button.innerHTML = play.on ? `${ICONS.pause}<span>Pause</span>` : `${ICONS.play}<span>Play</span>`;
-    button.title = play.on ? 'Pause'
-      : run && many ? `Play how run #${run.run} grew the policy: ${list.join(', ')}`
-      : run ? `Run #${run.run} kept no edit, so its policy stayed at ${list[0]}. Pick another version to step through them all.`
-      : (many ? 'Step through every policy version from the first' : 'Playback needs at least two policy versions');
-    button.setAttribute('aria-label', play.on ? 'Pause the playback of policy versions'
-      : run && many ? `Play how run #${run.run} grew the policy, ${list.length} versions`
-      : run ? `Play: run #${run.run} kept no edit` : 'Play the policy versions in order');
+    button.title = play.on ? 'Pause' : many ? 'See the graph grow, one rule at a time' : 'This graph never grew';
+    button.setAttribute('aria-label', button.title);
   }
 
   function pickVersion(version) {
@@ -391,10 +412,11 @@
     const select = qs('#policyGraphVersion');
     if (!select || !availableVersions.length) return;
     const current = select.value || currentVersion || availableVersions[availableVersions.length - 1];
-    const index = Math.max(0, availableVersions.indexOf(current));
+    const list = versionsWith(current);
+    const index = Math.max(0, list.indexOf(current));
     const nextIndex = index + delta;
-    if (nextIndex < 0 || nextIndex >= availableVersions.length) return;
-    select.value = availableVersions[nextIndex];
+    if (nextIndex < 0 || nextIndex >= list.length) return;
+    select.value = list[nextIndex];
     select.dispatchEvent(new Event('change', { bubbles: true }));
     updateVersionStepper(select.value);
   }
@@ -406,38 +428,22 @@
     const prev = qs('#policyGraphPrevVersion');
     const next = qs('#policyGraphNextVersion');
     const note = qs('#policyGraphNextNote');
-    const list = availableVersions.filter(Boolean);
-    const current = selected || qs('#policyGraphVersion')?.value || currentVersion || list[list.length - 1] || '';
+    const current = selected || qs('#policyGraphVersion')?.value || currentVersion || availableVersions[availableVersions.length - 1] || '';
+    const list = versionsWith(current);
     const index = list.indexOf(current);
     const hasPrevious = index > 0;
     const hasNext = index >= 0 && index < list.length - 1;
     if (prev) {
       prev.disabled = !hasPrevious;
-      prev.title = hasPrevious ? `Previous: ${list[index - 1]}` : '';
-      prev.setAttribute('aria-label', hasPrevious ? `Load policy version ${list[index - 1]}` : 'No earlier policy version');
+      prev.title = hasPrevious ? `Back to: ${versionName(list[index - 1])}` : '';
+      prev.setAttribute('aria-label', prev.title || 'This is the start');
     }
     if (next) {
       next.disabled = !hasNext;
-      next.title = hasNext ? `Next: ${list[index + 1]}` : '';
-      next.setAttribute('aria-label', hasNext ? `Load policy version ${list[index + 1]}` : 'Accept a proposal to create the next policy version');
+      next.title = hasNext ? `On to: ${versionName(list[index + 1])}` : '';
+      next.setAttribute('aria-label', next.title || 'This is the end');
     }
-    if (note) {
-      // Two parts, so a tight header can show the place alone. The rest is also the Next
-      // button's tooltip and accessible name.
-      const place = index >= 0 && list.length > 1 ? `Version ${index + 1} of ${list.length}` : '';
-      const rest = hasNext ? `Next: ${list[index + 1]}.` : 'Accept a proposal to create the next version.';
-      note.replaceChildren();
-      if (place) {
-        const where = document.createElement('span');
-        where.className = 'policy-graph-place';
-        where.textContent = place;
-        note.append(where);
-      }
-      const more = document.createElement('span');
-      more.className = 'policy-graph-next-hint';
-      more.textContent = place ? `. ${rest}` : rest;
-      note.append(more);
-    }
+    if (note) note.innerHTML = `<span class="policy-graph-place">${esc(current ? versionName(current) : '')}</span>`;
   }
 
   async function loadPolicyVersionsForArea() {
@@ -450,6 +456,7 @@
       const payload = await rushApiGetJson(`/api/policy/versions?area=${encodeURIComponent(area)}`);
       const versions = Array.isArray(payload.versions) ? payload.versions : [];
       const current = payload.current || versions[versions.length - 1]?.version || versions[versions.length - 1] || fallbackVersion;
+      made = payload.made_by || {};
       return { versions: versions.length ? versions : [fallbackVersion], current };
     } catch (error) {
       return { versions: [fallbackVersion], current: fallbackVersion };
@@ -588,14 +595,48 @@
     return `/policy-graph/${encodeURIComponent(policyGraphArea())}/${encodeURIComponent(version)}/${encodeURIComponent(node.id)}.md`;
   }
 
+  // A learned graph holds a question and a few rules. It shows the words themselves, with no node to
+  // look up first. The large graphs written by hand keep the search, the legend and the panel's details.
+  const NAMED = 3;
+  const isLearned = payload => {
+    const nodes = payload?.nodes || [];
+    return nodes.length > 0 && nodes.every(node => nodeKind(node) === 'root' || /\.learned\./.test(node.id));
+  };
+  const markdownPath = (id, version = currentVersion || currentPayload?.version || policyGraphVersion()) => (demoUsesLocalPolicyGraph()
+    ? `${localPolicyBase()}/${encodeURIComponent(id)}.md`
+    : `/policy-graph/${encodeURIComponent(policyGraphArea())}/${encodeURIComponent(version)}/${encodeURIComponent(id)}.md`);
+  function rulesHtml() {
+    const nodes = currentPayload.nodes;
+    const root = nodes.find(node => node.id === policyGraphRootId());
+    const rules = nodes.filter(node => node !== root);
+    const fresh = growth.get(currentPayload.version)?.added || new Set();
+    return `<div class="policy-rules">
+        <h3>What the judges read</h3>
+        ${root ? `<p class="policy-rules-question">${esc(root.title)}</p>` : ''}
+        ${rules.length ? `<ol>${rules.map(node => `<li><button type="button" data-node-id="${esc(node.id)}">${esc(node.title || node.id)}</button>${
+          rules.length > 1 && fresh.has(node.id) ? '<span class="ui-chip ui-chip--good">newest</span>' : ''}<p data-rule-words="${esc(node.id)}"></p></li>`).join('')}</ol>` : '<p class="muted">No rules yet. The judges get only this question.</p>'}
+      </div>`;
+  }
+  async function fillRules(panel) {
+    const payload = currentPayload;
+    await Promise.all([...panel.querySelectorAll('[data-rule-words]')].map(async (slot) => {
+      const node = payload.nodes.find(item => item.id === slot.dataset.ruleWords);
+      try {
+        if (typeof node.markdown !== 'string') node.markdown = await (await fetchNoStore(markdownPath(node.id, payload.version))).text();
+        slot.textContent = stripFrontmatter(node.markdown).split('\n').filter(line => line.trim() && !line.startsWith('#')).join(' ');
+      } catch (error) { slot.remove(); }
+    }));
+  }
+
   function panelHint() {
+    if (isLearned(currentPayload)) return rulesHtml();
     const rootId = policyGraphRootId();
     const hasRoot = (currentPayload?.nodes || []).some(node => node.id === rootId);
     return `<div class="policy-panel-empty">
         <span class="policy-panel-empty-mark">${ICONS.graph}</span>
-        <h3>Guideline details</h3>
-        <p class="muted">Select a node or search for a guideline to read its rule, its source and its parent.</p>
-        ${hasRoot ? `<button type="button" class="policy-panel-start" data-node-id="${esc(rootId)}">Open the root guideline</button>` : ''}
+        <h3>Read a rule</h3>
+        <p class="muted">Select one in the graph, or search for it, to read it in full.</p>
+        ${hasRoot ? `<button type="button" class="policy-panel-start" data-node-id="${esc(rootId)}">Open the main question</button>` : ''}
       </div>`;
   }
 
@@ -624,6 +665,7 @@
   function panelShell(node, markdownHtml = '<p class="muted">Loading the guideline text…</p>') {
     const nodes = currentPayload?.nodes || [];
     const kind = nodeKind(node);
+    const small = isLearned(currentPayload);
     const lineage = lineagePath(node.id, nodes);
     const crumbs = lineage.length > 1
       ? `<nav class="policy-crumbs" aria-label="Lineage to policy root">${lineage.map((n, i) =>
@@ -642,26 +684,26 @@
       : '';
     const drawn = view?.model?.nodes.find(item => item.id === node.id);
     const newChip = drawn?.isNew && view?.model?.baseline
-      ? `<span class="ui-chip ui-chip--good ui-chip--dot">New since ${esc(view.model.baseline)}</span>`
+      ? '<span class="ui-chip ui-chip--good ui-chip--dot">Newest change</span>'
       : '';
     return `<header class="policy-panel-head">
         <div class="policy-panel-topline">
-          <span class="policy-node-kicker kind-${kind}">${esc(node.id)}</span>
+          <span class="policy-node-kicker kind-${kind}">${small ? (kind === 'root' ? 'The question' : `Rule ${esc(drawn?.key || '')}`) : esc(node.id)}</span>
           <button id="policyGraphClear" type="button" aria-label="Clear selection and return to full graph">${ICONS.close}<span>Clear selection</span></button>
         </div>
         <h3>${esc(node.title || node.id)}</h3>
-        ${crumbs}
+        ${small ? '' : crumbs}
       </header>
       <dl class="policy-node-meta">
-        <div><dt>Type</dt><dd><span class="policy-kind-chip kind-${kind}"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${shapePath(kind, 7)}"/></svg>${esc(node.node_type || 'unknown')}</span>${newChip}</dd></div>
+        ${small ? newChip && `<div>${newChip}</div>` : `<div><dt>Type</dt><dd><span class="policy-kind-chip kind-${kind}"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${shapePath(kind, 7)}"/></svg>${esc(node.node_type || 'unknown')}</span>${newChip}</dd></div>
         <div><dt>Polarity</dt><dd>${polarityChip(node.polarity)}</dd></div>
         <div class="wide"><dt>Parent</dt><dd class="policy-chip-row">${parent ? nodeChip(parent) : esc(node.parent || '—')}</dd></div>
-        ${linkedGroups(node)}
+        ${linkedGroups(node)}`}
         ${healthRow}
       </dl>
       <div id="policyNodeRecord" class="policy-node-record"></div>
       <div id="policyNodeMarkdown" class="policy-node-markdown">${markdownHtml}</div>
-      <p class="policy-node-file">Source: <a href="${esc(sourceHref(node))}" target="_blank" rel="noopener"><code>${esc(node.id)}.md</code></a> in the versioned policy folder.</p>`;
+      <p class="policy-node-file">Source: <a href="${esc(sourceHref(node))}" target="_blank" rel="noopener"><code>${esc(node.id)}.md</code></a></p>`;
   }
 
   function renderGuideline(node) {
@@ -691,13 +733,9 @@
     if (hasMarkdown || localMarkdownMissing) return;
 
     try {
-      const version = currentVersion || currentPayload?.version || policyGraphVersion();
       // Local-file demos (mnist) load static Markdown from the repo; GenAI keeps
       // the /policy-graph/... HTTP path served by the local API server.
-      const path = demoUsesLocalPolicyGraph()
-        ? `${localPolicyBase()}/${encodeURIComponent(node.id)}.md`
-        : `/policy-graph/${encodeURIComponent(policyGraphArea())}/${encodeURIComponent(version)}/${encodeURIComponent(node.id)}.md`;
-      const response = await fetchNoStore(path);
+      const response = await fetchNoStore(markdownPath(node.id));
       if (!response.ok) throw new Error(`Markdown not found (${response.status})`);
       const markdown = await response.text();
       node.markdown = markdown;
@@ -747,9 +785,9 @@
     const keys = new Map();
     let nextKey = 1;
     nodes.forEach(d => {
-      if (d.id === policyGraphRootId()) keys.set(d.id, 'R');
+      if (d.id === policyGraphRootId()) keys.set(d.id, isLearned({ nodes }) ? 'Q' : 'R');
       else if (isDigitNode(d)) keys.set(d.id, nodeLabel(d));
-      else keys.set(d.id, (isMnistDemo() ? 'B' : '') + nextKey++);
+      else keys.set(d.id, (/^MD\.(?!learned\.)/.test(d.id) ? 'B' : '') + nextKey++);
     });
     return keys;
   }
@@ -759,6 +797,13 @@
   }
 
   function baselineFor(version) {
+    // A version that a run made is compared with the one before it in that run. The number before it
+    // can belong to another run.
+    if (made[version]) {
+      const list = versionsWith(version), before = list[list.indexOf(version) - 1];
+      const memo = versionMemo.get(memoKey(before));
+      return memo ? { version: before, ...memo } : null;
+    }
     const index = availableVersions.indexOf(version);
     for (let i = index - 1; i >= 0; i -= 1) {
       const memo = versionMemo.get(memoKey(availableVersions[i]));
@@ -768,7 +813,8 @@
   }
 
   function buildModel(payload, width) {
-    const compact = width < COMPACT_BELOW;
+    // A phone has room for the names of two learned rules. More get the numbers of the list below.
+    const compact = width < COMPACT_BELOW && !(isLearned(payload) && payload.nodes.length <= NAMED);
     const source = Array.isArray(payload.nodes) ? payload.nodes : [];
     const keys = nodeKeys(source);
     const seen = new Set();
@@ -956,7 +1002,7 @@
     nodes.forEach(node => {
       const inside = compact || node.digit;
       node.inside = inside ? String(node.key) : '';
-      node.lines = inside ? [] : wrapLabel(node.label, 21, 4);
+      node.lines = inside ? [] : wrapLabel(node.label, 21, node.id === rootId ? 6 : 4);
       // Labels inside the rings sit on a plate, because links run behind them.
       node.plate = !inside && (node.id === rootId || inner.has(node.id));
       if (node.id === rootId) node.r = compact ? 19 : 18;
@@ -1162,10 +1208,10 @@
         <div class="policy-graph-stage">
           <div class="policy-graph-tools">
             <div class="policy-graph-find">
-              <label class="policy-graph-search" for="policyGraphSearch">${ICONS.search}<span class="ui-sr">Search the guidelines</span>
-                <input type="search" id="policyGraphSearch" placeholder="Search guidelines" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-describedby="policyGraphSearchCount">
+              <label class="policy-graph-search" for="policyGraphSearch">${ICONS.search}<span class="ui-sr">Search the rules</span>
+                <input type="search" id="policyGraphSearch" placeholder="Search the rules" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-describedby="policyGraphSearchCount">
               </label>
-              <select id="policyNodePicker" aria-label="Choose a guideline" aria-controls="policyGraphPanel"></select>
+              <select id="policyNodePicker" aria-label="Choose a rule" aria-controls="policyGraphPanel"></select>
             </div>
             <div class="policy-graph-zoom" role="group" aria-label="Graph zoom">
               <button type="button" data-scale="0.75" aria-label="Zoom out" title="Zoom out">${ICONS.minus}</button>
@@ -1189,6 +1235,7 @@
           <aside id="policyGraphPanel" class="policy-graph-panel" aria-live="polite"></aside>
         </div>
       </div>`;
+    if (graphOrigin) wrap.querySelector('.policy-graph-key').before(graphOrigin);
     const svgNode = wrap.querySelector('#policyGraphSvg');
     const svg = d3.select(svgNode);
     const viewport = svg.append('g').attr('class', 'policy-graph-viewport');
@@ -1380,14 +1427,16 @@
 
   function updateChrome(payload, model) {
     const v = view;
-    qs('#policyGraphTitle').textContent = payload.title || promptVersionLabel();
+    // A guideline title can still contain its seed version after several edits.
+    qs('#policyGraphTitle').textContent = { MNIST_Digits: 'MNIST digit rules', Flagged_Digits: 'Rules for flagging digits' }[policyGraphArea()] || 'GenAI image rules';
     // The hint about node keys only applies where the nodes show keys instead of titles.
     qs('#policyGraphBlurb').textContent = model.compact
-      ? 'Select a node to read its guideline. The node labels match the list. R marks the root.'
+      ? (isMnistDemo() ? 'Tap a digit to read its rule. R opens the main rule.'
+         : 'Tap a node to read its rule. R opens the main rule.')
       : 'Select a node to trace its connections and read the guideline.';
-    v.svg.attr('aria-label', `Policy graph ${payload.version || ''}`.trim());
+    v.svg.attr('aria-label', `Policy graph: ${versionName(payload.version)}`);
 
-    const options = `<option value="">Choose a guideline</option>${model.nodes.map(node =>
+    const options = `<option value="">Choose a rule</option>${model.nodes.map(node =>
       `<option value="${esc(node.id)}">${esc(node.key)} · ${esc(node.title)}</option>`).join('')}`;
     if (v.pickerHtml !== options) {
       v.picker.innerHTML = options;
@@ -1413,10 +1462,12 @@
     const lineItems = LINK_KINDS.filter(([kind]) => lineKinds.has(kind)).map(([kind, label]) =>
       `<button type="button" class="policy-legend-item" data-legend-link="${kind}" aria-pressed="${!v.hiddenLinks.has(kind)}" title="Show or hide links ${esc(label)}"><svg class="policy-legend-stroke" viewBox="0 0 30 8" aria-hidden="true"><path class="policy-link ${kind}" d="M1,4H29"/></svg>${esc(label)}</button>`).join('');
     const newItem = model.baseline
-      ? `<button type="button" class="policy-legend-item is-new is-solo" data-legend-new aria-pressed="${v.newOnly}" title="Dim everything that was already in ${esc(model.baseline)}"><i aria-hidden="true"></i>new since ${esc(model.baseline)}</button>`
+      ? `<button type="button" class="policy-legend-item is-new is-solo" data-legend-new aria-pressed="${v.newOnly}" title="Dim everything that was there before"><i aria-hidden="true"></i>new here</button>`
       : '';
     const filtered = v.hiddenKinds.size || v.hiddenLinks.size || v.newOnly;
-    const legend = `${growthLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
+    const small = isLearned(payload);
+    v.wrap.classList.toggle('is-small', small);
+    const legend = small ? growthLegend(model) : `${growthLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
       ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}
       ${filtered ? '<button type="button" class="policy-legend-reset" data-legend-reset>Show everything</button>' : ''}`;
     if (v.legendHtml !== legend) {
@@ -1438,7 +1489,7 @@
       edited ? `<span class="policy-legend-item is-grown is-grown-edited"><i aria-hidden="true"></i>${edited} edited</span>` : '',
       removed ? `<span class="policy-legend-item is-grown is-grown-removed" title="${esc(g.removed.join(', '))}"><i aria-hidden="true"></i>${removed} removed</span>` : ''
     ].join('');
-    return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Iteration ${esc(g.k)}${g.run ? ` of run #${esc(g.run)}` : ''}</span>${parts || '<span class="policy-legend-item">no guideline changed</span>'}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the audit trail of the iteration that made ${esc(g.version)}: the images, votes, edit and gate decision">Trace this change \u2192</button></div>`;
+    return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Iteration ${esc(g.k)}</span>${parts}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the images, votes, edit and checks behind this change">Trace this change \u2192</button></div>`;
   }
 
   function setGrowth(map, path = null) {
@@ -1457,7 +1508,7 @@
 
   function playList() {
     const select = qs('#policyGraphVersion');
-    return lineageFor(select?.value || currentVersion)?.versions || availableVersions.filter(Boolean);
+    return lineageFor(select?.value || currentVersion)?.versions || versionsWith(select?.value || currentVersion);
   }
 
   function nodeAria(node, model) {
@@ -1971,6 +2022,7 @@
     if (!node) {
       if (panel) {
         panel.innerHTML = panelHint();
+        fillRules(panel);
         delete panel.dataset.nodeId;
       }
       return;
@@ -2030,6 +2082,7 @@
     get version() { return currentVersion; },
     get focus() { return currentFocus; },
     get versions() { return availableVersions.slice(); },
+    versionName,
     get view() { return view; },
     area: policyGraphArea,
     offline: demoUsesLocalPolicyGraph,
@@ -2203,8 +2256,8 @@
 
   // Off by default: see PREFETCH_BASELINE at the top of this file.
   async function prefetchBaseline(version) {
-    const index = availableVersions.indexOf(version);
-    const previous = index > 0 ? availableVersions[index - 1] : '';
+    const list = versionsWith(version);
+    const previous = list[list.indexOf(version) - 1] || '';
     if (!previous || versionMemo.has(memoKey(previous)) || !window.RUSH_API?.available) return;
     try {
       const params = new URLSearchParams({ version: previous, area: policyGraphArea() });
@@ -2261,7 +2314,13 @@
       // A reply for another area or version is refused, so the map never shows one policy under another's name.
       const area = policyGraphArea();
       if (payload.area && payload.area !== area) throw new Error(`The server answered with the ${payload.area} policy, not ${area}.`);
-      if (version && payload.version && payload.version !== version) throw new Error(`The server answered with ${payload.version}, not ${version}.`);
+      if (version && payload.version && payload.version !== version) throw new Error('The server answered with another graph.');
+      // A run that is still learning can keep a rule after the list was read.
+      if (!made[payload.version] && !/^v0\./.test(payload.version || 'v0.')) await loadPolicyVersionsForArea();
+      // The file of the main question has a short title. A learned graph shows what judges are asked.
+      const root = isLearned(payload) && payload.nodes.find(node => node.id === policyGraphRootId());
+      if (root) root.title = await window.rushStudyFormat.simpleQuestion(area) || root.title;
+      if (token !== loadToken) return;
       backfillParentEdges(payload);
       currentVersion = payload.version || version;
       populateVersions(payload.available_versions || window.RUSH_API?.catalog?.policyVersions || [currentVersion], payload.version || currentVersion);
@@ -2303,34 +2362,28 @@
       return;
     }
     const versionPayload = await loadPolicyVersionsForArea();
+    // It opens on the last graph of the experiment on show (lab-experiments.js), or of the newest run in the archive.
+    const chosen = await window.rushLabExperiment;
+    const lastOf = run => Object.keys(made).filter(version => made[version].run === run).sort((a, b) => made[a].change - made[b].change).at(-1);
+    const newestRun = [...new Set(Object.values(made).map(({ run }) => run))].filter(run => window.rushIsArchived(run) === window.rushArchive).sort().at(-1);
+    const opensOn = lastOf(window.rushArchive ? newestRun : chosen?.graph) || (window.rushArchive ? 'v0.1' : 'v0.0');
     // The field starts empty, so a value here was set while the list loaded: the picked run's
-    // version (the Run page follows it). Keep it, or the graph opens on the newest version
-    // while the run's ledger names an older one.
+    // version (the Run page follows it). Keep it, or the graph opens on another version than the
+    // run's ledger names.
     const early = qs('#policyGraphVersion')?.value || '';
-    catalogLatest = catalogLatest || versionPayload.current || '';
-    populateVersions(versionPayload.versions, early || versionPayload.current);
+    availableVersions = versionPayload.versions.map(version => version?.version || version);
+    populateVersions(versionPayload.versions, early || (availableVersions.includes(opensOn) ? opensOn : versionPayload.current));
     if (window.RUSH_API?.catalog) {
       window.RUSH_API.catalog.policyVersions = versionPayload.versions;
       window.RUSH_API.catalog.currentPolicyVersion = versionPayload.current;
     }
-    const selected = qs('#policyGraphVersion')?.value || versionPayload.current || '';
+    const selected = qs('#policyGraphVersion')?.value || '';
     qs('#policyGraphVersion')?.addEventListener('change', event => loadGraph(event.target.value));
     await loadGraph(selected);
   }
 
   setupVersionStepper();
   rushApiOnReady(initPolicyGraph);
-  window.addEventListener('rush-api-catalog', event => {
-    const versions = event.detail?.policyVersions || [];
-    const latestItem = versions[versions.length - 1];
-    const latest = event.detail?.currentPolicyVersion || latestItem?.version || latestItem || '';
-    // Move to a new newest version only from the newest one, or from nothing. A version picked
-    // on purpose (a run's version, a ledger link, the field) stays on show.
-    const shown = qs('#policyGraphVersion')?.value || currentVersion || '';
-    const onNewest = !shown || shown === catalogLatest;
-    if (latest) catalogLatest = latest;
-    if (latest && latest !== currentVersion && onNewest) loadGraph(latest);
-  });
   window.addEventListener('rush-policy-accepted', event => {
     const files = [
       ...(Array.isArray(event.detail?.files_added) ? event.detail.files_added : []),

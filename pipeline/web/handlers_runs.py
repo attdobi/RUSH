@@ -11,6 +11,7 @@ plumbing per slice; per-feature handlers stay in their own modules.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import traceback
 from pathlib import Path
@@ -19,10 +20,11 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from pipeline.thumbnails import thumbnail_rel_path_for_source, validate_source_repo_path
 
-from . import handlers_dq, handlers_experiment, handlers_policy, handlers_tree
+from . import handlers_dq, handlers_experiment, handlers_policy, handlers_tree, studies
 from ._safety import (
     APIError,
     read_json_body,
+    require_launch_code,
     validate_cascade_payload,
     validate_experiment_payload,
     validate_start_payload,
@@ -64,10 +66,9 @@ def public_text(handler, text: str) -> str:
     ``<repo>`` and the home folder ``~``.
     """
     for folder, stand_in in _host_folders(handler):
-        text = text.replace(folder, stand_in)
-        escaped = json.dumps(folder)[1:-1]
-        if escaped != folder:
-            text = text.replace(escaped, stand_in)
+        # "RUSH" is no part of its neighbor "RUSH-ui", which the home folder's turn covers.
+        for form in {folder, json.dumps(folder)[1:-1]}:
+            text = re.sub(re.escape(form) + r"(?![\w-])", stand_in, text)
     return text
 
 
@@ -101,17 +102,33 @@ def _redirect(handler, location: str) -> None:
     handler.end_headers()
 
 
+def _judge_text(policy: str, area: str) -> str:
+    """Everything a judge reads beside the images when a run grows its graph from ``v0.0``."""
+    from pipeline.providers import kg_label
+
+    rules_only = {"Generative_AI": kg_label.empty_start_prompt, "MNIST_Digits": kg_label.mnist_start_prompt,
+                  "Flagged_Digits": kg_label.flag_start_prompt}
+    try:
+        rules_only[area](policy)
+    except (KeyError, ValueError) as exc:
+        raise APIError(404, "not_found", "the judges of this version read its files") from exc
+    system, question = kg_label.brief_prompt(policy, area=area)
+    return f"Instructions\n\n{system}\n\nQuestion\n\n{question}\n"
+
+
 def handle_policy_render(handler) -> None:
     """Serve a policy bundle render as browsable plain text.
 
-    ``?area=<area>&version=<vX.Y>&render=full|compressed`` — the compressed
+    ``?area=<area>&version=<vX.Y>&render=full|compressed|judge`` — the compressed
     render IS the artifact a small production judge labels under (the
     deterministic structural digest), so the SME must be able to read exactly
-    what shipped. A size header line makes the prompt-mass comparison
-    one-glance.
+    what shipped. ``judge`` is the whole text a judge gets in a run that starts
+    from the question alone. A size header line makes the prompt-mass
+    comparison one-glance.
     """
     import re as _re
 
+    from pipeline.policy_diff import _version_dir
     from pipeline.policy_iterator import load_policy_markdown
     from pipeline.policy_render import compress_policy_markdown
     from pipeline.web.demo_area import normalize_policy_area
@@ -125,13 +142,15 @@ def handle_policy_render(handler) -> None:
     if not _re.fullmatch(r"v[0-9][\w.\-]*", version):
         raise APIError(400, "bad_request", f"invalid policy version: {version!r}")
     render = (query.get("render") or ["compressed"])[0].strip() or "compressed"
-    if render not in {"full", "compressed"}:
-        raise APIError(400, "bad_request", "render must be full|compressed")
-    policy_dir = handler.repo_root / "policy-graph" / area / version
-    if not policy_dir.is_dir():
-        raise APIError(404, "not_found", f"no such policy version: {area}/{version}")
+    if render not in {"full", "compressed", "judge"}:
+        raise APIError(400, "bad_request", "render must be full|compressed|judge")
+    try:
+        policy_dir = _version_dir(handler.repo_root, version, area)
+    except (FileNotFoundError, ValueError) as exc:
+        raise APIError(404, "not_found", f"no such policy version: {area}/{version}") from exc
     full = load_policy_markdown(policy_dir)
-    text = compress_policy_markdown(full) if render == "compressed" else full
+    text = {"full": lambda policy: policy, "compressed": compress_policy_markdown,
+            "judge": lambda policy: _judge_text(policy, area)}[render](full)
     header = (
         f"# {area} {version} — {render} render · {len(text)} chars "
         f"(~{len(text) // 4} tokens)"
@@ -183,6 +202,18 @@ def _filter_runs_for_query(
 def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
     path = urlsplit(handler.path).path.rstrip("/") or "/"
     try:
+        # Every POST writes or spends, so all of them need the launch code. One
+        # check ahead of the routes means a new route cannot miss it.
+        body_in: dict[str, Any] = {}
+        if method == "POST":
+            body_in = read_json_body(handler)
+            require_launch_code(body_in)
+
+        if method == "GET" and path == "/api/training-traces":
+            from . import training_traces
+            training_traces.serve(handler)
+            return
+
         if method == "GET" and path == "/api/health":
             send_json(
                 handler,
@@ -220,7 +251,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
 
         if method == "POST" and path == "/api/runs/start":
-            payload = validate_start_payload(read_json_body(handler))
+            payload = validate_start_payload(body_in)
             state = registry.start_job(payload)
             run_token = state["job_id"]
             send_json(
@@ -236,7 +267,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
 
         if method == "POST" and path == "/api/runs/start-cascade":
-            payload = validate_cascade_payload(read_json_body(handler))
+            payload = validate_cascade_payload(body_in)
             state = registry.start_cascade_job(payload)
             run_token = state["job_id"]
             send_json(
@@ -266,7 +297,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
         if method == "POST" and path == "/api/genai/splits/mint":
             status, body = handlers_experiment.handle_mint_splits(
-                handler.repo_root, read_json_body(handler), registry
+                handler.repo_root, body_in, registry
             )
             send_json(handler, status, body)
             return
@@ -279,12 +310,12 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
         if method == "POST" and path == "/api/adjudication/review":
             status, body = handlers_experiment.handle_adjudication_review(
-                handler.repo_root, read_json_body(handler)
+                handler.repo_root, body_in
             )
             send_json(handler, status, body)
             return
         if method == "POST" and path == "/api/experiments/start":
-            payload = validate_experiment_payload(read_json_body(handler))
+            payload = validate_experiment_payload(body_in)
             state = registry.start_experiment_job(payload)
             job_token = state["job_id"]
             send_json(
@@ -298,6 +329,23 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                     "log_url": f"/api/runs/{job_token}/log",
                 },
             )
+            return
+        if method == "GET" and path == "/api/studies":
+            send_json(handler, 200, studies.overview(handler.repo_root, registry))
+            return
+        if method == "GET" and path == "/api/spending":
+            send_json(handler, 200, studies.all_time(handler.repo_root, handler.web_root))
+            return
+        if method == "GET" and path.startswith("/api/studies/readings/"):
+            send_json(handler, 200, studies.reading(handler.repo_root, path.rsplit("/", 1)[1]))
+            return
+        if method == "POST" and path == "/api/studies/start":
+            job_token = studies.start(body_in, registry)["job_id"]
+            send_json(handler, 202, {
+                "run_id": job_token, "job_id": job_token, "kind": "study",
+                "status_url": f"/api/runs/{job_token}/status",
+                "log_url": f"/api/runs/{job_token}/log",
+            })
             return
         # ----- decision-tree runs (read-only) -------------------------------
         if method == "GET" and path == "/api/tree-forests":
@@ -316,6 +364,13 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             send_json(handler, status, body)
             return
         tree_parts = path.split("/")
+        if method == "GET" and len(tree_parts) == 6 and tree_parts[:3] == ["", "api", "tree-experiments"] \
+                and tree_parts[4] == "images":
+            status, body = handlers_tree.handle_get_tree_images(
+                handler.repo_root, tree_parts[3], tree_parts[5]
+            )
+            send_json(handler, status, body)
+            return
         if (
             method == "GET"
             and len(tree_parts) == 4
@@ -338,7 +393,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                 return
             if method == "POST" and len(exp_parts) == 5 and exp_parts[4] == "review":
                 status, body = handlers_experiment.handle_gate_review(
-                    handler.repo_root, experiment_id, read_json_body(handler)
+                    handler.repo_root, experiment_id, body_in
                 )
                 send_json(handler, status, body)
                 return
@@ -408,7 +463,6 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             return
         if method == "POST" and path == "/api/policy/propose-diff":
             query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)
-            body_in = read_json_body(handler) or {}
             async_value = (query.get("async") or [body_in.get("async", "")])[0]
             async_requested = str(async_value).lower() in {"1", "true", "yes"}
             status, body = handlers_policy.handle_propose_diff(
@@ -417,21 +471,18 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             send_json(handler, status, body)
             return
         if method == "POST" and path == "/api/policy/cold-start":
-            body_in = read_json_body(handler) or {}
             status, body = handlers_policy.handle_cold_start(
                 handler.repo_root, body_in
             )
             send_json(handler, status, body)
             return
         if method == "POST" and path == "/api/policy/grow-batch":
-            body_in = read_json_body(handler) or {}
             status, body = handlers_policy.handle_grow_batch(
                 handler.repo_root, body_in
             )
             send_json(handler, status, body)
             return
         if method == "POST" and path == "/api/policy/build-pdf":
-            body_in = read_json_body(handler) or {}
             status, body = handlers_policy.handle_build_pdf(
                 handler.repo_root, body_in
             )

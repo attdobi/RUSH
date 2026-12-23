@@ -302,10 +302,30 @@ def save_split_plan(plan: Mapping[str, Any], path: Path | str) -> Path:
     return out
 
 
-def load_split_plan(path: Path | str, records: Sequence[Any] | None = None) -> dict[str, Any]:
+def load_split_plan(path: Path | str, records: Sequence[Any] | None = None, *,
+                    score_benchmark: bool = False) -> dict[str, Any]:
     plan = json.loads(Path(path).read_text(encoding="utf-8"))
+    if score_benchmark and plan.get("development_only"):
+        raise ValueError("Development-only plan cannot score a benchmark during growth")
     validate_split_plan(plan, records)
     return plan
+
+
+def development_batches(plan: Mapping[str, Any], *, batch_n: int, steps: int, seed: int,
+                        first_n: int | None = None) -> list[list[str]]:
+    """Partition one fixed permutation so 40-image steps pair 20-image steps.
+
+    ``first_n`` gives the first step its own number of images.
+    """
+    if not plan.get("development_only") or seed != plan["seed"]:
+        raise ValueError("Use the development plan's frozen seed")
+    ids = sorted(plan["fit_ids"])
+    first = batch_n if first_n is None else first_n
+    if min(batch_n, first, steps) <= 0 or first + batch_n * (steps - 1) > len(ids):
+        raise ValueError("Development schedule would repeat training examples")
+    random.Random(f"{seed}:fixed-training-order").shuffle(ids)
+    ends = [first + batch_n * i for i in range(steps)]
+    return [ids[start:end] for start, end in zip([0, *ends], ends)]
 
 
 def plan_summary(plan: Mapping[str, Any]) -> dict[str, Any]:
@@ -316,6 +336,7 @@ def plan_summary(plan: Mapping[str, Any]) -> dict[str, Any]:
         "seed": plan.get("seed"),
         "pool_split": plan.get("pool_split"),
         "validation_split": plan.get("validation_split"),
+        **({"development_only": True} if plan.get("development_only") else {}),
         "fit_n": len(plan.get("fit_ids") or []),
         "gate_n": len(plan.get("gate_ids") or []),
         "validation_n": len(plan.get("validation_ids") or []),

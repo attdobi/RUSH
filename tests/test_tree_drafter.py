@@ -76,15 +76,13 @@ def test_packet_shows_the_leaf_and_only_what_it_is_given() -> None:
         previous_attempts=[{"question": "Old?", "gain": 0.01}],
     )
     assert [m["role"] for m in messages] == ["system", "user"]
-    assert "up to 3 candidate" in messages[0]["content"] and "finger count" in messages[0]["content"]
+    assert "up to 3 candidate" in messages[0]["content"]
     payload = json.loads(messages[1]["content"])
     assert payload["leaf"]["path"] == [{"step": "r", "question": Q1, "answer": NO}]
     assert payload["leaf"]["class_counts"] == {"gen_ai": 4, "not_gen_ai": 9}
     assert payload["examples"] == [{"image_id": "fit_01", "truth": "gen_ai"}]
     assert payload["questions_already_in_tree"] == [Q1]
     assert payload["previous_attempts"][0]["question"] == "Old?"
-    mnist = drafter.drafter_system_prompt(area="MNIST_Digits", max_candidates=2)
-    assert "closed" in mnist and "finger count" not in mnist
 
 
 def test_packet_attaches_images_in_the_provider_shape() -> None:

@@ -18,6 +18,7 @@ from typing import Any
 from pipeline.policy_diff import (
     DEFAULT_POLICY_MODEL,
     DOMAIN,
+    _version_dir,
     accept_proposal,
     get_proposal,
     list_policy_versions,
@@ -28,14 +29,19 @@ from pipeline.policy_diff import (
     seed_cold_start_proposal,
 )
 from pipeline.policy_iterator import strip_leading_markers
+from pipeline.web import policy_origins
 from pipeline.web.demo_area import (
     DEFAULT_POLICY_AREA,
+    FLAG_POLICY_AREA,
+    MNIST_POLICY_AREA,
     area_from_policy_version,
     normalize_policy_area,
     policy_version_matches_area,
 )
 
 _VERSION_RE = re.compile(r"^v\d+\.\d+$")
+_AREA_NAMES = {DEFAULT_POLICY_AREA: "GenAI", MNIST_POLICY_AREA: "MNIST digit",
+               FLAG_POLICY_AREA: "hidden-rule digit"}
 
 
 def _root(repo_root: Path | str) -> Path:
@@ -417,7 +423,7 @@ def handle_policy_graph(
             return 404, {"error": f"unknown policy version: {selected}"}
 
         root = _root(repo_root)
-        source = root / "policy-graph" / domain / selected
+        source = _version_dir(root, selected, domain)
         nodes: list[dict[str, Any]] = []
         md_items: list[tuple[Path, dict[str, str], str, str]] = []
         for path in source.glob("*.md") if source.is_dir() else []:
@@ -464,7 +470,7 @@ def handle_policy_graph(
         return 200, {
             "version": selected,
             "area": domain,
-            "title": f"Cold-start {'MNIST digit' if domain == 'MNIST_Digits' else 'GenAI'} policy {selected}",
+            "title": f"Cold-start {_AREA_NAMES[domain]} policy {selected}",
             "nodes": nodes,
             "edges": _dedupe_edges(edges),
             "available_versions": versions,
@@ -478,7 +484,8 @@ def handle_policy_graph(
 def handle_policy_versions(repo_root: Path | str, area: str | None = None) -> tuple[int, dict[str, Any]]:
     try:
         domain = normalize_policy_area(area)
-        return 200, list_policy_versions(repo_root=repo_root, domain=domain)
+        return 200, {**list_policy_versions(repo_root=repo_root, domain=domain),
+                     "made_by": policy_origins.made_by(repo_root, domain)}
     except ValueError as exc:
         return _bad_request(exc)
     except Exception as exc:  # noqa: BLE001 - surface to local web UI

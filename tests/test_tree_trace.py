@@ -213,12 +213,14 @@ def test_cascade_report_picks_on_gate_and_reads_validation(tmp_path: Path) -> No
     assert report["escalation"]["validation"] == "val"
     assert out.with_suffix(".md").read_text().startswith("# Cascade")
 
-    # Without gate answers from the second source the pick says it is optimistic.
+    # Benchmark answers must never select a threshold.
     report = report_mod.build_report(
         tree_run=run, model=None,
         escalation={"kind": "runs", "source": "x", "validation": val, "gate": None},
         escalate_model="system", key="soft")
-    assert report["picked_on"].startswith("benchmark items (optimistic")
+    assert report["picked_on"] is None and report["picked"] is None
+    assert report["validation"]["at_picked"] is None
+    assert "No threshold selected" in report_mod.render_markdown(report)
 
 
 def test_second_source_alone_pays_for_ties_and_counts_them_wrong() -> None:
@@ -289,14 +291,18 @@ def test_a_probability_cut_picked_on_gate_reads_small_probabilities() -> None:
                    + [("h9", "not_gen_ai", 0.0, 0.05)])
     val = _traces([(f"v{i}", "gen_ai", 0.0, 0.04) for i in range(3)]
                   + [(f"w{i}", "not_gen_ai", 0.0, 0.0) for i in range(3)])
-    half = next(r for r in trace.probability_cut_curve(val, CLASSES, "gen_ai") if r["cut"] == 0.5)
+    half = trace.probability_cut_curve(val, CLASSES, "gen_ai", [0.5])[0]
     assert half["accuracy"] == pytest.approx(0.5)          # every image called real
     curve = trace.probability_cut_curve(gate, CLASSES, "gen_ai")
     picked = trace.pick_cut(curve)
-    assert picked["cut"] < 0.04 and picked["accuracy"] == pytest.approx(7 / 8)
-    at = next(r for r in trace.probability_cut_curve(val, CLASSES, "gen_ai")
-              if r["cut"] == picked["cut"])
-    assert at["accuracy"] == 1.0
+    assert picked["cut"] == 0.05 and picked["accuracy"] == pytest.approx(7 / 8)
+    at = trace.probability_cut_curve(val, CLASSES, "gen_ai", [picked["cut"]])[0]
+    assert at["accuracy"] == 0.5  # 0.04 on the benchmark cannot move the 0.05 cut.
+    legacy = trace.probability_cut_curve(gate, CLASSES, "gen_ai", legacy_grid=True)
+    old_cut = trace.pick_cut(legacy, legacy_grid=True)["cut"]
+    assert old_cut < 0.04
+    assert trace.probability_cut_curve(val, CLASSES, "gen_ai", [old_cut],
+                                       legacy_grid=True)[0]["accuracy"] == 1.0
     assert trace.probability_auc(val, "gen_ai") == 1.0
     assert trace.probability_auc(gate, "gen_ai") == pytest.approx((12 + 4 * 0.5) / 16)
     with pytest.raises(ValueError):
@@ -336,3 +342,67 @@ def test_cut_only_report_is_written_into_the_run_folder(tmp_path: Path) -> None:
         assert cut[block]["n"] == len(SPEC)
     assert cut["benchmark_at_cut"]["right"] >= cut["benchmark_at_half"]["right"]
     assert (run / "probability_cut.md").read_text().startswith("# Probability cut")
+
+
+def test_validation_is_the_only_source_of_cuts(tmp_path: Path) -> None:
+    from scripts import tree_cascade_report as reports
+
+    run = _write_run(tmp_path)
+    tree = _tree()
+    gate = _traces([("pos", "gen_ai", 0.0, 0.456789), ("neg", "not_gen_ai", 0.0, 0.41)])
+    bench = _traces([("a", "gen_ai", 0, 0.456789), ("b", "not_gen_ai", 0, 0.456788),
+                     ("c", "gen_ai", 0, 0.15)])
+    trace.write_traces(run / "traces" / f"gate-{tree.version}.jsonl", gate)
+    trace.write_traces(run / "traces" / f"validation-{tree.version}.jsonl", bench)
+    report = reports.build_cut_report(tree_run=run, model=None)
+    assert report["cut"] == 0.456789 and report["comparator"] == ">="
+    for name in ("validation_curve", "benchmark_curve"):
+        assert [row["cut"] for row in report[name]] == [0.41, 0.456789]
+    assert report["benchmark_at_cut"]["right"] == 2
+    assert report["benchmark_at_half"]["right"] == 1
+    assert reports.main(["--tree-run", str(run), "--legacy-grid"]) == 0
+    replay = json.loads((run / "probability_cut.json").read_text())
+    assert replay["comparator"] == ">" and replay["method"] == "legacy_grid"
+    assert [row["cut"] for row in replay["validation_curve"]] == list(trace.PROBABILITY_CUTS)
+    (run / "traces" / f"gate-{tree.version}.jsonl").unlink()
+    with pytest.raises(ValueError, match="no validation"):
+        reports.build_cut_report(tree_run=run, model=None)
+
+
+def test_tree_unknowns_cannot_score_a_lucky_default(tmp_path: Path) -> None:
+    from scripts import tree_cascade_report as reports
+
+    tree = _tree()
+    unknown = trace.item_trace(tree, {}, image_id="missing", model_id="m1", truth="not_gen_ai")
+    assert unknown["label"] == "not_gen_ai"
+    assert unknown["correct"] is False and unknown["soft"]["correct"] is False
+    # Also handle an older trace whose defaulted path was marked correct.
+    unknown["correct"] = unknown["soft"]["correct"] = True
+    agg = trace.aggregate([unknown], CLASSES)["models"]["m1"]
+    assert agg["hard"]["accuracy"] == agg["soft"]["accuracy"] == 0.0
+    assert agg["coverage"] == 0 and agg["unanswered"] == 1
+    assert agg["nodes"][0]["accuracy_of_items_through"] == 0.0
+    assert agg["leaves"][0]["accuracy"] == 0.0
+    never, always = trace.cascade_curve(
+        [unknown], {"missing": {"label": "not_gen_ai"}}, CLASSES, thresholds=(0, 1.01))
+    assert never["accuracy"] == 0.0 and never["unanswered"] == 1
+    assert always["accuracy"] == 1.0 and always["unanswered"] == 0
+    # A valid hard answer without a probability is still unusable for a cut.
+    missing_p = trace.item_trace(tree, _rows(tree, ("r", YES, None)), image_id="b",
+                                 model_id="m1", truth="gen_ai")
+    bench = [unknown, missing_p, *_traces([("c", "gen_ai", 0.8, 0.1)])]
+    run = _write_run(tmp_path)
+    trace.write_traces(run / "traces" / f"validation-{tree.version}.jsonl", bench)
+    trace.write_traces(run / "traces" / f"gate-{tree.version}.jsonl",
+                       _traces([("d", "gen_ai", 0.2, 0), ("e", "not_gen_ai", 0.1, 0)]))
+    report = reports.build_cut_report(tree_run=run, model=None)
+    assert report["coverage"]["benchmark"] == {
+        "n": 3, "n_usable": 1, "coverage": pytest.approx(1/3, abs=1e-6),
+        "unanswered": 2, "defaulted": 1, "missing_truth": 0}
+    assert report["benchmark_at_cut"]["right"] == 1
+    assert report["benchmark_at_cut"]["accuracy"] == 0.3333
+    assert report["benchmark_curve"][-1]["accuracy"] == pytest.approx(1/3, abs=1e-6)
+    assert "2 unanswered" in reports.render_cut_markdown(report)
+    cut = reports.probability_cut_report(_traces(SPEC), [unknown], CLASSES, positive="gen_ai")
+    assert cut["validation_at_picked"]["accuracy"] == 0.0
+    assert cut["coverage"]["benchmark"]["coverage"] == 0.0

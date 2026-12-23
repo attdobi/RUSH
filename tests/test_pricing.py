@@ -124,7 +124,8 @@ def test_py_js_pricing_in_exact_sync() -> None:
     assert len(ids) == len(set(ids))
     assert set(ids) <= PRICING.keys() == MODEL_REGISTRY.keys()
     assert {key for key, checked in entries if checked == "true"} == {
-        "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low", "google/gemini-3.1-flash-lite",
+        "anthropic/claude-haiku-5-5-low",
+        "openai/gpt-6-luna-low", "google/gemini-3.5-flash-lite",
     }
 
 

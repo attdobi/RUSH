@@ -32,8 +32,7 @@ def _experiment_payload(**overrides):
         "area": "MNIST_Digits",
         "models": ["openai/gpt-5.4-mini-low", "google/gemini-3.1-flash-lite"],
         "allow_spend": True,
-        "launch_pin": "4850",
-        "live": True,
+        "live": False,
     }
     payload.update(overrides)
     return payload

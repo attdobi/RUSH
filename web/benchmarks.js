@@ -1,9 +1,8 @@
-// Benchmarks tab — every live run of the active demo on the same yardstick.
-// One row per run: config knobs + start→final SYSTEM macro-F1 on the fixed
-// validation benchmark (cross-run comparable), with the locked-holdout
-// readout alongside when the run paid for it. Data: GET /api/experiments
-// (compact benchmark/holdout readouts included by pipeline.experiment
-// .list_experiments). Dry runs are excluded — fake labels fake the numbers.
+// Benchmarks tab: the archive of early runs that scored a benchmark. One row per run, with the
+// panel's macro F1 under the starting and the final policy on that run's own benchmark images.
+// The image set changed between runs, so a row compares with itself only. Runs that scored no
+// benchmark, the later studies among them, are listed on the Run page instead (study-runs.js).
+// Data: GET /api/experiments. Dry runs are excluded.
 (() => {
   const $ = (sel) => document.querySelector(sel);
 
@@ -33,6 +32,16 @@
   }
   // The Run page's display names ("GPT-5.4 mini (low)"), with the bare id as a fallback.
   const modelName = (id) => (id ? (window.rushRunPicker?.modelName?.(String(id)) || shortModel(id)) : '—');
+  const runName = (e) => window.rushRunPicker?.runName?.(e) || `Run #${e.run_number ?? '?'}`;
+  // "July 9 to December 20, 2026", from the runs in the table.
+  function dateRange(runs) {
+    const days = runs.map((e) => new Date(e.started_at)).filter((d) => !Number.isNaN(d.getTime())).sort((a, b) => a - b);
+    if (!days.length) return '';
+    const day = (d, year) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+    const first = days[0], last = days[days.length - 1];
+    if (first.toDateString() === last.toDateString()) return day(last, true);
+    return `${day(first, first.getFullYear() !== last.getFullYear())} to ${day(last, true)}`;
+  }
   const runDay = (iso) => {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? String(iso || '').slice(0, 16).replace('T', ' ')
@@ -40,6 +49,7 @@
   };
 
   const STRATEGY_LABELS = {
+    majority_first: 'majority mistakes first',
     random_misalignment: 'random (S1)',
     top_gradient: 'top |g|',
     top_importance: 'top importance',
@@ -69,11 +79,11 @@
     const deltaPp = (final - start) * 100;
     const cls = deltaPp > 0.05 ? 'up' : (deltaPp < -0.05 ? 'down' : 'flat');
     const sign = deltaPp > 0 ? '+' : '';
-    return `<span class="benchmarks-readout" title="system macro-F1 under the START policy (${esc(block.start_version)}) → under the FINAL accepted policy (${esc(block.final_version || block.start_version)}) on the same ${esc(block.n)} images">
+    return `<span class="benchmarks-readout" title="system macro-F1 under the START policy (${esc(block.start_version)}) → under the FINAL accepted policy (${esc(block.final_version || block.start_version)}) on this run's ${esc(block.n)} benchmark images">
         <span class="benchmarks-from">${fmtPct(start)}</span> ${ARROW} <strong class="benchmarks-to">${fmtPct(final)}</strong>
         <span class="benchmarks-delta benchmarks-delta--${cls}">${sign}${deltaPp.toFixed(1)}pp</span>
       </span>
-      <span class="hint benchmarks-acc"><span>accuracy ${fmtPct(block.start_accuracy)} → ${fmtPct(block.final_accuracy)}</span><span>n=${esc(block.n)}</span></span>`;
+      <span class="hint benchmarks-acc"><span>accuracy ${fmtPct(block.start_accuracy)} → ${fmtPct(block.final_accuracy)}</span><span>${esc(block.n)} images</span></span>`;
   }
 
   const hasScore = (block) => !!block && typeof block.start_macro_f1 === 'number';
@@ -118,22 +128,20 @@
       return;
     }
     const area = activeArea();
-    const runs = (payload?.experiments || [])
-      .filter((e) => e.area === area && !e.dry_run)
+    const nameRuns = window.rushRunPicker?.nameRuns || ((list) => list);
+    const runs = nameRuns(payload?.experiments || [])
+      .filter((e) => e.area === area && !e.dry_run && (hasScore(e.benchmark) || hasScore(e.holdout)))
       .map(window.rushRunPicker?.settle || ((e) => e))
       .filter(window.rushRunPicker?.shown || (() => true));
-    // Only runs that scored the benchmark have numbers to compare; when none did, the score
-    // columns go and one sentence says why (Attila, 2026-12-20: rows of dashes read as broken).
-    const scored = runs.filter((e) => hasScore(e.benchmark) || hasScore(e.holdout)).length;
+    const locked = runs.some((e) => hasScore(e.holdout));
     if (statusLine) {
       statusLine.textContent = runs.length
-        ? `${runs.length} run${runs.length === 1 ? '' : 's'} · ${scored ? `${scored} scored on the benchmark (test)` : 'none scored on the benchmark (test) yet'}`
-        : 'No runs yet';
+        ? `Archive · ${dateRange(runs)} · ${runs.length} run${runs.length === 1 ? '' : 's'}` : '';
     }
     if (!runs.length) {
-      host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
-        'Select Benchmark readout on the run form to compare results here.',
-        '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>');
+      host.innerHTML = emptyState(ICON.runs, 'No run scored a benchmark on this dataset',
+        'Later studies use validation images and fresh final images instead.',
+        '<a class="ui-btn ui-btn--primary" href="#findings">Open Findings</a>');
       return;
     }
     // The optimized policy IS the run's product for downstream consumers:
@@ -145,7 +153,7 @@
       if (!version) return '';
       const base = `/api/policy/render?area=${encodeURIComponent(e.area)}&version=${encodeURIComponent(version)}`;
       return `<span class="result-policy-links"><a href="${base}&render=full" target="_blank" rel="noopener"
-           title="View the final policy bundle — the optimized prompt this run produced">View ↗</a>
+           title="View the final policy bundle — what the judges read at the end of this run">View ↗</a>
         <a href="${base}&render=full" download="${esc(e.area)}-${esc(version)}-policy.md"
            title="Download the final policy bundle as one markdown file">Download</a>
         <a href="${base}&render=compressed" target="_blank" rel="noopener"
@@ -165,7 +173,7 @@
       const inputLabel = e.drafter_context === 'text_and_images' ? ', sees the images'
         : (e.drafter_context === 'text_only' ? ', text only' : '');
       const optimizer = `${modelName(e.drafter_model)}${inputLabel}`;
-      const anchors = `${esc(e.max_anchors ?? '—')} wrong, ${esc(e.max_aligned_anchors ?? '—')} right · ${STRATEGY_LABELS[e.strategy] || esc(e.strategy || '—')}`;
+      const anchors = `${esc(e.max_anchors ?? '—')} errors or splits, ${esc(e.max_aligned_anchors ?? '—')} correct · ${STRATEGY_LABELS[e.strategy] || esc(e.strategy || '—')}`;
       const judgeList = (e.judge_models || []).map(modelName).join(', ');
       // policy-rendering × judge-scale: flag judges that labeled under the
       // compressed render so cross-run rows are comparable at a glance.
@@ -174,10 +182,10 @@
         ? `<span title="${esc(judgeList)}">${esc((e.judge_models || []).length)} judges</span> <span class="hint" title="labeled under the compressed policy render: ${esc(compressed.map(modelName).join(', '))}">· ${compressed.length} compressed</span>`
         : `<span title="${esc(judgeList)}">${esc((e.judge_models || []).length)} judges</span>`;
       const done = e.cycles_done ?? 0;
-      return `<tr class="result-entry ${e.benchmark ? '' : 'benchmarks-row--none'}">
-        <td data-field="Run" data-col="run" class="benchmarks-run-cell"><span class="benchmarks-run"><strong>Run #${esc(e.run_number ?? '?')}</strong></span>${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
+      return `<tr class="result-entry">
+        <td data-field="Run" data-col="run" class="benchmarks-run-cell"><span class="benchmarks-run"><strong>${esc(runName(e))}</strong></span>${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
         <td data-field="Status" data-col="status">${statusChip(e.status)}<span class="hint">${(e.accepted ?? 0) ? `kept an edit in ${esc(e.accepted)} of ${esc(done)} iteration${done === 1 ? '' : 's'}` : `kept no edit in ${esc(done)} iteration${done === 1 ? '' : 's'}`}</span></td>
-        <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(e.base_version)} ${ARROW} ${e.current_version ? `<strong>${esc(e.current_version)}</strong>` : '<span class="result-none">—</span>'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
+        <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(window.rushStartName(e.base_version))}${e.accepted ? ` ${ARROW} <strong>${esc(e.accepted)} edit${e.accepted === 1 ? '' : 's'} later</strong>` : ', unchanged'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
         <td data-field="Gate" data-col="gate">${gate}</td>
         <td data-field="Settings" data-col="setup"><details class="benchmarks-setup"><summary>Settings</summary>
           <dl class="result-facts">
@@ -187,13 +195,12 @@
             ${fact('Iterations', esc(e.k_max ?? '—'))}${fact('Training batch', esc(e.batch_n ?? '—'))}${fact('Validation images', esc(e.test_n ?? '—'))}${fact('Seed', esc(e.seed ?? '—'))}
           </dl>
         </details></td>
-        ${scored ? `<td data-field="Benchmark (test) F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
-        <td data-field="Locked benchmark (test) F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>` : ''}
+        <td data-field="Benchmark F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
+        ${locked ? `<td data-field="Locked benchmark F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>` : ''}
         <td data-field="Cost" data-col="cost">${fmtUsd(e.cost_usd_total)}</td>
       </tr>`;
     }).join('');
-    const note = scored ? '' : `<p class="benchmarks-note">None of these runs scored the benchmark (test) images, so there is nothing to compare yet. A run started with the benchmark readout on shows its panel score before and after its edits here.</p>`;
-    host.innerHTML = `${note}<div class="benchmarks-table-scroll">
+    host.innerHTML = `<div class="benchmarks-table-scroll">
       <table class="benchmarks-table" aria-label="Benchmark results by run">
         <thead><tr>
           <th scope="col">Run</th>
@@ -201,8 +208,8 @@
           <th scope="col">Policy</th>
           <th scope="col" title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
           <th scope="col" title="Open to see how the run was set up">Settings</th>
-          ${scored ? `<th scope="col" title="System macro-F1 on the cross-run benchmark (data name: validation split) under the start policy → the final accepted policy. Same images every run — the honest cross-run comparison.">Benchmark (test) F1</th>
-          <th scope="col" title="Same readout on the locked benchmark (data name: holdout), when the run paid for it (--holdout-final)">Locked benchmark (test) F1</th>` : ''}
+          <th scope="col" title="The panel's macro F1 under the starting and the final policy. Both scores in a row use the same images. Other rows can use a different set.">Benchmark F1</th>
+          ${locked ? '<th scope="col" title="The same scores on the locked benchmark, for runs that scored it">Locked benchmark F1</th>' : ''}
           <th scope="col" data-col="cost">Cost</th>
         </tr></thead>
         <tbody>${rows}</tbody>

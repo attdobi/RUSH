@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Zero-shot Decisions API baseline: one question per image, no policy, no tree.
+"""Zero-shot Decisions API baseline: one question per image, no tree.
 
 The out-of-the-box test the tree and the knowledge graph have to beat. Each
 image of a frozen split plan's validation (gate) and benchmark sets is sent
-to a Decisions API with ONE question and nothing else:
+to a Decisions API with ONE question and nothing else. ``--policy-dir`` adds
+the rules of a learned graph to that question:
 
 * binary areas (Generative_AI): a yes/no question, "Is this image
   AI-generated ... rather than a real photograph?", answered as P(yes);
 * MNIST_Digits: a choice question over the digits 0 to 9, answered as a
-  probability per digit plus a confidence (the winning probability).
+  probability per digit plus a separate provider confidence.
 
 The image is prepared exactly as for a judge or a tree walk
 (``prepare_image_for_labeling`` with the area's size cap), one call per image.
-Scores per set: accuracy at the plain rule (P(yes) >= 0.5, or the top digit),
+Scores per set: accuracy at the plain rule (P(yes) >= 0.5, or the chosen digit),
 recall and false-positive rate (macro over digits for MNIST), and for a
 binary area the probability cut picked on the validation images and then
 applied unchanged to the benchmark, plus the rank AUC. Cost is priced from
@@ -34,19 +35,19 @@ cost, time, error).
         --live --allow-spend --max-cost-usd 0.30
 
 Exit codes: 0 finished, 2 bad arguments, 3 stopped at the spend cap,
-4 stopped on a billing or access refusal (nothing more is sent).
+4 billing/access refusal, 5 missing usage, 6 incomplete answers.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import math
 import secrets
-import subprocess
 import sys
-import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -56,9 +57,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline.code_version import code_commit  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
-from pipeline.manifest import load_records  # noqa: E402
+from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
+from pipeline.providers import kg_label  # noqa: E402
 from pipeline.providers.decisions import (  # noqa: E402
     DECISIONS_APIS,
     INPUT_TEXT,
@@ -68,8 +71,9 @@ from pipeline.providers.decisions import (  # noqa: E402
     DecisionsClient,
     zero_shot_question,
 )
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS, ScoringTask  # noqa: E402
-from pipeline.web.demo_area import MNIST_POLICY_AREA  # noqa: E402
+from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
+from pipeline.scoring.thresholds import is_probability, pick_cut  # noqa: E402
+from pipeline.web.demo_area import FLAG_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
 
 TAG = "[zero-shot]"
 SETS = {"validation": "gate_ids", "benchmark": "validation_ids"}
@@ -97,28 +101,36 @@ def _public_path(path: Path | str | None) -> str | None:
     return p.name
 
 
-def _git_commit() -> str | None:
-    try:
-        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                             capture_output=True, text=True, timeout=10)
-        return out.stdout.strip() or None
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-
 # ---------------------------------------------------------------------------
 # Scores
 
 
-def predict(probabilities: dict[str, float], task: ScoringTask, cut: float = 0.5) -> str | None:
-    """The label at a cut (binary: positive when P(yes) >= cut) or the top
-    class. ``None`` when the call gave no usable answer."""
-    if not probabilities:
+def predict(probabilities: dict[str, float], task: ScoringTask, cut: float = 0.5,
+            *, provider_choice: str | None = None) -> str | None:
+    """Use P(yes) for binary decisions and the provider's choice for digits."""
+    if not probabilities or not all(is_probability(p) for p in probabilities.values()):
         return None
     if task.positive_class is not None:
+        if YES not in probabilities:
+            return None
         negative = next(c for c in task.classes if c != task.positive_class)
-        return task.positive_class if probabilities.get(YES, 0.0) >= cut else negative
-    return max(probabilities, key=lambda k: probabilities[k])
+        return task.positive_class if probabilities[YES] >= cut else negative
+    if not all(c in task.classes for c in probabilities):
+        return None
+    if provider_choice is not None:
+        return provider_choice if provider_choice in probabilities else None
+    best = max(probabilities.values())
+    winners = [k for k, p in probabilities.items() if p == best]
+    return winners[0] if len(winners) == 1 else None
+
+
+def _prediction(row: dict[str, Any], task: ScoringTask, cut: float = 0.5) -> str | None:
+    if row.get("error"):
+        return None
+    # Historical logs retained only the scorer's digit. Preserve it on replay
+    # without claiming it was an explicit choice from the service.
+    return predict(row["probabilities"], task, cut,
+                   provider_choice=row.get("provider_choice", row.get("pred_plain_rule")))
 
 
 def rates(truths: Sequence[str], preds: Sequence[str | None], task: ScoringTask) -> dict[str, Any]:
@@ -158,29 +170,6 @@ def rank_auc(scores: Sequence[float], positives: Sequence[bool]) -> float | None
     return wins / (len(pos) * len(neg))
 
 
-def pick_cut(scores: Sequence[float], truths: Sequence[str], task: ScoringTask) -> float | None:
-    """The P(yes) cut with the best accuracy on these items; among tied cuts
-    in a row, the middle one. Candidates are the observed scores."""
-    if task.positive_class is None or not scores:
-        return None
-    candidates = sorted(set(scores))
-    negative = next(c for c in task.classes if c != task.positive_class)
-    accs = []
-    for c in candidates:
-        preds = [task.positive_class if s >= c else negative for s in scores]
-        accs.append(sum(1 for p, t in zip(preds, truths) if p == t))
-    best = max(accs)
-    runs: list[list[int]] = []
-    for i, a in enumerate(accs):
-        if a == best:
-            if runs and runs[-1][-1] == i - 1:
-                runs[-1].append(i)
-            else:
-                runs.append([i])
-    longest = max(runs, key=len)
-    return candidates[longest[len(longest) // 2]]
-
-
 def score_run(rows: list[dict[str, Any]], task: ScoringTask) -> dict[str, Any]:
     """Scores per set; for a binary area the cut is picked on validation and
     applied unchanged to the benchmark."""
@@ -188,37 +177,43 @@ def score_run(rows: list[dict[str, Any]], task: ScoringTask) -> dict[str, Any]:
     by_set = {s: [r for r in rows if r["set"] == s] for s in SETS}
     cut = None
     if task.positive_class is not None:
-        val = [r for r in by_set["validation"] if r["probabilities"]]
+        val = [r for r in by_set["validation"] if _prediction(r, task) is not None]
         cut = pick_cut([r["probabilities"][YES] for r in val], [r["truth"] for r in val], task)
     for name, items in by_set.items():
         if not items:
             continue
         truths = [r["truth"] for r in items]
-        block: dict[str, Any] = {"plain_rule": rates(truths, [predict(r["probabilities"], task)
+        block: dict[str, Any] = {"plain_rule": rates(truths, [_prediction(r, task)
                                                              for r in items], task)}
-        answered = [r for r in items if r["probabilities"]]
+        answered = [r for r in items if _prediction(r, task) is not None]
         if task.positive_class is not None:
             scores = [r["probabilities"][YES] for r in answered]
             block["auc"] = rank_auc(scores, [r["truth"] == task.positive_class for r in answered])
             if cut is not None:
                 block["cut_from_validation"] = {
                     "cut": cut,
-                    **rates(truths, [predict(r["probabilities"], task, cut) for r in items], task)}
-        conf = [r["confidence"] for r in answered if r.get("confidence") is not None]
+                    **rates(truths, [_prediction(r, task, cut) for r in items], task)}
+        conf = [r["confidence"] for r in answered if is_probability(r.get("confidence"))]
         block["mean_confidence"] = sum(conf) / len(conf) if conf else None
         bands = []
         for lo, hi in ((0.9, 1.01), (0.7, 0.9), (0.0, 0.7)):
-            band = [r for r in answered if r.get("confidence") is not None
+            band = [r for r in answered if is_probability(r.get("confidence"))
                     and lo <= r["confidence"] < hi]
             bands.append({"confidence": f"{lo:.1f} to {min(hi, 1.0):.1f}", "n": len(band),
-                          "right": sum(1 for r in band if predict(r["probabilities"], task)
+                          "right": sum(1 for r in band if _prediction(r, task)
                                        == r["truth"])})
         block["by_confidence"] = bands
         costs = [r["cost_usd"] for r in items if r.get("cost_usd") is not None]
         tokens = [r["input_tokens"] for r in items if r.get("input_tokens") is not None]
         lat = [r["latency_ms"] for r in items if r.get("latency_ms")]
-        block["cost_usd"] = round(sum(costs), 6)
-        block["usd_per_1000_images"] = round(1000 * sum(costs) / len(items), 4) if items else None
+        block["coverage"] = len(answered) / len(items)
+        block["refusals"] = sum(r.get("error") == "refusal" for r in items)
+        block["safety_blocks"] = sum(str(r.get("error")).startswith("safety_block:") for r in items)
+        block["unpriced_calls"] = len(items) - len(costs)
+        block["known_cost_usd"] = round(sum(costs), 12)
+        block["cost_usd"] = None if block["unpriced_calls"] else block["known_cost_usd"]
+        block["usd_per_1000_images"] = (None if block["unpriced_calls"] else
+                                         round(1000 * sum(costs) / len(items), 4))
         block["mean_input_tokens"] = round(sum(tokens) / len(tokens), 1) if tokens else None
         block["mean_call_s"] = round(sum(lat) / len(lat) / 1000, 3) if lat else None
         block["errors"] = sum(1 for r in items if r.get("error"))
@@ -255,7 +250,6 @@ def run_one(api: str, client: Any, items: list[dict[str, Any]], question: Decisi
             max_image_size: tuple[int, int], calls_path: Path) -> dict[str, Any]:
     """Ask every item once; stop sending at the cap or on a billing refusal."""
     rows: list[dict[str, Any]] = []
-    lock = threading.Lock()
     spent = 0.0
     max_call = 0.0
     status = "finished"
@@ -269,6 +263,8 @@ def run_one(api: str, client: Any, items: list[dict[str, Any]], question: Decisi
             while pending and len(in_flight) < max(1, concurrency) and status == "finished":
                 bound = max(max_call, FIRST_CALL_BOUND_USD)
                 if max_cost_usd is not None and spent + (len(in_flight) + 1) * bound > max_cost_usd:
+                    if in_flight:  # release unused reservations before deciding to stop
+                        break
                     status, stop_detail = "stopped_budget", (
                         f"next call could pass the ${max_cost_usd:.2f} cap "
                         f"(spent ${spent:.4f}, {len(in_flight)} in flight)")
@@ -286,24 +282,30 @@ def run_one(api: str, client: Any, items: list[dict[str, Any]], question: Decisi
                     "image_id": item["image_id"], "set": item["set"], "truth": item["truth"],
                     "api": api, "probabilities": res.probabilities, "top": res.top,
                     "confidence": res.confidence,
-                    "pred_plain_rule": predict(res.probabilities, task),
+                    "provider_choice": res.provider_choice,
+                    "confidence_source": res.confidence_source,
                     "input_tokens": res.input_tokens, "cached_tokens": res.cached_tokens,
                     "cache_write_tokens": res.cache_write_tokens, "cost_usd": res.cost_usd,
                     "latency_ms": res.latency_ms, "attempts": res.attempts, "error": res.error,
                     "at": _utcnow(),
                 }
-                with lock:
-                    rows.append(row)
-                    log.write(json.dumps(row) + "\n")
-                    log.flush()
-                    if res.cost_usd is not None:
-                        spent += res.cost_usd
-                        max_call = max(max_call, res.cost_usd)
+                row["pred_plain_rule"] = _prediction(row, task)
+                rows.append(row)
+                log.write(json.dumps(row) + "\n")
+                log.flush()
+                if res.cost_usd is not None:
+                    spent += res.cost_usd
+                    max_call = max(max_call, res.cost_usd)
                 if res.billing and status != "stopped_billing":
                     status, stop_detail = "stopped_billing", f"{api}: {res.error}"
                     pending.clear()
+                elif res.cost_usd is None and status != "stopped_billing":
+                    status, stop_detail = "stopped_unpriced", f"{api}: missing or invalid usage"
+                    pending.clear()
+    if status == "finished" and any(r["pred_plain_rule"] is None for r in rows):
+        status, stop_detail = "incomplete", "one or more questions unanswered"
     return {"rows": rows, "status": status, "stop_detail": stop_detail,
-            "spent_usd": round(spent, 6), "wall_s": round(time.monotonic() - started, 2)}
+            "spent_usd": round(spent, 12), "wall_s": round(time.monotonic() - started, 2)}
 
 
 # ---------------------------------------------------------------------------
@@ -317,6 +319,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--split-plan", type=Path, required=True)
     ap.add_argument("--apis", required=True,
                     help=f"Comma-separated, any of {', '.join(sorted(DECISIONS_APIS))}.")
+    ap.add_argument("--policy-dir", type=Path, default=None,
+                    help="A graph grown from v0.0. Its rules follow the question, as the judges "
+                         "get them. Default: the question alone.")
     ap.add_argument("--sets", default="validation,benchmark",
                     help="validation (the plan's gate images) and/or benchmark.")
     ap.add_argument("--limit", type=int, default=None,
@@ -332,7 +337,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--allow-spend", action="store_true")
     ap.add_argument("--max-cost-usd", type=float, default=None,
-                    help="Hard cap over all APIs of this command (required with --live).")
+                    help="Estimated spend cap over all APIs of this command (required with --live).")
     return ap.parse_args(argv)
 
 
@@ -354,8 +359,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{TAG} --sets takes validation and/or benchmark", file=sys.stderr)
         return 2
 
+    if (len(set(sets)) != len(sets) or len(set(apis)) != len(apis)
+            or args.concurrency <= 0 or (args.limit is not None and args.limit <= 0)
+            or (args.max_cost_usd is not None and
+                (not math.isfinite(args.max_cost_usd) or args.max_cost_usd <= 0))):
+        print(f"{TAG} require unique sets/APIs and positive finite limits", file=sys.stderr)
+        return 2
     area = args.area
-    task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
+    task = task_for_area(area)
+    if area == FLAG_POLICY_AREA and args.manifest is None:
+        print(f"{TAG} {area} has no default images. Name them with --manifest.", file=sys.stderr)
+        return 2
     manifest = args.manifest or (
         MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default())
     records = load_records(manifest)
@@ -372,9 +386,12 @@ def main(argv: list[str] | None = None) -> int:
               for s in sets}
     ids = [i for s in sets for i in wanted[s]]
     truth = exp.load_truth_labels(manifest, task=task, restrict_ids=ids)
+    if any(not wanted[s] for s in sets) or any(truth.get(i) not in task.classes for i in ids):
+        print(f"{TAG} empty split or missing/invalid reference label", file=sys.stderr)
+        return 2
     items = [{"image_id": i, "set": s, "truth": truth[i],
               "path": args.image_root / by_id[i].repo_rel_path}
-             for s in sets for i in wanted[s] if i in truth]
+             for s in sets for i in wanted[s]]
     if args.live:
         missing = [it["image_id"] for it in items if not Path(it["path"]).is_file()]
         if missing:
@@ -385,6 +402,14 @@ def main(argv: list[str] | None = None) -> int:
 
     max_image_size = tuple(get_ontology(area).max_image_size)
     question = zero_shot_question(task.classes, task.positive_class)
+    rules: list[str] = []
+    if args.policy_dir is not None:
+        try:
+            rules = kg_label.learned_rules(load_policy_markdown(args.policy_dir), area)
+        except (OSError, ValueError) as exc:
+            print(f"{TAG} bad --policy-dir: {exc}", file=sys.stderr)
+            return 2
+        question = replace(question, instructions=kg_label.task_with_rules(question.instructions, rules))
     out_root = args.out_dir
     if out_root is None:
         if args.dry_run:
@@ -396,7 +421,6 @@ def main(argv: list[str] | None = None) -> int:
 
     remaining = args.max_cost_usd
     exit_code = 0
-    summary = []
     for api in apis:
         run_id = f"zs-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
         folder = out_root / run_id
@@ -408,6 +432,14 @@ def main(argv: list[str] | None = None) -> int:
                          calls_path=folder / "calls.jsonl")
         scores = score_run(result["rows"], task)
         n = len(result["rows"])
+        for name, requested in wanted.items():
+            block = scores.setdefault(name, {})
+            block["planned"] = len(requested)
+            block["attempted"] = sum(r["set"] == name for r in result["rows"])
+            block["unsubmitted"] = block["planned"] - block["attempted"]
+            block["coverage"] = (block["attempted"] - block.get("plain_rule", {}).get(
+                "unanswered", 0)) / block["planned"]
+        unpriced = sum(r["cost_usd"] is None for r in result["rows"])
         record = {
             "schema": "rush.zero_shot_baseline/1",
             "run_id": run_id,
@@ -416,7 +448,7 @@ def main(argv: list[str] | None = None) -> int:
             "stop_detail": result["stop_detail"],
             "started_at": started_at,
             "finished_at": _utcnow(),
-            "git_commit": _git_commit(),
+            "git_commit": code_commit(),
             "area": area,
             "api": api,
             "provider_model": DECISIONS_APIS[api]["model"],
@@ -430,16 +462,19 @@ def main(argv: list[str] | None = None) -> int:
                          "instructions": question.instructions,
                          "choices": [{"value": v, "description": d}
                                      for v, d in question.choices]},
+            "policy": {"version": args.policy_dir.name if args.policy_dir else None, "rules": len(rules)},
             "input_text": INPUT_TEXT,
             "image_prep": {"function": "prepare_image_for_labeling",
                            "max_image_size": list(max_image_size)},
             "calls_per_image": 1,
             "concurrency": args.concurrency,
             "plain_rule": ("yes when P(yes) >= 0.5" if task.positive_class
-                           else "the digit with the highest probability"),
+                           else "provider choice or unique highest probability"),
             "calls": n,
-            "cost_usd": result["spent_usd"],
-            "usd_per_1000_images": round(1000 * result["spent_usd"] / n, 4) if n else None,
+            "unpriced_calls": unpriced,
+            "known_cost_usd": result["spent_usd"],
+            "cost_usd": None if unpriced else result["spent_usd"],
+            "usd_per_1000_images": round(1000 * result["spent_usd"] / n, 4) if n and not unpriced else None,
             "wall_s": result["wall_s"],
             "wall_s_per_1000_images": round(1000 * result["wall_s"] / n, 1) if n else None,
             "scores": scores,
@@ -448,10 +483,10 @@ def main(argv: list[str] | None = None) -> int:
         }
         (folder / "run.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
         bench = scores.get("benchmark", {}).get("plain_rule", {})
-        print(f"{TAG} {api}: {record['status']}, {n} calls, ${record['cost_usd']:.4f}, "
+        price = "unknown cost" if unpriced else f"${record['cost_usd']:.4f}"
+        print(f"{TAG} {api}: {record['status']}, {n}/{len(items)} calls, {price}, "
               f"benchmark {bench.get('right')} of {bench.get('n')} -> "
               f"{_public_path(folder) if not args.dry_run else folder}")
-        summary.append(record)
         if remaining is not None:
             remaining = max(0.0, remaining - result["spent_usd"])
         if result["status"] == "stopped_billing":
@@ -459,6 +494,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{TAG} STOPPED, provider billing or access refused: "
                   f"{result['stop_detail']}", file=sys.stderr)
             break
+        if result["status"] == "stopped_unpriced":
+            exit_code = 5
+            break
+        if result["status"] == "incomplete":
+            exit_code = 6
         if result["status"] == "stopped_budget":
             exit_code = 3
             break

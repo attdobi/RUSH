@@ -1,11 +1,12 @@
 // Prompt lab: the view that holds the policy the judges read.
 //
-// It has five parts, switched by the buttons in #policyMode:
+// It has up to six parts, switched by the buttons in #policyMode:
 //   graph    the knowledge graph (policy-graph.js) with the selected run's cycle stepper
 //   tree     the decision tree view (tree-view.js): trees that a run recorded
 //   sandbox  the learning sandbox (prompt-lab.js): a tree fitted in the page from synthetic examples
 //   history  the audit trail (audit.js): how each cycle of the selected run changed the policy and
 //            why, then what each accepted edit changed (experiment.js). Labelled "Audit".
+//   drafter  GenAI writer instructions and aggregate proposal outcomes (drafter.js)
 //   prompt   the compiled policy text of one version, and where the policy came from
 //
 // The lab has no section of its own. It is the policy block of the Run section, shown when the
@@ -31,24 +32,25 @@
     doc: glyph('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>')
   };
 
-  const MODES = ['graph', 'tree', 'sandbox', 'history', 'prompt'];
-  const MODE_HASH = { graph: '#lab', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-history', prompt: '#lab-prompt' };
+  const enabledButtons = () => [...modeBar.querySelectorAll('[data-policy-mode]:not([hidden])')];
+  const MODES = enabledButtons().map(button => button.dataset.policyMode);
+  const MODE_HASH = { graph: '#lab', drafter: '#lab-drafter', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-traces', prompt: '#lab-prompt' };
   // #prompt-lab is the address the sandbox had in the prototype it came from.
-  const HASH_MODE = { '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
+  const HASH_MODE = { '#lab-drafter': 'drafter', '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-traces': 'history', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
   // The knowledge graph has two views of its own (graph-explorer.js): the graph and the records.
   // The address of the retired Explore view opens the graph.
   const GRAPH_VIEW = { '#lab-graph': 'map', '#lab-explore': 'map', '#lab-records': 'records' };
-  const panes = { tree: byId('policy-tree'), sandbox: byId('lab-sandbox'), history: byId('lab-history'), prompt: byId('lab-prompt') };
+  const panes = { drafter: byId('lab-drafter'), tree: byId('policy-tree'), sandbox: byId('lab-sandbox'), history: byId('lab-history'), prompt: byId('lab-prompt') };
   const provenance = byId('provenance');
 
   const state = {
     mode: 'graph',
-    prompt: { built: false, render: 'full', token: 0, shown: '', cache: new Map(), provenanceOpened: false }
+    prompt: { built: false, render: '', token: 0, shown: '', cache: new Map(), provenanceOpened: false }
   };
 
   const inLab = () => document.body.classList.contains('view-lab');
 
-  // ---- the five parts -------------------------------------------------------
+  // ---- the parts -------------------------------------------------------
 
   function setMode(mode, { hash = true } = {}) {
     if (!MODES.includes(mode)) mode = 'graph';
@@ -61,17 +63,23 @@
     Object.entries(panes).forEach(([name, pane]) => { if (pane) pane.hidden = name !== mode; });
     window.rushTreeView?.setActive(mode === 'tree');
     if (mode === 'prompt') showPrompt();
+    // The hidden-rule test has no gallery of training images, so this part opens on its iterations.
+    if (mode === 'history' && window.rushActiveDemo?.()?.task) byId('runTimeline').open = true;
+    if (mode === 'drafter') window.rushDrafter?.show();
     if (hash && inLab() && location.hash !== MODE_HASH[mode]) history.replaceState(null, '', MODE_HASH[mode]);
   }
 
-  // Which part holds the element an address points at.
+  // Which part holds the element an address points at. A dataset without a Drafter part has the
+  // drafter's instructions beside the judge's.
   function modeForHash(hash) {
+    if (HASH_MODE[hash] === 'drafter' && !MODES.includes('drafter')) return 'prompt';
     if (HASH_MODE[hash]) return HASH_MODE[hash];
     const target = hash.length > 1 ? byId(hash.slice(1)) : null;
     if (!target) return null;
     if (target.closest('#policy-tree')) return 'tree';
     if (target.closest('#lab-sandbox')) return 'sandbox';
     if (target.closest('#lab-history')) return 'history';
+    if (target.closest('#lab-drafter')) return 'drafter';
     if (target.closest('#lab-prompt, #provenance')) return 'prompt';
     return target.closest('#policyEvolution') ? 'graph' : null;
   }
@@ -84,6 +92,7 @@
     const mode = modeForHash(hash);
     if (!mode) return;
     setMode(mode, { hash: false });
+    if (hash === '#lab-audit' && byId('runTimeline')) byId('runTimeline').open = true;
     if (GRAPH_VIEW[hash]) window.rushGraphExplorer?.setMode(GRAPH_VIEW[hash], { hash: false });
     if (hash === '#provenance' && provenance) provenance.open = true;
     const part = Boolean(HASH_MODE[hash]);
@@ -116,7 +125,7 @@
   // Arrow keys move along the switch, as in a tab list.
   modeBar.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const buttons = [...modeBar.querySelectorAll('[data-policy-mode]')];
+    const buttons = enabledButtons();
     const at = buttons.indexOf(document.activeElement);
     if (at < 0) return;
     event.preventDefault();
@@ -138,6 +147,15 @@
     if (!runSelect || !runMirror) return;
     const hasRuns = [...runSelect.options].some(option => option.value);
     runMirror.innerHTML = hasRuns ? runSelect.innerHTML : '<option value="">No runs yet</option>';
+    // The full timestamp and status live in Run. Keep the identifying
+    // number and day legible on a phone even when several runs share a day.
+    for (const option of runMirror.options) {
+      const [name, date] = option.textContent.split(' · ');
+      if (!option.value || !date) continue;
+      option.title = option.textContent;
+      option.textContent = name + ' · ' + date.split(',')[0] +
+        (option.title.endsWith(' · dry run') ? ' · dry run' : '');
+    }
     runMirror.value = runSelect.value;
     runMirror.disabled = !hasRuns;
   }
@@ -158,22 +176,18 @@
     host.dataset.labRun = run ? 'ready' : (context?.state || 'loading');
     if (!run) {
       runNote.textContent = context?.state === 'offline'
-        ? 'Run history is unavailable. The graph shows the stored policy versions.'
+        ? 'Run history is unavailable.'
         : context?.state === 'empty'
-          ? 'No run yet. The graph shows the stored policy versions.'
+          ? 'No run yet.'
           : 'Loading runs.';
       return;
     }
     mirrorRuns();
-    const moved = run.baseVersion !== run.currentVersion;
-    const edits = `${count(run.accepted)} accepted edit${run.accepted === 1 ? '' : 's'}`;
+    const edits = `${count(run.accepted)} kept change${run.accepted === 1 ? '' : 's'}`;
     const cycles = `${count(run.cycles)} iteration${run.cycles === 1 ? '' : 's'}`;
-    const policy = moved
-      ? `<strong>${esc(run.baseVersion)}</strong><span aria-hidden="true"> → </span><span class="ui-sr"> to </span><strong>${esc(run.currentVersion)}</strong>`
-      : `<strong>${esc(run.baseVersion)}</strong> unchanged`;
     runNote.innerHTML = `<span class="ui-chip ui-chip--dot ${RUN_CHIP[run.status] || ''}">${esc(run.status || 'unknown')}</span>`
       + (run.dryRun ? '<span class="ui-chip">dry run</span>' : '')
-      + `<span class="lab-run-fact">Policy ${policy}</span><span class="lab-run-fact">${edits} in ${cycles}</span>`;
+      + `<span class="lab-run-fact">${edits} in ${cycles}</span>`;
   }
   window.addEventListener('rush-run-changed', event => renderRun(event.detail));
   renderRun(window.rushRunContext || null);
@@ -218,20 +232,17 @@
       <div class="lab-prompt-card">
         <div class="lab-prompt-head">
           <div class="lab-prompt-heading">
-            <h3 id="labPromptTitle">Compiled policy</h3>
-            <p>Every guideline file of one version, joined into the single document a judge labels from. Switch to the compressed render to read the shorter text sent to judges with Compress turned on.</p>
+            <h3 id="labPromptTitle">What the judges are asked</h3>
+            <p>Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.</p>
           </div>
           <div class="lab-prompt-controls">
-            <label class="lab-prompt-pick"><span class="ui-kicker">Version</span>
+            <label class="lab-prompt-pick" data-only="archive"><span class="ui-kicker">Graph</span>
               <select id="labPromptVersion"></select>
             </label>
-            <div class="lab-seg" id="labPromptRender" role="group" aria-label="Render">
-              <button type="button" data-render="full" aria-pressed="true">Full</button>
-              <button type="button" data-render="compressed" aria-pressed="false">Compressed</button>
-            </div>
+            <div class="lab-seg" id="labPromptRender" role="group" aria-label="Form of the text"></div>
           </div>
         </div>
-        <dl class="lab-prompt-stats" id="labPromptStats" aria-live="polite"></dl>
+        <div class="lab-prompt-ask" id="labPromptAsk" hidden></div>
         <div class="lab-prompt-bar">
           <p class="lab-prompt-note" id="labPromptNote" role="status"></p>
           <div class="lab-prompt-actions">
@@ -241,6 +252,7 @@
           </div>
         </div>
         <pre id="labPromptText" tabindex="0" aria-label="Compiled policy text" hidden><code></code></pre>
+        <dl class="lab-prompt-stats" id="labPromptStats" aria-live="polite"></dl>
         <div class="ui-empty lab-prompt-empty" id="labPromptEmpty" hidden></div>
       </div>`;
 
@@ -267,9 +279,6 @@
       const button = event.target instanceof Element ? event.target.closest('[data-render]') : null;
       if (!button || button.dataset.render === state.prompt.render) return;
       state.prompt.render = button.dataset.render;
-      byId('labPromptRender').querySelectorAll('[data-render]').forEach(item => {
-        item.setAttribute('aria-pressed', String(item.dataset.render === state.prompt.render));
-      });
       loadPrompt();
     });
 
@@ -283,6 +292,7 @@
       button.toggleAttribute('data-copied', done);
       window.setTimeout(() => { label.textContent = 'Copy text'; button.removeAttribute('data-copied'); }, 1800);
     });
+    window.dispatchEvent(new Event('rush:judge-ready'));
   }
 
   function promptEmpty(title, body) {
@@ -291,6 +301,7 @@
     empty.hidden = false;
     byId('labPromptText').hidden = true;
     byId('labPromptStats').innerHTML = '';
+    byId('labPromptAsk').hidden = true;
     byId('labPromptNote').textContent = '';
     byId('labPromptCopy').disabled = true;
     byId('labPromptDownload').hidden = true;
@@ -298,50 +309,77 @@
     state.prompt.shown = '';
   }
 
+  // Judges of a run that grew its graph from the question alone read the question and the rules.
+  // Judges of an older run read the whole guideline files, or their compressed form.
+  const FORMS = {
+    judge: { button: 'Prompt', name: 'Prompt with the rules', note: 'everything a judge reads beside the images' },
+    full: { button: 'Files', name: 'Guideline files', note: 'the guideline files' },
+    compressed: { button: 'Compressed', name: 'Compressed files', note: 'the guideline files in their compressed form' }
+  };
+  const grownFromQuestion = files => /^version: \w+\.v0\.0$/m.test(files.body);
+
   async function loadPrompt() {
     const version = graphVersion?.value || '';
-    const render = state.prompt.render;
     const token = ++state.prompt.token;
     const note = byId('labPromptNote');
     if (!window.RUSH_API?.available) {
       promptEmpty('The compiled text is not available here', 'It is put together by the RUSH web server, which did not answer. The guidelines can still be read one by one in the knowledge graph.');
       return;
     }
+    // The picker is empty until the graph has loaded, and that loads the text again.
+    if (!version && !graphVersion?.options.length) { note.textContent = 'Loading.'; return; }
     if (!version) {
-      promptEmpty('No policy version yet', 'A version appears here once the policy has its first set of guideline files.');
+      promptEmpty('No prompt yet', 'It appears here once this dataset has a question for its judges.');
       return;
     }
-    note.textContent = `Loading ${version}.`;
-    let full; let compressed;
+    byId('labPromptEmpty').hidden = true;
+    note.textContent = 'Loading.';
+    const texts = {};
+    let forms;
     try {
-      [full, compressed] = await Promise.all([fetchRender(version, 'full'), fetchRender(version, 'compressed')]);
+      texts.full = await fetchRender(version, 'full');
+      forms = grownFromQuestion(texts.full) ? ['judge', 'full'] : ['full', 'compressed'];
+      const other = forms.find(form => form !== 'full');
+      texts[other] = await fetchRender(version, other);
     } catch (error) {
       if (token !== state.prompt.token) return;
-      promptEmpty('This version could not be loaded', `The server answered: ${error.message}`);
+      promptEmpty('This prompt could not be loaded', `The server answered: ${error.message}`);
       return;
     }
     if (token !== state.prompt.token) return;
-    const shown = render === 'compressed' ? compressed : full;
-    const saved = full.chars > 0 ? Math.round((1 - compressed.chars / full.chars) * 100) : 0;
+    const render = forms.includes(state.prompt.render) ? state.prompt.render : forms[0];
+    const { full, compressed } = texts;
+    const shown = texts[render];
+    const saved = compressed && full.chars > 0 ? Math.round((1 - compressed.chars / full.chars) * 100) : 0;
+    const buttons = byId('labPromptRender');
+    if (buttons.dataset.forms !== forms.join()) {
+      buttons.dataset.forms = forms.join();
+      buttons.innerHTML = forms.map(form => `<button type="button" data-render="${form}">${FORMS[form].button}</button>`).join('');
+    }
+    buttons.querySelectorAll('[data-render]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.render === render)));
     const row = (name, data, extra, active) => `
       <div class="lab-prompt-stat${active ? ' is-shown' : ''}">
         <dt>${name}</dt>
-        <dd><strong>${count(data.chars)}</strong> characters<span>about ${count(data.tokens)} tokens${extra}</span></dd>
+        <dd><strong>${count(data.chars)}</strong> characters<span>about ${count(data.tokens)} tokens, at four characters each${extra}</span></dd>
       </div>`;
-    byId('labPromptStats').innerHTML = row('Full render', full, '', render === 'full')
-      + row('Compressed render', compressed, saved > 0 ? `, ${saved}% shorter` : '', render === 'compressed')
-      + `<div class="lab-prompt-stat"><dt>Guideline files</dt><dd><strong>${count(full.files)}</strong> in ${esc(version)}<span>${esc(area().replace(/_/g, ' '))}</span></dd></div>`;
+    byId('labPromptStats').innerHTML = forms.map(form => row(FORMS[form].name, texts[form],
+      form === 'compressed' && saved > 0 ? `, ${saved}% shorter` : '', form === render)).join('')
+      + `<div class="lab-prompt-stat"><dt>Files</dt><dd><strong>${count(full.files)}</strong><span>the question and ${count(full.files - 1)} rule${full.files === 2 ? '' : 's'}</span></dd></div>`;
+    // The question comes first. The instructions around it are the same for every run.
+    const asks = render === 'judge' ? window.rushStudyFormat.questionIn(shown.body) : '';
+    byId('labPromptAsk').hidden = !asks;
+    byId('labPromptAsk').innerHTML = asks ? `<blockquote>${esc(asks)}</blockquote>${full.files > 1 ? `<p>and ${full.files - 1} learned rule${full.files === 2 ? '' : 's'}, at the end of the text below.</p>` : ''}` : '';
     const pre = byId('labPromptText');
     pre.querySelector('code').textContent = shown.body;
     pre.hidden = false;
     pre.scrollTop = 0;
     byId('labPromptEmpty').hidden = true;
     state.prompt.shown = shown.body;
-    note.textContent = `Showing the ${render} render of ${version}. Token counts are an estimate at four characters per token.`;
+    note.textContent = render === 'judge' ? 'The whole text a judge gets with the images:' : `Showing ${FORMS[render].note}.`;
     byId('labPromptCopy').disabled = false;
     const download = byId('labPromptDownload');
     download.href = renderUrl(version, render);
-    download.setAttribute('download', `${area()}-${version}-policy${render === 'compressed' ? '-compressed' : ''}.md`);
+    download.setAttribute('download', `${area()}-${version}-${{ judge: 'prompt', full: 'policy', compressed: 'policy-compressed' }[render]}.md`);
     download.hidden = false;
     const raw = byId('labPromptRaw');
     raw.href = renderUrl(version, render);

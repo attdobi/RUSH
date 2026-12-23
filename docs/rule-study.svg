@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 357" width="960" height="357" role="img" aria-labelledby="title desc">
+<title id="title">GenAI panel scores by drafter input</title>
+<desc id="desc">The unchanged policy averaged 74 percent recall and 1.33 percent false positives. Among new drafts, all selected images had the highest average recall and the fewest false alarms.</desc>
+<rect width="960" height="357" rx="14" fill="#f7f6f3"/>
+<g font-family="system-ui,sans-serif" fill="#18192b" font-size="16">
+<text x="28" y="39" font-size="23" font-weight="700">GenAI · Did one edit improve the starting policy?</text>
+<text x="28" y="69">Development validation · Same 100 AI images and 100 real photos on every pass</text>
+<g font-weight="650"><text x="28" y="110">Writer input</text><text x="235" y="110">Recall · higher is better</text>
+<text x="515" y="110">False alarms · lower is better</text><text x="807" y="110">Cost per draft</text></g>
+<text x="28" y="146">Unchanged</text>
+<path d="M235 140h173" stroke="#ddd9d2" stroke-width="4"/><circle cx="373.4" cy="140" r="7" fill="#191a2b"/><text x="425" y="146">74.00%</text>
+<path d="M515 140h173" stroke="#ddd9d2" stroke-width="4"/><circle cx="553.4" cy="140" r="7" fill="#191a2b"/><text x="705" y="146">1.33%</text>
+<text x="807" y="146">—</text>
+<text x="28" y="188">Text only</text>
+<path d="M235 182h173" stroke="#ddd9d2" stroke-width="4"/><circle cx="321.5" cy="182" r="7" fill="#4b3ded"/><text x="425" y="188">72.50%</text>
+<path d="M515 182h173" stroke="#ddd9d2" stroke-width="4"/><circle cx="649.6" cy="182" r="7" fill="#4b3ded"/><text x="705" y="188">2.17%</text>
+<text x="807" y="188">$0.136</text>
+<text x="28" y="230">Four images</text>
+<path d="M235 224h173" stroke="#ddd9d2" stroke-width="4"/><circle cx="292.7" cy="224" r="7" fill="#4b3ded"/><text x="425" y="230">71.67%</text>
+<path d="M515 224h173" stroke="#ddd9d2" stroke-width="4"/><circle cx="630.3" cy="224" r="7" fill="#4b3ded"/><text x="705" y="230">2.00%</text>
+<text x="807" y="230">$0.175</text>
+<text x="28" y="272">All selected images</text>
+<path d="M235 266h173" stroke="#ddd9d2" stroke-width="4"/><circle cx="338.8" cy="266" r="7" fill="#4b3ded"/><text x="425" y="272">73.00%</text>
+<path d="M515 266h173" stroke="#ddd9d2" stroke-width="4"/><circle cx="572.7" cy="266" r="7" fill="#4b3ded"/><text x="705" y="272">1.50%</text>
+<text x="807" y="272">$0.243</text>
+<g fill="#59596a" font-size="14"><text x="235" y="301">70%</text><text x="377" y="301">75%</text>
+<text x="515" y="301">1%</text><text x="656" y="301">2.5%</text>
+<text x="28" y="333">Three unchanged readings and six independent edits per input. Each cost includes retries. The benchmark stayed closed.</text></g>
+</g></svg>

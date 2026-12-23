@@ -8,33 +8,49 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r116"></script>
+  <script src="theme.js?v=rush-ui-r150"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r116" />
-  <link rel="stylesheet" href="findings.css?v=rush-ui-r116" />
-  <script src="demos.js?v=rush-ui-r116"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="run-baseline.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="study-runs.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="studies.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="judge.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="brief-study.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="tree-study.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="study-results.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="training-traces.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="findings.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="rule-study.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="kg-growth.css?v=rush-ui-r150" />
+  <link rel="stylesheet" href="focused-batches.css?v=rush-ui-r150" />
+  <script src="demos.js?v=rush-ui-r150"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -69,31 +85,44 @@
     <section class="hero-grid hero-grid--compact" data-hero="loop">
       <div class="hero-copy">
         <p class="eyebrow" id="heroEyebrow">Run</p>
-        <h1 id="heroH1">Configure an experiment</h1>
-        <p class="lede" id="heroLede">Compare judges on the same images and test a proposed rule change.</p>
+        <h1 id="heroH1">Studies and runs</h1>
+        <p class="lede" id="heroLede" data-only="now">Start an agreed study or a run of your own, and see what each one found and cost.</p>
         <div class="run-jumps"><a href="#run-history">Existing runs <span aria-hidden="true">↓</span></a><a href="#lab">Prompt lab <span aria-hidden="true">→</span></a><a href="#about-prices">Model costs <span aria-hidden="true">↗</span></a></div>
-      </div>
-    </section>
-    <section class="hero-grid hero-grid--compact" data-hero="lab">
-      <div class="hero-copy">
-        <h1>The policy the judges <em>read</em></h1>
-        <p class="lede">One written policy. Read it as a graph or a tree, change a label and watch it refit, step through its versions, or read the exact prompt.</p>
       </div>
     </section>
   </header>
 
   <main>
+    <p class="task-note archive-note" id="archiveNote" data-only="archive"><b>Archive.</b> These runs are from before December 22, 2026. Most began with rules written by hand, so their scores can’t be compared with the current experiments. <a href="#archive">All archived results</a> <a href="#findings">Back to the current experiments</a></p>
+    <p class="task-note" id="taskNote" hidden><b>Archive: a side test, stopped.</b> These digits had made-up labels, to check that the loop can learn a rule at all. It says nothing about reading digits or spotting AI images. <span class="task-links"><a href="#findings">Result</a><a href="#lab">Graph</a><a href="#policy-tree">Tree</a><a href="#summary">Answers</a><a href="#agreedStudies">Steps and cost</a><a href="?demo=mnist#about">Back to the current experiments</a></span></p>
     <section id="experiment" data-view="loop" class="section api-section">
-      <div class="experiment-config api-panel" role="region" aria-label="Configure and start a run">
+      <section id="agreedStudies" data-only="now" aria-label="Agreed studies" hidden></section>
+      <h2 class="own-run" data-only="now">A run of your own</h2>
+      <div class="experiment-config api-panel" data-only="now" role="region" aria-label="Configure and start a run">
         <div class="run-step run-step--panel" id="run-judges">
           <div class="run-step-head">
             <span class="run-step-num" aria-hidden="true">1</span>
             <div class="run-step-title">
               <h2>Judge panel</h2>
-              <p class="config-note">Choose two to five judges. Start from a preset or edit the panel.</p>
+              <p class="config-note" data-study-custom>Choose two to five hosted judges. Each sees up to ten images per request.</p>
             </div>
           </div>
-          <fieldset class="model-picker compact-model-picker" aria-label="Judge panel">
+          <div class="base-task"><b>The simple question</b><p id="studyQuestion"></p>
+            <p id="studyScheduleHint" class="gate-note">Checking the starting question and data split…</p>
+          </div>
+          <div id="studySchedule" class="run-controls experiment-config-row" hidden>
+            <label><span class="field-label">Training schedule</span>
+              <select id="experimentStudyBatch" aria-describedby="studyScheduleHint" autocomplete="off">
+                <option value="16">5 batches of 16</option><option value="20">4 batches of 20</option><option value="40">2 batches of 40</option>
+                <option value="custom">Customize run</option>
+              </select>
+            </label>
+            <label data-study-custom hidden><span class="field-label">Training batches</span>
+              <select id="customStudyBatch" autocomplete="off"><option value="16">16</option><option value="20">20</option><option value="40">40</option></select>
+            </label>
+          </div>
+          <p class="gate-note" data-study-fixed hidden><strong>Three judges · up to 10 images per request.</strong> GPT-6 Luna (low), Gemini 3.5 Flash-Lite and Claude Haiku 5.5 (low) each review every image. <span id="studyJudgeOutput"></span> <a href="#lab-prompt">See judge prompts</a></p>
+          <fieldset class="model-picker compact-model-picker" aria-label="Judge panel" data-study-custom>
             <legend>Choose judges</legend>
             <div class="panel-presets">
               <span class="ui-kicker">Preset</span>
@@ -109,13 +138,12 @@
                 <span class="ui-kicker">Estimate for one pass</span>
                 <div id="panelEstimate" role="status"></div>
                 <div id="panelBudget"></div>
-                <p class="panel-pricing-note">Excludes caching, drafting, retries and review.</p>
+                <p class="panel-pricing-note">Single-image price reference. Grouping and prompt caching can change the cost. Excludes drafting, retries and review.</p>
               </div>
               <div class="panel-filter">
                 <label><span class="field-label">Show judges</span> <select id="judgeFilter" aria-label="Show judges">
                   <option value="all">All providers</option>
                   <option value="selected" selected>Selected only</option>
-                  <option value="local">Local models</option>
                   <option value="openai">OpenAI</option>
                   <option value="anthropic">Anthropic</option>
                   <option value="google">Google</option>
@@ -125,8 +153,36 @@
             </div></div>
             <p class="config-note" id="panelScope" role="status"></p>
             <div id="runTriggerModels" class="model-picker-list"></div>
-            <p class="config-note panel-compress-note">Compression sends a shorter policy to the selected judge. <a id="compressedRenderLink" class="inline-link" href="/api/policy/render?render=compressed" target="_blank" rel="noopener">View compressed policy ↗</a></p>
+            <p class="config-note panel-compress-note" hidden>Compression sends a shorter policy to the selected judge. <a id="compressedRenderLink" class="inline-link" href="/api/policy/render?render=compressed" target="_blank" rel="noopener">View compressed policy ↗</a></p>
           </fieldset>
+          <div data-study-custom>
+            <div id="judgePromptSettings" class="run-controls experiment-config-row">
+              <label><span class="field-label">Judge prompt</span>
+                <select id="judgePromptVersion" autocomplete="off" aria-describedby="judgePromptHint">
+                  <option value="kg-brief-v1" selected>Simple prompt · confidence and reason</option>
+                </select>
+              </label>
+              <p class="gate-note"><span id="judgePromptHint"></span> <a href="#lab-prompt">Compare prompts and scores</a></p>
+            </div>
+          </div>
+          <details class="judge-batches" id="judgeBatches" hidden>
+            <summary>Images per API request <span id="requestPreview"></span></summary>
+            <p class="config-note">Each judge sees the same images. This limit changes how many share one copy of the policy. It leaves training and validation sizes unchanged.</p>
+            <div class="request-fields">
+              <label><span>OpenAI</span><select data-request-size="openai" autocomplete="off"><option>2</option><option>5</option><option selected>10</option><option>20</option></select>
+                <small data-request-count="openai"></small></label>
+              <label><span>Google Gemini</span><select data-request-size="google" autocomplete="off"><option>2</option><option>5</option><option selected>10</option><option>20</option></select>
+                <small data-request-count="google"></small></label>
+              <label><span>Anthropic Claude</span><select data-request-size="anthropic" autocomplete="off"><option>2</option><option>5</option><option selected>10</option><option>20</option></select>
+                <small data-request-count="anthropic"></small></label>
+            </div>
+            <p class="config-note" id="requestTotals" aria-live="polite"></p>
+            <p class="gate-note" id="requestPoolWarning" hidden></p>
+            <label class="checkbox-label"><input type="checkbox" id="anthropicPromptCache" checked autocomplete="off"> Request Anthropic prompt caching</label>
+            <p class="config-note">Luna and Claude can reuse the policy text up to a marked boundary. Gemini handles matching text automatically. Batched judges always make fresh decisions.</p>
+            <label class="checkbox-label"><input type="checkbox" id="gateReaskOriginalGroups" disabled autocomplete="off" aria-describedby="gateReaskHint"> Recheck changed answers in their original image groups</label>
+            <p class="config-note" id="gateReaskHint" aria-live="polite"></p>
+          </details>
         </div>
 
         <div class="run-step run-step--loop" id="run-loop">
@@ -134,16 +190,17 @@
             <span class="run-step-num" aria-hidden="true">2</span>
             <div class="run-step-title">
               <h2>Loop settings</h2>
-              <p class="config-note">Set the number of iterations, the sample sizes and the seed.</p>
+              <p class="config-note" data-study-custom>Every run uses the same training order and 200 fixed validation images. The benchmark stays closed.</p>
             </div>
           </div>
-          <div class="run-controls experiment-config-row" role="group" aria-label="Loop parameters">
+          <p class="gate-note" role="status"><strong id="studyLoopSummary"></strong> Seed 42 fixes the order. Each candidate that passes training is checked on the same 200 separate development images. The benchmark stays closed.</p>
+          <div class="run-controls experiment-config-row" role="group" aria-label="Loop parameters" hidden>
             <span class="experiment-group-label">Loop</span>
             <div class="run-fields">
               <div class="run-field"><label for="experimentKMax">Iterations</label><input id="experimentKMax" type="number" value="5" min="1" max="50" aria-describedby="hintKMax"><small id="hintKMax">Each iteration proposes at most one policy edit.</small></div>
               <div class="run-field"><label for="experimentBatchN">Training batch</label><input id="experimentBatchN" type="number" value="20" min="2" max="200" aria-describedby="hintBatchN"><small id="hintBatchN">New training examples labeled every iteration.</small></div>
-              <div class="run-field"><label for="experimentTestN">Validation set size</label><input id="experimentTestN" type="number" value="100" min="10" max="1000" aria-describedby="hintTestN"><small id="hintTestN">The fixed examples the gate scores each edit on.</small></div>
-              <div class="run-field"><label for="experimentSeed">Seed</label><input id="experimentSeed" type="number" value="13" placeholder="random" aria-describedby="hintSeed"><small id="hintSeed">Fixes the validation set and every batch draw.</small></div>
+              <div class="run-field"><label for="experimentTestN">Validation set size</label><input id="experimentTestN" type="number" value="200" min="10" max="1000" aria-describedby="hintTestN"><small id="hintTestN">Development examples used to compare edits.</small></div>
+              <div class="run-field"><label for="experimentSeed">Seed</label><input id="experimentSeed" type="number" value="13" placeholder="random" aria-describedby="hintSeed"><small id="hintSeed">Makes validation and training draws repeatable.</small></div>
             </div>
           </div>
         </div>
@@ -153,10 +210,15 @@
             <span class="run-step-num" aria-hidden="true">3</span>
             <div class="run-step-title">
               <h2>Advanced settings</h2>
-              <p class="config-note">Optional. The defaults are already set. <a class="inline-link" href="#about-knobs">What each setting does</a></p>
+              <p class="config-note" data-study-custom>One rule per step, with images and gate feedback. <a class="inline-link" href="#about-knobs">What each setting does</a></p>
             </div>
           </div>
-          <div class="run-folds">
+          <div class="gate-notes" data-study-fixed hidden>
+            <p class="gate-note"><strong>Drafter.</strong> GPT-6.3 Astra (medium) reviews images and votes for up to 10 mistakes or disagreements and 5 correct examples. Majority errors come first. <span id="studyDraftSummary"></span> <a href="#lab-drafter">Inspect the drafter</a></p>
+            <p class="gate-note"><strong>Recall and false positive rate (FPR).</strong> One rate must improve. Each allows 3 percentage points of regression or one image, whichever is larger. The gate compares the candidate with the current and starting policies. <span id="studyRecheckSummary"></span> Only metrics decide.</p>
+            <p class="gate-note">An F1 gain can hide a rising FPR and lead to wrongful removals in trust and safety. Cost and latency are reported separately. <a href="#about-gate">How the gate works</a></p>
+          </div>
+          <div class="run-folds" data-study-custom>
             <details class="run-fold run-fold--draft" id="draftSettings">
               <summary><span>Drafting and examples</span><small id="drafterLabel">GPT-6.2 Sol · medium</small></summary>
               <div class="run-fold-body">
@@ -165,54 +227,61 @@
                   <div class="run-fields">
                     <label><span class="field-label">Drafter</span>
                       <select id="experimentDrafterModel">
-                        <option value="openai/gpt-6.2-sol-medium" selected>GPT-6.2 Sol · medium (default)</option>
+                        <option value="openai/gpt-6.2-sol-medium">GPT-6.2 Sol · medium</option>
                         <option value="openai/gpt-6-luna-low">GPT-6 Luna · low</option>
                         <option value="openai/gpt-6.1-terra-low">GPT-6.1 Terra · low</option>
-                        <option value="openai/gpt-6.3-astra-medium">GPT-6.3 Astra · medium</option>
+                        <option value="openai/gpt-6.3-astra-medium" selected>GPT-6.3 Astra · medium (default)</option>
                         <option value="anthropic/claude-haiku-5-5-low">Claude Haiku 5.5 · low</option>
                         <option value="anthropic/claude-sonnet-5-5-medium">Claude Sonnet 5.5 · medium</option>
                         <option value="anthropic/claude-opus-5-5-medium">Claude Opus 5.5 · medium</option>
                         <option value="anthropic/claude-fable-5-2-high">Claude Fable 5.2 · high</option>
-                        <option value="google/gemini-helium-low">Gemini Helium · low (text only)</option>
-                        <option value="google/gemini-4-neon-medium">Gemini 4 Neon · medium (text only)</option>
-                        <option value="google/gemini-4-carbon-medium">Gemini 4 Carbon · medium (text only)</option>
-                        <option value="google/gemini-3.8-flash-low">Gemini 3.8 Flash · low (text only)</option>
-                        <option value="google/gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (text only)</option>
-                        <option value="google/gemini-3.6-flash">Gemini 3.6 Flash (text only)</option>
                         <option value="openai/gpt-5.5">GPT-5.5</option>
                         <option value="openai/gpt-5.5-low">GPT-5.5 · low</option>
                         <option value="openai/gpt-5.4-mini-low">GPT-5.4 mini · low</option>
-                        <option value="google/gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite (text only)</option>
                         <option value="anthropic/claude-opus-4-7">Claude Opus 4.7</option>
                       </select>
                     </label>
-                    <label title="What the drafter reads per example. Images and text (default): the example images themselves plus every judge's full answer (label, confidence, difficulty, boundary flag, justification) and the expert label, so the drafter can look at the pixels — stronger evidence on visual cases, at extra input cost per iteration. Text only: the answers and the expert label without the images; cheaper. Gemini drafters take text only."><span class="field-label">Input</span>
-                      <select id="experimentDrafterContext">
+                    <label title="Each example includes the expert label, judge votes and up to 400 characters of each explanation. Visual mode attaches the chosen images. Gemini drafters use text only."><span class="field-label">Input</span>
+                      <select id="experimentDrafterContext" disabled>
                         <option value="text_and_images" selected>images and text (default)</option>
                         <option value="text_only">text only</option>
                       </select>
                     </label>
-                    <label title="Edit clip: the most policy-node files one proposal may touch — the trust region that keeps every step human-reviewable."><span class="field-label">Max changes</span><input id="experimentMaxChanges" type="number" value="3" min="1" max="5"></label>
+                    <label id="drafterImageChoice"><span class="field-label">Images for the drafter</span>
+                      <select id="experimentDrafterImages" disabled autocomplete="off">
+                        <option value="all" selected>All selected examples</option>
+                        <option value="focused">Up to 4 focused images</option>
+                        <option value="scaled">Scale with batch size · 4 to 8</option>
+                      </select>
+                    </label>
+                    <label><span class="field-label">Edit per batch</span>
+                      <select id="experimentEditMode" disabled autocomplete="off">
+                        <option value="one" selected>One rule</option>
+                        <option value="files">Multiple files</option>
+                      </select>
+                    </label>
+                    <label id="draftFileLimit" hidden><span class="field-label">Max files</span><input id="experimentMaxChanges" type="number" value="3" min="1" max="5"></label>
                   </div>
                 </div>
                 <div class="run-controls experiment-config-row" role="group" aria-label="Anchors">
                   <span class="experiment-group-label">Anchors</span>
                   <div class="run-fields">
                     <label title="How the misaligned anchors that drive each edit are chosen."><span class="field-label">Method</span>
-                      <select id="experimentStrategy">
-                        <option value="random_misalignment" selected>random misalignments (S1)</option>
+                      <select id="experimentStrategy" autocomplete="off">
+                        <option value="majority_first">Majority mistakes first</option>
+                        <option value="random_misalignment" selected>Random errors or splits</option>
                         <option value="top_gradient">top gradient |g| — most informative first</option>
                         <option value="top_importance">top importance — 4-tier (misalignment × consensus × boundary)</option>
                       </select>
                     </label>
-                    <label title="Misaligned anchors: training images the panel got wrong, sent to the drafter each iteration (up to this many)"><span class="field-label">Wrong examples</span><input id="experimentMaxAnchors" type="number" value="10" min="1" max="20"></label>
-                    <label title="Aligned anchors: training images the panel got right, sent alongside so the drafter learns from correct calls too (0 = none)"><span class="field-label">Right examples</span><input id="experimentMaxAlignedAnchors" type="number" value="5" min="0" max="20"></label>
+                    <label title="Maximum training examples with an error or disagreement in one iteration"><span class="field-label">Errors or splits</span><input id="experimentMaxAnchors" type="number" value="10" min="1" max="20"></label>
+                    <label title="Aligned anchors: training images the panel got right, sent alongside so the drafter learns from correct calls too"><span class="field-label">Correct examples</span><input id="experimentMaxAlignedAnchors" type="number" value="5" min="0" max="20"></label>
                   </div>
-                  <small class="run-row-hint">The drafter sees the images the panel got wrong and some it got right. The mix is a setting to test.</small>
+                  <small class="run-row-hint" id="drafterScopeHint"></small>
                 </div>
               </div>
             </details>
-            <details class="run-fold run-fold--splits" id="sampleSettings">
+            <details class="run-fold run-fold--splits" id="sampleSettings" hidden>
               <summary><span>Dataset splits</span><small>Seed, development and benchmark (test) pool sizes</small></summary>
               <div class="run-fold-body">
                 <div class="run-controls experiment-config-row" id="genaiSplitsRow" role="group" aria-label="GenAI data splits" hidden>
@@ -229,13 +298,16 @@
               </div>
             </details>
             <details class="run-fold run-fold--gate" id="gateSettings">
-              <summary><span>Evaluation and label noise</span><small>Acceptance rule, caching and benchmark</small></summary>
+              <summary><span>Recall and false positive rate</span><small><span id="gateDefaultSummary">Recall and FPR</span> · development only</small></summary>
               <div class="run-fold-body">
-                <div class="run-controls experiment-config-row" role="group" aria-label="Gate">
-                  <span class="experiment-group-label">Gate</span>
+                <div class="run-controls experiment-config-row" id="gateControls" role="group" aria-label="Gate">
+                  <div class="gate-heading">
+                    <span class="experiment-group-label">Gate</span>
+                    <button type="button" class="ui-btn--sm" id="resetGate">Reset gate</button>
+                  </div>
                   <div class="run-fields">
                     <label><span class="field-label">Mode</span>
-                      <select id="experimentGateModel">
+                      <select id="experimentGateModel" disabled aria-describedby="gateModeHint">
                         <option value="metric_only" selected>Metric rule only (default)</option>
                         <optgroup label="Metric rule with critic veto">
                         <option value="openai/gpt-6.2-sol-medium">GPT-6.2 Sol · medium</option>
@@ -281,29 +353,52 @@
                         <option value="agent_only:anthropic/claude-opus-4-7">Claude Opus 4.7</option>
                         <option value="agent_only:openai/gpt-5.4-mini-medium">GPT-5.4 mini · medium</option>
                         </optgroup>
-                        <option value="off">Gate off — accept every edit</option>
+                        <option value="off">Gate off</option>
                       </select>
                     </label>
-                    <label title="How strict the gate agent is. Lenient: a flat metric on a small validation set is sampling noise — skip only clear defects or large regressions. Strict: any regression or unmeasured value skips. Applies to both agent modes; ignored by metric-only/OFF."><span class="field-label">Persona</span>
-                      <select id="experimentGatePersona">
+                    <label title="How strict the gate agent is. Lenient: a flat metric on a small validation set is sampling noise — skip only clear defects or large regressions. Strict: any regression or unmeasured value skips. Applies to both critic modes."><span class="field-label">Critic persona</span>
+                      <select id="experimentGatePersona" disabled>
                         <option value="lenient" selected>lenient (default)</option>
                         <option value="moderate">moderate</option>
                         <option value="strict">strict</option>
                       </select>
                     </label>
                   </div>
+                  <p class="gate-note" id="gateModeHint" role="status"></p>
+                  <div class="run-fields" id="gateMetrics">
+                    <label><span class="field-label">Gate objective</span>
+                      <select id="experimentGateObjective" disabled aria-describedby="gateRuleHint">
+                        <option value="recall_fpr" selected>Recall and FPR</option>
+                        <option value="macro_f1">Macro F1 (legacy)</option>
+                      </select>
+                    </label>
+                    <label><span class="field-label">Allowed recall drop</span>
+                      <input id="experimentGateRecallTol" type="number" value="3" min="0" max="100" step="any" required aria-describedby="gateUnits gateRateHint">
+                    </label>
+                    <label><span class="field-label">Allowed FPR rise</span>
+                      <input id="experimentGateFprTol" type="number" value="3" min="0" max="100" step="any" required aria-describedby="gateUnits gateRateHint">
+                    </label>
+                    <label hidden><span class="field-label">F1 gain must exceed</span>
+                      <input id="experimentEpsilon" type="number" value="0" min="0" max="100" step="any" required disabled aria-describedby="gateUnits gateRuleHint">
+                    </label>
+                  </div>
+                  <div class="gate-notes" id="gateNotes">
+                    <p class="gate-note"><strong id="gateUnits">Enter percentage points.</strong> <span id="gateRuleHint"></span></p>
+                    <p class="gate-note" id="gateRateHint">Both limits apply against the current and starting policies. Each allows at least one image’s worth of change, even at zero. Judges recheck changed answers twice. Corrections must outweigh new errors in a paired test.</p>
+                    <p class="gate-note"><strong>Why separate the rates?</strong> F1 can rise while the false positive rate (FPR) gets worse. In trust and safety, that can mean removing more legitimate content. Cost and latency are reported separately and do not decide which edits pass.</p>
+                  </div>
                 </div>
                 <div class="run-controls experiment-config-row experiment-config-row--checks" role="group" aria-label="Evaluation options">
                   <span class="experiment-group-label">Options</span>
                   <div class="run-fields">
-                    <label class="checkbox-label" title="Serve (image, prompt, model) verdicts already sampled 3× in earlier live runs (1× at temp=0) from the local Postgres label cache instead of re-calling the judge. Only byte-identical prompts hit — in practice the v0 baseline/benchmark legs; candidate policies always run live. Served votes carry the majority label + intra-rater flip rate and are marked in the run record. Fail-open: no Postgres, no cache, the run proceeds fully live."><input id="experimentLabelCache" type="checkbox" checked /> Label cache</label>
-                    <label class="checkbox-label" title="Score the cross-run benchmark (test), the same held-out images every run (the data files call it the validation split), under the start + final policy — the numbers for comparing runs. Adds two full panel passes of cost."><input id="experimentValidationFinal" type="checkbox" checked /> Benchmark readout</label>
+                    <label class="checkbox-label" title="Batched judges always make fresh decisions. This option only applies to judges configured for one image per call."><input id="experimentLabelCache" type="checkbox" autocomplete="off" /> Reuse saved answers for single-image judges only</label>
+                    <label class="checkbox-label"><input id="experimentValidationFinal" type="checkbox" disabled aria-describedby="experimentBenchmarkNote" /> Benchmark readout</label>
                     <label class="checkbox-label" title="A judge flagged non-compliant (near constant output, which can also reflect class imbalance) is DEWEIGHTED: its votes leave the system majority vote and the optimizer's anchor/blame signal. Its own row stays on the chart for transparency. Goal is policy development, so deweight rather than chase (compression is the classification-goal alternative)."><input id="experimentComplianceDeweight" type="checkbox" checked /> Deweight non-compliant</label>
-                    <label class="checkbox-label" title="Randomize = re-draw the gate's validation set every iteration instead of keeping one fixed validation set for the whole run. OFF (default): one seeded validation set all run — the stable gate yardstick. ON: each iteration draws a fresh validation set from images never used for training and re-evaluates the incumbent on it before the candidate (paired eval on the same fresh images) — removes overfitting to one validation set at ~+1 validation pass per iteration. The benchmark, held out, stays the honest comparison either way."><input id="experimentTestResample" type="checkbox" /> Randomize validation / iteration</label>
-                    <span id="experimentBenchmarkNote" class="hint experiment-benchmark-note"></span>
+                    <label class="checkbox-label" title="With legacy macro F1, draw fresh development images and evaluate both versions on them each iteration. This adds one panel pass."><input id="experimentTestResample" type="checkbox" disabled aria-describedby="experimentBenchmarkNote" /> Resample validation each iteration</label>
+                    <span id="experimentBenchmarkNote" class="hint experiment-benchmark-note">Recall and FPR use the same validation images throughout a run. The benchmark is reserved for a separate final evaluation.</span>
                   </div>
                 </div>
-                <div class="run-controls experiment-config-row" role="group" aria-label="Label noise">
+                <div class="run-controls experiment-config-row" role="group" aria-label="Label noise" hidden>
                   <span class="experiment-group-label">Label noise</span>
                   <div class="run-fields">
                     <label title="Protocol A — controlled label-noise injection (the label-noise lab, About tab). Flips this PERCENT of golden labels in memory for this run only (0 = clean run, max 60%). What the percent covers depends on Flip pool: random = the run's whole dev pool (train pool + test partition); k=0 misaligned = only the images the panel got wrong at k=0. Seed-derived and recorded (flipped ids on the run record), never written to the label store, adjudication queue, holdout, or fixed benchmark; corrupted runs get a warning chip on the Benchmarks tab. Sim prediction: silence-type flips erase the learning signal (slower, lower convergence), sabotage-type flips inject spurious anchors (chaotic descent) — see the policy-convergence PoC notebook in sim/label-noise/."><span class="field-label">Corrupt labels %</span><input id="experimentCorruptLabels" type="number" value="0" min="0" max="60" step="5"></label>
@@ -323,16 +418,16 @@
                 <ol class="run-help-steps">
                   <li>Judges label a batch.</li>
                   <li>A drafter studies selected examples and proposes an edit.</li>
-                  <li>The default gate keeps the edit when, on the validation set, the panel’s recall rises or its false positive rate falls, with the other within a small tolerance.</li>
-                  <li>The critic can veto a passing edit. Critic only and gate off are separate experiments.</li>
+                  <li><span id="gateDefaultHelp">The metric rule compares both policies on validation images.</span> <a href="#about-gate">How the gate works</a></li>
+                  <li>A kept edit becomes the policy for the next iteration.</li>
                 </ol>
-                <p>Each iteration can incur charges for training examples, evaluation, drafting and a critic. A benchmark adds two panel passes. A metric win creates an experimental version. Production use requires independent evaluation and approval.</p>
+                <p>Each iteration can incur charges for training examples, evaluation, drafting and a critic. A kept edit creates an experimental version. Production use requires independent evaluation and approval.</p>
               </div>
             </details>
           </div>
         </div>
 
-        <div class="run-step run-step--launch" id="run-launch">
+        <div class="run-step run-step--launch" id="run-launch" hidden>
           <div class="run-step-head">
             <span class="run-step-num" aria-hidden="true">4</span>
             <div class="run-step-title">
@@ -340,12 +435,13 @@
               <p class="config-note">A live run calls the selected models and can incur charges. No model is called until you start the run.</p>
             </div>
           </div>
+          <p class="gate-note" data-study-fixed hidden><strong>Cost per validation pass.</strong> The three judges make 60 requests for 200 images. <span id="studyPassCost"></span> Training, drafting, rechecks and retries cost extra. Prompt caching is enabled. Saved answers are never reused.</p>
           <p class="config-note" id="fableNote" hidden>Claude Fable 5.2 has special data retention terms. <a class="inline-link" href="https://platform.claude.com/docs/en/manage-claude/api-and-data-retention" target="_blank" rel="noopener">Check the terms ↗</a> before sending any examples.</p>
           <div class="run-controls experiment-config-row experiment-start-row" role="group" aria-label="Start">
             <span class="experiment-group-label">Run</span>
             <label class="checkbox-label experiment-spend-label"><input id="experimentAllowSpend" type="checkbox" /> <span class="spend-copy"><span>Allow paid calls</span><small>Confirms that a live run can incur charges. Clears when the judges, drafter or gate change.</small></span></label>
-            <label class="experiment-launch-pin-label"><span class="field-label">Launch code</span>
-              <input id="experimentLaunchPin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Enter code" aria-label="run launch code">
+            <label class="experiment-launch-pin-label"><span class="field-label">Launch password</span>
+              <input id="experimentLaunchPin" type="password" autocomplete="off" placeholder="Enter password" aria-label="Launch password">
             </label>
             <button id="experimentStart" class="primary-action" type="button">Start run</button>
             <span id="experimentStartStatus" class="status-line" role="status"></span>
@@ -357,6 +453,10 @@
       <div id="experimentLiveCard" class="api-panel experiment-live-card" hidden></div>
 
       <h2 id="run-history">Run history</h2>
+      <div id="studyBaseline" hidden></div>
+      <section id="allRuns" aria-label="Every run" hidden></section>
+      <details id="previousRunRecords">
+      <summary>One run in full: scores, changes and checks</summary>
       <div class="run-controls" aria-label="Run picker">
         <label>Run
           <select id="experimentSelect"></select>
@@ -364,12 +464,16 @@
         <button id="experimentRefresh" type="button">Refresh</button>
         <span id="experimentStatusLine" class="status-line" role="status" aria-live="polite"></span>
       </div>
+      <p data-runs-elsewhere hidden></p>
+      <div id="runBaseline" data-run-block hidden></div>
       <div id="experimentSummary" class="experiment-summary">
         <div class="hx-skeleton" role="status" aria-label="Loading runs">
           <i class="ui-skeleton"></i><i class="ui-skeleton"></i><i class="ui-skeleton"></i><i class="ui-skeleton"></i>
           <i class="ui-skeleton"></i><i class="ui-skeleton"></i><i class="ui-skeleton"></i><i class="ui-skeleton"></i>
         </div>
       </div>
+
+      <div id="experimentSpend" hidden></div>
 
       <section class="hx-block" data-run-block aria-labelledby="hxCurveTitle">
         <h3 class="experiment-block-title" id="hxCurveTitle">Learning curve</h3>
@@ -417,53 +521,74 @@
         <div id="experimentHoldout"></div>
       </section>
 
+      </details>
+
       <a class="lab-teaser" href="#lab">
         <span class="lab-teaser-icon" aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6.2L4.9 18a2 2 0 0 0 1.7 3h10.8a2 2 0 0 0 1.7-3L14 9.2V3"/><path d="M7.6 14h8.8"/></svg></span>
-        <span class="lab-teaser-copy"><strong>The policy lives in the Prompt lab</strong><span>Knowledge graph, decision tree, version history and the policy text a judge is given.</span></span>
+        <span class="lab-teaser-copy"><strong>The policy lives in the Prompt lab</strong><span>The learned rules as a graph and as a tree, how they were learned, and the text a judge is given.</span></span>
         <span class="lab-teaser-go">Open Prompt lab <span aria-hidden="true">→</span></span>
       </a>
 
       <div id="policyEvolution" data-lab-mode="graph">
+        <div id="labExperiment" class="lab-experiment" hidden></div>
         <div class="policy-mode-head">
           <h2 class="hx-sr" id="labTitle">Prompt lab</h2>
           <div class="policy-mode" id="policyMode" role="group" aria-label="Prompt lab section">
             <button type="button" data-policy-mode="graph" aria-pressed="true" aria-label="Knowledge graph" title="Knowledge graph">Graph</button>
             <button type="button" data-policy-mode="tree" aria-pressed="false" aria-label="Decision tree" title="Decision tree">Tree</button>
+            <button type="button" data-policy-mode="history" aria-pressed="false" aria-label="Traces and audit trail" title="Audit trail: how each iteration changed the policy, and why">Traces</button>
+            <button type="button" data-policy-mode="drafter" aria-pressed="false" aria-label="Drafter" title="Drafter instructions and proposed rules" hidden>Drafter</button>
+            <button type="button" data-policy-mode="prompt" aria-pressed="false" aria-label="Judge prompt" title="Judge prompt">Judge</button>
             <button type="button" data-policy-mode="sandbox" aria-pressed="false" aria-label="Learning sandbox" title="Learning sandbox">Sandbox</button>
-            <button type="button" data-policy-mode="history" aria-pressed="false" aria-label="Audit trail" title="Audit trail: how each iteration changed the policy, and why">Audit</button>
-            <button type="button" data-policy-mode="prompt" aria-pressed="false" aria-label="Judge prompt" title="Judge prompt">Prompt</button>
           </div>
         </div>
-        <div class="lab-run" id="labRun">
+        <div id="labNothing" class="ui-card lab-nothing" role="status" hidden></div>
+        <div class="policy-graph-block policy-graph-spotlight">
+        <div class="policy-graph-copy">
+          <div class="policy-graph-heading">
+            <h3 id="policyGraphTitle">Learned rules</h3>
+            <p class="body-copy" id="policyGraphBlurb">Select a node to read the rule and trace related clauses.</p>
+          </div>
+          <div class="policy-graph-version-controls" role="group" aria-label="Step through the graph">
+            <label class="ui-kicker" for="policyGraphVersion" data-only="archive">Graph</label>
+            <div class="policy-graph-version-stepper" aria-label="Earlier and later">
+              <button id="policyGraphPrevVersion" type="button" disabled>Previous</button>
+              <select id="policyGraphVersion" data-only="archive" aria-describedby="policyGraphOrigin"></select>
+              <button id="policyGraphNextVersion" type="button" disabled>Next</button>
+            </div>
+            <span id="policyGraphNextNote"></span>
+          </div>
+        </div>
+        <div id="policyGraphSvgWrap" class="policy-graph-wrap"></div>
+        <div id="graphProvenance">
+          <p class="policy-graph-origin" id="policyGraphOrigin" role="status" hidden></p>
+        </div>
+        <div class="policy-graph-foot">
+          <span id="policyGraphStatus" class="status-line" role="status"></span>
+        </div>
+      </div>
+        <div id="trainingTraces"></div>
+        <details id="runTimeline">
+          <summary>How it learned, step by step</summary>
+        <div class="lab-run" id="labRun" data-only="archive">
           <label class="lab-run-pick"><span class="ui-kicker">Run</span>
             <select id="labRunSelect" aria-describedby="labRunNote"></select>
           </label>
           <p class="lab-run-note" id="labRunNote" role="status"></p>
           <a class="lab-run-link" href="#run-history">Run results <span aria-hidden="true">→</span></a>
         </div>
+        <p data-runs-elsewhere data-only="archive" hidden></p>
         <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's iterations"></div>
-<div class="policy-graph-block policy-graph-spotlight">
-        <div class="policy-graph-copy">
-          <div class="policy-graph-heading">
-            <h3 id="policyGraphTitle">Policy graph v_n</h3>
-            <p class="body-copy" id="policyGraphBlurb">Select a node to read the rule and trace related clauses.</p>
-            <p class="policy-graph-origin" id="policyGraphOrigin" role="status" hidden></p>
+        <section id="lab-history" class="lab-pane" aria-labelledby="labAuditTitle labHistoryTitle" hidden>
+          <div id="labAudit" class="audit"></div>
+          <h3 class="experiment-block-title" id="labHistoryTitle">The rules it kept</h3>
+          <div class="ui-empty hx-empty hx-empty--inline lab-history-empty" id="labHistoryEmpty">
+            <strong>No run to compare yet</strong>
+            <p>Every change a run kept is listed here, with the images behind it.</p>
           </div>
-          <div class="policy-graph-version-controls" role="group" aria-label="Policy version picker">
-            <label class="ui-kicker" for="policyGraphVersion">Policy version</label>
-            <div class="policy-graph-version-stepper" aria-label="Policy version stepper">
-              <button id="policyGraphPrevVersion" type="button" disabled>Previous</button>
-              <select id="policyGraphVersion"></select>
-              <button id="policyGraphNextVersion" type="button" disabled>Next</button>
-            </div>
-            <span id="policyGraphNextNote">Accept a proposal to create the next version.</span>
-          </div>
-        </div>
-        <div id="policyGraphSvgWrap" class="policy-graph-wrap"></div>
-        <div class="policy-graph-foot">
-          <span id="policyGraphStatus" class="status-line" role="status"></span>
-        </div>
-      </div>
+          <div id="experimentPolicyChanges"></div>
+        </section>
+        </details>
         <section id="policy-tree" class="tree-view" aria-labelledby="treeViewTitle" hidden></section>
         <section id="lab-sandbox" class="lab-pane lab-sandbox" aria-labelledby="labSandboxTitle" hidden>
           <div class="lab-sandbox-head">
@@ -473,15 +598,7 @@
           <div class="tv-banner is-example lab-sandbox-banner"><span class="ui-chip">Synthetic</span><p>This tree learns from twelve made-up examples to show how one label can change a rule. It is not a result and has had no independent evaluation.</p></div>
           <div id="labTree"></div>
         </section>
-        <section id="lab-history" class="lab-pane" aria-labelledby="labAuditTitle labHistoryTitle" hidden>
-          <div id="labAudit" class="audit"></div>
-          <h3 class="experiment-block-title" id="labHistoryTitle">Net change since the first iteration</h3>
-          <div class="ui-empty hx-empty hx-empty--inline lab-history-empty" id="labHistoryEmpty">
-            <strong>No run to compare yet</strong>
-            <p>Version history lists what each accepted edit changed in a run, with the images behind it. It fills in once a run is selected above.</p>
-          </div>
-          <div id="experimentPolicyChanges"></div>
-        </section>
+        <section id="lab-drafter" class="lab-pane" aria-labelledby="draftTitle" hidden></section>
         <section id="lab-prompt" class="lab-pane" aria-labelledby="labPromptTitle" hidden></section>
       </div>
 
@@ -494,10 +611,10 @@
       <button type="button" data-view-link="findings" aria-pressed="false">Findings</button>
       <button type="button" data-view-link="summary" aria-pressed="false">Summary</button>
       <button type="button" data-view-link="adjudicate" aria-pressed="false">Review</button>
-      <button type="button" data-view-link="benchmarks" aria-pressed="false">Benchmarks</button>
+      <button type="button" data-view-link="benchmarks" aria-pressed="false">Archive</button>
     </nav>
     <section id="findings" data-view="findings" class="section api-section findings" aria-labelledby="findings-title">
-      <div id="findingsContent"></div>
+      <div id="studyStanding"><p role="status">Loading the results…</p></div>
     </section>
     <section id="summary" data-view="summary" class="section api-section">
       <div class="section-head compact">
@@ -519,18 +636,19 @@
         <button id="summaryRefresh" type="button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5l1.7-2M20 20v-4.5h-4.5"/></svg>Refresh</button>
         <span id="summaryStatusLine" class="status-line" role="status"></span>
       </div>
+      <p data-runs-elsewhere hidden></p>
       <div id="summaryCycleCard" class="experiment-summary"></div>
       <div id="summaryTable"></div>
     </section>
     <section id="adjudicate" data-view="adjudicate" class="section api-section">
       <div class="section-head compact">
-        <p class="eyebrow">Adjudication queue</p>
-        <h2>Disagreements to review</h2>
-        <p>Images from every run where the judges disagreed with the expert’s label or with each other. The most important come first. <a href="#about-scoring" class="inline-link">How ranking works</a></p>
+        <p class="eyebrow">Labels to check</p>
+        <h2>Where judges and labels disagree</h2>
+        <p>On these images a judge gave another answer than the label. Is the judge wrong, or the label? The most doubtful labels come first. <a href="#about-scoring" class="inline-link">How ranking works</a></p>
       </div>
       <div class="run-controls results-toolbar" aria-label="Adjudication controls">
-        <p class="hint adjudicate-action-hint">Select Review to inspect votes and decide on a label. Open an image to see its full record.</p>
-        <label class="checkbox-label"><input id="adjudicateHideResolved" type="checkbox" /> Hide resolved</label>
+        <p class="hint adjudicate-action-hint">Press Review to read the answers and decide.</p>
+        <label class="checkbox-label"><input id="adjudicateHideResolved" type="checkbox" /> Hide settled</label>
         <button id="adjudicateRefresh" type="button"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.5l1.7-2M20 20v-4.5h-4.5"/></svg>Refresh</button>
         <span id="adjudicateStatusLine" class="status-line" role="status"></span>
       </div>
@@ -539,9 +657,39 @@
     </section>
     <section id="benchmarks" data-view="benchmarks" class="section api-section">
       <div class="section-head compact">
-        <p class="eyebrow">Benchmarks</p>
-        <h2>Compare runs</h2>
-        <p>Each run’s panel score on the same benchmark (test) images, before and after its edits. Open Settings to see how a run was set up.</p>
+        <p class="eyebrow">Archive</p>
+        <h2>Earlier tests</h2>
+        <p>The first tests, from July to December 20, began with rules written by hand. The ones on December 21 began with the simple question alone and kept no rule. None of their scores can be compared with the current experiments, which use new images, one rule for deciding and a final reading. Everything is still here.</p>
+        <p><a class="inline-link" href="#findings">Back to the current results →</a></p>
+      </div>
+      <nav class="archive-links" aria-label="Archived records">
+        <a href="#lab"><b>Graphs</b><span>Every graph those runs grew</span></a>
+        <a href="#policy-tree"><b>Trees</b><span>Every tree they grew</span></a>
+        <a href="#lab-traces"><b>Traces</b><span>What changed in each step, and why</span></a>
+        <a href="#lab-prompt"><b>Judge prompts</b><span>What the judges were asked</span></a>
+        <a href="#run-history"><b>Run records</b><span>Settings, scores and checks of each run</span></a>
+        <a href="#summary"><b>Answers</b><span>Each image and what each judge said</span></a>
+        <a href="#adjudicate"><b>Review queue</b><span>Labels those runs put in doubt</span></a>
+      </nav>
+      <div class="section-head compact" id="sideTest"><h3>December 22: a side test, stopped</h3>
+        <p>Digits got made-up labels, such as “flag 3, 5 and 8”, to check that the loop can learn a rule at all. It was stopped because it is not the task: the experiments ask which digit an image shows, and whether an image is AI-generated.</p>
+        <p><a class="inline-link" href="?demo=mnist&amp;task=flag#findings">Open the side test →</a></p>
+      </div>
+      <div class="section-head compact"><h3>December 21: learning from the simple question</h3></div>
+      <div id="studyResults"></div>
+      <details id="studyNotes" class="results-folder">
+        <summary>Study notes and run records</summary>
+        <section id="coldGraph" aria-label="Learning a graph from scratch"></section>
+        <div id="treeReportMount"></div>
+      </details>
+      <details id="historicalFindings" class="results-folder">
+        <summary>July to December 20: starting from rules written by hand</summary>
+        <div id="findingsContent"></div>
+      </details>
+      <div id="archivedPrompts"></div>
+      <div class="section-head compact">
+        <h3>Benchmark scores</h3>
+        <p>Macro F1 before and after each run’s edits. The benchmark images changed between runs, so read each row on its own. Later studies report recall and false positive rate on validation images and keep the benchmark sealed.</p>
       </div>
       <div class="run-controls results-toolbar" aria-label="Benchmark controls">
         <span id="benchmarksStatusLine" class="status-line" role="status"></span>
@@ -552,8 +700,8 @@
     <section id="about" data-view="about" class="section api-section">
       <div id="aboutContent"></div>
     </section>
-    <details id="provenance" class="section provenance-section">
-      <summary><span class="provenance-summary-title">Policy origin and initial prompt</span><span class="provenance-summary-note">Starting rules, drafting model and labeling prompt</span></summary>
+    <details id="provenance" class="section provenance-section" data-only="archive">
+      <summary><span class="provenance-summary-title">Where the round one rules came from</span><span class="provenance-summary-note">The retired v0.1 draft and its labeling prompt</span></summary>
       <div class="provenance-body">
         <div class="section-head compact">
           <p class="eyebrow">Provenance</p>
@@ -582,29 +730,58 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r116"></script>
-  <script src="genai-sampler.js?v=rush-ui-r116"></script>
-  <script src="app.js?v=rush-ui-r116"></script>
-  <script src="run-trigger.js?v=rush-ui-r116"></script>
-  <script src="experiment.js?v=rush-ui-r116"></script>
-  <script src="summary.js?v=rush-ui-r116"></script>
-  <script src="adjudicate.js?v=rush-ui-r116"></script>
-  <script src="benchmarks.js?v=rush-ui-r116"></script>
-  <script src="findings.js?v=rush-ui-r116"></script>
-  <script src="reference.js?v=rush-ui-r116"></script>
-  <script src="loop-hero.js?v=rush-ui-r116"></script>
-  <script src="about.js?v=rush-ui-r116"></script>
-  <script src="provenance.js?v=rush-ui-r116"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r116"></script>
-  <script src="graph-path.js?v=rush-ui-r116"></script>
-  <script src="policy-graph.js?v=rush-ui-r116"></script>
-  <script src="graph-explorer.js?v=rush-ui-r116"></script>
-  <script src="tree-view.js?v=rush-ui-r116"></script>
-  <script src="tree-audit.js?v=rush-ui-r116"></script>
-  <script src="lab.js?v=rush-ui-r116"></script>
-  <script src="audit.js?v=rush-ui-r116"></script>
-  <script src="decision-tree.js?v=rush-ui-r116"></script>
-  <script src="prompt-lab.js?v=rush-ui-r116"></script>
-  <script src="justifications.js?v=rush-ui-r116"></script>
+  <script src="shell.js?v=rush-ui-r150"></script>
+  <script src="genai-sampler.js?v=rush-ui-r150"></script>
+  <script src="app.js?v=rush-ui-r150"></script>
+  <script src="run-trigger.js?v=rush-ui-r150"></script>
+  <script src="digit-matrix.js?v=rush-ui-r150"></script>
+  <script src="rate-axes.js?v=rush-ui-r150"></script>
+  <script src="trace-metrics.js?v=rush-ui-r150"></script>
+  <script src="experiment.js?v=rush-ui-r150"></script>
+  <script src="run-baseline.js?v=rush-ui-r150"></script>
+  <script src="spend.js?v=rush-ui-r150"></script>
+  <script src="study-format.js?v=rush-ui-r150"></script>
+  <script src="study-verdicts.js?v=rush-ui-r150"></script>
+  <script src="study-readings.js?v=rush-ui-r150"></script>
+  <script src="studies.js?v=rush-ui-r150"></script>
+  <script src="standing.js?v=rush-ui-r150"></script>
+  <script src="lab-experiments.js?v=rush-ui-r150"></script>
+  <script src="study-runs.js?v=rush-ui-r150"></script>
+  <script src="summary.js?v=rush-ui-r150"></script>
+  <script src="adjudicate.js?v=rush-ui-r150"></script>
+  <script src="benchmarks.js?v=rush-ui-r150"></script>
+  <script src="study-results.js?v=rush-ui-r150"></script>
+  <script src="findings.js?v=rush-ui-r150"></script>
+  <script src="decisions-audit.js?v=rush-ui-r150"></script>
+  <script src="apo-comparison.js?v=rush-ui-r150"></script>
+  <script src="kg-schedules.js?v=rush-ui-r150"></script>
+  <script src="repeatability.js?v=rush-ui-r150"></script>
+  <script src="anchor-study.js?v=rush-ui-r150"></script>
+  <script src="rule-study.js?v=rush-ui-r150"></script>
+  <script src="kg-growth.js?v=rush-ui-r150"></script>
+  <script src="focused-batches.js?v=rush-ui-r150"></script>
+  <script src="reference.js?v=rush-ui-r150"></script>
+  <script src="loop-hero.js?v=rush-ui-r150"></script>
+  <script src="about.js?v=rush-ui-r150"></script>
+  <script src="provenance.js?v=rush-ui-r150"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r150"></script>
+  <script src="graph-path.js?v=rush-ui-r150"></script>
+  <script src="policy-graph.js?v=rush-ui-r150"></script>
+  <script src="graph-explorer.js?v=rush-ui-r150"></script>
+  <script src="tree-images.js?v=rush-ui-r150"></script>
+  <script src="tree-view.js?v=rush-ui-r150"></script>
+  <script src="tree-study.js?v=rush-ui-r150"></script>
+  <script src="tree-audit.js?v=rush-ui-r150"></script>
+  <script src="drafter-memory.js?v=rush-ui-r150"></script>
+  <script src="drafter.js?v=rush-ui-r150"></script>
+  <script src="judge.js?v=rush-ui-r150"></script>
+  <script src="cold-graph.js?v=rush-ui-r150"></script>
+  <script src="brief-study.js?v=rush-ui-r150"></script>
+  <script src="lab.js?v=rush-ui-r150"></script>
+  <script src="training-traces.js?v=rush-ui-r150"></script>
+  <script src="audit.js?v=rush-ui-r150"></script>
+  <script src="decision-tree.js?v=rush-ui-r150"></script>
+  <script src="prompt-lab.js?v=rush-ui-r150"></script>
+  <script src="justifications.js?v=rush-ui-r150"></script>
 </body>
 </html>

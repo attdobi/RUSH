@@ -290,13 +290,13 @@ def test_every_call_for_one_model_failed_is_fatal(tmp_path: Path) -> None:
 
 
 class CutOffBatchClient(DeterministicFakeClient):
-    """The batch reply is cut off by the output cap (billed, unparseable);
-    each image then succeeds when re-asked on its own."""
+    """The batch reply is cut off by the output cap (billed, unparseable)."""
 
     def batch_label(self, requests: list[LabelRequest]) -> list[LabelResponse]:
         out = []
         for request in requests:
             failed = _parse_failed(request)
+            failed.raw_provider_payload["request_image_count"] = len(requests)
             failed.input_tokens, failed.output_tokens = 1000, 500
             failed.request_input_tokens = 1000 * len(requests)
             failed.cost_usd = 0.01
@@ -304,10 +304,7 @@ class CutOffBatchClient(DeterministicFakeClient):
         return out
 
     def label(self, request: LabelRequest) -> LabelResponse:
-        response = super().label(request)
-        response.input_tokens, response.output_tokens = 900, 100
-        response.cost_usd = 0.002
-        return response
+        raise AssertionError("a failed batch must not fan out into single-image requests")
 
 
 class CutOffSingleClient(DeterministicFakeClient):
@@ -323,18 +320,21 @@ def test_a_cut_off_batch_stays_in_the_cost_ledger(tmp_path: Path) -> None:
     summary = run_labeling(
         models=["openai/gpt-6-luna-low"], samples=SAMPLES, split="dev_golden", limit=4,
         runs_root=tmp_path, client_factory=lambda spec: CutOffBatchClient(spec.model_id),
-        concurrency=1, batch_size=4,
+        concurrency=1, batch_size=4, dry_run=False,
     )
-    assert summary.completed_calls == 4 and summary.errored_calls == 0
+    assert summary.completed_calls == 0 and summary.errored_calls == 4
     rows = _read_jsonl(summary.paths.root / "costs.jsonl")
     failed = [r for r in rows if r.get("error")]
-    assert len(failed) == 4 and {r["error"] for r in failed} == {"parse_failed"}
-    assert sum(r["cost_usd"] for r in failed) == pytest.approx(0.04)
+    assert len(failed) == 8 and {r["error"] for r in failed} == {"parse_failed"}
+    assert sum(r["cost_usd"] for r in failed) == pytest.approx(0.08)
     manifest = json.loads(summary.paths.manifest.read_text(encoding="utf-8"))
-    # Four cut-off shares plus four single re-asks, in both ledgers.
-    assert manifest["per_model_timing"]["total"]["total_cost_usd"] == pytest.approx(
-        0.04 + sum(r["cost_usd"] for r in rows if not r.get("error")))
-    assert summary.total_cost_usd == pytest.approx(0.04 + 4 * 0.002)
+    # The same four images were asked twice, each time in one physical call.
+    # An unreadable reply is never split into calls for single images.
+    audit = manifest["cost"]["per_model"]["openai/gpt-6-luna-low"]
+    assert audit["physical_requests"] == audit["multi_image_requests"] == 2
+    assert audit["request_size_histogram"] == {"4": 2}
+    assert manifest["per_model_timing"]["total"]["total_cost_usd"] == pytest.approx(0.08)
+    assert summary.total_cost_usd == pytest.approx(0.08)
 
 
 def test_a_billed_call_that_never_parses_is_still_counted(tmp_path: Path) -> None:

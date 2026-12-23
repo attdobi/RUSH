@@ -109,6 +109,6 @@ Reasoning off makes a shared call 3.6 times faster and 3 times cheaper, on a par
 ## Next
 
 1. Tree and forest runs: `--concurrency 16` once the review of the new pool (thread safety, cap overshoot) is back and the Gemini tier is known; then make it the default.
-2. Graph arm: `--concurrency` default raised from 4 to 8 (21 December). The account's Gemini 3.1 Flash-Lite limits (AI Studio, Rate limit page) are 4,000 requests and 4 million input tokens a minute; its peak use over 28 days was 134 requests a minute. A graph read sends about 6,700 tokens per image to Gemini, so 16 at once would come near the token line, while tree calls (about 1,700 tokens) are safe at 16. Next: a shorter written answer per image.
+2. Graph arm: `--concurrency` default raised from 4 to 8 on 21 December for the round-one runs; runs that start from the question use 4 unless told otherwise. The account's Gemini 3.1 Flash-Lite limits (AI Studio, Rate limit page) are 4,000 requests and 4 million input tokens a minute; its peak use over 28 days was 134 requests a minute. A graph read sends about 6,700 tokens per image to Gemini, so 16 at once would come near the token line, while tree calls (about 1,700 tokens) are safe at 16. Next: a shorter written answer per image.
 3. Several images per tree call: design note and a shape check first.
 4. Luna none in the tree panel only after a prompt change and a new check like A.

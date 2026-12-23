@@ -8,19 +8,23 @@ must pin which render each judge's requests carry.
 """
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
 
-from pipeline.manifest import SampleRecord
+from pipeline.manifest import SampleRecord, load_policy_markdown as judged_policy
 from pipeline.policy_iterator import load_policy_markdown
 from pipeline.policy_render import (
     compress_policy_markdown,
     parse_compressed_models,
 )
+from pipeline.providers import kg_label
 from pipeline.runner import DeterministicFakeClient, run_labeling
+from pipeline.web._safety import APIError
+from pipeline.web.handlers_runs import handle_policy_render
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -150,3 +154,36 @@ def test_run_labeling_rejects_unknown_compressed_model() -> None:
                 runs_root=Path(tmp),
                 compressed_models={"local/qwen2.5-vl-7b"},
             )
+
+
+class _Reply:
+    """Just enough of the web server's handler to catch one plain text answer."""
+
+    def __init__(self, path: str) -> None:
+        self.repo_root, self.path, self.wfile = REPO_ROOT, path, io.BytesIO()
+
+    def send_response(self, status: int) -> None:
+        self.status = status
+
+    def send_header(self, *_header: str) -> None:
+        pass
+
+    def end_headers(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("area", ["Generative_AI", "MNIST_Digits", "Flagged_Digits"])
+def test_the_site_shows_the_prompt_the_judges_really_get(area: str) -> None:
+    reply = _Reply(f"/api/policy/render?area={area}&version=v0.0&render=judge")
+    handle_policy_render(reply)
+    header, text = reply.wfile.getvalue().decode("utf-8").split("\n\n", 1)
+    system, question = kg_label.brief_prompt(
+        judged_policy(REPO_ROOT / "policy-graph" / area / "v0.0"), area=area)
+    assert text == f"Instructions\n\n{system}\n\nQuestion\n\n{question}\n"
+    assert f"{len(text)} chars" in header
+
+
+def test_a_version_whose_judges_read_its_files_has_no_short_prompt() -> None:
+    with pytest.raises(APIError) as refused:
+        handle_policy_render(_Reply("/api/policy/render?area=Generative_AI&version=v0.1&render=judge"))
+    assert refused.value.status == 404

@@ -330,8 +330,7 @@ Branch `claude/story-check-20261221`, cut from `claude/project-thread-8i5h30` (P
 
 **What is left**
 
-- `docs/zero-shot-baseline.md` on this branch is the older page. `main` now holds a rewritten page that already fixes the threshold comparison, so it was left alone here; PR 16 will conflict with `main` on that page and on `scripts/run_zero_shot_baseline.py`.
-- The same claims as corrections 4, 5 and 9 are on `main`: `docs/FINDINGS-round-one.md` ("157 to 158"; seed tree through the Decisions API "$0.15 to $0.18", measured $0.15 to $0.16) and `docs/RESULTS-2026-12-22.md` ("did not move the benchmark", "157 to 158").
-- Raised by one checker and not settled: who wrote graph v0.1; whether OpenAI's 1.25 times cache-write price is listed or assumed; the exact ranges of the MNIST per-question cuts (61 to 65, 66 to 68 and 42 against "at most about 62, 68 and 42").
+- Done when PR 16 was merged with `main` (23 December): `main`'s own versions of the plain-question page, its runner, the Decisions client and the tree cut report were kept. Corrections 4, 5 and 9 were also made in the README, `EXPERIMENTS-AND-LEARNINGS.md`, `docs/FINDINGS-round-one.md` and `docs/RESULTS-2026-12-22.md`, which carried the same claims. Graph v0.1 is an AI draft, as the project owner has said since.
+- Raised by one checker and not settled: whether OpenAI's 1.25 times cache-write price is listed or assumed; the exact ranges of the MNIST per-question cuts (61 to 65, 66 to 68 and 42 against "at most about 62, 68 and 42").
 - Not checked by an independent agent: chapter 5, the models and methodology sections, both figures against the data file, and a review of which tests the story leaves out (the routed sub-graph run, the batch-size grid, the third-judge test, the stored gate replays and the Luna reasoning-off checks are candidates).
 

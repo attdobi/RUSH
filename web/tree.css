@@ -37,27 +37,41 @@
 #policy-tree {
   --tv-question:var(--blue); --tv-leaf:var(--green); --tv-canvas:var(--well);
   --tv-series-1:#338ced; --tv-series-2:#e76624;
-  display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow:hidden;overflow-wrap:anywhere;
+  display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow:clip;overflow-wrap:anywhere;
   background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-2);
 }
 #policy-tree[hidden] {display:none}
 html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47230}
 
-/* 3. Header: title and blurb on the left, the run picker on the right */
+/* 3. One compact picker before the diagram. */
 #policy-tree .tv-head {
-  display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:18px 44px;
-  padding:22px 24px 20px;border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:10px;padding:16px 24px 0;min-width:0;
 }
-#policy-tree .tv-heading {flex:1 1 360px;min-width:0}
-#policy-tree .tv-heading h3 {margin:0 0 6px;font-size:19px;font-weight:630;line-height:1.25;letter-spacing:-.018em;color:var(--text);text-transform:none}
-#policy-tree .tv-blurb {margin:0;max-width:66ch;font-size:14.5px;line-height:1.55;color:var(--muted);text-wrap:pretty}
-#policy-tree .tv-run {display:grid;gap:7px;flex:0 1 340px;min-width:0}
-#policy-tree .tv-run > label {cursor:pointer;text-transform:uppercase;letter-spacing:.09em}
+#policy-tree .tv-run-row {flex:1 1 0;max-width:440px}
+#policy-tree #tvSize[hidden] {display:none}
+#policy-tree #tvSize {margin-left:auto}
+#policy-tree #tvDepth {color:var(--muted);font-weight:600;font-size:14px;white-space:nowrap}
+#policy-tree :is(#tvArchive,#tvCost) {border-top:1px solid var(--line);min-width:0}
+#policy-tree :is(#tvArchive,#tvCost) summary {cursor:pointer}
+#policy-tree :is(#tvArchive,#tvCost) > summary {padding:15px 24px;font-weight:600;color:var(--nav-ink)}
+#policy-tree #tvArchive > p {padding:0 24px;margin:0 0 12px}
+#policy-tree .tv-spend {padding:0 24px 20px}
+#policy-tree #tvReport {justify-self:start;color:var(--nav-ink);font-size:15px;font-weight:600}
+#policy-tree :is(#tvArchive,#tvCost,#tvReport)[hidden],#policy-tree #tvVersions:empty {display:none}
+#policy-tree .tv-hint {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
+#policy-tree .tv-branch-counts {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 18px;font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
+#policy-tree.is-study .tv-tools {justify-content:center}
+#policy-tree.is-study .tv-hint {text-align:center}
+#policy-tree.is-study #tvReport {justify-self:center}
+#policy-tree.is-study #tvSvg .tv-link path {stroke-width:2}
+#policy-tree.is-study #tvSvg .tv-branch {font-size:14px;text-transform:capitalize;fill:var(--text)}
+#policy-tree.is-study #tvSvg .kind-question .tv-node-shape {stroke:var(--nav-ink);fill:var(--panel)}
+#policy-tree.is-study #tvSvg .kind-question.is-selected .tv-node-shape {fill:var(--active)}
 #policy-tree .tv-run-row {display:flex;gap:6px;min-width:0}
 #policy-tree .tv-run-row select {flex:1 1 auto;min-width:0;width:100%;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 #policy-tree #tvReload {flex:none;width:var(--control-h);padding:0;color:var(--muted)}
 #policy-tree #tvReload .glyph {width:18px;height:18px}
-#policy-tree .tv-run-note {font-size:12.5px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}
+#policy-tree .tv-run-note {font-size:14px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}
 
 #policy-tree .tv-banner {
   display:flex;align-items:flex-start;gap:12px;margin:0;padding:12px 24px;border-bottom:1px solid var(--line);
@@ -80,15 +94,38 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-chips::-webkit-scrollbar {display:none}
 #policy-tree .tv-chip {
   flex:none;min-height:34px;min-width:40px;padding:0 9px;border-color:transparent;border-radius:calc(var(--r-md) - 3px);
-  background:none;box-shadow:none;color:var(--muted);font:560 12.5px/1 var(--mono);
+  background:none;box-shadow:none;color:var(--muted);font:560 14px/1 var(--mono);
 }
 #policy-tree .tv-chip:hover:not(:disabled) {background:var(--hover);border-color:transparent;color:var(--text)}
 #policy-tree .tv-chip[aria-pressed=true],
 #policy-tree .tv-chip[aria-pressed=true]:hover:not(:disabled) {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
-#policy-tree .tv-version-note {flex:1 1 220px;margin:0;font-size:13px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}
+#policy-tree .tv-chip.is-kept {color:var(--good-ink)}
+#policy-tree .tv-chip.is-dropped {color:var(--risk-ink)}
+#policy-tree .tv-chip.is-trial {color:var(--warm-ink)}
+#policy-tree .tv-version-note {flex:1 1 220px;margin:0;font-size:14.5px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}
+#policy-tree .tv-routes:empty {display:none}
+#policy-tree #tvDigitPanel:empty {display:none}
+#policy-tree #tvDigitPanel {max-width:480px;min-width:0;font-size:14px}
+#policy-tree #tvDigitPanel table {display:table;width:100%;min-width:0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#policy-tree #tvDigitPanel caption {padding-bottom:6px;font-weight:620;text-align:left}
+#policy-tree #tvDigitPanel :is(th,td) {padding:6px 4px;text-align:right;border-bottom:1px solid var(--line);font-size:14px}
+#policy-tree #tvDigitPanel th:first-child {text-align:left}
+#policy-tree .tv-routes {display:grid;gap:4px;min-width:0}
+#policy-tree :is(.tv-routes,.tv-evidence) summary {
+  min-height:40px;padding:8px 0;font-size:15px;line-height:1.5;font-weight:570;cursor:pointer;color:var(--nav-ink);
+}
+#policy-tree .tv-route {
+  display:grid;justify-content:stretch;justify-items:start;gap:4px;width:100%;min-width:0;height:auto;
+  margin:4px 0;padding:10px 12px;background:var(--well);text-align:left;white-space:normal;
+  color:var(--text);font:450 15px/1.45 var(--font-sans);border:1px solid var(--line);box-shadow:none;
+}
+#policy-tree .tv-route:hover:not(:disabled) {background:var(--hover);border-color:var(--edge)}
+#policy-tree .tv-route small {font-size:14px;color:var(--nav-ink)}
+#policy-tree .tv-evidence {margin-top:8px;border-top:1px solid var(--line)}
 
 /* 5. Stage and details */
 #policy-tree .tv-layout {display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:18px;align-items:stretch;min-width:0}
+#policy-tree .tv-layout.is-deep {grid-template-columns:minmax(0,1fr) 300px}
 #policy-tree .tv-stage {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;min-width:0}
 #policy-tree .tv-tools {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;min-width:0}
 #policy-tree .tv-walk {gap:8px;padding-inline:12px 15px;color:var(--nav-ink)}
@@ -115,74 +152,79 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #tvSvg .tv-node-meter {fill:var(--tv-leaf);pointer-events:none}
 #tvSvg .tv-fold {pointer-events:none}
 #tvSvg .tv-fold rect {fill:var(--nav-ink);stroke:var(--tv-canvas);stroke-width:2}
-#tvSvg .tv-fold text {fill:var(--on-action);stroke:none;font:700 10px/1 var(--mono)}
+#tvSvg .tv-fold text {fill:var(--on-action);stroke:none;font:700 12px/1 var(--mono)}
 #tvSvg .tv-node.is-folded .tv-node-shape {stroke-dasharray:5 3}
 #tvSvg .tv-branch {
-  font:560 11px/1 var(--mono);letter-spacing:.04em;fill:var(--muted);
+  font:620 13.5px/1 var(--font-sans);letter-spacing:.01em;fill:color-mix(in srgb,var(--muted) 70%,var(--text));
   paint-order:stroke;stroke:var(--tv-canvas);stroke-width:5px;stroke-linejoin:round;pointer-events:none;
 }
 #tvSvg .tv-node {cursor:pointer;outline:none}
 #tvSvg .tv-node-hit {fill:transparent;stroke:none}
 #tvSvg .tv-node-shape, #policy-tree .tv-key .tv-node-shape {stroke-width:2;stroke-linejoin:round}
 #tvSvg .kind-question .tv-node-shape, #policy-tree .tv-key-q {fill:color-mix(in srgb,var(--tv-question) 16%,var(--panel));stroke:var(--tv-question)}
+#tvSvg .is-waiting .tv-node-shape, #policy-tree .tv-key-q.is-waiting {stroke-dasharray:5 4;fill:var(--panel)}
+#policy-tree .tv-ol-q.is-waiting b {border-style:dashed;background:none}
 #tvSvg .kind-leaf .tv-node-shape, #policy-tree .tv-key-leaf {fill:color-mix(in srgb,var(--tv-leaf) 16%,var(--panel));stroke:var(--tv-leaf)}
-#tvSvg .tv-node-text {font:650 12.5px/1 var(--font-sans);fill:var(--text);pointer-events:none;font-variant-numeric:tabular-nums}
+#tvSvg .tv-node-text {font:650 14px/1 var(--font-sans);fill:var(--text);pointer-events:none;font-variant-numeric:tabular-nums}
 #tvSvg .tv-node-focus {fill:none;stroke:var(--nav-ink);stroke-width:2.5;opacity:0;pointer-events:none}
 #tvSvg .tv-node:focus-visible .tv-node-focus {opacity:1}
 #tvSvg .tv-node-new {display:none;fill:var(--good-ink);stroke:var(--tv-canvas);stroke-width:2;pointer-events:none}
 #tvSvg .tv-node.is-new .tv-node-new {display:block}
 
-#tvSvg.has-path .tv-node:not(.is-path) {opacity:.4}
+#tvSvg.has-path .tv-node:not(.is-path,.is-same) {opacity:.4}
 #tvSvg.has-path .tv-link:not(.is-path) {opacity:.22}
 #tvSvg .tv-link.is-path path {stroke:var(--nav-ink);stroke-width:max(2.6px,var(--tv-w,0px))}
 #tvSvg .tv-link.is-path .tv-branch {fill:var(--text)}
-#tvSvg .tv-node.is-path .tv-node-shape {stroke-width:2.6}
+#tvSvg .tv-node:is(.is-path,.is-same) .tv-node-shape {stroke-width:2.6}
+#tvSvg .kind-question.is-same .tv-node-shape {fill:color-mix(in srgb,var(--tv-question) 26%,var(--panel))}
 #tvSvg .kind-question.is-selected .tv-node-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--tv-question) 36%,var(--panel))}
 #tvSvg .kind-leaf.is-selected .tv-node-shape {stroke-width:3.2;fill:color-mix(in srgb,var(--tv-leaf) 36%,var(--panel))}
 
 #policy-tree .tv-tip {
   position:absolute;z-index:2;display:grid;gap:4px;padding:10px 12px;pointer-events:none;
   background:var(--panel-2);border:1px solid var(--edge);border-radius:var(--r-sm);box-shadow:var(--shadow-pop);
-  font-size:13px;line-height:1.45;color:var(--text);
+  font-size:14.5px;line-height:1.45;color:var(--text);
 }
 #policy-tree .tv-tip[hidden] {display:none}
-#policy-tree .tv-tip b {font:500 11px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-tip b {font:500 12.5px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 #policy-tree .tv-tip dl {display:grid;gap:4px;margin:4px 0 0;padding-top:7px;border-top:1px solid var(--line)}
 #policy-tree .tv-tip dl > div {display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:baseline}
-#policy-tree .tv-tip dt {font:500 10.5px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-#policy-tree .tv-tip dd {margin:0;font-size:12.5px;line-height:1.45;font-variant-numeric:tabular-nums;color:var(--text)}
-#policy-tree .tv-tip em {font-style:normal;font-size:12px;color:var(--nav-ink)}
+#policy-tree .tv-tip dt {font:500 12px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-tip dd {margin:0;font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums;color:var(--text)}
+#policy-tree .tv-tip em {font-style:normal;font-size:13.5px;color:var(--nav-ink)}
 
 /* 6. Outline: the same tree as nested text */
 #policy-tree .tv-outline {min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--tv-canvas)}
 #policy-tree .tv-outline[hidden] {display:none}
-#policy-tree .tv-ol ul {display:grid;gap:8px;margin:8px 0 0;padding:0 0 0 14px;list-style:none;border-left:1px solid var(--line)}
-#policy-tree .tv-ol li {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px;min-width:0}
-#policy-tree .tv-ol li > div {min-width:0}
+#policy-tree .tv-ol ul {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0 0;padding:0 0 0 14px;list-style:none;border-left:1px solid var(--line)}
+#policy-tree .tv-ol li {min-width:0}
+#policy-tree .tv-ol-question {min-width:0;overflow-wrap:anywhere;white-space:normal}
 #policy-tree .tv-ol-branch {
-  display:inline-flex;align-items:center;justify-content:center;min-width:38px;min-height:30px;padding:0 8px;
-  border:1px solid var(--line);border-radius:var(--r-xs);font:560 11px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);
+  display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:38px;min-height:30px;padding:0 8px;
+  border:1px solid var(--line);border-radius:var(--r-xs);font:560 12.5px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);
 }
 #policy-tree .tv-ol-branch.is-no {border-style:dashed}
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf) {
-  display:flex;align-items:flex-start;justify-content:flex-start;gap:9px;width:100%;min-height:30px;height:auto;padding:5px 10px;
+  display:flex;align-items:flex-start;justify-content:flex-start;gap:9px;width:100%;min-width:0;min-height:36px;height:auto;padding:5px 10px;
   border:1px solid transparent;border-radius:var(--r-sm);background:none;box-shadow:none;
   font:450 14px/1.45 var(--font-sans);color:var(--text);text-align:left;white-space:normal;
 }
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf):hover:not(:disabled) {background:var(--hover);border-color:var(--line);color:var(--text)}
 #policy-tree .tv-ol-q b {
   flex:none;min-width:30px;padding:1px 6px;border:1.5px solid var(--tv-question);border-radius:6px;
-  background:color-mix(in srgb,var(--tv-question) 16%,var(--panel));font:650 12px/1.5 var(--font-sans);text-align:center;
+  background:color-mix(in srgb,var(--tv-question) 16%,var(--panel));font:650 13.5px/1.5 var(--font-sans);text-align:center;
 }
-#policy-tree .tv-ol-leaf b {padding:1px 10px;border:1.5px solid var(--tv-leaf);border-radius:999px;background:color-mix(in srgb,var(--tv-leaf) 16%,var(--panel));font:650 12.5px/1.5 var(--font-sans)}
+#policy-tree .tv-ol-leaf b {min-width:0;overflow-wrap:anywhere;padding:1px 10px;border:1.5px solid var(--tv-leaf);border-radius:999px;background:color-mix(in srgb,var(--tv-leaf) 16%,var(--panel));font:650 14px/1.5 var(--font-sans)}
 #policy-tree .tv-ol-arrow {color:var(--muted)}
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf).is-path {background:var(--active)}
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf)[aria-pressed=true],
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf)[aria-pressed=true]:hover:not(:disabled) {background:var(--active);border-color:var(--selected);color:var(--text)}
 #policy-tree :is(.tv-ol-q,.tv-ol-leaf).is-new::after {content:'';flex:none;align-self:center;width:8px;height:8px;margin-left:2px;border-radius:50%;background:var(--good-ink)}
 
-#policy-tree .tv-key {display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;font-size:12.5px;line-height:1.4;color:var(--muted)}
-#policy-tree .tv-key-item {display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+#policy-tree .tv-key {display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;font-size:14px;line-height:1.4;color:var(--muted)}
+#policy-tree .tv-key[hidden] {display:none}
+#policy-tree .tv-key-item {display:inline-flex;align-items:center;min-width:0;max-width:100%;gap:6px;white-space:normal}
+#policy-tree .tv-pan-note {flex-basis:100%;color:var(--nav-ink)}
 #policy-tree .tv-key-item svg {flex:none;width:30px;height:18px;overflow:visible}
 #policy-tree .tv-key-item svg.tv-key-line {height:8px}
 #policy-tree .tv-key-line path {fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round}
@@ -190,66 +232,55 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-key-flow path {stroke-width:6;stroke-linecap:butt;stroke:color-mix(in srgb,var(--muted) 60%,transparent)}
 #policy-tree .tv-key-meter {display:block;flex:none;width:26px;height:3px;margin:0 2px;border-radius:2px;background:color-mix(in srgb,var(--muted) 30%,transparent)}
 #policy-tree .tv-key-meter i {display:block;width:70%;height:100%;border-radius:2px;background:var(--tv-leaf)}
-#policy-tree .tv-key .tv-unfold {min-height:30px;min-width:0;margin-left:auto;padding:0 12px;border-radius:999px;font-size:13px;color:var(--nav-ink);box-shadow:none}
+#policy-tree .tv-key .tv-unfold {min-height:30px;min-width:0;margin-left:auto;padding:0 12px;border-radius:999px;font-size:14.5px;color:var(--nav-ink);box-shadow:none}
 #policy-tree .tv-fold-row {display:flex;margin-top:12px}
 #policy-tree .tv-key-new {display:block;width:8px;height:8px;margin:0 4px;border-radius:50%;background:var(--good-ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--good-ink) 26%,transparent)}
 
 /* 7. Details panel */
 #policy-tree .tv-panel {
   min-width:0;padding:18px 20px 22px;background:var(--well);border:1px solid var(--line);border-radius:var(--r-md);color:var(--text);
-  max-height:640px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  align-self:start;scroll-margin-top:96px;position:sticky;top:96px;
+  max-height:min(640px,calc(100vh - 116px));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
 }
-#policy-tree .tv-empty {display:grid;justify-items:center;align-content:center;gap:10px;min-height:100%;padding:26px 8px;text-align:center}
-#policy-tree .tv-empty-mark {
-  position:relative;display:grid;place-items:center;width:56px;height:56px;margin-bottom:4px;border-radius:50%;
-  background:var(--tint);color:var(--nav-ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--nav-ink) 30%,transparent);
-}
-#policy-tree .tv-empty-mark .glyph {width:26px;height:26px}
-#policy-tree .tv-empty h4 {margin:0;font-size:17px;font-weight:620;letter-spacing:-.015em;color:var(--text)}
-#policy-tree .tv-empty p {margin:0;max-width:36ch;font-size:14px;line-height:1.55;color:var(--muted);text-wrap:pretty}
-#policy-tree .tv-empty-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px}
-#policy-tree .tv-empty-actions button:first-child {color:var(--nav-ink)}
-#policy-tree .tv-empty-actions .glyph {width:18px;height:18px}
-#policy-tree .tv-quiet {background:none;border-color:var(--line);box-shadow:none;color:var(--muted);font-size:13.5px}
+#policy-tree .tv-quiet {background:none;border-color:var(--line);box-shadow:none;color:var(--muted);font-size:15px}
 #policy-tree .tv-quiet:hover:not(:disabled) {background:var(--hover);border-color:var(--edge);color:var(--text)}
 
 #policy-tree .tv-panel-top {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px}
-#policy-tree .tv-kicker {display:inline-flex;align-items:center;gap:8px;min-width:0;font:500 11.5px/1.35 var(--mono);letter-spacing:.03em;color:var(--muted)}
+#policy-tree .tv-kicker {display:inline-flex;align-items:center;gap:8px;min-width:0;font:500 13px/1.35 var(--mono);letter-spacing:.03em;color:var(--muted)}
 #policy-tree .tv-kicker::before {content:'';flex:none;width:8px;height:8px;border-radius:2px;background:var(--tv-question)}
 #policy-tree .tv-kicker.kind-leaf::before {border-radius:50%;background:var(--tv-leaf)}
 #policy-tree .tv-kicker.kind-walk::before {border-radius:50%;background:var(--nav-ink)}
 #policy-tree .tv-clear {
   flex:none;min-height:34px;min-width:34px;padding:0 10px 0 7px;gap:5px;border-radius:var(--r-sm);
-  background:none;border-color:var(--line);box-shadow:none;color:var(--muted);font-size:13px;
+  background:none;border-color:var(--line);box-shadow:none;color:var(--muted);font-size:14.5px;
 }
 #policy-tree .tv-clear:hover:not(:disabled) {color:var(--text);border-color:var(--edge);background:var(--hover)}
 #policy-tree .tv-clear .glyph {width:15px;height:15px}
 #policy-tree .tv-panel h4 {margin:10px 0 14px;font-size:18px;font-weight:620;line-height:1.35;letter-spacing:-.014em;color:var(--text);text-wrap:pretty}
 #policy-tree .tv-panel h4.tv-verdict {font-size:20px;color:var(--nav-ink)}
-#policy-tree .tv-fine {margin:10px 0 0;font-size:13px;line-height:1.55;color:var(--muted);text-wrap:pretty}
+#policy-tree .tv-fine {margin:10px 0 0;font-size:14.5px;line-height:1.55;color:var(--muted);text-wrap:pretty}
 #policy-tree .tv-fine b {font-weight:620;color:var(--text)}
 #policy-tree .tv-panel-top + .tv-fine {margin-top:12px}
 
 #policy-tree .tv-nexts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #policy-tree .tv-next {
-  display:grid;justify-items:start;align-content:start;gap:3px;min-height:0;height:auto;padding:10px 12px;
+  display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:5px 8px;min-height:44px;min-width:0;height:auto;padding:9px 10px;
   border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);box-shadow:none;text-align:left;white-space:normal;
 }
 #policy-tree .tv-next.is-no {border-style:dashed}
 #policy-tree .tv-next:hover:not(:disabled) {background:var(--hover);border-color:var(--edge)}
-#policy-tree .tv-next-branch {font:560 11px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-#policy-tree .tv-next-kind {font-size:12.5px;font-weight:450;color:var(--muted)}
-#policy-tree .tv-next b {font-size:15px;font-weight:630;color:var(--text)}
+#policy-tree .tv-next-branch {font:560 12.5px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-next b {min-width:0;font-size:16px;font-weight:630;color:var(--text);overflow-wrap:anywhere}
 
 #policy-tree .tv-meta {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:16px 0 0;padding:14px 0;border-block:1px solid var(--line)}
 #policy-tree .tv-meta > div {display:grid;gap:4px;align-content:start;min-width:0}
-#policy-tree .tv-meta dt {font:500 11px/1.35 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-meta dt {font:500 12.5px/1.35 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 #policy-tree .tv-meta dd {margin:0;font-size:14px;font-weight:560;color:var(--text);font-variant-numeric:tabular-nums}
 #policy-tree .tv-block {margin-top:18px}
-#policy-tree .tv-block h5 {margin:0 0 10px;font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--nav-ink)}
+#policy-tree .tv-block h5 {margin:0 0 10px;font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--nav-ink)}
 
 #policy-tree .tv-mix {display:grid;gap:6px;margin:0;padding:0;list-style:none}
-#policy-tree .tv-mix li {display:grid;grid-template-columns:minmax(52px,auto) minmax(0,1fr) auto;align-items:center;gap:10px;font-size:13px;color:var(--text)}
+#policy-tree .tv-mix li {display:grid;grid-template-columns:minmax(52px,auto) minmax(0,1fr) auto;align-items:center;gap:10px;font-size:14.5px;color:var(--text)}
 #policy-tree .tv-mix-track {height:8px;border-radius:999px;background:color-mix(in srgb,var(--text) 8%,transparent);overflow:hidden}
 #policy-tree .tv-mix-track i {display:block;height:100%;border-radius:999px;background:var(--tv-series-1)}
 #policy-tree .tv-mix-n {min-width:2ch;text-align:right;font-variant-numeric:tabular-nums;font-weight:560}
@@ -259,22 +290,46 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-step {
   display:flex;align-items:flex-start;justify-content:flex-start;gap:9px;width:100%;min-height:36px;height:auto;padding:7px 10px;
   border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);box-shadow:none;
-  font:450 13.5px/1.45 var(--font-sans);color:var(--text);text-align:left;white-space:normal;
+  font:450 15px/1.45 var(--font-sans);color:var(--text);text-align:left;white-space:normal;
 }
 #policy-tree .tv-step:hover:not(:disabled) {background:var(--hover);border-color:var(--edge);color:var(--text)}
-#policy-tree .tv-step b {flex:none;font:650 12px/1.6 var(--font-sans);color:var(--muted)}
+#policy-tree .tv-step b {flex:none;font:650 13.5px/1.6 var(--font-sans);color:var(--muted)}
 #policy-tree .tv-answer {
   min-width:40px;padding:4px 9px;border:1px solid var(--edge);border-radius:var(--r-xs);text-align:center;
-  font:600 11px/1.4 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--text);
+  font:600 12.5px/1.4 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--text);
 }
 #policy-tree .tv-answer.is-no {border-style:dashed}
 
 #policy-tree .tv-answers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #policy-tree .tv-answer-btn {min-height:52px;font-size:16px;font-weight:620;border-width:1.5px;border-color:var(--nav-ink);color:var(--nav-ink);background:var(--panel)}
 #policy-tree .tv-answer-btn.is-no {border-style:dashed}
+#policy-tree .tv-digits {grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+#policy-tree .tv-digits :is(.tv-answer-btn,.tv-next) {
+  min-width:0;min-height:44px;justify-content:center;padding:6px 2px;text-align:center;font-variant-numeric:tabular-nums
+}
 #policy-tree .tv-answer-btn:hover:not(:disabled) {background:var(--active);border-color:var(--nav-ink);color:var(--nav-ink)}
 #policy-tree .tv-trace-controls {display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}
 #policy-tree .tv-trace-controls .glyph {width:16px;height:16px}
+
+/* The validation images at a question or a prediction, and the way of one image (tree-images.js). */
+#policy-tree .tv-images > .tv-fine {margin:0 0 10px}
+#policy-tree .tv-images ul {display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px;margin:0 0 10px;padding:0;list-style:none}
+#policy-tree .tv-images li button {display:block;width:100%;height:auto;min-height:0;min-width:0;padding:0;aspect-ratio:1;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--panel);box-shadow:none}
+#policy-tree .tv-images li button.is-wrong {border-color:var(--risk-ink);box-shadow:0 0 0 1px var(--risk-ink)}
+#policy-tree .tv-images li button:hover {border-color:var(--nav-ink)}
+#policy-tree .tv-images img, #policy-tree .tv-image-head img {display:block;width:100%;height:100%;object-fit:cover}
+#policy-tree .tv-image-head {display:grid;grid-template-columns:minmax(96px,132px) minmax(0,1fr);gap:14px;align-items:start;margin-top:12px}
+#policy-tree .tv-image-head img {height:auto;aspect-ratio:1;object-fit:contain;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel)}
+#policy-tree .tv-image-head dl {display:grid;gap:6px;margin:10px 0 0;font-size:14.5px}
+#policy-tree .tv-image-head dl > div {display:flex;flex-wrap:wrap;gap:0 8px}
+#policy-tree .tv-image-head dt {color:var(--muted)}
+#policy-tree .tv-image-head dd {margin:0;font-weight:600;color:var(--text)}
+#policy-tree .tv-image-path li {align-items:start}
+#policy-tree .tv-image-path .tv-answer {display:grid;gap:1px;min-width:52px}
+#policy-tree .tv-image-path .tv-answer small {font-size:11.5px;font-weight:500;color:var(--muted)}
+#policy-tree .tv-image-path .tv-answer.is-unknown {border-color:var(--risk-ink);color:var(--risk-ink)}
+#policy-tree .tv-image-path q {grid-column:1/-1;margin:0 0 6px;padding-left:11px;font-size:14.5px;line-height:1.5;color:var(--muted)}
+#policy-tree .tv-trace-controls > .tv-fine {margin:0 0 0 auto;align-self:center}
 
 /* 8. Readouts: convergence and value */
 #policy-tree .tv-readouts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:0 24px 22px;min-width:0}
@@ -288,12 +343,12 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 
 #policy-tree .tv-tiles {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:0 0 18px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--line);overflow:hidden}
 #policy-tree .tv-tile {display:grid;gap:3px;align-content:start;min-width:0;padding:11px 12px 12px;background:var(--panel)}
-#policy-tree .tv-tile-label {font:500 10.5px/1.35 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-tile-label {font:500 12px/1.35 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 #policy-tree .tv-tile strong {font-size:18px;font-weight:630;line-height:1.25;letter-spacing:-.01em;color:var(--text)}
-#policy-tree .tv-tile small {font-size:12.5px;line-height:1.35;color:var(--muted);font-variant-numeric:tabular-nums}
+#policy-tree .tv-tile small {font-size:14px;line-height:1.35;color:var(--muted);font-variant-numeric:tabular-nums}
 
-#policy-tree .tvc-title {margin:0 0 8px;font-size:13.5px;font-weight:600;color:var(--text)}
-#policy-tree .tvc-legend {display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 6px;font-size:12.5px;color:var(--muted)}
+#policy-tree .tvc-title {margin:0 0 8px;font-size:15px;font-weight:600;color:var(--text)}
+#policy-tree .tvc-legend {display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 6px;font-size:14px;color:var(--muted)}
 #policy-tree .tvc-key {display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
 #policy-tree .tvc-key svg {flex:none;width:28px;height:12px;overflow:visible}
 #policy-tree .tvc-gate {--series:var(--tv-series-1)}
@@ -303,20 +358,20 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tvc-svg {display:block;width:100%;height:auto;overflow:visible}
 #policy-tree .tvc-grid {stroke:color-mix(in srgb,var(--text) 9%,transparent);stroke-width:1}
 #policy-tree .tvc-axis {stroke:color-mix(in srgb,var(--text) 22%,transparent);stroke-width:1}
-#policy-tree .tvc-tick {font:500 11px/1 var(--mono);fill:var(--muted);font-variant-numeric:tabular-nums}
+#policy-tree .tvc-tick {font:500 12.5px/1 var(--mono);fill:var(--muted);font-variant-numeric:tabular-nums}
 #policy-tree .tvc-line {fill:none;stroke:var(--series);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #policy-tree .tvc-mark {fill:var(--series);stroke:var(--well);stroke-width:2;paint-order:stroke;stroke-linejoin:round}
 #policy-tree .tvc-now {stroke:color-mix(in srgb,var(--text) 30%,transparent);stroke-width:1.5;stroke-dasharray:6 4}
 #policy-tree .tvc-cross {stroke:var(--muted);stroke-width:1}
 #policy-tree .tvc-leader {fill:none;stroke:color-mix(in srgb,var(--text) 30%,transparent);stroke-width:1}
-#policy-tree .tvc-end-value {font:650 12.5px/1 var(--font-sans);fill:var(--text);font-variant-numeric:tabular-nums}
-#policy-tree .tvc-end-name {font:450 11.5px/1 var(--font-sans);fill:var(--muted)}
+#policy-tree .tvc-end-value {font:650 14px/1 var(--font-sans);fill:var(--text);font-variant-numeric:tabular-nums}
+#policy-tree .tvc-end-name {font:450 13px/1 var(--font-sans);fill:var(--muted)}
 #policy-tree .tvc-tip {
   position:absolute;top:6px;z-index:2;display:grid;gap:5px;min-width:150px;padding:10px 12px;pointer-events:none;
-  background:var(--panel-2);border:1px solid var(--edge);border-radius:var(--r-sm);box-shadow:var(--shadow-pop);font-size:12.5px;color:var(--text);
+  background:var(--panel-2);border:1px solid var(--edge);border-radius:var(--r-sm);box-shadow:var(--shadow-pop);font-size:14px;color:var(--text);
 }
 #policy-tree .tvc-tip[hidden] {display:none}
-#policy-tree .tvc-tip b {font:500 11px/1.3 var(--mono);letter-spacing:.04em;color:var(--muted)}
+#policy-tree .tvc-tip b {font:500 12.5px/1.3 var(--mono);letter-spacing:.04em;color:var(--muted)}
 #policy-tree .tvc-tip-row {display:grid;grid-template-columns:16px auto minmax(0,1fr);align-items:center;gap:8px}
 #policy-tree .tvc-tip-row i {display:block;height:0;border-top:2px solid var(--series)}
 #policy-tree .tvc-tip-row strong {font-weight:650;font-variant-numeric:tabular-nums}
@@ -325,7 +380,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 
 #policy-tree .tv-table {margin-top:12px;border-top:1px solid var(--line)}
 #policy-tree .tv-table[open] {padding-bottom:2px}
-#policy-tree .tv-table summary {display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font-size:13.5px;font-weight:560;color:var(--muted);list-style:none}
+#policy-tree .tv-table summary {display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font-size:15px;font-weight:560;color:var(--muted);list-style:none}
 #policy-tree .tv-table summary::-webkit-details-marker {display:none}
 #policy-tree .tv-table summary::before {content:'';width:16px;height:16px;background:var(--chevron) center/14px no-repeat;transform:rotate(-90deg)}
 #policy-tree .tv-table[open] summary::before {transform:none}
@@ -340,15 +395,15 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 /* Tree versus graph. With a paired graph run each measure stacks its three values, and a wide card
    lays them out as four columns. */
 #policy-tree .tv-card {container-type:inline-size}
-#policy-tree .tv-pairs {border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);font-size:13.5px;line-height:1.45;font-variant-numeric:tabular-nums;overflow:hidden}
+#policy-tree .tv-pairs {border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums;overflow:hidden}
 #policy-tree :is(.tv-pairs-head,.tv-pair) {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:4px 16px;align-items:start;padding:12px 14px;border-bottom:1px solid var(--line)}
 #policy-tree .tv-pair:last-child {border-bottom:0}
-#policy-tree .tv-pairs-head {align-items:end;background:var(--panel-2);font:500 10.5px/1.4 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-pairs-head {align-items:end;background:var(--panel-2);font:500 12px/1.4 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 #policy-tree .tv-pairs-head > :not(:first-child) {text-align:right}
 #policy-tree .tv-pair-name {min-width:0;font-weight:560;color:var(--text)}
-#policy-tree .tv-pair-name small {display:block;margin-top:2px;font-size:12px;font-weight:450;line-height:1.4;color:var(--muted)}
+#policy-tree .tv-pair-name small {display:block;margin-top:2px;font-size:13.5px;font-weight:450;line-height:1.4;color:var(--muted)}
 #policy-tree .tv-pair-cell {display:grid;gap:3px;justify-items:end;align-content:start;min-width:0;text-align:right;font-weight:600;color:var(--text)}
-#policy-tree .tv-pair-label {display:none;font:500 10px/1.35 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tv-pair-label {display:none;font:500 12px/1.35 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 #policy-tree .tv-pairs.is-paired .tv-pairs-head {position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #policy-tree .tv-pairs.is-paired .tv-pair {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
 #policy-tree .tv-pairs.is-paired .tv-pair-name {grid-column:1 / -1}
@@ -362,17 +417,17 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #policy-tree .tv-pairs.is-paired .tv-pair-label {display:none}
 }
 #policy-tree .tv-none {font-weight:450;color:var(--muted)}
-#policy-tree .tv-pair-pick {display:grid;gap:6px;margin-top:14px;font-size:13px;color:var(--muted)}
-#policy-tree .tv-issues {display:grid;gap:6px;margin:12px 0 0;padding:12px 14px 12px 30px;border:1px solid color-mix(in srgb,var(--warm-ink) 40%,var(--line));border-radius:var(--r-sm);background:var(--warm-fill);font-size:13px;line-height:1.5;color:var(--text)}
+#policy-tree .tv-pair-pick {display:grid;gap:6px;margin-top:14px;font-size:14.5px;color:var(--muted)}
+#policy-tree .tv-issues {display:grid;gap:6px;margin:12px 0 0;padding:12px 14px 12px 30px;border:1px solid color-mix(in srgb,var(--warm-ink) 40%,var(--line));border-radius:var(--r-sm);background:var(--warm-fill);font-size:14.5px;line-height:1.5;color:var(--text)}
 
 #policy-tree .tv-foot {
   display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 24px;
   padding:12px 24px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--panel-2) 55%,transparent);
 }
-#policy-tree #tvStatus {display:inline-flex;align-items:center;gap:9px;margin:0;min-height:0;text-align:left;font:500 12px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted)}
+#policy-tree #tvStatus {display:inline-flex;align-items:center;gap:9px;margin:0;min-height:0;text-align:left;font:500 13.5px/1.5 var(--mono);letter-spacing:.02em;color:var(--muted)}
 #policy-tree #tvStatus::before {content:'';flex:none;width:7px;height:7px;border-radius:50%;background:var(--good-ink);box-shadow:0 0 0 3px var(--good-fill)}
 #policy-tree #tvStatus:empty {display:none}
-#policy-tree .tv-foot .fineprint {margin:0;max-width:none;font-size:12.5px;line-height:1.5;color:var(--muted)}
+#policy-tree .tv-foot .fineprint {margin:0;max-width:none;font-size:14px;line-height:1.5;color:var(--muted)}
 #policy-tree .tv-foot .fineprint code {padding:1px 5px;border:1px solid var(--line);border-radius:5px;background:var(--well);color:var(--text);font:500 .9em/1.5 var(--mono)}
 
 /* 9. Motion. Decoration only. */
@@ -382,38 +437,49 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #tvSvg .tv-link path {transition:stroke var(--base) var(--ease),stroke-width var(--base) var(--ease)}
   #tvSvg .tv-node.is-new .tv-node-new {animation:tv-new 1.7s var(--ease) 2}
   #policy-tree .tv-panel > * {animation:tv-in var(--base) var(--ease) both}
-  #policy-tree .tv-empty-mark::after {content:'';position:absolute;inset:0;border-radius:50%;border:1px solid var(--nav-ink);animation:tv-invite 2.6s var(--ease) infinite}
 }
 @keyframes tv-new {0% {stroke-width:2} 35% {stroke-width:9;stroke:color-mix(in srgb,var(--good-ink) 34%,transparent)} 100% {stroke-width:2}}
 @keyframes tv-in {from {opacity:0;transform:translateY(6px)} to {opacity:1;transform:none}}
-@keyframes tv-invite {0% {transform:scale(1);opacity:.55} 70%,100% {transform:scale(1.5);opacity:0}}
 
-/* 10. Narrow layouts. The details follow the tree and the two readouts stack. */
+/* 10. Stack details below the tree so their height never moves the diagram. */
 @container (max-width:860px) {
-  #policy-tree .tv-layout {grid-template-columns:minmax(0,1fr)}
-  #policy-tree .tv-panel {max-height:none;overflow:visible}
-  #policy-tree .tv-empty {min-height:0;padding-block:26px}
+  /* A deep tree is taller than the screen. The card of the chosen question stays in view below it. */
+  #policy-tree .tv-layout {display:flex;flex-direction:column;gap:12px}
+  #policy-tree .tv-panel {align-self:stretch;position:static;max-height:none;overflow:visible}
+  #policy-tree .tv-stage:has(>.tv-canvas:not([hidden])) + .tv-panel:not(:has(>.tv-hint)) {position:sticky;top:auto;bottom:10px;z-index:3;max-height:40vh;overflow:auto;background:var(--panel);box-shadow:var(--shadow-2)}
+  #policy-tree .tv-panel:has(>.tv-hint) {background:none;border:none;padding:0}
+  #policy-tree .tv-breakdown {display:none}
+  #policy-tree .tv-key {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+  #policy-tree .tv-key-item:has(.tv-key-flow,.tv-key-meter), #policy-tree .tv-pan-note {grid-column:1/-1}
 }
 @media (max-width:1100px) {
   #policy-tree .tv-readouts {grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:600px) {
-  #policyEvolution .policy-mode-head {margin-top:40px}
   #policyEvolution .policy-mode {width:100%}
   #policyEvolution .policy-mode button {padding:0 8px}
   #policy-tree {overflow:visible;background:none;border:0;border-radius:0;box-shadow:none}
-  #policy-tree .tv-head {gap:16px;padding:0 0 16px;border-bottom:0}
-  #policy-tree .tv-heading, #policy-tree .tv-run {flex-basis:100%}
+  #policy-tree .tv-head {gap:8px;padding:0 0 10px;flex-wrap:wrap}
+  #policy-tree #tvSize {flex:1 1 100%}
+  #policy-tree #tvDepth {font-size:13px}
+  #policy-tree #tvArchive {margin-top:16px}
+  #policy-tree :is(#tvArchive,#tvCost) > :is(summary,p,.tv-spend) {padding-inline:0}
   #policy-tree .tv-banner {margin-bottom:16px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md)}
   #policy-tree .tv-body {padding:0}
   #policy-tree .tv-versions {gap:10px}
   #policy-tree .tv-play {flex:1 1 100%}
   #policy-tree .tv-stepper {flex:1 1 100%}
   #policy-tree .tv-chips {flex:1 1 auto}
-  #policy-tree .tv-tools > * {flex:1 1 auto}
+  #policy-tree .tv-tools {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  #policy-tree .tv-tools .tv-walk {gap:5px;padding-inline:9px;min-height:44px}
+  #policy-tree .tv-tools .tv-seg button {font-size:14px;padding-inline:3px}
   #policy-tree .tv-outline {padding:12px 10px}
-  #policy-tree .tv-ol ul {padding-left:10px}
-  #policy-tree .tv-ol li {gap:6px}
+  #policy-tree .tv-seg {min-width:0}
+  #policy-tree .tv-routes summary, #policy-tree .tv-evidence summary {min-height:44px}
+  #policy-tree .tv-ol ul {padding-left:7px}
+  #policy-tree :is(.tv-ol-q,.tv-ol-leaf) {padding:6px;gap:6px;align-items:center;flex-wrap:wrap}
+  #policy-tree .tv-ol-question {flex:1 1 190px;font-size:15px}
+  #policy-tree .tv-ol ul ul ul ul ul {padding-left:0;border-left:0}
   #policy-tree .tv-panel {padding:16px 16px 20px}
   #policy-tree .tv-readouts {padding:16px 0 0}
   #policy-tree .tv-card {padding:16px 14px 18px}
@@ -424,7 +490,6 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 @media (pointer:coarse) {
   #policy-tree :is(.tv-chip,.tv-clear,.tv-step,.tv-ol-q,.tv-ol-leaf) {min-height:44px}
   #policy-tree .tv-chip {min-width:44px}
-  #policy-tree .tv-ol-branch {min-height:44px}
   #policyEvolution .policy-mode button, #policy-tree .tv-seg button {min-height:40px}
 }
 
@@ -440,6 +505,13 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tt-line {overflow-wrap:anywhere}
 #policy-tree .tt-row + .tt-row {border-top:1px solid var(--line)}
 #policy-tree .tt-row.is-shown {box-shadow:inset 3px 0 0 var(--nav-ink)}
+/* A validation check of several questions closes the rows above it. */
+#policy-tree .tt-check {background:var(--well)}
+@media (min-width:1101px) {
+  #policy-tree .tt-check .tt-q {grid-column:2/5}
+  #policy-tree .tt-check .tt-gate {grid-column:5/7}
+  #policy-tree .tt-check .tt-chev {grid-column:7}
+}
 html[data-theme] main #experiment #policy-tree .tt-sum {
   display:grid;grid-template-columns:86px 120px minmax(0,1fr) 120px 170px 70px 18px;align-items:center;gap:6px 16px;
   width:100%;min-height:60px;margin:0;padding:10px 16px;border:0;border-radius:0;background:none;box-shadow:none;
@@ -447,12 +519,12 @@ html[data-theme] main #experiment #policy-tree .tt-sum {
 }
 html[data-theme] main #experiment #policy-tree .tt-sum:hover {background:var(--hover)}
 html[data-theme] main #experiment #policy-tree .tt-sum:focus-visible {outline:2px solid var(--nav-ink);outline-offset:-2px;box-shadow:none}
-#policy-tree .tt-sum > span {display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13.5px;line-height:1.35}
-#policy-tree .tt-sum small {font-size:12px;color:var(--muted)}
-#policy-tree .tt-sum i {font-style:normal;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tt-sum > span {display:flex;flex-direction:column;gap:2px;min-width:0;font-size:15px;line-height:1.35}
+#policy-tree .tt-sum small {font-size:13.5px;color:var(--muted)}
+#policy-tree .tt-sum i {font-style:normal;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 #policy-tree .tt-k b {font-weight:640}
 #policy-tree .tt-leaf {flex-direction:row;flex-wrap:wrap;align-items:baseline;column-gap:6px}
-#policy-tree .tt-leaf code {font-size:13px}
+#policy-tree .tt-leaf code {font-size:14.5px}
 #policy-tree .tt-q q {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;quotes:'\201C' '\201D';color:var(--text)}
 #policy-tree .tt-q em {font-style:normal;color:var(--muted)}
 #policy-tree .tt-stats {flex-direction:row;gap:10px;font-variant-numeric:tabular-nums}
@@ -467,34 +539,37 @@ html[data-theme] main #experiment #policy-tree .tt-sum:focus-visible {outline:2p
 #policy-tree .tt-sum[aria-expanded="true"] .tt-chev {transform:rotate(180deg)}
 #policy-tree .tt-detail {padding:4px 16px 18px 118px;background:color-mix(in srgb,var(--well) 60%,transparent);border-top:1px dashed var(--line)}
 #policy-tree .tt-detail[hidden] {display:none}
-#policy-tree .tt-detail h5 {margin:16px 0 8px;font-size:12px;font-weight:620;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .tt-detail h5 {margin:16px 0 8px;font-size:13.5px;font-weight:620;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 #policy-tree .tt-line {margin:12px 0 0;max-width:86ch;font-size:14px;line-height:1.55;color:var(--muted)}
 #policy-tree .tt-line b {color:var(--text)}
 #policy-tree .tt-table-wrap {position:relative;overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
 #policy-tree .tt-table-wrap:focus-visible {outline:none;box-shadow:var(--ring)}
-#policy-tree .tt-table {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#policy-tree .tt-table {width:100%;border-collapse:collapse;font-size:14.5px;font-variant-numeric:tabular-nums}
 #policy-tree .tt-table :is(th,td) {padding:8px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
-#policy-tree .tt-table thead th {font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);background:var(--panel-2);white-space:nowrap}
+#policy-tree .tt-table thead th {font-size:13px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);background:var(--panel-2);white-space:nowrap}
 #policy-tree .tt-table tbody tr:last-child > * {border-bottom:0}
 #policy-tree .tt-table tbody th {min-width:260px;font-weight:500;color:var(--text)}
 #policy-tree .tt-table td {white-space:nowrap}
 #policy-tree .tt-table td:last-child {white-space:normal;min-width:180px;color:var(--muted)}
 #policy-tree .tt-table tr.is-chosen > * {background:color-mix(in srgb,var(--active) 70%,transparent)}
 #policy-tree .tt-table tr.is-invalid th .tt-cq {color:var(--muted)}
-#policy-tree .tt-why {display:block;margin-top:3px;font-size:12px;color:var(--muted)}
-#policy-tree .tt-branch {display:block;font-size:12.5px}
+#policy-tree .tt-refused {display:grid;gap:4px;margin:6px 0 0;padding:0;list-style:none;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#policy-tree .tt-refused small {color:var(--muted);font-size:13.5px}
+#policy-tree .tt-why {display:block;margin-top:3px;font-size:13.5px;color:var(--muted)}
+#policy-tree .tt-table td:last-child small {display:block;min-width:20ch;margin-top:3px;font-size:13.5px;color:var(--muted)}
+#policy-tree .tt-branch {display:block;font-size:14px}
 #policy-tree .tt-branch.is-yes {color:var(--good-ink)}
 #policy-tree .tt-branch.is-no {color:var(--risk-ink)}
 #policy-tree .tt-pick {color:var(--nav-ink)}
 #policy-tree .tt-ledger td:last-child {min-width:0;white-space:nowrap;color:var(--text)}
 #policy-tree .audit-kvs {display:flex;flex-wrap:wrap;gap:8px 10px}
 #policy-tree .audit-kv {display:inline-flex;flex-direction:column;gap:2px;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
-#policy-tree .audit-kv > i {font-style:normal;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+#policy-tree .audit-kv > i {font-style:normal;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 #policy-tree .audit-kv > b {display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
-#policy-tree .audit-kv small {font-size:12px;font-weight:500;color:var(--muted)}
+#policy-tree .audit-kv small {font-size:13.5px;font-weight:500;color:var(--muted)}
 #policy-tree .audit-kv > b {flex-wrap:wrap}
-#policy-tree .audit-kv-sub {font-size:12px;font-weight:400;color:var(--muted)}
-#policy-tree .audit-ok {margin-left:4px;padding:0 6px;border-radius:var(--r-xs);font-size:11px;font-weight:600}
+#policy-tree .audit-kv-sub {font-size:13.5px;font-weight:400;color:var(--muted)}
+#policy-tree .audit-ok {margin-left:4px;padding:0 6px;border-radius:var(--r-xs);font-size:12.5px;font-weight:600}
 #policy-tree .audit-ok.is-ok {background:var(--good-fill);color:var(--good-ink)}
 #policy-tree .audit-ok.is-bad {background:var(--risk-fill);color:var(--risk-ink)}
 #policy-tree .tt-actions {margin:16px 0 0}
@@ -517,7 +592,7 @@ html[data-theme] main #experiment #policy-tree .tt-sum:focus-visible {outline:2p
 }
 @media (prefers-reduced-motion:reduce) {#policy-tree .tt-chev {transition:none}}
 /* A question carried over from an earlier try at the leaf. */
-#policy-tree .tt-carried {display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;font:500 11px/1.6 var(--font-sans);color:var(--muted);white-space:nowrap;vertical-align:baseline}
+#policy-tree .tt-carried {display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;font:500 12.5px/1.6 var(--font-sans);color:var(--muted);white-space:nowrap;vertical-align:baseline}
 
 /* ---- many trees, merged (PR 10's forest.json, 2026-12-20) ----
    Rules shared by two or more trees take a series hue in a fixed order (most-shared first); a rule
@@ -543,9 +618,9 @@ html[data-theme] main #policy-tree .tvf-card.is-merge {border-style:dashed}
 html[data-theme] main #policy-tree .tvf-card:hover {background:var(--hover)}
 html[data-theme] main #policy-tree .tvf-card[aria-pressed=true] {border:1.5px solid var(--selected);background:var(--active)}
 html[data-theme] main #policy-tree .tvf-card:focus-visible {outline:none;box-shadow:var(--ring)}
-#policy-tree .tvf-card b {font-size:13px;font-weight:640}
-#policy-tree .tvf-card small {font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-#policy-tree .tvf-card i {font-style:normal;font-size:11px;font-weight:600;color:var(--nav-ink)}
+#policy-tree .tvf-card b {font-size:14.5px;font-weight:640}
+#policy-tree .tvf-card small {font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+#policy-tree .tvf-card i {font-style:normal;font-size:12.5px;font-weight:600;color:var(--nav-ink)}
 #policy-tree .tvf-mini {display:block;margin:0 0 4px;overflow:visible}
 #policy-tree .tvf-links path {fill:none;stroke:color-mix(in srgb,var(--muted) 55%,transparent);stroke-width:1.2}
 #policy-tree .tvf-q {fill:var(--tone);stroke:var(--panel);stroke-width:1.5}
@@ -553,50 +628,53 @@ html[data-theme] main #policy-tree .tvf-card:focus-visible {outline:none;box-sha
 
 #policy-tree .tvf-measures {display:grid;gap:8px;min-width:0;max-width:720px;margin:4px 0 0}
 #policy-tree .tvf-measure {display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:12px;min-width:0}
-#policy-tree .tvf-measure-name {font-size:13px;font-weight:600}
+#policy-tree .tvf-measure-name {font-size:14.5px;font-weight:600}
 #policy-tree .tvf-measure-bars {display:grid;gap:3px;min-width:0}
 #policy-tree .tvf-bar {display:flex;align-items:center;gap:6px;height:14px;min-width:0}
 #policy-tree .tvf-bar i {flex:none;height:100%;border-radius:0 4px 4px 0}
 #policy-tree .tvf-bar.is-single i {background:color-mix(in srgb,var(--muted) 60%,transparent)}
 #policy-tree .tvf-bar.is-halves i {background:var(--nav-ink)}
-#policy-tree .tvf-bar em {flex:none;font-style:normal;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+#policy-tree .tvf-bar em {flex:none;font-style:normal;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
 #policy-tree .tvf-measure-bars {border-left:1.5px solid var(--text)}
-#policy-tree .tvf-legend {display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+#policy-tree .tvf-legend {display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 0;font-size:14px;color:var(--muted)}
 #policy-tree .tvf-legend i {display:inline-block;width:18px;height:10px;margin-right:6px;border-radius:3px;vertical-align:-1px}
 #policy-tree .tvf-legend i.is-single {background:color-mix(in srgb,var(--muted) 60%,transparent)}
 #policy-tree .tvf-legend i.is-halves {background:var(--nav-ink)}
 
-#policy-tree .tvf-matrix-wrap {display:grid;gap:8px;min-width:0;margin-top:16px}
-#policy-tree .tvf-matrix-wrap h5 {margin:0;font-size:13px;font-weight:640}
+#policy-tree .tvf-matrix-wrap {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;margin-top:16px}
+#policy-tree .tvf-matrix-wrap h5 {margin:0;font-size:14.5px;font-weight:640}
 #policy-tree .tvf-matrix-scroll {min-width:0;overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md)}
 #policy-tree .tvf-matrix-scroll:focus-visible {outline:none;box-shadow:var(--ring)}
-#policy-tree .tvf-matrix {width:100%;border-collapse:collapse;font-size:13px}
+#policy-tree .tvf-matrix {width:100%;border-collapse:collapse;font-size:14.5px}
 #policy-tree .tvf-matrix th, #policy-tree .tvf-matrix td {padding:7px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
 #policy-tree .tvf-matrix tbody tr:last-child > * {border-bottom:0}
-#policy-tree .tvf-matrix thead th {font:600 11.5px var(--mono);color:var(--muted);background:var(--panel-2)}
-#policy-tree .tvf-matrix th[scope=row] {display:flex;align-items:center;gap:8px;max-width:420px;text-align:left;font-weight:500}
+#policy-tree .tvf-matrix thead th {font:600 13px var(--mono);color:var(--muted);background:var(--panel-2)}
+#policy-tree .tvf-matrix th[scope=row] {min-width:min(240px,62vw);white-space:normal;text-align:left;font-weight:500}
+#policy-tree .tvf-rule {display:flex;align-items:center;gap:8px;max-width:420px}
 #policy-tree .tvf-matrix thead th:first-child {text-align:left}
 #policy-tree .tvf-matrix .is-merge {background:color-mix(in srgb,var(--panel-2) 70%,transparent)}
-#policy-tree .tvf-rule-text {min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The rule's full wording wraps: a phone cannot show a hover title. */
+#policy-tree .tvf-rule-text {min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+#policy-tree .tvf-solo {min-width:0}
 #policy-tree .tvf-count {font-variant-numeric:tabular-nums;color:var(--muted)}
 #policy-tree .tvf-swatch {flex:none;display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--tone)}
 #policy-tree .tvf-dot {display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--tone);vertical-align:middle}
 #policy-tree .tvf-dot.is-inverted {background:var(--panel);box-shadow:inset 0 0 0 2.5px var(--tone)}
 #policy-tree .tvf-dot.is-root {outline:2px solid var(--text);outline-offset:2px}
-#policy-tree .tvf-solo summary {cursor:pointer;font-size:13px;color:var(--muted);margin:4px 0}
+#policy-tree .tvf-solo summary {cursor:pointer;font-size:14.5px;color:var(--muted);margin:4px 0}
 #policy-tree .tvf-solo[open] summary {margin-bottom:8px}
 #policy-tree .tvf-rule-note h5 {display:flex;align-items:center;gap:8px}
 
 #policy-tree .tvf-table-scroll {min-width:0;overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-md)}
 #policy-tree .tvf-table-scroll:focus-visible {outline:none;box-shadow:var(--ring)}
-#policy-tree .tvf-table {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#policy-tree .tvf-table {width:100%;border-collapse:collapse;font-size:14.5px;font-variant-numeric:tabular-nums}
 #policy-tree .tvf-table th, #policy-tree .tvf-table td {padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-#policy-tree .tvf-table thead th {font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--panel-2)}
+#policy-tree .tvf-table thead th {font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--panel-2)}
 #policy-tree .tvf-table tbody tr:last-child > * {border-bottom:0}
 #policy-tree .tvf-table tr.is-shown > * {background:var(--active)}
 #policy-tree .tvf-table .tv-quiet {padding:0;min-height:0;border:0;background:none;box-shadow:none;font-weight:620;color:var(--nav-ink);cursor:pointer}
 @media (max-width:560px) {
   #policy-tree .tvf-measure {grid-template-columns:minmax(0,1fr);gap:4px}
   html[data-theme] main #policy-tree .tvf-card {width:118px}
-  #policy-tree .tvf-matrix th[scope=row] {max-width:180px}
+  #policy-tree .tvf-rule {width:min(60vw,240px)}
 }

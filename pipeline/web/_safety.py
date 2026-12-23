@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hmac
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from pipeline.providers.registry import MODEL_REGISTRY, local_reasoning_choices
+from pipeline.web import study_images
 from pipeline.web.demo_area import normalize_policy_area
 
 _ALLOWED_SPLITS = {"dev_golden", "holdout", "all"}
@@ -16,7 +19,9 @@ _ALLOWED_MODES = {"cold_start", "warm_start"}
 _ALLOWED_REASONING_EFFORTS = {"high", "xhigh"}
 _POLICY_VERSION_RE = re.compile(r"^v\d+(\.\d+)?$")
 DEFAULT_BATCH_SIZE = 20
-START_RUN_PIN = "4850"
+# Set in the server's environment or its .env file, never in the repository.
+LAUNCH_CODE_ENV = "RUSH_LAUNCH_CODE"
+MIN_LAUNCH_CODE_LENGTH = 12
 
 _STATIC_PREFIXES: tuple[tuple[str, str], ...] = (
     # /api/thumbnail 302-redirects into one of these two directories depending on
@@ -49,6 +54,7 @@ _STATIC_PREFIXES: tuple[tuple[str, str], ...] = (
         "/data/images/mnist-classification/source-datasets/",
         "data/images/mnist-classification/source-datasets",
     ),
+    *((f"/{folder}/", folder) for folder in study_images.FOLDERS),
     ("/data/runs/", "data/runs"),
     ("/policy-graph/", "policy-graph"),
     ("/docs/visuals/", "docs/visuals"),
@@ -159,6 +165,11 @@ def safe_static_path(
             allowed_root = (repo / repo_rel).resolve()
             candidate = allowed_root.joinpath(*suffix_parts) if suffix_parts else allowed_root
             resolved = _ensure_under_root(allowed_root, candidate)
+            # A link must not lead to another image, so the file needs the name that was asked for.
+            if repo_rel in study_images.FOLDERS and not (
+                    suffix_parts == [resolved.name]
+                    and study_images.is_open(repo, repo_rel, resolved.name)):
+                raise APIError(404, "not_found", "this image is not served")
             if url_prefix == _RUNS_URL_PREFIX:
                 # Check the address as asked and the file it resolves to, so a
                 # link inside a run folder cannot lead back into "_jobs".
@@ -166,6 +177,8 @@ def safe_static_path(
                 entries.extend(resolved.relative_to(allowed_root).parts[:1])
                 if any(entry.startswith(_PRIVATE_RUN_ENTRY_PREFIX) for entry in entries):
                     raise APIError(404, "not_found", "this folder is not served")
+                if any(study_images.is_closed_run(repo, allowed_root / entry) for entry in entries):
+                    raise APIError(404, "not_found", "this pass opens when its final reading is complete")
             return resolved
 
     # Browsers resolve relative assets from /web/ and /web/index.html as /web/*.
@@ -251,28 +264,38 @@ def _validate_local_reasoning(payload: dict[str, Any]) -> dict[str, bool | str]:
     return out
 
 
-def _require_start_run_pin(payload: dict[str, Any]) -> None:
-    raw_pin = payload.get("launch_pin")
-    if raw_pin is None:
+def require_launch_code(body: dict[str, Any]) -> None:
+    """Check the launch code on a request that writes or spends, and remove it.
+
+    Every POST goes through here before it is routed. The code is taken out of
+    ``body`` so that no handler can store it.
+    """
+    supplied = body.pop("launch_pin", None)
+    expected = os.environ.get(LAUNCH_CODE_ENV, "").strip()
+    if len(expected) < MIN_LAUNCH_CODE_LENGTH:
+        raise APIError(
+            503,
+            "launch_code_not_set",
+            "Runs and changes are turned off until a launch password is set.",
+        )
+    if not isinstance(supplied, str) or not supplied.strip():
         raise APIError(
             403,
             "launch_pin_required",
-            "Enter code to run.",
+            "Enter the launch password.",
             details={"field": "launch_pin"},
         )
-    if not isinstance(raw_pin, str) or raw_pin.strip() != START_RUN_PIN:
+    if not hmac.compare_digest(supplied.strip().encode("utf-8"), expected.encode("utf-8")):
         raise APIError(
             403,
             "launch_pin_invalid",
-            "Invalid launch code.",
+            "That is not the launch password.",
             details={"field": "launch_pin"},
         )
 
 
 def validate_start_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize ``POST /api/runs/start`` JSON."""
-    _require_start_run_pin(payload)
-
     raw_demo = payload.get("demo")
     if raw_demo is not None and not isinstance(raw_demo, str):
         raise APIError(
@@ -529,6 +552,221 @@ def _experiment_strategy(value: object) -> str:
     return strategy
 
 
+EXPERIMENT_IMAGES_PER_CALL = 10
+_JUDGE_PROVIDERS = ("openai", "google", "anthropic")
+
+
+def _experiment_provider_settings(payload: dict[str, Any], objective: str) -> dict[str, Any]:
+    """Validate provider grouping both at the API boundary and before dispatch."""
+    if "study_batch_n" in payload:
+        # The fixed study owns its own CLI options, including request sizes.
+        from . import study
+        for key in ("images_per_call", "gate_reask_original_groups", "single_rule", "drafter_images",
+                    "stack_size", "focused_training", "contrastive_drafter", "split_plan", "manifest",
+                    *study.worker_options(payload["study_batch_n"])):
+            if key in payload:
+                raise APIError(400, "validation_error", f"The study fixes {key}.",
+                               details={"field": key})
+        return {}
+
+    raw_area = payload.get("area")
+    demo = payload.get("demo")
+    try:
+        area = normalize_policy_area(raw_area if isinstance(raw_area, str) else None,
+                                     demo=demo if isinstance(demo, str) else None)
+    except ValueError as exc:
+        raise APIError(400, "validation_error", "Choose a valid policy area.",
+                       details={"field": "area"}) from exc
+    if area == "Generative_AI":
+        for key, lo, hi in (("max_anchors", 1, 10), ("max_aligned_anchors", 0, 5)):
+            value = payload.get(key)
+            if value is not None and (type(value) is not int or not lo <= value <= hi):
+                raise APIError(400, "validation_error", f"{key} must be an integer in [{lo}, {hi}].",
+                               details={"field": key})
+    single = payload.get("single_rule", False)
+    if type(single) is not bool:
+        raise APIError(400, "validation_error", "single_rule must be a boolean.",
+                       details={"field": "single_rule"})
+    if single:
+        for key in ("max_changes", "stack_size"):
+            value = payload.get(key, 1)
+            if type(value) is not int or value != 1:
+                raise APIError(400, "validation_error", "Single-rule editing needs one change and no stacking.",
+                               details={"field": key})
+    selection = payload.get("drafter_images", "all")
+    if selection not in ("all", "focused", "scaled"):
+        raise APIError(400, "validation_error", "Choose focused, scaled or all for drafter images.",
+                       details={"field": "drafter_images"})
+    if selection != "all":
+        if ((raw_area is not None and not isinstance(raw_area, str))
+                or (demo is not None and not isinstance(demo, str))):
+            raise APIError(400, "validation_error", "Choose a valid policy area.",
+                           details={"field": "area"})
+        if (area != "Generative_AI" or payload.get("drafter_context", "text_and_images") != "text_and_images"
+                or str(payload.get("drafter_model", "")).strip().startswith("google/")):
+            raise APIError(400, "validation_error",
+                           f"{selection.title()} images require a GenAI drafter using images and text.",
+                           details={"field": "drafter_images"})
+    sizes = payload.get("images_per_call", {})
+    if not isinstance(sizes, dict) or any(p not in _JUDGE_PROVIDERS for p in sizes):
+        raise APIError(400, "validation_error",
+                       "images_per_call must be an object keyed by openai, google or anthropic.",
+                       details={"field": "images_per_call"})
+    if any(type(n) is not int or not 2 <= n <= 20 for n in sizes.values()):
+        raise APIError(400, "validation_error", "Images per call must be integers from 2 to 20.",
+                       details={"field": "images_per_call"})
+    cache = payload.get("anthropic_prompt_cache", True)
+    if not isinstance(cache, bool):
+        raise APIError(400, "validation_error", "anthropic_prompt_cache must be a boolean.",
+                       details={"field": "anthropic_prompt_cache"})
+    widths = {p: sizes.get(p, EXPERIMENT_IMAGES_PER_CALL) for p in _JUDGE_PROVIDERS}
+    recheck = payload.get("gate_reask_original_groups", False)
+    if not isinstance(recheck, bool):
+        raise APIError(400, "validation_error", "gate_reask_original_groups must be a boolean.",
+                       details={"field": "gate_reask_original_groups"})
+    if recheck:
+        # Fixed validation is already mandatory for recall_fpr. A common
+        # width ensures the same group of peers can be replayed for all judges.
+        models = payload.get("models")
+        if (objective != "recall_fpr" or not isinstance(models, list) or not 2 <= len(models) <= 5
+                or any(not isinstance(m, str) or m not in MODEL_REGISTRY
+                       or MODEL_REGISTRY[m].provider not in {"anthropic", "gemini", "openai"}
+                       or widths.get(m.split("/", 1)[0]) != 10 for m in models)
+                or len(set(models)) != len(models)):
+            raise APIError(
+                400, "validation_error",
+                "Rechecking original groups requires fixed recall and FPR validation "
+                "with distinct hosted judges at 10 images per call.",
+                details={"field": "gate_reask_original_groups"},
+            )
+    return {
+        "single_rule": single,
+        "drafter_images": selection,
+        "images_per_call": widths,
+        "anthropic_prompt_cache": cache,
+        "gate_reask_original_groups": recheck,
+    }
+
+
+def experiment_launch_settings(payload: dict[str, Any]) -> dict[str, Any]:
+    """Apply the driver defaults and keep web experiments on development data."""
+    from pipeline import experiment as exp
+    from pipeline.providers import kg_label
+
+    objective = payload.get("gate_objective", exp.DEFAULT_GATE_OBJECTIVE)
+    if not isinstance(objective, str) or objective not in exp.GATE_OBJECTIVES:
+        raise APIError(
+            400, "validation_error",
+            "gate_objective must be one of " + ", ".join(exp.GATE_OBJECTIVES),
+            details={"field": "gate_objective"},
+        )
+
+    test_mode = _test_mode(payload.get("test_mode"))
+    if objective == "recall_fpr" and test_mode != "fixed":
+        raise APIError(
+            400, "validation_error",
+            "Recall and FPR require fixed validation images to compare against the starting policy.",
+            details={"field": "test_mode"},
+        )
+    for field in ("holdout_final", "validation_final"):
+        requested = payload.get(field, False)
+        if not isinstance(requested, bool):
+            raise APIError(400, "validation_error", f"{field} must be a boolean",
+                           details={"field": field})
+        if requested:
+            raise APIError(
+                400, "validation_error",
+                "The benchmark is closed during development. Launch with training and validation only.",
+                details={"field": field},
+            )
+
+    def tolerance(field: str, default: float) -> float:
+        value = payload.get(field, default)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value <= 1
+        ):
+            raise APIError(
+                400, "validation_error", f"{field} must be a number in [0, 1]",
+                details={"field": field},
+            )
+        return float(value)
+
+    if payload.get("policy_version") == "v0.0" and "study_batch_n" not in payload:
+        raise APIError(400, "validation_error", "For a simple prompt, choose a verified development schedule.",
+                       details={"field": "policy_version"})
+
+    prompt = payload.get("judge_prompt", "v0.1")
+    if prompt not in ("v0.1", *kg_label.VERSIONS):
+        raise APIError(400, "validation_error", "Unknown judge prompt.", details={"field": "judge_prompt"})
+    if prompt in kg_label.VERSIONS:
+        from . import study
+        models = payload.get("models")
+        area = normalize_policy_area(payload.get("area"), demo=payload.get("demo"))
+        digit_study = (area == study.MNIST_POLICY_AREA and "study_batch_n" in payload
+                       and payload.get("policy_version") == "v0.0" and prompt == kg_label.BRIEF)
+        if ((area != "Generative_AI" and not digit_study)
+                or not isinstance(models, list) or not models
+                or (not payload.get("study_custom") and any(m not in (*study.PANEL, study.GEMINI) for m in models))
+                or payload.get("label_cache")):
+            raise APIError(400, "validation_error",
+                           "Short prompts require GenAI or a digit study, supported hosted judges and fresh votes.",
+                           details={"field": "judge_prompt"})
+        if payload.get("strategy") == "impurity_focus":
+            raise APIError(400, "validation_error", "Impurity targeting needs a prompt with rule citations.",
+                           details={"field": "strategy"})
+        if prompt == kg_label.VERSION and payload.get("strategy") == "top_gradient":
+            raise APIError(400, "validation_error", "Gradient ranking needs a prompt with confidence scores.",
+                           details={"field": "strategy"})
+    return {
+        **({"judge_prompt": prompt} if "judge_prompt" in payload else {}),
+        **_experiment_provider_settings(payload, objective),
+        "gate_objective": objective,
+        "gate_recall_tol": tolerance("gate_recall_tol", exp.DEFAULT_GATE_RECALL_TOL),
+        "gate_fpr_tol": tolerance("gate_fpr_tol", exp.DEFAULT_GATE_FPR_TOL),
+        "test_mode": test_mode,
+        "holdout_final": False,
+        "validation_final": False,
+    }
+
+
+def apply_study_schedule(payload: dict[str, Any], area: str) -> dict[str, Any]:
+    if "study_batch_n" not in payload:
+        if "study_custom" in payload:
+            raise APIError(400, "validation_error", "Choose a verified schedule first.")
+        return payload
+    from . import study
+
+    try:
+        preset = study.settings(area, payload["study_batch_n"])
+    except ValueError as exc:
+        raise APIError(400, "validation_error", str(exc), details={"field": "study_batch_n"}) from exc
+    custom = payload.get("study_custom", False)
+    if type(custom) is not bool:
+        raise APIError(400, "validation_error", "Invalid study settings.")
+    if custom:
+        # A different panel or tolerance changes a run, never its seed or image roles.
+        for key in ("models", "gate_recall_tol", "gate_fpr_tol", "drafter_model",
+                    "max_anchors", "max_aligned_anchors", "strategy"):
+            if key in payload:
+                preset[key] = payload[key]
+        for key, limit in (("max_anchors", 10), ("max_aligned_anchors", 5)):
+            if type(preset[key]) is not int or not 1 <= preset[key] <= limit:
+                raise APIError(400, "validation_error", f"{key} must be between 1 and {limit}.")
+        models = preset["models"]
+        if (not isinstance(models, list) or not 2 <= len(models) <= 5
+                or any(not isinstance(m, str) or m not in MODEL_REGISTRY
+                       or MODEL_REGISTRY[m].provider not in {"openai", "anthropic", "gemini"} for m in models)
+                or len(set(models)) != len(models)):
+            raise APIError(400, "validation_error", "Choose two to five different hosted judges.")
+    for key, value in preset.items():
+        if key in payload and (payload[key] != value or isinstance(payload[key], bool) != isinstance(value, bool)):
+            raise APIError(400, "validation_error", f"The study fixes {key}.",
+                           details={"field": key})
+    return {**payload, **preset}
+
+
 def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Validate ``POST /api/experiments/start`` JSON (the crank launcher).
 
@@ -545,6 +783,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise APIError(400, "validation_error", str(exc), details={"field": "area"}) from exc
 
+    payload = apply_study_schedule(payload, area)
     raw_models = payload.get("models")
     if not isinstance(raw_models, list) or not raw_models:
         raise APIError(400, "validation_error", "models must be a non-empty list")
@@ -627,6 +866,7 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
                        "corrupt_labels must be a number in [0, 0.6]",
                        details={"field": "corrupt_labels"})
 
+    launch_settings = experiment_launch_settings(payload)
     gate_mode = payload.get("gate_mode") or "agent"
     if gate_mode not in {"agent", "agent_only", "metric_only", "off"}:
         raise APIError(400, "validation_error",
@@ -669,8 +909,6 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(live, bool):
         raise APIError(400, "validation_error", "live must be a boolean",
                        details={"field": "live"})
-    if live:
-        _require_start_run_pin(payload)
     if live and payload.get("allow_spend") is not True:
         raise APIError(
             402, "spend_not_allowed",
@@ -693,21 +931,27 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
             details={"field": "drafter_context"},
         )
 
+    if live and "study_batch_n" not in payload:
+        raise APIError(400, "validation_error", "Choose a verified simple-prompt study for live growth.",
+                       details={"field": "study_batch_n"})
+
     return {
         "area": area,
+        **({"study_batch_n": payload["study_batch_n"]} if "study_batch_n" in payload else {}),
+        **({"study_custom": True} if payload.get("study_custom") else {}),
         "demo": payload.get("demo"),
         "models": models,
         "seed": seed,
         "k_max": _int_field("k_max", 5, 1, 50),
         "batch_n": _int_field("batch_n", 20, 2, 200),
         "test_n": test_n,
-        # Defaults (Attila 2026-12-20): 10 misaligned + 5 aligned anchors,
-        # shown to the drafter with their images; max 3 changes per edit.
-        "max_changes": _int_field("max_changes", 3, 1, 5),
+        # Preserve the previous API default for clients without a rule limit.
+        "max_changes": _int_field("max_changes", 1 if launch_settings.get("single_rule") else 3, 1, 5),
         "max_anchors": _int_field("max_anchors", 10, 1, 20),
         "max_aligned_anchors": _int_field("max_aligned_anchors", 5, 0, 20),
         "concurrency": _int_field("concurrency", 4, 1, 4),
         "epsilon": float(epsilon),
+        **launch_settings,
         "gate_mode": gate_mode,
         "gate_model": _agent_model("gate_model", "openai/gpt-5.5"),
         "gate_persona": _gate_persona(payload.get("gate_persona")),
@@ -717,14 +961,11 @@ def validate_experiment_payload(payload: dict[str, Any]) -> dict[str, Any]:
             payload.get("compressed_models"), models
         ),
         "label_cache": payload.get("label_cache") is True,
-        "test_mode": _test_mode(payload.get("test_mode")),
         "corrupt_labels": float(corrupt_labels),
         "corrupt_mode": _corrupt_mode(payload.get("corrupt_mode")),
         "compliance_deweight": payload.get("compliance_deweight") is not False,
         "strategy": _experiment_strategy(payload.get("strategy")),
         "policy_version": _experiment_policy_version(payload.get("policy_version")),
-        "holdout_final": bool(payload.get("holdout_final")),
-        "validation_final": bool(payload.get("validation_final")),
         "live": live,
         "allow_spend": bool(payload.get("allow_spend")),
     }

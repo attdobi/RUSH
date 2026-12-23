@@ -10,6 +10,7 @@ Areas (see :mod:`pipeline.web.demo_area`):
   * ``Generative_AI`` — regression-sensitive baseline; preserves the exact
     GenAI prompt copy + schema shipped before ontologies existed.
   * ``MNIST_Digits`` — multiclass digit labeling; the digit is the L1 ``label``.
+  * ``Flagged_Digits`` — digits flagged by a hidden rule; brief prompt only.
 
 Backward compatibility: :func:`get_ontology` defaults to GenAI, and the GenAI
 ontology re-exports the strings from :mod:`pipeline.providers._prompts`.
@@ -23,7 +24,7 @@ counted as ``n_abstained`` and excluded from metric denominators.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from pipeline.providers._prompts import (
@@ -34,6 +35,7 @@ from pipeline.providers._prompts import (
 )
 from pipeline.web.demo_area import (
     DEFAULT_POLICY_AREA,
+    FLAG_POLICY_AREA,
     MNIST_POLICY_AREA,
     normalize_policy_area,
 )
@@ -270,12 +272,56 @@ MNIST_ONTOLOGY = Ontology(
 
 
 # ---------------------------------------------------------------------------
+# Hidden-rule test on digits
+# ---------------------------------------------------------------------------
+# Runs only with kg-brief-v1, which brings its own prompt (kg_label.py), so
+# the labels and the image size are all this area adds.
+
+_FLAG_SCHEMA = copy.deepcopy(_GENAI_SCHEMA)
+_FLAG_SCHEMA["properties"]["label"]["enum"] = ["flag", "no_flag"]
+
+FLAG_ONTOLOGY = replace(
+    GENAI_ONTOLOGY,
+    area=FLAG_POLICY_AREA,
+    l1_classes=("flag", "no_flag"),
+    label_enum=("flag", "no_flag"),
+    scoring_task="flag_binary",
+    l2_semantics="policy node id applied (FD.*)",
+    boundary_semantics="true when a learned rule leaves the image undecided",
+    response_schema=_FLAG_SCHEMA,
+    max_image_size=MNIST_ONTOLOGY.max_image_size,
+)
+
+
+# ---------------------------------------------------------------------------
+# One question of a decision tree
+# ---------------------------------------------------------------------------
+# No policy area. It lets a judge answer a tree's yes/no question through the
+# same requests, prompt and checks as every other judgment (kg-brief-v1), where
+# the question itself stands in place of the policy.
+
+QUESTION_AREA = "Tree_Question"
+_QUESTION_SCHEMA = copy.deepcopy(_GENAI_SCHEMA)
+_QUESTION_SCHEMA["properties"]["label"]["enum"] = ["yes", "no"]
+
+QUESTION_ONTOLOGY = replace(
+    GENAI_ONTOLOGY,
+    area=QUESTION_AREA,
+    l1_classes=("yes", "no"),
+    label_enum=("yes", "no"),
+    scoring_task="tree_question",
+    response_schema=_QUESTION_SCHEMA,
+)
+
+
+# ---------------------------------------------------------------------------
 # Registry + selection
 # ---------------------------------------------------------------------------
 
 _ONTOLOGIES: dict[str, Ontology] = {
     GENAI_ONTOLOGY.area: GENAI_ONTOLOGY,
     MNIST_ONTOLOGY.area: MNIST_ONTOLOGY,
+    FLAG_ONTOLOGY.area: FLAG_ONTOLOGY,
 }
 
 
@@ -285,6 +331,8 @@ def get_ontology(area: str | None = None, *, demo: str | None = None) -> Ontolog
     Defaults to the GenAI baseline when ``area``/``demo`` are unset, preserving
     backward compatibility for callers that never learned about ontologies.
     """
+    if area == QUESTION_AREA:
+        return QUESTION_ONTOLOGY
     resolved = normalize_policy_area(area, demo=demo)
     try:
         return _ONTOLOGIES[resolved]
@@ -301,6 +349,9 @@ __all__ = [
     "MNIST_DIGITS",
     "GENAI_ONTOLOGY",
     "MNIST_ONTOLOGY",
+    "FLAG_ONTOLOGY",
+    "QUESTION_AREA",
+    "QUESTION_ONTOLOGY",
     "MNIST_SYSTEM_PROMPT",
     "MNIST_USER_INSTRUCTIONS",
     "MNIST_RESPONSE_KEYS",

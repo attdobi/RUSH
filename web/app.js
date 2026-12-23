@@ -1828,7 +1828,9 @@ function applyDemoChrome() {
   // Support the prominent segmented demo control.
   const selector = document.getElementById('demoSelector');
   if (selector) {
-    if ('value' in selector) selector.value = demo.id;
+    // The side test has no place of its own in the list. It shows only while it is open.
+    if (demo.task && 'value' in selector) selector.insertAdjacentHTML('beforeend', '<option value="side">Side test (archive)</option>');
+    if ('value' in selector) selector.value = demo.task ? 'side' : demo.id;
     selector.querySelectorAll('[data-demo-id]').forEach(button => {
       const active = button.dataset.demoId === demo.id;
       button.classList.toggle('active', active);
@@ -1838,6 +1840,9 @@ function applyDemoChrome() {
     });
   }
   document.body.dataset.rushDemo = demo.id;
+  const note = document.getElementById('taskNote');
+  if (note) note.hidden = !demo.task;
+  if (demo.task) document.body.dataset.rushTask = demo.task;
   // Apply the per-demo default k (images per split); both demos default to 20.
   if (Number.isFinite(demo.defaultK)) {
     const runK = document.getElementById('runTriggerBatchSize');
@@ -1860,6 +1865,8 @@ function bindDemoSelector() {
     try { window.localStorage.setItem('rush_active_demo', id); } catch (error) { /* ignore */ }
     const url = new URL(window.location.href);
     url.searchParams.set('demo', id);
+    // These name a run or a question of the dataset being left.
+    for (const name of ['task', 'run', 'tree', 'archive']) url.searchParams.delete(name);
     window.location.href = url.toString();
   };
   selector.addEventListener('click', event => {
@@ -2030,13 +2037,51 @@ async function rushApiGetJson(path) {
   return rushApiParseJson(response);
 }
 
+// Every POST needs the launch code. It is asked for the first time an action
+// needs it and kept in this page's memory only, so a reload forgets it.
+let rushLaunchCode = '';
+
 async function rushApiPostJson(path, body = {}) {
-  const response = await fetch(path, {
+  const send = (code) => fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
+    body: JSON.stringify(code ? { ...body, launch_pin: code } : body)
   });
+  const typed = String(body.launch_pin || '');
+  let response = await send(typed || rushLaunchCode);
+  if (!typed && response.status === 403) {
+    rushLaunchCode = '';
+    const code = await rushAskLaunchCode();
+    if (!code) throw new Error('Canceled. Nothing was changed.');
+    response = await send(code);
+    if (response.status !== 403) rushLaunchCode = code;
+  }
   return rushApiParseJson(response);
+}
+
+// Resolves to the typed code, or to an empty string when the dialog is closed.
+function rushAskLaunchCode(message = 'Starting a run or saving a change needs the password.') {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'launch-code-dialog';
+  dialog.setAttribute('aria-labelledby', 'launchCodeTitle');
+  dialog.innerHTML = `<form method="dialog">
+    <h3 id="launchCodeTitle">Launch password</h3>
+    <p>${esc(message)}</p>
+    <input type="password" autocomplete="off" aria-label="Launch password" autofocus>
+    <div class="launch-code-actions">
+      <button type="button" class="ui-btn" data-cancel>Cancel</button>
+      <button type="submit" class="ui-btn ui-btn--primary">Continue</button>
+    </div>
+  </form>`;
+  document.body.append(dialog);
+  const input = dialog.querySelector('input');
+  let code = '';
+  dialog.querySelector('form').addEventListener('submit', () => { code = input.value.trim(); });
+  dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(code); }, { once: true });
+    dialog.showModal();
+  });
 }
 
 async function rushApiParseJson(response) {
@@ -2078,7 +2123,7 @@ async function rushApiLoadCatalog() {
   window.RUSH_API.catalog = {
     runs: filterRunsForActiveDemo(Array.isArray(runsPayload.runs) ? runsPayload.runs : []),
     policyVersions: versions,
-    currentPolicyVersion: versionsPayload.current || versions[0]?.version || activeDemo().policyGraph?.version || ''
+    currentPolicyVersion: versionsPayload.current || versions[0]?.version || activeDemo().policyGraph?.version || '',
   };
   window.dispatchEvent(new CustomEvent('rush-api-catalog', { detail: window.RUSH_API.catalog }));
   return window.RUSH_API.catalog;

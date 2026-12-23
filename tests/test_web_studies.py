@@ -1,0 +1,366 @@
+"""Starting an agreed study from the site."""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+import shutil
+
+import pytest
+
+from pipeline.web import run_registry, studies, study as standard
+from tests.test_web_tree_api import _request, web_server  # noqa: F401
+
+PATH = "/api/studies/start"
+
+
+@pytest.fixture
+def plans(tmp_path, monkeypatch):
+    """Private plans for every listed study."""
+    folder = tmp_path / "plans"
+    folder.mkdir()
+    studies._spent_since.cache_clear()
+    monkeypatch.setattr(standard, "PLAN", folder / standard.PLAN.name)
+    monkeypatch.setattr(studies, "load_split_plan", lambda path: json.loads(path.read_text()))
+    (folder / "m.jsonl").write_text("")
+    for name in {s["plan"] for item in studies.definitions() for s in item["steps"]}:
+        (folder / name).write_text(json.dumps(dict(development_only=True, manifest="m.jsonl")))
+    return folder
+
+
+@pytest.fixture
+def launched(monkeypatch):
+    jobs = []
+
+    def spawn(self, state, argv):
+        jobs.append((state, argv))
+        return state
+
+    monkeypatch.setattr(run_registry.RunRegistry, "_spawn_and_monitor", spawn)
+    # Archive checkouts beside this one would add arguments of their own.
+    monkeypatch.setattr(run_registry, "EXPERIMENT_ARCHIVES", ())
+    return jobs
+
+
+def _start(server, **body):
+    return _request(server, "POST", PATH, launch_pin=os.environ["RUSH_LAUNCH_CODE"], **body)
+
+
+def _record(root, number, **state):
+    folder = root / f"data/studies/study-20261222T00000{number}-abcdef"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "study.json").write_text(json.dumps(dict(
+        study_id=folder.name, study="baseline", live=True, status="stopped", stop_reason="step_failed",
+        cap_usd=60, cost_usd_total=1.766913, steps=[]) | state))
+    return folder.name
+
+
+def test_start_needs_the_password_a_known_study_and_a_yes_to_spend(web_server, plans, launched):  # noqa: F811
+    assert _request(web_server, "POST", PATH, study="baseline", allow_spend=True)[0] == 403
+    assert _start(web_server, study="other", allow_spend=True)[0] == 400
+    assert _start(web_server, study="baseline")[0] == 402
+    assert not launched
+    # Settings in the request are ignored. The server owns them.
+    status, body = _start(web_server, study="baseline", allow_spend=True, cap_usd=99)
+    assert status == 202 and body["kind"] == "study"
+    state, argv = launched[0]
+    assert state["experiment_config"]["cap_usd"] == 60 and argv[-2:] == ["--live", "--allow-spend"]
+    assert argv[argv.index("--study") + 1] == "baseline" and "99" not in argv
+    assert argv[argv.index("--plans") + 1] == str(plans)
+    assert os.environ["RUSH_LAUNCH_CODE"] not in json.dumps([state, argv])
+
+
+def test_not_ready_or_already_running(web_server, plans, launched, monkeypatch):  # noqa: F811
+    jobs = [{"kind": "experiment"}]
+    monkeypatch.setattr(run_registry.RunRegistry, "list_jobs", lambda self, running_only=False: jobs)
+    assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "run_in_flight"
+    held = [{**studies.definitions()[0], "waits_for": "the review"}]
+    with monkeypatch.context() as patch:
+        patch.setattr(studies, "definitions", lambda: held)
+        assert _request(web_server, "GET", PATH.removesuffix("/start"))[1]["studies"][0]["waits_for"] == "the review"
+        assert "waits for the review" in _start(web_server, study="baseline", allow_spend=True)[1]["error"]["message"]
+    (plans / "m.jsonl").unlink()
+    assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "study_not_ready"
+    assert not launched and not studies.ready(studies.definitions()[0])
+
+
+def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, monkeypatch):  # noqa: F811
+    jobs = [{"kind": "study", "study": "genai-growth"}]
+    monkeypatch.setattr(run_registry.RunRegistry, "list_jobs", lambda self, running_only=False: jobs)
+    monkeypatch.setattr(studies, "ready", lambda study: True)
+    listed = {s["id"]: s["blocked"] for s in _request(web_server, "GET", "/api/studies")[1]["studies"]}
+    assert listed == {"baseline": True, "genai-growth": True, "mnist-growth": False}
+    for study in ("genai-growth", "baseline"):
+        assert _start(web_server, study=study, allow_spend=True)[1]["error"]["code"] == "run_in_flight"
+    assert _start(web_server, study="mnist-growth", allow_spend=True)[0] == 202 and len(launched) == 1
+
+
+def test_a_stopped_study_goes_on_from_its_newest_record(web_server, plans, launched, tmp_path):  # noqa: F811
+    def resume():
+        return _request(web_server, "GET", "/api/studies")[1]["studies"][0]["resume"]
+
+    assert resume() is None
+    old, new = _record(tmp_path, 1), _record(tmp_path, 2)
+    assert resume() == new
+    for wrong in (old, "study-1", "../x", 5, True, ""):
+        assert _start(web_server, study="baseline", allow_spend=True, resume=wrong)[1]["error"]["code"] == "not_resumable"
+    assert not launched
+    assert _start(web_server, study="baseline", allow_spend=True, resume=new)[0] == 202
+    argv = launched[0][1]
+    assert argv[argv.index("--resume") + 1] == new and argv[argv.index("--study") + 1] == "baseline"
+    # Nothing to go on with once the newest record finished.
+    _record(tmp_path, 2, status="completed", stop_reason=None)
+    assert resume() is None
+    assert _start(web_server, study="baseline", allow_spend=True, resume=new)[0] == 409
+
+
+def test_todays_spending_stands_next_to_its_limit_and_ends_the_day(web_server, plans, launched, tmp_path):  # noqa: F811
+    now = datetime.now(timezone.utc)
+
+    def paid(at, usd):
+        folder = tmp_path / f"data/runs/{at:%Y%m%dT%H%M%S}-abcdef12"
+        folder.mkdir(parents=True)
+        (folder / "run_manifest.json").write_text(json.dumps(dict(
+            finished_at="now", cost=dict(per_model={"x/one": dict(total_cost_usd=usd, physical_requests=1)}))))
+        studies._spent_since.cache_clear()
+        return _request(web_server, "GET", "/api/studies")[1]["day"]
+
+    def shown(day):
+        return [day[key] for key in ("spent_usd", "limit_usd", "reached")]
+
+    assert shown(paid(now - timedelta(days=2), 50)) == [0, 60, False]
+    day = paid(now, 1.5)
+    assert shown(day) == [1.5, 60, False]
+    assert [(r["role"], r["model_id"], r["calls"], r["cost_usd"]) for r in day["spend"]["rows"]] == [("judge", "x/one", 1, 1.5)]
+    assert paid(now + timedelta(seconds=1), 58.46)["reached"] is True
+    assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "day_limit"
+    assert not launched
+
+
+def test_all_time_spending_adds_older_runs_and_published_ones_once(web_server, tmp_path):  # noqa: F811
+    def total():
+        studies._spent_since.cache_clear()
+        status, body = _request(web_server, "GET", "/api/spending")
+        assert status == 200
+        return body["spend"]
+
+    def write(path, value):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value))
+
+    def block(usd):
+        return dict(schema=1, total_usd=usd, unattributed_usd=0, rows=[dict(
+            step=2, role="drafter", stage="training", model_id="x/two", calls=1, input_tokens=5, output_tokens=5, cost_usd=usd)])
+
+    before = total()
+    write(tmp_path / "data/runs/20260701T000000-abcdef12/run_manifest.json", dict(
+        finished_at="now", cost=dict(per_model={"x/one": dict(total_cost_usd=2, physical_requests=4)})))
+    # An early run whose record holds a dollar that no call explains.
+    write(tmp_path / "data/experiments/exp-20260701T000000-aaaaaa/experiment.json", dict(
+        cost_usd_total=3, cycles=[dict(k=0, test_run_id="20260701T000000-abcdef12")]))
+    write(tmp_path / "web/study-runs.json", dict(
+        runs=[dict(experiment_id="exp-20261221T000000-bbbbbb", spend=block(5)),
+              dict(experiment_id="exp-20260701T000000-aaaaaa", spend=block(100))],
+        trees=[dict(runs=[dict(experiment_id="texp-20261221T000000-cccccc", spend=block(.5))])]))
+    after = total()
+    assert [round(after[key] - before[key], 6) for key in ("total_usd", "unattributed_usd")] == [8.5, 1]
+    assert [(r["role"], r["step"], r["calls"], r["cost_usd"]) for r in after["rows"] if r["model_id"].startswith("x/")] == [
+        ("judge", 0, 4, 2), ("drafter", 0, 2, 5.5)]
+
+
+def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  # noqa: F811
+    for number, live in ((1, True), (2, False)):
+        _record(tmp_path, number, live=live, status="running", stop_reason=None)
+    status, body = _request(web_server, "GET", "/api/studies")
+    assert status == 200 and body["running"] is False
+    assert [s["id"] for s in body["studies"]][0] == "baseline" and body["studies"][0]["ready"]
+    assert str(plans) not in json.dumps(body)
+    # A record whose worker is gone must not read as running.
+    assert [(r["study_id"], r["status"], r["stop_reason"]) for r in body["records"]] == [
+        ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
+
+
+def test_a_study_whose_worker_is_alive_reads_as_running(web_server, plans, tmp_path):  # noqa: F811
+    _record(tmp_path, 1, status="running", stop_reason=None)
+    (tmp_path / "data/runs/_jobs/job-1.json").write_text(json.dumps(dict(job_id="job-1", kind="study", study="baseline", pid=os.getpid())))
+    body = _request(web_server, "GET", "/api/studies")[1]
+    assert (body["running"], body["records"][0]["status"], body["studies"][0]["resume"]) == (True, "running", None)
+    # The page cancels a study by its name.
+    assert [job["study"] for job in _request(web_server, "GET", "/api/jobs?running=1")[1]["jobs"]] == ["baseline"]
+
+
+def test_a_running_growth_step_says_how_far_it_is(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(studies, "_running", lambda registry: [{"kind": "study", "study": "baseline"}])
+    step = dict(title="Grow a tree", kind="tree", area="MNIST_Digits", status="running",
+                started_at="2026-12-22T21:12:00Z", records=[])
+    _record(tmp_path, 1, status="running", stop_reason=None, steps=[step])
+    progress = lambda: _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"][0]["progress"]
+    assert progress() is None
+
+    def run(name, area, k, asked=(), **state):
+        folder = tmp_path / "data/tree-experiments" / name
+        (folder / "trees").mkdir(parents=True)
+        (folder / "trees/t1.json").write_text(json.dumps({"nodes": [
+            {"kind": "question", "question": text, "provenance": {"cycle": k} if k else None} for k, text in asked] + [{"kind": "leaf"}]}))
+        (folder / "experiment.json").write_text(json.dumps(dict(
+            experiment_id=name, area=area, k_max=20, cycles=[{"k": n} for n in range(k + 1)]) | state))
+
+    run("texp-20261222T211100-aaaaaa", "MNIST_Digits", 9)       # Started before this step.
+    assert progress() is None
+    run("texp-20261222T211201-bbbbbb", "MNIST_Digits", 7, current_tree={"max_depth": 2}, grown_tree={"max_depth": 5})
+    assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "of": 20, "depth": 2, "learned": []}
+    # Steps can run at once, so a study may name each one's run.
+    run("texp-20261222T211202-cccccc", "MNIST_Digits", 3)
+    # The first question is given, not learned. One that helps in several branches is one question.
+    run("texp-20261222T211203-dddddd", "MNIST_Digits", 2, current_tree={"version": "t1"},
+        asked=[(None, "Which digit?"), (2, "Is it round?"), (1, "Is it tall?"), (2, "Is it round?")])
+    assert progress()["learned"] == [{"k": 1, "text": "Is it tall?", "branches": 1}, {"k": 2, "text": "Is it round?", "branches": 2}]
+    _record(tmp_path, 1, status="running", stop_reason=None, steps=[step | {"run_id": "texp-20261222T211201-bbbbbb"}])
+    assert progress()["id"] == "texp-20261222T211201-bbbbbb"
+
+
+def test_a_growing_step_counts_toward_its_study_before_it_is_done(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(studies, "_running", lambda registry: [{"kind": "study", "study": "baseline"}])
+    block = lambda model, usd: {"schema": 1, "total_usd": usd, "unattributed_usd": 0.0, "rows": [dict(
+        step=3, stage="training", role="judge", model_id=model, calls=4, input_tokens=1, cached_input_tokens=0,
+        output_tokens=1, cost_usd=usd)]}
+    run = tmp_path / "data/experiments/exp-20261222T211300-aaaaaa/experiment.json"
+    run.parent.mkdir(parents=True)
+    run.write_text(json.dumps(dict(experiment_id=run.parent.name, area="MNIST_Digits", k_max=20, cycles=[{"k": 3}],
+                                   spend=block("model-b", 1.5))))
+    done = dict(title="Read", kind="judges", area="MNIST_Digits", status="completed", cost_usd=0.5, records=[], spend=block("model-a", 0.5))
+    grows = dict(title="Grow a graph", kind="graph", area="MNIST_Digits", status="running", cost_usd=0.0, records=[], run_id=run.parent.name)
+    _record(tmp_path, 1, status="running", stop_reason=None, steps=[done, grows], cost_usd_total=0.5, spend=block("model-a", 0.5))
+    [study] = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert (study["cost_usd_total"], study["spend"]["total_usd"], study["spend"]["unattributed_usd"]) == (2.0, 2.0, 0.0)
+    assert {row["model_id"]: row["cost_usd"] for row in study["spend"]["rows"]} == {"model-a": 0.5, "model-b": 1.5}
+    assert study["steps"][1]["cost_usd"] == study["steps"][1]["spend"]["total_usd"] == 1.5
+    assert study["steps"][1]["progress"]["done"] == 3 and "spend" not in study["steps"][1]["progress"]
+
+
+def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
+    agreed = studies._agreed()
+    monkeypatch.setattr(studies, "_agreed", lambda: agreed | {"remarks": {"texp-1": "It misread the question."}})
+    tree = {"cycles": [{"k": 1}], "current_tree": {"version": "t1"}, "grown_tree": {"version": "k3"}}
+    for folder, run, state in (
+            ("experiments", "exp-1", {"cycles": [{"k": 0}, {"k": 1, "learned": [
+                {"title": "Shape", "rule": "Flag a closed loop.", "accepted": True}, {"rule": "Flag thin ink.", "accepted": False}]}]}),
+            ("tree-experiments", "texp-1", tree), ("tree-experiments", "texp-2", tree)):
+        (tmp_path / "data" / folder / run / "trees").mkdir(parents=True)
+        (tmp_path / "data" / folder / run / "experiment.json").write_text(json.dumps(dict(experiment_id=run) | state))
+        for version, asked in (("t1", ["Is it round?"]), ("k3", ["Is it round?", "Is it thin?", "Is it thin?"])):
+            (tmp_path / "data" / folder / run / "trees" / f"{version}.json").write_text(json.dumps({"nodes": [
+                {"kind": "question", "question": text, "provenance": {"cycle": 1}} for text in asked]}))
+    grow = lambda kind, run, group, kept: dict(title="Grow", kind=kind, area="Flagged_Digits", group=group, status="completed",
+                                               records=[{"kind": kind, "id": run}], growth={"steps": 1, "kept": kept} | ({"grown": {"kept": 3}} if kind == "tree" else {}))
+    read = lambda group: dict(title="Read", kind="final", area="Flagged_Digits", group=group, status="waiting", records=[])
+    _record(tmp_path, 1, steps=[grow("graph", "exp-1", "Rule 1", 1), grow("tree", "texp-1", "Rule 1", 0), read("Rule 1"),
+                                grow("tree", "texp-2", "Rule 2", 1), read("Rule 2")])
+    graph, tree, final, second, other = _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"]
+    assert graph["growth"]["learned"] == [{"k": 1, "title": "Shape", "text": "Flag a closed loop."}]
+    assert second["growth"]["learned"] == [{"k": 1, "text": "Is it round?", "branches": 1}]
+    assert second["growth"]["grown"] == {"kept": 3, "questions": 2}
+    assert "learned" not in tree["growth"]
+    assert tree["remarks"] == final["remarks"] == {"tree": "It misread the question."}
+    assert "remarks" not in second and "remarks" not in other
+
+
+def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, plans, tmp_path):  # noqa: F811
+    listed, other, earlier = (f"zs-20261222T000000-{c * 6}" for c in "abc")
+    _record(tmp_path, 1, status="completed", stop_reason=None, steps=[dict(
+        records=[dict(kind="direct", id=listed), dict(kind="graph", id=other)],
+        earlier_tries=[dict(records=[dict(kind="direct", id=earlier)])])])
+    (plans / "m.jsonl").write_text(json.dumps(dict(sample_id="a", repo_rel_path="data/images/a.png")) + "\n")
+    call = dict(truth="1", pred_plain_rule="7", confidence=.8, cost_usd=.001, error=None, set="validation")
+    for name in (listed, other, earlier):
+        folder = tmp_path / "data/zero-shot" / name
+        folder.mkdir(parents=True)
+        (folder / "calls.jsonl").write_text("".join(json.dumps(row) + "\n" for row in (
+            {**call, "image_id": "b", "pred_plain_rule": None, "error": "refusal"}, {**call, "image_id": "a"},
+            {**call, "image_id": "sealed", "set": "benchmark"})))
+    run = tmp_path / "data/zero-shot" / listed / "run.json"
+    path = "/api/studies/readings/"
+    # Canceled before its summary was written: the answers are still there.
+    assert _request(web_server, "GET", path + listed)[1]["status"] == "canceled"
+    assert len(_request(web_server, "GET", path + earlier)[1]["answers"]) == 2
+    run.write_text(json.dumps(dict(run_id=listed, status="incomplete", manifest=str(plans / "m.jsonl"),
+                                   split_plan="private/p.json", known_cost_usd=.002,
+                                   scores=dict(validation=dict(n=2), benchmark=dict(n=1)))))
+    status, body = _request(web_server, "GET", path + listed)
+    assert status == 200 and body["known_cost_usd"] == .002 and body["scores"] == dict(n=2)
+    assert [(a["image_id"], a["answer"], a["error"], a["repo_rel_path"]) for a in body["answers"]] == [
+        ("a", "7", None, "data/images/a.png"), ("b", None, "refusal", None)]
+    assert "private" not in json.dumps(body) and str(plans) not in json.dumps(body)
+    for unknown in (other, "zs-1", "..", "%2e%2e"):
+        assert _request(web_server, "GET", path + unknown)[0] == 404
+
+
+def test_a_step_that_stopped_still_shows_what_its_judges_answered(web_server, plans, tmp_path):  # noqa: F811
+    key, other = "exp-20261222T000000-aaaaaa", "exp-20261222T000000-bbbbbb"
+    _record(tmp_path, 1, steps=[dict(area="Generative_AI", plan="GenAI-1000.validation.json", status="stopped",
+                                     records=[dict(kind="graph", id=key)])])
+    (plans / "m.jsonl").write_text("".join(json.dumps(dict(
+        sample_id=image, label=label, truth_tier="gold_candidate", split="dev_golden",
+        repo_rel_path=f"data/images/{image}.jpg")) + "\n" for image, label in (("a", "ai_generated"), ("b", "not_ai_generated"))))
+    for name in (key, other):
+        folder = tmp_path / "data/experiments" / name
+        folder.mkdir(parents=True)
+        (folder / "experiment.json").write_text(json.dumps(dict(
+            experiment_id=name, status="failed", area="Generative_AI",
+            passes=[dict(run_id="first"), dict(run_id="last", step=2, stage="validation")])))
+    path = "/api/studies/readings/"
+    assert _request(web_server, "GET", path + key)[0] == 404  # nothing was answered yet
+    folder = tmp_path / "data/runs/last"
+    folder.mkdir(parents=True)
+    (folder / "run_manifest.json").write_text(json.dumps(dict(
+        status="failed", sample_manifest_path=str(plans / "m.jsonl"),
+        models=[dict(model_id="x/one"), dict(model_id="x/two")])))
+    vote = dict(confidence=.9, justification="Smooth skin.", cost_usd=.1, prepared_image_sha256="f" * 64)
+    (folder / "label_votes.jsonl").write_text("".join(json.dumps(
+        {**vote, "image_id": image, "model_id": judge, "labeler_id": judge, "label": label}) + "\n"
+        for image, judge, label in (("b", "x/one", "gen_ai"), ("a", "x/one", "gen_ai"), ("a", "x/two", "not_gen_ai"))))
+    status, body = _request(web_server, "GET", path + key)
+    assert status == 200 and body["judges"] == ["x/one", "x/two"] and body["run_id"] == "last"
+    assert body["last_pass"] == dict(step=2, stage="validation") and str(plans) not in json.dumps(body)
+    said = dict(confidence=.9, justification="Smooth skin.")
+    assert body["answers"] == [
+        dict(image_id="a", truth="gen_ai", repo_rel_path="data/images/a.jpg",
+             judges={"x/one": dict(label="gen_ai", **said), "x/two": dict(label="not_gen_ai", **said)}),
+        dict(image_id="b", truth="not_gen_ai", repo_rel_path="data/images/b.jpg",
+             judges={"x/one": dict(label="gen_ai", **said)})]
+    assert _request(web_server, "GET", path + other)[0] == 404
+
+
+def test_the_judges_training_answers_and_a_completed_final_reading_are_listed(web_server, plans, tmp_path):  # noqa: F811
+    judged, final = "20261222T000000-abcdef12", "final-20261222T000000-abcdef"
+    # The stopped hidden-rule study is no longer listed. Its records stay readable.
+    step = dict(area="Flagged_Digits", plan="Flags-simple.final.json", status="completed")
+    shutil.copy(plans / "GenAI-1920.final.json", plans / step["plan"])
+    _record(tmp_path, 1, status="completed", stop_reason=None, steps=[
+        {**step, "records": [dict(kind="judges", id=judged)]}, {**step, "records": [dict(kind="final", id=final)]}])
+    (plans / "m.jsonl").write_text("".join(json.dumps(dict(
+        sample_id=image, label=label, truth_tier="gold_candidate", split="dev_golden", repo_rel_path=f"{image}.png"))
+        + "\n" for image, label in (("a", "flag"), ("b", "no_flag"))))
+    path = "/api/studies/readings/"
+    for name in (judged, final):
+        assert _request(web_server, "GET", path + name)[0] == 404
+    run = tmp_path / "data/runs" / judged
+    run.mkdir(parents=True)
+    (run / "run_manifest.json").write_text(json.dumps(dict(status="completed", models=[dict(model_id="x/one")])))
+    (run / "label_votes.jsonl").write_text(json.dumps(dict(
+        image_id="a", model_id="x/one", labeler_id="x/one", label="no_flag", confidence=.9, justification="A 3.")) + "\n")
+    body = _request(web_server, "GET", path + judged)[1]
+    assert [(a["image_id"], a["truth"], a["judges"]["x/one"]["label"]) for a in body["answers"]] == [("a", "flag", "no_flag")]
+    # The final images stay unlisted until every reader has read them.
+    folder = tmp_path / "data/final-readings" / final
+    folder.mkdir(parents=True)
+    column = dict(policy="graph", reader="x/one", answers=["flag", None])
+    (folder / "answers.json").write_text(json.dumps(dict(images=["a", "b"], truth=["flag", "no_flag"], columns=[column, {**column, "reading": 2}])))
+    for state, found in (("stopped", 404), ("completed", 200)):
+        (folder / "final.json").write_text(json.dumps(dict(
+            reading_id=final, status=state, area="Flagged_Digits", primary_reader="x/one", manifest_sha256="0" * 64)))
+        status, body = _request(web_server, "GET", path + final)
+        assert status == found
+    assert body["columns"] == [dict(policy="graph", reader="x/one", reading=n) for n in (1, 2)]
+    assert body["primary_reader"] == "x/one"
+    assert body["answers"] == [
+        dict(image_id="a", truth="flag", repo_rel_path="a.png", said=["flag", "flag"]),
+        dict(image_id="b", truth="no_flag", repo_rel_path="b.png", said=[None, None])]

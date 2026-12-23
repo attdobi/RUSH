@@ -250,6 +250,7 @@ class TestRunnerIntegration(unittest.TestCase):
             split="dev_golden",
             runs_root=runs_root,
             dry_run=False,
+            batch_size=1,
             label_cache=True,
             **kwargs,
         )
@@ -311,6 +312,7 @@ class TestRunnerIntegration(unittest.TestCase):
                     split="dev_golden",
                     runs_root=runs_root,
                     dry_run=False,
+                    batch_size=1,
                     label_cache=True,
                 )
                 self.assertEqual(summary.label_cache_hits, expected_hits)
@@ -321,6 +323,7 @@ class TestRunnerIntegration(unittest.TestCase):
                 split="dev_golden",
                 runs_root=runs_root,
                 dry_run=False,
+                batch_size=1,
                 label_cache=True,
             )
             self.assertGreater(summary.label_cache_hits, 0)
@@ -330,6 +333,32 @@ class TestRunnerIntegration(unittest.TestCase):
                 self.assertEqual(vote["label_cache"]["n_samples"], 3)
                 # The deterministic fake never flips, so majority is clean.
                 self.assertEqual(vote["label_cache"]["flip_rate"], 0.0)
+
+    def test_mixed_panel_reserves_cache_for_singleton_judges(self):
+        batched = "openai/batched"
+        singleton = "google/single"
+        local = "local/single"
+        with TemporaryDirectory() as tmp:
+            settings = dict(
+                models=[ModelSpec(model_id=m, resolved_temperature=0.0)
+                        for m in (batched, singleton, local)],
+                samples=_records(5), split="dev_golden", runs_root=Path(tmp),
+                dry_run=False, label_cache=True, batch_size=2,
+                batch_size_overrides={singleton: 1},
+                client_factory=lambda spec: runner_mod.DeterministicFakeClient(
+                    spec.model_id, label_strategy=lambda model, image: "gen_ai"),
+            )
+            cold = run_labeling(**settings)
+            self.assertEqual(cold.label_cache_stored, 10)
+            self.assertEqual({key[2] for key in FakeLabelCache.shared}, {singleton, local})
+            warm = run_labeling(**settings)
+            self.assertEqual(warm.label_cache_hits, 10)
+            self.assertEqual(warm.label_cache_misses, 0)
+            manifest = json.loads(warm.paths.manifest.read_text())
+            self.assertEqual(manifest["label_cache"]["samples_required"], {singleton: 1, local: 1})
+            # The batched judge's final singleton tail must also remain fresh.
+            votes = _read_jsonl(warm.paths.label_votes)
+            self.assertEqual(sum("label_cache" not in v for v in votes), 5)
 
     def test_dry_run_never_constructs_a_cache(self):
         constructed = []

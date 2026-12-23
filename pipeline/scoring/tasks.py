@@ -23,6 +23,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pipeline.web.demo_area import (
+    DEFAULT_POLICY_AREA, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
+)
+
 from . import _common
 
 
@@ -71,10 +75,21 @@ MNIST_MULTICLASS = ScoringTask(
     abstain=_common.ABSTAIN,
 )
 
+# Handwritten digits flagged by a rule the judges are not told.
+FLAG_BINARY = ScoringTask(
+    name="flag_binary",
+    classes=("flag", "no_flag"),
+    positive_class="flag",
+)
+
 
 _REGISTRY: dict[str, ScoringTask] = {
-    GENAI_BINARY.name: GENAI_BINARY,
-    MNIST_MULTICLASS.name: MNIST_MULTICLASS,
+    task.name: task for task in (GENAI_BINARY, MNIST_MULTICLASS, FLAG_BINARY)
+}
+_AREA_TASKS: dict[str, ScoringTask] = {
+    DEFAULT_POLICY_AREA: GENAI_BINARY,
+    MNIST_POLICY_AREA: MNIST_MULTICLASS,
+    FLAG_POLICY_AREA: FLAG_BINARY,
 }
 
 # The task used when a caller does not specify one (backward compatibility).
@@ -92,6 +107,14 @@ def get_task(name: str) -> ScoringTask:
     except KeyError as exc:
         known = ", ".join(sorted(_REGISTRY)) or "<none>"
         raise KeyError(f"unknown scoring task '{name}'; known tasks: {known}") from exc
+
+
+def task_for_area(area: str) -> ScoringTask:
+    """The label space of a policy area."""
+    try:
+        return _AREA_TASKS[area]
+    except KeyError as exc:
+        raise KeyError(f"no scoring task for area {area!r}") from exc
 
 
 def register_task(task: ScoringTask) -> None:

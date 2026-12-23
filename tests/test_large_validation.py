@@ -1,0 +1,149 @@
+"""The 1,000-image validation and final sets must be new, balanced and free of leaks."""
+import json
+from collections import Counter
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from pipeline.experiment.split_plan import validate_split_plan
+from pipeline.manifest import load_records
+from scripts import build_large_validation as build
+
+
+def _photo(path, seed):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    small = np.random.default_rng(seed).integers(0, 255, (9, 9, 3), dtype=np.uint8)
+    Image.fromarray(small).resize((90, 90), Image.Resampling.NEAREST).save(path)
+
+
+@pytest.fixture
+def photos(tmp_path):
+    source = tmp_path / "data/images/genai-classification/source-datasets"
+    for c, (name, label) in enumerate((s, l) for s in build.SOURCES for l in build.LABELS):
+        for i in range(8):
+            _photo(source / name / label / f"p{i}.png", 100 * c + i)
+    return tmp_path, source
+
+
+def test_photos_are_balanced_new_and_unmarked(photos):
+    root, source = photos
+    known_path = source / "wfir/ai_generated/p0.png"
+    known = [{"repo_rel_path": known_path.relative_to(root).as_posix(), "sha256": "0" * 64}]
+    # The same picture under another name and format is a near-duplicate.
+    copy = source / "wfir/ai_generated/copy.jpg"
+    Image.open(known_path).resize((60, 60)).save(copy, quality=80)
+    out = root / "data/images/genai-classification/validation-1000"
+    rows, skipped = build.draw_photos(source, known, root=root, images_dir=out, n=18, workers=2)
+    assert Counter((r["policy_use"], r["dataset"], r["label"]) for r in rows) == {
+        (f"{use}_only", s, l): 3 for use in build.SETS for s in build.SOURCES for l in build.LABELS}
+    used = {r["source_repo_rel_path"] for r in rows}
+    assert len(used) == 36 and not used & {known[0]["repo_rel_path"], copy.relative_to(root).as_posix()}
+    assert skipped["known"] == 1 and skipped["near_duplicate"] == 1
+    for row in rows:
+        name = row["repo_rel_path"].rsplit("/", 1)[1]
+        assert name == row["sample_id"] + ".jpg" and (root / row["repo_rel_path"]).is_file()
+    again, _ = build.draw_photos(source, known, root=root, images_dir=out, n=18, workers=2)
+    assert again == rows
+
+
+def test_only_training_images_may_fill_a_gap_from_other_sources(photos):
+    root, source = photos
+    for i in range(2, 8):
+        (source / f"wfir/ai_generated/p{i}.png").unlink()
+    where = {"root": root, "images_dir": root / "out", "n": 18, "workers": 2}
+    with pytest.raises(ValueError, match="Only 2 of 3 unused validation images for wfir/ai_generated"):
+        build.draw_photos(source, [], **where)
+    rows, _ = build.draw_photos(source, [], sets=build.MORE_TRAINING, **where)
+    count = Counter((r["dataset"], r["label"]) for r in rows)
+    assert count.pop(("wfir", "ai_generated")) == 2
+    assert Counter(r["label"] for r in rows) == {label: 9 for label in build.LABELS}
+    assert sorted(count.values()) == [3, 3, 3, 3, 4]
+    assert len({r["source_repo_rel_path"] for r in rows}) == 18
+    with pytest.raises(ValueError, match="too few"):
+        build.draw_photos(source, [], sets=build.MORE_TRAINING, **{**where, "n": 60})
+
+
+def test_missing_known_image_stops_the_draw(photos):
+    root, source = photos
+    with pytest.raises(ValueError, match="missing"):
+        build.draw_photos(source, [{"repo_rel_path": "gone.png", "sha256": "0" * 64}],
+                          root=root, images_dir=root / "out", n=6)
+
+
+def test_digit_plan_trains_on_old_images_and_validates_on_new(tmp_path, monkeypatch):
+    rng = np.random.default_rng(1)
+    labels = np.array([i % 10 for i in range(300)], dtype=np.uint8)
+    images = rng.integers(0, 255, (300, 28, 28), dtype=np.uint8)
+    images[299] = images[9]        # A copy of a known nine is not a new image.
+    archive = tmp_path / "mnist.npz"
+    np.savez(archive, images=images, labels=labels)
+    old = [dict(sample_id=f"train_{i}", label=str(i % 10), split="dev_golden", source_index=i,
+                sha256=f"{i:064x}", repo_rel_path=f"o{i}.png") for i in range(100)]
+    old += [dict(sample_id=f"bench_{i}", label=str(i % 10), split="validation", source_index=i,
+                 sha256=f"{i:064x}", repo_rel_path=f"b{i}.png") for i in range(100, 120)]
+    new, skipped = build.draw_digits(archive, old, root=tmp_path, images_dir=tmp_path / "new", n=80)
+    assert Counter((r["policy_use"], r["label"]) for r in new) == {
+        (f"{use}_only", str(d)): 8 for use in build.SETS for d in range(10)}
+    assert not {r["source_index"] for r in new} & {*range(120), 299}
+    manifest = tmp_path / "m.jsonl"
+    manifest.write_text("".join(json.dumps(r) + "\n" for r in old))
+    current = load_records(manifest)
+    base = {"schema": "rush-split-plan/1", "area": "MNIST_Digits", "validation_split": "validation",
+            "validation_ids": [f"bench_{i}" for i in range(100, 120)], "fingerprint": "f"}
+    manifest.write_text("".join(json.dumps(r) + "\n" for r in old + new))
+    plans = {use: build.freeze_plan(base, current, new, use, manifest="m", checks={}, fit_n=50)
+             for use in build.SETS}
+    for use, plan in plans.items():
+        validate_split_plan(plan, load_records(manifest))
+        assert plan["counts"] == {"fit": 50, "gate": 80, "validation": 20} and plan["development_only"]
+        assert all(i.startswith("train_") for i in plan["fit_ids"])
+        assert all(i.startswith(build.SETS[use]) for i in plan["gate_ids"])
+    assert plans["validation"]["fit_ids"] == plans["final"]["fit_ids"]
+
+
+def test_more_training_images_leave_the_other_roles_alone(tmp_path, monkeypatch):
+    rng = np.random.default_rng(2)
+    labels = np.array([i % 10 for i in range(900)], dtype=np.uint8)
+    data = tmp_path / "data/images/mnist-classification"
+    data.mkdir(parents=True)
+    np.savez(data / "mnist_full.npz", images=rng.integers(0, 255, (900, 28, 28), dtype=np.uint8),
+             labels=labels)
+    old = [dict(sample_id=f"train_{i}", label=str(i % 10), split="dev_golden", source_index=i,
+                sha256=f"{i:064x}", repo_rel_path=f"o{i}.png") for i in range(100)]
+    old += [dict(sample_id=f"bench_{i}", label=str(i % 10), split="validation", source_index=i,
+                 sha256=f"{i:064x}", repo_rel_path=f"b{i}.png") for i in range(100, 120)]
+    sample = tmp_path / "sample.jsonl"
+    sample.write_text("".join(json.dumps(r) + "\n" for r in old))
+    first = {"schema": "rush-split-plan/1", "area": "MNIST_Digits", "seed": 42, "manifest": "sample.jsonl",
+             "development_only": True, "pool_split": "dev_golden", "validation_split": "validation",
+             "fit_ids": ["train_0"], "gate_ids": ["train_1"],
+             "validation_ids": [f"bench_{i}" for i in range(100, 120)]}
+    first["fingerprint"] = build.plan_fingerprint(first)
+    (tmp_path / "first.json").write_text(json.dumps(first))
+    monkeypatch.setattr(build, "MNIST_SAMPLE_MANIFEST", sample)
+    plans = tmp_path / "plans"
+
+    def run(*extra):
+        return build.main(["--area", "MNIST_Digits", "--out-dir", str(plans), "--root", str(tmp_path), *extra])
+
+    draw, freeze = build.draw_digits, build.freeze_plan
+    with monkeypatch.context() as small:
+        small.setattr(build, "draw_digits", lambda *a, n, **k: draw(*a, n=200, **k))
+        small.setattr(build, "freeze_plan", lambda *a, **k: freeze(*a, fit_n=50, **k))
+        assert run("--base-plan", str(tmp_path / "first.json")) == 0
+    assert run("--base-plan", str(plans / "MNIST-1000.validation.json"), "--more-training", "150") == 0
+
+    records = load_records(plans / "MNIST-200.manifest.jsonl")
+    label = {r.sample_id: r.sme_label for r in records}
+    for use in build.SETS:
+        before, after = (json.loads((plans / f"MNIST-{n}.{use}.json").read_text()) for n in (1000, 200))
+        validate_split_plan(after, records)
+        assert all(before[key] == after[key] for key in ("gate_ids", "validation_ids", "gate_role", "seed"))
+        added = set(after["fit_ids"]) - set(before["fit_ids"])
+        assert set(before["fit_ids"]) < set(after["fit_ids"]) and len(added) == 150
+        assert all(i.startswith("trn2k_") for i in added)
+        assert set(Counter(label[i] for i in added).values()) == {15}
+        assert after["leak_checks"]["widened"] == before["fingerprint"] != after["fingerprint"]
+    with pytest.raises(SystemExit, match="already exists"):
+        run("--base-plan", str(plans / "MNIST-1000.validation.json"), "--more-training", "150")

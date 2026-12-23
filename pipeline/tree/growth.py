@@ -22,12 +22,14 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
+from pipeline.scoring._common import ABSTAIN
 from pipeline.tree.model import (
     NO,
     UNKNOWN,
     YES,
     Decision,
     DecisionTree,
+    child_id,
     depth_of,
     normalize_answer,
     normalize_question,
@@ -163,6 +165,38 @@ def leaf_report(
     return rows
 
 
+LEAF_PRIORITIES = ("errors", "impurity")
+
+
+def leaf_priority_score(
+    members: Sequence[Sample],
+    label: str,
+    *,
+    priority: str = "errors",
+    criterion: str = "gini",
+    positive_class: str | None = None,
+    fp_cost: float = 1.0,
+) -> float:
+    """How much a split of this leaf could gain, by ``priority``.
+
+    * ``errors``: fit samples the leaf's label gets wrong (the original rule).
+    * ``impurity``: the leaf's weighted impurity mass ``W * I_w``, the
+      largest weighted impurity decrease any split of it can achieve (a split
+      into pure children). Ranking by it is best-first, leaf-wise growth,
+      as in LightGBM and XGBoost's ``lossguide`` policy: the next question
+      goes where the hardest boundary is, not where the leaf is merely
+      biggest. Negatives weigh ``fp_cost`` (false alarms count more).
+    """
+    if priority == "errors":
+        return errors_under(Counter(s.truth for s in members), label)
+    if priority == "impurity":
+        from pipeline.experiment.purity import split_potential
+
+        return split_potential([s.truth for s in members], positive_class=positive_class,
+                               fp_cost=fp_cost, criterion=criterion)
+    raise ValueError(f"priority must be one of {LEAF_PRIORITIES}, got {priority!r}")
+
+
 def select_leaf(
     tree: DecisionTree,
     by_leaf: Mapping[str, Sequence[Sample]],
@@ -171,8 +205,21 @@ def select_leaf(
     min_leaf: int,
     max_depth: int,
     skip: Mapping[str, int] | None = None,
+    priority: str = "errors",
+    criterion: str = "gini",
+    positive_class: str | None = None,
+    fp_cost: float = 1.0,
+    mistakes: Mapping[str, int] | None = None,
+    min_mistakes: int = 1,
+    refusals: Mapping[str, int] | None = None,
 ) -> str | None:
-    """The leaf to try splitting next: the one with the most fit errors.
+    """The leaf to try splitting next: the eligible leaf with the highest
+    :func:`leaf_priority_score` (by default the most fit errors).
+
+    ``mistakes`` replaces a leaf's errors with the number of its mistakes that
+    repeat in every reading. A leaf with fewer than ``min_mistakes`` is passed over.
+    ``refusals`` counts the steps that found no question for a leaf. Each one
+    lowers its turn: 60 mistakes after two of them come behind 30 after none.
 
     Eligible leaves are impure, shallower than ``max_depth`` and hold at
     least ``2 * min_leaf`` effective images (so both children can satisfy the
@@ -189,15 +236,93 @@ def select_leaf(
         if len(members) < 2 * min_leaf * max(1, n_models):
             continue
         counts = Counter(s.truth for s in members)
-        errors = errors_under(counts, str(leaf.label))
-        if errors <= 0 or len(counts) < 2:
+        errors = (errors_under(counts, str(leaf.label)) if mistakes is None
+                  else mistakes.get(leaf.node_id, 0))
+        if errors < max(1, min_mistakes) or len(counts) < 2:
             continue
         if leaf.node_id in skip and len(members) - skip[leaf.node_id] < min_leaf * max(1, n_models):
             continue
-        key = (-errors, leaf.node_id)
+        score = errors if priority == "errors" else leaf_priority_score(
+            members, str(leaf.label), priority=priority, criterion=criterion,
+            positive_class=positive_class, fp_cost=fp_cost,
+        )
+        key = (-score / (1 + (refusals or {}).get(leaf.node_id, 0)), leaf.node_id)
         if best is None or key < best:
             best = key
     return None if best is None else best[1]
+
+
+def without_idle(tree: DecisionTree, kept: DecisionTree) -> DecisionTree:
+    """``tree`` without the questions added to ``kept`` that decide nothing.
+
+    A question whose branches all end in one label changes no answer, so the
+    tree says the same without it, for less.
+    """
+    def is_new(node_id: str) -> bool:
+        return node_id not in kept.nodes or kept.node(node_id).is_leaf
+
+    new = [node.node_id for node in tree.question_nodes() if is_new(node.node_id)]
+    for node_id in sorted(new, key=depth_of, reverse=True):
+        yes, no = (tree.node(child_id(node_id, branch)) for branch in (YES, NO))
+        if yes.is_leaf and no.is_leaf and yes.label == no.label:
+            tree = tree.collapse(node_id, label=yes.label)
+            tree.nodes[node_id].provenance.pop("collapsed")
+    return tree
+
+
+def node_report(
+    tree: DecisionTree,
+    samples: Sequence[Sample],
+    decisions: Mapping[tuple[str, str], Decision],
+    *,
+    positive_class: str | None = None,
+    fp_cost: float = 1.0,
+    criterion: str = "gini",
+) -> list[dict[str, Any]]:
+    """Purity of EVERY node (questions and leaves), in node-id order.
+
+    A node's evidence is the samples whose decision path passes through it,
+    with the label the whole tree finally gave them, so an internal node's
+    recall and FPR describe the subtree under it. The record is
+    :func:`pipeline.experiment.purity.node_purity` plus the node's kind,
+    depth, question or label, and the leaf priority under both rules.
+    """
+    from pipeline.experiment.purity import Evidence, node_purity
+
+    through: dict[str, list[Evidence]] = defaultdict(list)
+    for sample in samples:
+        decision = decisions.get(sample.pair)
+        if decision is None:
+            continue
+        ev = Evidence(image_id=sample.image_id, model_id=sample.model_id, truth=sample.truth,
+                      decision=None if decision.label == ABSTAIN else decision.label)
+        # An undecided item ends at the root it started from.
+        for node_id in dict.fromkeys([*(s.node_id for s in decision.path), decision.leaf_id]):
+            through[node_id].append(ev)
+    rows: list[dict[str, Any]] = []
+    for node_id in sorted(tree.nodes):
+        node = tree.nodes[node_id]
+        rec = node_purity(through.get(node_id, []), classes=tree.classes,
+                          positive_class=positive_class, fp_cost=fp_cost,
+                          criterion=criterion)
+        rec.pop("wrong_image_ids", None)
+        row: dict[str, Any] = {
+            "node_id": node_id,
+            "kind": node.kind,
+            "depth": depth_of(node_id),
+            "label": node.label if node.is_leaf else None,
+            "question": node.question,
+        }
+        row.update(rec)
+        if node.is_leaf:
+            members = [s for s in samples
+                       if s.pair in decisions and decisions[s.pair].leaf_id == node_id]
+            row["priority_errors"] = leaf_priority_score(members, str(node.label))
+            row["priority_impurity"] = round(leaf_priority_score(
+                members, str(node.label), priority="impurity", criterion=criterion,
+                positive_class=positive_class, fp_cost=fp_cost), 6)
+        rows.append(row)
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +358,8 @@ class SplitEval:
     reject_reason: str | None = None
     rationale: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+    # The same question at the other leaves where it corrects answers.
+    also: list[SplitEval] = field(default_factory=list)
 
     @property
     def error_reduction(self) -> float:
@@ -258,6 +385,21 @@ def _split_gain(
         sum(no.values()) / n
     ) * impurity(no, criterion)
     return impurity(counts, criterion) - after
+
+
+def permutations_for(n_permutations: int, *, alpha: float, n_candidates: int) -> int:
+    """Permutations the chance test needs for ``n_candidates`` in one family.
+
+    The add-one p-value can be no smaller than ``1 / (N + 1)``. At the old
+    200 permutations and ``alpha`` 0.05 that floor sits above the Bonferroni
+    level ``alpha / n`` from 11 candidates on, so no question could pass,
+    and from 6 on a single matching shuffle fails it. Raise ``N`` until the
+    floor is at most half the level; up to 5 candidates nothing changes.
+    """
+    if alpha <= 0:
+        return n_permutations
+    level = alpha / max(1, n_candidates)
+    return max(int(n_permutations), math.ceil(2.0 / level) - 1)
 
 
 def permutation_p_value(
@@ -418,7 +560,7 @@ def evaluate_split(
             result.extra["n_test"] = len(test_set)
             if not test_set:
                 result.valid = False
-                result.reject_reason = "carried question: no new samples to retest it on"
+                result.reject_reason = "no samples left to test it on"
                 return result
             for s in test_set:
                 if s.pair not in branch_of:
@@ -427,10 +569,13 @@ def evaluate_split(
             observed = _split_gain(test_set, branch_of,
                                    {s.image_id: s.truth for s in test_set}, criterion)
             result.extra["test_gain"] = round(observed, 6)
+        n_perm = permutations_for(n_permutations, alpha=alpha, n_candidates=n_candidates)
+        if n_perm != n_permutations:
+            result.extra["n_permutations"] = n_perm
         result.p_value = round(
             permutation_p_value(
                 test_set, branch_of, criterion=criterion, observed_gain=observed,
-                n_permutations=n_permutations,
+                n_permutations=n_perm,
                 rng=random.Random(f"{seed}:perm:{leaf_id}:{qid}"),
             ),
             6,
@@ -456,8 +601,8 @@ def apply_split(
     tree: DecisionTree, chosen: SplitEval, *, version: str,
     provenance: Mapping[str, Any] | None = None,
 ) -> DecisionTree:
-    """The candidate tree: ``chosen`` applied to its leaf."""
-    return tree.split_leaf(
+    """The candidate tree: ``chosen`` applied to its leaf, and to those of ``chosen.also``."""
+    grown = tree.split_leaf(
         chosen.leaf_id,
         question=chosen.question,
         yes_label=chosen.yes_label,
@@ -474,6 +619,10 @@ def apply_split(
         },
         version=version,
     )
+    for other in chosen.also:
+        grown = apply_split(grown, other, version=version,
+                            provenance={**dict(provenance or {}), "written_for": chosen.leaf_id})
+    return grown
 
 
 def votes_from_decisions(
@@ -487,7 +636,9 @@ def votes_from_decisions(
             "image_id": image_id,
             "labeler_id": model_id,
             "model_id": model_id,
-            "label": decision.label,
+            # The stored path still shows where the fallback led. A missing
+            # answer on that path cannot cast a deciding vote for its leaf.
+            "label": ABSTAIN if decision.n_defaulted else decision.label,
             "l2_label": decision.leaf_id,
             "n_defaulted": decision.n_defaulted,
             "depth": decision.depth,
@@ -499,6 +650,7 @@ def votes_from_decisions(
 __all__ = [
     "CRITERIA",
     "DEFAULT_PERMUTATIONS",
+    "LEAF_PRIORITIES",
     "Sample",
     "SplitEval",
     "apply_split",
@@ -509,9 +661,11 @@ __all__ = [
     "gini",
     "group_by_leaf",
     "impurity",
+    "leaf_priority_score",
     "leaf_report",
     "majority_label",
     "make_samples",
+    "node_report",
     "permutation_p_value",
     "route",
     "select_leaf",

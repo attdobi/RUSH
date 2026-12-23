@@ -24,14 +24,14 @@ from typing import Any, Callable, Iterable, Mapping
 from pipeline import experiment as exp
 
 from ._safety import APIError
+from . import study
+from .run_spend import run_spend
 
 
 # A run whose record still says running can be one that stopped without
 # finishing: its job died with the server, or a command-line run was killed.
-# (Attila, 2026-12-20, on MNIST run #10 from July: "It says running".) A run is
-# called stalled when the job that started it is no longer alive, or, for a
-# run no job of this server knows (started from the command line), when its
-# record has not changed for STALL_AFTER_S seconds.
+# Mark a run stalled if its server job is no longer alive. For runs without
+# a known server job, use STALL_AFTER_S seconds without a record update.
 LIVE_STATUSES = ("running", "open")
 STALL_AFTER_S = 2 * 3600
 
@@ -227,10 +227,8 @@ def handle_area_stats(
 ) -> tuple[int, dict[str, Any]]:
     """Split sizes of the active area's manifest, for demo-aware form sizing.
 
-    The run form uses this to size validation (gate) / training defaults to the dev_golden pool
-    and to enable the benchmark readout only when a fixed ``validation`` split
-    actually exists (the GenAI area ships without one until it is minted with
-    ``scripts/sample_genai_gold_sets.py --n-validation ...``). Counts reflect
+    The run form sizes training and validation from the dev_golden pool.
+    The benchmark stays closed in the launcher. Counts reflect
     whichever manifest :func:`genai_manifest_default` resolves on THIS host —
     portable sample on sparse clones, the full manifest where the source
     image tree exists.
@@ -268,10 +266,17 @@ def handle_area_stats(
             sampling_seed = json.loads(summary_path.read_text(encoding="utf-8")).get("seed")
         except (OSError, ValueError):
             sampling_seed = None
+    from .run_registry import EXPERIMENT_ARCHIVES
+
     return 200, {
         "area": area,
+        "next_run_number": exp.next_run_number(REPO_ROOT, area, also_count=EXPERIMENT_ARCHIVES),
         "manifest": _public_manifest_path(manifest, REPO_ROOT),
         "splits": splits,
+        "study_schedules": list(study.schedules(area)),
+        "default_gate_objective": exp.DEFAULT_GATE_OBJECTIVE,
+        "default_gate_recall_tol": exp.DEFAULT_GATE_RECALL_TOL,
+        "default_gate_fpr_tol": exp.DEFAULT_GATE_FPR_TOL,
         "total": sum(splits.values()),
         "sampling_seed": sampling_seed,
         "mint_running": (area != MNIST_POLICY_AREA) and _mint_status() is not None,
@@ -309,7 +314,8 @@ def handle_get_experiment(
         ) from excinfo
     if state.get("status") in LIVE_STATUSES:
         annotate_liveness(state, state, list(jobs_fn()) if jobs_fn else [])
-    return 200, state
+    folder = exp.experiment_dir(repo_root, experiment_id)
+    return 200, {**state, "spend": run_spend(repo_root, folder, state)}
 
 
 def handle_adjudication_queue(

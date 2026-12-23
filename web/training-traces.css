@@ -1,0 +1,72 @@
+/* Traces use only training evidence. Reuse the lab's shared controls and theme. */
+#policyEvolution:not([data-lab-mode="history"]) #trainingTraces {display:none}
+#trainingTraces {min-width:0; margin:0 0 22px; color:var(--text); font-size:15px; line-height:1.4; font-variant-numeric:tabular-nums}
+#trainingTraces [hidden] {display:none !important}
+#trainingTraces .tt-access {display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding:14px; border-radius:var(--r-lg); background:var(--panel); border:1px solid var(--line)}
+#trainingTraces .tt-access > div {flex:1 0 min(100%,240px)}
+#trainingTraces .tt-access strong {display:block; font-size:17px}
+#trainingTraces .tt-access a {display:block; margin-top:4px; font-size:14px; font-weight:600; color:var(--nav-ink)}
+#trainingTraces [role=status] {font-size:14px; color:var(--muted)}
+#experiment #trainingTraces .tt-access input {min-width:0; flex:1 1 140px; width:140px; font-size:16px}
+#trainingTraces :is(.tt-tools,#ttFilters) {display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+#trainingTraces #ttFilters {margin-top:8px}
+#trainingTraces select {flex:1 1 140px; max-width:260px; min-width:0}
+#trainingTraces .tt-tools button {padding-inline:13px}
+#trainingTraces #ttTotals {display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:4px 8px; padding:12px 0}
+#trainingTraces #ttTotals > b {color:var(--text)}
+#trainingTraces #ttGrid {display:grid; gap:14px; grid-template-columns:repeat(auto-fill,minmax(min(100%,218px),1fr))}
+#experiment #trainingTraces button.tt-card {
+  padding:0 0 10px; min-width:0; font-size:14px; font-weight:460; line-height:1.35; white-space:normal;
+  display:grid; grid-template-columns:minmax(0,1fr); gap:7px; align-content:start; text-align:left;
+  border-radius:var(--r-lg); overflow:hidden; background:var(--panel); color:var(--text); border:1px solid var(--line)
+}
+#experiment #trainingTraces button.tt-card:hover {border-color:var(--nav-ink); box-shadow:var(--shadow-2)}
+#trainingTraces .tt-photo {display:grid; place-items:center; position:relative; width:100%; aspect-ratio:1.22; background:var(--well); margin-bottom:2px}
+#trainingTraces .tt-photo img {position:absolute; inset:0; width:100%; height:100%; object-fit:contain}
+body[data-rush-demo="mnist"] #trainingTraces img {image-rendering:pixelated}
+#trainingTraces .tt-photo > span {position:absolute; left:6px; top:6px; font:500 12px/1.4 var(--mono); background:var(--glass); padding:2px 6px; border-radius:var(--r-xs); color:var(--text)}
+#trainingTraces .tt-pair {margin:0 10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:3px; color:var(--muted)}
+#trainingTraces .tt-pair > b {font-size:15px; color:var(--text); font-weight:630}
+#trainingTraces .tt-pair strong {font-weight:540}
+#trainingTraces .tt-badge {font-size:13px; line-height:1.45; padding:1px 6px; border-radius:var(--r-xs); font-weight:600}
+#trainingTraces .tt-good {color:var(--good-ink)}
+#trainingTraces .tt-bad {color:var(--risk-ink)}
+#trainingTraces .tt-badge.tt-good {background:var(--good-fill)}
+#trainingTraces .tt-badge.tt-bad {background:var(--risk-fill)}
+#trainingTraces .tt-meter {display:block; margin-inline:10px; background:var(--tint); border-radius:4px}
+#trainingTraces .tt-meter i {display:block; height:4px; border-radius:4px; background:var(--nav-ink)}
+#trainingTraces #ttMore {margin-top:12px; width:100%}
+#trainingTraces .tt-help {font-size:14px; margin-top:10px; color:var(--muted); overflow-wrap:anywhere; max-width:75ch}
+#trainingTraces .tt-help summary {font-weight:600; color:var(--nav-ink); padding-block:9px; cursor:pointer}
+#ttDialog {width:min(800px,96vw); max-width:none; max-height:90vh; max-height:90dvh; background:var(--panel); color:var(--text); padding:0; border-radius:var(--r-lg); border:1px solid var(--edge); box-shadow:var(--shadow-pop); overscroll-behavior:contain; margin:auto}
+#ttDialog::backdrop {background:rgb(10 12 20/.6)}
+body:has(#ttDialog[open]) {overflow:hidden}
+#ttDialog .tt-nav {position:sticky; z-index:2; top:0; display:flex; align-items:center; gap:8px; background:var(--panel); padding:10px 14px; border-bottom:1px solid var(--line)}
+#trainingTraces .tt-nav button {font-size:24px; font-weight:450; padding:0 10px}
+#ttTitle {flex:1; text-align:center}
+#ttDetail {display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:18px; align-items:start; padding:16px; overflow-wrap:anywhere}
+#ttDetail p {font-size:15px; line-height:1.5; color:var(--muted); margin:6px 0 0}
+#ttDetail .tt-preview {position:sticky; top:79px}
+#ttDetail .tt-pair {margin:8px 0}
+#ttDetail .tt-preview img {display:block; width:100%; height:min(38vh,300px); object-fit:contain; background:var(--well); border-radius:var(--r-md)}
+#ttDetail .tt-evidence section {display:block; margin:0; padding:0; background:none; border:0; border-radius:0; box-shadow:none; font-size:16px}
+#ttDetail .tt-evidence section + section {margin-top:12px; padding-top:12px; border-top:1px solid var(--line)}
+@media(max-width:700px) {
+  #trainingTraces :is(.tt-tools,#ttFilters) {display:grid; grid-template-columns:repeat(2,minmax(0,1fr))}
+  #trainingTraces select {width:100%; max-width:none}
+  #trainingTraces .tt-tools #ttStudy[hidden]+select {grid-column:1/-1}
+  #trainingTraces #ttGrid {gap:8px; grid-template-columns:repeat(2,minmax(0,1fr))}
+  #experiment #trainingTraces button.tt-card {font-size:12px; gap:5px; align-items:start}
+  #trainingTraces .tt-pair, #trainingTraces .tt-meter {margin-inline:7px}
+  #trainingTraces .tt-pair b {font-size:13px}
+  #trainingTraces .tt-badge {font-size:12px; padding:1px 4px}
+  #trainingTraces .tt-access {display:grid; grid-template-columns:minmax(0,1fr)}
+  #experiment #trainingTraces .tt-access input {width:100%}
+  #ttDetail {grid-template-columns:minmax(0,1fr); gap:12px}
+  #ttDetail .tt-preview {position:static}
+  #ttDetail .tt-preview img {height:min(27vh,218px)}
+}
+@media(max-width:375px) {
+  #trainingTraces .tt-pair {gap:0 4px}
+  #trainingTraces .tt-pair > * {text-align:left}
+}

@@ -937,6 +937,21 @@ def test_aggregate_readjudication_dedupes_across_runs_and_skips_dry(tmp_path):
     assert everything["n_items"] == 2
 
 
+def test_benchmark_images_stay_out_of_the_review_queue(tmp_path):
+    for number, split in enumerate(("dev_golden", "holdout", "validation"), start=1):
+        _write_flagging_state(tmp_path, number, dry=False, conf=0.6,
+                              image_id=f"img-{split}", sha=f"sha-{split}")
+        path = next(p for p in exp.experiments_root(tmp_path).glob("*/experiment.json")
+                    if json.loads(p.read_text())["run_number"] == number)
+        state = json.loads(path.read_text())
+        state["readjudication"]["items"][0]["split"] = split
+        path.write_text(json.dumps(state))
+    queue = exp.aggregate_readjudication(tmp_path, area="MNIST_Digits")
+    assert [item["image_id"] for item in queue["items"]] == ["img-dev_golden"]
+    assert queue["n_items"] == queue["n_open"] == 1
+    assert queue["n_benchmark_held_out"] == 2
+
+
 def test_aggregate_readjudication_rebuilds_queue_for_unflagged_runs(tmp_path):
     # A driver killed mid-run (SIGKILL, stuck "running", benchmark crash)
     # never reaches end-of-run flagging, so experiment.json has no
@@ -1703,6 +1718,21 @@ def test_judge_health_flows_into_drafter_packet_and_prompt():
         assert "non-compliant" in prompt
 
 
+def test_drafter_keeps_judge_diagnostics_out_of_policy_files():
+    # The only output channel is full policy files. A request for an operator
+    # rationale once led the writer to embed model notes in HTML comments.
+    for area in ("MNIST_Digits", "Generative_AI"):
+        prompt = exp.drafter_system_prompt(area=area, max_changes=1)
+        assert "note the non-compliant judge" not in prompt
+        assert "Use judge health only to weigh evidence" in prompt
+        assert "provider-neutral" in prompt
+        for item in ("provider or model names", "vote notes", "sample or run IDs",
+                     "experiment statistics", "operator notes", "hidden comments"):
+            assert item in prompt
+        assert "no duplicate keys" in prompt and "coverage_target" in prompt
+        assert "## Decision rule" in prompt and "## Boundary" in prompt
+
+
 def test_deweight_excludes_noncompliant_from_system_vote_only():
     # 3-judge panel: two compliant judges are right, the flatliner is wrong.
     # Deweighted, the system vote is unanimous-right; undeweighted, the
@@ -2155,20 +2185,43 @@ def test_drafter_screen_message_is_a_json_packet_with_the_moved_images():
     assert "replaces your previous edit" in msg["instruction"]
 
 
+def test_a_failed_rule_is_described_on_images_its_writer_can_look_at():
+    screen = {**exp.screen_draft_rule(_screen_cmp(0.5, 0.7, 0.1, 0.2, 2, 2)), "gain": 1, "chance_p": .3}
+    message = lambda **more: json.loads(exp.rule_redraft_message(  # noqa: E731
+        screen, k=3, attempt=1, attempts=3, seen_ids={"g1", "b0", "elsewhere"}, **more))
+    seen = message(every_image_so_far=True, readings=3, broken=[{"image_id": "b0", "sme_truth": "gen_ai"}])
+    assert (seen["cycle_k"], seen["redraft_attempt"], seen["redraft_attempts"]) == (3, 2, 3)
+    result = seen["screen_result"]
+    # The counts are over every image. The names are not.
+    assert (result["flips_good"], result["flips_bad"], result["gain"]) == (2, 2, 1)
+    assert (result["good_ids"], result["bad_ids"]) == (["g1"], ["b0"])
+    assert [row["image_id"] for row in seen["broken_samples"]] == ["b0"]
+    for said in ("every training image so far", "asked 3 times", "more than chance explains",
+                 "replaces your last one", "Their pictures follow"):
+        assert said in seen["instruction"]
+    # It adds one rule and never edits another, so it is not asked to change a node.
+    assert "node" not in seen["instruction"] and "boundary" not in seen["instruction"]
+    one_step = message(every_image_so_far=False)
+    assert "this step's training images" in one_step["instruction"]
+    assert "asked" not in one_step["instruction"] and "broken_samples" not in one_step
+
+
 def test_drafter_edit_history_lists_failed_screens_with_training_numbers():
     screen = {"pass": False, "reason": "the edit changed no answer on its own training "
               "images", "recall_before": 0.4, "recall_after": 0.4, "fpr_before": 0.0,
               "fpr_after": 0.0, "flips_good": 0, "flips_bad": 0}
     cycles = [
         {"k": 1, "status": "skipped", "error": "drafter_error: x"},
-        {"k": 2, "status": "skipped",
-         "learned": [{"kind": "node", "change": "modified", "node_id": "GA.y"}],
-         "draft_screen": {"passed": False, "screens": [screen, screen]}},
+        {"k": 2, "status": "skipped", "draft_screen": {"passed": False, "screens": [
+            {**screen, "learned": [{"kind": "node", "change": "modified", "node_id": "GA.y"}]},
+            {**screen, "learned": [{"kind": "node", "change": "added", "node_id": "GA.z",
+                                    "title": "Hands", "rule": "Count the fingers."}]}]}},
     ]
     rows = exp.drafter_edit_history(cycles)
-    assert len(rows) == 1
-    assert rows[0]["outcome"] == "failed training screen"
-    assert rows[0]["measured_on"] == "training batch" and rows[0]["nodes"] == ["modified GA.y"]
+    assert [r["nodes"] for r in rows] == [["modified GA.y"], ["added GA.z (Hands)"]]
+    assert "rules" not in rows[0] and rows[1]["rules"] == ["Count the fingers."]
+    assert {r["outcome"] for r in rows} == {"failed training screen"}
+    assert {r["measured_on"] for r in rows} == {"training images"}
 
 
 def test_drafter_funnel_sorts_cycles_by_where_they_stopped():
@@ -2206,6 +2259,7 @@ def test_policy_dir_changes_lists_added_changed_and_removed_files(tmp_path):
     cand = exp.materialize_candidate(
         base_dir=base, out_dir=cand,
         files={"b.md": "new", "c.md": "added"}, removed=["gone.md"])
+    (cand / "edges.json").write_text("[{}]", encoding="utf-8")
     files, removed = exp.policy_dir_changes(base, cand)
     assert files == {"b.md": "new", "c.md": "added"}
     assert removed == ["gone.md"]
@@ -2268,7 +2322,7 @@ def test_funnel_and_edit_history_show_stacked_cycles_and_the_stack_gate():
     assert [r["outcome"] for r in rows] == [
         "stacked; the stack was rejected at cycle 2", "rejected",
         "stacked, waiting for the gate"]
-    assert rows[0]["measured_on"] == "training batch" and rows[0]["flips_good"] == 2
+    assert rows[0]["measured_on"] == "training images" and rows[0]["flips_good"] == 2
     assert rows[0]["nodes"] == ["modified n1 (Hands)"]
     assert rows[1]["gated_together_with_cycles"] == [1]
     assert "gated_together_with_cycles" not in rows[2]

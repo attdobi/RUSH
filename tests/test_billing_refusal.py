@@ -8,6 +8,7 @@ import json
 import httpx
 import pytest
 
+from pipeline.experiment import judge_pass
 from pipeline.providers.base import BILLING_REFUSAL_MARK, is_billing_refusal, provider_error_text
 from pipeline.providers.gemini_client import GeminiClient
 from pipeline.providers.openai_client import OpenAIClient, OpenAIClientConfig
@@ -70,9 +71,7 @@ def test_out_of_credit_is_not_retried_but_a_rate_limit_is():
     assert GeminiClient._is_retryable(_err("429", code=429, status="RESOURCE_EXHAUSTED"))  # noqa: SLF001
 
 
-def test_graph_driver_finds_billing_refusals_in_stored_votes(tmp_path):
-    from scripts import run_experiment as driver
-
+def test_billing_refusals_are_found_in_the_stored_votes(tmp_path):
     votes = tmp_path / "label_votes.jsonl"
     rows = [
         {"model_id": "google/gemini-3.1-flash-lite", "error": None},
@@ -81,9 +80,9 @@ def test_graph_driver_finds_billing_refusals_in_stored_votes(tmp_path):
          "error": f"provider_error:RateLimitError:{BILLING_REFUSAL_MARK}"},
     ]
     votes.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-    found = driver._billing_refusals(votes)  # noqa: SLF001
+    found = judge_pass.billing_refusals(tmp_path)
     assert found == [f"openai/gpt-6-luna-low: provider_error:RateLimitError:{BILLING_REFUSAL_MARK}"]
-    assert driver._billing_refusals(tmp_path / "missing.jsonl") == []  # noqa: SLF001
+    assert judge_pass.billing_refusals(tmp_path / "missing") == []
 
 
 def test_agent_billing_refusal_becomes_a_run_stop():
@@ -105,3 +104,31 @@ def test_gemini_retry_delay_is_read_from_the_error_body():
     assert GeminiClient._retry_after(exc) == 37.0  # noqa: SLF001
     assert GeminiClient._is_retryable(exc)  # noqa: SLF001
     assert not is_billing_refusal(exc)
+
+
+@pytest.mark.parametrize("output", ["", '{"run_id":"test","fatal_error":"coverage"}'])
+@pytest.mark.parametrize("refused", [False, True])
+def test_interrupted_child_preserves_cost_identity_and_prioritizes_refusal(
+    tmp_path, monkeypatch, output, refused,
+):
+    from io import StringIO
+    from types import SimpleNamespace
+    from scripts import run_experiment as driver
+
+    if refused:
+        (tmp_path / "errors.jsonl").write_text(json.dumps({
+            "stage": "provider_call", "reason": "provider_error:RateLimitError:" + BILLING_REFUSAL_MARK,
+            "model_id": "judge",
+        }) + "\n")
+    monkeypatch.setattr(driver, "_run_dir", lambda _: tmp_path)
+    monkeypatch.setattr(driver, "mint_run_id", lambda: "test")
+    monkeypatch.setattr(driver, "_STOP_REQUESTED", False)
+    proc = SimpleNamespace(stdout=StringIO(output), stderr=StringIO(),
+                           wait=lambda timeout: 2, returncode=2)
+    monkeypatch.setattr(driver, "subprocess", SimpleNamespace(Popen=lambda *a, **kw: proc, PIPE=-1))
+    with pytest.raises(driver.BillingRefused if refused else driver.LabelPassFailed) as caught:
+        driver._run_child(
+            models=["judge"], area="MNIST_Digits", sample_ids=["x"], manifest=tmp_path / "unused",
+            concurrency=1, batch_size=10, live=False, policy_version="v0.1", label="synthetic",
+        )
+    assert caught.value.run_id == "test"

@@ -1,5 +1,7 @@
 # Runbook: decision tree versus knowledge graph
 
+> **Round one.** Its commands start from `v0.1` or a seed tree and score the benchmark. Live runs now refuse both. For current commands and settings see the [technical reference](TECHNICAL-REFERENCE.md#11-run-and-verify). The standard Gemini judge is 3.5 Flash-Lite.
+
 Written 19 December 2026. Read the [decision tree handoff](ai-handoff/HANDOFF-decision-trees.md) for the design. This page is the order of operations for one run of the comparison, with the commands.
 
 Nothing below spends money until a command carries `--live --allow-spend`. Every paid step is marked **paid**. Dollar figures are estimates from assumed token counts. None is a measurement yet.

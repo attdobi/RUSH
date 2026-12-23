@@ -160,7 +160,7 @@ body:is(.view-findings,.view-summary,.view-adjudicate,.view-benchmarks) .results
 .hero .hero-copy,.section .section-head.compact {display:grid;justify-items:start;gap:0}
 .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {
   display:flex;align-items:center;gap:12px;margin:0 0 14px;
-  font:600 12px/1.4 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--nav-ink);
+  font:600 13.5px/1.4 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--nav-ink);
 }
 .hero .hero-copy .eyebrow::before,.section .section-head.compact .eyebrow::before {content:'';width:26px;height:2px;background:currentColor}
 .hero .hero-copy h1,.section .section-head.compact h2 {
@@ -187,11 +187,11 @@ main {padding-bottom:0}
 .site-footer nav {display:grid;grid-template-columns:repeat(2,auto);gap:4px 44px}
 .site-footer nav a {display:inline-flex;align-items:center;gap:7px;min-height:32px;color:var(--muted);font-weight:500}
 .site-footer nav a:hover {color:var(--nav-ink)}
-.site-footer .foot-meta {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 18px;font:500 12px/1.6 var(--mono);letter-spacing:.02em;border-top:1px solid var(--hairline);padding-top:18px}
+.site-footer .foot-meta {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 18px;font:500 13.5px/1.6 var(--mono);letter-spacing:.02em;border-top:1px solid var(--hairline);padding-top:18px}
 .site-footer .foot-meta:empty {display:none}
 
 /* 4. Section titles in the tool views */
-main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h3.experiment-block-title) {
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h2.own-run,h3.experiment-block-title) {
   font-size:clamp(20px,1.7vw,23px);font-weight:630;line-height:1.2;letter-spacing:-.022em;color:var(--text);
   margin:52px 0 16px;text-transform:none;
 }
@@ -276,7 +276,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid 
   background:var(--panel);border:0;border-radius:0;padding:15px 17px 16px;display:grid;gap:7px;align-content:start;min-width:0;
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid > div > span,.ui-kicker {
-  font:500 11px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+  font:500 12.5px/1.3 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) .experiment-summary-grid strong {
   font-size:17px;font-weight:620;line-height:1.3;letter-spacing:-.012em;color:var(--text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
@@ -287,7 +287,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) table {
   border-collapse:separate;border-spacing:0;background:var(--panel);font-size:13.5px;line-height:1.45;text-align:left;
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) table thead th {
-  background:var(--panel-2);color:var(--muted);font:500 11px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;
+  background:var(--panel-2);color:var(--muted);font:500 12.5px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;
   padding:12px 12px;border-bottom:1px solid var(--line);white-space:nowrap;
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) table td {
@@ -299,7 +299,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) table td {
 main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-chip,.cost-badge,.experiment-delta,.benchmarks-delta,.adjudicate-tier,.adjudicate-res,.adjudicate-run-chip,.summary-vote,.summary-citation,.summary-flag),
 .prices .default-badge,.ui-chip {
   display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:2px 8px;border:1px solid transparent;border-radius:var(--r-xs);
-  font:560 11.5px/1.55 var(--font-sans);letter-spacing:.005em;text-transform:none;white-space:nowrap;font-variant-numeric:tabular-nums;
+  font:560 13px/1.55 var(--font-sans);letter-spacing:.005em;text-transform:none;white-space:nowrap;font-variant-numeric:tabular-nums;
   background:var(--panel-2);color:var(--text);
 }
 main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.experiment-chip--accepted,.cost-badge--low,.cost-badge--local,.experiment-delta--up,.benchmarks-delta--up,.adjudicate-tier--4,.adjudicate-res--confirmed,.adjudicate-res--done,.summary-vote--right),
@@ -327,7 +327,7 @@ main :is(#experiment,#summary,#adjudicate,#benchmarks) details > summary {cursor
 
 /* 9. Feedback */
 main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(.status-line,.hint,.legend-note,.fineprint) {font-size:13.5px;line-height:1.55;color:var(--muted);font-weight:450}
-body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var(--edge);border-radius:var(--r-md);box-shadow:var(--shadow-pop);font-size:12.5px}
+body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var(--edge);border-radius:var(--r-md);box-shadow:var(--shadow-pop);font-size:14px}
 .ui-empty {
   display:grid;justify-items:center;text-align:center;gap:10px;padding:56px 24px;border:1px dashed var(--edge);border-radius:var(--r-lg);
   background:radial-gradient(420px 180px at 50% 0,var(--tint),transparent 70%),var(--panel);color:var(--muted);font-size:15px;line-height:1.6;
@@ -357,6 +357,14 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
 @keyframes ui-view-in {from {opacity:0;transform:translateY(10px)} to {opacity:1;transform:none}}
 @keyframes ui-shimmer {to {background-position:-200% 0}}
 
+/* The code asked for before anything is started or saved */
+.launch-code-dialog {width:min(400px,calc(100vw - 32px));margin:auto;padding:24px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);box-shadow:var(--shadow-2)}
+.launch-code-dialog::backdrop {background:rgb(0 0 0/.45)}
+.launch-code-dialog h3 {margin:0 0 6px;font-size:20px}
+.launch-code-dialog p {margin:0 0 16px;color:var(--muted)}
+.launch-code-dialog input {width:100%;min-height:44px;padding:0 12px;border:1px solid var(--edge);border-radius:var(--r-sm);background:var(--bg);color:inherit;font:inherit;font-size:16px}
+.launch-code-actions {display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+
 /* 11. Small screens */
 @media(max-width:1000px) {
   html[data-theme] {--topbar-h:48px}
@@ -370,8 +378,8 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   main :is(#experiment,#summary,#adjudicate,#benchmarks) button.ui-btn--sm,.ui-btn--sm {min-height:44px;min-width:44px}
   .hero .hero-grid,.hero .hero-grid--compact {padding-top:26px}
   .section .section-head.compact {margin:6px 0 18px}
-  .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {margin-bottom:10px;font-size:11px}
-  main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h3.experiment-block-title) {margin-top:38px}
+  .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {margin-bottom:10px;font-size:12.5px}
+  main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h2.own-run,h3.experiment-block-title) {margin-top:38px}
   main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(select,input:not([type=checkbox],[type=radio],[type=range])) {font-size:16px}
   .site-footer nav {gap:2px 28px}
 }
@@ -382,3 +390,6 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
 @media(pointer:coarse) {
   html[data-theme] {--control-h:44px}
 }
+
+/* The current experiments and the archive share one page but never one screen (demos.js). */
+html:not([data-scope="archive"]) [data-only="archive"], [data-scope="archive"] [data-only="now"] {display:none!important}

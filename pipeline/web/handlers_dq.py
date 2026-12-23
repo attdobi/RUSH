@@ -6,6 +6,7 @@ from typing import Any
 
 from pipeline.web.aggregator import aggregate_decision_quality, compute_insights
 from pipeline.web.demo_area import area_from_query, first_query_value, policy_version_matches_area
+from pipeline.web.study_images import is_closed_run
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RUNS_ROOT = Path("data/runs")
@@ -100,6 +101,8 @@ def handle_insights(query: dict[str, list[str]]) -> tuple[int, dict[str, Any]]:
     consensus_path = run_dir / "scoring" / "consensus.json"
     if not run_dir.exists():
         return 404, {"error": f"Run not found: {run_id}"}
+    if is_closed_run(runs_root.parents[1], run_dir):
+        return 404, {"error": "This pass opens when its final reading is complete."}
     version = _run_policy_graph_version(run_dir)
     if not policy_version_matches_area(version, area):
         return 404, {"error": "No scored runs matched the requested filters."}

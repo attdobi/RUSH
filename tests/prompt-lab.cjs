@@ -12,7 +12,7 @@ catch { playwright = require(process.env.HOME + '/.npm/_npx/bbb8a2c4738e2b0c/nod
 
 const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').origin;
 assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|studies|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
 const output = process.env.SCREENSHOT_DIR;
 if (output) assert.ok(path.relative(__dirname, output).startsWith('..' + path.sep));
 
@@ -215,13 +215,13 @@ async function checkDataset(page, demo, label, other, source) {
     page.setDefaultTimeout(15000);
     page.on('pageerror', err => errors.push(err.message));
     // The prototype's address still opens the sandbox.
-    await page.goto(origin + '/web/?demo=genai#prompt-lab');
+    await page.goto(origin + '/web/?archive=1&demo=genai#prompt-lab');
     await checkDataset(page, 'genai', 'Camera photo', 'AI-generated', 'GA.boundary.photo_editing');
-    await page.goto(origin + '/web/?demo=mnist#lab-sandbox');
+    await page.goto(origin + '/web/?archive=1&demo=mnist#lab-sandbox');
     await checkDataset(page, 'mnist', 'Digit 4', 'Digit 9', 'MD.digit.4');
 
     // Hold back one graph response while the reader switches to another version. The late one must not be drawn.
-    await page.goto(origin + '/web/?demo=genai#lab');
+    await page.goto(origin + '/web/?archive=1&demo=genai#lab');
     await page.locator('#policyGraphSvg g.policy-node').first().waitFor();
     let resume;
     const pause = new Promise(done => { resume = done; });
