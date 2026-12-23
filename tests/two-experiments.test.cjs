@@ -143,6 +143,11 @@ test('a tree that starts from the answers of an earlier graph is shown with that
   assert.match(host.innerHTML, /<b>Graph:<\/b> grown by an earlier experiment\. The tree starts from its answers\. <b>Tree:<\/b> growing now/);
   assert.match(card.innerHTML, /the judges get this question and the graph’s 2 rules:<\/p><blockquote>/);
   assert.doesNotMatch(card.innerHTML, /With this question alone|only this question/);
+  // Another experiment's page leads to the graph itself, not to this pair.
+  const only = { study_id: 'only', study: 'only', status: 'completed', started_at: '2026-12-23T20:00:00Z', results: [], steps: [
+    { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-only' }], growth: { steps: 9, kept: 1 } }] };
+  const other = await lab([both, only, digits, baseline], { search: '?tree=texp-only', mode: 'graph', more: { window: { location: { search: '?tree=texp-only', hash: '#lab-graph', href: '' } } } });
+  assert.match(other.card.innerHTML, /href="[^"]*run=exp-digits#lab"[^>]*>See a learned graph/);
   pick('exp-digits');
   assert.match(host.innerHTML, /selected>Learned graph and tree together/, 'the graph on show is its own, so the page stays');
   for (const [hash, search] of [['#lab', '?now=1'], ['#lab', '?run=exp-digits']])
@@ -152,7 +157,7 @@ test('a tree that starts from the answers of an earlier graph is shown with that
 test('numbers of a final test count only when the test is finished', async () => {
   const study = (status) => { const one = grew('MNIST_Digits', 'digits', 2);
     one.steps.push({ title: 'Final', area: 'MNIST_Digits', kind: 'final', status, final: { primary_reader: 'luna', verdicts: { 'graph against simple question': { right_before: 4703, right_after: 4755, n: 5000, verdict: 'better' } } } }); return one; };
-  const shown = async (status) => (await lab([study(status), baseline], { more: { window: { rushStudyVerdicts: { word: (verdict) => verdict } } } })).host.innerHTML;
+  const shown = async (status) => (await lab([study(status), baseline], { more: { window: { rushStudyVerdicts: { word: (verdict) => verdict, unfinished: ({ status }) => status === 'stopped' } } } })).host.innerHTML;
   const done = await shown('completed'), open = await shown('stopped');
   assert.match(done, /4,703 → 4,755 of 5,000 right.*from 4,703 to 4,755 of 5,000 new digits right \(better\)\./s);
   assert.match(open, /965 → 978 of 1,000 right.*from 965 to 978 of 1,000 validation digits right\. Its final test is not finished\./s);

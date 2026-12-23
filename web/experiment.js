@@ -2712,7 +2712,10 @@
     }
     const trace = window.rushTrace;
     const said = window.rushStudyFormat?.label || String;
+    // The record can name an image without its picture, label or votes. Such a card would be empty.
+    const known = (a) => Boolean(a.repo_rel_path || a.sme_truth || a.votes?.length), shown = anchors.filter(known).length;
     const cards = anchors.map((a, i) => {
+      if (!known(a)) return '';
       const info = trace?.stats(a.votes || [], a.sme_truth);
       evidenceIndex[String(a.image_id)] = a;
       const votes = (a.votes || []).map((v) => {
@@ -2738,12 +2741,12 @@
         <div class="experiment-anchor-votes">${votes}</div>
       </figure>`;
     }).join('');
-    const sort = trace && anchors.length>1 ? `<label class="hx-sort">Sort images
+    const sort = trace && shown>1 ? `<label class="hx-sort">Sort images
         <select data-sort-images>${['id','difficulty','consensus','confidence'].map(k=>`<option value="${k}">${trace.keys[k]}</option>`).join('')}</select></label>
         <details class="hx-sort-help"><summary>How is difficulty measured?</summary><p>${trace.explanation} A dash means a score is missing.</p></details>` : '';
     // A phone shows the first four. The rest open with one tap.
-    const more = anchors.length > 4 ? `<button type="button" class="ui-btn hx-more-images" data-more-images>Show all ${anchors.length} images</button>` : '';
-    return `<div data-image-list>${sort}<div class="experiment-anchor-grid${more ? ' is-short' : ''}">${cards}</div>${more}</div>`;
+    const more = shown > 4 ? `<button type="button" class="ui-btn hx-more-images" data-more-images>Show all ${shown} images</button>` : '';
+    return `<div data-image-list>${sort}<div class="experiment-anchor-grid${more ? ' is-short' : ''}">${cards}</div>${more}${shown < anchors.length ? `<p class="hint">The record names ${anchors.length - shown} more without a picture or an answer.</p>` : ''}</div>`;
   }
 
   document.addEventListener('change', (event) => {
@@ -2985,7 +2988,7 @@
       return `<tr class="hx-rec hx-rec--${esc(PIP_KIND[c.status] || 'open')}${anyOpen ? ' is-open' : ''}">
         <td class="hx-rec-k"><b>${esc(cycleName(c.k))}</b></td>
         <td class="hx-rec-gate">${statusChip(c.status)}${decided}</td>
-        <td class="hx-rec-mis" title="Training images the panel got wrong this iteration, and how many of them went to the drafter as examples">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.pool?.sheets?.length ? `${new Set(c.pool.sheets.flatMap((s) => s.wrong_ids || [])).size} shown to the ${c.pool.sheets.length} writers` : `${c.anchor_ids.length} sent to the drafter`}</small>` : ''}</td>
+        <td class="hx-rec-mis" title="Training images the panel got wrong this iteration, and how many of them went to the drafter as examples">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.pool?.sheets?.length ? `${new Set(c.pool.sheets.flatMap((s) => s.wrong_ids || [])).size} shown to the ${c.pool.sheets.length} writers` : exp.pool?.length ? 'no writer was asked' : `${c.anchor_ids.length} sent to the drafter`}</small>` : ''}</td>
         <td class="hx-rec-edit">${files.length ? `${files.length} file${files.length === 1 ? '' : 's'}` : '<span class="hint">—</span>'}${clipNote}</td>
         <td class="hx-rec-f1">${f1}</td>
         <td class="hx-rec-cost" title="training batch + candidate eval on the validation set + optimizer (drafter) + gate agent for this iteration">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0

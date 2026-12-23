@@ -56,7 +56,7 @@
       const grows = one.steps.some((s) => s.growth || s.progress?.of || s.kind === 'tree');
       const begun = (s) => s.status !== 'waiting' || record.status === 'running';
       const grew = (kind) => (grows ? one.steps.find((s) => s.kind === kind && begun(s)) : undefined);
-      const tested = one.steps.find((s) => s.final), open = Boolean(tested) && ['stopped', 'running', 'failed'].includes(tested.status);
+      const tested = one.steps.find((s) => s.final), open = Boolean(tested) && window.rushStudyVerdicts?.unfinished(tested);
       const final = open ? undefined : tested?.final;
       const scores = (record.results || []).filter((r) => r.area === one.area && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation');
       return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel') };
@@ -120,7 +120,7 @@
     if (r.state === 'waiting') return `<b>${name}:</b> waiting to start.`;
     if (r.state === 'stopped') return `<b>${name}:</b> stopped early.`;
     if (r.state === 'nothing') return `<b>${name}:</b> learned nothing.`;
-    return r.n ? `<b>${name}:</b> ${esc(readerName(r.reader))} went from ${count(r.before)} to ${count(r.after)} of ${count(r.n)} ${r.fresh ? 'new' : 'validation'} ${nounOf(one.area)} right${r.verdict ? ` (${window.rushStudyVerdicts.word(r.verdict)})` : ''}.` : '';
+    return r.n ? `<b>${r.fresh && one.borrowed && kind === 'tree' ? 'Both together' : name}:</b> ${esc(readerName(r.reader))} went from ${count(r.before)} to ${count(r.after)} of ${count(r.n)} ${r.fresh ? 'new' : 'validation'} ${nounOf(one.area)} right${r.verdict ? ` (${window.rushStudyVerdicts.word(r.verdict)})` : ''}.` : '';
   }
   function sentence(one) {
     const { best_start: id, against_best_start: found } = one.final || {}, [v] = Object.values(found || {});
@@ -147,7 +147,7 @@
     host.hidden = false;
     renderEmpty();
     // Without a graph no rule joins the question, so the Judge tab (lab.js) shows it alone.
-    const only = shown ? alone(shown) : '';
+    const only = !shown ? '' : shown.borrowed ? 'below' : alone(shown);
     if (only !== window.rushLabAlone) {
       window.rushLabAlone = only;
       window.dispatchEvent?.(new Event('rush-lab-experiment'));
@@ -206,9 +206,10 @@
     lab.toggleAttribute('data-tree-nothing', tried);
     if (!missing) return;
     const mine = all.filter((one) => one.area === here && one !== shown);
-    const other = mine.find((one) => visible(result(one, kind))) || mine.find(learnedSomething);
+    const has = (one, what) => visible(result(one, what)) && !(what === 'graph' && one.borrowed);
+    const other = mine.find((one) => has(one, kind)) || mine.find(learnedSomething);
     const name = other && (other.rule ? title(other).replace(/^./, (c) => c.toLowerCase()) : learnedBy(other));
-    const see = other ? `<a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${visible(result(other, kind)) ? kind : visible(result(other, 'graph')) ? 'graph' : 'tree'}${name ? `: ${esc(name)}` : `, ${shortDay(other.record.started_at)}`}</a>` : '';
+    const see = other ? `<a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${has(other, kind) ? kind : has(other, 'graph') ? 'graph' : 'tree'}${name ? `: ${esc(name)}` : `, ${shortDay(other.record.started_at)}`}</a>` : '';
     const only = shown && !shown[kind] && alone(shown);
     if (only) {
       empty.innerHTML = `<h3>This experiment ${shown.record.status === 'running' ? 'grows' : 'grew'} only a ${only}</h3>

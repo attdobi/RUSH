@@ -173,6 +173,24 @@ test('several final tests are counted together, and the best one is named', asyn
   assert.equal(both.line.innerHTML, 'Learned graphs and trees beat the simple question in 2 of 3 final tests.');
 });
 
+test('a tree that started from a graph shares its gain with that graph', async () => {
+  const v = { verdict: 'better', n: 5000, readings: 5, right_before: 4703, right_after: 4765, fixed: 104, broken: 52 };
+  const both = { ...grown({ policies: [{ name: 'graph', record: 'exp-1' }, { name: 'tree', record: 'texp-1', start_policy: 'exp-1' }], verdicts: { 'tree against simple question': v } }), study: 'both' };
+  const { line, card, top } = await page([both, baseline]);
+  assert.match(line.innerHTML, /A learned graph and tree together beat the simple question in the newest test/);
+  assert.match(card.innerHTML, /A learned graph and tree together took gpt-6-luna-low from 4,703 to <b>4,765 of 5,000/);
+  assert.match(top.innerHTML, /<b>Graph and tree together against the simple question<\/b>/);
+  const alone = { ...grown({ verdicts: { 'tree against simple question': v } }), study: 'alone' };
+  assert.match((await page([both, alone, baseline])).line.innerHTML, /Learned graphs with a tree below them and trees beat the simple question in 2 of 2 final tests/);
+});
+
+test('a final test on images that an earlier one read says so', async () => {
+  const v = { verdict: 'no answer', n: 1000, readings: 5, right_before: 961, right_after: 963, fixed: 9, broken: 7 };
+  const said = async (more) => (await page([grown({ verdicts: { 'tree against simple question': v } }, more), baseline])).top.innerHTML;
+  assert.match(await said({}), /read 1,000 final images that no earlier step had used, 5 times with each policy\.</);
+  assert.match(await said({ read_before: true }), /read 1,000 final images, 5 times with each policy\. An earlier final test had read the same images\.</);
+});
+
 test('a final test that stopped part of the way proves nothing', async () => {
   const v = { verdict: 'better', n: 5000, readings: 1, right_before: 4703, right_after: 4755, fixed: 104, broken: 52 };
   const open = { ...grown({ verdicts: { 'graph against simple question': v } }, { status: 'stopped' }), study: 'a', title: 'A tree', status: 'stopped' };
@@ -180,6 +198,10 @@ test('a final test that stopped part of the way proves nothing', async () => {
   assert.match(line.innerHTML, /No final test of a learned rule is finished yet\.$/);
   assert.match(card.innerHTML, /No final test of a learned graph or tree is finished yet\./);
   assert.match(top.innerHTML, /<h2>A tree, final test not finished<\/h2>.*This test is not finished\.<\/b> The numbers below come from the readings it has so far.*4,703 → 4,755 of 5,000/s);
+  // It counts once the model that learns has done all its readings, also when other readers are missing.
+  const due = (readings) => { const one = structuredClone(open); Object.assign(one.steps[0].final, { readings_due: 5 }).verdicts['graph against simple question'].readings = readings; return one; };
+  assert.match((await page([due(4), baseline])).line.innerHTML, /No final test of a learned rule is finished yet/);
+  assert.match((await page([due(5), baseline])).line.innerHTML, /A learned graph beat the simple question in the newest test/);
   // A finished test beside it counts, and counts alone.
   const done = { ...grown({ verdicts: { 'graph against simple question': { ...v, n: 1000, right_before: 865, right_after: 870 } } }), study: 'b' };
   assert.match((await page([open, done, baseline])).line.innerHTML, /A learned graph beat the simple question in the newest test/);

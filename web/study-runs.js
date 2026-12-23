@@ -78,7 +78,7 @@
     return {
       id: record.study_id, name: 'Study', started: record.started_at, setup: record.title, result: last, trained: false,
       cost: steps.reduce((sum, s) => sum + (s.cost_usd || 0), 0), spend: steps.map((s) => s.spend),
-      link: '<a href="#agreedStudies">See its results →</a>', ids: steps.flatMap((s) => s.records.map((r) => r.id))
+      link: '<a href="#agreedStudies">See its results →</a>', ids: steps.flatMap((s) => [...s.records.map((r) => r.id), ...(s.reads || [])])
     };
   }
   const rowHtml = (r) => `<details class="run-row" data-run="${esc(r.id)}"${r.record ? ` data-record="${r.record}"` : ''}>

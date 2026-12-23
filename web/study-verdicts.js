@@ -39,8 +39,13 @@
   const others = ({ other_comparisons: more }) => Object.entries(more || {}).flatMap(([reader, rows]) => Object.entries(rows).map(([name, v]) => [name, v, reader]));
   // The simple question should not differ from itself. If it does, whole readings drift.
   const drifts = (step) => step.final?.same_question_twice?.p <= 0.05;
-  // A final test that stopped part of the way has numbers from its first readings. They decide nothing.
-  const unfinished = ({ final, status }) => Boolean(final) && ['stopped', 'running', 'failed'].includes(status);
+  // A final test that stopped part of the way has numbers from its first readings. They decide nothing
+  // until the model that learns has read everything as often as agreed. Other readers may be missing.
+  function unfinished({ final, status }) {
+    if (!final || !['stopped', 'running', 'failed'].includes(status)) return false;
+    const read = Object.values(final.verdicts || {}).map((v) => v.readings).filter(Boolean);
+    return !final.readings_due || !read.length || read.some((n) => n < final.readings_due);
+  }
   // The learned policies whose comparison with the simple question holds up, for each reader shown.
   function against(step, holds) {
     if (unfinished(step)) return [];
@@ -91,8 +96,10 @@
   }
 
   // "graph against simple question" → "Graph against the simple question"
-  function question(name) {
-    const [arm, other] = name.split(' against ');
+  // A tree that starts from a graph's answers is scored together with that graph.
+  const armName = ({ final }, arm) => (final.policies?.find?.(({ name }) => name === arm)?.start_policy ? 'graph and tree together' : arm);
+  function question(step, name) {
+    const [arm, other] = name.split(' against ').map((part) => armName(step, part));
     return `${capital(arm)} against the ${other}`;
   }
   const change = (name, rate) => `${name} ${points(rate.change)} points (95% interval ${points(rate.low)} to ${points(rate.high)})`;
@@ -116,20 +123,21 @@
       ${factsHtml(v)}</li>`;
   }
   // Learning is worth it only if it does better than simply choosing the best model.
-  function bestStart({ final: { best_start: id, against_best_start: found, primary_reader: learner } }) {
+  function bestStart(step) {
+    const { best_start: id, against_best_start: found, primary_reader: learner } = step.final;
     const rows = Object.entries(found || {});
     if (!rows.length) return '';
     const [[, { right_before: right, n, readings }]] = rows;
     return `<h4>Against the best model without any learning</h4>
       <p>${esc(readerName(id))} did best with the simple question alone. On these images it got ${count(right)} of ${count(n)} right.${
         readings > 1 ? ` It read them ${count(readings)} times, so as many readings of the graph and the tree count here.` : ''}</p>
-      <ul>${rows.map(([arm, v]) => `<li><b>The ${esc(arm)}, read by ${esc(readerName(learner))}</b>${chip(v.verdict)}
+      <ul>${rows.map(([arm, v]) => `<li><b>The ${esc(armName(step, arm))}, read by ${esc(readerName(learner))}</b>${chip(v.verdict)}
         <p>${count(v.right_after)} right, against ${count(v.right_before)}.</p>${factsHtml(v)}</li>`).join('')}</ul>`;
   }
   function verdict(step, [name, v, reader]) {
     const arm = name.endsWith(SIMPLE) && name.slice(0, -SIMPLE.length);
     const doubt = arm ? doubts(step, arm) : [];
-    return rowHtml(esc(question(name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [arm && step.remarks?.[arm] && esc(step.remarks[arm]), doubt.length && (v.verdict === 'better'
+    return rowHtml(esc(question(step, name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [arm && step.remarks?.[arm] && esc(step.remarks[arm]), doubt.length && (v.verdict === 'better'
       ? `It did not surely beat ${list(doubt)}, so that may explain the gain.` : `${capital(list(doubt))} gets this far too, so the gain is no sign of learning.`)]);
   }
 
@@ -173,8 +181,8 @@
     const found = compared(step);
     const { n, readings } = found.map(([, v]) => v).find((v) => v.n) || {};
     const intro = !found.length ? 'No run kept a rule, so the final images were read with the simple question alone.'
-      : n && `${step.final.verdicts ? `${esc(readerName(step.final.primary_reader))} read ${count(n)} final images` : `The readers answered ${count(n)} final images`} that no earlier step had used${
-        readings > 1 ? `, ${count(readings)} times with each policy` : ''}.`;
+      : n && `${step.final.verdicts ? `${esc(readerName(step.final.primary_reader))} read ${count(n)} final images` : `The readers answered ${count(n)} final images`}${step.read_before ? '' : ' that no earlier step had used'}${
+        readings > 1 ? `, ${count(readings)} times with each policy` : ''}.${step.read_before ? ' An earlier final test had read the same images.' : ''}`;
     const checked = checks(step);
     return `<div class="study-verdicts">${unfinished(step) ? '<p><b>This test is not finished.</b> The numbers below come from the readings it has so far and decide nothing yet.</p>' : ''}${intro ? `<p>${intro}</p>` : ''}
       ${drifts(step) ? '<p>The simple question differs from itself between two readings, so none of these results is safe.</p>' : ''}
@@ -242,5 +250,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

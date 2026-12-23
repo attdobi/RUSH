@@ -307,6 +307,29 @@ def test_the_step_of_a_killed_worker_reads_as_stopped_with_its_cost_and_run(web_
     assert grew["records"] == [{"kind": "graph", "id": run.parent.name}] and "progress" not in grew
 
 
+def test_a_stopped_final_reading_says_how_often_everything_was_to_be_read(web_server, plans, tmp_path):  # noqa: F811
+    folder = tmp_path / "data/final-readings/final-1"
+    folder.mkdir(parents=True)
+    (folder / "final.json").write_text(json.dumps(dict(status="stopped", primary_readings=5, runs=[
+        dict(kind="judges", ids=["20261223T000000-aaaaaaaa"]), dict(kind="tree", ids=["texp-2"])])))
+    read = lambda status, **final: dict(title="Read", kind="final", area="MNIST_Digits", status=status, **final,
+                                        records=[dict(kind="final", id="final-1")])
+    _record(tmp_path, 1, steps=[read("stopped", final={"verdicts": {}}), read("completed", final={"verdicts": {}}), read("stopped")])
+    stopped, done, empty = _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"]
+    assert stopped["final"]["readings_due"] == 5 and stopped["reads"] == ["texp-2"]
+    assert "readings_due" not in done["final"] and "final" not in empty
+
+
+def test_a_final_reading_says_when_an_earlier_study_read_its_images(web_server, plans, tmp_path):  # noqa: F811
+    read = lambda images, *ids: dict(title="Read", kind="final", area="MNIST_Digits", status="completed", split_fingerprint=images,
+                                     records=[dict(kind="final", id=run) for run in ids])
+    _record(tmp_path, 1, steps=[read("a", "final-1"), read("a", "final-2"), read("c")])
+    _record(tmp_path, 2, steps=[read("a", "final-3"), read("b", "final-4"), read("c", "final-5")])
+    newer, older = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert [step.get("read_before") for step in older["steps"]] == [False, False, None]
+    assert [step.get("read_before") for step in newer["steps"]] == [True, False, False]
+
+
 def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
     agreed = studies._agreed()
     monkeypatch.setattr(studies, "_agreed", lambda: agreed | {"remarks": {"texp-1": "It misread the question."}})

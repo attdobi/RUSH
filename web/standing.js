@@ -44,7 +44,7 @@
   // The learned policies that `pick` names, and what they `did`. A study with several hidden rules
   // says on how many of them.
   function learned(steps, pick, did) {
-    const named = steps.map(pick), arms = [...new Set(named.flat())];
+    const named = steps.map((s) => pick(s).map((arm) => window.rushStudyVerdicts.armName(s, arm))), arms = [...new Set(named.flat())];
     if (!arms.length) return '';
     if (steps.length === 1) return `A learned ${arms.join(', a learned ').replace(/, (?=[^,]*$)/, ' and ')} ${did}`;
     return `A learned ${arms.map((arm, at) => `${arm}${at ? '' : ` ${did}`} on ${named.filter((n) => n.includes(arm)).length} of ${steps.length} rules`).join(', a learned ')}`;
@@ -66,13 +66,17 @@
       more.map(({ row, best }) => (best ? ` and ${esc(readerName(row.reader))}, the best model, <b>${count(row.right)}</b>` : `, ${esc(readerName(row.reader))} <b>${count(row.right)}</b>`)).join('')}.`;
   }
 
+  const BOTH_ARMS = 'graph and tree together';
   // Every study tests what it learned once, on fresh images. Of several, all count.
   function outcome(tests, find, pick, did) {
     const good = tests.filter(({ steps }) => find(steps, 'the simple question'));
     if (!good.length) return '';
     if (tests.length === 1) return `${find(good[0].steps, 'the simple question')} in the newest test`;
-    const kinds = [...new Set(good.flatMap(({ steps }) => steps.flatMap(pick)).map((arm) => arm.split(' ')[0]))];
-    return `${kinds.length > 1 ? `Learned ${kinds.join('s and ')}s` : `A learned ${kinds[0]}`} ${did} in ${good.length === 1 ? 'one' : count(good.length)} of ${count(tests.length)} final tests`;
+    const several = { graph: 'graphs', tree: 'trees', [BOTH_ARMS]: 'graphs with a tree below them' };
+    const kindOf = (s, arm) => (window.rushStudyVerdicts.armName(s, arm) === arm ? arm.split(' ')[0] : BOTH_ARMS);
+    const kinds = [...new Set(good.flatMap(({ steps }) => steps.flatMap((s) => pick(s).map((arm) => kindOf(s, arm)))))];
+    const named = kinds.length > 1 ? `Learned ${kinds.map((kind) => several[kind] || kind).join(', ').replace(/, (?=[^,]*$)/, ' and ')}` : `A learned ${kinds[0]}`;
+    return `${named} ${did} in ${good.length === 1 ? 'one' : count(good.length)} of ${count(tests.length)} final tests`;
   }
   const finished = (tests) => tests.map((one) => ({ ...one, steps: one.steps.filter((s) => !window.rushStudyVerdicts.unfinished(s)) })).filter(({ steps }) => steps.length);
   function lineHtml(base, tests, now) {
@@ -103,7 +107,7 @@
     const tests = finished(grown).flatMap(({ steps }) => steps), models = [...new Set(tests.map((s) => s.final.primary_reader))];
     const said = models.map((reader) => {
       const steps = tests.filter((s) => s.final.primary_reader === reader), top = best(steps);
-      return top ? `A learned ${esc(top.arm)} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${
+      return top ? `A learned ${esc(window.rushStudyVerdicts.armName(top.step, top.arm))} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${
       { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but([top.step]))}.${steps.length > 1 ? ` That is the best of ${count(steps.length)} final tests.` : ''}`
         : `No learned graph or tree has beaten the simple question yet${models.length > 1 ? ` with ${esc(readerName(reader))}` : ''}${steps.length > 1 ? `, in ${count(steps.length)} final tests` : ''}.`;
     });

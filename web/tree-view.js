@@ -418,6 +418,8 @@
 
   // The versions that validation kept, without the working trees between them.
   const keptVersions = () => state.versions.filter(v => !v.working);
+  // How many different questions the run added. Validation can keep several of them in one check.
+  const learnedCount = () => { const [first, last] = [keptVersions()[0], keptVersions().at(-1)]; return first ? Math.max(0, last.tree.different - first.tree.different) : 0; };
   const isStacked = () => state.versions.some(v => v.working);
 
   // ---- many trees, merged ------------------------------------------------------
@@ -1080,7 +1082,7 @@
     if (isStartingTree(version)) {
       const kept = run.n_accepted;
       const outcome = kept === 0 ? (run.status === 'completed' ? 'No new question was kept.' : 'No new question kept so far.')
-        : isNum(kept) ? `This run went on to keep ${plural(kept, 'question')}.` : '';
+        : isNum(kept) ? `This run went on to keep ${plural(learnedCount() || kept, 'question')}.` : '';
       return [outcome, size].filter(Boolean).join(' ');
     }
     const number = state.qNumber.get(version.split);
@@ -2250,7 +2252,7 @@
     els.convergence.innerHTML = `${head(flagged)}
       <p class="tv-card-lede">${esc(convergenceSentence(experiment))}</p>
       <div class="tv-tiles">
-        ${tile('Questions kept', accepted, attempts ? `of ${attempts} tried` : '')}
+        ${tile('Questions kept', experiment.pool?.length ? learnedCount() : accepted, experiment.pool?.length ? `of ${experiment.pool.length} written` : attempts ? `of ${attempts} tried` : '')}
         ${tile('Final tree', plural(final.leaves, 'leaf', 'leaves'), `depth ${final.depth}`)}
         ${tile('F1 on validation', isNum(summary.gate_macro_f1_final) ? pct(summary.gate_macro_f1_final) : 'Not recorded', isNum(summary.gate_macro_f1_start) ? `from ${pct(summary.gate_macro_f1_start)}` : '')}
         ${tile('Last question kept', lastCycle ? `Iteration ${lastCycle}` : 'None', cyclesDone ? `of ${plural(cyclesDone, 'iteration')}` : '')}
@@ -2503,5 +2505,5 @@
     if (grown || state.runId !== runId) selectRun(runId);
   }
 
-  window.rushTreeView = { setActive, open, state, iterations, showVersion: (index) => { stopPlay(); showVersion(index); } };
+  window.rushTreeView = { setActive, open, state, iterations, learnedCount, showVersion: (index) => { stopPlay(); showVersion(index); } };
 })();

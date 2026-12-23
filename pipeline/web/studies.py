@@ -267,6 +267,22 @@ def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(found.values(), key=lambda item: item["k"])
 
 
+@lru_cache(maxsize=64)
+def _final_facts(path: Path, _mtime_ns: int) -> tuple[int | None, list[str]]:
+    """How often the model that learns was to read each policy, and the tree runs that the reading made."""
+    state = _json(path)
+    return state.get("primary_readings"), [run for part in state.get("runs", []) if part["kind"] == "tree" for run in part["ids"]]
+
+
+def _mark_read_before(found: list[dict[str, Any]]) -> None:
+    """Two studies can share their final images. The later one says so."""
+    seen: dict[str, str] = {}
+    for state in reversed(found):
+        for step in state["steps"]:
+            if step["kind"] == "final" and step["records"] and (images := step.get("split_fingerprint") or step.get("plan")):
+                step["read_before"] = seen.setdefault(images, state["study_id"]) != state["study_id"]
+
+
 def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[str, str]) -> None:
     """Add what each graph or tree learned, and the remark written about its run after it ended.
     The remark also stands beside the final reading of the same rule."""
@@ -283,6 +299,12 @@ def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[
                 growth["grown"]["questions"] = len(_questions(path.parent, _json(path).get("grown_tree") or {}))
             if run in remarks:
                 about[step["kind"]] = remarks[run]
+        if step["kind"] == "final" and step["records"]:
+            path = repo_root / "data/final-readings" / step["records"][-1]["id"] / "final.json"
+            due, step["reads"] = _final_facts(path, path.stat().st_mtime_ns) if path.is_file() else (None, [])
+            # One that stopped counts once the model that learns has read everything as often as agreed.
+            if step.get("final") and step["status"] != "completed":
+                step["final"]["readings_due"] = due
         if about and step["kind"] in (*_RUN_FOLDERS, "final"):
             step["remarks"] = about
 
@@ -295,6 +317,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
         if state["status"] == "running":
             _follow(Path(repo_root), state)
+    _mark_read_before(found)
     return {
         "running": bool(jobs),
         "day": today(repo_root),

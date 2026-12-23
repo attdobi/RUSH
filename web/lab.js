@@ -238,7 +238,7 @@
         <div class="lab-prompt-head">
           <div class="lab-prompt-heading">
             <h3 id="labPromptTitle">What the judges are asked</h3>
-            <p>Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.</p>
+            <p id="labPromptHow">Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.</p>
           </div>
           <div class="lab-prompt-controls">
             <label class="lab-prompt-pick" data-only="archive"><span class="ui-kicker">Graph</span>
@@ -327,7 +327,9 @@
 
   async function loadPrompt() {
     // The graph on show can be another experiment's when this one grew only a tree.
-    const treeOnly = window.rushLabAlone === 'tree';
+    const treeOnly = window.rushLabAlone === 'tree', below = window.rushLabAlone === 'below';
+    byId('labPromptHow').textContent = below ? 'This run starts from the question and the rules of a graph that an earlier run grew. Each question that passes the checks is asked after them, about the images it is meant for.'
+      : 'Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.';
     const version = treeOnly ? 'v0.0' : graphVersion?.value || '';
     const token = ++state.prompt.token;
     const note = byId('labPromptNote');
@@ -384,7 +386,7 @@
     pre.scrollTop = 0;
     byId('labPromptEmpty').hidden = true;
     state.prompt.shown = shown.body;
-    note.textContent = render === 'judge' ? `The whole text a judge gets with the images${treeOnly ? ' first. The questions of the tree come after it, one at a time' : ''}:` : `Showing ${FORMS[render].note}.`;
+    note.textContent = render === 'judge' ? `The whole text a judge gets with the images${treeOnly || below ? ' first. The questions of the tree come after it, one at a time' : ''}:` : `Showing ${FORMS[render].note}.`;
     byId('labPromptCopy').disabled = false;
     const download = byId('labPromptDownload');
     download.href = renderUrl(version, render);
