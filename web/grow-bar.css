@@ -45,6 +45,8 @@ html[data-theme] main #policyEvolution .grow-track > input:focus-visible {outlin
 /* 2. The line below it */
 #policyEvolution .grow-note {margin:0;min-width:0;max-width:78ch;font-size:15.5px;line-height:1.5;color:var(--muted);text-wrap:pretty;font-variant-numeric:tabular-nums}
 #policyEvolution .grow-note:empty {display:none}
+/* Until the graph is there, its place says so. */
+#policyEvolution #policyGraphSvgWrap:empty::before {content:"Loading the graph…";display:block;padding:18px 0;color:var(--muted);font-size:15.5px}
 #policyEvolution .grow-note b {color:var(--text);font-weight:640}
 #policyEvolution :is(.grow-trace,.tv-other,.tv-walk),
 #policyEvolution :is(.grow-trace,.tv-other,.tv-walk):hover:not(:disabled) {
@@ -140,6 +142,7 @@ html:not([data-example]) #policy-tree :is(.tv-head label,.tv-elsewhere),
 }
 @media (max-width:600px) {
   .grow-bar {gap:12px}
+  #policyEvolution #policyGraphNote:not(:empty) {min-height:3em}
   #policyEvolution .grow-play, #policyEvolution .grow-play:hover:not(:disabled) {min-width:158px;padding:0 17px 0 14px;gap:7px}
   html[data-scope="archive"]:not([data-example]) #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {padding:0 0 10px}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-canvas {height:clamp(340px,min(108vw,62svh),470px)}
