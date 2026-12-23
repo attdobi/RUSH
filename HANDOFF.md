@@ -56,11 +56,13 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **2. Half-price readings.** [Pull request 48](https://github.com/attdobi/RUSH/pull/48) is on `main` since 23 December. No paid run has used its half-price readings yet. The first one should be a single judge pass on 50 images. The host gets this code with the next site release.
 
-**3. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
+**3. A graph that grows faster.** The graphs of 23 December kept three changes at most, and [the records show why](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). The owner wants a setting for next time, with many more rules in several clusters. It is being built on branch `claude/project-thread-whtpy4`, tested without any paid call. A run with it needs the owner's word.
+
+**4. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
 
 ## The core idea
 
-**Learn the rule, not the example.** Burn a hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you don't test the neighbor's stove, turn your hand or try a campfire. The project owner calls this the core of RUSH: with strong priors, a labeler should learn a rule that holds from a few examples. [Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md) has the reasoning, eight hypotheses and what the results show for each. That the graph will beat the tree is one of those hypotheses. On 23 December both beat the simple question on digits, and neither did on AI photos. With rules in words the two tied on digits, twice. The graph got ahead once, in a test in which it alone could show labeled digits, so that does not say which form is better.
+**Learn the rule, not the example.** Burn a hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you don't test the neighbor's stove, turn your hand or try a campfire. The project owner calls this the core of RUSH: with strong priors, a labeler should learn a rule that holds from a few examples. [Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md) has the reasoning, nine hypotheses and what the results show for each. That the graph will beat the tree is one of those hypotheses. On 23 December both beat the simple question on digits, and neither did on AI photos. With rules in words the two tied on digits, twice. The graph got ahead once, in a test in which it alone could show labeled digits, so that does not say which form is better.
 
 ## Read in this order
 
@@ -968,3 +970,15 @@ Same thread, branch and release, live since 20:34 UTC. A data record went live a
 - **Left.**
   - The Summary page of the AI photos usually opens on a side test with Claude Sonnet as labeler, because its first choice depends on which answer arrives first. It has to be the newest agreed experiment. With a delay of 80 ms per request the fault shows every time.
   - The owner (20:43 and 20:48 UTC) wants the digits graph of 23 December in front in place of July's, and with more nodes. That is being built. July's graph stays, one tap away.
+
+### 23 December 2026 · Why the graphs stayed small
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`. No model was asked: everything is counted from the stored records of the four graphs that grew in the agreed studies, and their trees.
+
+- **The owner's question:** could the graph grow more nodes, and what in the algorithm prevented it, on digits and on AI photos? [The full count](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), and a short part in the owner's report under "What we learned".
+- **Digits, test 3** (3 changes, the tree 12). At most one change per step, and every kept change means reading all training digits again. 19 drafts with a good score were never checked. The graph was then stopped by hand, by a limit on time and money.
+- **Digits, test 1** (2 rules). 30 of 34 checked rules were refused on unseen training digits. 21 of them helped their own digit, and 29 harmed the sum over all ten.
+- **AI photos** (1 rule and none, from 144). Little was left to learn. In test 3 the first trial also counted only the photos that a rule turned to its own label. So 16 rules went on to the check, and 15 did more harm than good there.
+- **Not tested:** the owner's explanation that thin growth held the results back. It is H9 in the [table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence), with what speaks for and against it.
+- **Script.** `scripts/growth_funnel.py` on the branch prints for any graph or tree run at which check each draft fell. `--both-ways` also counts what a rule turned away from its label, from the stored answers. It only reads files.
+- **Left.** The setting for faster growth ([what is left](#what-is-left), point 3).
