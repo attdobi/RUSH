@@ -255,7 +255,7 @@ Haiku's digit gains are clear in each of its five readings (p < 0.001). Every ot
 
 ### The standard run and these runs
 
-The [README](README.md) describes the standard run. These runs were set up for one labeler and a wider search. The README is unchanged, and the next growth study goes back to all three labelers.
+The [README](README.md#the-standard-method-every-run-starts-cold) names the standard run, and the [growth protocol](docs/standard-growth.md) has its details. These runs were set up for one labeler and a wider search. The next growth study goes back to all three labelers.
 
 | | The README's standard run | These runs | What it means for the results |
 | --- | --- | --- | --- |

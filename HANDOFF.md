@@ -39,7 +39,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 **The owner's rules for any next run.** The [standing decisions](#standing-decisions-set-by-the-project-owner) hold too.
 
 - No paid call without the owner's word. After it, $60 a day.
-- Every labeler labels every training, validation and final image: Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite. Their majority is scored, and the drafter gets the images it gets wrong and those on which the vote is split. That is the standard run in the [README](README.md).
+- Every labeler labels every training, validation and final image: Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite. Their majority is scored, and the drafter gets the images it gets wrong and those on which the vote is split. That is the standard run in the [README](README.md#the-standard-method-every-run-starts-cold).
 - Only these three label. A dearer labeler, or any other change to the standard run, is asked about before the run, with its price.
 - The simple question comes first, and every graph and tree is compared with it on the same images. Before growing anything, count how many mistakes it leaves.
 - Digits and AI photos are two studies. No shared score and no ranking.
@@ -1014,3 +1014,13 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
   - The pictures of a kept rule are looked up by step, as if a step could keep only one (`_kept_words` in `pipeline/web/studies.py`).
   - The download of a single step leaves the setting out (`web/audit.js`).
 - **Left.** A run with it, on the owner's word. Ideas that are not built: exceptions below a rule, headings for the judges, and a judge that reads only the rules of the clusters that fit an image.
+
+### 23 December 2026 · A new README, and its older sections in docs/RUN-HISTORY.md
+
+Claude thread "Continue policy learning experiments", text files only, straight to `main`. The owner had Claude Duet write a new top part for the README, which explains the project from the start: the idea, the question, the method, the results, the models and a glossary.
+
+- **README.** The new part stands above "Website and demos". "Quickstart" moved up, unchanged. Everything from "Website and demos" down is as it was.
+- **[docs/RUN-HISTORY.md](docs/RUN-HISTORY.md)** holds the older sections word for word, only their links are new: the core idea, what the name RUSH stands for, where trees start, which prompt the judges use, clearer policies, images for the drafter, the Decisions follow-up of 21 December, and round one.
+- **The standard run stays in the README,** as a paragraph of its own under [the standard method](README.md#the-standard-method-every-run-starts-cold): all three labelers label every image, their majority is scored, and the drafter gets its mistakes and the split votes. It used to be spread over the sections that moved.
+- **Checked.** Every number against [the answer](EXPERIMENTS.md#the-answer--22-and-23-december-2026), and every link and anchor in the files that changed. No other file linked into a section that moved. One correction to the method: in the studies of 23 December, too, recall and the false positive rate could each slip by at most 0.03 on validation. It read as if only the Run page had that limit.
+- **Left.** Nothing.

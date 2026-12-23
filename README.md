@@ -1,80 +1,126 @@
 # RUSH
 
-**Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Earlier results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
+**RUSH improves the written policy that people and AI models follow when they make a decision.** It finds the cases a policy gets wrong, drafts one clearer rule at a time, and keeps a rule only if it helps on images it has not learned from.
 
-**[MNIST tree growth](docs/standard-growth.md#mnist-tree-growth)** starts with one direct digit question. In **Prompt lab → Tree**, walk all ten answers or inspect a recorded tree. Learned yes/no splits refine individual branches. The preview carries no measured scores.
+[Live site](https://rush.attiladobi.com/?demo=genai#about) · [Watch a Judge Learn, an interactive demo](https://judge-learning-loop.adobi.chatgpt.site/) · [Results so far](#what-the-tests-show-so-far) · [Glossary](#glossary) · [Run it yourself](#quickstart)
 
-**[Tree growth and larger cold starts](docs/tree-growth.md)** · Compare direct questions with learned splits. In Prompt Lab, open Graph for first-draft effects by difficulty or Tree for random and low-confidence examples.
+## The idea
 
-**What growing brought, 23 December 2026.** Can a policy that an AI drafter grows, as a graph or as a tree, improve labeling over one simple question? We fixed one model as the labeler, Claude Haiku 5.5, and tried to improve its decision quality. GPT-6 Luna and Gemini 3.5 Flash-Lite then labeled the final images with the same policies. Digits and AI photos are two separate studies, and each has its own answer.
+Picture a social platform that shows millions of images a day. Some break the rules, and someone has to decide which ones: an AI model, a human labeler or both. Every one of them works from the same written policy.
 
-- **Digits: yes.** Haiku went from 94% right with the simple question to 95% with rules in words. Graph and tree tie there, with 4,746 and 4,740 of 5,000 final digits right against 4,695. In the third test the graph could also show labeled digits, and the tree could not: 97% with the graph, 96% with the tree.
-- **AI photos: no proven gain.** Haiku gets 96% to 98% right with the simple question alone.
-- **The rules do not carry over reliably.** Luna got worse with them in eight of nine comparisons. Gemini got better in two of seven and worse in one.
-- **Three labelers together know more than one.** With the simple question their majority vote got more digits right than any one of them. On photos Haiku alone was better. The images on which the three disagree hold 85% to 97% of each labeler's mistakes.
-- **The Decisions APIs on the grown tree.** The digit tree did not help the Decisions APIs of OpenAI and Google. In the third test OpenAI's fell from 92.7% right with the simple question to 78.3%. Google's shows no clear change, 95.2% and 94.8%. The tree had grown from Haiku's mistakes.
-- **Next.** We try to improve the decision quality of a group of labelers in place of one. It has not been started.
+**Our hypothesis: a clear policy makes every decider better.** If the policy has few ambiguities and covers the cases that really show up, both AI models and human labelers should catch more of what they should (higher recall) and wrongly flag less (lower false positive rate). That means more reliable labels at scale.
 
-[What we tested, what we learned and what it cost](EXPERIMENTS.md#the-answer--22-and-23-december-2026) · [How the winner is decided](docs/graph-vs-tree-rule.md) · [Taking over the work](HANDOFF.md#taking-over--23-december-2026)
+**The second goal is a faster way to develop policy.** AI models already know a lot, but not where a particular company draws its lines. Those boundaries have to be learned and clarified, and new threats keep appearing, so the policy has to keep changing. RUSH is meant to shorten that cycle for policy teams and subject matter experts.
 
-RUSH helps reviewers decide whether an AI judge made a mistake, a reference label needs correction, or a rule needs clarification. It compares judgments against a versioned policy graph and records the proposed edits and their effects. The name stands for Reinforcement learning Using SME feedback and High-reasoning models. The optimizer edits text. Model weights stay fixed.
+**The intended use is active learning for AI.** Experts label only the hardest cases. Instead of someone writing a careful rule by hand, the optimizer works out the rule from those cases and patches the policy. The patch could be a new node in a graph, a new question in a tree or one changed line in a long policy document.
 
-**Start with the [hosted About page](https://rush.attiladobi.com/?demo=genai#about) or [run this checkout locally](#quickstart).** The running service serves files from its own checkout. After an authorized update, restart the service to pick up backend changes and compare the public build ID with the server’s `/api/build-id` response. To see this revision, start the server below and open `http://127.0.0.1:8876/web/?demo=genai#about`.
+**This is not fine-tuning.** The AI models stay exactly as they are. Only the written rules change. This is called prompt optimization, or rule learning.
 
-[Specialist handoff](AGENTS.md) · [Models and rate sources](docs/model-check.md) · [Experiment design](docs/RESEARCH.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)
+## The research question: what is the best way to write the rules?
 
-## The core idea: learn the rule, not the example
+RUSH compares two forms with a starting point that has no rules at all.
 
-Burn your hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you never need to test the neighbor's stove, turn your hand or try a campfire. RUSH tests whether an AI labeler can learn the same way: a few examples, strong prior knowledge, and a rule that holds on images it has never seen.
+- **The simple question.** One sentence, such as "Is this image AI-generated?" It is the score to beat.
+- **A knowledge graph.** Linked rules that a model reads together and applies freely.
+- **A decision tree.** Yes or no questions in a fixed order. It is more predictable, and it can run through the Decisions APIs from OpenAI and Google, which answer with a probability.
 
-**[Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)** explains the idea. It lists the project's hypotheses, including why a knowledge graph may beat a decision tree, next to what the results show so far. On 23 December both beat the simple question on digits, and neither did on AI photos. With rules in words the two tie. Whether priors play a part is still open.
+**Why a graph might suit people and AI better (a hypothesis, not a result).** Burn your hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages skin, so you never need to test the neighbor's stove, turn your hand or try a campfire. Strong prior knowledge lets you learn a general rule from one example. RUSH tests whether an AI model can do the same. [More on priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md).
 
-## Which prompt are the judges using?
+## The standard method: every run starts cold
 
-**Run** starts both GenAI and MNIST knowledge graphs at `v0.0` with one task node and no rules. **Prompt lab → Graph** opens a saved map for inspection. Its version has no effect on a new run. **Results** shows [GenAI run 21](web/cold-expanded.json) and [MNIST run 15](web/digit-expanded.json). Neither kept a new rule. [Read the comparison](EXPERIMENTS.md).
+1. **Build a golden set.** Experts label a set of examples yes or no: is this image AI-generated, does it break the adult content policy, does it show self-harm? Those labels are the ground truth.
+2. **Measure the baseline.** Off-the-shelf models answer that one simple question, with no rules.
+3. **Grow the rules from the labels.** One algorithm grows a graph and another grows a tree, both from scratch. In each step, a stronger model, the drafter, studies the mistakes on training images and writes one new rule or question.
+4. **Check each change on images the drafter never saw.** In the December 23 studies a change stayed only if the labeler got more images right than chance would explain, first on training images and then on separate validation images. There, recall and the false positive rate could each slip by at most 0.03, and only one of the two. The Run page has [its own gate](#the-gate-recall-and-fpr-not-f1), with the same limits and a milder test against chance.
+5. **Test the result on fresh images** that played no part in the learning, and compare it with the baseline.
 
-**[GenAI cold start · Run 19](docs/cold-start.md)** · [Plot](docs/cold-start.svg) · [Run record](web/cold-start.json). This historical run began with the task alone. It asks the **simple base prompt** with zero rules. Each judge returns a binary label, confidence and a short visual reason capped at 25 stored tokens. The initial panel caught 94 of 100 AI images and flagged 1 of 100 real photos.
+**The standard run, agreed for every new study.** Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite label every image, and their majority vote is scored. The drafter gets the images that the majority got wrong, then those on which the three disagree, next to right answers. Each step tests one change. The studies of December 22 and 23 fixed one labeler instead ([what was different](EXPERIMENTS.md#the-standard-run-and-these-runs)). Any departure is agreed with the project owner before the run. [Growth protocol](docs/standard-growth.md)
 
-**Prompt Lab → Judge** shows the question, recall, false positive rate (FPR), cost and two matched readings of Gemini 3.1 and 3.5 Flash-Lite. **Prompt Lab → Drafter** shows the exact proposed rules, training evidence counts and gate results. The drafter sees up to 10 errors or disagreements and 5 correct examples with images and labels. Each step tests one rule at a time.
+## What the tests show so far
 
-Two of nine drafts passed training and neither passed the gate. Using both in a separate diagnostic cut FPR from 2% to 0.5% and recall from 95% to 89%. The graph stayed empty. The [drafter–gate feedback loop](web/drafter-memory.json) pilot tied at 63/64 training decisions with both prompts. No model weights changed. These are development results. The protected benchmark stayed closed. [Earlier fixed-graph controls](docs/genai-judge-prompts.md) remain available.
+_Final results of December 22 and 23, 2026. All tests use public image sets and AI models. **No test has used human labelers or production traffic**, so the hypothesis above is still open. The experiments have ended._
 
-## Can a clearer policy help every reader?
+One model was fixed as the labeler, Claude Haiku 5.5, and a graph and a tree were grown from its mistakes. The two areas are separate studies, each with its own answer.
 
-A better policy should define a boundary, remove ambiguity or fill a gap. Test that hypothesis for each human reviewer and each model. A panel can be unchanged even when one reader improves and another regresses. No new human outcomes were collected in this pilot.
+### Handwritten digits (MNIST): yes, a grown policy helps
 
-Start with the [experiment plan](docs/experiment-plan.md) and [drafter and gate review](docs/drafter-and-gate.md). In **Results → Findings**, choose GenAI or MNIST. Compare the retained policy with its starting version to measure learning. The direct question tests whether a policy adds value. The standard APIs and Decisions have distinct controls.
+Starting question: "Review the image and return the digit in the image (0–9)." Right answers by Haiku on 5,000 final digits per test:
 
-The GenAI follow-up kept zero of five KG edits. Four passed training, all four failed numerical validation and the reviewer agreed. No final benchmark was scored for that run. Prior pilot scores are exploratory. During development, the gate uses recall and false positive rate separately. F1 alone can hide an unacceptable increase in false alarms.
+| Test | Simple question | Knowledge graph | Decision tree |
+| --- | ---: | ---: | ---: |
+| Rules in words | 94% | 95% | 95% |
+| The graph may also show labeled digits | 93.5% | 97.3% | 96.1% |
 
-## What do images add to the GenAI drafter?
+**Graph against tree is still open.** With rules in words they tie. In the last test the graph was ahead, but only the graph could show labeled digits.
 
-**[Mixed and focused GenAI training](docs/focused-batches.md)** · [Plot](docs/focused-batches.svg) · [Audit](web/focused-batches.json). Three of five focused batches produced a draft that passed training, compared with one of five mixed batches. All four drafts lost recall after rechecks and none reduced false alarms. Both runs kept v0.1. These are development results. The benchmark stayed closed.
+### AI-generated images: no proven gain
 
-**[Five steps of GenAI prompt optimization](docs/kg-growth.md)** · [Plot](docs/kg-growth.svg) · [Audit](web/kg-growth.json). Only one of nine scored drafts improved training decisions. After rechecks, it caught 73 of 100 AI images, down from 75, with one false alarm in both cases. No edit passed. Combining five proposals grew the graph from 17 to 20 nodes. Across three paired readings, mean recall rose from 69.7% to 70.3%, but the false positive rate rose from 1% to 3%. False alarms increased every time. The benchmark remained closed.
+Starting question: "Is this image AI-generated (made by a generative image model) rather than a real photograph?" Haiku already gets 96% to 98% right with this question alone, so little was left to learn.
 
-**[One rule per batch](docs/rule-study.md)** · [Plot](docs/rule-study.svg) · [Results](web/rule-study.json). All six training batches now have comparable results. Using all selected images gave the strongest edited averages at 73% recall and 1.5% false positives. The unchanged policy averaged 74% and 1.33%. The improvements did not repeat reliably. No proposal was adopted and the benchmark remained closed.
+### What else came out
 
-New custom GenAI runs prioritize panel mistakes, send up to ten errors or split votes and five marked correct examples, and propose one rule per batch. Both limits can be lowered. **Results → GenAI → Findings → Explore six rule proposals** shows which rules changed, how many mistakes they fixed or introduced and how the results repeated. The [drafter guide](docs/drafter-and-gate.md) covers the alternative image samples and validation checks.
+- **Rules fit the labeler they were written for.** GPT-6 Luna got worse with them in eight of nine comparisons. Gemini 3.5 Flash-Lite got better in two of seven and worse in one.
+- **The Decisions APIs.** The digit tree, grown from Haiku's mistakes, helped neither OpenAI's nor Google's.
+- **Next:** improve the decisions of a group of labelers instead of one. This has not been started.
 
-**Earlier [focused image study](docs/anchor-study.md).** The four-image selection cost $0.186 per draft versus $0.254 for all selected images. It had the strongest average results on three comparable steps, with one step driving the difference. The broader selection remains the default. RUSH now checks proposed changes before scoring and rechecks the graph before adoption. For an existing node, the writer can return the Markdown body and let RUSH preserve the header. A separate format check passed on all six new attempts. [Aggregate measurements](web/anchor-study.json).
+Details: [current experiments](EXPERIMENTS.md#the-answer--22-and-23-december-2026) · [how graph and tree are compared](docs/graph-vs-tree-rule.md) · [results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [earlier runs](docs/RUN-HISTORY.md)
 
-[Six paired drafts and two rechecks](docs/repeatability.md) · [Aggregate results](web/repeatability.json). A new draft cost about $0.15 with text and $0.26 with images under matching cache assumptions. Excluding the pair with a model-specific comment, images raised average panel recall by 0.6 percentage points with the same false positive rate. This small development study supports testing a smaller sample of training images. No edit was adopted. See **Results → GenAI → Findings** for the rates by judge and the costs of repeating decisions in their original groups.
+## Which models are tested
 
-## Decisions API follow-up · 21 December 2026
+| Role | Model |
+| --- | --- |
+| Labeler the rules were grown for | Claude Haiku 5.5 |
+| Other labelers on the final images | GPT-6 Luna, Gemini 3.5 Flash-Lite |
+| Readers through a Decisions API | GPT-6 Luna, Gemini Decision 2 |
+| Drafter | GPT-6.3 Astra |
 
-[GenAI and MNIST results, run IDs and costs](docs/decisions-audit.md) · [Aggregate data](web/decisions-audit.json) · [Threshold replay](docs/zero-shot-baseline.md) · [How trees and graphs grow](docs/DESIGN-impurity-guided-growth.md)
+## Glossary
 
-Open **Results → Findings** and choose a dataset. **Inspect runs** shows model settings, split fingerprints, coverage, error rates and estimated costs. The browser reads an aggregate report. Individual answers, source images, local notes and keys stay outside the report.
+| Term | Meaning |
+| --- | --- |
+| Policy | The written rules a decider follows. |
+| Decider | Anyone or anything that applies the policy: an AI model or a human labeler. |
+| Prompt optimization | Improving the written instructions an AI model reads, while the model stays the same. |
+| Fine-tuning | Retraining a model so its internal numbers change. RUSH does not do this. |
+| Active learning | Asking experts to label only the hardest cases, because those teach the most. |
+| Knowledge graph | The policy as linked rules that a model reads together and applies freely. |
+| Decision tree | The policy as yes or no questions asked in a fixed order. |
+| Golden set | Examples that experts have labeled yes or no. They are the ground truth. The current tests use public image sets that come with labels. |
+| Cold start | Starting a run from scratch: one simple question, no rules and nothing carried over from earlier runs. |
+| Judge | A low-cost AI model that looks at an image and gives a label. |
+| Panel | The three judges' answers combined by majority vote. |
+| Drafter | The stronger AI model that studies mistakes and writes one new rule at a time. |
+| Decisions API | A service that answers a yes or no question, or picks from a list of answers, with probabilities instead of text. |
+| Baseline | How off-the-shelf models score with one simple question and no rules. Every learned policy is compared with it. |
+| Recall | Of the items that should be flagged, the share that was caught. |
+| False positive rate (FPR) | Of the items that should not be flagged, the share that was flagged by mistake. |
+| Training images | The only images the drafter learns from. |
+| Validation images | Separate images that decide whether a change is kept. |
+| Fresh images | Images read only after learning has ended, to check that a gain holds. |
+| Benchmark | Images kept sealed for one last test. |
+| Gate | The check every change must pass before it is kept. |
 
-Both Decisions APIs answered one direct question more accurately than they followed the fixed tree. On GenAI images, lowering Luna’s direct cutoff from 50% to 12% increased recall from 74% to 99% and false positives from 0% to 13%. A cutoff selected for accuracy can therefore fail a safety requirement. On MNIST, Gemini identified 185 digits directly and 120 through the tree. Both benchmarks have been reused. Treat these as exploratory results.
+## For contributors
 
-## Round one: tree versus graph (18 to 21 December 2026)
+Read [HANDOFF.md](HANDOFF.md) for status and next steps, [AGENTS.md](AGENTS.md) for roles, the [technical reference](docs/TECHNICAL-REFERENCE.md) for how the system works, [experiment design](docs/RESEARCH.md) and [models and rate sources](docs/model-check.md). After an update to the running service, restart it and compare the public build ID with the server's `/api/build-id` response.
 
-- **Result so far.** One plain question per image, with no policy, scores as well as the round-one policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 156 to 157 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy. [The story](docs/tree-vs-graph-story.md) tells these tests as one argument, with figures, paired tests and the exact models.
-- **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md) explains how the system works now.
-- **Run a knowledge graph experiment.** The Run page starts the graph worker. Under **Custom settings → Recall and false positive rate**, set the permitted drop in recall and rise in false positive rate (FPR) separately. The default is three percentage points each, with a one-image floor. Legacy macro F1 can improve even when more legitimate content is flagged. In trust and safety, that can mean more wrongful removals. Cost and elapsed time are measured for future optimization. Benchmark scoring stays closed.
-- **Trace the evidence.** Prompt lab → Details → Traces explains each proposed change and its outcome. Results → Findings → December records distinguishes full trails, summaries and gaps. Tree and forest growth and one-off comparisons still have separate entry points.
+## Quickstart
+
+From this checkout, install the dependencies in an isolated environment. The first two CLI checks use the committed fixtures with no live model requests.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-5.5 --split dev_golden --limit 5 --plan-only
+RUSH_PORTABLE=1 .venv/bin/python scripts/run_bulk_labeling.py --area Generative_AI --models local/qwen3.8-27b,local/gemma-4-26b-a4b-qat --split dev_golden --limit 2 --batch-size 1 --plan-only
+.venv/bin/python scripts/rush_web_server.py --host 127.0.0.1 --port 8876
+```
+
+Runs made in another checkout reach the site with `scripts/publish_runs.py --source <path-to-runs-checkout> --target <path-to-site-checkout>`: it reports what it would copy (finished runs, their scoring runs, kept policy versions and finished sets of trees from `data/tree-forests/`; a simulated set is never copied), checks each text file for a home folder or a pattern from a local file, never overwrites, and copies only with `--apply`, writing a manifest that `--rollback` undoes. The site reads the new folders on the next request.
+
+The UI uses the RUSH HTTP server for run history, evaluation and labeling. The Allow paid calls control starts unchecked. Starting a live run can incur charges, even with local judges if a hosted drafter or critic is selected. Provider access, authorization and a verified local endpoint are separate from a successful dry run. No key is required to inspect About.
+
+Every run and every saved change needs a launch password. Set `RUSH_LAUNCH_CODE` in the server's environment or its `.env` file, at least 12 characters, and restart the server. The site asks for the password once and forgets it when the page closes. With no password set, runs and changes are off and reading still works. Never write the password in a tracked file, an issue or a chat.
 
 ## Website and demos
 
@@ -198,24 +244,6 @@ The Corrupt labels setting changes a seeded fraction of eligible references in m
 The July MNIST cascade run `20260706T042415-1b258772` recorded 387 correct decisions among 396 decisive majorities on 400 images. It escalated 142 images. The panel completed 1,920 of 2,000 attempted calls and logged $4.28 at the old rates. Preserve those ledger entries. The historical estimate may differ from the provider invoice. This result describes a digit demo, with no implication for production safety.
 
 The [September README](https://github.com/attdobi/RUSH/blob/51354e93ff3c15c3f27f5d10d51a3dc7bb9b2ba0/README.md) preserves the earlier research hypotheses, economics scenarios and rollout assumptions.
-
-## Quickstart
-
-From this checkout, install the dependencies in an isolated environment. The first two CLI checks use the committed fixtures with no live model requests.
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python scripts/run_bulk_labeling.py --area MNIST_Digits --models openai/gpt-5.5 --split dev_golden --limit 5 --plan-only
-RUSH_PORTABLE=1 .venv/bin/python scripts/run_bulk_labeling.py --area Generative_AI --models local/qwen3.8-27b,local/gemma-4-26b-a4b-qat --split dev_golden --limit 2 --batch-size 1 --plan-only
-.venv/bin/python scripts/rush_web_server.py --host 127.0.0.1 --port 8876
-```
-
-Runs made in another checkout reach the site with `scripts/publish_runs.py --source <path-to-runs-checkout> --target <path-to-site-checkout>`: it reports what it would copy (finished runs, their scoring runs, kept policy versions and finished sets of trees from `data/tree-forests/`; a simulated set is never copied), checks each text file for a home folder or a pattern from a local file, never overwrites, and copies only with `--apply`, writing a manifest that `--rollback` undoes. The site reads the new folders on the next request.
-
-The UI uses the RUSH HTTP server for run history, evaluation and labeling. The Allow paid calls control starts unchecked. Starting a live run can incur charges, even with local judges if a hosted drafter or critic is selected. Provider access, authorization and a verified local endpoint are separate from a successful dry run. No key is required to inspect About.
-
-Every run and every saved change needs a launch password. Set `RUSH_LAUNCH_CODE` in the server's environment or its `.env` file, at least 12 characters, and restart the server. The site asks for the password once and forgets it when the page closes. With no password set, runs and changes are off and reading still works. Never write the password in a tracked file, an issue or a chat.
 
 ## Models and prices
 
