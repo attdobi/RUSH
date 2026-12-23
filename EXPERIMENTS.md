@@ -285,6 +285,38 @@ All six rules by today's writers help (74 better, 21 worse together). With a cha
 
 **What we take from this.** A rule helps where the reader sees the evidence and weighs it wrongly, as with Sonnet here and with Haiku on the digit 8. It does not help where the reader does not see enough. There is a cheap test for it before any growth: does a cross-checked cutoff on the reader's own confidence gain anything? The new study follows from it. Sonnet learns, and the program itself tries rules about how sure the reader must be ([how](docs/graph-vs-tree-rule.md#photos-of-newer-generators)). All tests of this section cost about $45.
 
+### Two readers in one tree · 23 December 2026
+
+**Sonnet and Opus make mostly different mistakes on the newer photos.** Of the 1,000 trial photos Opus gets 41 wrong and Sonnet with its best cutoff 38, and only 12 are the same. So a tree that hears both should beat either. The [paper of March 2026](https://arxiv.org/html/2603.28508) gets its gain on AI images from such a tree over several weak readers. Everything here is arithmetic on answers that were there already.
+
+**On the trial photos,** trees over how sure each reader was that a photo is AI, right of 1,000, cross-checked by pair:
+
+| Readers | One question | Two levels | Three levels | Weighed together |
+| --- | ---: | ---: | ---: | ---: |
+| Sonnet | 961 | 961 | 961 | 962 |
+| Opus | 955 | 955 | 954 | 959 |
+| **Sonnet and Opus** | 948 | **971** | **972** | 973 |
+| Haiku in both orders, Sonnet and Opus | 948 | 971 | 971 | 972 |
+| All seven, with GPT-6.1 Terra and Luna | 952 | 970 | 969 | 972 |
+
+A third, cheaper reader adds nothing. The best of 35 variants on the same photos looks better than it is, so the next step used others.
+
+**On photos that had no part in it.** Opus answered the starting question once for the training and validation photos of `genai-pairs` ($17.29). The trees grew on the 1,200 training photos and all three of Sonnet's readings, and then read the 1,500 validation photos:
+
+| | Right of 1,500 | Recall | False alarms | Photos that need Opus | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sonnet, the simple question | 1,376 | 84.0% | 0.6% | 0% | $2.20 |
+| Opus, the simple question | 1,433 | 93.1% | 2.0% | 100% | $4.04 |
+| Sonnet, "at least 70% sure of its first answer?" | 1,442 | 94.6% | 2.3% | 0% | $2.20 |
+| **The same, then Opus where Sonnet is sure that a photo is real** | **1,452** | 97.6% | 4.0% | 52% | $4.28 |
+| Opus wherever Sonnet says "real", then the 70% question | 1,453 | 97.7% | 4.0% | 58% | $4.53 |
+
+- **The tree with both readers beats Opus alone** (38 better, 17 worse, p 0.007) for about the same price.
+- **The free question does most of it.** It brings 66 photos. Asking Opus as well brings 10 more for twice the price (26 better, 13 worse, p 0.053).
+- **Under the program's own strict checks** both questions are kept, the second one narrowly: 5 better and 0 worse on the training photos that check, 26 and 12 on validation (p 0.036). If a photo right is worth 50 answers of Opus, Opus is never asked.
+
+[A study](docs/graph-vs-tree-rule.md#photos-of-newer-generators-two-readers-in-one-tree) lets the program grow this tree and reads the final photos with it.
+
 ### The third round, digits · 23 December 2026
 
 `mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones, read once at the end. Haiku learned. $125.59 so far.
