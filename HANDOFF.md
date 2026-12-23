@@ -15,7 +15,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 3. [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md): every round-one run in one table, with its cost and result and whether the site shows it, and the ten lessons.
 4. [docs/RESULTS-2026-12-22.md](docs/RESULTS-2026-12-22.md): what the 20 to 22 December studies found, pooled in one report. Then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one in detail.
 5. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md): how the system works now, checked against the code. [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) and [docs/TECHNICAL-REPORT.md](docs/TECHNICAL-REPORT.md) are the historical versions.
-6. Two notes that are only on open pull requests, not on `main`. [The tree versus graph story](https://github.com/attdobi/RUSH/blob/claude/project-thread-8i5h30/docs/tree-vs-graph-story.md) (PR 16) tells the round-one tests as one argument, with figures. [The impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
+6. [The tree versus graph story](docs/tree-vs-graph-story.md) tells the round-one tests as one argument, with figures and paired tests. One note is only on an open pull request, not on `main`: [the impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm and `HANDOFF-ui-design-system.md` for the site.
 
 ## AI photos and digits, two separate growth studies · 22 and 23 December 2026
@@ -252,7 +252,7 @@ Start new work from the latest `main`. Preserve other branches. A merge and a si
 - With the full source images on disk, set `RUSH_PORTABLE=1`, or the committed GenAI split plan fails to load. Point `RUSH_DB_URL` at a scratch database for test runs.
 - Current commands are in the [technical reference](docs/TECHNICAL-REFERENCE.md#11-run-and-verify). Round-one commands are in `docs/runbook-tree-vs-graph.md` (graph and tree arms, Decisions read-outs) and `docs/zero-shot-baseline.md` (plain question). `scripts/run_tree_forest.py` and `scripts/run_tree_experiment.py --mode boost` describe their own options. For an offline check of the three-judge settings, run `python -m pytest -q tests/test_study_schedule.py tests/test_experiment_batching.py tests/test_provider_image_batches.py`. The hosted GenAI study menu owns the fixed panel, frozen split and launch settings. Avoid the old benchmark commands during development.
 
-- The GenAI seed tree (`data/seed-trees/Generative_AI.v0.1.tree.json`) is not committed. Build it from the v0.1 bundle with `scripts/compile_policy_tree.py`. The MNIST plain-question seed tree and its 500/1,000/200 split plan are on PR 16.
+- The GenAI seed tree (`data/seed-trees/Generative_AI.v0.1.tree.json`) is not committed. Build it from the v0.1 bundle with `scripts/compile_policy_tree.py`. The MNIST plain-question seed tree (`data/seed-trees/MNIST_Digits.direct-question.tree.json`) and its 500/1,000/200 split plan (`data/split-plans/MNIST_Digits.seed42.fit500.gate1000.val200.json`) are committed.
 - **No paid experiment is running at handoff.** Do not restart an interrupted job automatically. Use the approved budget and the web launcher for learning runs. Validation-only comparisons use the same worker directly to keep training disabled. Keep keys in the environment.
 
 ## Standing decisions (set by the project owner)
@@ -574,14 +574,38 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **Judge passes of a final reading** are left out of all lists and files until that reading is complete, like the images (`study_images.is_closed_run`). Stored run files leave the server without the folders of the host.
 - **Cancel** gives a study a minute, not five seconds, so that it can wait for its drafter and close its record.
 - **Live** since 23 December 2026, 01:02 UTC, code `091c15a`, and on `main` (PR 46). Both studies started two minutes later on that build. Don't restart the site or put another build live before they are done.
-- **Next, on the same branch, not live:** every start that spends money asks the day's limit first, a single run as much as a study. The step of a study whose worker was killed reads as stopped, with its cost and its run. The Run page lists the study that ran last first. While an experiment runs, the Prompt lab links to its steps and cost, not to a result. A graph or tree whose run was stopped says so. The live build says "learned nothing" for it, which is wrong. A new baseline at the start of a growth study becomes the number to beat as soon as its own steps are done, not at the end of the study. Every stored text file of a run leaves the server without the folders of the host.
-- **Also next, not live:** the Traces page opens on the iterations of the run, also when it has kept nothing, with one sentence above them in place of the question and its scores. A step that only reads a new baseline says so and names no iteration.
-- **Also next, not live:** the numbers to beat are the two that `docs/graph-vs-tree-rule.md` names, no longer the vote of the three judges: the learning model's own score with the simple question, and the area's best model with it. `GET /api/studies` names each study's `learner` (from `--primary` of its final step), and `rushStudyFormat.toBeat` picks the numbers for Overview, Results and Prompt lab. An area can have several studies that differ in the learner. Then each result stands under its learner's name, and a learner that is also the best model has one number. The vote stays in the tables.
+- **Live since the release of 04:19 UTC on 23 December (`87472c4`):** every start that spends money asks the day's limit first, a single run as much as a study. The step of a study whose worker was killed reads as stopped, with its cost and its run. The Run page lists the study that ran last first. While an experiment runs, the Prompt lab links to its steps and cost, not to a result. A graph or tree whose run was stopped says so. The live build says "learned nothing" for it, which is wrong. A new baseline at the start of a growth study becomes the number to beat as soon as its own steps are done, not at the end of the study. Every stored text file of a run leaves the server without the folders of the host.
+- **In the same release:** the Traces page opens on the iterations of the run, also when it has kept nothing, with one sentence above them in place of the question and its scores. A step that only reads a new baseline says so and names no iteration.
+- **In the same release:** the numbers to beat are the two that `docs/graph-vs-tree-rule.md` names, no longer the vote of the three judges: the learning model's own score with the simple question, and the area's best model with it. `GET /api/studies` names each study's `learner` (from `--primary` of its final step), and `rushStudyFormat.toBeat` picks the numbers for Overview, Results and Prompt lab. An area can have several studies that differ in the learner. Then each result stands under its learner's name, and a learner that is also the best model has one number. The vote stays in the tables.
 - **Not seen yet:** a finished record of either study. The pages were checked on rehearsal records with made-up answers.
+
+### 23 December 2026 · A night stage for the graph, the tree and a growing run
+
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Built and tested, not live yet. The owner asked for a livelier graph and left the choice of look to us.
+
+- `web/graph-glow.js` paints on one canvas behind each drawing, and `web/graph-glow.css` holds the stage and its colours, the same in both page themes. `policy-graph.js` and `tree-view.js` call it after each draw. Without the file, or with less motion asked for on the device, the drawings stand still and lose nothing.
+- **Graph:** lights travel along the links from the main question outward. A rule that the run added glows, a rule that it reworded has a ring, and the legend counts both. The marks come from the same records as the growth steps (`learnedSoFar` in `policy-graph.js`), so they follow the version on screen.
+- **Tree:** each light takes one branch after another down to an answer. Where the run counted its training answers, a branch gets as many lights as its share. The lights are not images. With a path selected, they take only that path.
+- **A growing run** (`web/growth-map.js`) reads the second round's `pool`: every draft of the twelve writers is a dot, bigger the better it did when it was tried out (`trial.net` of a rule, `gain` of a question), and the best ones stand next to the question. A kept draft stands at the iteration that kept it. A question that `waits` is in the tree already and counts as kept once a question below it is accepted. Checked against the real records of the two studies of 23 December. While a run grows, this drawing stays above the graph or tree that it has so far. The tree API now passes `pool` on.
+- A tree that leans to one side now runs from top to bottom also on a phone, so the photo tree fits. It asks the real width of the tree, not the number of its ends.
+- Labels in the graph no longer cover a node, and stay outside a node's ring.
+- The Run page lists the small paid side tests that prepared the second round (`web/side-tests.json`, $28.86, by model and agent). They ran outside the site's job registry, so the day's count leaves them out, and the page says so.
+- On a phone, the examples in Prompt lab scrolled sideways while a study ran: the link to the newest run stayed on one line. It wraps now. The digit tree's line says 9 questions, because one of its 10 boxes repeats a question.
+- Checked in Chromium only. Safari was not available here, so avoid SVG filters and paints named in style sheets, which it handles badly.
+
+### 23 December 2026 · A run is drawn from its first minute
+
+Claude (cloud thread "Check and polish RUSH website"). Built after `87472c4`, goes live with the night stage above.
+
+- `web/growth-map.js` draws a current run that has kept nothing: the question, one direction per iteration, one dot per draft. It reads `cycles[k].draft_screen.screens` for a graph and `cycles[k].splits[].candidates` for a tree. A dot counts as kept only when its iteration or split was accepted. `web/lab-experiments.js` shows it above the question and the scores, and reads the record again when an iteration is done.
+- A tree that has not started shows its question alone. A run stopped after it kept rules shows them as solid dots.
+- Tested with 24 drafts a step, on a phone and on a desktop.
+- `ruleWords` in `web/audit.js` now also words the training check on images the writer was not shown.
+- The pages take the learner's name from the study record (`learner`, else the model that answered the training images), no longer from the study's present definition. A study can get another learner later, and its old records then carried the wrong name.
 
 ### 23 December 2026 · Prompt lab opens on the full graph and tree again
 
-Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Built, not live.
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Live since 23 December 2026, 04:19 UTC, build `20261223-0419-4efd`, code `87472c4`.
 
 - **The rule.** The graph and the tree are the core of the site and the demo. Never remove, hide or replace a drawing without before and after pictures and the owner's yes. The release of 23 December put a text card in their place while a run had learned nothing. That was a mistake.
 - **What it opens on.** `LAB_EXAMPLES` in `web/demos.js` names one graph, run and tree per dataset, picked by hand as the fullest: GenAI `v5.3` and `texp-20261220T043111-6391ea`, MNIST `v7.3` and `fexp-mnist5-20261220T234013`. An address without a run (`?demo=genai#lab`) becomes `&example=1`, which counts as the archive. `&now=1`, `&run=` and `&tree=` open a current run. A newer run takes the place of an example only by an edit here, after the owner has seen both.
@@ -589,6 +613,16 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **Out of the pickers:** the one-question digit preview (deleted), the one-node graph `v0.0` in the archive, and the trees of the first growth study (at most one question). Results still links to each of those trees, and the exact address still opens it.
 - **On a phone** the graph has its Play button beside the versions.
 - **Left:** a current run drawn from its first minute, with dropped drafts faded and their reason on tap. A livelier graph. A plan to simplify the pickers and tabs. Each needs pictures and the owner's yes first.
+
+### 23 December 2026 · The tree versus graph story, checked and brought to main
+
+Claude thread "Set up tree versus graph experiment", branch `claude/project-thread-8i5h30`, PR 16. Documents, figures, one start tree, one split plan and two offline scripts. No paid calls, and nothing on the site changes.
+
+- **New on `main` with this change:** [the story](docs/tree-vs-graph-story.md) of round one as one argument, its two figures (`scripts/plot_tree_vs_graph.py`), the table behind them ([`tree-vs-graph.comparison.json`](docs/data/tree-vs-graph.comparison.json)) and 57 [paired tests](docs/data/paired-tests.md) (`scripts/paired_rows.py`, needs the run folders).
+- **Checked** against the run records on the RUSH machine. 23 corrections, listed in [HANDOFF-decision-trees.md](docs/ai-handoff/HANDOFF-decision-trees.md). Chapter 5, the models, the methodology and the figures were checked by one session only.
+- **Corrected in the older documents too:** the best GenAI tree scored 156 to 157 of 200, not 157 to 158. A Decisions API walks a tree for $0.07 to $0.16 per 1,000 images, not $0.14 to $0.16. The one graph edit that round one kept lowered each reader a little on the benchmark (173 to 170 and 150 to 146). No conclusion changes.
+- **Kept from `main`** where both had a version: the plain-question page and its runner, the Decisions client and the report on a tree's cutoff.
+- **Left.** The story ends before the growth studies of 22 December. When they are done, their result is its next chapter.
 
 ### 22 December 2026 · Both studies started, digits stopped and fixed
 

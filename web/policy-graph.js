@@ -872,6 +872,8 @@
     if (payload.version) versionMemo.set(memoKey(payload.version), { nodes: nodeIds, links: linkKeys });
     let grown = payload.version ? growth.get(payload.version) || null : null;
     if (grown && grown.area && grown.area !== policyGraphArea()) grown = null;
+    const learned = learnedSoFar(payload.version);
+    nodes.forEach(node => { node.learned = learned.added.has(node.id) ? 'added' : learned.edited.has(node.id) ? 'edited' : ''; });
     nodes.forEach(node => {
       node.grown = grown ? (grown.added.has(node.id) ? 'added' : grown.edited.has(node.id) ? 'edited' : '') : '';
     });
@@ -1076,7 +1078,8 @@
         const sin = node.id === rootId ? 1 : Math.sin(at.angle);
         const w = node.labelWidth + (node.plate ? 14 : 0);
         const h = node.labelHeight + (node.plate ? 8 : 0);
-        const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + (node.plate ? 8 : 6);
+        // A node with a ring around it keeps its label outside the ring.
+        const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + (node.plate ? 8 : 6) + (node.grown || node.learned === 'edited' ? 4 : 0);
         // Beside the node: level with it, or raised or lowered so only one corner meets it.
         const side = (dir, drop = 0) => ({
           anchor: dir > 0 ? 'start' : 'end',
@@ -1108,7 +1111,8 @@
             const px = Math.max(box.x0, Math.min(other.x, box.x1));
             const py = Math.max(box.y0, Math.min(other.y, box.y1));
             const gap2 = (px - other.x) ** 2 + (py - other.y) ** 2;
-            if (gap2 < (other.r + 5) ** 2) cost += 30;
+            if (gap2 < other.r ** 2) cost += 75;
+            else if (gap2 < (other.r + 5) ** 2) cost += 30;
             else if (gap2 < (other.r + 14) ** 2) cost += 4;
           });
           chosen.forEach((pick, id) => {
@@ -1475,7 +1479,7 @@
     const filtered = v.hiddenKinds.size || v.hiddenLinks.size || v.newOnly;
     const small = isLearned(payload);
     v.wrap.classList.toggle('is-small', small);
-    const legend = small ? growthLegend(model) : `${growthLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
+    const legend = small ? growthLegend(model) : `${growthLegend(model)}${learnedLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
       ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}
       ${filtered ? '<button type="button" class="policy-legend-reset" data-legend-reset>Show everything</button>' : ''}`;
     if (v.legendHtml !== legend) {
@@ -1500,6 +1504,13 @@
     return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Iteration ${esc(g.k)}</span>${parts}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the images, votes, edit and checks behind this change">Trace this change \u2192</button></div>`;
   }
 
+  function learnedLegend(model) {
+    const count = kind => model.nodes.filter(node => node.learned === kind).length;
+    const item = (kind, text) => (count(kind) ? `<span class="policy-legend-item is-learned is-learned-${kind}"><i aria-hidden="true"></i>${count(kind)} ${text}</span>` : '');
+    const parts = item('added', 'learned by the run') + item('edited', 'reworded by the run');
+    return parts && `<div class="policy-legend-group">${parts}</div>`;
+  }
+
   function setGrowth(map, path = null) {
     growth = map instanceof Map ? map : new Map();
     lineage = path && Array.isArray(path.versions) && path.versions.length ? path : null;
@@ -1512,6 +1523,18 @@
     if (!lineage || lineage.area !== policyGraphArea()) return null;
     const list = lineage.versions.filter(v => availableVersions.includes(v));
     return list.length && list.includes(version) ? { ...lineage, versions: list } : null;
+  }
+
+  // Every rule that the run added or reworded on its way to a version. Empty when no run made it.
+  function learnedSoFar(version) {
+    const added = new Set(), edited = new Set(), path = lineageFor(version)?.versions || [];
+    path.slice(0, path.indexOf(version) + 1).forEach(step => {
+      const change = growth.get(step);
+      if (!change || (change.area && change.area !== policyGraphArea())) return;
+      change.added.forEach(id => added.add(id));
+      change.edited.forEach(id => { if (!added.has(id)) edited.add(id); });
+    });
+    return { added, edited };
   }
 
   function playList() {
@@ -1588,6 +1611,8 @@
     if (moving) nodeEnter.attr('opacity', 0);
     nodeEnter.append('circle').attr('class', 'policy-node-hit');
     const bodyEnter = nodeEnter.append('g').attr('class', 'policy-node-body');
+    bodyEnter.append('circle').attr('class', 'policy-node-glow');
+    bodyEnter.append('circle').attr('class', 'policy-node-learned');
     bodyEnter.append('circle').attr('class', 'policy-node-grow');
     bodyEnter.append('circle').attr('class', 'policy-node-halo');
     bodyEnter.append('circle').attr('class', 'policy-node-focus');
@@ -1636,7 +1661,7 @@
     }
 
     const allNodes = nodeEnter.merge(node)
-      .attr('class', d => `policy-node kind-${d.kind}${d.isNew ? ' is-new' : ''}${d.grown ? ` is-grown-${d.grown}` : ''}${d.inside ? ' has-key' : ''}${d.plate ? ' has-plate' : ''}`)
+      .attr('class', d => `policy-node kind-${d.kind}${d.isNew ? ' is-new' : ''}${d.grown ? ` is-grown-${d.grown}` : ''}${d.learned ? ` is-learned-${d.learned}` : ''}${d.inside ? ' has-key' : ''}${d.plate ? ' has-plate' : ''}`)
       .attr('aria-label', d => nodeAria(d, model))
       .style('--pg-delay', d => `${Math.round(Math.min(1, Math.hypot(d.x - layout.cx, d.y - layout.cy) / layout.far) * 520)}ms`);
     allNodes.each(function(d) {
@@ -1644,6 +1669,8 @@
       const reach = d.r * (d.kind === 'boundary' ? 1.3 : 1);
       group.select('.policy-node-hit').attr('r', Math.max(22, reach + 6));
       group.select('.policy-node-halo').attr('r', reach + 9);
+      group.select('.policy-node-glow').attr('r', reach * (d.learned === 'added' ? 2.7 : 2.1));
+      group.select('.policy-node-learned').attr('r', d.learned === 'edited' && !d.grown ? reach + 6 : 0);
       group.select('.policy-node-grow').attr('r', d.grown ? reach + 6 : 0);
       group.select('.policy-node-focus').attr('r', reach + 5);
       group.select('.policy-node-shape').attr('d', shapePath(d.kind, d.r));
@@ -1673,6 +1700,7 @@
     v.last = new Map(model.nodes.map(d => [d.id, { x: d.x, y: d.y }]));
     hook('drawn', v);
     paintState();
+    window.rushGraphGlow?.drawn(v, { moving });
 
     const pulse = model.nodes.map(d => d.id).filter(id => pendingPulseNodeIds.has(id));
     if (pulse.length) {
@@ -1691,6 +1719,7 @@
       .interrupt('layout')
       .attr('d', d => { d.d = linkPath(d, byId.get(d.sourceId), byId.get(d.targetId), v.layout); return d.d; });
     hook('linksMoved');
+    window.rushGraphGlow?.moved();
   }
 
   // ---- selection, hover and keyboard ----------------------------------------

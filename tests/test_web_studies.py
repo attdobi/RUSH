@@ -186,6 +186,17 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
 
 
+def test_a_record_says_who_learned_whatever_its_study_says_now():
+    row = dict(role="judge", model_id="openai/gpt-6-luna-low")
+    step = lambda *rows: dict(kind="judges", area="Generative_AI", spend=dict(rows=list(rows)) if rows else None)
+    record = lambda **more: {"study": "genai-growth-2", "steps": [step(row)], **more}
+    assert studies._who_learned(record()) == "openai/gpt-6-luna-low"
+    assert studies._who_learned(record(learner="anthropic/claude-haiku-5-5-low")) == "anthropic/claude-haiku-5-5-low"
+    planned = next(studies._learner(s) for s in studies.definitions() if s["id"] == "genai-growth-2")
+    assert studies._who_learned(record(steps=[step()])) == planned
+    assert studies._who_learned(record(study="gone", steps=[step()])) is None
+
+
 def test_a_study_whose_worker_is_alive_reads_as_running(web_server, plans, tmp_path):  # noqa: F811
     _record(tmp_path, 1, status="running", stop_reason=None)
     (tmp_path / "data/runs/_jobs/job-1.json").write_text(json.dumps(dict(job_id="job-1", kind="study", study="baseline", pid=os.getpid())))
@@ -214,7 +225,7 @@ def test_a_running_growth_step_says_how_far_it_is(web_server, plans, tmp_path, m
     run("texp-20261222T211100-aaaaaa", "MNIST_Digits", 9)       # Started before this step.
     assert progress() is None
     run("texp-20261222T211201-bbbbbb", "MNIST_Digits", 7, current_tree={"max_depth": 2}, grown_tree={"max_depth": 5})
-    assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "of": 20, "depth": 2, "learned": []}
+    assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "tries": 0, "of": 20, "depth": 2, "learned": []}
     # Steps can run at once, so a study may name each one's run.
     run("texp-20261222T211202-cccccc", "MNIST_Digits", 3)
     # The first question is given, not learned. One that helps in several branches is one question.

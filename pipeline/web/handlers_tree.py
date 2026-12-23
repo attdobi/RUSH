@@ -49,7 +49,7 @@ _STATE_FIELDS = (
     "schema", "experiment_id", "area", "policy_kind", "status", "phase", "dry_run",
     "seed", "k_max", "batch_n", "epsilon", "gate_mode", "judge_models", "drafter_model",
     "started_at", "growth_finished_at", "finished_at", "updated_at", "wall_s",
-    "base_tree", "current_tree", "grown_tree", "growth_stopped", "n_accepted", "cost_usd_total", "ledger_total",
+    "base_tree", "current_tree", "grown_tree", "growth_stopped", "pool", "n_accepted", "cost_usd_total", "ledger_total",
     "summary", "benchmark", "flip_rate",
 )
 _CONFIG_FIELDS = (

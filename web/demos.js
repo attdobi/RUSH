@@ -164,7 +164,7 @@ const LAB_EXAMPLES = {
     tree: '4 questions from an AI draft, 2 learned by the run.' } },
   mnist: { graph: 'v7.3', run: 'exp-20260707T232538-8b0f8f', tree: 'fexp-mnist5-20261220T234013', made: {
     graph: '10 rules from an AI draft; the run added 3 and reworded 2.',
-    tree: '10 questions, all learned: 5 trees, merged by a model.' } }
+    tree: '9 questions, all learned, one asked in two places: 5 trees, merged by a model.' } }
 };
 const isLabHash = (hash) => /^#(lab|policy-tree|policy-graph|prompt-lab)(-|$)/.test(hash || '');
 window.rushFullest = LAB_EXAMPLES[window.RUSH_ACTIVE_DEMO] || null;

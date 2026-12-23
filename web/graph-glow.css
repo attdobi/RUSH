@@ -1,0 +1,82 @@
+/* The stage of the policy graph and of the decision tree: a night sky in both themes, so that nodes, links
+   and what a run learned stand out. Loaded after explorer.css and tree.css. graph-glow.js paints the lights
+   and names the paints of the graph's nodes. */
+#policyEvolution #policyGraphSvgWrap .policy-graph-canvas,
+#policy-tree .tv-layout .tv-canvas, .lab-growth .gm-stage {
+  --text:#f4f2ff;--muted:#b3b0d0;--panel:#1b1b38;--panel-2:#23234a;--line:#34345c;--edge:#4a4a7a;--hover:#2a2a52;--tint:transparent;
+  --nav-ink:#b3a6ff;--good-ink:#46e6bb;--warm-ink:#ffb866;--pg-canvas:#0c0d1e;--hairline:transparent;
+  --pg-root:#978fff;--pg-positive:#36dfb2;--pg-boundary:#ffb057;--pg-exception:#c790ff;--pg-negative:#ff7596;--pg-provenance:#57c6ff;--pg-other:#b3b0d0;
+  --green:#36dfb2;--gold:#ffb057;--red:#ff7596;--blue:#978fff;--purple:#c790ff;
+  isolation:isolate;border-color:#2a2a50;color:var(--text);
+  background:
+    radial-gradient(42% 38% at 50% 48%,rgba(112,86,255,.42),transparent 100%),
+    radial-gradient(52% 44% at 8% 6%,rgba(32,196,164,.2),transparent 100%),
+    radial-gradient(54% 48% at 96% 98%,rgba(234,75,139,.22),transparent 100%),
+    radial-gradient(circle,rgba(255,255,255,.13) .8px,transparent 1.3px) 0 0/26px 26px,
+    #0b0c1b;
+}
+
+/* The keys and cards beside the drawings name the same colours. */
+#policyEvolution .policy-graph-block {--pg-root:#6a58f2}
+html[data-theme="dark"] #policyEvolution .policy-graph-block {--pg-root:#978fff}
+#policy-tree {--tv-question:#6a58f2}
+html[data-theme="dark"] #policy-tree {--tv-question:#978fff}
+
+/* The tree. A question is a violet card, an answer a green one. */
+#policy-tree .tv-layout .tv-canvas {--tv-canvas:#10112a;--tv-question:#978fff;--tv-leaf:#36dfb2;--on-action:#14132c;--grid-dot:transparent}
+#policy-tree .tv-canvas > :is(.graph-glow,#tvSvg) {grid-area:1/1}
+#policy-tree .tv-canvas > .graph-glow {display:block;pointer-events:none}
+#policy-tree #tvSvg {position:relative;z-index:1}
+#policy-tree #tvSvg .tv-node-shape {fill:color-mix(in srgb,var(--tv-question) 46%,#15153a);stroke:color-mix(in srgb,var(--tv-question) 82%,#fff)}
+#policy-tree #tvSvg .kind-leaf .tv-node-shape {fill:color-mix(in srgb,var(--tv-leaf) 40%,#0d1f2b);stroke:color-mix(in srgb,var(--tv-leaf) 88%,#fff)}
+#policy-tree #tvSvg .tv-node.has-rule:not(.tone-solo) .tv-node-shape {fill:color-mix(in srgb,var(--tone) 44%,#15153a);stroke:color-mix(in srgb,var(--tone) 82%,#fff)}
+#policy-tree #tvSvg .tv-node.is-waiting .tv-node-shape {fill:#15153a}
+#policy-tree #tvSvg .tv-node.is-selected .tv-node-shape {stroke:#fff}
+#policy-tree #tvSvg .tv-node-text {fill:#fff}
+
+/* A run while it grows: every draft is a small star, and what it keeps shines. */
+.lab-growth .gm-dot {fill:rgba(190,184,240,.34);stroke:rgba(214,209,255,.5)}
+.lab-growth .gm-dot.is-passed {fill:#8f5c1c;stroke:var(--gold)}
+.lab-growth .gm-dot.is-kept {fill:#1fb58e;stroke:#c9fff0}
+.lab-growth .gm-dot:is(.is-picked,:focus-visible) {stroke:#fff}
+.lab-growth .gm-root {fill:#6555ee;stroke:#c3bdff}
+.lab-growth .gm-root-glow {fill:rgba(120,100,255,.26)}
+.lab-growth .gm-tick.is-now {stroke:#fff}
+
+#policyGraphSvgWrap .graph-glow {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#policyGraphSvgWrap #policyGraphSvg {position:relative;z-index:1}
+#policyGraphSvgWrap[data-graph-mode=explore] .graph-glow {display:none}
+
+/* Colour names on the page above are for a light ground, so the picture names its own. */
+#policyGraphSvgWrap #policyGraphSvg .kind-root {--node-color:var(--pg-root)}
+#policyGraphSvgWrap #policyGraphSvg .kind-positive {--node-color:var(--pg-positive)}
+#policyGraphSvgWrap #policyGraphSvg .kind-boundary {--node-color:var(--pg-boundary)}
+#policyGraphSvgWrap #policyGraphSvg .kind-exception {--node-color:var(--pg-exception)}
+#policyGraphSvgWrap #policyGraphSvg .kind-negative {--node-color:var(--pg-negative)}
+#policyGraphSvgWrap #policyGraphSvg .kind-provenance {--node-color:var(--pg-provenance)}
+
+#policyGraphSvgWrap #policyGraphSvg .policy-ring {stroke:rgba(179,166,255,.26);stroke-dasharray:1 7;stroke-linecap:round}
+#policyGraphSvgWrap #policyGraphSvg .policy-node .policy-node-glow {stroke:none;pointer-events:none}
+#policyGraphSvgWrap #policyGraphSvg .policy-node-shape {stroke:color-mix(in srgb,var(--node-color) 70%,#fff);stroke-width:1.4}
+#policyGraphSvgWrap #policyGraphSvg .policy-node :is(.policy-map-id,.policy-node-core) {fill:#fff}
+#policyGraphSvgWrap #policyGraphSvg .policy-node .policy-map-id {paint-order:stroke;stroke:rgba(10,8,34,.55);stroke-width:2.6px}
+#policyGraphSvgWrap #policyGraphSvg .policy-node .policy-label-plate {fill:rgba(20,20,46,.88);stroke:#40406e}
+#policyGraphSvgWrap #policyGraphSvg .policy-node:is(.selected,.is-lit,.search-hit) .policy-node-shape {stroke:#fff;stroke-width:3}
+#policyGraphSvgWrap #policyGraphSvg .policy-node.selected .policy-node-halo {fill:none;stroke:#fff;stroke-width:1.5;opacity:.75;filter:none}
+#policyGraphSvgWrap #policyGraphSvg .policy-node:not(.selected) .policy-node-halo {opacity:0}
+#policyGraphSvgWrap #policyGraphSvg .policy-link:not(.trace,.hover-trace,.on-path,.is-new) {stroke:color-mix(in srgb,var(--link-color) 46%,transparent)}
+#policyGraphSvgWrap #policyGraphSvg .policy-link.root-link {--link-color:#a7a0d8}
+
+/* What the run learned: a rule it added glows, a rule it reworded has a ring. */
+#policyGraphSvgWrap #policyGraphSvg .policy-node .policy-node-learned {fill:none;stroke:#b9a8ff;stroke-width:2;pointer-events:none}
+#policyGraphSvgWrap #policyGraphSvg .is-learned-added .policy-node-shape {stroke:#fff;stroke-width:2.4}
+#policyGraphSvgWrap .policy-legend-item.is-learned i {flex:none;width:13px;height:13px;margin:0 2px;border-radius:50%;border:2px solid #8f74ff}
+#policyGraphSvgWrap .policy-legend-item.is-learned-added i {background:#8f74ff;box-shadow:0 0 0 3px color-mix(in srgb,#8f74ff 30%,transparent)}
+
+@media (max-width:600px) {
+  #policyGraphSvgWrap #policyGraphSvg:not(.has-hover,.has-path) .policy-link:not(.trace,.ancestor-edge,.descendant-edge,.is-new,.is-filtered,.is-faded,.dimmed) {opacity:.7}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #policyGraphSvgWrap #policyGraphSvg .is-learned-added .policy-node-glow {animation:glow-learned 3.2s ease-in-out infinite}
+}
+@keyframes glow-learned {50% {opacity:.6}}
