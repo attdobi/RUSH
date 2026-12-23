@@ -108,7 +108,7 @@ The graph drafter receives up to ten misaligned training examples and five corre
 
 **Images per API request.** Hosted graph studies use ten images per judge request. A training batch may span several requests. Rechecks preserve the original groups. The [fixed-policy comparison](docs/image-batching.md) found that twenty cost 22% less but the majority caught fewer AI images in both rounds.
 
-**Picture size.** An MNIST digit is one single token for Haiku and for Luna. Haiku needs it enlarged, Luna does not. [Tokens and test results for every model](docs/image-size.md), and what to check before adding one.
+**Picture size.** An MNIST digit has 28 x 28 pixels, which is one single token for some models. Every model gets it at 280 x 280, a fixed rule for all our MNIST work. [Why, and what it does to each model](docs/image-size.md).
 
 ### The gate: recall and FPR, not F1
 

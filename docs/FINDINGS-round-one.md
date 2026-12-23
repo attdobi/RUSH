@@ -119,7 +119,7 @@ Haiku wrote the label "violative" on 4 images, which RUSH refuses (the ranges co
 - v0.1 graph on the 200 benchmark digits: Luna 194, Gemini 185, both agreeing 180 (20 ties, all of which one judge had right). The two-judge tie rule loses to Luna alone.
 - Two graph runs (`exp-20261220T182042-03c0a1`, $0.79; `exp-20261220T184803-5751ee`, $1.55): the first made no edit (training batches of 20 held 0 or 1 error, and the drafter got the GenAI advice), the second drafted two real edits that passed the screen, and the gate kept neither (1 good and 0 bad flips after re-asks, then 0 and 1).
 - With two judges every disagreement on ten classes is a tie, and one wrong digit moves macro FPR by about 0.001, so the 0.03 FPR tolerance cannot bind: on MNIST the gate is in effect accuracy plus the flip check.
-- The judges read the digits at their native 28 pixels. Since 23 December Haiku gets them at 224, because 28 was [too small for it](../EXPERIMENTS.md#digit-size-test--22-december-2026). Luna reads the native size better.
+- The judges read the digits at their native 28 pixels. Since 23 December every model gets them at 280, because 28 was [too small for some](image-size.md). Luna as a judge reads the native size better.
 
 ## Local models
 

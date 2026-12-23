@@ -23,7 +23,7 @@ Single rates are from the first reading.
 - **There is something to learn for Luna.** It got 87 photos wrong both times, 72 of them AI images it missed. The three-judge majority got 40 wrong both times.
 - **Two photos have no Gemini answer.** Google refuses them. They count as wrong for Gemini.
 - **The Decisions models read the digits with other words,** "Which handwritten digit, 0 to 9, does the image show?".
-- **Haiku read the digits at 28 pixels here,** alone and in the panel. It now gets them at 224 ([why](docs/image-size.md)).
+- **All models read the digits at 28 pixels here.** They now get them at 280 ([why](docs/image-size.md)).
 
 **The digits were read again on 23 December,** as the first step of the digits study: the same 1,000 digits, Haiku with enlarged digits, and the Decisions models with the judges' own question. Compare later digit runs with these numbers. Cost $1.03.
 
@@ -55,11 +55,31 @@ These are validation images, so later runs will choose rules on them. They are n
 
 The kept digit rule: "Favor 8 when a lower loop meets an upper stroke that folds back into a second lobe at a pinched or crossed waist, even if one lobe is open, angular or filled with ink. Do not apply this when a single rising stem extends above the lower loop without folding back into a lobe."
 
-**Second round, `genai-growth-2` and `mnist-growth-2`.** Haiku learns in both areas, from 5,760 training and 5,000 validation images, with twelve writers at a time ([the loop](docs/graph-vs-tree-rule.md#how-both-arms-grow)). Built on 23 December. It starts as soon as the accounts at Anthropic and OpenAI have credit again. The results will stand here.
+### The second round · 23 December 2026
+
+`genai-growth-2` and `mnist-growth-2`. Haiku learned in both areas, from 5,760 training and 5,000 validation images, with twelve writers at a time. Both grew from 04:37 to 05:25 UTC. We stopped them before their final reading, because their records showed [what held growth back](docs/graph-vs-tree-rule.md#the-second-loop). No final image was read. All numbers are from validation.
+
+| | AI photos | Digits, at 224 pixels |
+| --- | --- | --- |
+| Simple question, three readings | 4,820, 4,829 and 4,829 of 5,000 right. Recall 97.8% to 98.0%, false alarms 4.7% to 5.0% | 4,661, 4,672 and 4,659 of 5,000 right |
+| Graph | **One rule kept** of 60 drafts. Right answers 4,828 to 4,854, false alarms 4.9% to 3.9%, recall 98.0% to 98.1% | **One rule kept** of 48 drafts. Right answers 4,676 to 4,718 |
+| Its changes | 65 better, 38 worse (p < 0.001) | To or from an 8: 64 better, 25 worse (p < 0.001) |
+| Tree | Nothing kept, after 144 questions and 34 checks | **Three questions kept as one change,** depth 3 below one of ten answers, after 78 checks. Right answers 4,661 to 4,681: 41 better, 21 worse |
+| Records | `study-20261223T043749-54c257` | `study-20261223T043742-d8b529` |
+| Cost of graph and tree | $22.10 and $25.65 | $6.96 and $7.71 |
+
+The records missed what the tree's writers cost, about $19 for photos and $3 for digits (fixed in `0b29a06`).
+
+- **The photo rule** speaks for a real photo when a close portrait shows matching reflections in both eyes and the skin differs a little from side to side.
+- **The digit rule:** "Favor 8 when the stroke rounds the bottom and returns toward the waist along a distinct second side, even if the lower loop is narrow, slanted or filled in, or the upper loop is open. Keep 9 when a single descending stroke ends freely, even if it hooks left."
+- **The digit tree's questions,** asked one below the other of digits that were read as 9: does the stroke below the middle end in a single free tip? If not, is there a closed loop in the lower half? If so, is there a second patch of dark background, completely enclosed, below the upper loop? Then it is an 8.
+- **The photo tree lost its best question to a reading fault.** 37 of 55 answers that counted as worse were photos that Haiku had left out. Without them the question about small marks on the skin was 41 better and 18 worse (p 0.002).
+
+**Third round, `genai-growth-3` and `mnist-growth-3`,** with those faults fixed, digits at 280 pixels and 20,000 of them to learn from. The digits run since 05:44 UTC. The results will stand here.
 
 ## Digit size test · 22 December 2026
 
-[Image tokens and picture size for every model](docs/image-size.md) has the short version and what to check before adding a model.
+**Since 23 December 2026, 05:00 UTC, every model gets the digits at 280 x 280 pixels.** The owner set that once for all our MNIST work. [All sizes, all models and the reasons](docs/image-size.md). This section is the first test, which led to it.
 
 **Haiku could not see the digits properly, and that broke the first digits study.** Each digit went out at its native 28 x 28 pixels. Claude cuts an image into blocks of that size, so a digit was one single visual token, and [its guide](https://platform.claude.com/docs/en/build-with-claude/vision) warns of mistakes below 200 pixels. With a rule in the prompt, Haiku also gave some digits the answer of the picture before them: in 19 to 56 of 174 requests, and never with the simple question alone. All seven drafts were refused, partly for that reason. The study was stopped at growth step 3 of 20.
 
@@ -69,13 +89,13 @@ Haiku read the 1,920 training digits again, with the simple question and with tw
 |---|---:|---:|---:|
 | 28 pixels, as in the study | 1,623 to 1,646 right | not read on all 1,920 | not read on all 1,920 |
 | 28 pixels, with an end mark after each picture | 1,634 | 1,649 (+54 / -39) | 1,620 (+33 / -47) |
-| **224 pixels, now the standard for Haiku** | **1,792** | **1,819 (+39 / -12)** | 1,796 (+24 / -20) |
+| **224 pixels, used in the first two growth rounds** | **1,792** | **1,819 (+39 / -12)** | 1,796 (+24 / -20) |
 | 224 pixels, with an end mark | 1,801, then 1,802 | 1,816 (+32 / -17) | 1,800 (+21 / -22) |
 
 - **Size is the fix.** Haiku goes from 85% to 93% right. An end mark also stops the mix-up, but adds nothing at 224 pixels, so the request stays as it was.
 - **There is still something to learn.** 108 digits are wrong in both readings at 224 pixels, and 52 of them are eights. The refused rule about eights now helps. One reading is no proof, so the study has to find that out by itself.
-- **Luna keeps the original size as a judge.** With the simple question it got 1,867 right at 28 pixels and 1,820 at 224.
-- **The other models were tested on 23 December.** Luna through the Decisions API reads 1,690 at 28 pixels and 1,847 at 56, so it now gets digits at 56. [All sizes and models](docs/image-size.md#what-larger-digits-do-to-the-answers).
+- **Luna as a judge reads the original size best.** With the simple question it got 1,867 right at 28 pixels and 1,820 at 224.
+- **The other models were tested on 23 December.** [All sizes and models](docs/image-size.md#what-the-size-does-to-the-answers).
 - **The tree's way of asking works too.** Haiku answered two yes or no questions about 600 training digits at 224 pixels, twice, ten digits per request. On "Is the handwritten digit one of 3, 5, or 8?" it got 574 of 600 right both times. Its wrong answers match the digit before about as often as chance (12 of 23, chance 10.5).
 - **Luna does not mix up neighboring photos.** Of its 66 newly wrong photo answers under a first draft, 55% matched the photo before. Chance gives 48%, and two readings of the simple question gave 50% and 51%.
 - **Cost.** $1.03 for the tests in this table and $1.48 for the stopped study. The tests used training digits only.
@@ -96,6 +116,21 @@ Haiku read the 1,920 training digits again, with the simple question and with tw
 - **What this does not show.** The 106 were picked because Luna failed on them, so they do not rank the models. Fifteen real photos are too few to say anything about false alarms. For ten images the label AI is only taken from their folder, and Haiku and Astra call nine of them AI.
 - **What followed.** Luna's study was stopped, and [Haiku learns on photos too](docs/graph-vs-tree-rule.md#two-areas-two-work-streams). Haiku errs in the other direction: on the validation photos it finds 98% of the AI images and flags 7.6% of the real ones.
 - **For the next area.** Check that the reader can see before paying for growth. Let a stronger model read its lasting mistakes with the simple question alone. This check cost $2.14.
+
+## Ranking drafts by the label alone · 23 December 2026
+
+A growth run spends most of its answers on ranking drafts, and the provider's limit on output tokens sets its pace. So Haiku answered 1,920 training images of each area with the label alone, without the confidence and the reason, once with the simple question and once with the rule that round two kept. Three readings each, $1.46.
+
+| | Right, full answers | Right, label alone | Output tokens per ten images | Seconds per request |
+| --- | ---: | ---: | ---: | ---: |
+| Digits, simple question | 1,800, 1,806, 1,806 | 1,804, 1,803, 1,803 | 554 → 169 | 2.8 → 1.3 |
+| Digits, with the rule | 1,820, 1,821, 1,825 | 1,816, 1,819, 1,822 | 548 → 169 | 2.8 → 1.3 |
+| Photos, simple question | 1,843, 1,852, 1,843 | 1,862, 1,862, 1,862 | 684 → 219 | not comparable |
+| Photos, with the rule | 1,858, 1,855, 1,859 | 1,888, 1,880, 1,876 | 694 → 621 | 7.9 → 7.1 |
+
+- **Digits: use it.** The two forms agree, in 11 images only the short answer is always wrong, in 13 only the full one. The rule sets 16 right and 5 wrong with full answers, 19 and 3 with short ones, and no image goes one way in one form and the other way in the other.
+- **Photos: keep the full answers.** With a rule in the prompt and no reason to write, Haiku starts to think first, in 495 of 576 requests. That takes nearly as many tokens, and the rule looks twice as good (34 against 12) as it does in the full answers that decide (21 against 10).
+- **Not tested:** whether many drafts come out in the same order, and a tree's questions. Every check that decides reads full answers.
 
 ## Many focused rules, and the reason before the label · 23 December 2026
 

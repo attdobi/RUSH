@@ -295,6 +295,8 @@ class TreeConfig:
     #     as many as a step has drafts. 0: one drafter per step, for one branch.
     #   pool_min_net: a question of the pool is worth a try when it sets so many
     #     more images right than wrong on the half of the images to look at.
+    #   short_trials: the pool's answers are yes or no alone, without the score and
+    #     the reason. They only rank the questions.
     screen_alpha: float = 1.0
     first_batch_n: int | None = None
     min_mistakes: int = 1
@@ -303,6 +305,7 @@ class TreeConfig:
     question_shape: str = "single"
     writers: int = 0
     pool_min_net: int = 3
+    short_trials: bool = False
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -2280,8 +2283,8 @@ class TreeCrank:
                   by_leaf: Mapping[str, Sequence[growth.Sample]], *, k: int) -> None:
         """Ask each question at the named branches, about the images to look at.
 
-        This only ranks the questions, so a branch gets requests of its own, and the judges
-        name the answer alone. Both cost a fraction of what a check does.
+        This only ranks the questions, so a branch gets requests of its own. With short trials
+        the judges name the answer alone. Both cost a fraction of what a check does.
         """
         jobs: list[Job] = []
         for router in self.routers:
@@ -2295,8 +2298,8 @@ class TreeCrank:
                     self._guard_roles(ids, "candidates")
                     for group in judge_pass.requests_of(ids) if in_groups else [[i] for i in ids]:
                         images = tuple(self.images[i] for i in group)
-                        jobs.append((router, ImageGroup(images, label_only=True) if in_groups else images[0],
-                                     [question]))
+                        jobs.append((router, ImageGroup(images, label_only=self.config.short_trials)
+                                     if in_groups else images[0], [question]))
         if jobs:
             self._dispatch(jobs, phase="candidates", k=k, store=self._pool_answers)
         for one, leaves in asked:

@@ -24,31 +24,31 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 | | AI photos | Digits |
 | --- | --- | --- |
-| Study in `scripts/studies.json` | `genai-growth-2`. The first round was `genai-growth` | `mnist-growth-2`. The first round was `mnist-growth` |
+| Study in `scripts/studies.json` | `genai-growth-3`, the third round | `mnist-growth-3`, the third round |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
-| Who learns | Claude Haiku 5.5, 950 of 1,000 right with the question alone | Claude Haiku 5.5, 930 with enlarged digits |
-| Also compared with | Nobody, Haiku is the best model here | Luna with the question alone, 968 |
-| Images | 5,760 training, 5,000 validation, 1,000 final (`GenAI-5760.*`) | The same numbers (`MNIST-5760.*`) |
-| Expected cost and time | Up to about $200, 1.5 to 2 hours | About $65, 1 to 1.5 hours |
-| State | Second round running since 04:37 UTC on 23 December, `study-20261223T043749-54c257` | Second round running since 04:37 UTC on 23 December, `study-20261223T043742-d8b529` |
+| Who learns | Claude Haiku 5.5, about 96.5% right with the question alone | Claude Haiku 5.5, about 93.6% at [280 x 280 pixels](docs/image-size.md) |
+| Also compared with | Nobody, Haiku is the best model here | Gemini 3.5 Flash-Lite with the question alone, the best of five models at 280 pixels |
+| Images | 5,760 training, 5,000 validation, 1,000 final (`GenAI-5760.*`) | 20,000 training, 10,000 validation, 5,000 final (`MNIST-20000.*`) |
+| Expected cost and time | About $200, 2 to 3 hours | About $150, 2 to 3 hours |
+| State | Third round ready, starts in the night to 23 December | Third round running since 05:44 UTC on 23 December, `study-20261223T054448-eba98c`, commit `1eafc8f` |
 
-**The first round was stopped by the owner** at 02:44 UTC on 23 December: a digit graph with one rule, a digit tree with nothing, and nothing for Luna on photos ([results](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026)). The owner wants a really grown graph and tree in both areas, fast, and allowed up to $1,000 for it. The site must not break. **The second round runs from commit `89abd5c`** in a prepared release folder that is not live. Leave that folder and the shared Python environment alone until both studies have ended. If an account runs empty, a run waits up to half an hour for it to be topped up.
+**The first round was stopped by the owner** at 02:44 UTC on 23 December: a digit graph with one rule, a digit tree with nothing, and nothing for Luna on photos ([results](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026)). The owner wants a really grown graph and tree in both areas, fast, and allowed up to $1,000 for it. The site must not break. **The second round was stopped by us** at 05:25 UTC, before its final reading: one rule for each graph, three questions for the digit tree, nothing for the photo tree. It showed [what held growth back](docs/graph-vs-tree-rule.md#the-second-loop), and the third round has that fixed. The studies run from prepared release folders that are not live. Leave those folders and the shared Python environment alone until both studies have ended. If an account runs empty, a run waits up to half an hour for it to be topped up.
 
 **What each one must answer,** against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins. The benchmark stays sealed.
 
 **The start.** A cold start is one simple question that shows a reasonable understanding of the area, and it is also the baseline. Judges, graph, tree and Decisions models get it word for word. The [baseline](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026) with these questions is done ($3.29). The hidden-rule test, which had another question, was [stopped and dropped](EXPERIMENTS.md#hidden-rule-test--stopped-on-22-december-2026).
 
-**Spending.** All paid calls together may cost $60 a day. The owner raised it for 22 December only, first to $130 and then to $1,000 for the second round. No run has a cap of its own.
+**Spending.** All paid calls together may cost $60 a day. For this push the owner allowed $1,000 in all, also past midnight Pacific. After it, $60 a day counts again. No run has a cap of its own.
 
-**Digits were too small for Haiku.** At 28 pixels it saw one visual token per digit, and with a rule in the prompt it gave some digits the answer of the picture before. Claude models now get a picture under 200 pixels enlarged by a whole factor (`AnthropicClient.min_image_edge`), so a digit at 224. Luna through the Decisions API gets digits at 56 (`DECISIONS_APIS`). All other models keep the original size, and Luna as a judge reads larger digits worse. [Tokens and picture size for every model](docs/image-size.md), and [the first test](EXPERIMENTS.md#digit-size-test--22-december-2026). Digit scores of these two from before 23 December are for the small pictures.
+**Every model gets a digit at 280 x 280 pixels,** the owner's decision of 23 December and one fixed rule for all MNIST work. A 28-pixel digit is a single visual token for Haiku, and with a rule in the prompt it gave some digits the answer of the picture before. All five models together read the large digits better, Luna as a judge reads them worse. [Tokens and numbers for every model](docs/image-size.md). Photos keep their own size. Digit scores from before that decision are for other sizes, so always name the size next to a digit score.
 
-**While they run.** Both studies run from a prepared release folder that is not live, started with `tools/start_study.py` on the machine that hosts the site. A running study survives a restart of the web server. A study that stops early goes on with `--resume`, from the same folder. The stopped studies of the first round cannot go on, because their steps have changed.
+**While they run.** Both studies run from a prepared release folder that is not live, started with `tools/start_study.py` on the machine that hosts the site. A running study survives a restart of the web server. A study that stops early goes on with `--resume`, from the same folder or a later one with the same steps. The stopped studies of the first two rounds cannot go on, because their steps have changed.
 
-**What a study needs.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-5760.*` and `MNIST-5760.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
+**What a study needs.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-5760.*` and `MNIST-20000.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
 
 **Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
 
-**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 45, merged). Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu` (PR 46, merged). Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
+**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48, open). Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
 ## MNIST trees enabled · 22 December 2026
 
@@ -669,3 +669,15 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Tests before it,** about $19 on training images: [48 focused rules, and the reason before the label](EXPERIMENTS.md#many-focused-rules-and-the-reason-before-the-label--23-december-2026).
 - **Traps.** Photos before the question change Haiku's answers, so the question stays in front. The starting question read against itself also moves answers toward one label or away from it, so changes in both directions have to count. With one label named by a rule, `flips.about` has the numbers.
 - **Left.** Credit on both accounts, then the start of both studies, their results, and the page on picture sizes with the last numbers for Luna.
+
+### 23 December 2026 · The second round's faults, and a third round
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48). Times are UTC.
+
+- **The second round** grew from 04:37 to 05:25 and was stopped before its final reading, because its records showed why so little was kept: [five faults and what changed](docs/graph-vs-tree-rule.md#the-second-loop), [its results](EXPERIMENTS.md#the-second-round--23-december-2026). All final images are unread.
+- **Digits at 280 x 280 for every model,** by the owner's decision ([numbers](docs/image-size.md)). One place in the code: `DIGIT_SENT_PX` in `pipeline/labeling/image_prep.py`.
+- **More digits:** 20,000 training, 10,000 validation, 5,000 final (`scripts/build_large_validation.py --more-final`). They hold the earlier sets, with every image in the part it had.
+- **A tree's question now says that it is for every image** (`kg_label.question_for_each`). A question that fits one photo of ten was answered for that one alone. Missing answers are asked for up to three more times.
+- **Short trials** (`--short-trials`, digits only): while drafts are only ranked, the judges name the label alone. [Haiku ranks digits as well that way, in half the time](EXPERIMENTS.md#ranking-drafts-by-the-label-alone--23-december-2026). With photos and a rule it starts to think, so photos keep the full answers.
+- **Uploads after a change of preparation.** `scripts/upload_photos.py` makes every photo ready again and keeps the uploads that come out the same, byte for byte. Of 10,760 photos, 12 differ (smaller than 200 pixels, no longer enlarged).
+- **Left.** The photo study of the third round, both final readings, and their report.

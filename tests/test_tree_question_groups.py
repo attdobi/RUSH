@@ -13,8 +13,10 @@ from pipeline.manifest import load_policy_markdown
 from pipeline.providers import kg_label
 from pipeline.providers.batch_results import batch_prompt
 from pipeline.providers.ontology import QUESTION_AREA, get_ontology
+from pipeline.tree import question_pool
 from pipeline.tree.answers import (
     UNREAD_RETRIES, AnswerStore, FakeRouter, ImageGroup, ImageRef, Question, RegistryRouter, ask_stream)
+from pipeline.tree.growth import Sample
 from tests.test_tree_crank import _crank, _scripted_drafter, _world
 
 LUNA = "openai/gpt-6-luna-low"
@@ -99,6 +101,19 @@ def test_answers_that_only_rank_questions_are_labels_alone(tmp_path):
     assert len(api.requests) == 1 and call.error is None
     assert [m.answers["q1"] for m in call.members] == ["yes", "yes", "no", "no"]
     assert {m.probabilities["q1"] for m in call.members} == {None}
+
+
+@pytest.mark.parametrize("short", (True, False))
+def test_only_short_trials_rank_the_pool_by_yes_or_no_alone(tmp_path, short):
+    plan, truth, images = _world()
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, models=["m1"],
+                   routers=[FakeRouter("m1")], question_shape="judge", short_trials=short)
+    ids, sent = plan["fit_ids"][:20], []
+    crank._look, crank._pool_answers = set(ids), AnswerStore(tmp_path / "answers.jsonl")
+    crank._dispatch = lambda jobs, **_: sent.extend(jobs)
+    asked = question_pool.Drafted("q1", QUESTION.text, "", question_pool.Kind("r", "a", "b", ()), 1)
+    crank._ask_pool([(asked, ["r"])], {"r": [Sample(image_id=i, model_id="m1", truth="a") for i in ids]}, k=1)
+    assert [(len(group.images), group.label_only) for _, group, _ in sent] == [(10, short)] * 2
 
 
 def test_one_request_answers_for_every_image_and_shares_its_cost(tmp_path):
