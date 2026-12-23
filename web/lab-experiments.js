@@ -9,8 +9,7 @@
   const empty = document.getElementById('labNothing');
   const lab = document.getElementById('policyEvolution');
   const runs = document.getElementById('experimentSelect');
-  if (host && lab && window.rushLabExample) example(window.rushLabExample);
-  if (!host || !lab || window.rushArchive || !window.rushStudies) return;
+  if (!host || !lab || (!window.rushLabExample && (window.rushArchive || !window.rushStudies))) return;
   const here = window.rushActiveDemo().policyGraph.area;
   const { esc, count, capital, readerName, simpleQuestion, soFar, learners, toBeat, refill, agreed, labelers } = window.rushStudyFormat;
   const SIMPLE = 'simple question';
@@ -20,15 +19,24 @@
   // A graph step without iterations only reads the simple question.
   function grows(step) { return Boolean(step.growth || step.progress?.of || step.kind === 'tree'); }
   const runOf = (step) => step?.records?.find((r) => r.kind === step.kind)?.id || step?.run_id || null;
+  if (window.rushLabExample) {
+    example(window.rushLabExample);
+    // The run on show, for the pickers of runs, policy-graph.js and tree-view.js. The archive has its own.
+    if (!window.rushArchive) window.rushLabExperiment = Promise.resolve({ graph: window.rushLabExample.run, tree: window.rushLabExample.tree });
+    return;
+  }
 
-  // Prompt lab opens on the fullest graph and tree of earlier runs (demos.js). One line says what they
-  // are and leads to the newest run: of a graph on the Graph tab and of a tree on the Tree tab, because
-  // a study can grow only one of them.
+  // Prompt lab opens on one graph and one tree of each dataset (demos.js). One line says what they are and
+  // leads to the newest run: of a graph on the Graph tab and of a tree on the Tree tab, because a study can
+  // grow only one of them.
   function example({ made, run, tree }) {
+    const { esc, count, soFar: far, refill: write, agreed: ours } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
     // The day as the visitor's clock had it, like every other date of the drawings.
     const day = (id) => { const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(id).map(Number); return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
-    const from = (id, text, kind) => `<span data-made="${kind}"><b>Example from an earlier run, ${day(id)}:</b> ${esc(text)}</span>`;
-    const { esc, count, soFar: far, refill: write, agreed: ours } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
+    const from = (id, text, kind) => `<span data-made="${kind}"><b>${window.rushIsArchived(id) ? `Example from an earlier run, ${day(id)}` : `Grown on ${day(id)}`}:</b> ${esc(text)}</span>`;
+    // Between the graph in front and the larger one before it.
+    const before = window.rushEarlierExample, there = before && (run === before.run ? ['1', 'Back to the newest graph'] : ['earlier', `The graph of ${day(before.run)}: ${before.rules} rules`]);
+    const larger = there ? ` <a data-made="graph" href="?${window.rushAreaQuery(area)}&amp;example=${there[0]}#lab">${esc(there[1])} <span aria-hidden="true">→</span></a>` : '';
     const newest = (records, kind) => {
       const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted);
       // One that learned nothing has no drawing, so the link passes over it.
@@ -38,12 +46,14 @@
       // A graph or tree that won its final test says so here.
       const won = record.steps.find((s) => s.area === area && s.kind === 'final')?.final?.verdicts?.[`${kind} against simple question`];
       const score = won?.verdict === 'better' ? `: ${count(won.right_before)} → ${count(won.right_after)} of ${count(won.n)} right` : '';
-      return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">Newest run${record === all[0] ? '' : ' that learned something'}${state || score} <span aria-hidden="true">→</span></a>`;
+      // The run on show needs no other name than its result.
+      const own = runOf(now) === { graph: run, tree }[kind], name = own && score ? 'Final test' : `Newest run${record === all[0] ? '' : ' that learned something'}`;
+      return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">${name}${state || score} <span aria-hidden="true">→</span></a>`;
     };
     // Once the visitor has chosen the tree of another run (Details), the line names that one and leads back.
     let records = null, other = '';
     function show() {
-      write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${newest(records, 'graph')}${other
+      write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${newest(records, 'graph')}${larger}${other
         ? `<span data-made="tree"><b>Another run:</b> ${esc(other)}</span> <a data-made="tree" data-example-back href="#policy-tree">Back to the example <span aria-hidden="true">→</span></a>`
         : from(tree, made.tree, 'tree') + newest(records, 'tree')}</p>`);
       host.hidden = false;
@@ -371,7 +381,7 @@
   host.hidden = false;
   const asking = simpleQuestion(here);
   // The pickers of runs, policy-graph.js and tree-view.js wait for this before they open.
-  window.rushLabExperiment = window.rushStudies.then((data) => {
+  window.rushLabExperiment = window.rushStudies.catch(() => null).then((data) => {
     take(data);
     loaded = true;
     const asked = new URLSearchParams(window.location.search);

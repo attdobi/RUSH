@@ -154,32 +154,39 @@ window.rushIsArchived = function rushIsArchived(runId) {
 window.rushStartName = function rushStartName(version) {
   return !version || version === 'v0.0' ? 'the simple question' : /^v0\./.test(version) ? 'rules from an AI draft' : 'the rules of an earlier run';
 };
-// Prompt lab opens on each dataset's fullest graph and tree, which earlier runs grew. The drawings are
-// what a visitor comes for, so a current run takes their place here only when its own are worth showing,
-// and only after the owner has seen both. Until then it is one tap away, at &now=1. Its start (an AI draft,
-// v0.1) and what the run learned are counted from the files of the graph and from the tree's own record.
+// What Prompt lab opens on for each dataset. The drawings are what a visitor comes for, so a current run
+// takes the place of an earlier one here only when its own are worth showing, and only after the owner has
+// seen both. Until then it is one tap away, at &now=1. How a run began (an AI draft, v0.1, or only the
+// question) and what it learned are counted from the files of the graph and from the tree's own record.
 const LAB_EXAMPLES = {
   genai: { graph: 'v5.3', run: 'exp-20260710T042349-141f22', tree: 'texp-20261220T043111-6391ea', made: {
     graph: '16 rules from an AI draft; the run added 1 and reworded 3.',
     tree: '4 questions from an AI draft, 2 learned by the run.' } },
-  mnist: { graph: 'v7.3', run: 'exp-20260707T232538-8b0f8f', tree: 'texp-20261223T095940-f4b462', made: {
-    graph: '10 rules from an AI draft; the run added 3 and reworded 2.',
+  mnist: { graph: 'v25.4', run: 'exp-20261223T095940-d490fb', tree: 'texp-20261223T095940-f4b462', made: {
+    graph: 'one rule in words and 27 labeled digits, all learned by the run.',
     tree: 'one question to start with, 11 learned by the run.' } }
 };
+// The larger graph that stood in front before, one tap away at &example=earlier. The Archive opens on it.
+const EARLIER_EXAMPLES = {
+  mnist: { ...LAB_EXAMPLES.mnist, graph: 'v7.3', run: 'exp-20260707T232538-8b0f8f', rules: 13, made: { ...LAB_EXAMPLES.mnist.made,
+    graph: '10 rules from an AI draft; the run added 3 and reworded 2.' } }
+};
 const isLabHash = (hash) => /^#(lab|policy-tree|policy-graph|prompt-lab)(-|$)/.test(hash || '');
-window.rushFullest = LAB_EXAMPLES[window.RUSH_ACTIVE_DEMO] || null;
+window.rushEarlierExample = EARLIER_EXAMPLES[window.RUSH_ACTIVE_DEMO] || null;
+window.rushFullest = window.rushEarlierExample || LAB_EXAMPLES[window.RUSH_ACTIVE_DEMO] || null;
 window.rushLabExample = (() => {
   try {
     const { search, hash } = window.location, asked = new URLSearchParams(search);
     if (window.rushSideTest || ['run', 'tree', 'archive', 'now'].some((name) => asked.get(name))) return null;
-    return asked.get('example') === '1' || isLabHash(hash) ? window.rushFullest : null;
+    if (asked.get('example') === 'earlier') return window.rushFullest;
+    return asked.get('example') === '1' || isLabHash(hash) ? LAB_EXAMPLES[window.RUSH_ACTIVE_DEMO] || null : null;
   } catch (error) { return null; }
 })();
 window.rushArchive = (() => {
   try {
     const asked = new URLSearchParams(window.location.search);
-    const run = asked.get('run') || asked.get('tree');
-    return !window.rushSideTest && (Boolean(window.rushLabExample) || asked.get('archive') === '1' || Boolean(run && window.rushIsArchived(run)));
+    const run = asked.get('run') || asked.get('tree') || window.rushLabExample?.run;
+    return !window.rushSideTest && (asked.get('archive') === '1' || Boolean(run && window.rushIsArchived(run)));
   } catch (error) { return false; }
 })();
 // The example's address says so, or a step to a current page would change only the part after the #,
