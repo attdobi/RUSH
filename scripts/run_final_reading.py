@@ -21,6 +21,10 @@ Each image then counts by how often it was right, and the images of one request
 count together. In the hidden-rule test it also reads the true rule
 (``--true-rule``), which shows what a perfectly written rule could reach.
 
+With ``--side-by-side`` every judge takes these steps on its own and the
+Decisions models take theirs, all at the same time. So the slowest judge no
+longer holds up the primary one. If one of them breaks off, the others finish.
+
 A gain can also come from any added rule, or from any second look at an image.
 With ``--controls`` the primary reader reads both: the simple question with a
 neutral rule, and a tree that asks the simple question again wherever the grown
@@ -44,14 +48,17 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from functools import partial
 import hashlib
 import json
 from pathlib import Path
 import signal
 import subprocess
 import sys
+import threading
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -163,11 +170,12 @@ class Reading:
                                  "so that has to be the graph of this reading")
         self.scores = self._tuning_scores()
         self.readings: list[tuple[str, str, dict[str, str]]] = []
-        self.child: subprocess.Popen | None = None
+        self.children: list[subprocess.Popen] = []
         self.stopping = False
+        self.lock = threading.RLock()    # For the record and the spending, with readers side by side.
         # What one judge costs on these images: the dearest pass so far, per judge.
         self.judge_usd: float | None = None
-        # The votes of each reading of the simple question.
+        # The votes of each of the primary reader's readings of the simple question.
         self.simple_votes: list[list[dict]] = []
         # What the primary reader read in other requests, by policy.
         self.own_requests: dict[str, list[list[str]]] = {}
@@ -201,17 +209,22 @@ class Reading:
 
     def stop(self, *_: object) -> None:
         self.stopping = True
-        if self.child is not None and self.child.poll() is None:
-            self.child.terminate()
+        for child in list(self.children):
+            if child.poll() is None:
+                child.terminate()
 
     def _call(self, argv: list[str]) -> int:
         if self.stopping:
             raise Stopped("canceled")
-        self.child = subprocess.Popen([sys.executable, "-u", *argv], cwd=str(ROOT),
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        for line in self.child.stdout:
+        child = subprocess.Popen([sys.executable, "-u", *argv], cwd=str(ROOT),
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.children.append(child)
+        if self.stopping:
+            child.terminate()
+        for line in child.stdout:
             print(line, end="", flush=True)
-        code = self.child.wait()
+        code = child.wait()
+        self.children.remove(child)
         if self.stopping:
             raise Stopped("canceled")
         return code
@@ -236,19 +249,21 @@ class Reading:
         try:
             yield
         except Exception:
-            self.spend.merge(spend_of().block())
+            with self.lock:
+                self.spend.merge(spend_of().block())
             raise
 
     def _done(self, policy: str, kind: str, ids: list[str], spend: Spend,
               answers: dict[str, dict[str, str]] | None, readers: list[str]) -> None:
         """Without ``answers`` the reading broke off. It stays on the record with its cost."""
-        self.spend.merge(spend.block())
-        self.state["runs"].append({"policy": policy, "kind": kind, "readers": readers, "ids": ids,
-                                   "cost_usd": round(spend.split_usd, 6),
-                                   **({"broke_off": True} if answers is None else {})})
-        if answers is not None:
-            self.readings += [(policy, reader, answers.get(reader, {})) for reader in readers]
-        self.write()
+        with self.lock:
+            self.spend.merge(spend.block())
+            self.state["runs"].append({"policy": policy, "kind": kind, "readers": readers, "ids": ids,
+                                       "cost_usd": round(spend.split_usd, 6),
+                                       **({"broke_off": True} if answers is None else {})})
+            if answers is not None:
+                self.readings += [(policy, reader, answers.get(reader, {})) for reader in readers]
+            self.write()
 
     # ---- one method per kind of reading ------------------------------------
 
@@ -428,7 +443,8 @@ class Reading:
         A tree starts from the second reading, or from the answers of the graph below which it grew.
         """
         first = self.judges_read(final.SIMPLE, readers, "v0.0")
-        self.simple_votes.append([v for path in first for v in exp.load_votes(path.parent)])
+        if self.args.primary in readers:
+            self.simple_votes.append([v for path in first for v in exp.load_votes(path.parent)])
         read = {final.SIMPLE_AGAIN: self.judges_read(final.SIMPLE_AGAIN, readers, "v0.0")}
         for policy, who in [*((p, readers) for p in grown), *((p, [self.args.primary]) for p in written)]:
             if policy["kind"] == "graph":
@@ -437,23 +453,39 @@ class Reading:
             else:
                 self.walk_tree(policy, who, read[final.GRAPH if "start_policy" in policy else final.SIMPLE_AGAIN])
 
+    def _all_rounds(self, readers: list[str], grown: list[dict], written: list[dict]) -> None:
+        """One round for these judges, and the further ones if the primary reader is among them."""
+        primary = self.args.primary in readers
+        self._judge_round(readers, grown, written if primary else [])
+        for _ in range(self.args.readings - 1 if primary else 0):
+            # Only the policies that get a verdict are read again.
+            self._judge_round([self.args.primary],
+                              [p for p in grown if p["name"] in (final.GRAPH, final.TREE)], written)
+
+    def _apis_round(self, grown: list[dict]) -> None:
+        self.apis_read(final.SIMPLE, None)
+        for policy in grown:
+            if policy["kind"] == "graph":
+                self.apis_read(policy["name"], policy["path"])
+            elif "start_policy" not in policy:
+                self.walk_tree(policy, self.apis, [])
+
     def _read_all(self) -> None:
         # The graphs come first, because a tree may start from their answers.
         grown = sorted((p for p in self.policies if p["learned"]), key=lambda p: p["kind"] != "graph")
-        if self.judges:
-            written = self._written(grown)
-            self._judge_round(self.judges, grown, written)
-            for _ in range(self.args.readings - 1):
-                # Only the policies that get a verdict are read again.
-                self._judge_round([self.args.primary],
-                                  [p for p in grown if p["name"] in (final.GRAPH, final.TREE)], written)
+        written = self._written(grown) if self.judges else []
+        judges = [[judge] for judge in self.judges] if self.args.side_by_side else [self.judges]
+        parts = [partial(self._all_rounds, readers, grown, written) for readers in judges if readers]
         if self.apis:
-            self.apis_read(final.SIMPLE, None)
-            for policy in grown:
-                if policy["kind"] == "graph":
-                    self.apis_read(policy["name"], policy["path"])
-                elif "start_policy" not in policy:
-                    self.walk_tree(policy, self.apis, [])
+            parts.append(partial(self._apis_round, grown))
+        if not self.args.side_by_side:
+            for part in parts:
+                part()
+            return
+        with ThreadPoolExecutor(len(parts)) as pool:
+            running = [pool.submit(part) for part in parts]
+        for part in running:
+            part.result()    # Raises what broke one of them off, once all have ended.
 
     def run(self) -> int:
         signal.signal(signal.SIGTERM, self.stop)
@@ -516,6 +548,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "images. The graph and the tree are also compared with its simple question.")
     ap.add_argument("--judges", default=",".join(PANEL))
     ap.add_argument("--apis", default=",".join(DECISIONS))
+    ap.add_argument("--side-by-side", action="store_true",
+                    help="Every judge reads on its own, and so do the Decisions models, all at once.")
     ap.add_argument("--concurrency", type=int,
                     help="Open requests per model. By default the number each provider can take.")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "data" / "final-readings")
