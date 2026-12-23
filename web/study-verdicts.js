@@ -6,7 +6,7 @@
 // It weighs recall against FPR. Digits have ten labels, so there right answers alone decide.
 (() => {
   'use strict';
-  const { esc, count, plural, pct, capital, area: areaName, readerName, picturesHtml } = window.rushStudyFormat;
+  const { esc, count, plural, pct, capital, area: areaName, readerName, picturesHtml, inWords } = window.rushStudyFormat;
   // What each verdict is called, and its chip colour.
   const WORDS = {
     better: ['Better', 'good'], worse: ['Worse', 'risk'],
@@ -197,7 +197,7 @@
   // What a growth step kept, or has kept so far, in the drafter's words.
   const words = (step, shown = Infinity) => {
     const { learned = [] } = step.growth || step.progress || {};
-    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text, title, branches, examples }) => `<li><q>${esc(examples && title ? `${title}. ${text}` : text)}</q>${branches > 1 ? ` Asked in ${count(branches)} branches.` : ''}${picturesHtml(examples)}</li>`).join('')}</ul>${
+    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text, title, branches, examples }) => `<li><q>${esc(examples && title ? `${title}. ${inWords(text)}` : text)}</q>${branches > 1 ? ` Asked in ${count(branches)} branches.` : ''}${picturesHtml(examples)}</li>`).join('')}</ul>${
       learned.length > shown ? `<p>And ${count(learned.length - shown)} more.</p>` : ''}` : '';
   };
 

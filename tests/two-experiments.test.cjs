@@ -46,13 +46,17 @@ test('a run that began better than the earlier test of all judges says so first'
 test('example pictures are read from the header of a rule and shown with their labels', () => {
   const window = {};
   runInNewContext(source('study-format.js'), { window, Intl });
-  const { picturesIn, picturesHtml } = window.rushStudyFormat;
+  const { picturesIn, picturesHtml, inWords, wordless } = window.rushStudyFormat;
   const file = '---\ntitle: A\ncanonical_examples:\n  - 8 data/a.png\n  - gen_ai data/b c.jpg\n---\n# A\n  - 9 no/picture.png\n';
   const found = picturesIn(`${file}${file}---\ncanonical_examples: []\n---\n`);
   assert.equal(JSON.stringify(found), '[{"label":"8","src":"data/a.png"},{"label":"gen_ai","src":"data/b c.jpg"}]', 'an image of two rules is shown once');
   assert.match(picturesHtml(found), /2 example pictures.*path=data%2Fa\.png".*<b>8<\/b>.*path=data%2Fb%20c\.jpg".*<b>AI<\/b>/);
   assert.match(picturesHtml([{ label: '<3', src: null }]), /An example picture.*<li><i><\/i><b>&lt;3<\/b>/);
   assert.equal(picturesHtml(picturesIn('# no header')) + picturesHtml(undefined), '');
+  // The judges do not get the sentence that stands for a rule without words.
+  const alone = /^BY_EXAMPLE = "(.+)"$/m.exec(source('../pipeline/providers/kg_label.py'))[1];
+  assert.equal(inWords(`# A ${alone}`), '# A It has no words. The judges see only its pictures.');
+  assert.deepEqual([inWords('A bar is a 7.'), inWords(undefined), wordless(`${alone}\n${alone}`), wordless('A bar')], ['A bar is a 7.', undefined, 2, 0]);
 });
 
 test('only the archive and the side test leave the current experiments', () => {

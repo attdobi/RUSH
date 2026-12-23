@@ -382,7 +382,10 @@
     // The question comes first. The instructions around it are the same for every run.
     const asks = render === 'judge' ? window.rushStudyFormat.questionIn(shown.body) : '';
     byId('labPromptAsk').hidden = !asks;
-    byId('labPromptAsk').innerHTML = asks ? `<blockquote>${esc(asks)}</blockquote>${full.files > 1 ? `<p>and ${full.files - 1} learned rule${full.files === 2 ? '' : 's'}, at the end of the text below.</p>` : ''}` : '';
+    const wordless = window.rushStudyFormat.wordless(full.body), written = full.files - 1 - wordless;
+    const learned = [written > 0 && `and ${written} learned rule${written === 1 ? '' : 's'}, at the end of the text below`,
+      wordless && `and ${wordless} learned rule${wordless === 1 ? '' : 's'} without words, only the pictures below the text`].filter(Boolean);
+    byId('labPromptAsk').innerHTML = asks ? `<blockquote>${esc(asks)}</blockquote>${learned.length ? `<p>${learned.join(', ')}.</p>` : ''}` : '';
     const pre = byId('labPromptText');
     pre.querySelector('code').textContent = shown.body;
     pre.hidden = false;

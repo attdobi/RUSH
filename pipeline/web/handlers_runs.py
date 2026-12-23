@@ -130,7 +130,7 @@ def _judge_text(policy: str, area: str) -> str:
         rules_only[area](policy)
     except (KeyError, ValueError) as exc:
         raise APIError(404, "not_found", "the judges of this version read its files") from exc
-    system, question = kg_label.brief_prompt(policy, area=area)
+    system, question = kg_label.brief_prompt(policy, area=area, examples=bool(kg_label.example_pictures(policy)))
     return f"Instructions\n\n{system}\n\nQuestion\n\n{question}\n"
 
 

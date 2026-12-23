@@ -635,7 +635,7 @@
           if (!response.ok) throw new Error('No file');
           node.markdown = await response.text();
         }
-        slot.textContent = stripFrontmatter(node.markdown).split('\n').filter(line => line.trim() && !line.startsWith('#')).join(' ');
+        slot.textContent = inWords(stripFrontmatter(node.markdown).split('\n').filter(line => line.trim() && !line.startsWith('#')).join(' '));
         slot.insertAdjacentHTML?.('afterend', picturesOf(node.markdown));
       } catch (error) { slot.remove(); }
     }));
@@ -720,11 +720,12 @@
   }
 
   // The labeled example pictures that a rule can come with.
+  const inWords = text => window.rushStudyFormat?.inWords(text) ?? text;
   const picturesOf = markdown => window.rushStudyFormat?.picturesHtml(window.rushStudyFormat.picturesIn(markdown)) || '';
 
   function renderGuideline(node) {
     // Some files repeat the title already displayed above the metadata.
-    const body = stripFrontmatter(node.markdown);
+    const body = inWords(stripFrontmatter(node.markdown));
     const heading = /^#\s+(.+)$/m.exec(body);
     return renderMarkdown(heading?.index === 0 && heading[1].trim() === node.title
       ? body.slice(heading[0].length) : body) + picturesOf(node.markdown);

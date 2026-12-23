@@ -15,11 +15,16 @@
     .flatMap(([, listed]) => listed.trim().split(/\r?\n/)).map((line) => /^\s*- (\S+) (.+?)\s*$/.exec(line)).filter(Boolean).map(([, label, src]) => [src, { label, src }])).values()];
   const picturesHtml = (examples) => (examples?.length ? `<figure class="rule-pictures"><figcaption>${examples.length === 1 ? 'An example picture' : `${count(examples.length)} example pictures`} the judges see with this rule, each with its right answer</figcaption><ul>${
     examples.map(({ label, src }) => `<li>${src ? `<img src="/api/thumbnail?path=${encodeURIComponent(src)}" alt="" loading="lazy" decoding="async">` : '<i></i>'}<b>${esc(LABELS[label] || label)}</b></li>`).join('')}</ul></figure>` : '');
+  // A rule that only shows has this text on record. Judges do not get it, only the pictures
+  // (kg_label.BY_EXAMPLE).
+  const BY_EXAMPLE = 'Compare the image with the labeled examples of this rule.';
+  const inWords = (text) => (String(text ?? '').includes(BY_EXAMPLE) ? text.replace(BY_EXAMPLE, 'It has no words. The judges see only its pictures.') : text);
+  const wordless = (markdown) => String(markdown || '').split(BY_EXAMPLE).length - 1;
   const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
   // A control on a page that is written anew is known by its study, its kind and its data.
   const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
   window.rushStudyFormat = {
-    esc, count, questionIn, picturesIn, picturesHtml,
+    esc, count, questionIn, picturesIn, picturesHtml, inWords, wordless,
     // The simple question of a dataset in the exact words the judges get. Learned rules come after it
     // and never change it.
     simpleQuestion(area) {
