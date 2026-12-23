@@ -124,8 +124,11 @@ test('a study that has yet to begin its graph stays on show, and its graph is fo
   pick('exp-digits');
   assert.equal(shown(), 'new', 'the run that the page opens on is not a choice of the visitor');
   change({ records: [begun('running', [{ kind: 'graph', id: 'exp-new' }]), older, baseline] });
+  change({ records: [begun('running', [{ kind: 'graph', id: 'exp-new' }]), older, baseline] });
   assert.deepEqual(followed, ['exp-new']);
-  pick('exp-new');
+  change({ records: [begun('running', [{ kind: 'graph', id: 'exp-again' }]), older, baseline] });
+  assert.deepEqual(followed, ['exp-new', 'exp-again'], 'a study that goes on grows its graph anew');
+  pick('exp-again');
   pick('exp-digits');
   assert.equal(shown(), 'digits', 'a run picked later moves the lab');
 });

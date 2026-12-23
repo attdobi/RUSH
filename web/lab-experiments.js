@@ -219,8 +219,9 @@
     planned = given.studies || [];
     ended = new Set((data?.records || []).filter((r) => r.status === 'completed').map((r) => r.study));
     shown = all.find((one) => one.id === id) || null;
-    // Graph and tree start later than the study, each as a run of its own. From then on the graph's run follows itself.
-    if (shown && !graph && runOf(shown.graph)) window.rushFollowRun?.(runOf(shown.graph));
+    // Graph and tree start later than the study, each as a run of its own, and start again when a stopped
+    // study goes on. From then on the graph's run follows itself.
+    if (shown && runOf(shown.graph) && runOf(shown.graph) !== graph) window.rushFollowRun?.(runOf(shown.graph));
     if (shown && tree() !== had) window.rushTreeView?.open(runOf(shown.tree), true);
   }
   window.addEventListener('rush-studies-changed', ({ detail }) => {
