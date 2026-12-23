@@ -682,7 +682,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **New trees,** everything as in the third round but the way a question is asked. Their final readings hold them against the graphs of the third round.
   - `genai-tree-4` runs since 07:08 from commit `14746ec` (`study-20261223T070802-763a72`).
   - `mnist-tree-4` had 9,446 of 10,000 right after two steps, as many as the third round's tree after 31, and then kept nothing in eleven steps. Stopped at 07:21 for `$10.54`, its final digits unread. The reason: [a confidence and a reason pull Haiku toward yes](EXPERIMENTS.md#yes-or-no-alone).
-  - `mnist-tree-5` replaces it: yes or no alone for every question below the first (`--short-answers`), in the checks and in the final reading too. It grows since 07:28 from commit `2886957` and kept a question in each of its first four steps (9,362 to 9,443 of 10,000).
+  - `mnist-tree-5` replaces it: yes or no alone for every question below the first (`--short-answers`), in the checks and in the final reading too. It grows since 07:28 from commit `2886957` (`study-20261223T072519-6e2467`, tree `texp-20261223T072855-347265`) and kept a question in each of its first four steps (9,362 to 9,443 of 10,000).
   - For photos yes or no alone is no clear gain, so `genai-tree-4` goes on as it is.
 - **Three small faults in how the tree picks its checks** are fixed for later studies (`490490b`), [here](docs/graph-vs-tree-rule.md#found-while-the-third-round-grows). None could keep a question that does not work.
 - **For the report:** `python -m scripts.summarize_study STUDY --points` prints the course of growth as JSON, for a plot.

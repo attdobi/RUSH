@@ -109,7 +109,27 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 
 ### The third round, digits · 23 December 2026
 
-`mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones for the end. The graph has ended with two rules, 9,372 to 9,456 right on validation. The tree still grows. The results will stand here.
+`mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones for the end. The final reading began at 07:33 UTC. Its results will stand here.
+
+**On validation** both arms ended after five rounds of twelve writers without a kept draft:
+
+| | Kept | Steps | Minutes | Right of 10,000, three readings | Cost |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Graph | 2 rules | 15 | 57 | 9,372 to 9,456 | $36.08 |
+| Tree | 6 changes | 54 | 86 | 9,366 to 9,445 | $36.19 |
+
+- **The graph's rules.** Step 1: "Favor 8 when the upper strokes converge at a narrow waist and widen again below into a loop or rounded teardrop, even if the top is open or the lower loop is filled in. Keep 7 when the descending stroke remains a single stem, even with a crossbar or short terminal hook." Step 3: "Trace the apparent tail below the waist. If it returns to the waist around even a tiny dark hole or narrow slit, choose 8, even when the upper loop is angular or partly open. Keep 9 when the upper loop leads to a single free-ended stroke that bends or thickens without enclosing a lower space."
+- **The tree's questions** look for an 8 below the answers 9, 7 and 4 (does the digit narrow in the middle and widen again, is there a closed loop in the lower half) and below 2 and 6 (do two strokes cross in the middle). The first four changes came in the first 18 minutes, the last at 44.
+
+**What is left to win.** Haiku gets 736 of the 10,000 validation digits wrong in at least one of three readings of the simple question, and 535 in all three. The graph corrects 140 of these steady mistakes and the tree 94, 54 of them the same. 355 are untouched by both. The price: of 9,264 digits that were always right, the graph gets 61 wrong and the tree 20. Mistakes by true digit in the first reading, 1,000 of each:
+
+| | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Simple question | 36 | 14 | 83 | 39 | 36 | 41 | 35 | 19 | 293 | 38 | 634 |
+| Graph | 42 | 13 | 98 | 41 | 48 | 47 | 43 | 20 | **145** | 32 | 529 |
+| Tree | 36 | 14 | 86 | 39 | 39 | 41 | 36 | 19 | **182** | 51 | 543 |
+
+The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does. The tree helps with 8s read as 7, where the graph does nothing. Nobody has improved the 2 yet. Photos have less to win: 28 of 2,500 AI photos and 98 of 2,500 real ones are wrong in all three readings.
 
 ## Digit size test · 22 December 2026
 
