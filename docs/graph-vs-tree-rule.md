@@ -206,7 +206,8 @@ The fourth round grows one more tree in each area, by the table above. One thing
 - **A second and third reading** of a changed image sends the same ten images again. An image that comes to the branch only in such a reading gets nine that were there before.
 - **The chance test** counts these requests. A small branch therefore gives few of them, and no question can pass at a branch with fewer than five requests in the validation images.
 - **The starting question** is asked in the usual mix, as for the graph.
-- **The control.** On photos the final reading asks the starting question once more in the same requests of one branch. Only what the tree does beyond that counts as learned.
+- **The control.** On photos the final reading asks the starting question once more in the same requests of one branch. A [test on training photos](../EXPERIMENTS.md#asking-a-trees-question-branch-by-branch--23-december-2026) of 23 December, 07:02 UTC, shows that this alone does harm: recall falls from 98% to 93%. So this control is easy to beat, and beating it proves little. What counts for this tree is the comparison with the starting question in the usual mix.
+- **Photos were checked first.** On training photos five of ten question ideas pass the check of the training half in this form, and one did in the usual mix. That is why the photo tree grows again too.
 
 ## Changes to this page
 
