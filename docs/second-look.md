@@ -90,6 +90,40 @@ How to read it:
 - **Luna alone is ahead of Haiku alone on these digits,** the reverse of the training digits (1,783 against 1,807 of 1,920). The order of the two was fixed on the training digits and stays.
 - **A trained network reads the same digits better, also from the same labelled digits.** [The digit network](digit-network.md) trained on only the 1,920 training digits of this policy has 3,959 right (98.97%): right on 65 digits where this line is wrong, wrong on 23 where this line is right. The short run on 49,400 training digits has 3,979 (99.47%): 73 and 11. None of the 4,000 was among their training digits. This line and the short run are both wrong on 10 digits, on 9 of them with the same other digit: those labels may be wrong or unreadable, and nobody has looked at them. The lines are never mixed, and this is the comparison side by side.
 
+## The second look on top of the grown rules
+
+Until here every reader got the simple question. The growth experiments have since ended with rules that Haiku reads digits better with: one rule in words and 27 labelled example digits, one digit to a request, at 280 pixels. Their record gives 9,702 of 10,000 validation digits as the mean of three readings (97.0%), against 9,309 with the simple question. The standard procedure now runs with that reader in first place. This section was written on 23 December 2026 at 13:10 UTC, before any policy was learned for it. A stronger reader had read 20 training digits to find its price.
+
+**What the stored training readings show.** The growth study stored three readings of all 20,000 training digits of its larger set with these rules. Counting them costs nothing.
+
+- The three readings have 19,439, 19,441 and 19,445 digits right (97.2%), and their majority 19,449. Haiku repeats its mistakes: of the 561 mistakes of the first reading, 478 are the same wrong digit in all three. So more readings of the same reader do not help, and a second reading gives away few mistakes: the first two differ on 109 digits.
+- Its score gives them away. The first reading uses few scores, mostly 0.97, 0.95, 0.93, 0.90, 0.85, 0.80 and 0.60.
+
+| doubtful: the score is at this level or lower, or the second reading differs | digits | of the 561 mistakes | the end if the stronger reader were always right |
+| --- | --- | --- | --- |
+| 0.80 | 1,883 (9.4%) | 383 | 99.11% |
+| 0.85 | 3,657 (18.3%) | 454 | 99.47% |
+| 0.90 | 6,578 (32.9%) | 509 | 99.74% |
+
+**The procedure for this round,** with what differs from the standard one and why.
+
+- The level of doubt is 0.85. At 0.80 the line could not end above 99.11%, and 0.90 sends a third of all digits to the stronger reader.
+- The policy is learned on 10,000 of the 20,000 training digits, drawn by seed 0 (`--sample 10000`). The stronger reader's readings of this round have a limit of $15, validation test included.
+- The 27 example digits are training digits. They are left out of learning (`--leave-out`): a reader that is shown a digit with its label has not read it.
+- The first reader is the first stored reading and the second reader the second. A third reading adds one mistake to the doubtful digits, so it stays out.
+- Three candidates for the second look, named from the cheapest: GPT-6.2 Sol with the simple question, Sol with the rules and their example digits, and the majority of those two and the first reader's own answer. Sol gets ten digits to a request. With the rules and one digit to a request, as Haiku gets them, Sol costs $0.0087 a digit against $0.0016 with ten, because it pays for the 27 pictures in every request: the provider client marks a prompt's shared part for the cache only for Luna. On 20 doubtful training digits Sol read 16 right with one to a request and 17 with ten.
+- `learn` runs with `--levels 0.5:0.85:0.05 --max-depth 4 --min-gain 2 --within 10`, once without and once with the question about which digit the first reader answered. The policy without it is taken, unless the other has more than 10 digits more right on digits left out while learning.
+
+**The validation test, fixed before the policy is learned.**
+
+- The digits are the 10,000 validation digits of that larger set. No policy of this work has been learned or scored on them.
+- The cheap tier is read already: the growth study stored three readings of these digits with the same rules. In the order of their run ids they are readings one, two and three, and they make three turns: one as first reader with two as second, two with three, three with one. Nothing in the readings decides the order.
+- The stronger reader reads once every digit that the policy sends to it in any of the three turns, in the form the policy names. A digit it leaves unanswered keeps the first reader's answer.
+- The score is the three turns summed: the number right with the second look against the first readers alone, with the test by request at 0.05. Each turn is printed beside the sum.
+- This policy is scored once. If the growth experiments end with other rules in first place, a policy for those gets its own single test, and both are reported.
+- How to read the figures: the rules were accepted step by step on these same validation digits, so the figure for the rules alone may flatter them. The second look is measured on the same digits against the same readings. A figure for digits that nothing was chosen on needs the final digits of that set, which belong to the growth experiments and stay closed here unless one reading with the frozen policy is agreed.
+- No final digit and no official test digit is read for this.
+
 ## The official test digits
 
 Written down on 23 December 2026 at 05:08 UTC, before any language model read an official test digit for this. The owner allowed one score of this line on the official 10,000 MNIST test digits (decision card, 23 December 2026, 05:06 UTC), and then made it depend on its worth (05:19 UTC): only if the score is worth its cost, and with prompt caching and batch calls. So no test digit is read until the validation score at 280 pixels and the price are known and the owner has seen both. What follows is fixed for the case that the reading happens. The project's 1,000 benchmark digits are among the 10,000 and count as used for this line from then on.
