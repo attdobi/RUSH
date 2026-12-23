@@ -39,7 +39,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Collection, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from pipeline import experiment as exp
 from pipeline.experiment import cue_bank, judge_pass
@@ -302,7 +302,8 @@ class TreeConfig:
     #   pool_min_net: a question of the pool is worth a try when it sets so many
     #     more images right than wrong on the half of the images to look at.
     #   split_on_confidence: the pool starts with questions about how sure the judge was of its
-    #     first answer (pipeline/tree/first_answer.py). They need no call.
+    #     first answer (pipeline/tree/first_answer.py), and a second reader, if there is one. They
+    #     need no call. With idle_rounds 0 no writer adds others.
     #   root_per_request: how many images shared a request when the judges gave the first answers.
     #   short_trials: the pool's answers are yes or no alone, without the score and
     #     the reason. They only rank the questions.
@@ -413,8 +414,10 @@ class TreeConfig:
             raise ValueError("waiting_questions and every_branch need screen_alpha below 1")
         if self.writers < 0 or self.pool_min_net < 1:
             raise ValueError("writers must be >= 0 and pool_min_net >= 1")
-        if min(self.idle_rounds, self.root_per_request) < 1 or (self.split_on_confidence and not self.writers):
-            raise ValueError("idle_rounds and root_per_request must be >= 1, and split_on_confidence needs writers")
+        if self.root_per_request < 1 or self.idle_rounds < (0 if self.split_on_confidence else 1) or (
+                self.split_on_confidence and not self.writers):
+            raise ValueError("root_per_request and idle_rounds must be >= 1, and split_on_confidence needs writers. "
+                             "With it idle_rounds may be 0")
         if self.writers and (self.screen_alpha >= 1 or self.every_branch or self.redraft_images):
             raise ValueError("writers need screen_alpha below 1, and take no every_branch or redraft_images")
         if self.question_shape not in QUESTION_SHAPES:
@@ -679,6 +682,7 @@ class TreeCrank:
         judge_evidence: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
         root_answers: Mapping[tuple[str, str], FirstAnswer] | None = None,
         root_answers_again: Sequence[Mapping[tuple[str, str], FirstAnswer]] = (),
+        second_reader: first_answer.SecondReader | None = None,
     ) -> None:
         config.validate()
         config.validate_start(task, init_tree)
@@ -756,6 +760,10 @@ class TreeCrank:
         self._further = [AnswerStore(self.out_dir / f"answers.r{n}.jsonl")
                          for n in range(2, config.gate_reask + 2)] if config.sum_readings else []
         self._first_answers = dict(zip(self._further, root_answers_again))
+        # The questions that recorded answers settle, so that nobody is asked. Those about a second
+        # reader wait until no question about the judge itself is worth a check.
+        self._settled = first_answer.Settled(second_reader)
+        self._second_waits = config.split_on_confidence and second_reader is not None
         # The comparison of the last kept split, where the gate's rates go on.
         self._standing: dict[str, Any] | None = None
 
@@ -778,6 +786,9 @@ class TreeCrank:
             init_tree.version = "t0"
             init_tree.meta.setdefault("init_version", original)
         self.base_tree = init_tree
+        for node in init_tree.nodes.values():
+            if first_answer.is_about_a_second_reader(str(node.question)) and str(node.question_id) not in self._settled:
+                raise ValueError(f"this tree needs the answers of a second reader: {node.question}")
         self.tree = init_tree
         # waiting_questions: the kept tree plus the questions that wait for one
         # below them. Growth goes on from here. Validation has not seen it.
@@ -1120,16 +1131,16 @@ class TreeCrank:
         """The next question on an image's path that needs a call. The first answer settles some."""
         while True:
             node = tree.next_question(target.answers_for(image.key, model_id))
-            if node is None or not first_answer.is_settled(str(node.question_id)):
+            if node is None or str(node.question_id) not in self._settled:
                 return node
             self._from_first_answer(str(node.question_id), image, model_id, target, first=target)
 
     def _from_first_answer(self, qid: str, image: ImageRef, model_id: str, target: AnswerStore, *,
                            first: AnswerStore) -> None:
-        """Put what the judge's answer in ``first`` says about its own confidence into ``target``."""
+        """Put what the recorded answers say into ``target``. ``first`` holds the judge's own ones."""
         if not target.has(image.key, qid, model_id):
             root = str(self.base_tree.node(ROOT_ID).question_id)
-            target.put(first_answer.answer(first.get(image.key, root, model_id), qid))
+            target.put(self._settled.answer(first.get(image.key, root, model_id), qid))
 
     def _reads_in_groups(self, router: Router) -> bool:
         """Chat judges can. A Decisions model reads one image per call, and so does a local model."""
@@ -1183,7 +1194,7 @@ class TreeCrank:
         images, and the others of their request go along again. An image that comes to the
         branch only then gets nine that were there before. In the shape "alone" it has no company.
         """
-        if first_answer.is_settled(question_id):
+        if question_id in self._settled:
             # Nobody was asked. The images shared the request of the first answer.
             asked = set(ids)
             return [group for one in judge_pass.requests_of(self._set_of(ids[0]), self.config.root_per_request)
@@ -1285,7 +1296,7 @@ class TreeCrank:
     ) -> None:
         """Ask one question at a leaf for specific (image, router) pairs (cache-aware)."""
         self._guard_roles([image_id for image_id, _ in pairs], phase)
-        if first_answer.is_settled(question.question_id):
+        if question.question_id in self._settled:
             for image_id, model_id in pairs:
                 self._from_first_answer(question.question_id, self.images[image_id], model_id, self.store,
                                         first=self.store)
@@ -2177,7 +2188,7 @@ class TreeCrank:
         if self.working.n_leaves >= self.config.max_leaves:
             return f"the tree had {self.working.n_leaves} branches, the most it may have"
         if self.config.split_on_confidence and k == 1:
-            self._offer_confidence(by_leaf, k=k)
+            self._offer(first_answer.QUESTIONS, by_leaf, k=k)
         if self._ask_everywhere:
             # A kept question may help at other branches, too. Each one gets its own check.
             self._ask_pool([(one, list(by_leaf)) for one in self._ask_everywhere], by_leaf, k=k)
@@ -2185,6 +2196,11 @@ class TreeCrank:
         may_write = self._idle_rounds < self.config.idle_rounds
         for j in range(1 + self.config.refine_rounds):
             place = self._best_place(by_leaf)
+            if place is None and self._second_waits:
+                # What is free comes first. The second reader is paid for each image that needs it.
+                self._second_waits = False
+                self._offer(self._settled.questions_about_second, by_leaf, k=k)
+                place = self._best_place(by_leaf)
             if place is None and may_write:
                 may_write = False
                 self._idle_rounds += 1
@@ -2202,19 +2218,21 @@ class TreeCrank:
             self._refusals[place.leaf_id] += 1
             if attempts[-1]["status"] == "stacked":
                 return None
-        if self._idle_rounds >= self.config.idle_rounds and self._best_place(by_leaf) is None:
+        if self._idle_rounds >= self.config.idle_rounds and not self._second_waits and self._best_place(by_leaf) is None:
+            if not self.config.idle_rounds:
+                return "no question about how sure a reader was is worth a check any more, and no writer was to be asked"
             return (f"{self._idle_rounds} round{'s' * (self._idle_rounds != 1)} of {self.config.writers} "
                     "writers in a row gave no "
                     "question that was kept")
         return None
 
-    def _offer_confidence(self, by_leaf: Mapping[str, Sequence[growth.Sample]], *, k: int) -> None:
-        """Questions that need no writer and no call: how sure the judge was of its first answer."""
+    def _offer(self, questions: Iterable[str], by_leaf: Mapping[str, Sequence[growth.Sample]], *, k: int) -> None:
+        """Questions that need no writer and no call, because recorded answers settle them."""
         labels = {leaf.node_id: str(leaf.label) for leaf in self.working.leaves()}
         wrong = {leaf_id: [s.image_id for s in members if s.image_id in self._look and s.truth != labels[leaf_id]]
                  for leaf_id, members in by_leaf.items()}
         kinds = question_pool.kinds_of_mistakes(wrong, labels, self.truth)
-        for question in first_answer.QUESTIONS if kinds else ():
+        for question in questions if kinds else ():
             one = question_pool.Drafted(question, question_id(question),
                                         "The program tries this, no writer.", kinds[0], k)
             self._pool[one.question_id] = one
@@ -2420,7 +2438,7 @@ class TreeCrank:
                            if s.model_id == router.model_id and s.image_id in self._look
                            and s.pair not in self._pool_says.get(one.question_id, {})]
                     self._guard_roles(ids, "candidates")
-                    if first_answer.is_settled(one.question_id):
+                    if one.question_id in self._settled:
                         for i in ids:
                             self._from_first_answer(one.question_id, self.images[i], router.model_id,
                                                     self._pool_answers, first=self.store)

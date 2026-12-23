@@ -156,6 +156,24 @@ def earlier_run(source: str) -> Path | None:
     return None
 
 
+def earlier_step(name: str, *, live: bool) -> dict | None:
+    """The record of a step that an earlier study has finished, by ``study/step`` as in ``studies.json``.
+
+    The newest study with that step completed counts. None if a step of this study is meant.
+    """
+    key, _, wanted = name.rpartition("/")
+    if not key:
+        return None
+    at, listed = next((i, s) for i, s in enumerate(load_study(key)["steps"]) if s.get("id") == wanted)
+    for path in sorted((ROOT / "data" / "studies").glob("study-*/study.json"), reverse=True):
+        state = _read(path)
+        if state["study"] == key and state["live"] == live and len(state["steps"]) > at:
+            step = state["steps"][at]
+            if step["status"] == "completed" and all(step[k] == listed[k] for k in STEP_IDENTITY):
+                return {**step, "study_id": state["study_id"]}
+    raise ValueError(f"no study here has completed {name}")
+
+
 def plan_files(folder: Path, step: dict) -> tuple[Path, Path]:
     """The step's plan and the manifest it names, both private and side by side."""
     plan = folder / step["plan"]
@@ -221,12 +239,13 @@ def graph_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: f
 
 def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: float, live: bool,
                  evidence: list[Path], start: list[Path], again: list[list[Path]] = (),
-                 policy: str | None = None) -> list[str]:
+                 policy: str | None = None, second: list[Path] = ()) -> list[str]:
     argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
             "--concurrency", str(_at_once(step)), "--per-request", str(_per_request(step)),
             "--max-cost-usd", f"{budget:.4f}"]
-    for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start)):
+    for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start),
+                        ("--second-reader-votes", second)):
         for path in paths:
             argv += [flag, str(path)]
     for paths in again:
@@ -244,11 +263,14 @@ def direct_command(step: dict, plan: Path, manifest: Path, *, budget: float, liv
 
 
 def final_command(step: dict, plan: Path, manifest: Path, *, key: str, policies: dict[str, str],
-                  tune: list[Path], budget: float, live: bool, stopped: str | None = None) -> list[str]:
+                  tune: list[Path], budget: float, live: bool, stopped: str | None = None,
+                  answers_from: str | None = None) -> list[str]:
     argv = [*_worker("run_final_reading.py", step, plan, manifest), "--reading-id", key,
             "--per-request", str(_per_request(step))]
     if stopped:
         argv += ["--go-on-from", stopped]
+    if answers_from:
+        argv += ["--answers-from", answers_from]
     for name, run in policies.items():
         argv += ["--policy", f"{name}={run}"]
     for path in tune:
@@ -373,6 +395,8 @@ def _reader_of(folder: Path) -> str:
 
 # What says that a stored step is the step the study still lists.
 STEP_IDENTITY = ("title", "kind", "area", "plan")
+# Where a step names another one whose answers it uses. ``study/step`` is a step of an earlier study.
+USES_ANSWERS = ("start", "second_reader", "tune", "answers_from")
 
 
 def side_by_side(jobs: list[Callable[[], object]]) -> list:
@@ -581,6 +605,12 @@ class Runner:
             if record["status"] == "completed" and any(record[k] != v for k, v in images.items()):
                 raise ValueError(f"{plan.name} has changed since this study began")
             record.update(images)
+            for use in USES_ANSWERS:
+                if earlier := earlier_step(step.get(use, ""), live=self.live):
+                    # A final reading checks for itself that the images are the same.
+                    if use in ("start", "second_reader") and any(earlier[k] != v for k, v in images.items()):
+                        raise ValueError(f"{step[use]} answered about other images than {plan.name}")
+                    record.setdefault("answers_of", {})[use] = f"{earlier['study_id']}: {earlier['title']}"
             if "policy" in step:
                 grown_graph.load_start(ROOT, step["policy"], step["area"])
             for source in step.get("policies", {}).values():
@@ -592,7 +622,9 @@ class Runner:
     # ---- one method per kind of step ---------------------------------------
 
     def _record_of(self, name: str) -> dict:
-        """The finished step another step builds on, by its id in ``studies.json``."""
+        """The finished step another step builds on, by its id in ``studies.json``. See :func:`earlier_step`."""
+        if earlier := earlier_step(name, live=self.live):
+            return earlier
         at = next(i for i, s in enumerate(self.study["steps"]) if s.get("id") == name)
         return self.state["steps"][at]
 
@@ -701,15 +733,17 @@ class Runner:
 
     def _tree(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, mint_tree_experiment_id())
-        evidence = start = again = ()
+        evidence = start = again = second = ()
         policy = None
         if name := step.get("start"):
             evidence, *_ = self._first_answers(name, "training")
             start, *again = self._first_answers(name)
             policy = self._record_of(name).get("policy")
+        if name := step.get("second_reader"):
+            second, *_ = self._first_answers(name)
         code = self._call(tree_command(
             step, *self._files(step), key=key, budget=budget, live=self.live,
-            evidence=evidence, start=start, again=again, policy=policy))
+            evidence=evidence, start=start, again=again, policy=policy, second=second))
         return code if self._grown(step, record, key) else code or 1
 
     def _note_direct(self, step: dict, record: dict, before: set[str]) -> list[Path]:
@@ -736,6 +770,7 @@ class Runner:
         code = self._call(final_command(
             step, *self._files(step), key=key, policies=policies, stopped=tries[-1] if tries else None,
             tune=self._first_answers(step["tune"], "training")[0] if "tune" in step else [],
+            answers_from=self._record_of(step["answers_from"])["records"][0]["id"] if "answers_from" in step else None,
             budget=budget, live=self.live))
         state = self._ended("final", key, self._early())
         if state is None:

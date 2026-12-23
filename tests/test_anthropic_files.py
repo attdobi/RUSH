@@ -111,6 +111,15 @@ def test_a_single_photo_is_only_kept_when_no_rules_stand_before_it(photos, tmp_p
         assert marks == [None, files.CACHE]
 
 
+def test_photos_that_are_read_only_once_are_not_stored(photos, tmp_path, monkeypatch):
+    """Storing costs twice the usual price for these tokens. It pays off from the second reading on."""
+    _, stored = photos.ask(_policy(tmp_path / "again"))
+    monkeypatch.setenv(files.ONCE_VAR, "1")
+    _, once = photos.ask(_policy(tmp_path / "once"))
+    assert files.CACHE in [b.pop("cache_control", None) for b in stored]
+    assert once == stored and not any("cache_control" in b for b in once)
+
+
 def test_only_the_example_pictures_of_a_graph_can_go_by_file_id(photos, tmp_path, monkeypatch):
     policy = _policy(tmp_path, RULE)
     examples = tuple(("gen_ai", path) for path in photos.paths)

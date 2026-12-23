@@ -315,7 +315,7 @@ class AnthropicClient(LabelClient):
             examples[-2]["cache_control"] = {"type": "ephemeral"} if uploads is None else dict(anthropic_files.CACHE)
         before, after = kg_label.around_photos(text, first.area)
         order = kg_label.one_image_order(first.area) if len(requests) == 1 else None
-        if uploads is not None and not (order and after):
+        if uploads is not None and not (order and after) and anthropic_files.read_again():
             # Behind rules of its own a photo would be stored anew for every draft, and never read again.
             pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
         if first.pictures_first or uploads is None or order:
