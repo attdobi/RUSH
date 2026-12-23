@@ -83,6 +83,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline.experiment.spend import UsageLog  # noqa: E402
 from pipeline.experiment.split_plan import POOL_SPLIT, load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
 from pipeline.manifest import VALID_SPLITS  # noqa: E402
@@ -90,6 +91,7 @@ from pipeline.providers.decisions import zero_shot_question  # noqa: E402
 from pipeline.scoring import _common  # noqa: E402
 from pipeline.scoring.decision_quality_multiclass import make_label_coercer  # noqa: E402
 from pipeline.scoring.tasks import MNIST_MULTICLASS, task_for_area  # noqa: E402
+from pipeline.tree import question_pool  # noqa: E402
 from pipeline.tree.answers import (  # noqa: E402
     DECISIONS_MODELS,
     DECISIONS_PREFIX,
@@ -260,6 +262,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --screen-alpha: a question whose two branches predict the same "
                          "label may stay in the tree until a question below it changes an answer. "
                          "The gate then decides on both.")
+    ap.add_argument("--writers", type=int, default=TreeConfig.writers, metavar="N",
+                    help="With --screen-alpha: N drafters work side by side, each on one kind of "
+                         "mistake (a branch and the true label of the images it gets wrong), and see "
+                         "right answers next to the mistakes. Every question goes into a pool and is "
+                         "asked on one half of the training images. The best ones are then checked "
+                         "one at a time on the other half and at the gate. All training images are "
+                         "there from the first step (default 0, one drafter at one branch).")
+    ap.add_argument("--pool-min-net", type=int, default=TreeConfig.pool_min_net, metavar="N",
+                    help="With --writers: a question of the pool is worth a check when it sets at "
+                         "least N more images right than wrong on the half it was asked on, and new "
+                         "questions are written when none is (default %(default)s).")
     ap.add_argument("--question-shape", choices=QUESTION_SHAPES, default=TreeConfig.question_shape,
                     help="single: one image per call. judge: a chat judge gets ten images per "
                          "request and answers with a confidence and a short reason, as it does "
@@ -457,7 +470,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
         drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
         for name in ("screen_alpha", "first_batch_n", "min_mistakes", "waiting_questions",
-                     "every_branch", "question_shape", "contrast_pairs"):
+                     "every_branch", "question_shape", "contrast_pairs", "writers", "pool_min_net"):
             drafter_fix[name] = getattr(args, name, getattr(TreeConfig, name))
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)
@@ -599,7 +612,7 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     router_calls = sum(calls.values())
     document_models = [mid for mid in config.models if not mid.startswith(DECISIONS_PREFIX)]
     document_calls = val_n * len(document_models) if document_final else 0
-    drafter_exchanges = growth_steps * (1 + config.refine_rounds)
+    drafter_exchanges = growth_steps * (config.writers or 1 + config.refine_rounds)
     drafter_calls = drafter_exchanges * DRAFTER_PARSE_ATTEMPTS
 
     image_tokens = EST_IMAGE_TOKENS.get(config.area, EST_IMAGE_TOKENS["default"])
@@ -649,6 +662,8 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
         drafter_images = (2 * config.contrast_pairs if config.contrast_pairs else
                           min(config.max_example_classes, len(init_tree.classes))
                           * config.examples_per_class)
+        if config.writers:
+            drafter_images = 3 * question_pool.SHOWN
         if root_example_count:
             drafter_images = (root_example_count if growth_steps == 1 else
                               max(root_example_count, drafter_images))
@@ -1186,7 +1201,7 @@ def main(argv: list[str] | None = None) -> int:
         for i in planned
     }
 
-    usage: list[dict[str, Any]] = []
+    usage = UsageLog()
     notes: dict[str, Any] = {"tree_start": start_kind, "manifest": _public_path(manifest),
                              "split_plan_file": _public_path(args.split_plan)}
     # The passes the votes came from, so the record can be traced back.

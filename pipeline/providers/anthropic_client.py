@@ -24,7 +24,7 @@ from pipeline.labeling.image_prep import (
     PreparedImage,
     prepare_image_for_labeling,
 )
-from pipeline.providers import auth
+from pipeline.providers import anthropic_files, auth
 from pipeline.providers._config import LABELING_VISIBLE_OUTPUT_TOKENS, resolve_temperature
 from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
@@ -296,18 +296,22 @@ class AnthropicClient(LabelClient):
         validate_group(requests)
         first = requests[0]
         ontology = get_ontology(first.area)
-        prepared = [
-            prepare_image_for_labeling(r.image_path, max_size=r.max_image_size,
-                                       min_edge=self.min_image_edge,
-                                       jpeg_quality=r.jpeg_quality) for r in requests
-        ]
-        # Keep the instructions and policy before the variable image IDs.
+        uploads = anthropic_files.in_use() if compact else None
+        prepared, pictures = [], []
+        for i, r in enumerate(requests, 1):
+            image, source = self._picture(r, uploads)
+            prepared.append(image)
+            pictures += [{"type": "text", "text": batch_caption(i)}, {"type": "image", "source": source}]
         system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version)
-        blocks = [self._policy_block(text)]
-        for i, image in enumerate(prepared, 1):
-            blocks.append({"type": "text", "text": batch_caption(i)})
-            blocks.append({"type": "image", "source": {
-                "type": "base64", "media_type": image.mime_type, "data": image.to_base64()}})
+        if uploads is None:
+            # Keep the instructions and policy before the variable image IDs.
+            blocks = [self._policy_block(text), *pictures]
+        else:
+            # What changes from run to run comes last, so that the photos stay in the cache.
+            before, after = kg_label.around_photos(text, first.area)
+            pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
+            blocks = [*({"type": "text", "text": part} for part in (before,) if part), *pictures,
+                      *({"type": "text", "text": part} for part in (after,) if part)]
         params = self._build_api_params(messages=[{"role": "user", "content": blocks}], ontology=ontology)
         params["system"] = system
         params["max_tokens"] = min(32_000, self.config.max_tokens * len(requests))
@@ -354,7 +358,19 @@ class AnthropicClient(LabelClient):
                 items = None
         return batch_results(requests, prepared, ontology, items, raw,
                              elapsed=elapsed, attempts=attempts, inputs=inputs, outputs=outputs,
-                             cached=cached, written=written)
+                             cached=cached, written=written,
+                             **({"write_factor": anthropic_files.CACHE_WRITE_FACTOR} if uploads else {}))
+
+    def _picture(self, request: LabelRequest, uploads: anthropic_files.Uploads | None,
+                 ) -> tuple[PreparedImage, dict[str, Any]]:
+        """One picture as it is sent: its file id if it was uploaded, else its bytes."""
+        shape = dict(max_size=request.max_image_size, min_edge=self.min_image_edge,
+                     jpeg_quality=request.jpeg_quality)
+        if uploads and (known := uploads.find(request.image_path, anthropic_files.settings(**shape))):
+            file_id, image = known
+            return image, {"type": "file", "file_id": file_id}
+        image = prepare_image_for_labeling(request.image_path, **shape)
+        return image, {"type": "base64", "media_type": image.mime_type, "data": image.to_base64()}
 
     def label(self, request: LabelRequest) -> LabelResponse:
         if request.prompt_version in kg_label.VERSIONS:

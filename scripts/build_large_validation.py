@@ -21,13 +21,18 @@ Run it in the checkout that holds the source images. Outputs are private::
     python -m scripts.build_large_validation --area Generative_AI \\
         --base-plan PLAN --known-manifest FULL_MANIFEST --out-dir DIR
 
-A tree needs enough mistakes in every branch to grow deep. ``--more-training N``
-takes a pair of plans made as above and adds N new training images to both. The
-validation and final images stay the same, so earlier scores on them still
-compare. The new pair is named after its number of training images::
+A tree needs enough mistakes in every branch to grow deep, and a small gain can
+only be proven on many validation images. ``--more-training N`` and
+``--more-validation N`` take a pair of plans made as above and add new images to
+it. The images that were there keep their roles, and the final images stay the
+same. The new pair is named after its number of training images::
 
     python -m scripts.build_large_validation --area Generative_AI --more-training 1520 \\
         --base-plan DIR/GenAI-1000.validation.json --known-manifest FULL_MANIFEST --out-dir DIR
+
+``--again SOURCE`` also draws that source's photos on which earlier runs were only
+developed. A run that starts from an empty policy has learned nothing from them.
+The plans say how many there are.
 """
 from __future__ import annotations
 
@@ -36,7 +41,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
-from itertools import islice, zip_longest
+from itertools import accumulate, islice, zip_longest
 import json
 from pathlib import Path
 
@@ -58,6 +63,9 @@ SET_N = 1000
 # Set name to the prefix of its image IDs.
 SETS = {"validation": "val1k", "final": "fin1k"}
 MORE_TRAINING = {"training": "trn2k"}
+MORE_VALIDATION = {"validation": SETS["validation"]}
+MORE = MORE_TRAINING | MORE_VALIDATION
+FOLDERS = {"training": "study-training", "validation": "study-1000", "final": "study-1000"}
 # Of 64 bits. Re-encodes and small crops of one picture stay within this.
 MAX_DISTANCE = 4
 SOURCES = ("midjourney", "sdv1_4", "wfir")
@@ -75,6 +83,8 @@ def _rows(path: Path) -> list[dict]:
 
 def _row(use: str, sample_id: str, label: str, path: Path, payload: bytes, root: Path,
          **extra) -> dict:
+    if path.exists() and path.read_bytes() != payload:
+        raise SystemExit(f"{path.name} belongs to another set. A frozen set is never replaced.")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(payload)
     return {
@@ -86,24 +96,34 @@ def _row(use: str, sample_id: str, label: str, path: Path, payload: bytes, root:
     }
 
 
-def _numbered(chosen: list[tuple], sets: dict[str, str]) -> list[tuple[str, tuple]]:
-    """One shuffled ID sequence per set, so an ID says nothing about its image."""
+def _numbered(chosen: list[tuple], sets: dict[str, str], known: list[dict]
+              ) -> list[tuple[str, tuple]]:
+    """One shuffled ID sequence per set, so an ID says nothing about its image.
+
+    The numbers go on after the ones that are taken.
+    """
     out = []
     for use, prefix in sets.items():
+        taken = [int(row["sample_id"].rpartition("_")[2]) for row in known
+                 if str(row.get("sample_id")).rpartition("_")[0] == prefix]
         members = sorted((item for item in chosen if item[0] == use),
                          key=lambda item: _rank(f"order:{item[-2]}"))
-        out += [(f"{prefix}_{number:04d}", item) for number, item in enumerate(members, 1)]
+        out += [(f"{prefix}_{number:04d}", item)
+                for number, item in enumerate(members, max(taken, default=0) + 1)]
     return out
 
 
-def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir: Path,
-                n: int = SET_N, workers: int = 8, sets: dict[str, str] = SETS
+def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir: Path | dict[str, Path],
+                n: int | dict[str, int] = SET_N, workers: int = 8, sets: dict[str, str] = SETS
                 ) -> tuple[list[dict], dict]:
     """Each set is balanced over source and class. IDs and file names reveal neither.
 
-    When a source runs out, the other sources fill up its class in the training
-    images. A validation or final set must be balanced.
+    Images that are added to a plan (``MORE``) may fall short of a source. Then each
+    set gets its share of what is left, and the other sources fill up the class. The
+    first validation and final sets must be balanced.
     """
+    sizes = n if isinstance(n, dict) else dict.fromkeys(sets, n)
+    folder = images_dir if isinstance(images_dir, dict) else dict.fromkeys(sets, images_dir)
     paths = {row.get("source_repo_rel_path") or row["repo_rel_path"] for row in known}
     hashes = {row[key] for row in known for key in ("sha256", "source_sha256") if row.get(key)}
     on_disk = [root / path for path in sorted(paths) if (root / path).is_file()]
@@ -112,7 +132,6 @@ def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir:
                          "Near-duplicates could not be ruled out.")
     with ThreadPoolExecutor(workers) as pool:
         seen = list(pool.map(dhash, on_disk))
-    base, extra = divmod(n, len(SOURCES) * len(LABELS))
     skipped = {"known": 0, "near_duplicate": 0}
 
     def unused(source: str, label: str):
@@ -134,36 +153,37 @@ def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir:
     cells = [(source, label) for source in SOURCES for label in LABELS]
     streams = [unused(*cell) for cell in cells]
     chosen: list[tuple] = []
-    for use in sets:
-        short: Counter[str] = Counter()
-        for index, (cell, stream) in enumerate(zip(cells, streams)):
-            need = base + (index < extra)
-            picked = [(use, *item) for item in islice(stream, need)]
-            if len(picked) < need:
-                if use not in MORE_TRAINING:
-                    raise ValueError(
-                        f"Only {len(picked)} of {need} unused {use} images for {'/'.join(cell)}")
-                short[cell[1]] += need - len(picked)
-            chosen += picked
-        for label, need in short.items():
-            others = [stream for cell, stream in zip(cells, streams) if cell[1] == label]
-            in_turn = (item for turn in zip_longest(*others) for item in turn if item is not None)
-            picked = [(use, *item) for item in islice(in_turn, need)]
-            if len(picked) < need:
-                raise ValueError(f"{need - len(picked)} unused {label} images too few")
-            chosen += picked
+    short: Counter[tuple[str, str]] = Counter()
+    for index, (cell, stream) in enumerate(zip(cells, streams)):
+        need = {use: sizes[use] // len(cells) + (index < sizes[use] % len(cells)) for use in sets}
+        total = sum(need.values())
+        found = list(islice(stream, total))
+        if len(found) < total and not MORE.keys() >= sets.keys():
+            raise ValueError(f"Only {len(found)} of {total} unused images for {'/'.join(cell)}")
+        ends = [len(found) * so_far // total for so_far in accumulate(need.values())]
+        for use, begin, end in zip(sets, [0, *ends], ends):
+            chosen += [(use, *item) for item in found[begin:end]]
+            short[use, cell[1]] += need[use] - (end - begin)
+    in_turn = {label: (item for turn in zip_longest(*(
+        stream for cell, stream in zip(cells, streams) if cell[1] == label)) for item in turn if item is not None)
+        for label in LABELS}
+    for (use, label), need in short.items():
+        picked = [(use, *item) for item in islice(in_turn[label], need)]
+        if len(picked) < need:
+            raise ValueError(f"{need - len(picked)} unused {label} images too few")
+        chosen += picked
 
     def encode(numbered):
         sample_id, (use, source, label, path, name, digest) = numbered
         payload, width, height = jpeg_payload(
             path, max_edge=DEFAULT_JPEG_MAX_EDGE, quality=DEFAULT_JPEG_QUALITY)
-        return _row(use, sample_id, label, images_dir / f"{sample_id}.jpg", payload, root,
+        return _row(use, sample_id, label, folder[use] / f"{sample_id}.jpg", payload, root,
                     dataset=source, label_int=int(label == "ai_generated"),
                     source_repo_rel_path=name, source_sha256=digest,
                     portable_width=width, portable_height=height, portable_encoding="jpeg")
 
     with ThreadPoolExecutor(workers) as pool:
-        rows = list(pool.map(encode, _numbered(chosen, sets)))
+        rows = list(pool.map(encode, _numbered(chosen, sets, known)))
     return rows, skipped
 
 
@@ -198,7 +218,7 @@ def draw_digits(archive: Path, known: list[dict], *, root: Path, images_dir: Pat
                 raise ValueError(f"Too few unused examples of {digit}")
             chosen += picked
     rows = []
-    for sample_id, (use, digit, index, _) in _numbered(chosen, sets):
+    for sample_id, (use, digit, index, _) in _numbered(chosen, sets, known):
         out = io.BytesIO()
         Image.fromarray(images[index], mode="L").save(out, format="PNG")
         rows.append(_row(use, sample_id, str(digit), images_dir / f"{sample_id}.png",
@@ -227,11 +247,15 @@ def freeze_plan(base: dict, current: list, new: list[dict], use: str, *, manifes
 
 
 def widen_plan(base: dict, new: list[dict], *, manifest: str, checks: dict) -> dict:
-    """The same plan with more training images. The other roles do not change."""
+    """The same plan with more training images, and more validation images where those decide."""
+    def added(use: str) -> list[str]:
+        return [row["sample_id"] for row in new if row["policy_use"] == f"{use}_only"]
+
     plan = {**base, "manifest": manifest,
-            "fit_ids": sorted([*base["fit_ids"], *(row["sample_id"] for row in new)]),
+            "fit_ids": sorted([*base["fit_ids"], *added("training")]),
+            "gate_ids": sorted([*base["gate_ids"], *added(base["gate_role"])]),
             "leak_checks": {**base["leak_checks"], "widened": base["fingerprint"], **checks}}
-    plan["counts"] = {**base["counts"], "fit": len(plan["fit_ids"])}
+    plan["counts"] = {**base["counts"], "fit": len(plan["fit_ids"]), "gate": len(plan["gate_ids"])}
     plan["fingerprint"] = plan_fingerprint(plan)
     return plan
 
@@ -247,18 +271,27 @@ def main(argv: list[str] | None = None) -> int:
                         help="Private folder for the plans and their manifest.")
     parser.add_argument("--more-training", type=int, default=0, metavar="N",
                         help="Add N new training images to the plans next to --base-plan.")
+    parser.add_argument("--more-validation", type=int, default=0, metavar="N",
+                        help="With --more-training: add N new validation images as well.")
+    parser.add_argument("--again", choices=SOURCES,
+                        help="Photos of this source that a known manifest lists only as "
+                             "development images may be drawn again.")
     parser.add_argument("--root", type=Path, default=REPO_ROOT,
                         help="Checkout that holds the images (default: this one).")
     args = parser.parse_args(argv)
     photos = args.area == "Generative_AI"
-    more = args.more_training
-    if more < 0 or (not photos and more % 10):
-        raise SystemExit("--more-training must be positive, and for digits a multiple of ten.")
+    more, deciding = args.more_training, args.more_validation
+    if min(more, deciding) < 0 or (deciding and not more) or (not photos and (more % 10 or deciding % 10)):
+        raise SystemExit("--more-training must be positive, and for digits a multiple of ten. "
+                         "The same goes for --more-validation, which needs it.")
+    if args.again and not (photos and more):
+        raise SystemExit("--again adds photos to a pair of plans")
     current_path = GENAI_PORTABLE_MANIFEST if photos else MNIST_SAMPLE_MANIFEST
     name = "GenAI" if photos else "MNIST"
     if more:
         # The images to add to, with every image drawn so far.
-        earlier = {use: load_split_plan(args.base_plan.with_name(f"{name}-1000.{use}.json"))
+        stem = args.base_plan.name.removesuffix(".validation.json")
+        earlier = {use: load_split_plan(args.base_plan.with_name(f"{stem}.{use}.json"))
                    for use in SETS}
         current_path = args.base_plan.with_name(earlier["validation"]["manifest"])
         base = earlier["validation"]
@@ -266,18 +299,30 @@ def main(argv: list[str] | None = None) -> int:
         base = load_split_plan(args.base_plan, load_records(current_path))
     if base["area"] != args.area or base.get("development_only") is not True:
         raise SystemExit("The base plan must be a development-only plan for this area.")
-    known = [row for path in (current_path, *args.known_manifest) for row in _rows(path)]
+    listed = [row for path in args.known_manifest for row in _rows(path)]
+    again = {row["sha256"] for row in listed
+             if args.again and row.get("dataset") == args.again and row.get("split") == POOL_SPLIT}
+    known = [*_rows(current_path), *(row for row in listed if row["sha256"] not in again)]
     root = args.root.resolve()
     data = root / "data/images" / ("genai-classification" if photos else "mnist-classification")
-    images_dir = data / ("study-training" if more else "study-1000")
     size = len(base["fit_ids"]) + more if more else SET_N
     manifest_path = args.out_dir / f"{name}-{size}.manifest.jsonl"
     plan_paths = {use: args.out_dir / f"{name}-{size}.{use}.json" for use in SETS}
-    if any(path.exists() for path in (images_dir, manifest_path, *plan_paths.values())):
+    if any(path.exists() for path in (manifest_path, *plan_paths.values())):
         raise SystemExit("This set already exists. A frozen set is never replaced.")
-    draw, source = (draw_photos, "source-datasets") if photos else (draw_digits, "mnist_full.npz")
-    new, skipped = draw(data / source, known, root=root, images_dir=images_dir,
-                        n=more or SET_N, sets=MORE_TRAINING if more else SETS)
+    if photos:
+        new, skipped = draw_photos(
+            data / "source-datasets", known, root=root, sets=MORE if more else SETS,
+            n={"training": more, "validation": deciding} if more else SET_N,
+            images_dir={use: data / folder for use, folder in FOLDERS.items()})
+    else:
+        new, skipped = [], Counter()
+        for sets, n in ([(MORE_TRAINING, more), (MORE_VALIDATION, deciding)] if more else [(SETS, SET_N)]):
+            if n:
+                drawn, left_out = draw_digits(data / "mnist_full.npz", [*known, *new], root=root, n=n,
+                                              sets=sets, images_dir=data / FOLDERS[next(iter(sets))])
+                new += drawn
+                skipped.update(left_out)
     rows = _rows(current_path) + new
     args.out_dir.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
@@ -285,6 +330,11 @@ def main(argv: list[str] | None = None) -> int:
     records = load_records(manifest_path)
     checks = {"near_duplicate_distance": MAX_DISTANCE if photos else 0, "known_images": len(known),
               **{f"skipped_{key}": value for key, value in skipped.items()}}
+    if again:
+        # Earlier runs grew rules on these. It matters only to a run that starts from such rules.
+        repeated = [row for row in new if row.get("source_sha256") in again]
+        checks["development_images_drawn_again"] = dict(Counter(row["policy_use"] for row in repeated))
+        checks["gate_never_used_before"] = not any(row["policy_use"] == "validation_only" for row in repeated)
     summary = {"manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(), **checks}
     for use, path in plan_paths.items():
         plan = (widen_plan(earlier[use], new, manifest=manifest_path.name, checks=checks) if more

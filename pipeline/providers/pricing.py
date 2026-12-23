@@ -202,6 +202,7 @@ def cost_tier_for(model_id: str) -> str:
 # breakpoint. OpenAI Chat Completions uses the default 30-minute write.
 # https://developers.openai.com/api/docs/guides/prompt-caching
 CACHED_INPUT_MULTIPLIER = {"anthropic": 0.10, "openai": 0.10, "google": 0.10}
+CACHE_WRITE_FACTOR = 1.25
 _READ_OVERRIDES = {
     "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-2": 0.025,
     "gpt-6.1-terra": 0.05, "gpt-6.2-sol": 0.05, "gpt-6.3-astra": 0.05,
@@ -218,11 +219,14 @@ def compute_call_cost(
     cache_creation_input_tokens: int | None = None,
     *,
     request_input_tokens: int | None = None,
+    write_factor: float = CACHE_WRITE_FACTOR,
 ) -> float | None:
     """Cost of the supplied usage, priced at the whole request's rate.
 
     For an allocated share of a multi-image OpenAI request, pass the original
     prompt size as request_input_tokens to select the correct context tier.
+    ``write_factor`` is the price of input written to the cache, as a multiple
+    of the input price. Anthropic charges more for an hour in the cache.
     """
     pricing = price_for(
         model_id, input_tokens if request_input_tokens is None else request_input_tokens,
@@ -249,7 +253,7 @@ def compute_call_cost(
         reads = min(reads, ordinary)
         writes = min(writes, ordinary - reads) if (name or "").startswith("gpt-6") else 0
         ordinary -= reads + writes
-    weighted_input = ordinary + reads * read_factor + writes * 1.25
+    weighted_input = ordinary + reads * read_factor + writes * write_factor
     return (
         pricing["input_per_mtok"] * weighted_input + pricing["output_per_mtok"] * output
     ) / 1_000_000 + image_cost

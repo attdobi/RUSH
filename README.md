@@ -108,6 +108,8 @@ The graph drafter receives up to ten misaligned training examples and five corre
 
 **Images per API request.** Hosted graph studies use ten images per judge request. A training batch may span several requests. Rechecks preserve the original groups. The [fixed-policy comparison](docs/image-batching.md) found that twenty cost 22% less but the majority caught fewer AI images in both rounds.
 
+**Picture size.** An MNIST digit is one single token for Haiku and for Luna. Haiku needs it enlarged, Luna does not. [Tokens and test results for every model](docs/image-size.md), and what to check before adding one.
+
 ### The gate: recall and FPR, not F1
 
 Since 2026-12-20 both the knowledge graph loop (`scripts/run_experiment.py`) and the decision tree loop (`scripts/run_tree_experiment.py`) accept an edit with a two-dimensional rule. The aim is to raise recall and lower FPR, while keeping time and cost down. A single F1 score can hide a trade: recall climbs while FPR slips, and the score still rises. In trust and safety work a rising FPR is the costly error, so macro F1 is a legacy option.

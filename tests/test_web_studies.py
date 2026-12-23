@@ -83,15 +83,14 @@ def test_not_ready_or_already_running(web_server, plans, launched, monkeypatch):
 
 
 def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, monkeypatch):  # noqa: F811
-    jobs = [{"kind": "study", "study": "genai-growth"}]
+    jobs = [{"kind": "study", "study": "genai-growth-2"}]
     monkeypatch.setattr(run_registry.RunRegistry, "list_jobs", lambda self, running_only=False: jobs)
     monkeypatch.setattr(studies, "ready", lambda study: True)
     listed = {s["id"]: s["blocked"] for s in _request(web_server, "GET", "/api/studies")[1]["studies"]}
-    photos = ("genai-growth", "genai-growth-haiku")
-    assert listed == {"baseline": True, **dict.fromkeys(photos, True), "mnist-growth": False}
-    for study in (*photos, "baseline"):
+    assert listed == {"baseline": True, "genai-growth-2": True, "mnist-growth-2": False}
+    for study in ("genai-growth-2", "baseline"):
         assert _start(web_server, study=study, allow_spend=True)[1]["error"]["code"] == "run_in_flight"
-    assert _start(web_server, study="mnist-growth", allow_spend=True)[0] == 202 and len(launched) == 1
+    assert _start(web_server, study="mnist-growth-2", allow_spend=True)[0] == 202 and len(launched) == 1
 
 
 def test_a_stopped_study_goes_on_from_its_newest_record(web_server, plans, launched, tmp_path):  # noqa: F811
@@ -181,8 +180,7 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
     assert str(plans) not in json.dumps(body)
     # Each area's own learner, whose score on the simple question the pages hold learned rules against.
     assert {s["id"]: s["learner"] for s in body["studies"]} == {
-        "baseline": None, "genai-growth": "openai/gpt-6-luna-low", "mnist-growth": "anthropic/claude-haiku-5-5-low",
-        "genai-growth-haiku": "anthropic/claude-haiku-5-5-low"}
+        "baseline": None, **dict.fromkeys(("genai-growth-2", "mnist-growth-2"), "anthropic/claude-haiku-5-5-low")}
     # A record whose worker is gone must not read as running.
     assert [(r["study_id"], r["status"], r["stop_reason"]) for r in body["records"]] == [
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
@@ -372,7 +370,7 @@ def test_the_judges_training_answers_and_a_completed_final_reading_are_listed(we
     judged, final = "20261222T000000-abcdef12", "final-20261222T000000-abcdef"
     # The stopped hidden-rule study is no longer listed. Its records stay readable.
     step = dict(area="Flagged_Digits", plan="Flags-simple.final.json", status="completed")
-    shutil.copy(plans / "GenAI-1920.final.json", plans / step["plan"])
+    shutil.copy(plans / "GenAI-5760.final.json", plans / step["plan"])
     _record(tmp_path, 1, status="completed", stop_reason=None, steps=[
         {**step, "records": [dict(kind="judges", id=judged)]}, {**step, "records": [dict(kind="final", id=final)]}])
     (plans / "m.jsonl").write_text("".join(json.dumps(dict(

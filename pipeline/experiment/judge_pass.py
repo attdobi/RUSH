@@ -21,9 +21,10 @@ from pipeline.scoring.tasks import ScoringTask
 
 SCRIPT = "scripts/run_bulk_labeling.py"
 PER_REQUEST = 10
-# How many requests a study keeps open for one model, by provider. Luna needs 10
+# How many requests a run keeps open for one model, by provider. Luna needs 10
 # seconds for ten photos, so with 8 the photo graph alone would take six hours.
 # More than 24 fills the upload line of a home connection (ten photos are 1.5 MB).
+# A study whose pictures are small or uploaded once can set a number of its own.
 AT_ONCE = {"openai": 24, "anthropic": 24, "decisions": 16}
 # The pauses before a paid reading that lost its connection, or met a busy
 # provider, goes on. The clients' own retries cover half a minute.

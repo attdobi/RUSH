@@ -9,7 +9,8 @@ a reader (a judge, the panel or a Decisions model) under one policy.
 
 The kinds of step:
 
-* ``judges``  judges answer the simple question on the training images
+* ``judges``  judges answer the simple question on the training and validation images, as often as
+              ``readings`` says
 * ``graph``   a graph run. ``--k-max 0`` only scores the start
 * ``tree``    a tree run. It can start from the answers of earlier steps
 * ``direct``  the Decisions models answer the simple question
@@ -19,12 +20,16 @@ All paid runs on this computer share one daily limit, and the study counts
 toward it (``pipeline/experiment/daily_limit.py``). Each step may spend what is
 left of the day when it starts. Studies of different areas can run at the same
 time, so the runner adds up the day again every minute and stops its step when
-the limit is reached. The first step that fails or stops ends the study, and
-finished steps keep their records.
+the limit is reached. A step marked ``side_by_side`` runs at the same time as the
+step before it. The first step that fails or stops ends the study, once the step
+beside it is done, and finished steps keep their records.
 ``--resume`` goes on with a study that stopped or whose runner was killed:
 finished steps stand, and the interrupted one starts again. Its first try stays
 on the record with what it cost.
-A stop signal is passed on to the running step, so Cancel works.
+A stop signal is passed on to the running steps, so Cancel works.
+
+A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
+Every step uploads the photos it needs first, so the final ones leave this computer last.
 
     python scripts/run_study.py --study baseline --plans DIR            # offline rehearsal
     python scripts/run_study.py --study baseline --plans DIR --live --allow-spend
@@ -33,7 +38,10 @@ A stop signal is passed on to the running step, so Cancel works.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
+from functools import partial
 import hashlib
 import json
 import os
@@ -56,6 +64,7 @@ from pipeline.experiment.spend import (  # noqa: E402
     Spend, direct_runs, direct_spend, judge_rows, rebuild_spend, spent_since,
 )
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
+from pipeline.providers import anthropic_files  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import mint_tree_experiment_id, tree_experiments_root  # noqa: E402
 from pipeline.web import study as standard  # noqa: E402
@@ -107,13 +116,19 @@ def _note(record: dict, runs: list[dict], spend: dict) -> None:
 
 
 def load_study(key: str, path: Path = STUDIES) -> dict:
-    """The study with its settings. Growth steps have the same ones in every area."""
+    """The study with its settings. Growth steps have the same ones in every area.
+
+    ``at_once`` is how many requests each of its judges, graph and tree steps keeps open. It
+    follows from how long the provider takes for ten pictures of that area.
+    """
     listed = _read(path)
     for study in listed["studies"]:
         if study["id"] == key:
             for step in study["steps"]:
                 if step["kind"] in ("graph", "tree") and "id" in step:
                     step["options"] = [*listed["growth_options"][step["kind"]], *step.get("options", [])]
+                if "at_once" in study:
+                    step["at_once"] = study["at_once"]
             return study
     raise KeyError(key)
 
@@ -135,8 +150,18 @@ def _script(name: str) -> list[str]:
     return [sys.executable, "-u", str(Path(__file__).with_name(name))]
 
 
+def learner(study: dict) -> str | None:
+    """The model that learns in a growth study. Its final reading names it."""
+    options = study["steps"][-1].get("options", [])
+    return dict(zip(options, options[1:])).get("--primary")
+
+
 def _readers(step: dict) -> list[str]:
     return step.get("models") or list(standard.PANEL)
+
+
+def _at_once(step: dict) -> int:
+    return step.get("at_once") or judge_pass.at_once(_readers(step))
 
 
 def _paid(live: bool) -> list[str]:
@@ -153,7 +178,7 @@ def graph_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: f
     """The site's standard graph settings. The step's own options come last and win."""
     argv = [*_worker("run_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--policy-version", "v0.0",
-            "--experiment-id", key, "--concurrency", str(judge_pass.at_once(_readers(step))),
+            "--experiment-id", key, "--concurrency", str(_at_once(step)),
             "--max-cost-usd", f"{budget:.4f}"]
     for name, value in standard.worker_options(20).items():
         argv.append("--" + name.replace("_", "-"))
@@ -168,7 +193,7 @@ def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: fl
                  evidence: list[Path], start: list[Path], again: list[list[Path]] = ()) -> list[str]:
     argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
-            "--concurrency", str(judge_pass.at_once(_readers(step))),
+            "--concurrency", str(_at_once(step)),
             "--max-cost-usd", f"{budget:.4f}"]
     for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start)):
         for path in paths:
@@ -314,21 +339,33 @@ def _reader_of(folder: Path) -> str:
 STEP_IDENTITY = ("title", "kind", "area", "plan")
 
 
+def side_by_side(jobs: list[Callable[[], object]]) -> list:
+    """Run these at the same time. All of them end before the first error goes on."""
+    if len(jobs) == 1:
+        return [jobs[0]()]
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        ran = [pool.submit(job) for job in jobs]
+    return [one.result() for one in ran]
+
+
 class Runner:
     def __init__(self, study: dict, *, plans: Path, live: bool, archives: list[Path] = (),
                  resume: str | None = None) -> None:
         self.study, self.plans, self.live, self.archives = study, plans, live, list(archives)
-        self.child: subprocess.Popen | None = None
+        self.children: set[subprocess.Popen] = set()
+        self.lock = threading.RLock()
         self.stopping = self.at_limit = False
         study_id = (resume
                     or f"study-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}")
         self.folder = ROOT / "data" / "studies" / study_id
         self.state = self._reopen() if resume else {
             "schema": SCHEMA, "study_id": study_id, "study": study["id"], "title": study["title"],
-            "asks": study["asks"], "live": live, "status": "running", "stop_reason": None,
+            "asks": study["asks"], "learner": learner(study), "live": live, "status": "running",
+            "stop_reason": None,
             "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
+            **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
-            "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group") if key in s},
+            "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
                       for s in study["steps"]],
         }
@@ -383,18 +420,25 @@ class Runner:
 
     def write(self) -> None:
         """Save the record. An earlier try of a step cost money too, so it counts."""
-        total, tries = Spend(), []
-        for step in self.state["steps"]:
-            tries += [*step.get("earlier_tries", []), step]
-        for one in tries:
-            total.merge(one["spend"])
-        self.state["cost_usd_total"] = round(sum(one["cost_usd"] for one in tries), 6)
-        self.state["spend"] = total.block(self.state["cost_usd_total"])
-        self.folder.mkdir(parents=True, exist_ok=True)
-        path = self.folder / "study.json"
-        draft = path.with_suffix(".tmp")
-        draft.write_text(json.dumps(self.state, indent=1) + "\n", encoding="utf-8")
-        draft.replace(path)
+        with self.lock:
+            total, tries = Spend(), []
+            for step in self.state["steps"]:
+                tries += [*step.get("earlier_tries", []), step]
+            for one in tries:
+                total.merge(one["spend"])
+            self.state["cost_usd_total"] = round(sum(one["cost_usd"] for one in tries), 6)
+            self.state["spend"] = total.block(self.state["cost_usd_total"])
+            self.folder.mkdir(parents=True, exist_ok=True)
+            path = self.folder / "study.json"
+            draft = path.with_suffix(".tmp")
+            draft.write_text(json.dumps(self.state, indent=1) + "\n", encoding="utf-8")
+            draft.replace(path)
+
+    def _add_results(self, step: dict, rows: list[dict]) -> None:
+        index = self.study["steps"].index(step)
+        with self.lock:
+            self.state["results"] += [
+                {**row, "step": index, **{key: step[key] for key in ("group",) if key in step}} for row in rows]
 
     def _limit(self) -> float:
         return daily_limit.read(ROOT / "data")
@@ -419,15 +463,16 @@ class Runner:
                 failed += 1
                 print(f"[study] the day's spending could not be read: {type(exc).__name__}: {exc}", flush=True)
             if self.at_limit or failed >= WATCH_TRIES:
-                self._end_child()
+                self._end_children()
 
     def stop(self, *_: object) -> None:
         self.stopping = True
-        self._end_child()
+        self._end_children()
 
-    def _end_child(self) -> None:
-        if self.child is not None and self.child.poll() is None:
-            self.child.terminate()
+    def _end_children(self) -> None:
+        for child in list(self.children):
+            if child.poll() is None:
+                child.terminate()
 
     def _early(self) -> str:
         """Why a step ended early."""
@@ -437,11 +482,30 @@ class Runner:
         """Run one child. Its output goes on to this log as it arrives."""
         if self.stopping or self.at_limit:
             raise StudyStopped(self._early())
-        self.child = subprocess.Popen(argv, cwd=str(ROOT), stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT, text=True, bufsize=1)
-        for line in self.child.stdout:
+        child = subprocess.Popen(argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, bufsize=1, env={**os.environ, **self._photos()})
+        self.children.add(child)
+        if self.stopping or self.at_limit:
+            self._end_children()
+        for line in child.stdout:
             print(line, end="", flush=True)
-        return self.child.wait()
+        try:
+            return child.wait()
+        finally:
+            self.children.discard(child)
+
+    def _photos(self) -> dict[str, str]:
+        """How the workers send photos to Anthropic: by file id, if this study uploads them."""
+        index = ROOT / "data" / "uploads" / "anthropic.json"
+        return {anthropic_files.FILES_VAR: str(index)} if self.study.get("uploads") else {}
+
+    def _upload(self, step: dict) -> None:
+        """The photos of this step, without those that are there already."""
+        for index in self._photos().values() if self.live else ():
+            plan, manifest = self._files(step)
+            if self._call([*_script("upload_photos.py"), "--split-plan", str(plan), "--manifest",
+                           str(manifest), "--index", index, "--live"]):
+                raise StudyStopped(self._early())
 
     def _files(self, step: dict) -> tuple[Path, Path]:
         return plan_files(self.plans, step)
@@ -480,21 +544,13 @@ class Runner:
         at = next(i for i, s in enumerate(self.study["steps"]) if s.get("id") == name)
         return self.state["steps"][at]
 
-    def _further_votes(self, name: str | None) -> list[list[Path]]:
-        """The answers of a step that read the simple question more than once, by reading."""
+    def _first_answers(self, name: str, images: str | None = None) -> list[list[Path]]:
+        """What a judges' step recorded on the simple question, by reading. ``images`` picks one set."""
         readings: dict[int, list[str]] = {}
-        for record in self._record_of(name)["records"] if name else []:
-            readings.setdefault(record["reading"], []).append(record["id"])
+        for record in self._record_of(name)["records"]:
+            if images in (None, record["images"]):
+                readings.setdefault(record["reading"], []).append(record["id"])
         return [judge_pass.vote_files(ROOT, runs) for _, runs in sorted(readings.items())]
-
-    def _votes(self, names: list[str]) -> list[Path]:
-        """The answers to the simple question that these steps recorded."""
-        runs = []
-        for name in names:
-            for record in self._record_of(name)["records"]:
-                runs.append(record["id"] if record["kind"] == "judges" else
-                            _read(exp.state_path(ROOT, record["id"]))["cycles"][0]["test_run_id"])
-        return judge_pass.vote_files(ROOT, runs)
 
     def _ended(self, kind: str, key: str, reason: str) -> dict | None:
         """The record of a graph, tree or final reading that has ended.
@@ -531,36 +587,43 @@ class Runner:
                          or state.get("status") == "stopped_budget")
 
     def _judges(self, step: dict, budget: float, record: dict) -> int:
-        """Judges answer the simple question on the training images.
+        """Judges answer the simple question on the training and the validation images.
 
-        ``further_readings`` asks about the training and validation images that
-        often. A tree needs them to tell a change that repeats from chance.
+        The two sets never share a run: the drafter may learn from one only. A second and third
+        reading tell a change that repeats from chance. They wait for the first one, which fills
+        the provider's cache.
         """
         plan, manifest = self._files(step)
-        doc, further = load_split_plan(plan), step.get("further_readings", 0)
-        ids = sorted([*doc["fit_ids"], *(doc["gate_ids"] if further else [])])
-        spend = Spend()
-        for reading in range(2, further + 2) if further else (1,):
+        doc, models, spend = load_split_plan(plan), _readers(step), Spend()
+        images = {"training": sorted(doc["fit_ids"]), "validation": sorted(doc["gate_ids"])}
+
+        def read(reading: int, name: str, at_once: int) -> bool:
             got = judge_pass.JudgePass()
 
             def call(argv: list[str]) -> int:
                 # On the record before it starts, in case this runner is killed.
-                record["records"].append({"kind": "judges", "id": got.run_ids[-1],
-                                          **({"reading": reading} if further else {})})
-                self.write()
+                with self.lock:
+                    record["records"].append({"kind": "judges", "id": got.run_ids[-1], "reading": reading,
+                                              "images": name})
+                    self.write()
                 return self._call([sys.executable, "-u", *argv])
 
             try:
-                judge_pass.ask(call, ROOT,
-                               area=step["area"], task=task_for_area(step["area"]),
-                               models=_readers(step), ids=ids, manifest=manifest,
-                               concurrency=judge_pass.at_once(_readers(step)),
-                               stage="training", paid=_paid(self.live), into=got,
+                judge_pass.ask(call, ROOT, area=step["area"], task=task_for_area(step["area"]),
+                               models=models, ids=images[name], manifest=manifest, concurrency=at_once,
+                               stage=name, paid=_paid(self.live), into=got,
                                stopped=lambda: self.stopping or self.at_limit)
             finally:
-                spend.merge(got.spend.block())
-                _note(record, record["records"], spend.block())
-            if judge_pass.too_many(got.missing, ids):
+                with self.lock:
+                    spend.merge(got.spend.block())
+                    _note(record, record["records"], spend.block())
+            return judge_pass.too_many(got.missing, images[name])
+
+        readings = step.get("readings", 1)
+        for numbers in ([1], range(2, readings + 1)):
+            passes = [(n, name) for n in numbers for name in images]
+            share = max(1, 2 * _at_once(step) // max(1, len(passes)))
+            if passes and any(side_by_side([partial(read, *one, share) for one in passes])):
                 return 1
         return 0
 
@@ -578,15 +641,18 @@ class Runner:
         if state is None:
             return code or 1
         if state["cycles"] and "id" not in step:
-            self.state["results"] += graph_rows(state, self._truth(step))
+            self._add_results(step, graph_rows(state, self._truth(step)))
         return code
 
     def _tree(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, mint_tree_experiment_id())
+        evidence = start = again = ()
+        if name := step.get("start"):
+            evidence, *_ = self._first_answers(name, "training")
+            start, *again = self._first_answers(name)
         code = self._call(tree_command(
             step, *self._files(step), key=key, budget=budget, live=self.live,
-            evidence=self._votes(step.get("evidence", [])), start=self._votes(step.get("start", [])),
-            again=self._further_votes(step.get("start_again"))))
+            evidence=evidence, start=start, again=again))
         return code if self._grown(step, record, key) else code or 1
 
     def _note_direct(self, step: dict, record: dict, before: set[str]) -> list[Path]:
@@ -601,8 +667,8 @@ class Runner:
         code = self._call(direct_command(step, *self._files(step), budget=budget,
                                          live=self.live, out_dir=folder))
         folders = self._note_direct(step, record, before)
-        self.state["results"] += direct_rows(
-            [_read(p / "run.json") for p in folders if (p / "run.json").is_file()], self._truth(step))
+        self._add_results(step, direct_rows(
+            [_read(p / "run.json") for p in folders if (p / "run.json").is_file()], self._truth(step)))
         return 0 if code == DIRECT_UNANSWERED else code
 
     def _final(self, step: dict, budget: float, record: dict) -> int:
@@ -611,7 +677,8 @@ class Runner:
                     for name, source in step["policies"].items()}
         code = self._call(final_command(
             step, *self._files(step), key=key, policies=policies,
-            tune=self._votes(step.get("tune", [])), budget=budget, live=self.live))
+            tune=self._first_answers(step["tune"], "training")[0] if "tune" in step else [],
+            budget=budget, live=self.live))
         state = self._ended("final", key, self._early())
         if state is None:
             return code or 1
@@ -622,11 +689,38 @@ class Runner:
             **{name: state[name].get(primary) for name in PRIMARY_FIELDS},
             "other_comparisons": {reader: rows for reader, rows in state["comparisons"].items()
                                   if reader != primary and rows}}
-        self.state["results"] += final_rows(state)
+        self._add_results(step, final_rows(state))
         self._note_limit(state)
         return code
 
     # ---- the whole study ---------------------------------------------------
+
+    def _groups(self) -> list[list[int]]:
+        """The steps that run at the same time, in order."""
+        groups: list[list[int]] = []
+        for index, step in enumerate(self.study["steps"]):
+            if groups and step.get("side_by_side"):
+                groups[-1].append(index)
+            else:
+                groups.append([index])
+        return groups
+
+    def _step(self, index: int, budget: float) -> None:
+        """One step from start to end. Whatever happens, its record says how it ended."""
+        step, record, ending = self.study["steps"][index], self.state["steps"][index], "stopped"
+        kinds = {"judges": self._judges, "graph": self._graph, "tree": self._tree,
+                 "direct": self._direct, "final": self._final}
+        record.update(status="running", started_at=_now())
+        self.write()
+        print(f"[study] {step['title']}", flush=True)
+        try:
+            self._upload(step)
+            if kinds[step["kind"]](step, budget, record):
+                raise StudyStopped(self._early())
+            ending = "completed"
+        finally:
+            record.update(status=ending, finished_at=_now())
+            self.write()
 
     def run(self) -> int:
         signal.signal(signal.SIGTERM, self.stop)
@@ -637,28 +731,15 @@ class Runner:
         ended = threading.Event()
         if self.live:
             threading.Thread(target=self._watch, args=(ended,), daemon=True).start()
-        kinds = {"judges": self._judges, "graph": self._graph, "tree": self._tree,
-                 "direct": self._direct, "final": self._final}
-        record = None
         try:
-            for index, step in enumerate(self.study["steps"]):
-                if self.state["steps"][index]["status"] == "completed":
+            for group in self._groups():
+                left_over = [i for i in group if self.state["steps"][i]["status"] != "completed"]
+                if not left_over:
                     continue
-                record = self.state["steps"][index]
                 left = self._limit() - self._spent_today()
                 if self.live and left < MIN_STEP_USD:
                     raise StudyStopped("cost_cap")
-                record.update(status="running", started_at=_now())
-                self.write()
-                print(f"[study] {step['title']}", flush=True)
-                rows = len(self.state["results"])
-                code = kinds[step["kind"]](step, left, record)
-                for row in self.state["results"][rows:]:
-                    row.update(step=index, **{key: step[key] for key in ("group",) if key in step})
-                if code:
-                    raise StudyStopped(self._early())
-                record.update(status="completed", finished_at=_now())
-                self.write()
+                side_by_side([partial(self._step, i, left) for i in left_over])
             self.state["status"] = "completed"
         except StudyStopped as exc:
             self.state.update(status="stopped", stop_reason=str(exc))
@@ -667,8 +748,6 @@ class Runner:
             raise
         finally:
             ended.set()
-            if record and record["status"] == "running":
-                record.update(status="stopped", finished_at=_now())
             self.state["finished_at"] = _now()
             self.write()
             worker.unlink(missing_ok=True)

@@ -5,6 +5,8 @@ Hard rules (per docs/EXECUTION-PLAN-bulk-labeling-v1.md §5.5 & §5.7):
 * Exponential backoff: base 1s, jitter, cap 60s, max 6 attempts.
 * Honor ``Retry-After`` headers when the provider exposes them.
 * No tight loops — every retry path goes through ``time.sleep``.
+* An account without credit is asked again every ``CREDIT_PAUSE_S`` seconds
+  until it is topped up (:func:`wait_for_credit`). Refused requests cost nothing.
 
 The :func:`retry_call` helper is intentionally tiny and dependency-free so
 clients can wrap their SDK calls without pulling in tenacity / urllib3
@@ -15,12 +17,22 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
 
+from pipeline.providers.base import is_out_of_credit
+
 logger = logging.getLogger(__name__)
+
+# Accounts top themselves up in small steps, and many requests at once can use
+# up a step before the next one lands. After this long the owner has to act.
+CREDIT_PAUSE_S = 20.0
+CREDIT_WAIT_S = 30 * 60.0
+# Set by a run that is being stopped, so that nothing in it waits any longer.
+stopping = threading.Event()
 
 T = TypeVar("T")
 
@@ -67,16 +79,33 @@ def _coerce_retry_after(value: object) -> float | None:
     return secs
 
 
+def wait_for_credit(fn: Callable[[], T], *, sleep: Callable[[float], object] = stopping.wait,
+                    label: str = "provider_call") -> T:
+    """Run ``fn``. While the account has no credit, ask again until it has."""
+    waited = 0.0
+    while True:
+        try:
+            return fn()
+        except Exception as exc:
+            if not is_out_of_credit(exc) or waited >= CREDIT_WAIT_S or stopping.is_set():
+                raise
+        logger.warning("%s: the account has no credit, asking again in %.0fs", label, CREDIT_PAUSE_S)
+        sleep(CREDIT_PAUSE_S)
+        waited += CREDIT_PAUSE_S
+
+
 def retry_call(
     fn: Callable[[], T],
     *,
     is_retryable: Callable[[BaseException], bool],
     extract_retry_after: Callable[[BaseException], float | None] | None = None,
     policy: RetryPolicy = DEFAULT_POLICY,
-    sleep: Callable[[float], None] = time.sleep,
+    sleep: Callable[[float], object] = time.sleep,
     label: str = "provider_call",
 ) -> T:
     """Run ``fn`` with exponential backoff for retryable failures.
+
+    Waiting for credit (:func:`wait_for_credit`) uses up no attempt.
 
     Args:
         fn: Zero-arg callable that performs the network call.
@@ -100,7 +129,7 @@ def retry_call(
     attempts = max(1, policy.max_attempts)
     for attempt in range(attempts):
         try:
-            return fn()
+            return wait_for_credit(fn, sleep=sleep, label=label)
         except BaseException as exc:  # noqa: BLE001 - we re-raise below
             last_exc = exc
             if not is_retryable(exc):
@@ -140,5 +169,6 @@ __all__ = [
     "RetryPolicy",
     "DEFAULT_POLICY",
     "retry_call",
+    "wait_for_credit",
     "_coerce_retry_after",
 ]
