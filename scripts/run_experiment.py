@@ -69,7 +69,7 @@ from pipeline import experiment as exp  # noqa: E402
 from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
 from pipeline.experiment import (  # noqa: E402
-    focused_training, judge_pass, rule_pool, rule_writer,
+    focused_training, judge_pass, rule_clusters, rule_pool, rule_writer,
 )
 from pipeline.experiment import store as exp_store  # noqa: E402
 from pipeline.experiment.spend import UsageLog, graph_spend, own_usage  # noqa: E402
@@ -962,6 +962,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--trial-part", type=int, default=rule_pool.TRIAL_PART, metavar="N",
                     help="With --writers: a rule is tried out on one in N of the training images that writers "
                          "look at, and on all that it should set right (default %(default)s).")
+    ap.add_argument("--clusters", type=int, default=0, metavar="N",
+                    help="With --writers or --rules-by-example: the graph grows in up to N places at once. "
+                         "The mistakes of a step are sorted into N clusters: one true label read as another, "
+                         "divided further by a word of the judges' reasons if there are fewer kinds. Each "
+                         "cluster gets drafts of its own and a node in the graph. Up to N drafts that set "
+                         "different mistakes right go through the training check side by side, in place of "
+                         "--draft-attempts one after another, and those that pass go to validation together. "
+                         "On average, a share of up to --screen-alpha of these may be there by chance "
+                         "(default %(default)s, off: one rule a step, below the root).")
     ap.add_argument("--gate-reask-original-groups", action=argparse.BooleanOptionalAction, default=None,
                     help="Re-read each affected group of ten with the same peers and order. "
                          "Default for v0.0 with a shared ten-image batch size. "
@@ -1207,6 +1216,10 @@ def main(argv: list[str] | None = None) -> int:
             args.rules_by_example and not args.example_pictures):
         print("[experiment] --example-pictures needs --writers or --rules-by-example and the brief judge prompt, and "
               "--rules-by-example needs --example-pictures", file=sys.stderr)
+        return 2
+    if args.clusters and (args.clusters < 2 or max(args.writers, args.rules_by_example) < args.clusters):
+        print("[experiment] --clusters needs at least two, and --writers or --rules-by-example with a draft for "
+              "each of them", file=sys.stderr)
         return 2
     if args.rules_by_count and not (pooled and task_for_area(args.area).positive_class
                                     and len(args.models.split(",")) == 1):
@@ -1546,6 +1559,7 @@ def main(argv: list[str] | None = None) -> int:
         "example_pictures": args.example_pictures, "rules_by_example": args.rules_by_example,
         "rules_by_count": args.rules_by_count, "idle_rounds": args.idle_rounds if pooled else None,
         "short_trials": args.short_trials, "trial_part": args.trial_part if pooled else None,
+        **({"clusters": args.clusters} if args.clusters else {}),
         "start_readings": args.start_readings,
         "start_answers": [sorted({path.parent.name for path in files}) for files in args.start_answers],
         "max_cost_usd": args.max_cost_usd,
@@ -1948,8 +1962,12 @@ def main(argv: list[str] | None = None) -> int:
         rules: list[rule_pool.Rule] = []
         # The judges' answers by the label alone, per version, for the images that writers look at.
         short_answers: dict[str, dict[str, str]] = {}
-        sheets_had: Counter[tuple[str, str]] = Counter()
-        examples_had: Counter[tuple[str, str]] = Counter()
+        sheets_had: Counter[tuple[str, ...]] = Counter()
+        examples_had: Counter[tuple[str, ...]] = Counter()
+        # --clusters: the training check of each rule, by version and name, so that it is paid for once. And the
+        # best of several rules that validation refused together: it goes there by itself in the next step.
+        checked: dict[tuple[str, str], tuple[Any, ...]] = {}
+        alone: rule_pool.Rule | None = None
         idle_rounds = 0
         nothing_left = False
         for k in range(1, args.k_max + 1):
@@ -2332,10 +2350,16 @@ def main(argv: list[str] | None = None) -> int:
             def _note_pool() -> None:
                 state["pool"] = [rule.record() for rule in rules]
 
-            def _placed(rule: rule_pool.Rule) -> tuple[dict[str, str], list[str], dict]:
-                """The rule and its example pictures as the next node of the current policy."""
-                return writer.place(rule.doc, base_dir=draft_base, reserved=look_truth,
-                                    examples=[(label, files_to_look_at[i]) for label, i in rule.examples])
+            def _placed(rule: rule_pool.Rule, base: Path | None = None) -> tuple[dict[str, str], list[str], dict]:
+                """The rule and its example pictures as the next node of the current policy, or of ``base``."""
+                base = base or draft_base
+                files, removed, about = writer.place(
+                    rule.doc, base_dir=base, reserved=look_truth,
+                    examples=[(label, files_to_look_at[i]) for label, i in rule.examples])
+                if isinstance(rule.kind, rule_clusters.Cluster):
+                    files = rule_clusters.under_its_cluster(
+                        files, rule.kind, base_dir=base, prefix=writer.prefix, area=area)
+                return files, removed, about
 
             def _try_out(some: list[rule_pool.Rule]) -> float:
                 """The judges read each rule on some of the images that writers look at.
@@ -2345,7 +2369,8 @@ def main(argv: list[str] | None = None) -> int:
                 changes.
                 """
                 asked = [(rule, ids) for rule in some if (ids := rule_pool.trial_images(
-                    rule, look_requests, lasting, look_truth, part=args.trial_part))]
+                    rule, look_requests, lasting, look_truth, part=args.trial_part,
+                    said=answers[0] if args.clusters else None))]
                 if not asked:
                     return 0.0
                 if live:
@@ -2385,7 +2410,8 @@ def main(argv: list[str] | None = None) -> int:
                     _add_cost(cost)
                     rule.trial = {"step": k, "run_id": run["run_id"], "cost_usd": round(cost, 6),
                                   **rule_pool.tried_out(rule, before, _answers(
-                                      exp.load_votes(_run_dir(run["run_id"])), ids), look_truth)}
+                                      exp.load_votes(_run_dir(run["run_id"])), ids), look_truth,
+                                      both_ways=bool(args.clusters))}
                     rule.under = version
                     return cost
 
@@ -2397,15 +2423,26 @@ def main(argv: list[str] | None = None) -> int:
                 """One round of new rules. The writers work side by side, each on its own kind of mistake."""
                 wrong, right = rule_pool.sorted_answers(answers[0], answers[0], lasting, look_truth)
                 labels = {label: label for label in task.classes}
-                kinds = question_pool.kinds_of_mistakes(wrong, labels, look_truth)
+                kinds = every_kind = question_pool.kinds_of_mistakes(wrong, labels, look_truth)
+                clusters = bool(args.clusters)
+                if clusters:
+                    reasons = {i: " ".join(v.get("justification") or "" for v in seen_votes.get(i, [])
+                                           if v.get("label") == answers[0][i]) for i in lasting}
+                    every_kind = rule_clusters.clusters(kinds, {}, len(kinds))
+                    kinds = rule_clusters.clusters(kinds, reasons, args.clusters, task=kg_label.task_of(area),
+                                                   used={r.kind.pair for r in rules if r.status == "kept"},
+                                                   had=sheets_had + examples_had)
                 sheets, to_improve = [], []
-                for n, (kind, turn) in enumerate(question_pool.share_out(kinds, args.writers, sheets_had), start=1):
+                for n, (kind, turn) in enumerate(question_pool.share_out(
+                        kinds, args.writers, sheets_had, each=clusters), start=1):
                     found = None if turn is None else rule_pool.to_improve(
                         rules, kind, [i for ids in right.values() for i in ids], turn)
                     to_improve.append(found)
                     sheets.append(question_pool.sheet(kind, right, labels, seed=f"{seed}:sheet:{k}:{n}", **(
                         {"wrong": found[1], "right_here": found[2]} if found else {})))
                 cycle["pool"] = {"sheets": [], "n_rules": 0}
+                if clusters:
+                    cycle["pool"]["clusters"] = [{"cluster": one.title, "n_mistakes": len(one.mistakes)} for one in kinds]
                 if not kinds:
                     return []
 
@@ -2457,22 +2494,30 @@ def main(argv: list[str] | None = None) -> int:
                     if not found:
                         raise ExperimentStopped(f"all {len(sheets)} writers of cycle {k} failed, the first "
                                                 f"with {written[0][0]['error']}")
-                of_one_kind = (args.rules_by_example + 1) // 2
+                # A set shows mistakes of several kinds, so it has no place in a cluster.
+                of_one_kind = args.rules_by_example if clusters else (args.rules_by_example + 1) // 2
                 known = {i for ids in right.values() for i in ids}
                 beside = {i: other for i, other in partner.items() if other in known}
                 found += [rule_pool.by_example(
                     question_pool.sheet(kind, right, labels, seed=f"{seed}:example:{k}:{n}"),
                     k, n, args.example_pictures, look_truth, seed=f"{seed}:example:{k}:{n}", beside=beside)
-                    for n, (kind, _) in enumerate(question_pool.share_out(kinds, of_one_kind, examples_had), start=1)]
+                    for n, (kind, _) in enumerate(question_pool.share_out(
+                        kinds, of_one_kind, examples_had, each=clusters), start=1)]
                 found += [rule_pool.a_set(kinds, k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
                           for n in range(of_one_kind + 1, args.rules_by_example + 1)]
                 if args.rules_by_count:
                     found += rule_pool.by_count(
-                        kinds, {i: (v["label"], v.get("confidence")) for i in look_ids
+                        every_kind, {i: (v["label"], v.get("confidence")) for i in look_ids
                                 for v in seen_votes.get(i, []) if v.get("label") in task.classes},
                         k, look_truth, known={r.doc["rule"] for r in rules if r.under == state["current_version"]})
                 cycle["pool"]["n_rules"] = len(found)
                 return found
+
+            def _to_check() -> list[rule_pool.Rule]:
+                """The rules worth a check, the best first. With clusters, those that can be checked side by side."""
+                asked = dict(under=state["current_version"], min_net=args.pool_min_net)
+                return (rule_pool.for_different_mistakes(rules, most=args.clusters, **asked) if args.clusters else
+                        rule_pool.worth_a_check(rules, **asked))
 
             to_check: list[rule_pool.Rule] = []
             trial_cost = 0.0
@@ -2492,16 +2537,20 @@ def main(argv: list[str] | None = None) -> int:
                            and all(one.get(i) not in (None, look_truth[i]) for one in answers)}
                 cycle["repeated_mistakes"]["to_look_at"] = len(lasting)
                 try:
-                    trial_cost = _try_out(rule_pool.to_read_again(
-                        rules, under=version, most=args.writers or args.rules_by_example))
-                    to_check = rule_pool.worth_a_check(rules, under=version, min_net=args.pool_min_net)
-                    if not to_check and idle_rounds < args.idle_rounds:
-                        idle_rounds += 1
-                        written = _write_rules()
-                        nothing_left = not written
-                        rules += written
-                        trial_cost += _try_out(written)
-                        to_check = rule_pool.worth_a_check(rules, under=version, min_net=args.pool_min_net)
+                    if alone:
+                        to_check, alone = [alone], None
+                    else:
+                        trial_cost = _try_out(rule_pool.to_read_again(
+                            rules, under=version, most=args.writers or args.rules_by_example))
+                        to_check = _to_check()
+                        # One rule is enough for a step. With clusters, new ones are written while there is room.
+                        if len(to_check) < (args.clusters or 1) and idle_rounds < args.idle_rounds:
+                            idle_rounds += 1
+                            written = _write_rules()
+                            nothing_left = not (written or to_check)
+                            rules += written
+                            trial_cost += _try_out(written)
+                            to_check = _to_check()
                 except BaseException:
                     _close_drafter_cost(cycle, n_drafter_calls)
                     raise
@@ -2637,19 +2686,25 @@ def main(argv: list[str] | None = None) -> int:
                 return {*cycle["anchor_ids"], *cycle["aligned_anchor_ids"],
                         *(i for screen in screens for i in screen.get("counterexample_ids") or [])}
 
-            def _screen_draft(clip: dict[str, Any], attempt: int) -> dict[str, Any]:
+            def _read_draft(clip: dict[str, Any], attempt: int, *, about: str | None, share: int = 1, what: str = ""
+                            ) -> tuple[dict[str, Any], dict[str, Any], Callable[[float | None], dict[str, Any]]]:
+                """What the judges say with a draft, next to what they said before.
+
+                Returns what goes on record about the reading, the comparison, and the verdict for a chance
+                level. ``share``: so many drafts are read at the same time and share the open requests.
+                """
                 screen_dir = exp.materialize_candidate(
                     base_dir=draft_base,
                     out_dir=exp_dir / "candidates" / f"k{k}-screen{attempt}",
                     files=clip["files"], removed=clip["removed"],
                 )
-                note = (f"cycle {k}/{args.k_max}: screening draft {attempt}/{draft_attempts} "
+                note = (f"cycle {k}/{args.k_max}: {what or f'screening draft {attempt}/{draft_attempts}'} "
                         f"on the training {'images so far' if args.screen_scope == 'seen' else 'batch'}"
                         f" ({len(screen_ids)})")
                 _phase(note)
                 run = _label_pass(
                     models=models, area=area, sample_ids=screen_ids, manifest=manifest,
-                    concurrency=args.concurrency, batch_size=args.batch_size, live=live,
+                    concurrency=max(1, args.concurrency // share), batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"], policy_dir=screen_dir,
                     policy_label=f"{area}.{experiment_id}.k{k}.screen{attempt}",
                     label=f"k{k} draft screen {attempt}",
@@ -2665,9 +2720,8 @@ def main(argv: list[str] | None = None) -> int:
 
                 # The level is shared between the drafts, and a draft suits the images it was
                 # written from anyway, so only the others say whether it works.
-                chance = args.screen_alpha < 1
                 asked = dict(requests=judge_pass.requests_of(screen_ids, args.batch_size),
-                             shown=_shown_so_far(), about=about) if chance else {}
+                             shown=_shown_so_far(), about=about) if args.screen_alpha < 1 else {}
                 votes_before = [vote for i in screen_ids for vote in seen_votes.get(i, [])]
                 votes_after = exp.load_votes(_run_dir(run["run_id"]))
                 comparison = _compare(votes_before, votes_after)
@@ -2683,25 +2737,94 @@ def main(argv: list[str] | None = None) -> int:
                         read=lambda side, n: _read_again(
                             changed, side, n, what=f"{len(changed)} changed training images",
                             label=f"draft screen {attempt} re-ask", stage="draft_check",
-                            passes=2 * args.gate_reask,
+                            passes=2 * args.gate_reask * share,
                             **(draft_policy if side == "candidate" else {})),
                         run_all=_side_by_side,
                         summed=lambda before, after: exp.summed_comparison(
                             before, after, changed, train_truth, task=task,
                             system_exclude=gate_exclude, basis=gate_basis, **asked))
                     run_cost += reask["cost_usd"]
-                rule = exp.screen_draft_rule(
-                    comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
-                    min_items=args.gate_min_items, recall_tol=args.gate_recall_tol,
-                    fpr_tol=args.gate_fpr_tol, first=first,
-                    chance_level=args.screen_alpha / (len(screens) + 1) if chance else None,
-                )
-                return {"attempt": attempt, "run_id": run["run_id"],
-                        "cost_usd": round(run_cost, 6),
-                        "errored_calls": run.get("errored_calls") or 0,
-                        "n_changes": clip["n_applied"], "edit_summary": clip["changes"],
-                        **({"reask_runs": reask["runs"]} if reask else {}),
-                        "learned": exp.learned_from_edit(clip, accepted=False), **rule}
+
+                def verdict(chance_level: float | None) -> dict[str, Any]:
+                    return exp.screen_draft_rule(
+                        comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
+                        min_items=args.gate_min_items, recall_tol=args.gate_recall_tol,
+                        fpr_tol=args.gate_fpr_tol, first=first, chance_level=chance_level)
+
+                return ({"attempt": attempt, "run_id": run["run_id"],
+                         "cost_usd": round(run_cost, 6),
+                         "errored_calls": run.get("errored_calls") or 0,
+                         "n_changes": clip["n_applied"], "edit_summary": clip["changes"],
+                         **({"reask_runs": reask["runs"]} if reask else {}),
+                         "learned": exp.learned_from_edit(clip, accepted=False)}, comparison, verdict)
+
+            def _screen_draft(clip: dict[str, Any], attempt: int) -> dict[str, Any]:
+                """One draft after another. The chance level is shared between the drafts of a step."""
+                read, _, verdict = _read_draft(clip, attempt, about=about)
+                return {**read, **verdict(args.screen_alpha / (len(screens) + 1) if args.screen_alpha < 1 else None)}
+
+            def _added(files: dict[str, str]) -> dict[str, Any]:
+                """What ``clip_changes`` returns, for files that the program placed. No budget cuts them."""
+                changes = [{"change": "added", "path": name} for name in files]
+                return {"files": files, "removed": [], "n_proposed": len(files), "n_applied": len(files),
+                        "clipped": False, "dropped": [], "changes": changes}
+
+            def _placed_together(some: Sequence[rule_pool.Rule]) -> dict[str, str]:
+                """The files of several rules, each placed on the policy that holds the ones before it."""
+                files: dict[str, str] = {}
+                folder = draft_base
+                for rule in some:
+                    files.update(_placed(rule, folder)[0])
+                    folder = exp.materialize_candidate(
+                        base_dir=draft_base, out_dir=exp_dir / "candidates" / f"k{k}-together", files=files, removed=[])
+                return files
+
+            def _check_side_by_side(some: list[rule_pool.Rule]) -> tuple[list[rule_pool.Rule], dict[str, Any]]:
+                """Each rule by itself on the half that no writer saw, all at the same time, then those that passed together.
+
+                Returns the rules that go to validation, the best one first, and their files. The last of
+                ``screens`` is the reading of exactly these rules.
+                """
+                version = state["current_version"]
+                new = {n: (rule, _added(_placed(rule)[0])) for n, rule in enumerate(some, start=1)
+                       if (version, rule.name) not in checked}
+                read = _side_by_side([partial(_read_draft, clip, n, about=rule.label, share=len(new))
+                                      for n, (rule, clip) in new.items()]) if new else []
+                for (rule, clip), found in zip(new.values(), read):
+                    checked[version, rule.name] = clip, *found
+                found = [checked[version, rule.name] for rule in some]
+                flips = [comparison["flips"] for _, _, comparison, _ in found]
+                level = rule_clusters.shared_level(
+                    [one["sign_p"] if (one.get("gain") or 0) > 0 else 1.0 for one in flips], args.screen_alpha)
+                passed = []
+                for n, (rule, (clip, row, _, verdict)) in enumerate(zip(some, found), start=1):
+                    # A check from an earlier step was paid for there.
+                    screens.append({**row, "attempt": n, **({} if n in new else {"cost_usd": 0.0}),
+                                    **verdict(level), "rule_id": rule.name})
+                    if screens[-1]["pass"]:
+                        passed.append((rule, clip, screens[-1]))
+                    else:
+                        rule.outcome(k, "refused in training")
+                _note_pool()
+                _phase(f"cycle {k}/{args.k_max}: {len(passed)} of {len(some)} rules passed the training check")
+                if not passed:
+                    return [], found[-1][0]
+                passed.sort(key=lambda one: -one[2]["gain"])
+                rules_together, best = [rule for rule, _, _ in passed], passed[0]
+                if len(passed) > 1:
+                    clip = _added(_placed_together(rules_together))
+                    row, _, verdict = _read_draft(clip, len(some) + 1, about=None,
+                                                  what=f"screening {len(passed)} rules together")
+                    screen = {**row, **verdict(args.screen_alpha), "rule_ids": [rule.name for rule in rules_together]}
+                    screens.append(screen)
+                    if screen["pass"] and screen["gain"] > best[2]["gain"]:
+                        return rules_together, clip
+                    screen["pass"] = False
+                    screen["reason"] += f". The best rule alone sets {best[2]['gain']} more answers right"
+                # What goes to validation was read last.
+                screens.remove(best[2])
+                screens.append(best[2])
+                return [best[0]], best[1]
 
             def _broken_records(screen: dict[str, Any], attempt: int) -> list[dict[str, Any]]:
                 """The images this draft broke that the drafter gets to see, with the
@@ -2716,6 +2839,14 @@ def main(argv: list[str] | None = None) -> int:
             draft_exc: Exception | None = None
             draft_errors: list[str] = []
             refused: list[str] = []
+
+            def _exchange(rule: rule_pool.Rule) -> tuple[list[dict[str, Any]], str]:
+                """What its writer was sent and what came back. Nothing for a rule that has no writer."""
+                if rule.by_example or rule.by_count:
+                    return [], ""
+                written = json.loads((exp_dir / "agents" / f"k{rule.step}-writer{rule.writer}.json").read_text(
+                    encoding="utf-8"))
+                return written["messages"], written["raw_response"]
 
             def _parse_draft(text: str) -> tuple[dict[str, str], list[str]]:
                 if not args.single_rule:
@@ -2738,10 +2869,29 @@ def main(argv: list[str] | None = None) -> int:
                     return {}, []
                 return files, removed
 
+            # The rules of the pool that go to validation in this step.
+            group: list[rule_pool.Rule] = []
             try:
                 if pooled:
-                    draft_attempts = min(draft_attempts, len(to_check))
-                for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
+                    draft_attempts = len(to_check) if args.clusters else min(draft_attempts, len(to_check))
+                if args.clusters and to_check:
+                    group, clip = _check_side_by_side(to_check)
+                    screen_cost += sum(screen["cost_usd"] for screen in screens)
+                    if group:
+                        about = group[0].label if len(group) == 1 else None
+                        cycle["rule_ids"] = [rule.name for rule in group]
+                        cycle["rule_focus"] = _placed(group[0])[2] if len(group) == 1 else {
+                            "summary": f"{len(group)} rules at once: " + "; ".join(r.doc["title"] for r in group),
+                            "change": "added"}
+                        draft_errors = validate_candidate(base_dir=draft_base, files=clip["files"], removed=[])
+                        cycle["draft_validation"] = [{"attempt": 1, "passed": not draft_errors, "errors": draft_errors}]
+                        messages, raw = _exchange(group[0])
+                        _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages, raw=raw)
+                        anchors, aligned_anchors = _examples({
+                            name: sorted({i for rule in group for i in rule.sheet.get(name, ())})
+                            for name in ("wrong_ids", "right_ids", "right_elsewhere_ids")})
+                        _note_examples(anchors, aligned_anchors)
+                for attempt in range(1, (0 if gate_stack_now or args.clusters else draft_attempts) + 1):
                     _check_cap(f"k{k} draft {attempt}")
                     cycle.pop("rule_focus", None)
                     draft_errors = []
@@ -2749,13 +2899,9 @@ def main(argv: list[str] | None = None) -> int:
                     if pooled:
                         # The rule was written before. Its writer's exchange goes on record here.
                         rule = to_check[attempt - 1]
-                        about = rule.label
+                        group, about = [rule], rule.label
                         proposed_files, removed, cycle["rule_focus"] = _placed(rule)
-                        written = {"messages": [], "raw_response": ""} if (
-                            rule.by_example or rule.by_count) else json.loads(
-                            (exp_dir / "agents" / f"k{rule.step}-writer{rule.writer}.json").read_text(
-                                encoding="utf-8"))
-                        messages, raw = written["messages"], written["raw_response"]
+                        messages, raw = _exchange(rule)
                         _note_examples(*_examples(rule.sheet))
                     else:
                         try:
@@ -2817,6 +2963,7 @@ def main(argv: list[str] | None = None) -> int:
                         screen["rule_id"] = rule.name
                         if not screen["pass"]:
                             rule.outcome(k, "refused in training")
+                            _note_pool()
                     screen_cost += screen["cost_usd"]
                     screens.append(screen)
                     _phase(f"cycle {k}/{args.k_max}: draft {attempt} screen "
@@ -2849,7 +2996,8 @@ def main(argv: list[str] | None = None) -> int:
                 drafter_cost = _close_drafter_cost(cycle, n_drafter_calls)
             if screen_on and not gate_stack_now:
                 cycle["draft_screen"] = {
-                    "attempts": draft_attempts, "n_drafts": len(screens),
+                    # The reading of several rules together is no further draft.
+                    "attempts": draft_attempts, "n_drafts": len(to_check) if args.clusters else len(screens),
                     "passed": bool(screens and screens[-1]["pass"]),
                     "cost_usd": round(screen_cost, 6), "screens": screens,
                 }
@@ -3393,7 +3541,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if pooled:
                 kept = outcome["decision"] == "accept"
-                rule.outcome(k, "kept" if kept else "refused at validation")
+                if kept or len(group) == 1:
+                    for rule in group:
+                        rule.outcome(k, "kept" if kept else "refused at validation")
+                else:
+                    # One of them may be to blame. The best goes there by itself next, the others stay in the pool.
+                    alone = group[0]
+                    for rule in group:
+                        rule.tried.append({"step": k, "outcome": "refused at validation", "rules": len(group)})
                 _note_pool()
                 if kept:
                     idle_rounds = 0

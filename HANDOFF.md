@@ -28,7 +28,6 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 | Pull request | Branch, and where it goes | What it holds |
 | --- | --- | --- |
-| [56](https://github.com/attdobi/RUSH/pull/56) | `claude/project-thread-whtpy4` to `main` | The setting `--clusters`, with which a graph can grow in several places at once ([what is left](#what-is-left), point 3). Off by default, ready to be merged |
 | [49](https://github.com/attdobi/RUSH/pull/49) | `claude/project-thread-xmmus4` to `claude/project-thread-whtpy4`, whose own pull request (48) is on `main` since 23 December | A tree compiled from a pool of questions, a second look learned from right answers, and a small digit network for reference |
 | [10](https://github.com/attdobi/RUSH/pull/10) | `claude/project-thread-e3gvoa` to `main` | Growth by purity, boosting and forests, from 21 December. Not brought up to date with `main` since |
 | [5](https://github.com/attdobi/RUSH/pull/5) | `claude/project-thread-sm1qim` to `main` | A note on the research plan of 21 December, which is out of date |
@@ -57,7 +56,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **2. Half-price readings.** [Pull request 48](https://github.com/attdobi/RUSH/pull/48) is on `main` since 23 December. No paid run has used its half-price readings yet. The first one should be a single judge pass on 50 images. The host gets this code with the next site release.
 
-**3. A graph that grows faster.** The graphs of 23 December kept three changes at most, and [the records show why](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). The owner wants a setting for next time, with many more rules in several clusters. It is built, off by default and tested without any paid call, and waits in [pull request 56](https://github.com/attdobi/RUSH/pull/56). A run with it needs the owner's word.
+**3. A graph that grows faster.** The graphs of 23 December kept three changes at most, and [the records show why](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). The owner wants a setting for next time, with many more rules in several clusters. It is built: [`--clusters`](docs/TECHNICAL-REFERENCE.md#clusters) ([pull request 56](https://github.com/attdobi/RUSH/pull/56), on `main` since 23 December), off by default and tested without any paid call. To use it, add `"--clusters", "8"` to the `options` of a graph step in a new study. No run has used it, and a run needs the owner's word. On the AI photos of these runs it would find only [three to five clusters](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), because few mistakes are left there.
 
 **4. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
 
@@ -112,7 +111,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
 
-**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48, on `main`). Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
+**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48 and 56, both on `main`). Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
 ## MNIST trees enabled · 22 December 2026
 
@@ -995,3 +994,23 @@ Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. *
 - **Repaired.** Summary waits for the experiment that Prompt lab and Run open on, so it no longer opens on a side test when the list of runs arrives before the studies (`loadRuns` in `web/summary.js`). Leaving the full screen of the graph or the tree puts the page back where it was. It used to scroll down, which hid the dataset switch on a phone.
 - **Tests.** New: `tests/digit-web.test.cjs` and the browser check `tests/first-run-opened.cjs`, which fails on the release before. Added to `tests/two-experiments.test.cjs`, `tests/test_policy_origins.py` and `tests/test_handlers_policy_graph.py`.
 - **Left.** The Summary of the digits takes about 10 seconds to fill over the public address, because its answers come as one large file.
+
+### 23 December 2026 · A graph that can grow in several places at once
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, from `main` at `f1ab7b8`, [pull request 56](https://github.com/attdobi/RUSH/pull/56). The owner (20:50 UTC): a setting that lets the graph grow faster with more clusters, built but not run.
+
+- **The setting.** `--clusters 8` on a graph run with many writers. The mistakes of a step are sorted into up to eight clusters, one kind of mistake each. Every cluster gets drafts and a node of its own. Up to eight drafts that set different mistakes right are checked side by side, and those that pass go to validation together. [How it works and what it trades away](docs/TECHNICAL-REFERENCE.md#clusters). Off by default: without it a run does what it did before.
+- **Files.** `pipeline/experiment/rule_clusters.py` is new. `scripts/run_experiment.py` has the loop, `rule_pool.py` the choice of rules for different mistakes and the count both ways, `question_pool.py` one draft for each cluster first. `kg_label.py`, `draft_validation.py` and `start_empty.py` allow the nodes of clusters, which no judge reads.
+- **A fault fixed on the way.** The record of a run did not say that a rule had failed its check if that happened in the last step. It does now, with or without the setting.
+- **Tests.** `tests/test_rule_clusters.py`, with scripted judges and writers. `python -m pytest -q` at `04813a0`: 3,039 passed, 5 skipped, because they need files that are not in the repository. Then a look at the stored mistakes of the four graphs of 23 December changed two things: the smaller kinds of mistakes take turns, and words that only judge ("overly", "synthetic") no longer divide a cluster. Nothing in `web/` changed, so its tests were not run. No paid call.
+- **A last look at 22:10 UTC,** the whole change read once more, on the owner's word ("Look over it, then let's call this task wrapped up"). Three small faults, all of them only in runs with the setting, are repaired:
+  - `scripts/summarize_study.py` would have called every rule kept that passed its own check, and counted one kept rule for a step that kept several.
+  - With fewer drafts than clusters the largest clusters got a draft in every step and the smallest never did. They take turns now.
+  - The next writers were told that nobody had checked a rule yet, although validation had refused it in a group.
+- **Off means off.** Nine scripted growth runs without the setting, on `main` as it was and on this branch, left the same records to the letter: states, prompts, requests and policies. The whole test suite at `13d16ba`: 3,042 passed, 5 skipped.
+- **The site** draws the new nodes like rules. Four details are open there, for the day a run uses the setting:
+  - The card of a cluster's node calls it a rule (`web/policy-graph.js`).
+  - The drawing with every labeled digit as a node (`web/digit-web.js`) takes every node but the question for one step of the run. It would count a cluster as a step, and two rules of one step as two.
+  - The pictures of a kept rule are looked up by step, as if a step could keep only one (`_kept_words` in `pipeline/web/studies.py`).
+  - The download of a single step leaves the setting out (`web/audit.js`).
+- **Left.** A run with it, on the owner's word. Ideas that are not built: exceptions below a rule, headings for the judges, and a judge that reads only the rules of the clusters that fit an image.
