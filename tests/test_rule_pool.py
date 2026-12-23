@@ -11,7 +11,7 @@ from pipeline import experiment as exp
 from pipeline.experiment import judge_pass, rule_pool
 from pipeline.manifest import load_policy_markdown
 from pipeline.providers import anthropic_files
-from pipeline.providers.kg_label import BRIEF, LABEL_ONLY
+from pipeline.providers.kg_label import BRIEF, LABEL_ONLY, example_pictures
 from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree import question_pool
 from scripts import run_experiment as graph_cli
@@ -142,11 +142,18 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
     odd: set[str] = set()
     reads: dict[str, list[str]] = {}
     prompts: dict[str, str] = {}
+    sizes: set[int] = set()
 
-    def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, judge_prompt=None, **_):
+    def shows(rules):
+        """Pictures alone teach the judges the half that no words describe."""
+        return two if "by example" in rules and example_pictures(rules) else set()
+
+    def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, judge_prompt=None, batch_size=None, **_):
         reads[label], prompts[label] = list(sample_ids), judge_prompt
+        sizes.add(batch_size)
         rules = load_policy_markdown(policy_dir or tmp_path / "policy-graph" / AREA / policy_version)
         caught = (one if "Half one" in rules else set()) | (two if "Half two" in rules else set())
+        caught |= shows(rules)
         caught |= one | set(sorted(truth.keys() - {*one, *two})[::3]) if "Too wide" in rules else set()
         caught |= shaky if label.endswith("current r2") else set()
         caught |= odd if judge_prompt == LABEL_ONLY else set()
@@ -183,7 +190,7 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
         state = json.loads(path.read_text())
         return state, [c for c in state["cycles"] if c["k"]], told
 
-    return dict(go=go, reads=reads, truth=truth, one=one, two=two, shaky=shaky, odd=odd, prompts=prompts,
+    return dict(go=go, reads=reads, truth=truth, one=one, two=two, shaky=shaky, odd=odd, prompts=prompts, sizes=sizes,
                 out=tmp_path / "data/experiments")
 
 
@@ -288,6 +295,49 @@ def test_later_writers_get_a_rule_that_breaks_too_much_and_can_improve_it(wide):
         assert fixed <= wide["one"] and {truth[i] for i in broke} == {"no_flag"} and len(broke) == 8
         assert broke <= {row["image_id"] for row in packet["aligned_samples"]}
         assert task["mistakes_it_set_right"] >= 8 and "find what tells them apart" in task["how"]
+
+
+def test_a_rule_can_come_with_pictures_and_some_rules_need_no_writer(wide):
+    state, steps, told = wide["go"]("Half one", "Nothing", "Nothing 2", options=[
+        "--example-pictures", "2", "--rules-by-example", "2", "--k-max", "2"])
+    assert (state["example_pictures"], state["rules_by_example"]) == (2, 2) and len(told) == 3
+    pool = {row["rule_id"]: row for row in state["pool"]}
+    assert list(pool) == ["k1-w1", "k1-w2", "k1-w3", "k1-e1", "k1-e2"]
+    assert steps[0]["pool"]["n_rules"] == 5 and len(steps[0]["pool"]["sheets"]) == 3
+    assert [r.get("by_example", False) for r in pool.values()] == [False] * 3 + [True] * 2
+    # One of each sort was kept. The second one came from the pool.
+    kept = [r for r in pool.values() if r["status"] == "kept"]
+    assert [c["status"] for c in steps] == ["accepted", "accepted"] and "pool" not in steps[1]
+    assert {r.get("by_example", False) for r in kept} == {False, True}
+    # Two mistakes with their true label and two right answers, all from the half that writers may see.
+    look, truth = question_pool.half_to_look_at(steps[0]["train_ids"]), wide["truth"]
+    for row in pool.values():
+        assert sorted(e["label"] for e in row["examples"]) == ["flag", "flag", "no_flag", "no_flag"]
+        assert all(truth[e["image_id"]] == e["label"] and e["image_id"] in look for e in row["examples"])
+        assert not {e["image_id"] for e in row["examples"]} & set(row["trial"]["fixed_ids"])
+    # The judges get the pictures of both kept rules from the policy itself.
+    (graph,) = wide["out"].parents[1].glob(f"policy-graph/{AREA}/{state['current_version']}")
+    assert len(example_pictures(load_policy_markdown(graph))) == len({
+        e["image_id"] for r in kept for e in r["examples"]})
+    assert "together with 4 labeled pictures from your examples" in told[0]["gate_context"]["training_check"]
+    (folder,) = wide["out"].iterdir()
+    by_hand = [json.loads((folder / f"agents/k{k}-drafter.json").read_text())["messages"] == [] for k in (1, 2)]
+    assert by_hand == [c["draft_screen"]["screens"][0]["rule_id"].startswith("k1-e") for c in steps]
+
+
+def test_with_one_image_per_request_every_image_counts_by_itself(wide):
+    _, steps, _ = wide["go"]("Half one", options=["--batch-size", "1", "--k-max", "1"])
+    flips = steps[0]["gate"]["flips"]
+    assert wide["sizes"] == {1} and flips["requests"] == flips["good"] == len(flips["good_ids"]) > 100
+
+
+@pytest.mark.parametrize("options", [
+    ["--example-pictures", "2"], ["--writers", "3", "--rules-by-example", "2"],
+    ["--writers", "3", "--example-pictures", "-1"]])
+def test_example_pictures_need_writers_and_the_brief_prompt(capsys, options):
+    code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", "--seed", "42",
+                           "--policy-version", "v0.0", "--screen-scope", "seen", *WIDE, *options])
+    assert code == 2 and "--example-pictures needs --writers" in capsys.readouterr().err
 
 
 def test_growth_ends_after_five_rounds_without_a_kept_rule(wide):

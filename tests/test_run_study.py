@@ -205,6 +205,50 @@ def test_a_stopped_study_goes_on_at_the_step_that_stopped(runner):
     assert len(rows) == len(set(rows)) == 6
 
 
+def test_a_final_reading_goes_on_from_its_first_try(runner):
+    """What its first try had read is paid for, so the second one is told where that is."""
+    runner.study["steps"] = [dict(kind="final", area=AREA, plan="p.json", title="a", policies={})]
+    commands, endings = [], ["stopped", "stopped", "completed"]
+
+    def call(argv):
+        commands.append(argv)
+        ending = endings.pop(0)
+        _run_file("final", argv).write_text(json.dumps(dict(
+            area=AREA, status=ending, stop_reason=None, cost_usd_total=.5, spend=_spent(.5).block(),
+            primary_reader=PANEL[0], comparisons={}, same_question_twice={}, changed_on_second_reading={},
+            results=[])))
+        return ending == "stopped"
+
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    for _ in range(3):
+        job._spent_today, job._call = lambda: 0, call
+        job.run()
+        if endings:
+            job = run_study.Runner(runner.study, plans=runner.plans, live=True, resume=job.folder.name)
+    assert _record(job)["status"] == "completed" and _record(job)["cost_usd_total"] == 1.5
+    ids = [argv[argv.index("--reading-id") + 1] for argv in commands]
+    assert "--go-on-from" not in commands[0]
+    assert [argv[argv.index("--go-on-from") + 1] for argv in commands[1:]] == ids[:2]
+
+
+def test_a_study_says_how_many_images_share_a_request(monkeypatch, tmp_path):
+    """The simple question, the graph and the final reading use one number. A tree has a shape of its own."""
+    listed = {"growth_options": {"graph": [], "tree": []}, "studies": [
+        {"id": name, **extra, "steps": [{"kind": kind, "area": AREA, "plan": "p.json"}
+                                        for kind in ("judges", "graph", "tree", "final")]}
+        for name, extra in (("ten", {}), ("one", {"per_request": 1}))]}
+    (tmp_path / "studies.json").write_text(json.dumps(listed))
+    files, common = (Path("p"), Path("m")), dict(budget=1, live=False)
+    for name, n in (("ten", "10"), ("one", "1")):
+        judges, graph, tree, last = run_study.load_study(name, tmp_path / "studies.json")["steps"]
+        argv = run_study.graph_command(graph, *files, key="k", archives=[], **common)
+        assert argv.count("--batch-size") == 1 and argv[argv.index("--batch-size") + 1] == n
+        argv = run_study.final_command(last, *files, key="k", policies={}, tune=[], **common)
+        assert argv[argv.index("--per-request") + 1] == n
+        assert n not in run_study.tree_command(tree, *files, key="k", evidence=[], start=[], **common)
+        assert run_study._per_request(judges) == int(n)
+
+
 def test_rows_from_before_they_named_their_step_stand(runner):
     runner.codes = [0, 1]
     runner.run()
@@ -854,7 +898,7 @@ def test_both_areas_grow_with_the_same_settings():
     seen = {}
     for study in _listed():
         steps = {step["id"]: step for step in study["steps"] if "id" in step}
-        if "graph" not in steps:
+        if "graph" not in steps or not study["id"].endswith("growth-3"):
             continue
         graph, tree = steps["graph"], steps["tree"]
         assert graph["models"] == tree["models"] and len(graph["models"]) == 1
@@ -881,6 +925,28 @@ def test_both_areas_grow_with_the_same_settings():
         own = ("area", "models", "concurrency", "batch_n", "short_trials")
         seen[study["id"]] = [{k: v for k, v in vars(args).items() if k not in own} for args in (g, t)]
     assert set(seen) == {"genai-growth-3", "mnist-growth-3"} and seen["genai-growth-3"] == seen["mnist-growth-3"]
+
+
+def test_round_four_differs_from_round_three_only_in_how_images_are_read():
+    """Same writers, limits and checks. So a better policy is due to its requests."""
+    from scripts import run_experiment, run_tree_experiment
+    studies = {study["id"]: {step.get("id", "final"): step for step in study["steps"]} for study in _listed()}
+    files = dict(plan=Path("p"), manifest=Path("m"), key="k", budget=1, live=True)
+    for before, after, graph_change, tree_change in ((
+            "genai-growth-3", "genai-round-4", {"batch_size": 1, "gate_reask_original_groups": False},
+            {"question_shape": "branch", "short_answers": True}),):
+        old, new = studies[before], studies[after]
+        assert [run_study._per_request(old[name]) for name in old] == [10] * 4
+        assert {run_study._per_request(new[name]) for name in ("start", "graph", "final")} == {
+            graph_change["batch_size"]}
+        graphs = [vars(run_experiment.parse_args(run_study.graph_command(steps["graph"], archives=[], **files)[3:]))
+                  for steps in (old, new)]
+        assert {key: graphs[1][key] for key in graphs[1] if graphs[1][key] != graphs[0][key]} == graph_change
+        trees = [vars(run_tree_experiment.parse_args(run_study.tree_command(
+            steps["tree"], evidence=[], start=[Path("s")], **files)[3:])) for steps in (old, new)]
+        assert {key: trees[1][key] for key in trees[1] if trees[1][key] != trees[0][key]} == tree_change
+        # Both arms start from the same readings of the same question.
+        assert new["graph"]["plan"] == new["tree"]["plan"] == new["start"]["plan"] and new["tree"]["side_by_side"]
 
 
 def test_the_later_tree_differs_only_in_how_it_asks():

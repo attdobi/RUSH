@@ -34,7 +34,9 @@ from pipeline.providers._prompts import (
     LABELING_USER_INSTRUCTIONS,
 )
 from pipeline.providers import kg_label
-from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
+from pipeline.providers.batch_results import (
+    batch_caption, batch_prompt, batch_results, example_pieces, in_order, validate_group,
+)
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -402,14 +404,22 @@ class GeminiClient(LabelClient):
             for request in requests
         ]
         ontology = get_ontology(requests[0].area)
-        system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown, requests[0].prompt_version,
-                                                images=len(requests))
-        text = f"{system_prompt}\n\n{user_text}"
-        parts: list[dict[str, Any]] = [{"text": text}]
-        for idx, prepared in enumerate(prepared_images, start=1):
-            parts.append({"text": batch_caption(idx)})
-            parts.append({"inline_data": {"mime_type": prepared.mime_type,
-                                          "data": prepared.to_base64()}})
+        first = requests[0]
+        system_prompt, user_text = batch_prompt(ontology, first.policy_markdown, first.prompt_version,
+                                                images=len(requests), examples=bool(first.examples))
+
+        def words(part: str) -> dict[str, Any]:
+            return {"text": part}
+
+        def shown(prepared: PreparedImage) -> dict[str, Any]:
+            return {"inline_data": {"mime_type": prepared.mime_type, "data": prepared.to_base64()}}
+
+        parts: list[dict[str, Any]] = in_order(
+            first, words(f"{system_prompt}\n\n{user_text}"),
+            example_pieces(first, words, lambda r: shown(prepare_image_for_labeling(
+                r.image_path, max_size=r.max_image_size, jpeg_quality=r.jpeg_quality))),
+            [piece for idx, prepared in enumerate(prepared_images, start=1)
+             for piece in (words(batch_caption(idx)), shown(prepared))])
         contents = [{"role": "user", "parts": parts}]
         api_params = self._build_api_params(contents=contents, ontology=ontology)
         item_schema = ontology.schema_copy()

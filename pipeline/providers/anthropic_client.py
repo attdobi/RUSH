@@ -31,7 +31,9 @@ from pipeline.providers._prompts import (
     LABELING_USER_INSTRUCTIONS,
 )
 from pipeline.providers import kg_label
-from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
+from pipeline.providers.batch_results import (
+    batch_caption, batch_prompt, batch_results, example_pieces, in_order, validate_group,
+)
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -298,16 +300,26 @@ class AnthropicClient(LabelClient):
             image, source = self._picture(r, uploads)
             prepared.append(image)
             pictures += [{"type": "text", "text": batch_caption(i)}, {"type": "image", "source": source}]
-        system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version, images=len(requests))
-        if uploads is None:
+        system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version, images=len(requests),
+                                    examples=bool(first.examples))
+
+        def words(part: str) -> dict[str, Any]:
+            return {"type": "text", "text": part}
+
+        examples = example_pieces(first, words, lambda r: {"type": "image", "source": self._picture(r, uploads)[1]})
+        if examples:
+            examples[-2]["cache_control"] = {"type": "ephemeral"} if uploads is None else dict(anthropic_files.CACHE)
+        if uploads is not None:
+            pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
+        if first.pictures_first or uploads is None:
             # Keep the instructions and policy before the variable image IDs.
-            blocks = [self._policy_block(text), *pictures]
+            blocks = in_order(first, words(text) if first.pictures_first else self._policy_block(text),
+                              examples, pictures)
         else:
             # What changes from run to run comes last, so that the photos stay in the cache.
             before, after = kg_label.around_photos(text, first.area)
-            pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
-            blocks = [*({"type": "text", "text": part} for part in (before,) if part), *pictures,
-                      *({"type": "text", "text": part} for part in (after,) if part)]
+            blocks = [*(words(part) for part in (before,) if part), *examples, *pictures,
+                      *(words(part) for part in (after,) if part)]
         params = self._build_api_params(messages=[{"role": "user", "content": blocks}], ontology=ontology)
         params["system"] = system
         params["max_tokens"] = min(32_000, self.config.max_tokens * len(requests))

@@ -1,0 +1,184 @@
+"""Labeled pictures that come with a rule: in the policy, in every provider's request, in the runner. No paid calls."""
+import json
+import shutil
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from pipeline import runner
+from pipeline.draft_validation import sync_declared_edges, validate_candidate
+from pipeline.experiment import rule_pool
+from pipeline.experiment.rule_writer import RuleWriter
+from pipeline.manifest import SampleRecord, load_policy_markdown
+from pipeline.providers import kg_label
+from pipeline.providers.kg_label import AFTER_EXAMPLES, BEFORE_EXAMPLES, BRIEF, LABEL_ONLY
+from pipeline.providers.ontology import MNIST_ONTOLOGY, QUESTION_AREA
+from pipeline.tree.question_pool import Kind, Sheet
+from tests.test_provider_image_batches import FLASH, HAIKU, LUNA, _blocks, _mock_client, _requests, _sent
+from tests.test_rule_writer import SEEDS, reply
+
+AREA = MNIST_ONTOLOGY.area
+START = SEEDS / AREA / "v0.0"
+SHOWN = [("8", "data/images/a.png"), ("9", "data/images/b.png")]
+
+
+@pytest.fixture(autouse=True)
+def _tokens(monkeypatch):
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+
+
+def _grown(folder, *rules):
+    """The start policy with one rule for each list of example pictures."""
+    graph = START
+    for n, examples in enumerate(rules):
+        files, _, _ = RuleWriter(AREA).place(json.loads(reply(favors="8")), base_dir=graph, examples=examples)
+        assert validate_candidate(base_dir=graph, files=files, removed=[]) == []
+        grown = shutil.copytree(graph, folder / str(n))
+        for name, node in files.items():
+            (grown / name).write_text(node)
+        sync_declared_edges(base_dir=graph, out_dir=grown, files=files)
+        graph = grown
+    return graph
+
+
+def test_a_rule_lists_its_pictures_and_only_their_labels_reach_a_writer(tmp_path):
+    policy = load_policy_markdown(_grown(tmp_path / "p", SHOWN, [SHOWN[1], ("4", "data/images/c.png")], []))
+    # An image that two rules share is shown once.
+    assert kg_label.example_pictures(policy) == (*SHOWN, ("4", "data/images/c.png"))
+    told = kg_label.name_examples_by_label(policy)
+    assert "canonical_examples: [8, 9]\n" in told and "canonical_examples: [9, 4]\n" in told
+    assert "data/images" not in told + kg_label.brief_prompt(policy, area=AREA)[1]
+    plain = load_policy_markdown(START)
+    assert kg_label.example_pictures(plain) == () and kg_label.name_examples_by_label(plain) == plain
+    with pytest.raises(ValueError, match="one label and its file"):
+        kg_label.example_pictures(load_policy_markdown(_grown(tmp_path / "q", SHOWN, [("4", SHOWN[0][1])])))
+
+
+def _said(model, params):
+    """The parts of a request in order: the words, or the word picture."""
+    words = [part.get("text") or "picture" for part in _blocks(model, params)]
+    return [w.partition("\n\n")[2] or w for w in words] if model == FLASH else words
+
+
+@pytest.mark.parametrize("model", [LUNA, FLASH, HAIKU])
+@pytest.mark.parametrize("last", [False, True], ids=["question first", "pictures first"])
+@pytest.mark.parametrize("version", [BRIEF, LABEL_ONLY])
+def test_every_provider_shows_the_examples_right_before_the_images(tmp_path, monkeypatch, model, last, version):
+    monkeypatch.setenv("RUSH_ANTHROPIC_PROMPT_CACHE", "on")
+    *requests, one, two = _requests(tmp_path, model, 4, MNIST_ONTOLOGY)
+    examples = ("8", one.image_path), ("9", two.image_path)
+    policy = load_policy_markdown(START)
+    plain = [replace(r, prompt_version=version, policy_markdown=policy) for r in requests]
+    asked = [replace(r, examples=examples, pictures_first=last) for r in plain]
+    more = {} if version == LABEL_ONLY else {"conf_score": .9, "reasoning": "A loop."}
+    client, send = _mock_client(model, {"items": [
+        {"image_id": f"img{n:03d}", "label": str(n), **more} for n in (1, 2)]})
+    assert [r.label for r in client.batch_label(asked)] == ["1", "2"]
+    params = send.call_args.kwargs
+    question = kg_label.brief_prompt(policy, area=AREA)[1]
+    images = ["IMAGE 1 image_id=img001", "picture", "IMAGE 2 image_id=img002", "picture"]
+    shown = [BEFORE_EXAMPLES, "EXAMPLE, correct label 8:", "picture", "EXAMPLE, correct label 9:", "picture",
+             AFTER_EXAMPLES]
+    assert _said(model, params) == [*shown, *images, question] if last else [question, *shown, *images]
+    # The pictures are prepared like every other image, and their ids stay here.
+    sent = json.dumps(params, default=str)
+    assert _sent(one).to_base64() in sent and _sent(two).to_base64() in sent
+    assert kg_label.ONLY_MARKED in sent and kg_label.NO_EXAMPLES not in sent and "private-source" not in sent
+    # What stays the same from one request to the next is kept by the provider, the examples included.
+    marked = [n for n, part in enumerate(_blocks(model, params))
+              if "cache_control" in part or "prompt_cache_breakpoint" in part]
+    assert marked == {LUNA: [6 - last], FLASH: [], HAIKU: [5 - last] if last else [0, 5]}[model]
+    # Without examples the request is the usual one.
+    client.batch_label([replace(r, pictures_first=last) for r in plain])
+    params = send.call_args.kwargs
+    assert _said(model, params) == [*images, question] if last else [question, *images]
+    assert kg_label.NO_EXAMPLES in json.dumps(params, default=str)
+
+
+def test_a_question_of_a_tree_names_the_correct_answer():
+    assert kg_label.example_caption("yes", QUESTION_AREA) == "EXAMPLE, the correct answer is yes:"
+
+
+@pytest.mark.parametrize("change", [{"examples": (("8", None),)}, {"pictures_first": True}])
+def test_requests_that_differ_in_their_examples_never_mix_and_older_prompts_take_none(tmp_path, change):
+    requests = [replace(r, prompt_version=BRIEF) for r in _requests(tmp_path, HAIKU, 2, MNIST_ONTOLOGY)]
+    client, send = _mock_client(HAIKU, {"items": []})
+    with pytest.raises(ValueError):
+        client.batch_label([requests[0], replace(requests[1], **change)])
+    with pytest.raises(ValueError, match="no place for example pictures"):
+        client.batch_label([replace(r, prompt_version="kg-label-v1", **change) for r in requests])
+    send.assert_not_called()
+
+
+def test_the_runner_sends_the_pictures_of_a_policy_with_every_request(tmp_path, monkeypatch):
+    requests = _requests(tmp_path, HAIKU, 5, MNIST_ONTOLOGY)
+    monkeypatch.setattr(runner, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr("pipeline.runner.LabelCache", lambda: pytest.fail("unexpected cache access"))
+    shown = [("8", requests[3].image_path.name), ("9", requests[4].image_path.name)]
+    samples = [SampleRecord(r.image_id, str(r.image_path), "dev_golden", "a", "1", "test", f"{i:064x}", "test")
+               for i, r in enumerate(requests[:3])]
+    seen = []
+
+    class Reader:
+        model_id = HAIKU
+        spec = SimpleNamespace(model_id=HAIKU)
+
+        def batch_label(self, asked):
+            seen.append(asked)
+            raise RuntimeError("the request is all that matters here")
+
+        label = lambda self, request: self.batch_label([request])  # noqa: E731
+
+    def read(folder, size, version=BRIEF):
+        seen.clear()
+        runner.run_labeling(models=[HAIKU], samples=samples, runs_root=tmp_path / "runs", area=AREA,
+                            policy_graph_dir=folder, policy_graph_version=f"{AREA}.v0.1", batch_size=size,
+                            prompt_version=version, client_factory=lambda _: Reader(), dry_run=False)
+        return seen
+
+    grown = _grown(tmp_path / "grown", shown)
+    for size in (1, 3):
+        asked = read(grown, size)
+        assert {len(group) for group in asked} == {size}
+        for group in asked:
+            assert group[0].examples == tuple((label, tmp_path / name) for label, name in shown)
+            # One image alone stands before the question. More of them come after it.
+            assert group[0].pictures_first is (size == 1)
+    assert {group[0].examples for group in read(START, 3)} == {()}
+    with pytest.raises(ValueError, match="cannot show the example pictures"):
+        read(grown, 3, "v0.1.0")
+    requests[4].image_path.unlink()
+    with pytest.raises(FileNotFoundError, match="1 example pictures of the policy are missing"):
+        read(grown, 3)
+    assert seen == []
+
+
+KIND = Kind("9", "9", "8", tuple("abcdef"))
+SHEET = Sheet(KIND, wrong=tuple("abcdef"), right_here=tuple("rstuvw"), right_elsewhere=("z",))
+
+
+def test_the_pictures_of_a_rule_show_both_labels_of_its_mistakes():
+    shown = rule_pool.pictures(SHEET, 2, seed="1")
+    assert len(shown) == 4 and shown == rule_pool.pictures(SHEET, 2, seed="1") != rule_pool.pictures(SHEET, 2, seed="2")
+    assert {label for label, i in shown if i in KIND.mistakes} == {"8"}
+    assert {label for label, i in shown if i in SHEET.right_here} == {"9"}
+    assert rule_pool.pictures(SHEET, 0, seed="1") == ()
+    rule = rule_pool.by_example(SHEET, 3, 1, 2, seed="1")
+    assert rule.name == "k3-e1" and rule.label == "8" and len(rule.examples) == 4
+    assert sorted(rule.sheet["wrong_ids"] + rule.sheet["right_ids"]) == sorted(i for _, i in rule.examples)
+    row = rule.record()
+    assert row["by_example"] and row["examples"][0] == dict(zip(("label", "image_id"), rule.examples[0]))
+    # Its words name the labels and nothing else, and they fit into any policy.
+    RuleWriter(AREA).place(rule.doc, base_dir=START, examples=[("8", "a.png")])
+
+
+def test_a_trial_leaves_out_the_pictures_that_the_rule_itself_shows():
+    truth = dict(a="8", b="8", r="9", s="9")
+    before = [dict(a="9", b="9", r="9", s="9")] * 2
+    after = dict(a="8", b="8", r="8", s="8")
+    rule = rule_pool.Rule(dict(summary="s", title="t", rule="r", favors="8"), KIND, 1, 1, {})
+    counted = rule_pool.tried_out(rule, before, after, truth)
+    assert (counted["fixed_ids"], counted["broke_ids"]) == (["a", "b"], ["r", "s"])
+    counted = rule_pool.tried_out(replace(rule, examples=(("8", "a"), ("9", "r"))), before, after, truth)
+    assert (counted["fixed_ids"], counted["broke_ids"]) == (["b"], ["s"])

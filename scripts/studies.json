@@ -74,7 +74,7 @@
          "title": "All five models read 5,000 fresh digits",
          "policies": {"graph": "graph", "tree": "tree"},
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
-                     "--best-start", "google/gemini-3.5-flash-lite"]}
+                     "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
       ]
     },
     {
@@ -116,7 +116,7 @@
          "policies": {"graph": "exp-20261223T060733-a7a071", "tree": "tree",
                       "tree of the third round": "texp-20261223T060733-3f6e40"},
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
-                     "--best-start", "google/gemini-3.5-flash-lite"]}
+                     "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
       ]
     },
     {
@@ -138,7 +138,31 @@
          "policies": {"graph": "exp-20261223T060733-a7a071", "tree": "tree",
                       "tree without the graph": "texp-20261223T072855-347265"},
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
-                     "--best-start", "google/gemini-3.5-flash-lite"]}
+                     "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
+      ]
+    },
+    {
+      "id": "genai-round-4",
+      "title": "AI photos, round four: one photo per request",
+      "asks": "Haiku now reads one photo per request in place of ten. Does growing a graph still help from there? Does a tree? Which one is better?",
+      "estimate_usd": 90,
+      "uploads": true,
+      "at_once": 96,
+      "per_request": 1,
+      "steps": [
+        {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-5760.shared.validation.json", "id": "start",
+         "title": "Haiku answers the simple question three times, on 5,760 training and 2,500 validation photos",
+         "models": ["anthropic/claude-haiku-5-5-low"], "readings": 3},
+        {"kind": "graph", "area": "Generative_AI", "plan": "GenAI-5760.shared.validation.json", "id": "graph",
+         "title": "Haiku and twelve writers grow a graph", "models": ["anthropic/claude-haiku-5-5-low"]},
+        {"kind": "tree", "area": "Generative_AI", "plan": "GenAI-5760.shared.validation.json", "id": "tree",
+         "title": "Haiku and twelve writers grow a tree at the same time", "models": ["anthropic/claude-haiku-5-5-low"],
+         "start": "start", "side_by_side": true, "options": ["--short-answers", "--question-shape", "branch"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-5760.shared.final.json",
+         "title": "All five models read 3,500 final photos",
+         "policies": {"graph": "graph", "tree": "tree"}, "tune": "start",
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--controls",
+                     "--side-by-side"]}
       ]
     }
   ]

@@ -38,6 +38,14 @@ share an image::
     python -m scripts.build_large_validation --area MNIST_Digits --second-final 5000 \\
         --base-plan DIR/MNIST-20000.validation.json --out-dir DIR
 
+``--move-to-final N`` draws nothing. When no unused photos are left, it moves N validation
+images to the final ones, evenly over source and class. The new pair serves runs that start
+from an empty policy: nothing they learn has seen these images. The plan says how many were
+validation images of earlier runs::
+
+    python -m scripts.build_large_validation --area Generative_AI --move-to-final 2500 \\
+        --base-plan DIR/GenAI-5760.validation.json --out-dir DIR
+
 ``--again SOURCE`` also draws that source's photos on which earlier runs were only
 developed. A run that starts from an empty policy has learned nothing from them.
 The plans say how many there are.
@@ -266,6 +274,31 @@ def widen_plan(base: dict, new: list[dict], *, manifest: str, checks: dict) -> d
     return plan
 
 
+def move_to_final(plans: dict[str, dict], rows: list[dict], n: int) -> dict[str, dict]:
+    """The same images with ``n`` of the validation ones among the final ones. Every source and class gives its share."""
+    gate = set(plans["validation"]["gate_ids"])
+    cells: dict[tuple[str, str], list[str]] = {}
+    for row in rows:
+        if row["sample_id"] in gate:
+            cells.setdefault((str(row.get("dataset")), row["label"]), []).append(row["sample_id"])
+    if not 0 < n < len(gate):
+        raise ValueError("Some validation images have to stay")
+    # One order over all cells, in which each cell is spread evenly. So its share is right to within one.
+    order = sorted((place / len(ids), cell, i) for cell, ids in sorted(cells.items())
+                   for place, i in enumerate(sorted(ids, key=lambda i: _rank(f"final:{i}")), 1))
+    moved = [i for _, _, i in order[:n]]
+    out = {}
+    for use, gate_ids in (("validation", gate - set(moved)), ("final", {*plans["final"]["gate_ids"], *moved})):
+        plan = {**plans[use], "gate_ids": sorted(gate_ids), "leak_checks": {
+            **plans[use]["leak_checks"], "shared": plans[use]["fingerprint"], "moved_from_validation_to_final": n}}
+        if use == "final":
+            plan["leak_checks"]["gate_never_used_before"] = False
+        plan["counts"] = {**plan["counts"], "gate": len(gate_ids)}
+        plan["fingerprint"] = plan_fingerprint(plan)
+        out[use] = plan
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -286,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
                              "plans next to --base-plan.")
     parser.add_argument("--final-name", default="second", metavar="NAME",
                         help="With --second-final: the name of the new plan (default: second).")
+    parser.add_argument("--move-to-final", type=int, default=0, metavar="N",
+                        help="Only a new pair of plans, in which N validation images are final ones.")
     parser.add_argument("--again", choices=SOURCES,
                         help="Photos of this source that a known manifest lists only as "
                              "development images may be drawn again.")
@@ -304,6 +339,20 @@ def main(argv: list[str] | None = None) -> int:
                          "The same goes for --more-validation and --more-final, which need it.")
     if args.again and not (photos and args.more_training):
         raise SystemExit("--again adds photos to a pair of plans")
+    if args.move_to_final:
+        if more or args.again:
+            raise SystemExit("--move-to-final comes alone. It draws no images.")
+        stem = args.base_plan.name.removesuffix(".validation.json")
+        plans = {use: load_split_plan(args.base_plan.with_name(f"{stem}.{use}.json")) for use in SETS}
+        manifest = args.base_plan.with_name(plans["validation"]["manifest"])
+        paths = {use: args.out_dir / f"{stem}.shared.{use}.json" for use in SETS}
+        if any(path.exists() for path in paths.values()):
+            raise SystemExit("This set already exists. A frozen set is never replaced.")
+        for use, plan in move_to_final(plans, _rows(manifest), args.move_to_final).items():
+            validate_split_plan(plan, load_records(manifest))
+            save_split_plan(plan, paths[use])
+            print(json.dumps({use: {"fingerprint": plan["fingerprint"], **plan["counts"]}}))
+        return 0
     current_path = GENAI_PORTABLE_MANIFEST if photos else MNIST_SAMPLE_MANIFEST
     name = "GenAI" if photos else "MNIST"
     if more:

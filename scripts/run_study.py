@@ -25,8 +25,12 @@ step before it. The first step that fails or stops ends the study, once the step
 beside it is done, and finished steps keep their records.
 ``--resume`` goes on with a study that stopped or whose runner was killed:
 finished steps stand, and the interrupted one starts again. Its first try stays
-on the record with what it cost.
+on the record with what it cost. A final reading takes over what its first try had
+finished and reads only the rest.
 A stop signal is passed on to the running steps, so Cancel works.
+
+``per_request`` is how many images a judge gets in one request, ten if a study does not say.
+It holds for the simple question and for a graph, from the first reading to the final one.
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -127,8 +131,7 @@ def load_study(key: str, path: Path = STUDIES) -> dict:
             for step in study["steps"]:
                 if step["kind"] in ("graph", "tree") and "id" in step:
                     step["options"] = [*listed["growth_options"][step["kind"]], *step.get("options", [])]
-                if "at_once" in study:
-                    step["at_once"] = study["at_once"]
+                step.update({key: study[key] for key in ("at_once", "per_request") if key in study})
             return study
     raise KeyError(key)
 
@@ -172,6 +175,10 @@ def _at_once(step: dict) -> int:
     return step.get("at_once") or judge_pass.at_once(_readers(step))
 
 
+def _per_request(step: dict) -> int:
+    return step.get("per_request", judge_pass.PER_REQUEST)
+
+
 def _paid(live: bool) -> list[str]:
     return ["--live", "--allow-spend"] if live else []
 
@@ -188,7 +195,10 @@ def graph_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: f
             "--models", ",".join(_readers(step)), "--seed", "42", "--policy-version", "v0.0",
             "--experiment-id", key, "--concurrency", str(_at_once(step)),
             "--max-cost-usd", f"{budget:.4f}"]
-    for name, value in standard.worker_options(20).items():
+    options = {**standard.worker_options(20), "batch_size": _per_request(step)}
+    if options["batch_size"] == 1:
+        del options["gate_reask_original_groups"]    # An image that is read alone has no group to go back to.
+    for name, value in options.items():
         argv.append("--" + name.replace("_", "-"))
         if value is not True:
             argv.append(str(value))
@@ -222,8 +232,11 @@ def direct_command(step: dict, plan: Path, manifest: Path, *, budget: float, liv
 
 
 def final_command(step: dict, plan: Path, manifest: Path, *, key: str, policies: dict[str, str],
-                  tune: list[Path], budget: float, live: bool) -> list[str]:
-    argv = [*_worker("run_final_reading.py", step, plan, manifest), "--reading-id", key]
+                  tune: list[Path], budget: float, live: bool, stopped: str | None = None) -> list[str]:
+    argv = [*_worker("run_final_reading.py", step, plan, manifest), "--reading-id", key,
+            "--per-request", str(_per_request(step))]
+    if stopped:
+        argv += ["--go-on-from", stopped]
     for name, run in policies.items():
         argv += ["--policy", f"{name}={run}"]
     for path in tune:
@@ -631,7 +644,7 @@ class Runner:
             try:
                 judge_pass.ask(call, ROOT, area=step["area"], task=task_for_area(step["area"]),
                                models=models, ids=images[name], manifest=manifest, version=version,
-                               concurrency=at_once,
+                               concurrency=at_once, per_request=_per_request(step),
                                stage=name, paid=_paid(self.live), into=got,
                                stopped=lambda: self.stopping or self.at_limit)
             finally:
@@ -698,8 +711,9 @@ class Runner:
         key = self._named(record, final_reading.mint_reading_id())
         policies = {name: source if earlier_run(source) else self._record_of(source)["records"][0]["id"]
                     for name, source in step["policies"].items()}
+        tries = [run["id"] for one in record.get("earlier_tries", []) for run in one["records"]]
         code = self._call(final_command(
-            step, *self._files(step), key=key, policies=policies,
+            step, *self._files(step), key=key, policies=policies, stopped=tries[-1] if tries else None,
             tune=self._first_answers(step["tune"], "training")[0] if "tune" in step else [],
             budget=budget, live=self.live))
         state = self._ended("final", key, self._early())

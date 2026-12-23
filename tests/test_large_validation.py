@@ -216,6 +216,46 @@ def test_more_training_images_leave_the_other_roles_alone(tmp_path, monkeypatch)
         run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "30", "--more-training", "10")
 
 
+def test_validation_images_can_move_to_the_final_ones(tmp_path):
+    """Without unused photos, a final set can only grow at the expense of the validation set."""
+    rows = [dict(sample_id=f"v{n:03d}", dataset=source, label=label, split="dev_golden", sha256=f"{n:064x}",
+                 repo_rel_path=f"v{n}.jpg")
+            for n, (source, label) in enumerate(
+                (s, l) for s, size in (("midjourney", 40), ("wfir", 10)) for l in build.LABELS for _ in range(size))]
+    rows += [dict(sample_id=i, dataset="wfir", label=build.LABELS[n % 2], split=split, sha256=f"{900 + n:064x}",
+                  repo_rel_path=f"{i}.jpg")
+             for n, (i, split) in enumerate([(f"t{n}", "dev_golden") for n in range(6)]
+                                            + [(f"f{n}", "dev_golden") for n in range(4)]
+                                            + [(f"b{n}", "holdout") for n in range(2)])]
+    (tmp_path / "m.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    plan = {"schema": "rush-split-plan/1", "area": "Generative_AI", "seed": 42, "manifest": "m.jsonl",
+            "development_only": True, "pool_split": "dev_golden", "validation_split": "holdout",
+            "fit_ids": [f"t{n}" for n in range(6)], "validation_ids": ["b0", "b1"], "counts": {}, "leak_checks": {}}
+    for use, ids in (("validation", [f"v{n:03d}" for n in range(100)]), ("final", [f"f{n}" for n in range(4)])):
+        one = {**plan, "gate_role": use, "gate_ids": ids}
+        one["fingerprint"] = build.plan_fingerprint(one)
+        (tmp_path / f"GenAI-6.{use}.json").write_text(json.dumps(one))
+    run = ["--area", "Generative_AI", "--base-plan", str(tmp_path / "GenAI-6.validation.json"),
+           "--out-dir", str(tmp_path), "--move-to-final", "50"]
+    assert build.main(run) == 0
+    after = {use: json.loads((tmp_path / f"GenAI-6.shared.{use}.json").read_text()) for use in build.SETS}
+    left, final = (set(after[use]["gate_ids"]) for use in ("validation", "final"))
+    # Nothing is lost or read twice, and training and benchmark images stay.
+    assert left | final == {f"v{n:03d}" for n in range(100)} | {f"f{n}" for n in range(4)} and not left & final
+    where = {r["sample_id"]: (r["dataset"], r["label"]) for r in rows}
+    assert Counter(where[i] for i in final if i.startswith("v")) == {
+        (source, label): n for source, n in (("midjourney", 20), ("wfir", 5)) for label in build.LABELS}
+    for use, one in after.items():
+        validate_split_plan(one, load_records(tmp_path / "m.jsonl"))
+        assert (one["fit_ids"], one["gate_role"], one["counts"]["gate"]) == (plan["fit_ids"], use, len(one["gate_ids"]))
+        assert one["leak_checks"]["moved_from_validation_to_final"] == 50
+    assert after["final"]["leak_checks"]["gate_never_used_before"] is False
+    with pytest.raises(SystemExit, match="already exists"):
+        build.main(run)
+    with pytest.raises(SystemExit, match="comes alone"):
+        build.main([*run, "--more-training", "10"])
+
+
 def test_photos_of_earlier_development_are_drawn_again_only_when_asked(photos, monkeypatch):
     root, source = photos
     july = [{"repo_rel_path": path.relative_to(root).as_posix(), "dataset": "wfir", "split": split,

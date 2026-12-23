@@ -263,6 +263,23 @@ def test_a_further_reading_sends_the_same_ten_images(tmp_path):
     assert {i.image_id for i in group.fillers} < set(here)
 
 
+def test_with_one_image_per_request_every_image_counts_by_itself(tmp_path, monkeypatch):
+    sent, ask = [], FakeRouter.ask_group
+    monkeypatch.setattr(FakeRouter, "ask_group", lambda self, group, question: (
+        sent.append(group), ask(self, group, question))[1])
+    crank, state = _judged(tmp_path, shape="alone", short_answers=True)
+    # The picture stands before the question.
+    assert {(len(group.sent), group.pictures_first, group.label_only) for group in sent} == {(1, True, True)}
+    assert state["status"] == "completed" and state["n_accepted"] == 1, state.get("error")
+    assert [c["validation_panel"]["correct"] for c in state["cycles"]] == [269, 299]
+    root = crank.tree.node("r").question_id
+    rows = [json.loads(line) for line in (tmp_path / "run/answers.jsonl").read_text().splitlines()]
+    asked = [r for r in rows if r["question_id"] != root]
+    assert len({r["call_id"] for r in asked}) == len(asked) > 100
+    here = [i for i in crank.gate_ids if crank.truth[i] in "01"]
+    assert sorted(crank._draws(crank.base_tree, crank.tree, crank.gate_ids)) == sorted([i] for i in here)
+
+
 def test_every_answer_can_be_yes_or_no_alone(tmp_path, monkeypatch):
     """Haiku says yes too often once it has to give a reason, so the checks can ask like the trials do."""
     sent, ask = [], FakeRouter.ask_group

@@ -11,9 +11,14 @@ stays in the pool, and is tried out again once the policy has changed.
 
 A rule that fixes much often breaks much, too. So half of the later writers get such a rule to
 improve: mistakes that it set right, next to right answers that it turned wrong (``to_improve``).
+
+With ``--example-pictures``, a rule comes with labeled pictures from its writer's sheet, which the
+judges see in front of the images. Some rules then need no writer (``by_example``): they only say
+which two labels are confused, and the pictures show both.
 """
 from __future__ import annotations
 
+import random
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
@@ -21,7 +26,7 @@ from math import ceil
 from typing import Any
 
 from pipeline.experiment.rule_writer import SEVERAL
-from pipeline.tree.question_pool import Kind, worth_building_on
+from pipeline.tree.question_pool import Kind, Sheet, worth_building_on
 
 # A rule is tried out on one in this many of the images that writers look at.
 TRIAL_PART = 3
@@ -36,6 +41,9 @@ HOW_RULES_ARE_CHOSEN = (
     "rule speaks for count there: it must fix more of them than it breaks, by more than chance "
     "explains, and set more answers right than wrong in all. Recall and FPR are limited at validation "
     "only.")
+SHOWN_WITH_A_RULE = (
+    " The judges see your rule together with {n} labeled pictures from your examples, half of them "
+    "mistakes and half right answers. Write what these pictures have in common and what tells them apart.")
 
 
 @dataclass
@@ -52,10 +60,14 @@ class Rule:
     trial: dict[str, Any] | None = None
     status: str = "ranked"
     tried: list[dict[str, Any]] = field(default_factory=list)
+    # The labeled pictures that the judges see with the rule: the label and the image.
+    examples: tuple[tuple[str, str], ...] = ()
+    # No writer. ``writer`` is then its number among the rules by example of its step.
+    by_example: bool = False
 
     @property
     def name(self) -> str:
-        return f"k{self.step}-w{self.writer}"
+        return f"k{self.step}-{'e' if self.by_example else 'w'}{self.writer}"
 
     @property
     def label(self) -> str:
@@ -74,7 +86,36 @@ class Rule:
     def record(self) -> dict[str, Any]:
         return {"rule_id": self.name, **self.doc, "label": self.kind.label, "true": self.kind.true,
                 "step": self.step, "writer": self.writer, "improves": self.improves, "trial": self.trial,
-                "status": self.status, "tried": self.tried}
+                "status": self.status, "tried": self.tried,
+                **({"examples": [{"label": label, "image_id": i} for label, i in self.examples]}
+                   if self.examples else {}),
+                **({"by_example": True} if self.by_example else {})}
+
+
+def pictures(sheet: Sheet, a_side: int, *, seed: str) -> tuple[tuple[str, str], ...]:
+    """``a_side`` mistakes of a sheet with their true label, and as many right answers beside them.
+
+    The right answers have the label that the judges gave the mistakes. For a writer that improves a
+    rule they are the ones its rule turned wrong.
+    """
+    rng = random.Random(seed)
+    out = [(label, i) for label, ids in ((sheet.kind.true, sheet.wrong), (sheet.kind.label, sheet.right_here))
+           for i in rng.sample(ids, min(a_side, len(ids)))]
+    rng.shuffle(out)
+    return tuple(out)
+
+
+def by_example(sheet: Sheet, step: int, n: int, a_side: int, *, seed: str) -> Rule:
+    """A rule without a writer. It names the two labels, and its pictures show them."""
+    true, label = sheet.kind.true, sheet.kind.label
+    shown = pictures(sheet, a_side, seed=seed)
+    doc = {"summary": f"Shows labeled images of {true} and {label}, which are easily confused",
+           "title": f"{true} or {label} by example",
+           "rule": f"Some images of {true} look like {label}. Compare the image with the examples of both.",
+           "favors": true}
+    return Rule(doc, sheet.kind, step, n, {"wrong_ids": [i for name, i in shown if name == true],
+                                          "right_ids": [i for name, i in shown if name == label]},
+                examples=shown, by_example=True)
 
 
 def sorted_answers(images: Iterable[str], first: Mapping[str, str], lasting: Iterable[str],
@@ -108,12 +149,16 @@ def tried_out(rule: Rule, before: Sequence[Mapping[str, str]], after: Mapping[st
     """How many lasting mistakes the rule set right, and how many safe answers it turned to its label.
 
     ``before`` holds every reading without the rule, for all images that writers look at. An image
-    that was right only sometimes says nothing about the rule. The trial holds all mistakes the rule
-    should fix but only some of the safe answers, so ``net`` counts what it broke for all of them.
+    that was right only sometimes says nothing about the rule, and neither does one of its own
+    example pictures. The trial holds all mistakes the rule should fix but only some of the safe
+    answers, so ``net`` counts what it broke for all of them.
     """
     safe = {i for i in truth if all(answers.get(i) == truth[i] for answers in before)}
+    own = {i for _, i in rule.examples}
     fixed, broke = [], []
     for i, label in after.items():
+        if i in own:
+            continue
         if label == truth[i]:
             if label == rule.label and all(answers.get(i) != truth[i] for answers in before):
                 fixed.append(i)
