@@ -33,12 +33,13 @@ Right answers of 1,920 training digits with the simple question, "Review the ima
 | Model | 28 px | 56 px | 112 px | 224 px | 448 px |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Claude Haiku 5.5 | 1,623 to 1,646 | 1,805 | 1,801 | **1,792 to 1,802** | 1,801 |
-| GPT-6 Luna | **1,867** | | | 1,820 | |
+| GPT-6 Luna | **1,867** | 1,852 | 1,832 | 1,820 | |
 | Luna through the Decisions API | 1,690 | **1,847** | 1,801 | 1,789 | |
 | Gemini Decision 2 | **1,810** | | | 1,824 | |
 
 - **One block is too little, more than enough can hurt.** Haiku gains 9 points from one block to four, and nothing after that. Luna loses two to three points in both of its jobs once a digit is spread over many blocks.
 - **The differences are far beyond chance,** p below 0.001 on the same digits, for Haiku from 28 to 56, for Luna through the Decisions API from 56 to each other size, and for Luna as a judge from 28 to 224. Gemini Decision 2 may gain a little at 224 pixels, but that can be chance (p 0.1), so it keeps the original.
+- **Stronger models are not held back by the original size, with one exception.** They read the 395 of these digits that Luna is unsure about, one reading per size. GPT-6.3 Astra, which writes our rules, gets 370, 373, 370 and 372 right at 28, 56, 112 and 224 pixels. Gemini Helium gets 362, 367 and 368 at 28, 56 and 224, and Gemini 3.8 Flash 349, 354 and 348. All of that can be chance. GPT-6.2 Sol is the exception, with 354 at 28 pixels and 375 at 56 (p < 0.001).
 - **Gemini 3.5 Flash-Lite** was not tested at other sizes. It gets 1,089 tokens for a digit either way, and reads 95% of the validation digits right at the original size.
 
 ### A rule in the prompt needs more
