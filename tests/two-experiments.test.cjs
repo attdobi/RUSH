@@ -70,6 +70,7 @@ test('the lab opens on the newest experiment that grew something, and lists only
   assert.equal(first.graph, 'exp-digits');
   assert.match(host.innerHTML, /<select.*Learned rules · Dec 23 · 965 → 978 of 1,000 right<.*The simple question alone · Dec 22 · 955 of 1,000 right</s);
   assert.doesNotMatch(host.innerHTML, /photos|exp-digits/);
+  assert.match(host.innerHTML, /<a href="#findings">Full result </);
   assert.equal(card.hidden, true);
   host.change({ target: { value: 'study-1|MNIST_Digits|' } });
   assert.equal(card.hidden, false);
@@ -88,6 +89,7 @@ test('a tree is shown while it grows, and read again whenever it kept a question
   const { host, card, opened, change } = await lab(at({ status: 'waiting' }), { mode: 'tree' });
   assert.match(host.innerHTML, /<b>Graph:<\/b> luna went from 965 to 978.*<b>Tree:<\/b> waiting to start\./);
   assert.match(card.innerHTML, /This tree has not started.*<blockquote>What is it, MNIST_Digits\?/s);
+  assert.match(host.innerHTML, /<a href="#loop">Steps and cost </, 'there is no result to open yet');
   const growing = (done, learned) => at({ status: 'running', run_id: 'texp-1', progress: { id: 'texp-1', done, of: 20, learned } });
   change({ records: growing(1, []) });
   assert.match(host.innerHTML, /· growing now<.*<b>Tree:<\/b> growing now, iteration 1 of 20, nothing kept yet\./s);

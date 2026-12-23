@@ -86,10 +86,12 @@
 
   function render() {
     const mine = all.filter((one) => one.area === here);
+    // A running experiment has no result yet, but its steps can be followed.
+    const [page, link] = shown?.record.status === 'running' ? ['loop', 'Steps and cost'] : ['findings', 'Full result'];
     const markup = `${mine.length > 1 ? `<label><span class="ui-kicker">Experiment</span><select id="labExperimentSelect">${mine.map((one) =>
       `<option value="${esc(one.id)}"${one === shown ? ' selected' : ''}>${esc(label(one))}</option>`).join('')}</select></label>` : ''}
       <p>${!shown ? 'No experiment has run on this dataset yet.' : shown.graph || shown.tree ? `${shortDay(shown.record.started_at)}. ${sentence(shown)}`
-        : `So far only the simple question was tested here, on ${shortDay(shown.record.started_at)}.`} <a href="#findings">Full result <span aria-hidden="true">→</span></a></p>`;
+        : `So far only the simple question was tested here, on ${shortDay(shown.record.started_at)}.`} <a href="#${page}">${link} <span aria-hidden="true">→</span></a></p>`;
     refill(host, markup);
     host.hidden = false;
     renderEmpty();
