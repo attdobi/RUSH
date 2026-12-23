@@ -147,10 +147,27 @@ body:is(.view-findings,.view-summary,.view-adjudicate,.view-benchmarks) .results
   body:is(.view-findings,.view-summary,.view-adjudicate,.view-benchmarks) .results-nav {display:flex;margin-top:16px}
   .results-nav button {flex:1 1 0;padding:0 8px}
 }
-.hero .topbar .demo-menu select {
-  background:color-mix(in srgb,var(--panel) 80%,transparent);border-color:var(--edge);border-radius:var(--r-md);
-  font-family:var(--font-sans);box-shadow:var(--shadow-1);
+/* The two datasets, side by side on every page. The filled one is on show. */
+.hero .demo-menu {
+  display:flex;align-items:center;gap:3px;margin-right:8px;padding:4px;border:1px solid var(--edge);border-radius:var(--r-pill);
+  background:var(--panel);box-shadow:var(--shadow-1);
 }
+.demo-menu-name {padding:0 7px 0 11px;font-size:13px;font-weight:560;color:var(--muted)}
+.hero .demo-menu button {
+  display:inline-flex;align-items:center;gap:7px;min-height:36px;margin:0;padding:0 14px 0 11px;border:0;border-radius:var(--r-pill);background:none;
+  font:560 14px/1 var(--font-sans);letter-spacing:-.005em;color:var(--muted);white-space:nowrap;cursor:pointer;transition:background var(--fast),color var(--fast);
+}
+.hero .demo-menu button .glyph {width:16px;height:16px}
+.hero .demo-menu button:hover {color:var(--text);background:var(--hover)}
+.hero .demo-menu button[aria-pressed=true] {background:var(--action);color:var(--on-action);font-weight:620;cursor:default}
+@media(forced-colors:active) {.hero :is(.demo-menu,.view-switcher) button[aria-pressed=true] {background:Highlight;color:HighlightText}}
+@media(max-width:1240px) {.demo-menu-name {display:none}}
+@media(max-width:620px) {
+  .hero .demo-menu {gap:2px;margin-right:2px;padding:3px}
+  .hero .demo-menu button {min-height:38px;padding:0 13px;font-size:13.5px}
+  .hero .demo-menu :is(.glyph,.demo-more) {display:none}
+}
+@media(max-width:350px) {.hero .demo-menu button {padding:0 9px;font-size:13px}}
 .tools .icon-link {border-radius:var(--r-md)}
 
 .hero .hero-grid,.hero .hero-grid--compact {
@@ -384,8 +401,7 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   .site-footer nav {gap:2px 28px}
 }
 @media(max-width:620px) {
-  html[data-theme] {--topbar-h:64px}
-  .hero .topbar {top:-52px}
+  .hero .topbar {top:-57px}
 }
 @media(pointer:coarse) {
   html[data-theme] {--control-h:44px}

@@ -1,0 +1,166 @@
+/* Prompt lab in its opening view: the drawing, one bar below it ("Watch it grow", a track through the
+   steps, the full screen), one line about the step on show, and closed folds. Everything else is under
+   Details or in the full screen. Loaded after lab.css, policy.css, explorer.css and tree.css. */
+
+/* 1. The bar */
+.grow-bar {display:grid;grid-template-columns:auto minmax(0,1fr) 46px;gap:14px;align-items:center;min-width:0}
+#policyEvolution .grow-bar > button {min-height:46px;height:46px;margin:0}
+#policyEvolution .grow-play,
+#policyEvolution .grow-play:hover:not(:disabled) {
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;min-width:172px;padding:0 22px 0 18px;border:0;border-radius:var(--r-pill);
+  background:var(--action);color:var(--on-action);font:620 16px/1 var(--font-sans);white-space:nowrap;box-shadow:var(--shadow-1);
+}
+#policyEvolution .grow-play:hover:not(:disabled) {filter:brightness(1.08)}
+#policyEvolution .grow-play .glyph {width:18px;height:18px;fill:currentColor}
+#policyEvolution .grow-play[aria-pressed=true] .glyph {fill:none;stroke-width:3}
+#policyEvolution .grow-full {width:46px;padding:0;border-radius:var(--r-md)}
+#policyEvolution .grow-full .glyph {width:19px;height:19px}
+.grow-bar.is-still {grid-template-columns:46px;justify-content:end}
+.grow-bar.is-still > :is(.grow-play,.grow-track) {display:none!important}
+
+/* One mark for each step. The marks up to the one on show are filled. */
+.grow-track {position:relative;display:grid;align-items:center;height:44px;min-width:0;width:100%;max-width:calc(var(--grow-n,1) * 72px);container-type:inline-size}
+.grow-track > * {grid-area:1/1;min-width:0}
+.grow-track > i {
+  --grow-step:calc(100% / var(--grow-n,1));height:7px;border-radius:4px;
+  background:linear-gradient(to right,var(--action) calc(var(--grow-at,1) * var(--grow-step)),color-mix(in srgb,var(--action) 26%,var(--line)) 0);
+  -webkit-mask:repeating-linear-gradient(to right,#000 0 calc(var(--grow-step) - 3px),transparent 0 var(--grow-step));
+  mask:repeating-linear-gradient(to right,#000 0 calc(var(--grow-step) - 3px),transparent 0 var(--grow-step));
+}
+.grow-bar.is-many .grow-track > i {-webkit-mask:none;mask:none}
+html[data-theme] main #policyEvolution .grow-track > input {
+  -webkit-appearance:none;appearance:none;position:relative;width:100%;height:44px;min-height:0;margin:0;padding:0;border:0;border-radius:var(--r-sm);
+  background:none;box-shadow:none;cursor:pointer;touch-action:pan-y;
+}
+html[data-theme] main #policyEvolution .grow-track > input:focus-visible {outline:none;box-shadow:var(--ring)}
+.grow-track > input::-webkit-slider-runnable-track {height:44px;background:none;border:0}
+.grow-track > input::-webkit-slider-thumb {
+  -webkit-appearance:none;appearance:none;box-sizing:border-box;width:max(14px,100cqw / var(--grow-n,1));height:22px;margin:11px 0;
+  border:3px solid var(--bg);border-radius:9px;background:var(--action);box-shadow:none;
+}
+.grow-track > input::-moz-range-track {height:44px;background:none;border:0}
+.grow-track > input::-moz-range-thumb {box-sizing:border-box;width:max(14px,100cqw / var(--grow-n,1));height:22px;border:3px solid var(--bg);border-radius:9px;background:var(--action)}
+#policyEvolution :is(.policy-graph-block,#policy-tree) .grow-track > input::-webkit-slider-thumb {border-color:var(--panel)}
+
+/* 2. The line below it */
+#policyEvolution .grow-note {margin:0;min-width:0;max-width:78ch;font-size:15.5px;line-height:1.5;color:var(--muted);text-wrap:pretty;font-variant-numeric:tabular-nums}
+#policyEvolution .grow-note:empty {display:none}
+/* Until the graph is there, its place says so. */
+#policyEvolution #policyGraphSvgWrap:empty::before {content:"Loading the graph…";display:block;padding:18px 0;color:var(--muted);font-size:15.5px}
+#policyEvolution .grow-note b {color:var(--text);font-weight:640}
+#policyEvolution :is(.grow-trace,.tv-other,.tv-walk),
+#policyEvolution :is(.grow-trace,.tv-other,.tv-walk):hover:not(:disabled) {
+  display:inline;min-height:0;height:auto;margin:0;padding:0;border:0;background:none;box-shadow:none;
+  color:var(--action);font:600 15.5px/1.5 var(--font-sans);text-align:left;white-space:normal;
+}
+#policyEvolution :is(.grow-trace,.tv-other,.tv-walk):hover:not(:disabled) {text-decoration:underline;text-underline-offset:3px}
+#policyEvolution :is(.grow-trace,.tv-other,.tv-walk):focus-visible {outline:none;border-radius:4px;box-shadow:var(--ring)}
+#policyEvolution .tv-walk {justify-self:start;padding:6px 0}
+#policyEvolution .tv-walk:disabled {display:none}
+
+/* 3. The folds */
+#policyGraphSvgWrap details.policy-graph-key, #policy-tree #tvShapes {display:block;min-width:0}
+#policyGraphSvgWrap details.policy-graph-key[hidden], #policy-tree #tvShapes[hidden] {display:none}
+:is(.policy-graph-key,#tvShapes) > summary {width:fit-content;padding:7px 0;color:var(--nav-ink);font-size:15.5px;font-weight:600;cursor:pointer}
+#policyGraphSvgWrap .policy-graph-key > :is(.policy-graph-legend,.policy-graph-hint) {margin-top:10px}
+#policy-tree .tv-key {padding-top:10px}
+#policy-tree .tv-key-how {flex-basis:100%;grid-column:1/-1}
+#policy-tree .tv-key-how .for-touch {display:none}
+@media (pointer:coarse) {
+  #policy-tree .tv-key-how .for-mouse {display:none}
+  #policy-tree .tv-key-how .for-touch {display:inline}
+}
+#policy-tree #tvList {border-top:1px solid var(--line);min-width:0}
+#policy-tree #tvList > summary {padding:15px 24px;font-weight:600;color:var(--nav-ink);cursor:pointer}
+#policy-tree .tv-list {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:0 24px 20px}
+#policy-tree #tvDigitPanel:not(:empty) {padding:0 24px 16px}
+
+/* 4. Details: a second row of buttons, and what its parts leave out */
+#policyEvolution .lab-parts {display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+#policyEvolution .lab-parts[hidden], #policyEvolution .lab-parts > [hidden] {display:none}
+#policyEvolution .lab-parts > button,
+#policyEvolution .lab-parts > button:hover:not(:disabled) {min-height:38px;padding:0 15px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--panel);box-shadow:none;color:var(--muted);font-size:15px;font-weight:560}
+#policyEvolution .lab-parts > button:hover:not(:disabled) {border-color:var(--edge);color:var(--text)}
+#policyEvolution .lab-parts > button[aria-pressed=true],
+#policyEvolution .lab-parts > button[aria-pressed=true]:hover:not(:disabled) {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
+
+/* The graph keeps its pickers, search and zoom for the full screen, and the search for the list of rules. */
+#policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {display:none}
+#policyEvolution:not([data-lab-part="rules"]) .policy-graph-block:not(.is-expanded) :is(.policy-graph-tools,.policy-graph-search-count),
+#policyEvolution[data-lab-part="rules"] .policy-graph-block:not(.is-expanded) :is(.policy-graph-zoom,.policy-graph-key,#policyGraphGrow,.grow-note),
+#policyGraphSvgWrap[data-graph-mode=records] :is(.policy-graph-key,#policyGraphGrow > :not(.grow-full)),
+#policyEvolution[data-lab-part="rules"] :is(#runTimeline,.lab-growth) {display:none}
+#policyGraphSvgWrap[data-graph-mode=records] #policyGraphGrow {grid-template-columns:46px;justify-content:end}
+/* Only the archive chooses among the graphs of many runs. */
+html:not([data-scope="archive"]) #policyEvolution .policy-graph-version-controls, html[data-example] #policyEvolution .policy-graph-version-controls {display:none}
+html[data-scope="archive"]:not([data-example]) #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {display:flex}
+html[data-scope="archive"]:not([data-example]) #policyEvolution .policy-graph-block:not(.is-expanded) :is(.pgx-bar,.policy-graph-heading) {display:none}
+#policyEvolution .policy-graph-version-controls {display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;min-width:0;max-width:100%}
+#policyEvolution .policy-graph-version-controls label {margin:0}
+#policyEvolution .policy-graph-version-controls #policyGraphVersion {width:auto;min-width:0;max-width:min(440px,100%);text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+/* A graph that is zoomed offers the way back. */
+#policyEvolution .policy-graph-fit {position:absolute;z-index:3;top:10px;right:10px;display:none;gap:6px;min-height:38px;padding:0 13px 0 10px;background:var(--panel);border-color:var(--edge);color:var(--text)}
+#policyEvolution #policyGraphSvg.is-zoomed ~ .policy-graph-fit {display:inline-flex}
+#policyEvolution .policy-graph-fit .glyph {width:17px;height:17px}
+
+/* The trees of other runs. The archive shows the picker above the tree. */
+#policy-tree .tv-head {display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:8px;padding:18px 24px 0}
+#policy-tree .tv-head label {margin:0;font-size:15px;font-weight:600;color:var(--text);text-transform:none;letter-spacing:0}
+#policy-tree .tv-head .tv-run-row {width:100%;max-width:560px}
+#policy-tree .tv-elsewhere {display:flex;flex-wrap:wrap;gap:6px 24px;margin:6px 0 0}
+#policy-tree .tv-elsewhere a {display:inline-flex;gap:5px;align-items:center;min-height:40px;color:var(--action);font-size:15.5px;font-weight:600}
+html[data-example] #policyEvolution[data-lab-part="tree"] .tv-head,
+html:not([data-example]) #policy-tree :is(.tv-head label,.tv-elsewhere),
+#policyEvolution[data-lab-part="runs"] #policy-tree > :not(.tv-head,h3) {display:none}
+#policyEvolution[data-lab-part="runs"] .tv-head {padding-bottom:20px}
+
+/* 5. The tree on its stage */
+#policy-tree .tv-canvas {justify-content:safe center;box-sizing:border-box}
+#policy-tree .tv-canvas.is-down {align-items:start}
+#policy-tree .tv-pan-note {display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:0;font-size:14px;color:var(--muted)}
+#policy-tree .tv-pan-note:empty {display:none}
+
+/* 6. The full screen */
+#policyEvolution .policy-graph-block.is-expanded .policy-graph-canvas {height:max(300px,calc(100vh - 290px));height:max(300px,calc(100dvh - 290px))}
+#policy-tree.is-expanded {position:fixed;inset:0;z-index:90;display:block;margin:0;overflow:auto;overscroll-behavior:contain;background:var(--bg);border:0;border-radius:0;box-shadow:none}
+#policy-tree.is-expanded > :not(.tv-body), #policy-tree.is-expanded #tvShapes {display:none}
+#policy-tree.is-expanded .tv-canvas {height:max(300px,calc(100vh - 176px));height:max(300px,calc(100dvh - 176px))}
+
+@container (max-width:900px) {
+  /* On a phone the drawing stands alone until a rule is chosen. Its card then lies over the lower end. */
+  #policyGraphSvgWrap .policy-graph-layout {display:flex;flex-direction:column;gap:12px}
+  #policyGraphSvgWrap:not([data-graph-mode=records]) .policy-graph-side:has(.policy-panel-empty) {display:none}
+  #policyGraphSvgWrap .policy-graph-side:has(#policyGraphClear) {position:sticky;bottom:10px;z-index:3}
+  #policyGraphSvgWrap .policy-graph-side:has(#policyGraphClear) #policyGraphPanel {max-height:40vh;overflow:auto;background:var(--panel);box-shadow:var(--shadow-2)}
+}
+@container (max-width:860px) {
+  #policy-tree .tv-panel.is-idle {display:none}
+}
+@media (max-width:700px) {
+  #policyEvolution .lab-parts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  #policyEvolution .lab-parts > button, #policyEvolution .lab-parts > button:hover:not(:disabled) {min-height:44px;padding:0 6px;border-radius:var(--r-md)}
+}
+@media (max-width:600px) {
+  .grow-bar {gap:12px}
+  #policyEvolution #policyGraphNote:not(:empty) {min-height:3em}
+  #policyEvolution .grow-play, #policyEvolution .grow-play:hover:not(:disabled) {min-width:158px;padding:0 17px 0 14px;gap:7px}
+  html[data-scope="archive"]:not([data-example]) #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {padding:0 0 10px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-canvas {height:clamp(340px,min(108vw,62svh),470px)}
+  #policyEvolution .policy-graph-version-controls #policyGraphVersion {flex:1;max-width:none}
+  #policyEvolution .policy-graph-version-controls {width:100%}
+  #policyEvolution .policy-graph-block.is-expanded .policy-graph-heading {display:none}
+  #policyEvolution .policy-graph-block.is-expanded .policy-graph-canvas {height:max(300px,calc(100svh - 312px))}
+  #policyEvolution :is(#policy-tree,#lab-history,#lab-drafter,#lab-prompt,#lab-sandbox) {padding-inline:0}
+  #policy-tree .tv-head {padding:0 0 10px}
+  #policy-tree #tvList > summary, #policy-tree .tv-list, #policy-tree #tvDigitPanel:not(:empty) {padding-inline:0}
+  #policy-tree.is-expanded .tv-body {padding:10px 12px 14px}
+  #policy-tree.is-expanded .tv-canvas {height:max(300px,calc(100svh - 170px))}
+}
+
+/* Beside the drawing, until a rule is chosen: what the run changed. */
+#policyGraphPanel .policy-panel-empty.has-learned {align-content:start;justify-items:stretch;gap:0;padding:2px 0 8px;text-align:left}
+#policyGraphPanel .has-learned > :not(.policy-panel-learned) {display:none}
+#policyGraphPanel .policy-panel-learned h4 {margin:0 0 8px;font-size:15px;font-weight:620;color:var(--muted)}
+#policyGraphPanel .policy-panel-learned ul {display:grid;gap:8px;margin:0 0 22px;padding:0;list-style:none}
+#policyGraphPanel .policy-panel-learned button {display:flex;align-items:center;justify-content:flex-start;gap:11px;width:100%;height:auto;min-height:46px;padding:9px 14px;white-space:normal;text-align:left;font-size:15.5px;font-weight:560;line-height:1.35;background:var(--panel)}
+#policyGraphPanel .policy-panel-learned i {flex:none;width:11px;height:11px;border-radius:50%;background:var(--node-color)}

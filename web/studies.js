@@ -99,7 +99,7 @@
         : data.day.reached ? 'Today’s limit is reached. This can start after midnight.' : '';
     // What happened to the study comes before what keeps it from starting again.
     const see = now || done ? `<button type="button" class="ui-btn" data-see-record="${esc(newest.study_id)}">${now ? 'Follow it' : 'See the results'}</button>` : '';
-    const note = now ? 'This study is running.' : done ? `Finished${nothing ? ', nothing grew' : ''}, started ${esc(day(newest.started_at))}.${part ? ' Some models have yet to read the final images.' : ''}` : wait;
+    const note = now ? 'This study is running.' : done ? `Finished${nothing ? ', nothing grew' : ''}, started ${esc(day(newest.started_at))}.${part ? ' Not every model read the final images.' : ''}` : wait;
     const again = now || wait ? '' : button(start);
     return `<article class="study-card" data-study="${esc(study.id)}">
       <div><h3>${esc(study.title)}</h3><p>${esc(study.asks)}</p>
@@ -113,20 +113,21 @@
 
   // Where each kind of record opens. A stopped graph step has no results page, only its answers so far.
   // Judges that left images out were asked again in a record of its own, `again`.
-  function linkHtml({ kind, id, reader, reading: turn }, again, { area, study, stopped }) {
+  function linkHtml({ kind, id, reader, reading: turn }, again, { area, study, stopped, done }) {
     const answers = (text) => `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}"${
       stopped ? ' data-stopped' : ''} aria-expanded="${reading?.id === id}">${esc(text)}</button>`;
     const to = (key) => `?${window.rushAreaQuery(area)}&${key}=${encodeURIComponent(id)}`;
     if (kind === 'direct') return answers(`Every answer: ${readerName(reader).split(' · ')[0]}`);
     if (kind === 'judges') return answers(`${again ? 'What was asked again' : 'Every answer'}${turn ? `, reading ${turn}` : ''}`);
-    if (kind === 'final') return answers('Every image and reader');
+    // The server opens final images only once their reading is complete.
+    if (kind === 'final') return done ? answers('Every image and reader') : '';
     if (kind === 'tree') return `<a href="${to('tree')}#policy-tree">Tree and its questions</a>`;
     return `<a href="${to('run')}#run-history">Run record</a>${stopped ? answers('What the judges answered') : `<a href="${to('run')}#summary">Every image and judge</a>`}`;
   }
 
   function stepHtml(step, study, waiting, told, nothing) {
     const word = nothing && step.kind === 'final' ? 'Not needed, nothing grew' : { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
-    const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, all.slice(0, at).some((r) => r.reading === record.reading), { area: step.area, study, stopped })).join('');
+    const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, all.slice(0, at).some((r) => r.reading === record.reading), { area: step.area, study, stopped, done: !stopped && part.status !== 'running' })).join('');
     const links = linksOf(step, step.status === 'stopped');
     const earlier = (step.earlier_tries || []).map((part) => `<div class="study-earlier"><span>An earlier try stopped · ${
       window.rushSpend.money(part.cost_usd || 0, 1)}</span>${linksOf(part, true)}</div>`).join('');
@@ -157,7 +158,8 @@
   const groupsHtml = (record, waiting) => grouped(record.steps, (group, steps) => {
     const results = (record.results || []).filter((r) => (r.group || '') === group);
     const tests = window.rushStudyVerdicts.joined(steps), beside = window.rushStudyVerdicts.beside(tests);
-    const inner = `${tests.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s)).join('')}
+    const inner = `${tests.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s, record.results)).join('')}
+      ${steps.map((s) => window.rushStudyVerdicts.carried(s, record.results)).join('')}
       ${window.rushStudyVerdicts.tables(results, here, record.steps)}
       <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final), window.rushStudyVerdicts.nothingToTest(record))).join('')}</ol></div>`;
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
@@ -171,7 +173,7 @@
     const now = record.steps.flatMap((s, i) => (s.status === 'running' ? [i + 1] : []));
     const state = running ? `Running, ${now.length > 1 ? `steps ${now.slice(0, -1).join(', ')} and ${now.at(-1)}` : `step ${now[0] || 1}`} of ${record.steps.length}`
       : record.status === 'completed' ? 'Finished' : window.rushStudyVerdicts.nothingToTest(record) ? 'Finished, nothing grew'
-        : window.rushStudyVerdicts.tested(record) ? 'Finished, some models have yet to read it' : STOPPED[record.stop_reason] || 'Stopped';
+        : window.rushStudyVerdicts.tested(record) ? 'Finished, not read by every model' : STOPPED[record.stop_reason] || 'Stopped';
     return `<details class="study-record" data-study="${esc(record.study_id)}"${running || at === 0 ? ' open' : ''}>
       <summary data-keep="record"><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
         <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)}</span></summary>

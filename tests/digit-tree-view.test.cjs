@@ -157,8 +157,8 @@ test('a question asked in several branches has one number and says where else it
   const {tree,numbers}=view.state.versions[1];
   assert.deepEqual(['r','r.1','r.9','r.0'].map(id=>numbers.get(id)).join(' '),'1 2 2 3','numbers follow the order in which the run added the questions');
   assert.deepEqual([tree.questions,tree.different].join(' '),'4 3');
-  assert.match(ids['#tvVersions'].innerHTML,/3 questions in 4 places · 13 paths · depth 2/);
-  assert.equal(ids['#tvStart'].textContent,'One digit question · 2 learned questions');
+  assert.match(ids['#tvDepth'].textContent,/3 questions in 4 places · 13 paths · depth 2/);
+  assert.equal(view.learnedCount(),2);
   const pick=id=>{ const target={dataset:{tvNode:id},closest(){return this;}}; Object.setPrototypeOf(target,Object.getPrototypeOf(ids['#tvPanel'])); ids['#tvPanel'].listeners.click({target}); };
   assert.equal(ids['#tvPanel'].classes['is-chosen'],false,'the card lies over the tree only for what the visitor chose');
   pick('r.9');
@@ -178,28 +178,29 @@ test('a run that judges several questions together shows each addition and each 
   assert.equal(view.state.index,versions.length-1);
   assert.equal(versions.at(-1).tree.questions,3);
   assert.deepEqual([...versions.at(-1).numbers.values()].sort().join(' '),'1 2 3');
-  assert.match(ids['#tvVersions'].innerHTML,/The tree that was kept\. 3 questions .* Growth stopped: no leaf had enough mistakes left\./);
+  assert.match(ids['#tvVersions'].innerHTML,/The tree that was kept:<\/b> 3 questions, at most 3 for one image\./);
+  // The largest tree stays one tap away from the kept one.
+  assert.match(ids['#tvVersions'].innerHTML,/data-tv-version="3">The largest tree it grew: 4 questions, depth 3/);
+  assert.match(ids['#tvRunNote'].textContent,/2 of 5 questions kept\. No leaf had enough mistakes left\./);
   const note=(i)=>{ view.showVersion(i); return ids['#tvVersions'].innerHTML; };
-  assert.match(note(0),/>Starting tree\. 1 question/);
-  assert.match(note(3),/Iteration 3 added Q4, “Is the top closed\?”/);
+  assert.match(note(0),/>The start: 1 question\./);
+  assert.match(note(3),/Step 3 of 6\.<\/b> Added Q4: “Is the top closed\?”.*The tree that was kept: 3 questions, depth 3/);
   assert.match(ids['#tvPanel'].innerHTML,/Added in iteration 3.*Taken out before validation: Both answers predict 9\./s);
   assert.deepEqual([...versions[3].waiting].sort().join(' '),'r.1 r.1.n r.4');
-  assert.match(note(4),/Validation kept the questions of iterations 1 to 3\. Recall 95\.0% → 97\.0%, FPR 0\.5% → 0\.4%/);
+  assert.match(note(4),/Validation kept Q2 and Q3 and left out 1 other addition\. Recall 95\.0% → 97\.0%, FPR 0\.5% → 0\.4%/);
   assert.equal(versions[4].waiting.size,0);
   // The same place asks another question later, so it has another number.
-  assert.match(note(5),/Iteration 5 added Q5, “Is there a loop\?”/);
-  assert.match(note(6),/Validation dropped the questions of iteration 5\./);
+  assert.match(note(5),/Added Q5: “Is there a loop\?”/);
+  assert.match(note(6),/Validation dropped Q5\./);
   assert.equal(versions[6].tree,versions[4].tree);
   assert.match(ids['#tvPanel'].innerHTML,/Validation check.*Dropped/s);
-  // The largest tree stays one tap away from the kept one.
-  assert.match(ids['#tvSize'].innerHTML,/data-tv-version="7" aria-pressed="false"[^>]*>Kept · 3 questions<.*data-tv-version="3"[^>]*>Largest · 4 questions</s);
 });
 
 test('questions on trial stay in the working tree, and the kept tree is still the result',async()=>{
   const {view,ids}=await fixture({rows:[summary],detail:stacked('on trial')});
   assert.equal(view.state.versions.at(-1).name,'t1');
   view.showVersion(6);
-  assert.match(ids['#tvVersions'].innerHTML,/Validation could not confirm the questions of iteration 5\. They stay on trial/);
+  assert.match(ids['#tvVersions'].innerHTML,/Validation could not confirm Q5 yet\. It stays on trial/);
   assert.equal(view.state.versions[6].tree.questions,4);
   view.showVersion(5);
   assert.match(ids['#tvPanel'].innerHTML,/Still on trial when growth ended\./);

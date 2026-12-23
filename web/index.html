@@ -8,50 +8,51 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r155"></script>
+  <script src="theme.js?v=rush-ui-r156"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="run-baseline.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="study-runs.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="studies.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="judge.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="brief-study.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="tree-study.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="graph-glow.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="study-results.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="training-traces.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="findings.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="rule-study.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="kg-growth.css?v=rush-ui-r155" />
-  <link rel="stylesheet" href="focused-batches.css?v=rush-ui-r155" />
-  <script src="demos.js?v=rush-ui-r155"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="run-baseline.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="study-runs.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="studies.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="judge.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="brief-study.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="tree-study.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="graph-glow.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="grow-bar.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="study-results.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="training-traces.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="findings.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="rule-study.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="kg-growth.css?v=rush-ui-r156" />
+  <link rel="stylesheet" href="focused-batches.css?v=rush-ui-r156" />
+  <script src="demos.js?v=rush-ui-r156"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -66,14 +67,12 @@
         <button class="view-switcher-option" type="button" data-view="findings" data-views="findings summary adjudicate benchmarks" aria-pressed="false">Results</button>
       </div>
       <div class="tools">
-        <label class="demo-menu">
-          <svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>
-          <select id="demoSelector" aria-label="Dataset">
-            <option value="genai">GenAI images</option>
-            <option value="mnist">MNIST digits</option>
-          </select>
-          <svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </label>
+        <!-- Both datasets stand side by side on every page. The one on show is filled (app.js, applyDemoChrome). -->
+        <div class="demo-menu" id="demoSelector" role="group" aria-label="Dataset">
+          <span class="demo-menu-name" aria-hidden="true">Dataset</span>
+          <button type="button" data-demo-id="genai" aria-pressed="false"><svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 6M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"/></svg><span>GenAI<span class="demo-more"> images</span></span></button>
+          <button type="button" data-demo-id="mnist" aria-pressed="false"><svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="M9 3 5 21M19 3l-4 18M3 9h18M2 15h18"/></svg><span>MNIST<span class="demo-more"> digits</span></span></button>
+        </div>
         <button class="icon-link" id="themeToggle" type="button" aria-label="Switch to dark mode">
           <svg viewBox="0 0 24 24" class="glyph sun" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
           <svg viewBox="0 0 24 24" class="glyph moon" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z"/></svg>
@@ -537,10 +536,15 @@
           <div class="policy-mode" id="policyMode" role="group" aria-label="Prompt lab section">
             <button type="button" data-policy-mode="graph" aria-pressed="true" aria-label="Knowledge graph" title="Knowledge graph">Graph</button>
             <button type="button" data-policy-mode="tree" aria-pressed="false" aria-label="Decision tree" title="Decision tree">Tree</button>
+            <button type="button" id="labDetails" aria-pressed="false" aria-controls="labParts" title="Traces, rules, prompts and other runs">Details</button>
+          </div>
+          <div class="lab-parts" id="labParts" role="group" aria-label="Details" hidden>
             <button type="button" data-policy-mode="history" aria-pressed="false" aria-label="Traces and audit trail" title="Audit trail: how each iteration changed the policy, and why">Traces</button>
+            <button type="button" data-policy-mode="rules" aria-pressed="false" aria-label="Every rule as a list" title="Every rule of the graph as a list, with a search">Rules</button>
             <button type="button" data-policy-mode="drafter" aria-pressed="false" aria-label="Drafter" title="Drafter instructions and proposed rules" hidden>Drafter</button>
             <button type="button" data-policy-mode="prompt" aria-pressed="false" aria-label="Judge prompt" title="Judge prompt">Judge</button>
             <button type="button" data-policy-mode="sandbox" aria-pressed="false" aria-label="Learning sandbox" title="Learning sandbox">Sandbox</button>
+            <button type="button" data-policy-mode="runs" aria-pressed="false" aria-label="Graphs and trees of other runs" title="Graphs and trees of other runs" hidden>Other runs</button>
           </div>
         </div>
         <div id="labNothing" class="ui-card lab-nothing" role="status" hidden></div>
@@ -550,20 +554,13 @@
             <h3 id="policyGraphTitle">Learned rules</h3>
             <p class="body-copy" id="policyGraphBlurb">Select a node to read the rule and trace related clauses.</p>
           </div>
-          <div class="policy-graph-version-controls" role="group" aria-label="Step through the graph">
-            <label class="ui-kicker" for="policyGraphVersion" data-only="archive">Graph</label>
-            <div class="policy-graph-version-stepper" aria-label="Earlier and later">
-              <button id="policyGraphPrevVersion" type="button" disabled>Previous</button>
-              <select id="policyGraphVersion" data-only="archive" aria-describedby="policyGraphOrigin"></select>
-              <button id="policyGraphNextVersion" type="button" disabled>Next</button>
-            </div>
-            <span id="policyGraphNextNote"></span>
+          <!-- The bar under the graph moves this picker. Only the archive shows it, to choose among all graphs. -->
+          <div class="policy-graph-version-controls">
+            <label class="ui-kicker" for="policyGraphVersion">Graph</label>
+            <select id="policyGraphVersion" aria-describedby="policyGraphOrigin"></select>
           </div>
         </div>
         <div id="policyGraphSvgWrap" class="policy-graph-wrap"></div>
-        <div id="graphProvenance">
-          <p class="policy-graph-origin" id="policyGraphOrigin" role="status" hidden></p>
-        </div>
         <div class="policy-graph-foot">
           <span id="policyGraphStatus" class="status-line" role="status"></span>
         </div>
@@ -571,6 +568,7 @@
         <div id="trainingTraces"></div>
         <details id="runTimeline">
           <summary>How it learned, step by step</summary>
+        <p class="policy-graph-origin" id="policyGraphOrigin" role="status" hidden></p>
         <div class="lab-run" id="labRun" data-only="archive">
           <label class="lab-run-pick"><span class="ui-kicker">Run</span>
             <select id="labRunSelect" aria-describedby="labRunNote"></select>
@@ -615,6 +613,7 @@
       <button type="button" data-view-link="benchmarks" aria-pressed="false">Archive</button>
     </nav>
     <section id="findings" data-view="findings" class="section api-section findings" aria-labelledby="findings-title">
+      <p class="results-report"><a class="ui-btn ui-btn--primary" href="https://docs.google.com/document/d/12eFV67PQsvWwLoWPJT94-PYIshH7mXGHyrp0Zd5TEL4/edit" target="_blank" rel="noopener noreferrer">Results report ↗</a><span>Both studies in one document, with every table and what it cost.</span></p>
       <div id="studyStanding"><p role="status">Loading the results…</p></div>
       <div id="otherWays" hidden></div>
     </section>
@@ -728,65 +727,67 @@
       <a href="https://claude.ai/artifact/7rfguC8PfLhy8AcYRgSSrZ" target="_blank" rel="noopener noreferrer">Active learning loops ↗</a>
       <a href="#about-details">Technical reference</a>
       <a href="https://github.com/attdobi/RUSH" target="_blank" rel="noopener">Source on GitHub ↗</a>
+      <a href="https://docs.google.com/document/d/12eFV67PQsvWwLoWPJT94-PYIshH7mXGHyrp0Zd5TEL4/edit" target="_blank" rel="noopener noreferrer">Results report ↗</a>
     </nav>
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r155"></script>
-  <script src="genai-sampler.js?v=rush-ui-r155"></script>
-  <script src="app.js?v=rush-ui-r155"></script>
-  <script src="run-trigger.js?v=rush-ui-r155"></script>
-  <script src="digit-matrix.js?v=rush-ui-r155"></script>
-  <script src="rate-axes.js?v=rush-ui-r155"></script>
-  <script src="trace-metrics.js?v=rush-ui-r155"></script>
-  <script src="experiment.js?v=rush-ui-r155"></script>
-  <script src="run-baseline.js?v=rush-ui-r155"></script>
-  <script src="spend.js?v=rush-ui-r155"></script>
-  <script src="study-format.js?v=rush-ui-r155"></script>
-  <script src="study-verdicts.js?v=rush-ui-r155"></script>
-  <script src="study-readings.js?v=rush-ui-r155"></script>
-  <script src="studies.js?v=rush-ui-r155"></script>
-  <script src="standing.js?v=rush-ui-r155"></script>
-  <script src="other-ways.js?v=rush-ui-r155"></script>
-  <script src="growth-map.js?v=rush-ui-r155"></script>
-  <script src="lab-experiments.js?v=rush-ui-r155"></script>
-  <script src="study-runs.js?v=rush-ui-r155"></script>
-  <script src="summary.js?v=rush-ui-r155"></script>
-  <script src="adjudicate.js?v=rush-ui-r155"></script>
-  <script src="benchmarks.js?v=rush-ui-r155"></script>
-  <script src="study-results.js?v=rush-ui-r155"></script>
-  <script src="findings.js?v=rush-ui-r155"></script>
-  <script src="decisions-audit.js?v=rush-ui-r155"></script>
-  <script src="apo-comparison.js?v=rush-ui-r155"></script>
-  <script src="kg-schedules.js?v=rush-ui-r155"></script>
-  <script src="repeatability.js?v=rush-ui-r155"></script>
-  <script src="anchor-study.js?v=rush-ui-r155"></script>
-  <script src="rule-study.js?v=rush-ui-r155"></script>
-  <script src="kg-growth.js?v=rush-ui-r155"></script>
-  <script src="focused-batches.js?v=rush-ui-r155"></script>
-  <script src="reference.js?v=rush-ui-r155"></script>
-  <script src="loop-hero.js?v=rush-ui-r155"></script>
-  <script src="about.js?v=rush-ui-r155"></script>
-  <script src="provenance.js?v=rush-ui-r155"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r155"></script>
-  <script src="graph-path.js?v=rush-ui-r155"></script>
-  <script src="graph-glow.js?v=rush-ui-r155"></script>
-  <script src="policy-graph.js?v=rush-ui-r155"></script>
-  <script src="graph-explorer.js?v=rush-ui-r155"></script>
-  <script src="tree-images.js?v=rush-ui-r155"></script>
-  <script src="tree-view.js?v=rush-ui-r155"></script>
-  <script src="tree-study.js?v=rush-ui-r155"></script>
-  <script src="tree-audit.js?v=rush-ui-r155"></script>
-  <script src="drafter-memory.js?v=rush-ui-r155"></script>
-  <script src="drafter.js?v=rush-ui-r155"></script>
-  <script src="judge.js?v=rush-ui-r155"></script>
-  <script src="cold-graph.js?v=rush-ui-r155"></script>
-  <script src="brief-study.js?v=rush-ui-r155"></script>
-  <script src="lab.js?v=rush-ui-r155"></script>
-  <script src="training-traces.js?v=rush-ui-r155"></script>
-  <script src="audit.js?v=rush-ui-r155"></script>
-  <script src="decision-tree.js?v=rush-ui-r155"></script>
-  <script src="prompt-lab.js?v=rush-ui-r155"></script>
-  <script src="justifications.js?v=rush-ui-r155"></script>
+  <script src="shell.js?v=rush-ui-r156"></script>
+  <script src="genai-sampler.js?v=rush-ui-r156"></script>
+  <script src="app.js?v=rush-ui-r156"></script>
+  <script src="run-trigger.js?v=rush-ui-r156"></script>
+  <script src="digit-matrix.js?v=rush-ui-r156"></script>
+  <script src="rate-axes.js?v=rush-ui-r156"></script>
+  <script src="trace-metrics.js?v=rush-ui-r156"></script>
+  <script src="experiment.js?v=rush-ui-r156"></script>
+  <script src="run-baseline.js?v=rush-ui-r156"></script>
+  <script src="spend.js?v=rush-ui-r156"></script>
+  <script src="study-format.js?v=rush-ui-r156"></script>
+  <script src="study-verdicts.js?v=rush-ui-r156"></script>
+  <script src="study-readings.js?v=rush-ui-r156"></script>
+  <script src="studies.js?v=rush-ui-r156"></script>
+  <script src="standing.js?v=rush-ui-r156"></script>
+  <script src="other-ways.js?v=rush-ui-r156"></script>
+  <script src="growth-map.js?v=rush-ui-r156"></script>
+  <script src="lab-experiments.js?v=rush-ui-r156"></script>
+  <script src="study-runs.js?v=rush-ui-r156"></script>
+  <script src="summary.js?v=rush-ui-r156"></script>
+  <script src="adjudicate.js?v=rush-ui-r156"></script>
+  <script src="benchmarks.js?v=rush-ui-r156"></script>
+  <script src="study-results.js?v=rush-ui-r156"></script>
+  <script src="findings.js?v=rush-ui-r156"></script>
+  <script src="decisions-audit.js?v=rush-ui-r156"></script>
+  <script src="apo-comparison.js?v=rush-ui-r156"></script>
+  <script src="kg-schedules.js?v=rush-ui-r156"></script>
+  <script src="repeatability.js?v=rush-ui-r156"></script>
+  <script src="anchor-study.js?v=rush-ui-r156"></script>
+  <script src="rule-study.js?v=rush-ui-r156"></script>
+  <script src="kg-growth.js?v=rush-ui-r156"></script>
+  <script src="focused-batches.js?v=rush-ui-r156"></script>
+  <script src="reference.js?v=rush-ui-r156"></script>
+  <script src="loop-hero.js?v=rush-ui-r156"></script>
+  <script src="about.js?v=rush-ui-r156"></script>
+  <script src="provenance.js?v=rush-ui-r156"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r156"></script>
+  <script src="graph-path.js?v=rush-ui-r156"></script>
+  <script src="graph-glow.js?v=rush-ui-r156"></script>
+  <script src="grow-bar.js?v=rush-ui-r156"></script>
+  <script src="policy-graph.js?v=rush-ui-r156"></script>
+  <script src="graph-explorer.js?v=rush-ui-r156"></script>
+  <script src="tree-images.js?v=rush-ui-r156"></script>
+  <script src="tree-view.js?v=rush-ui-r156"></script>
+  <script src="tree-study.js?v=rush-ui-r156"></script>
+  <script src="tree-audit.js?v=rush-ui-r156"></script>
+  <script src="drafter-memory.js?v=rush-ui-r156"></script>
+  <script src="drafter.js?v=rush-ui-r156"></script>
+  <script src="judge.js?v=rush-ui-r156"></script>
+  <script src="cold-graph.js?v=rush-ui-r156"></script>
+  <script src="brief-study.js?v=rush-ui-r156"></script>
+  <script src="lab.js?v=rush-ui-r156"></script>
+  <script src="training-traces.js?v=rush-ui-r156"></script>
+  <script src="audit.js?v=rush-ui-r156"></script>
+  <script src="decision-tree.js?v=rush-ui-r156"></script>
+  <script src="prompt-lab.js?v=rush-ui-r156"></script>
+  <script src="justifications.js?v=rush-ui-r156"></script>
 </body>
 </html>

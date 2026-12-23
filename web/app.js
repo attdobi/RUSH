@@ -1825,20 +1825,11 @@ function applyDemoChrome() {
   setNodeText('qualitySub', copy.qualitySub);
   if (copy.policyGraphTitle) setNodeText('policyGraphTitle', copy.policyGraphTitle);
   if (copy.policyGraphBlurb) setNodeHtml('policyGraphBlurb', copy.policyGraphBlurb);
-  // Support the prominent segmented demo control.
-  const selector = document.getElementById('demoSelector');
-  if (selector) {
-    // The side test has no place of its own in the list. It shows only while it is open.
-    if (demo.task && 'value' in selector) selector.insertAdjacentHTML('beforeend', '<option value="side">Side test (archive)</option>');
-    if ('value' in selector) selector.value = demo.task ? 'side' : demo.id;
-    selector.querySelectorAll('[data-demo-id]').forEach(button => {
-      const active = button.dataset.demoId === demo.id;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', active ? 'true' : 'false');
-      if (active) button.setAttribute('aria-current', 'page');
-      else button.removeAttribute('aria-current');
-    });
-  }
+  // The switch in the bar and the two cards of the Overview show which dataset is open. The archived
+  // side test belongs to neither.
+  document.querySelectorAll('[data-demo-id]').forEach(button => {
+    button.setAttribute('aria-pressed', String(!demo.task && button.dataset.demoId === demo.id));
+  });
   document.body.dataset.rushDemo = demo.id;
   const note = document.getElementById('taskNote');
   if (note) note.hidden = !demo.task;
@@ -1854,12 +1845,8 @@ function applyDemoChrome() {
   if (benchmark) benchmark.hidden = demo.id !== 'mnist';
 }
 
-// Header demo selector: persist choice and reload with ?demo= (simple + robust).
+// The switch between the datasets, in the bar and on the Overview: keep the choice and reload with ?demo=.
 function bindDemoSelector() {
-  const selector = document.getElementById('demoSelector');
-  if (!selector) return;
-  // Segmented buttons are the primary UI; keep a select fallback for older
-  // markup or test fixtures.
   const activateDemo = id => {
     if (!window.RUSH_DEMOS || !window.RUSH_DEMOS[id]) return;
     try { window.localStorage.setItem('rush_active_demo', id); } catch (error) { /* ignore */ }
@@ -1869,16 +1856,10 @@ function bindDemoSelector() {
     for (const name of ['task', 'run', 'tree', 'archive', 'now']) url.searchParams.delete(name);
     window.location.href = url.toString();
   };
-  selector.addEventListener('click', event => {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const button = target.closest('[data-demo-id]');
-    if (!button) return;
-    activateDemo(button.dataset.demoId);
+  document.addEventListener('click', event => {
+    const button = event.target instanceof Element ? event.target.closest('[data-demo-id]') : null;
+    if (button && button.getAttribute('aria-pressed') !== 'true') activateDemo(button.dataset.demoId);
   });
-  if ('value' in selector) {
-    selector.addEventListener('change', () => activateDemo(selector.value));
-  }
 }
 
 function bindControls() {

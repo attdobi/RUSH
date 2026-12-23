@@ -296,12 +296,15 @@ def _images_per_request(repo_root: Path, state: dict[str, Any]) -> int | None:
     return next((_batch_size(path) for path in found if path.is_file()), None)
 
 
-def _mark_read_before(found: list[dict[str, Any]]) -> None:
+def _mark_read_before(found: list[dict[str, Any]], used: dict[str, int]) -> None:
     """Two studies can share their final images. The later one says so, and which policies the
-    earlier one had tested there: ``tested_before``. They count once."""
+    earlier one had tested there: ``tested_before``. They count once. ``used`` names the plans with
+    images that some other step had used, and how many: ``used_before``."""
     seen: dict[str, list[tuple[str, dict[str, Any]]]] = {}
     for state in reversed(found):
         for step in state["steps"]:
+            if step["kind"] == "final" and step.get("plan") in used:
+                step["used_before"] = used[step["plan"]]
             if step["kind"] == "final" and step["records"] and (images := step.get("split_fingerprint") or step.get("plan")):
                 before = seen.setdefault(images, [])
                 earlier = [one for study, one in before if study != state["study_id"]]
@@ -367,7 +370,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
         if state["status"] == "running":
             _follow(Path(repo_root), state)
-    _mark_read_before(found)
+    _mark_read_before(found, _agreed().get("used_before", {}))
     return {
         "running": bool(jobs),
         "day": today(repo_root),

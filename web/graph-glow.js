@@ -210,14 +210,14 @@
     }
   }
 
-  function grown(host, svg, geometry, { moving = false } = {}) {
+  function grown(host, svg, geometry, { moving = false, zoom = 1 } = {}) {
     if (!tree) tree = { svg, from: new Map(), lights: [], later: 0, stage: stage(host, () => tree.from.size > 0, paintTree) };
     window.clearTimeout(tree.later);
     tree.from = new Map();
     tree.later = window.setTimeout(() => {
       const { width, height } = geometry, items = new Map(geometry.links.map((link) => [link.id, link])), from = new Map();
       tree.k = tree.stage.size(width, height);
-      Object.assign(tree.stage.canvas.style, { width: `${width}px`, height: `${height}px` });
+      Object.assign(tree.stage.canvas.style, { width: `${width * zoom}px`, height: `${height * zoom}px` });
       window.d3.select(svg).selectAll('g.tv-link').each(function each(d) {
         const link = items.get(d.id), points = pointsOf(this.querySelector('path'));
         if (!link || !points) return;

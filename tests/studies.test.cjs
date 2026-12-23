@@ -166,8 +166,8 @@ test('a final test that the learning model has finished can go on for the others
   const row = (reader, right, unanswered) => ({ area: 'Generative_AI', images: 'final', step: 0, policy: 'simple question', reader, reading: 1, n: 1000, right, unanswered, recall: 0.9, fpr: 0.1 });
   const { host } = await page({ running: false, studies: [{ ...study, resume: 'study-1' }], records: [{ ...record, stop_reason: 'canceled', steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'stopped', records: [], final }],
     results: [row('openai/gpt-6-luna-low', 900, 0), row('decisions/gemini-decision-2', 0, 1000)] }] });
-  assert.match(host.innerHTML, /Some models have yet to read the final images\..*data-resume="study-1"[^>]*>Continue</s);
-  assert.match(host.innerHTML, /Finished, some models have yet to read it<.*<td>900<.*Has not read these images yet: gemini-decision-2 · Decisions API, gemini-3\.5-flash-lite\./s);
+  assert.match(host.innerHTML, /Not every model read the final images\..*data-resume="study-1"[^>]*>Continue</s);
+  assert.match(host.innerHTML, /Finished, not read by every model<.*<td>900<.*Has not read these images: gemini-decision-2 · Decisions API, gemini-3\.5-flash-lite\./s);
   assert.doesNotMatch(host.innerHTML, /<td>0<|not finished|stopped early/);
   // Opus read the images of this test in a later study.
   const later = await page({ running: false, studies: [], records: [{ ...record, steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'completed', records: [], final: { ...final, best_start_later: true } }], results: [row('openai/gpt-6-luna-low', 900, 0)] }] });
@@ -363,6 +363,30 @@ test('ten digits get their comparisons without a verdict, and no comparison when
   assert.match(none.host.innerHTML, /No run kept a rule, so the final images were read with the simple question alone/);
 });
 
+test('models that took no part in the learning have verdicts without any planned one', async () => {
+  const v = (right_after, p) => ({ n: 1000, right_before: 866, right_after, readings: 1, fixed: 40, broken: 5, p });
+  const read = { primary_reader: null, verdicts: null, policies: [{ name: 'tree' }], other_comparisons: { 'decisions/a': { 'tree against simple question': v(840, 0.001) }, 'decisions/b': { 'tree against simple question': v(880, 0.04) } } };
+  const { host } = await page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ title: 'Read', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [], readers_final: read }] }] }, { demo: 'mnist' });
+  assert.match(host.innerHTML, /read by a · Decisions API<\/b><span class="ui-chip[^"]*">Worse<\/span>\s*<p>866 → 840 of 1,000 right/);
+  assert.match(host.innerHTML, /read by b · Decisions API<\/b><span class="ui-chip">No clear answer<\/span>/);
+});
+
+test('a reading that broke off has no row in the table, because what it was never sent would count as wrong', async () => {
+  const row = (reader, right, unanswered) => ({ area: 'MNIST_Digits', policy: 'simple question', reading: 1, reader, n: 5000, right, unanswered, recall: 0.9, fpr: 0.01, readings: 1, images: 'final', step: 0 });
+  const shown = async (status, ...results) => (await page({ running: false, studies: [], records: [{ ...growth, results, steps: [{ title: 'Read', kind: 'final', area: 'MNIST_Digits', status, records: [] }] }] }, { demo: 'mnist' })).host.innerHTML;
+  const part = row('decisions/b', 546, 4428), said = /No score, because the reading has not reached the end: b · Decisions API, simple question\. It answered 572 of 5,000 images, 546 of them right\./;
+  const both = await shown('stopped', row('decisions/a', 4636, 0), part);
+  assert.match(both, said);
+  assert.match(both, /<td>4636<\/td>/);
+  assert.doesNotMatch(both, /<td>546<\/td>|Has not read these images|Not read on these images/);
+  const alone = await shown('stopped', part);
+  assert.match(alone, said);
+  assert.doesNotMatch(alone, /546<\/td>|Recall/);
+  // A few refused images, or a reading that did reach the end, stay in the table.
+  assert.match(await shown('stopped', row('decisions/b', 4600, 12)), /12 not answered/);
+  assert.match(await shown('completed', part), /<td>546<\/td>/);
+});
+
 test('a tree on ten digits is shown for the readers that could read it', async () => {
   const against = { n: 1000, right_before: 866, right_after: 901, readings: 1, fixed: 40, broken: 5, p: 0.001 };
   const final = { primary_reader: luna, verdicts: null, comparisons: { 'graph against simple question': { ...against, right_before: 965 } },
@@ -401,6 +425,18 @@ test('each further reading by the judges has its own link', async () => {
   const records = [[2, 'run-1'], [2, 'run-2'], [3, 'run-3']].map(([reading, id]) => ({ kind: 'judges', id, reading }));
   const { host } = await page({ running: false, studies: [], records: [{ ...record, steps: [{ title: 'Twice more', area: 'Generative_AI', status: 'completed', records }] }] });
   assert.match(host.innerHTML, /data-reading="run-1"[^>]*>Every answer, reading 2<.*data-reading="run-2"[^>]*>What was asked again, reading 2<.*data-reading="run-3"[^>]*>Every answer, reading 3</s);
+});
+
+test('a final reading without a learner opens on its first reader, and one that broke off has no button', async () => {
+  const columns = [['simple question', luna], ['tree', luna], ['simple question', gemini], ['tree', gemini]].map(([policy, reader]) => ({ policy, reader }));
+  const step = { title: 'Read', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [{ kind: 'final', id: 'final-2' }], earlier_tries: [{ status: 'stopped', cost_usd: 0.7, records: [{ kind: 'final', id: 'final-1' }] }] };
+  const { host, click } = await page({ running: false, studies: [], records: [{ ...record, status: 'completed', steps: [step] }] }, { demo: 'mnist', readings: {
+    '/api/studies/readings/final-2': { primary_reader: null, columns, answers: [{ image_id: 'lost', truth: '4', repo_rel_path: 'a.png', said: ['4', '9', '4', '4'] }] } } });
+  assert.match(host.innerHTML, /data-reading="final-2"/);
+  assert.match(host.innerHTML, /An earlier try stopped · \$0\.70<\/span><\/div>/);
+  await click('[data-reading]', { reading: 'final-2', studyId: 'study-1' });
+  assert.match(host.innerHTML, /Tree<\/th><td>0<\/td><td>0<\/td><td>1<\/td>/);
+  for (const status of ['stopped', 'running']) assert.doesNotMatch((await page({ running: false, studies: [], records: [{ ...record, status, steps: [{ ...step, status, earlier_tries: [] }] }] }, { demo: 'mnist' })).host.innerHTML, /data-reading=/);
 });
 
 test('a final reading shows what each policy changed, for any reader', async () => {

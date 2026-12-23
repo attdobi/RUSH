@@ -340,6 +340,14 @@ def test_a_final_reading_says_when_an_earlier_study_read_its_images(web_server, 
     assert [step.get("read_before") for step in newer["steps"]] == [True, False, False]
 
 
+def test_a_final_set_with_images_that_another_step_had_used_says_how_many(web_server, plans, tmp_path):  # noqa: F811
+    read = lambda plan, kind="final": dict(title="Read", kind=kind, area="MNIST_Digits", status="completed", plan=plan, records=[])
+    fourth = "MNIST-20000.fourth.final.json"
+    _record(tmp_path, 1, steps=[read(fourth), read("MNIST-20000.final.json"), read(fourth, "judges")])
+    [study] = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert [step.get("used_before") for step in study["steps"]] == [410, None, None]
+
+
 def test_a_policy_tested_twice_on_the_same_images_counts_once(web_server, plans, tmp_path):  # noqa: F811
     def read(images, policies, **final):
         return dict(title="Read", kind="final", area="Generative_AI", status="completed", split_fingerprint=images, records=[dict(kind="final", id="f")],

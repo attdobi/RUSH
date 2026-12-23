@@ -40,13 +40,22 @@
       const score = won?.verdict === 'better' ? `: ${count(won.right_before)} → ${count(won.right_after)} of ${count(won.n)} right` : '';
       return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">Newest run${record === all[0] ? '' : ' that learned something'}${state || score} <span aria-hidden="true">→</span></a>`;
     };
-    function show(data) {
-      write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${from(tree, made.tree, 'tree')}${newest(data?.records, 'graph')}${newest(data?.records, 'tree')}</p>`);
+    // Once the visitor has chosen the tree of another run (Details), the line names that one and leads back.
+    let records = null, other = '';
+    function show() {
+      write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${newest(records, 'graph')}${other
+        ? `<span data-made="tree"><b>Another run:</b> ${esc(other)}</span> <a data-made="tree" data-example-back href="#policy-tree">Back to the example <span aria-hidden="true">→</span></a>`
+        : from(tree, made.tree, 'tree') + newest(records, 'tree')}</p>`);
       host.hidden = false;
     }
-    show(null);
-    window.rushStudies?.then(show);
-    window.addEventListener('rush-studies-changed', ({ detail }) => { if (detail) show(detail); });
+    show();
+    window.rushStudies?.then((data) => { records = data?.records; show(); });
+    window.addEventListener('rush-studies-changed', ({ detail }) => { if (detail) { records = detail.records; show(); } });
+    window.addEventListener('rush-tree-rendered', () => {
+      const { id, name } = window.rushTreeView?.shown() || {}, now = !name || id === tree ? '' : name;
+      if (now !== other) { other = now; show(); }
+    });
+    host.addEventListener('click', (event) => { if (event.target.closest?.('[data-example-back]')) window.rushTreeView.open(tree); });
   }
 
   // One experiment per dataset and hidden rule of a study, newest first. Reading the simple question

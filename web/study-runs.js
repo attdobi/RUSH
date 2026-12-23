@@ -74,7 +74,7 @@
   function agreedStudyRow(record) {
     const steps = record.steps.filter((s) => s.area === area).flatMap((s) => [s, ...(s.earlier_tries || [])]).filter((s) => s.records.length);
     if (!steps.length) return null;
-    const how = window.rushStudyVerdicts, last = { running: 'Still running', stopped: how?.nothingToTest(record) ? 'Nothing grew' : how?.tested(record) ? 'Some models have yet to read it' : 'Stopped early' }[record.status] || '';
+    const how = window.rushStudyVerdicts, last = { running: 'Still running', stopped: how?.nothingToTest(record) ? 'Nothing grew' : how?.tested(record) ? 'Not read by every model' : 'Stopped early' }[record.status] || '';
     return {
       id: record.study_id, name: window.rushStudyFormat?.agreed(record) === false ? 'Side test' : 'Study', started: record.started_at, setup: record.title, result: last, trained: false,
       cost: steps.reduce((sum, s) => sum + (s.cost_usd || 0), 0), spend: steps.map((s) => s.spend),

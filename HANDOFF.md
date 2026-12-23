@@ -28,12 +28,11 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 | Pull request | Branch, and where it goes | What it holds |
 | --- | --- | --- |
-| [48](https://github.com/attdobi/RUSH/pull/48) | `claude/project-thread-whtpy4` to `main` | What the studies' branch has beyond `main`: the study in which the Decisions APIs walk the digit tree, a spending limit for one study, a check that every labeler labels, a reading that goes on when a provider refuses an image, `scripts/cost_review.py` (what each run cost and what it would have cost otherwise), and for Claude a shared start of all judge requests in its cache and readings at half price. It is complete. No paid run has used the last two |
-| [49](https://github.com/attdobi/RUSH/pull/49) | `claude/project-thread-xmmus4` to the branch of 48 | A tree compiled from a pool of questions, a second look learned from right answers, and a small digit network for reference |
+| [49](https://github.com/attdobi/RUSH/pull/49) | `claude/project-thread-xmmus4` to `claude/project-thread-whtpy4`, whose own pull request (48) is on `main` since 23 December | A tree compiled from a pool of questions, a second look learned from right answers, and a small digit network for reference |
 | [10](https://github.com/attdobi/RUSH/pull/10) | `claude/project-thread-e3gvoa` to `main` | Growth by purity, boosting and forests, from 21 December. Not brought up to date with `main` since |
 | [5](https://github.com/attdobi/RUSH/pull/5) | `claude/project-thread-sm1qim` to `main` | A note on the research plan of 21 December, which is out of date |
 | [1](https://github.com/attdobi/RUSH/pull/1) | `codex/labeling-workspace` to `main` | An earlier labeling workspace, a draft since November, not reviewed |
-| none yet | `claude/project-thread-l1blvu` | Pages for the next release of the site |
+| the next one | `claude/project-thread-l1blvu` | Pages for the next release of the site. Its state of release `30a0a2c` is on `main` |
 
 **Checking without spending.** The scripts that label, grow, read or run a study call no model unless they get `--live --allow-spend`. `python -m pytest -q tests` and `node --test tests/*.test.cjs` call no provider. [All commands](docs/TECHNICAL-REFERENCE.md#11-run-and-verify).
 
@@ -49,13 +48,13 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 ## What is left
 
-**1. Improve the decision quality of a group of labelers.** Planned, not started, and it needs the owner's word. The growth loops already take several labelers per step (`models` in `scripts/studies.json`) and then decide by their majority. With [pull request 48](https://github.com/attdobi/RUSH/pull/48) a paid study that leaves out one of the three does not start. What the code still lacks:
+**1. Improve the decision quality of a group of labelers.** Planned, not started, and it needs the owner's word. The growth loops already take several labelers per step (`models` in `scripts/studies.json`) and then decide by their majority. A paid study that leaves out one of the three does not start ([pull request 48](https://github.com/attdobi/RUSH/pull/48), on `main`, not yet on the host). What the code still lacks:
 
 - Split votes for the drafter in the wide search. It gets only images that the majority gets wrong in every reading.
 - A final verdict on the majority vote. Today `--primary` names one labeler. The vote can be counted afterwards from `answers.json`.
 - Smaller image sets. All three labelers together cost 14 times as much as Haiku alone, and most of that is Gemini. That is too much for sets of 20,000 digits ([what would have cost less](EXPERIMENTS.md#what-the-push-could-have-cost--23-december-2026)).
 
-**2. Code in review.** [Pull request 48](https://github.com/attdobi/RUSH/pull/48) is complete and can go to `main`. No paid run has used its half-price readings yet. The first one should be a single judge pass on 50 images.
+**2. Half-price readings.** [Pull request 48](https://github.com/attdobi/RUSH/pull/48) is on `main` since 23 December. No paid run has used its half-price readings yet. The first one should be a single judge pass on 50 images. The host gets this code with the next site release.
 
 **3. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
 
@@ -110,7 +109,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
 
-**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48, open). Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
+**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48, on `main`). Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
 ## MNIST trees enabled · 22 December 2026
 
@@ -921,4 +920,51 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Photos.** Nothing was read again. The scores come from the stored answers of photo tests 1 and 2.
 - **Also new in PR 48:** a paid study asks all three labelers or gives the owner's reason, a study can have a spending limit of its own, a photo tree starts with the simple question's own request, and Claude's half-price readings take over the answers of a run that broke off.
 - **Checks.** 2,971 Python tests pass and 5 are skipped, 272 JavaScript tests pass. The study was rehearsed for free against stand-ins, also with refused digits.
-- **Left.** PR 48 to `main`, and the step with [a group of labelers](#what-is-left), which needs the owner's word.
+- **Left.** The step with [a group of labelers](#what-is-left), which needs the owner's word.
+
+### 23 December 2026 · Prompt lab with three tabs and one bar
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. **Live since 23 December 2026, 20:34 UTC**, release `30a0a2c`, build `20261223-2034-9258` (way back: `37b9f93` in the host's site repository). The owner approved the pictures of the idea (16:49 UTC) and the release (20:33 UTC). The same release brings the [clear switch between the two datasets](#23-december-2026--a-clear-switch-between-the-two-datasets).
+
+- **Three tabs:** Graph, Tree and Details. Details has a second row with everything else: Traces, Rules, Drafter, Judge, Sandbox and Other runs (`#labParts` in `web/index.html`, `VIEW` and `setMode` in `web/lab.js`). Nothing was deleted, and every old address still opens its part. New addresses are `#lab-runs` and, for the list of rules, `#lab-records`.
+- **One bar** under the graph and the tree, `web/grow-bar.js` and `web/grow-bar.css`: "Watch it grow", a track to drag, the full screen. It replaces the stepper, the chips, the size switch and the layout switch. The hidden `#policyGraphVersion` stays the source of the graph's version, and only the Archive shows it.
+- **One line** below it says which step is on show and what it changed. For a run that judges several questions together it names what validation kept by comparing the trees, because the record's `stack_gate` can say "rejected" for an iteration whose own question was kept.
+- **The tree always fits as a whole** (`fitStage` in `web/tree-view.js`). The stage has the height of the last version, so the bar does not move while the tree grows. Larger working trees are drawn smaller.
+- **Steps without a run.** The older graphs of the photo example have no run record, so the line compares each with the one before it (`sinceTheStepBefore` in `web/policy-graph.js`). The first use of the bar fetches all steps, three at a time, so that the drawing keeps up.
+- **On a phone** a card opens only on a tap, or on a walk, and the page moves so that the chosen rule or question stays above it (`barEnd` in `web/grow-bar.js` measures the part of the top bar that stays). Search, zoom and the list of rules are in the full screen and under Details.
+- **Another run's tree,** chosen under Details, is named in the line at the top with a way back to the example.
+- **Tests.** `tests/grow-bar.test.cjs` is new. `tests/smoke.cjs`, `layout.cjs` and `prompt-lab.cjs` use the new tabs. In a clone without the private images `smoke.cjs` ends on their missing files, after all its page checks passed, and `tree-and-axes.cjs` needs the recorded digit runs.
+- **Left.** The idea for Results (Findings, All runs, Review), with pictures of its own first.
+
+### 23 December 2026 · A clear switch between the two datasets
+
+Same thread, branch and release, live since 20:34 UTC. The owner (17:27 UTC): the dropdown with MNIST and GenAI is hidden, the home page has to say that there are two datasets to explore, and the switch between them has to be clearer.
+
+- **On every page** both datasets stand side by side in the top bar, and the one on show is filled (`#demoSelector` in `web/index.html`, `.demo-menu` in `web/system.css`). The dropdown is gone. On a phone the buttons say GenAI and MNIST.
+- **On the Overview** "Two datasets to explore" stands under the title: one card per dataset with drawn samples and its question (`DATASETS` in `web/about.js`, `.data-card` in `web/overview.css`). The samples are drawings, not images from the sets.
+- **Any element with `data-demo-id`** switches the dataset (`bindDemoSelector` in `web/app.js`), and `applyDemoChrome` marks the open one with `aria-pressed`. In the archived side test neither is marked.
+- **Tests.** `tests/dataset-switch.test.cjs` is new. `tests/smoke.cjs` switches with the card.
+
+### 23 December 2026 · A link to the results report, and no gain where asking again gets as far
+
+Same thread, branch and release, live since 20:34 UTC. The owner allowed a request (17:53 UTC) to link the site to the results report and to carry one correction into it: Gemini with the tree of the second photo test is no clear change.
+
+- **Links.** "Results report ↗" stands at the top of Findings (`.results-report` in `web/index.html` and `web/study-results.css`) and in the footer. Anyone with the link can open the document.
+- **The correction.** The site never gave a count of Gemini's gains. Its table "Other readers and policies" showed 846 → 864 with p 0.026 and no word on the second reading of the simple question, which also got 864. The table now names both readings per model and marks such a row "No clear change". The same rule keeps a loss inside that range out of "It did not help every model" (`askedAgain`, `between` and `bothReadings` in `web/study-verdicts.js`).
+- **"Not read by every model"** replaces "some models have yet to read it", because the experiments have ended.
+- **Tests.** Two more in `tests/standing.test.cjs`.
+
+### 23 December 2026 · Used images named, readers that did not learn, and faults from the last check
+
+Same thread, branch and release, live since 20:34 UTC. A data record went live a minute later: GPT-6 Luna's and Gemini's answers to the 271 hard digits, on the Run page (`study-20261223T161204-339271`).
+
+- **A corrected sentence.** The final images of round four on digits were not all new: 410 of the 5,000 had been in an earlier plan. Findings said "that no earlier step had used". It now says "5,000 final images, 4,590 of them never used before". The owner asked for exactly this (18:26 UTC). The number stands in `scripts/studies.json` under `used_before`, by plan, and `pipeline/web/studies.py` adds it to the step. No run was needed.
+- **Readers that did not learn.** A study can test a grown policy with models that took no part in the learning, such as today's reading by the Decisions APIs (`study-20261223T183339-6744b8`: the grown digit tree made OpenAI's worse and left Google's as it was). Its step keeps the comparisons as `readers_final`, not `final`. `carried` in `web/study-verdicts.js` shows them on the Run page, and Findings has a part for them below the newest result. They never lead a page and never count as learning. No verdict was planned for them, so p alone decides, shared by all comparisons of the study.
+- **Faults the last check found on a phone.** In the full screen, and on the page of a short phone (390 × 664), the card of a rule covered the rule itself (`clearTheCard` in `web/policy-graph.js`). While the growth plays, the page now stays where the reader scrolled it. After a scroll, 3 px of the dataset switch stood above the menu (`web/system.css`).
+- **Smaller ones.** The first jump on the slider marks what is new in that step. The line below the graph names a rule that got a new name, and a rule that a run left out because it started from an earlier graph. A step without a known run no longer claims that nothing was reworded, because the page can't tell. The digit tree keeps one direction in low windows too (`state.across` in `web/tree-view.js`). The play button has its words while a tree loads. High contrast shows which dataset is open.
+- **A reading that broke off.** The first try of the Decisions APIs stopped after 572 of 5,000 digits for one of them. The table on the Run page would have shown 546 of 5,000 right. Now such a reading has no row: a line says how many images it answered. Findings leaves the study out until the policy was read (`tables` in `web/study-verdicts.js`, `web/standing.js`). Its button for the answers is gone too, because the server opens final images only once their reading is complete. The answers of a finished reading without a learner open on its first reader, not on an empty table (`final` in `web/study-readings.js`).
+- **Known and left.** A tree in the full screen of a phone held sideways has very small letters. A choice made in the first moment after the graph appears can be lost, and Back after a switch can keep the second dataset if the first address named none. Both are on the live site too.
+- **Tests.** Added to `tests/standing.test.cjs`, `tests/studies.test.cjs`, `tests/grow-bar.test.cjs` and `tests/test_web_studies.py`.
+- **Left.**
+  - The Summary page of the AI photos usually opens on a side test with Claude Sonnet as labeler, because its first choice depends on which answer arrives first. It has to be the newest agreed experiment. With a delay of 80 ms per request the fault shows every time.
+  - The owner (20:43 and 20:48 UTC) wants the digits graph of 23 December in front in place of July's, and with more nodes. That is being built. July's graph stays, one tap away.

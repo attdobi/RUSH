@@ -1,6 +1,6 @@
 // Browser check of the learning sandbox in the Prompt lab, and of the graph pieces that came with it.
 // From the Prompt Lab prototype's test of the same name, rewritten for the merged page: the sandbox
-// is the lab's fifth part (#lab-sandbox, and the prototype's #prompt-lab), and the graph is this
+// is a part of Details (#lab-sandbox, and the prototype's #prompt-lab), and the graph is this
 // branch's own. Run against a local server. It never starts a job or contacts another origin.
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/prompt-lab.cjs
 'use strict';
@@ -24,7 +24,8 @@ async function checkDataset(page, demo, label, other, source) {
   const outcome = async expected => assert.equal(await at('#labResult strong').textContent(), expected);
   await at('body[data-rush-demo="' + demo + '"].view-lab #lab-sandbox:not([hidden]) #labDiagram .lab-node').first().waitFor();
   assert.equal(await at('#viewSwitcher [data-view="lab"]').getAttribute('aria-pressed'), 'true');
-  assert.equal(await at('#policyMode [data-policy-mode="sandbox"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await at('#labDetails').getAttribute('aria-pressed'), 'true', 'The sandbox is a part of Details');
+  assert.equal(await at('#labParts [data-policy-mode="sandbox"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await at('.policy-graph-block').isVisible(), false);
   assert.ok(await at('#lab-sandbox .lab-sandbox-banner').isVisible(), 'The sandbox says its examples are synthetic');
   await outcome(label);
@@ -126,6 +127,8 @@ async function checkDataset(page, demo, label, other, source) {
   await at('body.view-loop').waitFor();
   await page.waitForTimeout(1500);
   if (await at('.experiment-kg-link').count()) {
+    // The ledger is in the closed block of run records.
+    await at('#previousRunRecords').evaluate(block => { block.open = true; });
     const ledgerLink = at('.experiment-kg-link').first();
     const cycle = await ledgerLink.getAttribute('data-cycle');
     const linked = await ledgerLink.getAttribute('data-version');
@@ -137,8 +140,8 @@ async function checkDataset(page, demo, label, other, source) {
     console.log(demo, '"View ' + linked + '" selected cycle', cycle);
 
     // The graph rings what that cycle changed, and "Trace this change" opens its audit trail.
-    const trace = at('.policy-legend-trace');
-    assert.equal(await trace.getAttribute('data-legend-trace'), cycle, 'The legend names the cycle that made ' + linked);
+    const trace = at('#policyGraphNote .grow-trace');
+    assert.equal(await trace.getAttribute('data-trace'), cycle, 'The line under the graph names the cycle that made ' + linked);
     assert.ok(await at('#policyGraphSvg g.policy-node[class*="is-grown-"]').count() >= 1, 'The graph rings the guidelines the cycle changed');
     await trace.click();
     await at('#lab-history:not([hidden]) #labAudit .audit-case').waitFor();
@@ -182,7 +185,7 @@ async function checkDataset(page, demo, label, other, source) {
     // Play and the guideline's history follow the run's own versions, not every version of the area.
     const path = await page.evaluate(() => window.rushPolicyGraph.lineageFor()?.versions || null);
     if (path) {
-      assert.match(await at('#policyGraphPlay').getAttribute('title'), path.length > 1 ? /^Play how run #\d+ grew the policy: / : /^Run #\d+ kept no edit/);
+      assert.equal(await at('#policyGraphPlay').isVisible(), path.length > 1, 'Only a growth with steps can be played');
       if (!(await at('#policyNodeRecord details[data-fold="history"][open]').count())) await at('#policyNodeRecord details[data-fold="history"] > summary').click();
       await at('#policyNodeRecord .pgx-along').waitFor();
       const listed = (await at('#policyNodeRecord .pgx-history .pgx-version').allInnerTexts()).map(v => v.trim());

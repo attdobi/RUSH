@@ -157,6 +157,4 @@ Return EXACTLY this JSON shape and no extra text:
   } else {
     renderProvenance();
   }
-
-  document.getElementById('demoSelector')?.addEventListener('change', renderProvenance);
 })();

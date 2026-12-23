@@ -56,7 +56,7 @@
     return `<p>Asked about one image at a time, ${esc(readerName(single.reader))} gets ${share(single)} of the validation images right with the question alone. With ${count(more.at_once)} at a time it was ${share(more)}.</p>`;
   }
   const alone = (record) => (record.per_request === 1 ? ', one image per request' : '');
-  const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : window.rushStudyVerdicts.tested(record) ? 'some models have yet to read it' : 'stopped early'}`);
+  const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : window.rushStudyVerdicts.tested(record) ? 'not read by every model' : 'stopped early'}`);
   // The learned policies that `pick` names, and what they `did`. A study with several hidden rules
   // says on how many of them.
   function learned(steps, pick, did) {
@@ -159,9 +159,16 @@
       .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');
     return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}${alone(record)}${agreed(record) ? '' : `, labeled by ${esc(labelers([record]))}`}</div>
         <h2>${esc(title)}</h2></header>
-      ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s)}`).join('')}${beside.map(window.rushStudyVerdicts.besideHtml).join('')}
+      ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s, record.results)}`).join('')}${beside.map((s) => window.rushStudyVerdicts.besideHtml(s, record.results)).join('')}
       <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
   }
+
+  // Models that did not learn, reading a policy that an earlier study grew.
+  const carriedHtml = ({ record, steps }) => `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}</div>
+        <h2>${esc(record.title)}</h2></header>
+      <p>These models took no part in the learning, so this counts neither for nor against it.</p>
+      ${steps.map((s) => window.rushStudyVerdicts.carried(s, record.results)).join('')}
+      <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
 
   // What a study grew before it was stopped. It has no final test, and never will.
   const why = ({ steps }) => (new Set(steps.map((s) => s.kind)).size > 1 ? 'Nothing grew' : `The ${steps[0].kind} did not grow`);
@@ -217,9 +224,11 @@
     const stopped = records.filter((r) => r.status === 'stopped').map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && s.growth?.steps) }))
       .filter(({ record, steps }) => steps.length && !grown.some((one) => one.record === record));
     const last = newest(grown), older = grown.filter((one) => !last.includes(one));
+    const carried = records.map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && Object.keys(s.readers_final?.other_comparisons || {}).length) })).filter(({ steps }) => steps.length);
+    const [first, ...rest] = last.map((one) => growthHtml(one, records));
     fill('introStanding', lineHtml(base, last, now));
     // Older studies wait behind their titles.
-    fill('studyStanding', ([now && !now.record.steps.some((s) => s.final) && growingHtml(now), ...last.map((one) => growthHtml(one, records)), base && baselineHtml(base)].filter(Boolean)
+    fill('studyStanding', ([now && !now.record.steps.some((s) => s.final) && growingHtml(now), first, ...carried.map(carriedHtml), ...rest, base && baselineHtml(base)].filter(Boolean)
       .map((part) => `<article>${part}</article>`).join('') + older.map((one) => `<details class="results-folder">
         <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join('') + stopped.map(stoppedHtml).join('') + asideHtml(every))
       || `<p>${data ? `No study has finished on ${esc(areaName(here))} yet.` : 'The studies could not be loaded. Reload the page to try again.'}</p>`);

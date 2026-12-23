@@ -48,7 +48,7 @@ body :focus-visible {outline:2px solid var(--nav-ink);outline-offset:4px}
 .hero .view-switcher-option:hover,.tools .icon-link:hover {color:var(--text)}
 .hero .view-switcher-option[aria-pressed=true] {color:var(--nav-ink);background:none}
 .hero .view-switcher-option[aria-pressed=true]::after {content:'';height:2px;position:absolute;inset:auto 0 -1px;background:currentColor}
-.tools,.tools .icon-link,.demo-menu {display:flex;align-items:center}
+.tools,.tools .icon-link {display:flex;align-items:center}
 .tools {margin-left:auto;gap:5px}
 .tools .icon-link {
   justify-content:center;padding:0;color:var(--muted);border:0;background:none;border-radius:8px;
@@ -56,16 +56,6 @@ body :focus-visible {outline:2px solid var(--nav-ink);outline-offset:4px}
 }
 .tools .icon-link:hover {background:var(--hover)}
 [data-theme="dark"] .moon,[data-theme="light"] .sun {display:none}
-.demo-menu {position:relative;margin-right:9px}
-.demo-menu svg {position:absolute;width:16px;height:16px;pointer-events:none;color:var(--muted)}
-.demo-menu svg:first-child {left:12px}
-.demo-menu svg:last-child {right:10px}
-.hero .topbar .demo-menu select {
-  appearance:none;cursor:pointer;color:var(--text);background:var(--panel);border:1px solid var(--edge);
-  font-size:14px;letter-spacing:0;font-weight:520;padding:0 34px 0 37px;border-radius:8px;
-  min-height:40px;max-width:none;min-width:156px;
-}
-.hero .demo-menu select:hover {border-color:var(--nav-ink)}
 @media(max-width:1000px) {
   .hero .topbar {display:grid;grid-template-columns:auto 1fr;grid-template-areas:none;gap:6px;padding:10px 0 0}
   .hero .brand,.hero .view-switcher {grid-area:auto}
@@ -78,16 +68,11 @@ body :focus-visible {outline:2px solid var(--nav-ink);outline-offset:4px}
   .hero .brand svg {width:25px}
   .tools {gap:0}
   .tools .icon-link {width:35px;height:40px}
-  .demo-menu {margin-right:3px}
-  .hero .topbar .demo-menu select {font-size:13px;padding:0 27px 0 10px;min-width:0;width:164px;min-height:38px}
-  .demo-menu svg:first-child {display:none}
-  .demo-menu svg:last-child {right:7px}
   .hero .view-switcher {gap:4px;min-height:44px}
   .hero .view-switcher-option {font-size:clamp(11px,3.29vw,14px);letter-spacing:-.015em}
 }
 @media(max-width:380px) {
   .hero,main {padding-inline:12px}
-  .hero .topbar .demo-menu select {width:122px;font-size:12px}
   .tools .icon-link {width:32px}
   .hero .brand {font-size:17px}
 }

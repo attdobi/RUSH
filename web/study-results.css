@@ -7,6 +7,9 @@
 }
 #studyResults:empty, #srExtra:empty, #archivedPrompts:empty {display:none}
 :is(#studyStanding,#otherWays)[hidden] {display:none}
+.results-report {display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;max-width:1200px;margin:0 auto 28px;font-size:15.5px;line-height:1.5;color:var(--muted)}
+.results-report a {min-height:44px;text-decoration:none}
+.results-report span {flex:1 1 280px}
 #studyStanding > article {margin-bottom:36px}
 #studyStanding article :not(.sr-head) + h3 {margin-top:26px}
 :is(#studyStanding,#otherWays) .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
