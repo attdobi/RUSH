@@ -50,7 +50,7 @@
       const v = r.per_request && !r.steps.some((s) => s.policy) && r.steps.map((s) => s.area === area && s.growth?.before?.[r.learner]).find(Boolean);
       return v ? [{ ...v, reader: r.learner, at_once: r.per_request }] : [];
     });
-    const single = starts.find((s) => s.at_once === 1), more = single && starts.find((s) => s.at_once > 1 && s.reader === single.reader);
+    const [single, more] = starts.filter((s) => s.at_once === 1).map((s) => [s, starts.find((o) => o.at_once > 1 && o.reader === s.reader)]).find(([, o]) => o) || [];
     if (!more) return '';
     const share = ({ right, n }) => `<b>${pct(right / n)}</b> (${count(right)} of ${count(n)})`;
     return `<p>Asked about one image at a time, ${esc(readerName(single.reader))} gets ${share(single)} of the validation images right with the question alone. With ${count(more.at_once)} at a time it was ${share(more)}.</p>`;
@@ -120,10 +120,12 @@
   function experimentHtml(area, data, question) {
     const base = baseline(data, area), grown = newest(growth(data.records, area)), now = growing(data, area);
     // One sentence for each model that learned here, with the best of its final tests.
-    const tests = finished(grown).flatMap(({ steps }) => steps), models = [...new Set(tests.map((s) => s.final.primary_reader))];
+    const done = finished(grown), tests = done.flatMap(({ steps }) => steps), models = [...new Set(tests.map((s) => s.final.primary_reader))];
     const said = models.map((reader) => {
       const steps = tests.filter((s) => s.final.primary_reader === reader), top = best(steps);
-      return top ? `A learned ${esc(window.rushStudyVerdicts.armName(top.step, top.arm))} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${
+      // Two models may have read other images, so each result then names its study.
+      const study = top && models.length > 1 ? `In “${esc(done.find((one) => one.steps.includes(top.step)).record.title)}”, a` : 'A';
+      return top ? `${study} learned ${esc(window.rushStudyVerdicts.armName(top.step, top.arm))} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${
       { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but([top.step]))}.${steps.length > 1 ? ` That is the best of ${count(steps.length)} final tests.` : ''}`
         : `No learned graph or tree has beaten the simple question yet${models.length > 1 ? ` with ${esc(readerName(reader))}` : ''}${steps.length > 1 ? `, in ${count(steps.length)} final tests` : ''}.`;
     });

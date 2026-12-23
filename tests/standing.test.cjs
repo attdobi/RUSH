@@ -163,7 +163,7 @@ test('two studies of one dataset with different learners stand side by side', as
   assert.match(top.innerHTML, /The numbers to beat are 863 and 965 of 1,000/);
   const done = { ...byLuna({ status: 'completed', steps: grown({ verdicts: { 'graph against simple question': { ...gain, verdict: 'no answer', right_before: 965, right_after: 966 } } }).steps }) };
   await change([done, byHaiku, baseline], studies);
-  assert.match(card.innerHTML, /has beaten the simple question yet with gpt-6-luna-low\..*took claude-haiku-5-5-low from 865/s);
+  assert.match(card.innerHTML, /has beaten the simple question yet with gpt-6-luna-low\..*<p>In “Hidden rule: can it be learned\?”, a learned graph took claude-haiku-5-5-low from 865/s);
   assert.doesNotMatch(top.innerHTML, /Earlier study/, 'neither result hides the other');
   // The best model alone learns: one number.
   assert.match((await page([baseline], studies.slice(1))).top.innerHTML, /The number to beat is 965 of 1,000.*the model that learns, and the best one, got 965\. Learning is only worth it/s);
@@ -205,6 +205,9 @@ test('one image per request is held against several, for the same model and the 
   const below = start('below', 10, 990);
   below.steps.unshift({ area: 'MNIST_Digits', kind: 'judges', policy: 'exp-1', status: 'completed' });
   assert.match(await said(start('new', 1, 983), below, start('old', 10, 964)), /With 10 at a time it was <b>96\.4%/, 'a study that starts from a graph did not have the question alone');
+  const third = start('third', 1, 850, 'another');
+  third.steps[0].growth.before = { another: { right: 850, n: 1000 } };
+  assert.match(await said(third, start('new', 1, 983), start('old', 10, 964)), /98\.3%.*at a time it was <b>96\.4%/, 'a newer study of another model does not hide it');
   assert.doesNotMatch(await said(start('new', 1, 983)) + await said(start('new', 1, 983), start('old', 10, 964, 'another')), /at a time/);
 });
 

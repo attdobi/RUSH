@@ -108,6 +108,8 @@ test('a rewrite names the draft it came from, and a question the one above it', 
   const rewrite = { ...pooled('b', 2, 'kept', [{ step: 2, outcome: 'kept' }]), improves: 'a' };
   const [, second] = plain(graphSteps({ pool: [pooled('a', 1, 'ranked', []), rewrite], cycles: [{ k: 1, status: 'skipped' }, { k: 2, status: 'accepted' }] }));
   assert.deepEqual([second.drafts[0].id, second.drafts[0].from, second.drafts[0].made], ['b', 'a', 'A rewrite of “Check a” from iteration 1.']);
+  const [counted] = plain(graphSteps({ pool: [{ ...pooled('c', 1, 'ranked', []), by_count: true }], cycles: [{ k: 1 }] }));
+  assert.match(counted.drafts[0].made, /^No model wrote it\./);
 
   const asked = (id, step, status, more) => ({ question_id: id, question: `${id}?`, step, net: 1, gain: 2, status, tried: status === 'kept' ? [{ step: 2, outcome: 'kept' }] : [], ...more });
   const pool = [asked('q', 1, 'kept'), asked('under', 2, 'ranked', { below: { question_id: 'q', answer: 'yes' } }), asked('pair', 1, 'kept'), asked('lost', 2, 'ranked', { below: { question_id: 'gone', answer: 'no' } })];
@@ -117,6 +119,8 @@ test('a rewrite names the draft it came from, and a question the one above it', 
   const made = (id) => drafts.find((d) => d.id === id).made;
   assert.equal(made('under'), 'Written to follow “q?” when the answer is yes.');
   assert.equal(made('pair'), 'Checked as one change with “q?”: it is asked when the answer is no.');
+  const [sure] = plain(treeSteps({ pool: [{ ...asked('s', 1, 'ranked'), question: 'Was the judge at least 80% sure of its first answer?' }], cycles: [{ k: 1 }] }));
+  assert.match(sure.drafts[0].made, /^Nobody has to be asked/);
   assert.equal(made('lost'), undefined, 'a question that the record does not have is not named');
   assert.match(draftList({ pool, cycles: [{ k: 1 }, { k: 2 }] }, 2, 'tree'), /Written to follow “q\?” when the answer is yes\./);
 });

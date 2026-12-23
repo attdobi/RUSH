@@ -68,7 +68,7 @@
     if (run?.pool?.length) {
       const cycle = (k) => run.cycles.find((c) => c.k === k);
       return fromPool(run, { written, id: (d) => d.rule_id, text: (d) => d.rule, title: (d) => d.title || '', dry: 'No usable draft was written.',
-        origin: (d, kept, find) => { const older = find(d.improves); return older ? { from: d.improves, words: `A rewrite of ${older.named} from iteration ${older.step}.` } : {}; },
+        origin: (d, kept, find) => { const older = find(d.improves); return d.by_count ? { words: 'No model wrote it. The program counted on the training images how sure a judge should be.' } : older ? { from: d.improves, words: `A rewrite of ${older.named} from iteration ${older.step}.` } : {}; },
         // All mistakes were read again, but only a sample of the right answers, so the loss is counted up to all of them.
         trial: ({ trial: t }) => (t ? { merit: t.net, short: t.net < (run.pool_min_net || 1), tryout: `Tried out on ${plural(t.n_images, 'training image')}: ${plural(t.fixed, 'mistake')} fixed and ${t.broke ? `about ${plural(Math.round(t.broke_in_all ?? t.broke), 'right answer')}` : 'no right answer'} lost.` } : {}),
         reason: (d, k) => (cameTo(d, 'refused at validation') ? cycle(k)?.gate?.rule?.reason : (cycle(k)?.draft_screen?.screens || []).find((s) => s.rule_id === d.rule_id)?.reason) });
@@ -94,7 +94,7 @@
         // Two questions can be checked as one change, when the first alone changes no answer.
         origin: (d, kept, find) => {
           const pair = kept && first(d, kept.step), over = pair || d.below, older = over && find(over.question_id);
-          if (!older) return {};
+          if (!older) return /^Was the judge at least \d+% sure of its first answer\?$/.test(d.question) ? { words: 'Nobody has to be asked: the judge gave its confidence with its first answer.' } : {};
           return { from: over.question_id, words: `${pair ? 'Checked as one change with' : 'Written to follow'} ${older.named}${pair ? ': it is asked' : ''} when the answer is ${over.answer}.` };
         },
         // A question can sort the images well before it changes an answer, so its gain says how good it is.
