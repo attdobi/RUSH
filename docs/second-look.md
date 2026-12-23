@@ -223,10 +223,10 @@ By model, in the row of the 280 pixel training round: Fable $2.60, Astra $1.66, 
 
 Up to 05:31 UTC that is $9.86, $7.94 and $7.30. The $5.30 after 12:57 UTC are all Sol's.
 
-Two things in these files that cost money for nothing:
+What these files say about the cache:
 
-- **Nothing sent to an OpenAI model ever came back from its cache,** and $0.83 of the $15.16 was an extra for writing Sol's and Astra's prompts to it, at 1.25 times the input price. In the last round that was $0.59 of $5.30. The provider client asks for the cache by a mark only for Luna.
-- **Haiku is the one reader whose shared text is read from the cache** (365,584 of its 1,074,546 input tokens).
+- **Nothing sent to an OpenAI model ever came back from its cache,** and $0.83 of the $15.16 was an extra for writing Sol's and Astra's prompts to it, at 1.25 times the input price. In the last round that was $0.59 of $5.30. The provider client sets a mark for the cache only for Luna.
+- **Haiku is the one reader whose shared text was read from the cache** (365,584 of its 1,074,546 input tokens).
 
 
 ## What did not help
