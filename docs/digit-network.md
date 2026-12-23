@@ -66,10 +66,17 @@ Fill this in from a run's `score-<role>.json`, never from memory, and name the n
 | --- | --- | --- | --- | --- | --- |
 | first short run, 23 December 2026 | 10 | 49,400 | 2,978 (99.27%) | 992 (99.20%) | 4,971 (99.42%) |
 | only the 1,920 training digits of the rules (`--only-plan-training`), 23 December 2026 | 800 | 1,920 | 2,973 (99.10%) | 991 (99.10%) | 4,950 (99.00%) |
+| full run, every closed digit of the three sets left out, 23 December 2026 | 150 | 40,400 | 2,994 (99.80%), another draw of 3,000 | 994 (99.40%) | 4,973 (99.46%) |
 
 The short run took under 15 minutes for the three networks. Each network alone: 2,981, 2,979 and 2,975 of the held-out digits, 994, 993 and 992 of the 1,000, and 4,971, 4,964 and 4,964 of the 5,000, so after 10 epochs the three together are no better than the best one alone. On the 4,000 validation digits of MNIST-5760 that are not among the 1,000 of MNIST-1920 the three together have 3,979 right (99.47%).
 
 **The same 1,920 digits the rules were learned from.** The three networks took 44 minutes for 800 epochs. Each alone: 2,970, 2,969 and 2,975 of the held-out digits, 991, 987 and 990 of the 1,000, and 4,945, 4,942 and 4,945 of the 5,000. On the 4,000 validation digits that are not among the 1,000 the three together have 3,959 right (98.97%). None of the validation or final digits was among the 1,920.
+
+**The full run** took 2 hours 59 minutes for the three networks, scored on 23 December 2026 at 13:58 UTC. On the 10,000 validation digits of MNIST-20000 the three together have **9,949 right (99.49%)**, each alone 9,949, 9,942 and 9,944. The 5,000 of MNIST-5760 are among these 10,000, and the 1,000 of MNIST-1920 among those. On the 4,000 that are not among the 1,000 it has 3,979 right (99.47%), as many as the short run.
+
+- **The long training shows no gain.** On the same 5,000 validation digits the short run has 4,971 right after 10 epochs and 15 minutes, the full run 4,973: 8 digits better, 6 worse, p 0.79. Both are wrong on 21.
+- **The validation figure is the one to quote.** Its held-out digits read easier: 6 mistakes in 3,000 against 51 in 10,000 (p 0.03). They are another draw than the other runs' held-out digits, and 1,086 of them belong to final sets that were made later (below). On the 1,914 that belong to no set it has 1,909 right (99.74%).
+- The three networks together are no better than the best one alone, as in the short run.
 
 **Beside the rules, on the same 4,000 validation digits (23 December 2026).** Three separate lines:
 
