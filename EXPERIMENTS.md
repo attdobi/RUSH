@@ -197,6 +197,17 @@ The site's counter reads the records in `data/`. The tests that prepared the sec
 | 48 rules, one by one and the best together | Haiku $10.67 as judge, Astra $6.86 as writer | $17.53 |
 | Reason before the label, and second readings of the best rules | Haiku $2.07 | $2.07 |
 
+**After that count,** between 04:32 and 05:41 UTC, more tests on training images ran outside the site's counter. They cost $10.01: Google $7.09, Anthropic $2.68, OpenAI $0.23.
+
+| Test | Models | Cost |
+| --- | --- | ---: |
+| Photos before or after the question, 500 portraits | Haiku $0.85 | $0.85 |
+| Gemini 3.5 Flash-Lite at six digit sizes, 1,920 digits each | Gemini 3.5 Flash-Lite $5.49 | $5.49 |
+| The digit tree's three questions at three sizes, both Decisions models | Gemini Decision 2 $0.43, Luna $0.08 | $0.51 |
+| Every model at 280 pixels, the same 1,920 digits | Gemini 3.5 Flash-Lite $0.92, Haiku $0.31, Gemini Decision 2 $0.25, Luna $0.09 as judge and $0.06 through the Decisions API | $1.63 |
+| Unread photos, asked again | Haiku $0.06 | $0.06 |
+| Label alone against full answers | Haiku $1.46 | $1.46 |
+
 ## Question format check · 22 December 2026
 
 **A judge needs the same request for a tree's question as for a policy.** With one digit per request and a bare question, Luna said yes to 8 of 100 digits where the answer was no. With ten digits per request and the judges' instructions it said yes to none of them. On photos, two made-up questions about visible faults were answered yes on 8% and 10% of real photos, so a photo question needs care. Trees read by a judge now send ten images per request (`--question-shape judge`, [`question_shape_check.py`](scripts/question_shape_check.py)). Cost $0.43. These were training images.

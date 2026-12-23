@@ -152,7 +152,9 @@ Three comparisons form one family: graph against starting question, tree against
 
 These are firm repairs. Thin ones of the same size are seen a little more often: "better" in 42% of the cases for a repair of 10%, and in 99% for 20%.
 
-Haiku has about 50 of 1,000 photos wrong, most of them real photos that it calls AI. So it needs a larger share of its mistakes repaired for the same verdict, about 15 to 20 photos.
+Haiku has about 50 of 1,000 photos wrong, most of them real photos that it calls AI. So it needs a larger share of its mistakes repaired for the same verdict. The same simulation with Haiku's error rates, and 2% of its answers changing from one reading to the next, says "better" in 29% of the cases for a policy that sets 6 more photos right, in 49% for 8, in 84% for 11 and in 97% for 15.
+
+**Why the final photos stay 1,000.** They are balanced, a third from each source. On 23 December the source folders still held 5,881 unused photos, but 5,860 of them come from one source, Stable Diffusion 1.4. With 4,000 more, the result would mostly speak for that source. So the final reading is also reported for each source by itself.
 
 **Do whole readings drift?** Luna's second baseline reading caught 19 fewer AI images than its first, with the same number of false alarms. That is at the edge of what chance does (p 0.049 by request). The record therefore keeps recall and FPR of every reading and puts the starting question against itself with the same test. If that comparison gives a small p value, whole readings drift and no verdict is safe.
 
