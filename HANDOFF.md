@@ -581,7 +581,7 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 
 ### 23 December 2026 · A night stage for the graph, the tree and a growing run
 
-Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Built and tested, not live yet. The owner asked for a livelier graph and left the choice of look to us.
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, commit `a700451`. Live since 05:25 UTC on 23 December (build `20261223-0525-ee96`), released on the owner's yes while a study ran: the study kept its processes and went on. The owner asked for a livelier graph and left the choice of look to us.
 
 - `web/graph-glow.js` paints on one canvas behind each drawing, and `web/graph-glow.css` holds the stage and its colours, the same in both page themes. `policy-graph.js` and `tree-view.js` call it after each draw. Without the file, or with less motion asked for on the device, the drawings stand still and lose nothing.
 - **Graph:** lights travel along the links from the main question outward. A rule that the run added glows, a rule that it reworded has a ring, and the legend counts both. The marks come from the same records as the growth steps (`learnedSoFar` in `policy-graph.js`), so they follow the version on screen.
