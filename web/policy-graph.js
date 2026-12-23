@@ -1036,7 +1036,7 @@
       node.halo = node.r;
       node.pictureSize = 0;
       if (node.pictures.length) {
-        const small = width < COMPACT_BELOW, [least, slot, apart] = small ? [20, 24, 14] : [32, 40, 26];
+        const small = width < COMPACT_BELOW, [least, slot, apart] = small ? [20, 24, 14] : [30, 42, 26];
         // A photo needs more room than a digit, as long as the ring stays small enough for the drawing.
         const photos = node.pictures.some(picture => answerOf(picture).length > 2), arc = Math.PI * 2 * PICTURE_ARC, large = photos && !small, gap = slot - least;
         // Two photos side by side on a slant need 1.42 times their width to keep their corners apart.

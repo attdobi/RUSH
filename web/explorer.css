@@ -157,6 +157,7 @@ html[data-theme] main #experiment #pgxSizeBy {width:auto;min-width:0;max-width:1
 #policyGraphSvgWrap .pgx-card[hidden] {display:none}
 /* On a narrow canvas the card is a strip at the foot that names the guideline. The details are in the panel below. */
 #policyGraphSvgWrap .pgx-card.is-docked {left:8px;right:8px;top:auto;bottom:8px;width:auto;max-width:none;padding:8px 12px 9px}
+#policyGraphSvgWrap .pgx-card.is-docked.is-above {top:8px;bottom:auto}
 #policyGraphSvgWrap .pgx-card.is-docked :is(.pgx-card-facts,.pgx-card-id) {display:none}
 #policyGraphSvgWrap .pgx-card.is-docked .pgx-card-title {margin-top:3px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #policyGraphSvgWrap .pgx-card.is-docked .pgx-card-hint {margin-top:2px}

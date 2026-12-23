@@ -62,6 +62,19 @@ def published(repo_root: Path, area: str) -> dict[str, str]:
     return _published(Path(repo_root) / _PUBLISHED[area]) if area in _PUBLISHED else {}
 
 
+def is_published(repo_root: Path, address: str) -> bool:
+    """Whether a published set names this source file. Its folder holds every photo a study was drawn
+    from as well, so without this a final photo could be opened there under its old name."""
+    folder = Path(repo_root) / "/".join(address.split("/")[:3]) / "manifests"
+    return any(address in _named(path, path.stat().st_mtime_ns) for path in sorted(folder.glob("combined_labels*.jsonl")))
+
+
+@lru_cache(maxsize=8)
+def _named(manifest: Path, _changed_ns: int) -> frozenset[str]:
+    with manifest.open(encoding="utf-8") as lines:
+        return frozenset(json.loads(line).get("repo_rel_path") for line in lines if line.strip())
+
+
 @lru_cache(maxsize=2)
 def _published(manifest: Path) -> dict[str, str]:
     """Where the development images of a published set are. Its benchmark is left out."""

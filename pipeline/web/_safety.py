@@ -170,6 +170,8 @@ def safe_static_path(
                     suffix_parts == [resolved.name]
                     and study_images.is_open(repo, repo_rel, resolved.name)):
                 raise APIError(404, "not_found", "this image is not served")
+            if repo_rel.endswith("/source-datasets") and not study_images.is_published(repo, "/".join((repo_rel, *suffix_parts))):
+                raise APIError(404, "not_found", "this image is not served")
             if url_prefix == _RUNS_URL_PREFIX:
                 # Check the address as asked and the file it resolves to, so a
                 # link inside a run folder cannot lead back into "_jobs".

@@ -1318,6 +1318,13 @@
       anchor = { x: t.applyX(dot.x), y: t.applyY(dot.y), reach: dot.r * t.k + 12, id };
     }
     const card = x.card;
+    const dock = (above = false) => {
+      card.classList.add('is-docked');
+      card.classList.toggle('is-above', above);
+      card.style.left = '';
+      card.style.top = '';
+      return true;
+    };
     const signature = `${forKey}|${history.status}|${G.version}|${state.shown.size}`;
     if (card.dataset.signature !== signature) {
       card.dataset.signature = signature;
@@ -1327,12 +1334,7 @@
     card.dataset.at = JSON.stringify({ x: anchor.x, y: anchor.y, reach: anchor.reach });
     card.className = `pgx-card ${kind}`;
     card.hidden = false;
-    if (width < 430) {
-      card.classList.add('is-docked');
-      card.style.left = '';
-      card.style.top = '';
-      return true;
-    }
+    if (width < 430) return dock();
     const w = card.offsetWidth;
     const h = card.offsetHeight;
     const linked = anchor.id ? g.model.neighbors.get(anchor.id) || new Set() : new Set();
@@ -1365,6 +1367,11 @@
       }
     });
     if (!best) {
+      // The pictures leave no room for the card, so it becomes a strip at the foot, as on a phone, or at the top.
+      dock();
+      const strip = card.offsetHeight + 8;
+      if (!pictures.some(at => at.y + at.half > height - strip)) return true;
+      if (!pictures.some(at => at.y - at.half < strip)) return dock(true);
       hideCard();
       return false;
     }
