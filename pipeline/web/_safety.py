@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from pipeline.providers.registry import MODEL_REGISTRY, local_reasoning_choices
+from pipeline.web import study_images
 from pipeline.web.demo_area import normalize_policy_area
 
 _ALLOWED_SPLITS = {"dev_golden", "holdout", "all"}
@@ -53,6 +54,7 @@ _STATIC_PREFIXES: tuple[tuple[str, str], ...] = (
         "/data/images/mnist-classification/source-datasets/",
         "data/images/mnist-classification/source-datasets",
     ),
+    *((f"/{folder}/", folder) for folder in study_images.FOLDERS),
     ("/data/runs/", "data/runs"),
     ("/policy-graph/", "policy-graph"),
     ("/docs/visuals/", "docs/visuals"),
@@ -163,6 +165,11 @@ def safe_static_path(
             allowed_root = (repo / repo_rel).resolve()
             candidate = allowed_root.joinpath(*suffix_parts) if suffix_parts else allowed_root
             resolved = _ensure_under_root(allowed_root, candidate)
+            # A link must not lead to another image, so the file needs the name that was asked for.
+            if repo_rel in study_images.FOLDERS and not (
+                    suffix_parts == [resolved.name]
+                    and study_images.is_open(repo, repo_rel, resolved.name)):
+                raise APIError(404, "not_found", "this image is not served")
             if url_prefix == _RUNS_URL_PREFIX:
                 # Check the address as asked and the file it resolves to, so a
                 # link inside a run folder cannot lead back into "_jobs".
@@ -170,6 +177,8 @@ def safe_static_path(
                 entries.extend(resolved.relative_to(allowed_root).parts[:1])
                 if any(entry.startswith(_PRIVATE_RUN_ENTRY_PREFIX) for entry in entries):
                     raise APIError(404, "not_found", "this folder is not served")
+                if any(study_images.is_closed_run(repo, allowed_root / entry) for entry in entries):
+                    raise APIError(404, "not_found", "this pass opens when its final reading is complete")
             return resolved
 
     # Browsers resolve relative assets from /web/ and /web/index.html as /web/*.

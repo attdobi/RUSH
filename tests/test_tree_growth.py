@@ -161,7 +161,7 @@ def test_carried_question_is_retested_on_new_samples_only() -> None:
     samples = growth.make_samples(truth, MODELS, truth)
     answers = _perfect(samples)
     ev = _evaluate(answers, samples, test_members=[])
-    assert not ev.valid and "no new samples" in ev.reject_reason
+    assert not ev.valid and "no samples left" in ev.reject_reason
     fresh = [s for s in samples if s.image_id.endswith(("5", "6", "7", "8", "9"))]
     ev = _evaluate(answers, samples, test_members=fresh)
     assert ev.valid and ev.extra["n_test"] == len(fresh) and ev.extra["test_gain"] == 0.5

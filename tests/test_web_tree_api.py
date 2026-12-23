@@ -53,6 +53,7 @@ def _write_tree_run(root: Path, run_id: str, *, area: str = "Generative_AI",
     ])
     (run / "trees" / "t0.json").write_text(json.dumps(t0), encoding="utf-8")
     (run / "trees" / "t1.json").write_text(json.dumps(t1), encoding="utf-8")
+    (run / "trees" / "k1.json").write_text(json.dumps({**t1, "version": "k1"}), encoding="utf-8")
     (run / "trees" / "k1.s0.candidate.json").write_text(json.dumps(t1), encoding="utf-8")
     (run / "trees" / "notes.json").write_text("{}", encoding="utf-8")
     state = {
@@ -63,6 +64,8 @@ def _write_tree_run(root: Path, run_id: str, *, area: str = "Generative_AI",
         "finished_at": started, "n_accepted": 1, "cost_usd_total": 1.25,
         "base_tree": {"version": "t0", "n_leaves": 1, "n_questions": 0, "max_depth": 0, "fingerprint": "a"},
         "current_tree": {"version": "t1", "n_leaves": 2, "n_questions": 1, "max_depth": 1, "fingerprint": "b"},
+        "grown_tree": {"version": "k1", "n_leaves": 2, "n_questions": 1, "max_depth": 1, "fingerprint": "c"},
+        "growth_stopped": "No leaf had enough mistakes left.",
         "config": {"k_max": 1, "models": ["openai/gpt-6-luna-low"], "init_tree": "/Users/someone/seed.json",
                    "carry_over": 1, "refine_rounds": 2, "gate_objective": "recall_fpr",
                    "gate_rel_tol": 0.05, "gate_abs_tol": 0.0, "gate_min_items": 1,
@@ -130,6 +133,7 @@ def test_list_is_newest_first_and_filters_by_area(tmp_path: Path) -> None:
     assert rows[0]["simulated"] is True and rows[0]["dry_run"] is True
     assert rows[1]["simulated"] is False
     assert rows[1]["final_tree"] == {"version": "t1", "n_leaves": 2, "n_questions": 1, "max_depth": 1}
+    assert rows[1]["grown_tree"] == {"version": "k1", "n_leaves": 2, "n_questions": 1, "max_depth": 1}
     assert rows[1]["gate_macro_f1_final"] == 0.75
     assert rows[1]["split_plan_fingerprint"] == FINGERPRINT
     assert rows[1]["has_validation"] is True
@@ -143,7 +147,10 @@ def test_detail_returns_accepted_trees_and_hides_local_details(tmp_path: Path) -
     status, body = handlers_tree.handle_get_tree_experiment(tmp_path, "texp-one")
     assert status == 200
     # Only accepted versions, in order. Candidate trees and stray files are left out.
-    assert list(body["trees"]) == ["t0", "t1"]
+    # Kept versions first, then the working tree of each iteration that added a question.
+    assert list(body["trees"]) == ["t0", "t1", "k1"]
+    assert body["experiment"]["growth_stopped"] == "No leaf had enough mistakes left."
+    assert body["experiment"]["grown_tree"]["version"] == "k1"
     assert body["trees"]["t1"]["nodes"][0]["question"] == "Is the text garbled?"
 
     state = body["experiment"]
@@ -201,6 +208,60 @@ def test_detail_rejects_ids_that_are_not_tree_runs(tmp_path: Path, bad: str) -> 
     assert excinfo.value.status == 400
 
 
+def _image_row(image_id: str, answers: str, truth: str = "flag", missed: int = 0) -> dict:
+    """One line of traces/gate-<version>.jsonl, with answers such as "yn"."""
+    nodes = ["r"]
+    for letter in answers:
+        nodes.append(f"{nodes[-1]}.{letter}")
+    return {
+        "image_id": image_id, "model_id": "openai/gpt-6-luna-low", "truth": truth, "label": "flag",
+        "leaf_id": nodes[-1], "n_defaulted": missed, "cost_usd": 0.1, "tree_fingerprint": "x",
+        "path": [{"node_id": node, "question_id": "q", "answer": {"y": "yes", "n": "no"}[letter],
+                  "branch_confidence": 0.9, "p_yes": 0.9, "error": "private words",
+                  **({"reason": "It closes at the top."} if node == "r" else {})}
+                 for node, letter in zip(nodes, answers)],
+    }
+
+
+def test_images_are_served_with_their_path_through_the_tree(tmp_path: Path) -> None:
+    run = _write_tree_run(tmp_path, "texp-paths", area="Flagged_Digits")
+    folder = "data/images/mnist-classification/hidden-rule-simple"
+    (tmp_path / folder).mkdir(parents=True)
+    for name in ("hr1_validation_001", "hr1_validation_002", "hr1_final_001"):
+        (tmp_path / folder / f"{name}.png").write_bytes(b"png")
+    (run / "traces").mkdir()
+
+    def write(name: str, *rows: dict) -> None:
+        (run / "traces" / name).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    first, second = _image_row("hr1_validation_001", "yn"), _image_row("hr1_validation_002", "n", missed=1)
+    write("gate-k4.jsonl", first)
+    write("gate-t0.jsonl", first, second, _image_row("hr1_final_001", "y"), _image_row("hr1_validation_003", "y"))
+    # A version whose images the site does not show, and records of another kind.
+    write("gate-t1.jsonl", _image_row("golden_0001", "y"))
+    write("validation-t0.jsonl", first)
+
+    _, detail = handlers_tree.handle_get_tree_experiment(tmp_path, "texp-paths")
+    assert detail["traced"] == ["t0", "k4"]
+    status, body = handlers_tree.handle_get_tree_images(tmp_path, "texp-paths", "t0")
+    assert status == 200 and body["version"] == "t0"
+    # The final image has not been read yet, and the last one has no picture here.
+    assert [row["id"] for row in body["images"]] == ["hr1_validation_001", "hr1_validation_002"]
+    assert body["images"][0] == {
+        "id": "hr1_validation_001", "src": f"{folder}/hr1_validation_001.png", "judge": "openai/gpt-6-luna-low",
+        "truth": "flag", "label": "flag", "leaf": "r.y.n",
+        "path": [{"node": "r", "answer": "yes", "p": 0.9, "reason": "It closes at the top."},
+                 {"node": "r.y", "answer": "no", "p": 0.9, "reason": None}],
+    }
+    # A default branch led it to a prediction, but the run counts it as unanswered.
+    assert body["images"][1]["label"] is None
+    assert "private words" not in json.dumps(body)
+    for version in ("t1", "t9", "../t0", "s0"):
+        with pytest.raises(APIError) as excinfo:
+            handlers_tree.handle_get_tree_images(tmp_path, "texp-paths", version)
+        assert excinfo.value.status == 404
+
+
 def test_detail_404s_for_an_unknown_run(tmp_path: Path) -> None:
     (tmp_path / "data" / "tree-experiments").mkdir(parents=True)
     with pytest.raises(APIError) as excinfo:
@@ -244,12 +305,14 @@ def test_routes_are_served_and_read_only(web_server) -> None:
     assert status == 200 and [row["experiment_id"] for row in body["experiments"]] == ["texp-http"]
 
     status, body = _request(web_server, "GET", "/api/tree-experiments/texp-http")
-    assert status == 200 and list(body["trees"]) == ["t0", "t1"]
+    assert status == 200 and list(body["trees"]) == ["t0", "t1", "k1"]
 
     status, _ = _request(web_server, "GET", "/api/tree-experiments/texp-missing")
     assert status == 404
     status, _ = _request(web_server, "GET", "/api/tree-experiments/texp-http/trees")
     assert status == 404
+    status, body = _request(web_server, "GET", "/api/tree-experiments/texp-http/images/t0")
+    assert status == 404 and "no image paths" in json.dumps(body)
     # Nothing under this route accepts a write, with or without the launch code.
     for path in ("/api/tree-experiments", "/api/tree-experiments/texp-http"):
         assert _request(web_server, "POST", path)[0] == 403

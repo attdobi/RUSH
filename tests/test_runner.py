@@ -378,6 +378,14 @@ class TestDeterministicFakeClient(unittest.TestCase):
         self.assertIsNone(resp.cost_usd)
         self.assertIn(resp.label, {"gen_ai", "not_gen_ai", "abstain"})
 
+    def test_a_digit_judge_with_the_short_instructions_always_names_a_digit(self):
+        client = DeterministicFakeClient("anthropic/claude-haiku-5-5-low")
+        labels = {client.label(LabelRequest(
+            image_path=Path("/dev/null"), image_id=f"digit_{i}", policy_markdown="...",
+            policy_graph_version="MNIST_Digits.v0.0", prompt_version="kg-brief-v1",
+            model_id="anthropic/claude-haiku-5-5-low", area="MNIST_Digits")).label for i in range(200)}
+        self.assertEqual(labels, set("0123456789"))
+
 
 # ---------------------------------------------------------------------------
 # End-to-end runner

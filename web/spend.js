@@ -5,12 +5,14 @@
   'use strict';
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  // A decider answers one question at a time, on its own or in a tree.
   const ROLES = {
-    judge: 'Judges', router: 'Decisions models', drafter: 'Drafter',
+    judge: 'Judges', router: 'Deciders', drafter: 'Drafter',
     gate_reviewer: 'Gate reviewer', merge: 'Tree merge'
   };
   const roleName = (role) => ROLES[role] || String(role || 'Other').replace(/_/g, ' ');
-  const modelName = (id) => window.rushRunPicker?.modelName?.(String(id)) || String(id || '').split('/').pop();
+  // A model answers on its standard API and on its Decisions API at different prices.
+  const modelName = (id) => window.rushStudyFormat?.readerName(id) || String(id || '').split('/').pop();
   const amount = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
   // One precision per list, so its figures line up. A cent is too coarse for the smallest runs.
   function money(n, total = n) {
@@ -66,7 +68,7 @@
     const body = [...table].sort((a, b) => a[0] - b[0]).map(([step, line]) => `<tr>
       <th scope="row">${Number(step) === 0 ? 'Start' : `Step ${esc(step)}`}</th>${names.map((r) => cell(line[r])).join('')}
       ${names.length > 1 ? cell(names.reduce((sum, r) => sum + (line[r] || 0), 0)) : ''}</tr>`).join('');
-    return `<details class="spend-steps"><summary>Spending by step</summary>
+    return `<details class="spend-steps"><summary data-keep="spend">Spending by step</summary>
       <table><thead><tr><th scope="col">Step</th>${names.map((r) => `<th scope="col">${esc(roleName(r))}</th>`).join('')}
         ${names.length > 1 ? '<th scope="col">Total</th>' : ''}</tr></thead><tbody>${body}</tbody></table></details>`;
   }

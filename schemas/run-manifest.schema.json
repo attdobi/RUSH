@@ -74,7 +74,7 @@
     },
     "area": {
       "type": "string",
-      "enum": ["Generative_AI", "MNIST_Digits"],
+      "enum": ["Generative_AI", "MNIST_Digits", "Flagged_Digits"],
       "description": "Policy/demo area that selected the provider ontology for this run."
     },
     "policy_version": {

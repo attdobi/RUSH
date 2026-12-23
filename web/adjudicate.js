@@ -49,8 +49,6 @@
   // unpaged 500-item queue means 500 image fetches on open. 100/page bounds it.
   // 25 a page.
   const PAGE_SIZE = 25;
-  // Data split names in plain words; anything else shows as stored. The server leaves benchmark images out.
-  const SPLIT_WORD = { dev_golden: 'development', golden: 'development' };
 
   const state = {
     items: null,
@@ -107,38 +105,39 @@
     return `<span class="result-label${tone ? ` result-label--${tone}` : ''}">${esc(value)}</span>`;
   }
 
+  // The four tiers in words, most doubtful label first.
   const TIER_LABEL = {
-    1: 'T1 · High consensus, low reference agreement',
-    2: 'T2 · Low consensus, low reference agreement',
-    3: 'T3 · Low consensus, high reference agreement',
-    4: 'T4 · High consensus, high reference agreement'
+    1: 'Most judges disagree with the label', 2: 'Judges split, the label is in doubt',
+    3: 'Judges split, the label holds', 4: 'Most judges agree with the label'
   };
+  const TIER_WORD = { 1: 'most disagree', 2: 'split, in doubt', 3: 'split, holds', 4: 'most agree' };
+  const word = (label) => window.rushStudyFormat.label(String(label ?? '—'));
 
   function tierBadge(tier) {
     if (!tier) return '—';
-    return `<span class="adjudicate-tier adjudicate-tier--${tier}" data-tip="${esc(TIER_LABEL[tier] || '')}">T${tier}</span>`;
+    return `<span class="adjudicate-tier adjudicate-tier--${tier}" title="${esc(TIER_LABEL[tier] || '')}">${esc(TIER_WORD[tier] || tier)}</span>`;
   }
 
   const RESOLUTION_LABEL = {
-    open: 'open', uncertain: 'uncertain',
-    confirmed: 'SME confirmed', overturned: 'SME overturned'
+    open: 'to check', uncertain: 'uncertain',
+    confirmed: 'label confirmed', overturned: 'label changed'
   };
   // The chip names the state. What the SMEs did sits on a quiet line beneath
   // it, which may wrap, so a long status never widens the table.
-  const RESOLUTION_CHIP = { confirmed: 'confirmed', overturned: 'overturned' };
+  const RESOLUTION_CHIP = { confirmed: 'label confirmed', overturned: 'label changed' };
   function resolutionBadge(item) {
     const r = item.review || {};
     const res = r.resolution || 'open';
     const m = r.sme_confirmations;
     const notes = [];
-    if (res === 'confirmed') notes.push(`by ${esc(m || 1)} SME${(m || 1) === 1 ? '' : 's'}`);
+    if (res === 'confirmed') notes.push(`by ${esc(m || 1)} expert${(m || 1) === 1 ? '' : 's'}`);
     if (res === 'overturned' && r.overturned_from != null) {
       notes.push(`${esc(r.overturned_from)} <span aria-hidden="true">→</span><span class="results-vh"> to </span> ${esc(r.effective_label ?? '')}`);
     }
     // Resolved = ≥2 SMEs agree; a lone overturn (m=1) still needs a 2nd SME.
-    if (!r.resolved && res === 'overturned') notes.push('needs 2nd SME');
+    if (!r.resolved && res === 'overturned') notes.push('needs a second expert');
     const cls = res + (r.resolved ? ' adjudicate-res--done' : '');
-    return `<span class="adjudicate-res adjudicate-res--${cls}" title="human confidence ${fmt(item.agg?.human_confidence)} · ${m || 1} SME(s)">${RESOLUTION_CHIP[res] || RESOLUTION_LABEL[res] || res}</span>${
+    return `<span class="adjudicate-res adjudicate-res--${cls}" title="human confidence ${fmt(item.agg?.human_confidence)} · ${m || 1} expert(s)">${RESOLUTION_CHIP[res] || RESOLUTION_LABEL[res] || res}</span>${
       notes.length ? `<span class="adjudicate-res-note">${notes.join(' · ')}</span>` : ''}`;
   }
 
@@ -167,24 +166,24 @@
       cell: (it) => {
         const img = it.repo_rel_path
           ? `<button type="button" class="result-thumb" data-evidence-key="${esc(it.key || it.image_id)}" aria-label="Full evidence for ${esc(it.image_id)}" title="Open the full record: each judge’s vote, confidence, difficulty and boundary flag"><img src="/api/thumbnail?path=${encodeURIComponent(it.repo_rel_path)}" alt="" loading="lazy" class="adjudicate-thumb" /></button>` : '';
-        return `<td>${img}<span class="result-id"><span class="result-id-name">${esc(it.image_id)}</span><span class="hint" title="${esc(it.split ?? '')}">${esc(SPLIT_WORD[it.split] || it.split || '')}</span></span></td>`;
+        return `<td>${img}<span class="result-id"><span class="result-id-name">${esc(it.image_id)}</span></span></td>`;
       } },
-    { key: 'tier', label: 'Tier', dir: 1, get: (it) => currentTier(it) ?? 9,
-      title: 'four-tier bucket — after an overturn, the tier RE-SCORED against the new golden label; else the worst tier the item hit. T1 misaligned+high-consensus is most important',
+    { key: 'tier', label: 'What the judges say', dir: 1, get: (it) => currentTier(it) ?? 9,
+      title: 'From the run where the label looked most doubtful, or scored again after an expert changed it',
       cell: (it) => `<td>${tierBadge(currentTier(it))}</td>` },
-    { key: 'truth', label: 'Expert', dir: 1, get: (it) => String(it.sme_truth || ''),
-      title: 'the human (golden) label',
-      cell: (it) => `<td>${labelToken(it.sme_truth)}</td>` },
-    { key: 'sme', label: 'Agree with expert', dir: 1, get: (it) => it.agg?.sme_fraction,
-      title: 'LLM↔HUMAN: fraction of judges matching the SME label (m/N). Low = misaligned. Sorts ascending (most misaligned first).',
+    { key: 'truth', label: 'Label', dir: 1, get: (it) => String(it.sme_truth || ''),
+      title: 'The answer that counts as right today',
+      cell: (it) => `<td>${labelToken(word(it.sme_truth))}</td>` },
+    { key: 'sme', label: 'Judges who back it', dir: 1, get: (it) => it.agg?.sme_fraction,
+      title: 'How many judges gave the same answer as the label',
       cell: (it) => {
         const s = (it.latest || {}).sme_agreement || {};
         const frac = it.agg?.sme_fraction;
         const md = s.decisive ? `${s.n_agree} of ${s.decisive}` : '—';
-        return `<td class="${isNum(frac) && frac < 0.5 ? 'adjudicate-misaligned' : ''}"><span class="result-ratio">${md}</span> <span class="hint">${fmt(frac)}</span></td>`;
+        return `<td class="${isNum(frac) && frac < 0.5 ? 'adjudicate-misaligned' : ''}"><span class="result-ratio">${md}</span></td>`;
       } },
-    { key: 'consensus', label: 'Panel', dir: -1, get: (it) => it.agg?.consensus_fraction,
-      title: 'Share of judges on the most common label. This measure excludes the reference.',
+    { key: 'consensus', label: 'Majority', dir: -1, get: (it) => it.agg?.consensus_fraction,
+      title: 'The most common answer and how many judges gave it',
       cell: (it) => {
         const latest = it.latest || {};
         const c = latest.consensus || {};
@@ -194,34 +193,34 @@
         const majority = latest.majority_label;
         const hasMajority = majority !== null && majority !== undefined && majority !== '';
         const token = hasMajority
-          ? labelToken(majority, String(majority) === String(it.sme_truth) ? '' : 'wrong') : '';
-        return `<td>${token ? `<span class="results-vh">Panel majority </span>${token} ` : ''}<span class="result-ratio">${md}</span> <span class="hint">${fmt(frac)}</span></td>`;
+          ? labelToken(word(majority), String(majority) === String(it.sme_truth) ? '' : 'wrong') : '';
+        return `<td>${token ? `<span class="results-vh">Most judges said </span>${token} ` : ''}<span class="result-ratio">${md}</span></td>`;
       } },
     { key: 'conf', label: 'Confidence', dir: -1, get: (it) => it.agg?.avg_confidence,
-      title: 'mean self-reported confidence across judges and runs',
+      title: 'How sure the judges said they were, on average',
       cell: (it) => `<td>${fmt(it.agg?.avg_confidence)}</td>` },
     { key: 'difficulty', label: 'Difficulty', dir: -1, get: (it) => it.agg?.difficulty_score,
-      title: 'low=0, medium=0.5, high=1 averaged across judges and runs',
+      title: 'How hard the judges found the image, on average',
       cell: (it) => `<td>${difficultyWord(it.agg?.difficulty_score)} <span class="hint">${fmt(it.agg?.difficulty_score)}</span></td>` },
-    { key: 'boundary', label: 'Boundary', dir: -1, get: (it) => it.agg?.boundary_rate,
-      title: 'fraction of judges flagging is_boundary (a documented confusion case)',
+    { key: 'boundary', label: 'Called borderline', dir: -1, get: (it) => it.agg?.boundary_rate,
+      title: 'Share of judges who called the image borderline',
       cell: (it) => `<td>${fmt(it.agg?.boundary_rate)}${it.agg?.any_boundary ? ` <span class="summary-flag summary-flag--boundary" title="≥1 judge flagged a boundary">${ICON.boundary}<span class="results-vh">boundary flagged</span></span>` : ''}</td>` },
-    { key: 'grad', label: 'Gradient |g|', dir: -1, get: (it) => it.agg?.grad_magnitude,
-      title: 'gradient magnitude |g| = 1 − p, p = confidence if correct else 1 − confidence; confident-wrong ≈ 1',
+    { key: 'grad', label: 'How wrong', dir: -1, get: (it) => it.agg?.grad_magnitude,
+      title: 'Near 1 when judges were sure of a wrong answer',
       cell: (it) => `<td>${fmt(it.agg?.grad_magnitude)}</td>` },
-    { key: 'importance', label: 'Importance', dir: -1,
+    { key: 'importance', label: 'Priority', dir: -1,
       get: (it) => (it.agg?.effective_importance ?? it.agg?.importance),
-      title: 'four-tier re-adjudication priority AFTER SME actions: base(misalignment×consensus) × confidence × boundary × (1 − human-confidence). Confirmed/overturned items fade. The default rank.',
+      title: 'What to check first. A label an expert has confirmed or changed drops down.',
       cell: (it, exp, ctx) => {
         const eff = it.agg?.effective_importance ?? it.agg?.importance;
         const raw = it.agg?.importance;
         const faded = it.review && it.review.resolution !== 'open' && it.review.resolution !== 'uncertain';
         // The bar is the item's importance as a share of the highest importance in the queue.
         const share = isNum(eff) && ctx?.maxImportance > 0 ? Math.max(0, Math.min(1, eff / ctx.maxImportance)) : 0;
-        return `<td title="${faded ? `raw ${fmt(raw, 3)} before SME action` : ''}"><span class="result-meter" style="--v:${share.toFixed(3)}" aria-hidden="true"><i></i></span><strong>${fmt(eff, 3)}</strong></td>`;
+        return `<td title="${faded ? `${fmt(raw, 3)} before an expert looked` : ''}"><span class="result-meter" style="--v:${share.toFixed(3)}" aria-hidden="true"><i></i></span><strong class="results-vh">${fmt(eff, 3)}</strong></td>`;
       } },
-    { key: 'runs', label: 'Flagged by', dir: -1, get: (it) => it.n_runs || 0,
-      title: 'how many runs flagged this image (run numbers shown)',
+    { key: 'runs', label: 'Seen in', dir: -1, get: (it) => it.n_runs || 0,
+      title: 'The runs in which a judge differed from the label',
       cell: (it) => {
         const runs = it.runs || [];
         const chips = runs.map(runChip).join(' ');
@@ -230,8 +229,8 @@
           : `<td>${chips}</td>`;
       } },
     { key: 'status', label: 'Status', dir: 1, get: (it) => it.review?.resolution || 'open',
-      title: 'SME re-adjudication verdict; confirm raises human confidence (fades), overturn re-scores against the new golden label',
-      cell: (it) => `<td>${resolutionBadge(it)}</td>` },
+      title: 'What an expert decided about the label',
+      cell: (it) => `<td>${(it.review?.resolution || 'open') === 'open' && !it.review?.count ? '' : resolutionBadge(it)}</td>` },
     { key: 'expand', label: '', sortable: false,
       cell: (it, exp) => `<td><button type="button" class="experiment-detail-toggle" data-key="${esc(it.key || it.image_id)}" aria-label="Review ${esc(it.image_id)}" aria-expanded="${exp}">${exp ? 'Close' : 'Review'}${ICON.chevron}</button></td>` }
   ];
@@ -256,10 +255,10 @@
       let cls = 'summary-vote';
       if (label === 'abstain') cls += ' summary-vote--abstain';
       else cls += label === String(truth) ? ' summary-vote--right' : ' summary-vote--wrong';
-      const conf = (v.confidence === null || v.confidence === undefined) ? '' : Number(v.confidence).toFixed(2);
-      const model = String(v.model || '').split('/').pop();
-      const title = `${v.model} · difficulty ${v.difficulty ?? '—'}${v.is_boundary ? ' · boundary' : ''}`;
-      return `<span class="${cls}" title="${esc(title)}"><span class="result-vote-model">${esc(model)}</span><span class="results-vh">: </span><strong class="result-vote-label">${esc(label)}</strong>${
+      const conf = (v.confidence === null || v.confidence === undefined) ? '' : `${Math.round(Number(v.confidence) * 100)}%`;
+      const model = window.rushStudyFormat.readerName(v.model);
+      const title = `${v.model}${v.difficulty ? ` · difficulty ${v.difficulty}` : ''}${v.is_boundary ? ' · called borderline' : ''}`;
+      return `<span class="${cls}" title="${esc(title)}"><span class="result-vote-model">${esc(model)}</span><span class="results-vh">: </span><strong class="result-vote-label">${esc(word(label))}</strong>${
         conf ? `<span class="results-vh"> · </span><span class="result-vote-conf">${esc(conf)}</span>` : ''}${
         v.is_boundary ? `${ICON.boundary}<span class="results-vh"> boundary</span>` : ''}</span>`;
     }).join(' ');
@@ -273,16 +272,15 @@
       const s = run.sme_agreement || {};
       const grad = run.gradient || {};
       const imp = run.importance || {};
-      const where = `${esc(run.kind)}${run.k !== null && run.k !== undefined ? ` · k=${esc(run.k)}` : ''}`;
+      const where = `${esc(run.kind)}${run.k !== null && run.k !== undefined ? ` · ${run.k ? `iteration ${esc(run.k)}` : 'start'}` : ''}`;
       const facts = [
-        fact('Policy', esc(run.policy ?? '—')),
-        fact('Tier', imp.tier ? tierBadge(imp.tier) : '—'),
-        fact('SME agree', `${esc(s.n_agree ?? '—')}/${esc(s.decisive ?? '—')}`),
-        fact('LLM consensus', `${esc(c.majority_count ?? '—')}/${esc(c.decisive ?? '—')}${c.tie ? ' tie' : ''}`),
-        fact('Avg conf', fmt(run.avg_confidence)),
+        fact('The judges had', esc(run.policy === 'v0.0' ? 'the simple question' : /^v0\./.test(run.policy) ? 'rules written by hand' : run.policy ? 'learned rules' : '—')),
+        fact('Back the label', `${esc(s.n_agree ?? '—')}/${esc(s.decisive ?? '—')}`),
+        fact('Same answer', `${esc(c.majority_count ?? '—')}/${esc(c.decisive ?? '—')}${c.tie ? ' tie' : ''}`),
+        fact('Confidence', fmt(run.avg_confidence)),
         fact('Difficulty', difficultyWord(run.difficulty_score)),
-        fact('|g|', fmt(grad.avg_magnitude)),
-        fact('Importance', fmt(imp.readjudication, 3))
+        fact('How wrong', fmt(grad.avg_magnitude)),
+        fact('Priority', fmt(imp.readjudication, 3))
       ].join('');
       return `<article class="adjudicate-detail">
         <header><h5>Run ${esc(runName(run))}</h5><span class="adjudicate-run-chip">${where}</span><span class="hint adjudicate-run-id">${esc(run.run_id ?? '')}</span></header>
@@ -305,41 +303,41 @@
     const busy = state.busy === key;
     const majority = (item.latest || {}).majority_label;
     const opts = classOptions().map((c) =>
-      `<option value="${esc(c)}"${String(c) === String(majority) ? ' selected' : ''}>${esc(c)}</option>`).join('');
+      `<option value="${esc(c)}"${String(c) === String(majority) ? ' selected' : ''}>${esc(word(c))}</option>`).join('');
     const r = item.review || {};
     const done = r.count
-      ? `<span class="hint">${r.count} SME action(s) · latest: ${esc(RESOLUTION_LABEL[r.resolution] || r.resolution)}${r.resolution === 'overturned' ? ` (${esc(r.overturned_from ?? '')}→${esc(r.effective_label ?? '')})` : ''}</span>`
+      ? `<span class="hint">${r.count} decision${r.count === 1 ? '' : 's'} so far, the last one: ${esc(RESOLUTION_LABEL[r.resolution] || r.resolution)}${r.resolution === 'overturned' ? ` (${esc(word(r.overturned_from ?? ''))} → ${esc(word(r.effective_label ?? ''))})` : ''}</span>`
       : '';
     const hasMajority = majority !== null && majority !== undefined && majority !== '';
     const preview = item.repo_rel_path
       ? `<button type="button" class="result-thumb review-preview" data-evidence-key="${esc(key)}" aria-label="Full evidence for ${esc(item.image_id)}" title="Open the full record for this image"><img src="/api/thumbnail?path=${encodeURIComponent(item.repo_rel_path)}" alt="" loading="lazy" />${ICON.expand}</button>`
       : '';
-    return `<aside class="adjudicate-action" data-action-key="${esc(key)}" aria-label="Review the reference label for ${esc(item.image_id)}">
+    return `<aside class="adjudicate-action" data-action-key="${esc(key)}" aria-label="Check the label of ${esc(item.image_id)}">
       <div class="review-head">
         ${preview}
         <div class="review-head-copy">
-          <strong>Review the reference label</strong>
+          <strong>Is the label right?</strong>
           <div class="review-compare">
-            <span class="review-compare-item"><span class="ui-kicker">Reference</span>${labelToken(item.sme_truth)}</span>
-            <span class="review-compare-item"><span class="ui-kicker">Panel majority</span>${labelToken(hasMajority ? majority : 'tie', hasMajority ? (String(majority) === String(item.sme_truth) ? '' : 'wrong') : 'tie')}</span>
+            <span class="review-compare-item"><span class="ui-kicker">Label</span>${labelToken(word(item.sme_truth))}</span>
+            <span class="review-compare-item"><span class="ui-kicker">Most judges said</span>${labelToken(hasMajority ? word(majority) : 'tie', hasMajority ? (String(majority) === String(item.sme_truth) ? '' : 'wrong') : 'tie')}</span>
           </div>
         </div>
       </div>
       <div class="adjudicate-action-row">
         <div class="review-choice">
-          <button type="button" class="adjudicate-btn adjudicate-btn--confirm" data-verdict="confirm" ${busy ? 'disabled' : ''} title="Keep the reference label after checking the policy.">Confirm label ${esc(item.sme_truth)}</button>
-          <span class="hint">Keep the reference label after checking the policy.</span>
+          <button type="button" class="adjudicate-btn adjudicate-btn--confirm" data-verdict="confirm" ${busy ? 'disabled' : ''} title="The label is right.">Keep “${esc(word(item.sme_truth))}”</button>
+          <span class="hint">The label is right.</span>
         </div>
         <div class="review-choice">
           <span class="adjudicate-overturn">
-            <button type="button" class="adjudicate-btn adjudicate-btn--overturn" data-verdict="overturn" ${busy ? 'disabled' : ''} title="Replace the reference and rescore the panel.">Overturn to</button>
-            <select class="adjudicate-newlabel" aria-label="New reference label">${opts}</select>
+            <button type="button" class="adjudicate-btn adjudicate-btn--overturn" data-verdict="overturn" ${busy ? 'disabled' : ''} title="The label is wrong. The judges are scored again.">Change it to</button>
+            <select class="adjudicate-newlabel" aria-label="New label">${opts}</select>
           </span>
-          <span class="hint">Replace the reference and rescore the panel.</span>
+          <span class="hint">The label is wrong. The judges are scored again.</span>
         </div>
         <div class="review-choice">
-          <button type="button" class="adjudicate-btn adjudicate-btn--uncertain" data-verdict="uncertain" ${busy ? 'disabled' : ''} title="Needs another SME or more review. The item stays in the queue.">Uncertain</button>
-          <span class="hint">Needs another SME or more review. The item stays in the queue.</span>
+          <button type="button" class="adjudicate-btn adjudicate-btn--uncertain" data-verdict="uncertain" ${busy ? 'disabled' : ''} title="Another expert should look. It stays in the list.">Uncertain</button>
+          <span class="hint">Another expert should look. It stays in the list.</span>
         </div>
         ${busy ? '<span class="hint review-state" role="status">saving…</span>' : (done ? `<div class="review-state">${done}</div>` : '')}
       </div>
@@ -358,8 +356,8 @@
       if (verdict === 'overturn') payload.new_label = newLabel;
       const res = await window.rushApiPostJson('/api/adjudication/review', payload);
       if (res?.queue?.items) {
-        state.items = res.queue.items;
-        setStatus(`${res.queue.n_open} open · ${state.items.length} total · recorded ${verdict}`);
+        state.items = res.queue.items.filter(inScope);
+        setStatus(`${queueSize()} · recorded ${verdict}`);
       } else {
         await loadQueue();
       }
@@ -371,31 +369,41 @@
     }
   }
 
+  // Images that a run of the scope on show put in doubt (demos.js: the current runs, or the archive).
+  const inScope = (item) => item.runs.some((run) => window.rushRunPicker.inScope(run));
+  const queueSize = () => `${state.items.length} image${state.items.length === 1 ? '' : 's'}`;
+
   async function loadQueue() {
+    // The hidden-rule test sets its labels by a fixed rule, so no answer there questions a label.
+    if (window.rushActiveDemo?.().task === 'flag') {
+      $('#adjudicateTable').innerHTML = emptyState(ICON.done, 'No labels to review here',
+        'A fixed rule sets the labels of this test, so a disagreement is always the judge’s mistake.');
+      return;
+    }
     const token = ++state.loadToken;
-    setStatus('Loading queue…');
+    setStatus('Loading…');
     if (!state.items) render();
     let payload;
     try {
       payload = await window.rushApiGetJson(`/api/adjudication?area=${encodeURIComponent(activeArea())}`);
     } catch (err) {
       if (token === state.loadToken) {
-        setStatus('Adjudication API unavailable.');
+        setStatus('The server did not answer.');
         const host = $('#adjudicateTable');
         if (host && !state.items) {
-          host.innerHTML = emptyState(ICON.offline, 'The queue could not be loaded',
-            'The adjudication API did not respond. Select Refresh to try again.');
+          host.innerHTML = emptyState(ICON.offline, 'The list could not be loaded',
+            'The server did not answer. Press Refresh to try again.');
         }
       }
       return;
     }
     if (token !== state.loadToken) return;
-    state.items = payload?.items || [];
+    state.items = (payload?.items || []).filter(inScope);
     state.heldOut = payload?.n_benchmark_held_out || 0;
     state.loaded = true;
     state.expanded.clear();
     state.page = 0;
-    setStatus(`${state.items.length} items in the queue`);
+    setStatus(queueSize());
     render();
   }
 
@@ -476,21 +484,21 @@
       // Open items by tier: a thin bar with each tier's count beside it.
       const tierBar = open
         ? `<div class="result-split adjudicate-tier-split">
-            <span class="ui-kicker">Open items by tier</span>
+            <span class="ui-kicker">What the judges say about these labels</span>
             <div class="result-segbar" aria-hidden="true">${tiers.filter(([, n]) => n).map(([t, n]) =>
               `<i class="result-seg result-seg--tier${t}" style="flex-grow:${n}"></i>`).join('')}</div>
-            <ul class="result-legend" aria-label="Open items by tier">${tiers.map(([t, n]) =>
-              `<li data-tip="${esc(TIER_LABEL[t])}"><i class="result-dot result-dot--tier${t}" aria-hidden="true"></i>T${t} <strong>${n}</strong></li>`).join('')}</ul>
+            <ul class="result-legend" aria-label="What the judges say about these labels">${tiers.filter(([, n]) => n).map(([t, n]) =>
+              `<li><i class="result-dot result-dot--tier${t}" aria-hidden="true"></i>${esc(TIER_LABEL[t])} <strong>${n}</strong></li>`).join('')}</ul>
           </div>`
         : '';
       // One sentence instead of five tiles; the tier bar below carries the per-tier counts.
       const flagged = state.items.filter((it) => it.agg?.any_boundary && !isResolved(it)).length;
-      summaryHost.innerHTML = `<p class="adjudicate-stat-line"><strong>${open}</strong> open, <strong>${resolved}</strong> resolved by experts.`
-        + `${flagged ? ` <strong>${flagged}</strong> of the open images were called borderline by a judge.` : ''}${state.heldOut ? ` ${state.heldOut} flagged benchmark images are left out of review.` : ''}</p>${tierBar}`;
+      summaryHost.innerHTML = `<p class="adjudicate-stat-line"><strong>${open}</strong> to check${resolved ? `, <strong>${resolved}</strong> settled by experts` : ''}.`
+        + `${flagged ? ` <strong>${flagged}</strong> of them were called borderline by a judge.` : ''}${state.heldOut && window.rushArchive ? ` ${state.heldOut} benchmark images are left out, so that they stay unseen.` : ''}</p>${tierBar}`;
     }
     if (!state.items.length) {
-      host.innerHTML = emptyState(ICON.inbox, 'The queue is empty',
-        'Live runs with disagreements will appear here.',
+      host.innerHTML = emptyState(ICON.inbox, 'Nothing to check',
+        'Images where a judge differs from the label will appear here.',
         '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>');
       return;
     }
@@ -498,9 +506,9 @@
     if (state.hideResolved) items = items.filter((it) => !isResolved(it));
     items.sort(comparator());
     if (!items.length) {
-      host.innerHTML = emptyState(ICON.done, 'All items resolved',
-        'Clear Hide resolved to review them.',
-        '<button type="button" class="ui-btn" data-show-resolved>Show resolved items</button>');
+      host.innerHTML = emptyState(ICON.done, 'Every label is settled',
+        'Clear “Hide settled” to see them.',
+        '<button type="button" class="ui-btn" data-show-resolved>Show settled images</button>');
       host.querySelector('[data-show-resolved]')?.addEventListener('click', () => {
         const box = $('#adjudicateHideResolved');
         if (box) box.checked = false;
@@ -524,9 +532,9 @@
       const hi = Math.min((p + 1) * PAGE_SIZE, items.length);
       const active = p === state.page;
       const gap = i && p - shown[i - 1] > 1 ? '<span class="adjudicate-page-gap" aria-hidden="true">…</span>' : '';
-      return `${gap}<button type="button" class="adjudicate-page-btn${active ? ' adjudicate-page-btn--active' : ''}" data-page="${p}"${active ? ' aria-current="page"' : ''} aria-label="Items ${lo} to ${hi}">${lo}–${hi}</button>`;
+      return `${gap}<button type="button" class="adjudicate-page-btn${active ? ' adjudicate-page-btn--active' : ''}" data-page="${p}"${active ? ' aria-current="page"' : ''} aria-label="Images ${lo} to ${hi}">${lo}–${hi}</button>`;
     }).join('');
-    const count = `<span class="adjudicate-pager-count">${pages > 1 ? `${first + 1}–${last} of ` : ''}${items.length} items</span>`;
+    const count = `<span class="adjudicate-pager-count">${pages > 1 ? `${first + 1}–${last} of ` : ''}${items.length} images</span>`;
     const pager = (where) => pages > 1
       ? `<nav class="adjudicate-pager" aria-label="Queue pages, ${where}">
           <button type="button" class="adjudicate-page-btn" data-page-delta="-1" ${state.page === 0 ? 'disabled' : ''}><span aria-hidden="true">‹</span> Prev</button>

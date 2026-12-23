@@ -1,46 +1,87 @@
-/* Run page: agreed studies (web/studies.js). */
+/* Run page: agreed studies (web/studies.js). Findings shows the same tables and verdicts (web/standing.js).
+   The note names the hidden-rule test while it is open. */
+.task-note {margin:16px 0 0;padding:12px 16px;border-radius:var(--r-md);background:var(--well);color:var(--text);font:450 15px/1.5 var(--font-sans)}
+.task-note a {color:var(--action);text-decoration:underline;text-underline-offset:3px}
+.task-note .task-links {display:flex;flex-wrap:wrap;gap:0 16px;margin-top:6px}
+.task-note .task-links a {display:inline-flex;align-items:center;min-height:36px}
+.task-note[hidden] {display:none}
+.archive-note a {margin-right:14px}
+body[data-rush-task] :is(#provenance,#experiment .own-run,#experiment .experiment-config) {display:none}
 #experiment #agreedStudies {display:grid;gap:14px;margin:0 0 28px;padding:clamp(16px,2.4vw,28px);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);color:var(--text);box-shadow:var(--shadow-1);font:450 15px/1.5 var(--font-sans)}
 #experiment #agreedStudies[hidden] {display:none}
-#experiment #agreedStudies :is(h2,h3,p,ol) {margin:0}
+#experiment #agreedStudies :is(h2,h3,h4,p,ol,ul) {margin:0}
 #experiment #agreedStudies h2 {font:650 20px/1.3 var(--font-sans);letter-spacing:-.02em}
+#experiment #agreedStudies .study-results {margin-top:12px}
 #experiment #agreedStudies h3 {font:650 17px/1.35 var(--font-sans);letter-spacing:-.01em}
+#experiment #agreedStudies h4 {font:650 15px/1.4 var(--font-sans);letter-spacing:-.01em}
+#experiment #agreedStudies .spend h4 {margin-bottom:10px}
+#experiment #agreedStudies .spend .spend-note {margin-top:16px}
 #experiment #agreedStudies :is(header p,.study-card p,.study-card ol) {color:var(--muted);font-size:15px}
 #experiment #agreedStudies ol {padding-left:20px}
+#experiment .study-day {display:grid;gap:8px;margin-bottom:4px}
+#experiment .study-day > .spend-bar {display:block;max-width:440px}
+#experiment .study-day summary {width:fit-content;color:var(--action);font-weight:600}
+#experiment .study-day details[open] > summary {margin-bottom:10px}
+#experiment .study-day details[open] {padding:14px 18px 18px;border-radius:var(--r-md);background:var(--well)}
+#experiment .study-day details .spend-bar {background:var(--line)}
 #experiment .study-card {display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,auto);gap:16px 32px;align-items:center;padding:16px 18px;border-radius:var(--r-md);background:var(--well)}
 #experiment .study-card > div:first-child {display:grid;gap:6px;max-width:72ch}
-#experiment .study-start {display:grid;gap:8px;justify-items:start;max-width:260px}
+#experiment .study-card summary {width:fit-content;color:var(--action);font-weight:600}
+#experiment .study-card details[open] > summary {margin-bottom:6px}
+#experiment .study-card ol + p {margin-top:10px}
+#experiment .study-start {display:grid;gap:8px;justify-items:end;max-width:260px}
 #experiment .study-status:empty {display:none}
 #experiment .study-status {font-size:15px;color:var(--text)}
-#experiment .study-record {border-top:1px solid var(--line)}
-#experiment .study-record > summary {display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;padding:14px 0 6px;cursor:pointer;list-style:none}
+#experiment #agreedStudies .study-record {margin:0;border-top:1px solid var(--line)}
+#experiment .study-record > summary {display:grid;grid-template-columns:16px auto minmax(0,1fr) auto;gap:2px 14px;align-items:baseline;padding:14px 0;cursor:pointer;list-style:none}
 #experiment .study-record > summary::-webkit-details-marker {display:none}
-#experiment .study-record > summary::before {content:'';align-self:center;width:16px;height:16px;background:var(--chevron) center/16px no-repeat;transform:rotate(-90deg);transition:transform var(--base) var(--ease)}
+#experiment .study-record > summary::before {content:'';align-self:start;width:16px;height:16px;margin-top:3px;background:var(--chevron) center/16px no-repeat;transform:rotate(-90deg);transition:transform var(--base) var(--ease)}
 #experiment .study-record[open] > summary::before {transform:none}
 #experiment .study-record > summary span {color:var(--muted)}
-#experiment .study-record > summary .study-cost {margin-left:auto;color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
-#experiment .study-body {display:grid;gap:18px;justify-items:start;padding:8px 0 4px}
+#experiment .study-record > summary .study-cost {color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+#experiment .study-body {display:grid;gap:18px;justify-items:start;padding:4px 0 18px}
 #experiment .study-body > * {min-width:0;width:100%}
 #experiment .study-body > button {width:auto}
-main #experiment .study-table {overflow-x:auto}
-main #experiment .study-table table {display:table;width:100%;margin:0;border-collapse:collapse;background:none;font-variant-numeric:tabular-nums}
-main #experiment .study-table caption {padding:0 0 8px;text-align:left;font:650 15px/1.4 var(--font-sans);color:var(--text)}
-main #experiment .study-table :is(th,td) {padding:8px 0 8px 18px;border-bottom:1px solid var(--line);background:none;color:var(--text);font:450 15px/1.4 var(--font-sans);text-align:right;text-transform:none;letter-spacing:0;white-space:nowrap}
-main #experiment .study-table :is(th,td):first-child {padding-left:0;text-align:left;white-space:normal}
-main #experiment .study-table thead th {color:var(--muted);font-size:14px}
-main #experiment .study-table tr:has(+ .is-again) :is(th,td) {border-bottom:0;padding-bottom:2px}
-main #experiment .study-table .is-again :is(th,td) {padding-top:2px}
-main #experiment .study-table .is-again th {color:var(--muted)}
-#experiment #agreedStudies .study-table p {margin-top:8px;color:var(--muted);font-size:14px}
-#experiment #agreedStudies .study-steps ol {display:grid;gap:12px;margin-top:10px;padding:0;list-style:none}
-#experiment .study-steps li {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding-bottom:12px;border-bottom:1px solid var(--line)}
-#experiment .study-steps li b {font-weight:600}
-#experiment .study-steps li > span {margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
-#experiment .study-steps li > div {display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;flex-basis:100%}
+/* Parts of one study, such as its two hidden rules. */
+#experiment .study-group {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;padding:16px 18px 18px;border:1px solid var(--line);border-radius:var(--r-md)}
+/* What the final reading decided. */
+main :is(#experiment,#findings) .study-verdicts {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+main :is(#experiment,#findings) .study-verdicts > p:empty {display:none}
+main :is(#experiment,#findings) .study-verdicts ul {display:grid;padding:0;list-style:none;border-top:1px solid var(--line)}
+main :is(#experiment,#findings) .study-verdicts li {display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+main :is(#experiment,#findings) .study-verdicts li > b {font-weight:650}
+main :is(#experiment,#findings) .study-verdicts li > :is(p,small) {flex-basis:100%}
+main :is(#experiment,#findings) .study-verdicts .study-checks {gap:6px;border:0}
+main :is(#experiment,#findings) .study-verdicts .study-checks li {padding:0;border:0}
+main :is(#experiment,#findings) .study-fold > summary {width:fit-content;color:var(--action);font-weight:600;cursor:pointer}
+main :is(#experiment,#findings) .study-fold[open] {padding:14px 18px 18px;border-radius:var(--r-md);background:var(--well)}
+main :is(#experiment,#findings) .study-fold[open] > * + * {margin-top:14px}
+main :is(#experiment,#findings) .study-fold h4 {font:650 15px/1.4 var(--font-sans)}
+main :is(#experiment,#findings) .study-fold h4 + ul {margin-top:8px}
+main :is(#experiment,#findings) .study-table {overflow-x:auto}
+main :is(#experiment,#findings) .study-table table {display:table;width:100%;margin:0;border-collapse:collapse;background:none;font-variant-numeric:tabular-nums}
+main :is(#experiment,#findings) .study-table caption {padding:0 0 8px;text-align:left;font:650 15px/1.4 var(--font-sans);color:var(--text)}
+main :is(#experiment,#findings) .study-table :is(th,td) {padding:8px 0 8px 18px;border-bottom:1px solid var(--line);background:none;color:var(--text);font:450 15px/1.4 var(--font-sans);text-align:right;text-transform:none;letter-spacing:0;white-space:nowrap}
+main :is(#experiment,#findings) .study-table :is(th,td):first-child {min-width:4.5em;padding-left:0;text-align:left;white-space:normal;overflow-wrap:break-word}
+main :is(#experiment,#findings) .study-table thead th {color:var(--muted);font-size:14px}
+main :is(#experiment,#findings) .study-table .is-reader th {padding-top:16px;font-weight:650}
+main :is(#experiment,#findings) .study-table tr:has(+ .is-again) :is(th,td) {border-bottom:0;padding-bottom:2px}
+main :is(#experiment,#findings) .study-table .is-again :is(th,td) {padding-top:2px}
+main :is(#experiment,#findings) .study-table .is-again th {color:var(--muted)}
+main :is(#experiment,#findings) .study-table small {display:block;font-size:13px;color:var(--muted)}
+main :is(#agreedStudies,#studyStanding) .study-table p {margin-top:8px;color:var(--muted);font-size:14px}
+#experiment #agreedStudies .study-steps > ol {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:10px;padding:0;list-style:none}
+#experiment .study-steps > ol > li {display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#experiment .study-steps > ol > li > b {font-weight:600}
+#experiment .study-steps > ol > li > span {margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+#experiment .study-steps > ol > li > :is(div,small) {flex-basis:100%}
+#experiment .study-growth ul {padding:0;list-style:none;color:var(--muted);font-variant-numeric:tabular-nums}
+#experiment :is(.study-links,.study-earlier) {display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+#experiment #agreedStudies .study-earlier {color:var(--muted);font-size:14px}
 #experiment #agreedStudies :is(.study-steps,.reading-tools,.study-id) a {color:var(--action);text-decoration:underline;text-underline-offset:3px}
-#experiment .study-steps li small {flex-basis:100%}
 #experiment #agreedStudies :is(small,.study-id) {color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 #experiment #agreedStudies code {padding:0;background:none;color:inherit;font:450 .95em/1.4 var(--mono)}
-#experiment .study-reading {display:grid;gap:14px;padding:16px 18px;border-radius:var(--r-md);background:var(--well)}
+#experiment .study-reading {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:16px 18px;border-radius:var(--r-md);background:var(--well)}
 #experiment .study-reading > header {display:flex;gap:12px;align-items:center;justify-content:space-between}
 #experiment .study-reading h3:focus {outline:none}
 #experiment .study-reading > button {justify-self:start}
@@ -49,18 +90,32 @@ main #experiment .study-table .is-again th {color:var(--muted)}
 #experiment .study-reading dd {margin:0;overflow-wrap:anywhere}
 #experiment .study-reading summary {cursor:pointer;font-weight:600}
 #experiment .study-reading details > :is(p,ul) {margin:8px 0 0;max-width:80ch}
+#experiment .reading-reader {display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;font-weight:600}
+#experiment .reading-reader select {width:auto;max-width:100%}
 #experiment .reading-tools {display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
 #experiment .study-reading .reading-answers {display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;margin:0;padding:0;list-style:none}
 #experiment .reading-answers li {display:grid;gap:2px;align-content:start;padding:10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel)}
 #experiment .reading-answers li.is-wrong {border-color:var(--risk-ink)}
+#experiment .study-reading .reading-answers.is-judged {grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+#experiment #agreedStudies .reading-answers p {color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+#experiment #agreedStudies .reading-answers :is(.is-off b,b.is-off) {color:var(--risk-ink)}
 #experiment .reading-answers img {width:100%;aspect-ratio:1;margin-bottom:6px;border-radius:var(--r-sm);object-fit:contain;background:var(--well)}
 @media(max-width:720px) {
   #experiment .study-card {grid-template-columns:minmax(0,1fr);padding:14px}
-  #experiment .study-start {max-width:none}
-  #experiment .study-record > summary > span {margin-left:30px}
-  #experiment .study-record > summary .study-cost {margin-left:auto}
-  main #experiment .study-table :is(th,td) {padding-left:10px;font-size:14px}
-  main #experiment .study-table thead th {font-size:13px}
+  #experiment .study-start {justify-items:start;max-width:none}
+  #experiment .study-record > summary {grid-template-columns:16px minmax(0,1fr) auto}
+  #experiment .study-record > summary > b {grid-column:2/-1}
+  #experiment .study-record > summary > b + span {grid-column:2}
+  #experiment .study-group {padding:16px 0 0;border-width:1px 0 0;border-radius:0}
+  #experiment .study-steps > ol > li > span {flex-basis:100%;margin-left:0}
+  main :is(#experiment,#findings) .study-table :is(th,td) {padding-left:10px;font-size:14px}
+  main :is(#experiment,#findings) .study-table thead th {font-size:13px}
+  main :is(#experiment,#findings) .study-fold[open] {padding:14px 12px}
   #experiment .study-reading {padding:14px}
   #experiment .study-reading .reading-answers {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #experiment .study-reading .reading-answers.is-judged {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:350px) {
+  main :is(#experiment,#findings) .study-table :is(th,td) {padding-left:7px;font-size:13px}
+  main :is(#experiment,#findings) .study-table small {font-size:12px}
 }

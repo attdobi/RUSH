@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
+const scoped = require('./scope.cjs');
 const scripts=['trace-metrics','training-traces'].map(f=>readFileSync(join(__dirname,'../web/'+f+'.js'),'utf8'));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -39,7 +40,7 @@ function setup(respond, demo='genai') {
     addEventListener(k,v){events[k]=v;}
   };
   const context={
-    window:{rushActiveDemo:()=>({id:demo}),addEventListener(k,v){events[k]=v;}},
+    window:{...scoped('?archive=1'),rushActiveDemo:()=>({id:demo}),addEventListener(k,v){events[k]=v;}},
     document:{querySelector:id=>id==='#trainingTraces'?host:lab},
     MutationObserver:class {constructor(fn){events.observe=fn;} observe(){}},
     TextEncoder,AbortController,btoa,

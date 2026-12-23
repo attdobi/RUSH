@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import time
 import traceback
 from typing import Any
 
+from pipeline.experiment import daily_limit
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default
 from pipeline.io_paths import RUN_ID_PATTERN
 from pipeline.scoring import run_scoring
@@ -24,6 +26,7 @@ from ._safety import (
     APIError, EXPERIMENT_IMAGES_PER_CALL, apply_study_schedule, experiment_launch_settings, utcnow_iso,
 )
 from .demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA
+from .study_images import is_closed_run
 
 _ARCHIVE_PREFIX = "_"
 EXPERIMENT_DRIVER = "scripts/run_experiment.py"
@@ -117,8 +120,13 @@ def _finalize_manifest_aborted(
 
 
 def _read_model_speed_summary(run_dir: Path) -> dict[str, Any] | None:
-    payload = _read_json(run_dir / "model_speed_summary.json")
-    return payload if payload else None
+    path = run_dir / "model_speed_summary.json"
+    return _speed_summary(path, path.stat().st_mtime_ns) if path.exists() else None
+
+
+@lru_cache(maxsize=8192)
+def _speed_summary(path: Path, _changed_ns: int) -> dict[str, Any] | None:
+    return _read_json(path) or None
 
 
 def _live_model_speed_rows(run_dir: Path | None) -> list[dict[str, Any]]:
@@ -356,6 +364,22 @@ def _manifest_models(manifest: dict[str, Any]) -> list[str]:
         elif isinstance(item, dict) and isinstance(item.get("model_id"), str):
             models.append(item["model_id"])
     return models
+
+
+@lru_cache(maxsize=8192)
+def _manifest_facts(path: Path, _changed_ns: int) -> dict[str, Any]:
+    """What the list of runs repeats from a manifest. A growth study leaves hundreds of
+    runs and every page asks for the list, so a file is read again only when it changed."""
+    manifest = _read_json(path)
+    return {
+        "run_id": manifest.get("run_id") or path.parent.name,
+        **{key: manifest.get(key) for key in (
+            "started_at", "finished_at", "split", "policy_graph_version", "policy_version", "area")},
+        "models": _manifest_models(manifest),
+        "totals": manifest.get("totals", {}),
+        "status": manifest.get("status"),
+        "completed_with_errors": bool(manifest.get("completed_with_errors")),
+    }
 
 
 def _manifest_is_completed(manifest: dict[str, Any]) -> bool:
@@ -737,14 +761,16 @@ class RunRegistry:
             )
         return self._spawn_and_monitor(state, argv)
 
-    def start_study_job(self, study: dict[str, Any]) -> dict[str, Any]:
-        """Launch one agreed study. Its steps, models and spend cap live in
-        ``scripts/studies.json``, so the request only names the study."""
+    def start_study_job(self, study: dict[str, Any], *, resume: str | None = None) -> dict[str, Any]:
+        """Launch one agreed study, or go on with a stopped record of it. Its steps and
+        models live in ``scripts/studies.json``, so the request only names the study."""
         from . import study as standard
 
         driver = Path(EXPERIMENT_DRIVER).with_name("run_study.py")
         argv = [_runner_python(self.repo_root), "-u", str(driver), "--study", study["id"],
                 "--plans", str(standard.PLAN.parent), "--live", "--allow-spend"]
+        if resume:
+            argv.extend(["--resume", resume])
         for archive in EXPERIMENT_ARCHIVES:
             argv.extend(["--count-runs-in", str(archive)])
         state: dict[str, Any] = {
@@ -753,7 +779,8 @@ class RunRegistry:
             "started_at": utcnow_iso(), "finished_at": None, "returncode": None,
             "models": list(standard.PANEL), "area": None, "split": "dev_golden",
             "allow_spend": True, "allow_holdout": False, "sample_ids": None,
-            "experiment_config": {"study": study["id"], "cap_usd": study["cap_usd"]},
+            "experiment_config": {"study": study["id"],
+                                  "cap_usd": daily_limit.read(Path(self.repo_root) / "data")},
         }
         return self._spawn_and_monitor(state, argv)
 
@@ -947,7 +974,8 @@ class RunRegistry:
         existing = state.get("run_id")
         if isinstance(existing, str):
             return existing
-        if not self.runs_root.exists():
+        # A study keeps its own list of passes. A guess could name a run of the other dataset's study.
+        if state.get("kind") == "study" or not self.runs_root.exists():
             return None
 
         requested_models = sorted(state.get("models") or [])
@@ -988,7 +1016,8 @@ class RunRegistry:
     def find_job(self, token: str) -> dict[str, Any] | None:
         if token.startswith("job-"):
             state = self._read_state(token)
-            if state:
+            # An ended job was searched for when it ended. The study page asks for all jobs every few seconds.
+            if state and not state.get("finished_at"):
                 self._infer_run_id_for_job(state)
                 state = self._read_state(token)
             return state or None
@@ -1090,6 +1119,8 @@ class RunRegistry:
             )
 
         returncode = -15
+        # A study first waits for the reply that its drafter is writing, then closes its record.
+        grace = 60.0 if state.get("kind") == "study" else 5.0
         with self._lock:
             proc = self._processes.get(job_id)
         if proc is not None and proc.poll() is None:
@@ -1102,7 +1133,7 @@ class RunRegistry:
             )
             proc.terminate()
             try:
-                returncode = proc.wait(timeout=5)
+                returncode = proc.wait(timeout=grace)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 returncode = proc.wait()
@@ -1112,7 +1143,7 @@ class RunRegistry:
             refreshed = self._read_state(job_id) or state
             pid = refreshed.get("pid")
             if _process_is_alive(pid):
-                returncode = self._terminate_pid(pid)
+                returncode = self._terminate_pid(pid, timeout=grace)
 
         refreshed = self._read_state(job_id) or state
         self._finalize_dead_job(
@@ -1171,31 +1202,25 @@ class RunRegistry:
         runs: list[dict[str, Any]] = []
         if not self.runs_root.exists():
             return runs
+        # Read once, not for every run.
+        jobs: dict[str, str] = {}
+        for state in self._job_states():
+            jobs.setdefault(str(state.get("run_id")), state["job_id"])
         for run_dir in self.runs_root.iterdir():
             if not run_dir.is_dir() or run_dir.name.startswith(_ARCHIVE_PREFIX):
                 continue
             manifest_path = run_dir / "run_manifest.json"
             if not manifest_path.exists():
                 continue
-            manifest = _read_json(manifest_path)
-            run_id = manifest.get("run_id") or run_dir.name
-            if not isinstance(run_id, str):
+            facts = _manifest_facts(manifest_path, manifest_path.stat().st_mtime_ns)
+            run_id = facts["run_id"]
+            if not isinstance(run_id, str) or is_closed_run(self.repo_root, run_dir):
                 continue
             runs.append(
                 {
-                    "run_id": run_id,
-                    "started_at": manifest.get("started_at"),
-                    "finished_at": manifest.get("finished_at"),
-                    "split": manifest.get("split"),
-                    "policy_graph_version": manifest.get("policy_graph_version"),
-                    "policy_version": manifest.get("policy_version"),
-                    "area": manifest.get("area"),
-                    "models": _manifest_models(manifest),
-                    "totals": manifest.get("totals", {}),
+                    **facts,
                     "scoring_done": _scoring_done(run_dir),
-                    "running": self.is_job_running(run_id),
-                    "status": manifest.get("status"),
-                    "completed_with_errors": bool(manifest.get("completed_with_errors")),
+                    "running": run_id in jobs and self.is_job_running(jobs[run_id]),
                     "model_speed_summary": _read_model_speed_summary(run_dir),
                 }
             )
@@ -1223,6 +1248,7 @@ class RunRegistry:
                 {
                     "job_id": job_id,
                     "kind": state.get("kind") or "run",
+                    "study": state.get("study"),
                     "run_id": state.get("run_id"),
                     "experiment_id": state.get("experiment_id"),
                     "area": state.get("area"),

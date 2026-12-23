@@ -11,6 +11,7 @@ plumbing per slice; per-feature handlers stay in their own modules.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import traceback
 from pathlib import Path
@@ -65,10 +66,9 @@ def public_text(handler, text: str) -> str:
     ``<repo>`` and the home folder ``~``.
     """
     for folder, stand_in in _host_folders(handler):
-        text = text.replace(folder, stand_in)
-        escaped = json.dumps(folder)[1:-1]
-        if escaped != folder:
-            text = text.replace(escaped, stand_in)
+        # "RUSH" is no part of its neighbor "RUSH-ui", which the home folder's turn covers.
+        for form in {folder, json.dumps(folder)[1:-1]}:
+            text = re.sub(re.escape(form) + r"(?![\w-])", stand_in, text)
     return text
 
 
@@ -102,14 +102,29 @@ def _redirect(handler, location: str) -> None:
     handler.end_headers()
 
 
+def _judge_text(policy: str, area: str) -> str:
+    """Everything a judge reads beside the images when a run grows its graph from ``v0.0``."""
+    from pipeline.providers import kg_label
+
+    rules_only = {"Generative_AI": kg_label.empty_start_prompt, "MNIST_Digits": kg_label.mnist_start_prompt,
+                  "Flagged_Digits": kg_label.flag_start_prompt}
+    try:
+        rules_only[area](policy)
+    except (KeyError, ValueError) as exc:
+        raise APIError(404, "not_found", "the judges of this version read its files") from exc
+    system, question = kg_label.brief_prompt(policy, area=area)
+    return f"Instructions\n\n{system}\n\nQuestion\n\n{question}\n"
+
+
 def handle_policy_render(handler) -> None:
     """Serve a policy bundle render as browsable plain text.
 
-    ``?area=<area>&version=<vX.Y>&render=full|compressed`` — the compressed
+    ``?area=<area>&version=<vX.Y>&render=full|compressed|judge`` — the compressed
     render IS the artifact a small production judge labels under (the
     deterministic structural digest), so the SME must be able to read exactly
-    what shipped. A size header line makes the prompt-mass comparison
-    one-glance.
+    what shipped. ``judge`` is the whole text a judge gets in a run that starts
+    from the question alone. A size header line makes the prompt-mass
+    comparison one-glance.
     """
     import re as _re
 
@@ -127,14 +142,15 @@ def handle_policy_render(handler) -> None:
     if not _re.fullmatch(r"v[0-9][\w.\-]*", version):
         raise APIError(400, "bad_request", f"invalid policy version: {version!r}")
     render = (query.get("render") or ["compressed"])[0].strip() or "compressed"
-    if render not in {"full", "compressed"}:
-        raise APIError(400, "bad_request", "render must be full|compressed")
+    if render not in {"full", "compressed", "judge"}:
+        raise APIError(400, "bad_request", "render must be full|compressed|judge")
     try:
         policy_dir = _version_dir(handler.repo_root, version, area)
     except (FileNotFoundError, ValueError) as exc:
         raise APIError(404, "not_found", f"no such policy version: {area}/{version}") from exc
     full = load_policy_markdown(policy_dir)
-    text = compress_policy_markdown(full) if render == "compressed" else full
+    text = {"full": lambda policy: policy, "compressed": compress_policy_markdown,
+            "judge": lambda policy: _judge_text(policy, area)}[render](full)
     header = (
         f"# {area} {version} — {render} render · {len(text)} chars "
         f"(~{len(text) // 4} tokens)"
@@ -317,6 +333,9 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
         if method == "GET" and path == "/api/studies":
             send_json(handler, 200, studies.overview(handler.repo_root, registry))
             return
+        if method == "GET" and path == "/api/spending":
+            send_json(handler, 200, studies.all_time(handler.repo_root, handler.web_root))
+            return
         if method == "GET" and path.startswith("/api/studies/readings/"):
             send_json(handler, 200, studies.reading(handler.repo_root, path.rsplit("/", 1)[1]))
             return
@@ -345,6 +364,13 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             send_json(handler, status, body)
             return
         tree_parts = path.split("/")
+        if method == "GET" and len(tree_parts) == 6 and tree_parts[:3] == ["", "api", "tree-experiments"] \
+                and tree_parts[4] == "images":
+            status, body = handlers_tree.handle_get_tree_images(
+                handler.repo_root, tree_parts[3], tree_parts[5]
+            )
+            send_json(handler, status, body)
+            return
         if (
             method == "GET"
             and len(tree_parts) == 4

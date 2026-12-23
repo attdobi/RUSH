@@ -138,7 +138,7 @@ test('wait for the preceding study on a direct visit, respect later navigation',
   assert.deepEqual(views, []);
   above.dataset.ready = 'true';
   window.events['rush:kg-growth-ready']();
-  assert.deepEqual(views, ['findings']);
+  assert.deepEqual(views, ['benchmarks']);
   assert.equal(host.jumps, 1);
   window.location.hash = '#kg-growth';
   window.events.hashchange();

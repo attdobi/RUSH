@@ -191,7 +191,7 @@ main {padding-bottom:0}
 .site-footer .foot-meta:empty {display:none}
 
 /* 4. Section titles in the tool views */
-main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h3.experiment-block-title) {
+main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h2.own-run,h3.experiment-block-title) {
   font-size:clamp(20px,1.7vw,23px);font-weight:630;line-height:1.2;letter-spacing:-.022em;color:var(--text);
   margin:52px 0 16px;text-transform:none;
 }
@@ -379,7 +379,7 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   .hero .hero-grid,.hero .hero-grid--compact {padding-top:26px}
   .section .section-head.compact {margin:6px 0 18px}
   .hero .hero-copy .eyebrow,.section .section-head.compact .eyebrow {margin-bottom:10px;font-size:12.5px}
-  main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h3.experiment-block-title) {margin-top:38px}
+  main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(h2#run-history,h2.own-run,h3.experiment-block-title) {margin-top:38px}
   main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(select,input:not([type=checkbox],[type=radio],[type=range])) {font-size:16px}
   .site-footer nav {gap:2px 28px}
 }
@@ -390,3 +390,6 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
 @media(pointer:coarse) {
   html[data-theme] {--control-h:44px}
 }
+
+/* The current experiments and the archive share one page but never one screen (demos.js). */
+html:not([data-scope="archive"]) [data-only="archive"], [data-scope="archive"] [data-only="now"] {display:none!important}

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 import re
 from typing import Any
@@ -10,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ._safety import APIError, safe_static_path, utcnow_iso, whitelisted_static_prefix
 from .build_id import get_build_id
-from .handlers_runs import handle_api, send_api_error
+from .handlers_runs import handle_api, public_text, send_api_error
 from .run_registry import RunRegistry
 
 SERVER_VERSION = "rush-web-server-v1"
@@ -128,6 +129,18 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         finally:
             if hasattr(self, "_cache_control_override"):
                 delattr(self, "_cache_control_override")
+
+    def send_head(self):  # noqa: ANN201 - inherited API
+        """A run's stored files can name folders of this host. Those leave as every API reply does."""
+        path = Path(self.translate_path(self.path))
+        if not (path.suffix.lower() in (".json", ".jsonl") and path.is_file() and path.is_relative_to(self.repo_root / "data/runs")):
+            return super().send_head()
+        raw = public_text(self, path.read_text(encoding="utf-8")).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(str(path)))
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        return BytesIO(raw)
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         if self._handle_download(method="GET"):

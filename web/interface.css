@@ -79,7 +79,7 @@ body :focus-visible {outline:2px solid var(--nav-ink);outline-offset:4px}
   .tools {gap:0}
   .tools .icon-link {width:35px;height:40px}
   .demo-menu {margin-right:3px}
-  .hero .topbar .demo-menu select {font-size:13px;padding:0 27px 0 10px;min-width:0;width:134px;min-height:38px}
+  .hero .topbar .demo-menu select {font-size:13px;padding:0 27px 0 10px;min-width:0;width:164px;min-height:38px}
   .demo-menu svg:first-child {display:none}
   .demo-menu svg:last-child {right:7px}
   .hero .view-switcher {gap:4px;min-height:44px}

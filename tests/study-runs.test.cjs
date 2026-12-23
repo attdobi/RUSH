@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
+const scoped = require('./scope.cjs');
 
 const web = (name) => join(__dirname, '../web', name);
 const study = (name) => require(web(`${name}.json`));
@@ -12,7 +13,7 @@ const row = (area, number) => list.runs.find((r) => r.area === area && r.run_num
 
 function spend(shown = {}) {
   const window = { rushRunPicker: shown };
-  runInNewContext(readFileSync(web('spend.js'), 'utf8'), { window, Intl });
+  for (const file of ['spend.js', 'study-format.js']) runInNewContext(readFileSync(web(file), 'utf8'), { window, Intl });
   return window.rushSpend;
 }
 
@@ -86,8 +87,52 @@ test('spending adds up by agent, then by model', () => {
   assert.equal(ui.money(0.0001, 0.02), '<$0.001');
 });
 
+test('a Decisions model is told apart from the same model as a judge', () => {
+  const html = spend({ modelName: () => 'Luna' }).html({ total_usd: 2, rows: [
+    { step: 0, role: 'router', model_id: 'decisions/luna', calls: 1, cost_usd: 1 },
+    { step: 0, role: 'router', model_id: 'openai/luna-low', calls: 1, cost_usd: 1 }] });
+  assert.match(html, />Luna · Decisions API</);
+  assert.match(html, />Luna</);
+});
+
 test('names and models are escaped', () => {
   const html = spend({ modelName: () => '<img src=x>' }).html({ total_usd: 1, rows: [
     { step: 0, role: '<b>', model_id: 'x', calls: 1, cost_usd: 1 }] });
   assert.doesNotMatch(html, /<img|<b><\/b>/);
+});
+
+test('a run in progress or cut short does not read as finished', async () => {
+  const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };
+  let ready;
+  const run = (n, status) => ({ experiment_id: `exp-20261222T18000${n}-abcdef`, run_number: 90 + n, area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z', status, cycles_done: 3, k_max: 5, batch_n: 40, base_version: 'v0.0' });
+  const tree = (n, status) => ({ experiment_id: `texp-20261222T18000${n}-abcdef`, run_number: 90 + n, kind: 'decision_tree', area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z', status, cycles_done: 3, k_max: 5, batch_n: 40 });
+  const answers = { '/api/experiments': [run(1, 'running'), run(2, 'stopped'), run(3, 'completed')], '/api/tree-experiments': [tree(4, 'open'), tree(5, 'stopped_budget'), tree(6, 'completed')] };
+  const window = { rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }), ...scoped(), rushAreaQuery: (area) => `area=${area}`,
+    rushApiGetJson: async (path) => ({ experiments: Object.entries(answers).find(([at]) => path.startsWith(at))?.[1] || [] }),
+    rushApiOnReady: (start) => { ready = start; }, rushSpend: spend(), rushStudies: Promise.resolve(null) };
+  const document = { currentScript: { src: 'https://site.test/study-runs.js?v=1' }, getElementById: () => host, querySelectorAll: () => [] };
+  runInNewContext(readFileSync(web('study-runs.js'), 'utf8'), { window, document, URL, fetch: async () => ({ ok: true, json: async () => ({ ...list, runs: [], trees: [] }) }) });
+  await window.rushStudyRuns;
+  await ready();
+  const rows = host.innerHTML.split('<details').slice(1);
+  assert.deepEqual(rows.map((html) => /Still running|Stopped after/.exec(html)?.[0] || ''), ['Still running', 'Stopped after', '', 'Still running', 'Stopped after', '']);
+  rows.filter((html) => /Still running/.test(html)).forEach((html) => assert.doesNotMatch(html, /Kept no/));
+});
+
+test('the run pickers say where runs without a full record are', async () => {
+  const note = { hidden: true, innerHTML: '' };
+  const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };
+  let ready;
+  const window = {
+    ...scoped('?archive=1'), rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }),
+    rushApiGetJson: async () => ({ experiments: [{ experiment_id: row('Generative_AI', 21).experiment_id, run_number: 21, area: 'Generative_AI', started_at: '2026-12-22T00:00:00Z' }] }),
+    rushApiOnReady: (run) => { ready = run; }, rushSpend: spend(), rushStudies: Promise.resolve(null)
+  };
+  const document = { currentScript: { src: 'https://site.test/study-runs.js?v=1' }, getElementById: () => host, querySelectorAll: () => [note] };
+  runInNewContext(readFileSync(web('study-runs.js'), 'utf8'), { window, document, URL, fetch: async () => ({ ok: true, json: async () => list }) });
+  await window.rushStudyRuns;
+  await ready();
+  assert.equal(note.hidden, false);
+  assert.match(note.innerHTML, /^Runs 8 and 11 to 20 published totals only\. <a href="#allRuns">/);
+  assert.doesNotMatch(host.innerHTML, /Spending since/);
 });

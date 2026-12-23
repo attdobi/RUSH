@@ -3,7 +3,8 @@
   'use strict';
   const lab = document.querySelector('#policyEvolution'), host = document.querySelector('#trainingTraces');
   const demo = window.rushActiveDemo?.()?.id;
-  if (!host || !lab || !['genai','mnist'].includes(demo) || !window.rushTrace) return;
+  if (!window.rushArchive || !host || !lab || !['genai','mnist'].includes(demo) || !window.rushTrace) return;
+  if (window.rushActiveDemo().task) return; // The published studies read digits.
   const {stats, paired, order, explanation} = window.rushTrace;
   const get = id => host.querySelector('#tt'+id);
   const esc = s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');

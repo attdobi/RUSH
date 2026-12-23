@@ -6,6 +6,7 @@ import pytest
 
 from pipeline.experiment import start_digits, start_empty
 from pipeline.providers import kg_label
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 from pipeline.web.study import PANEL
 from scripts import run_experiment as driver
 
@@ -119,7 +120,7 @@ def test_original_digit_panel_includes_ties_and_missing_as_misses():
     votes = [dict(image_id=i, label=i, model_id="a") for i in truth if i != "0"]
     votes.extend([dict(image_id="1", label="2", model_id="b"),
                   dict(image_id="1", label="1", model_id="excluded")])
-    result = driver._validation_panel(votes, truth, task=driver.MNIST_MULTICLASS,
+    result = driver._validation_panel(votes, truth, task=MNIST_MULTICLASS,
                                       system_exclude=frozenset({"excluded"}))
     assert result == dict(n=10, correct=8, undecided=2, recall=.8, fpr=0)
 
@@ -135,10 +136,10 @@ def test_first_reading_is_distinct_from_rechecked_gate(monkeypatch, tmp_path):
                         repo_rel_path=f"s{i}.jpg")) + "\n" for i in range(32)))
     requests = []
 
-    def read(*, sample_ids, label, models, live, policy_version, judge_prompt, **kwargs):
+    def read(*, sample_ids, label, models, live, policy_version, judge_prompt, run_id, **kwargs):
         assert not live and policy_version == "v0.0" and judge_prompt == kg_label.BRIEF
         requests.append(label)
-        folder = tmp_path / "data/runs" / f"pass{len(requests)}"
+        folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         # The draft looks perfect initially. Repeated readings reverse that result.
         correct = len(requests) in (3, 4)
@@ -182,9 +183,9 @@ def scored_start(monkeypatch, tmp_path):
                         repo_rel_path=f"s{i}.jpg")) + "\n" for i in range(20)))
     passes = []
 
-    def read(*, sample_ids, models, label, bypass_label_cache=False, **kwargs):
+    def read(*, sample_ids, models, label, run_id, bypass_label_cache=False, **kwargs):
         passes.append(dict(label=label, ids=list(sample_ids), fresh=bypass_label_cache))
-        folder = tmp_path / "data/runs" / f"pass{len(passes)}"
+        folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         votes, records = [], []
         for i in sample_ids:
@@ -257,13 +258,13 @@ def test_worker_checks_all_baseline_and_candidate_votes(monkeypatch, candidate, 
                   prompt_version=kg_label.BRIEF) for key in args["sample_ids"] for model in PANEL]
     monkeypatch.setattr(driver.exp, "load_votes", lambda _: votes)
     result = {"run_id": "example"}
-    driver._check_live_votes(result, args, task=driver.GENAI_BINARY)
+    driver._check_live_votes(result, args, task=GENAI_BINARY)
     if failure == "missing":
         votes.pop()
     elif failure == "duplicate":
         votes[-1] = votes[0]
     elif failure == "abstain":
-        votes[0]["label"] = driver.GENAI_BINARY.abstain
+        votes[0]["label"] = GENAI_BINARY.abstain
     elif failure == "wrong_policy":
         votes[0]["policy_graph_version"] = "v0.1"
     elif failure == "invalid_score":
@@ -271,5 +272,25 @@ def test_worker_checks_all_baseline_and_candidate_votes(monkeypatch, candidate, 
     else:
         result["errored_calls"] = 1
     with pytest.raises(driver.LabelPassFailed, match="invalid judge votes") as exc:
-        driver._check_live_votes(result, args, task=driver.GENAI_BINARY)
+        driver._check_live_votes(result, args, task=GENAI_BINARY)
     assert exc.value.run_id == "example"
+
+
+@pytest.mark.parametrize("images,left_out,errors,accepted", [
+    (1000, 20, 20, True), (1000, 21, 21, False), (40, 3, 3, True), (40, 4, 4, False),
+    (1000, 2, 0, False)])
+def test_a_judge_may_leave_a_few_images_unanswered(monkeypatch, images, left_out, errors, accepted):
+    """Gemini refuses some photos. Each such image needs an error on file."""
+    args = dict(label="validation", area="Generative_AI", policy_version="v0.0",
+                sample_ids=[f"i{n}" for n in range(images)], models=list(PANEL))
+    votes = [dict(image_id=key, model_id=model, labeler_id=model, run_id="example", confidence=.8,
+                  label="gen_ai", justification="cast shadows", policy_graph_version="v0.0",
+                  prompt_version=kg_label.BRIEF) for key in args["sample_ids"] for model in PANEL]
+    del votes[:len(PANEL) * left_out:len(PANEL)]
+    monkeypatch.setattr(driver.exp, "load_votes", lambda _: votes)
+    result = {"run_id": "example", "errored_calls": errors}
+    if accepted:
+        driver._check_live_votes(result, args, task=GENAI_BINARY)
+    else:
+        with pytest.raises(driver.LabelPassFailed, match="invalid judge votes"):
+            driver._check_live_votes(result, args, task=GENAI_BINARY)

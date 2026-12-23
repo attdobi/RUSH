@@ -34,8 +34,7 @@
 
   function comparison(run, audit) {
     const {cycles,base_version:base,current_version:current,test_n:n}=run;
-    const initial = base==='v0.0' && run.cold_start===true ? 'Simple prompt v0.0'
-      : base==='v0.1' ? 'Round one v0.1' : 'Starting policy '+base;
+    const initial = window.rushStartName(base).replace(/^./, c=>c.toUpperCase());
     const note = text => `<p><b>${initial}</b> · ${text}</p>`;
     if (run.test_mode!=='fixed') return note('No fixed validation set recorded for comparison.');
     const ids=run.splits?.test_ids;
@@ -58,7 +57,21 @@
     }
     const a=panel(run,start), b=kept ? panel(run,kept) : a;
     if (!a || !b) return note('Full validation scores are unavailable.');
-    return table({a,b,n,initial,kept,live,current,area:run.area});
+    return run.k_max===0 ? reading({a,n,initial,live,area:run.area}) : table({a,b,n,initial,kept,live,current,area:run.area});
+  }
+
+  const averaged = area => area==='MNIST_Digits' ? ' Rates average all ten digits.' : '';
+
+  // A run without steps has one policy, so there is nothing to compare it with.
+  function reading({a,n,initial,live,area}) {
+    const share=value=>Number((100*value).toFixed(3))+'%';
+    return `<h3>${initial} · ${live ? 'First reading' : 'no learning'}</h3>
+      <table aria-label="First-pass validation scores">
+        <thead><tr><th scope="col">Panel</th><th scope="col">Score</th></tr></thead>
+        <tbody><tr><th scope="row">Correct</th><td>${a.correct}</td></tr><tr><th scope="row">Recall</th><td>${share(a.recall)}</td></tr>
+          <tr><th scope="row"><abbr title="False positive rate">FPR</abbr></th><td>${share(a.fpr)}</td></tr></tbody>
+      </table>
+      <p>First pass on ${Number(n).toLocaleString('en-US')} fixed validation images. This run tried no edits.${averaged(area)}${a.undecided ? ` Undecided images count as misses (${a.undecided}).` : ''}</p>`;
   }
 
   function table({a,b,n,initial,kept,live,current,area}) {
@@ -71,15 +84,15 @@
       return `<tr><th scope="row">${label}</th><td>${format(a[key])}</td><td>${format(b[key])}</td>
         <td class="${tone}">${sign}${Math.abs(delta)}${count?'':' pp'}</td></tr>`;
     };
-    const outcome=kept ? ' → '+current : live ? ' · No edits kept yet' : ' · No edits kept';
+    const outcome=kept ? ' → '+window.rushRunAudit.policyName(current, window.rushRunAudit.run()) : live ? ' · No edits kept yet' : ' · No edits kept';
     const undecided=a.undecided||b.undecided
       ? ` Undecided images count as misses (${a.undecided} → ${b.undecided}).` : '';
     return `<h3>${initial}${outcome}</h3>
       <table aria-label="First-pass validation scores">
-        <thead><tr><th scope="col">Panel</th><th scope="col">Step 0</th><th scope="col">${live?'Current':'Final'}</th><th scope="col">Change</th></tr></thead>
+        <thead><tr><th scope="col">Panel</th><th scope="col">Start</th><th scope="col">${live?'Current':'Final'}</th><th scope="col">Change</th></tr></thead>
         <tbody>${row('Correct','correct')}${row('Recall','recall')}${row('<abbr title="False positive rate">FPR</abbr>','fpr',true)}</tbody>
       </table>
-      <p>First pass on ${n} fixed validation images.${kept?'':' Scores carry forward unchanged.'} Rate changes in percentage points (pp).${area==='MNIST_Digits'?' Rates average all ten digits.':''}${undecided}</p>`;
+      <p>First pass on ${n} fixed validation images.${kept?'':' Scores carry forward unchanged.'} Rate changes in percentage points (pp).${averaged(area)}${undecided}</p>`;
   }
 
   // The two published studies ran outside the hosted run registry. Keep
@@ -99,7 +112,7 @@
     if (!valid(a,study.n)) return;
     const name=study.area==='MNIST_Digits'?'MNIST':'GenAI';
     published.innerHTML=table({a,b:a,n:study.n,area:study.area,
-      initial:name+' · Run '+study.run_number+' · Simple prompt'})
+      initial:name+' · Run '+study.run_number+' · The simple question'})
       + '<a href="#findings">See the proposed rules and results →</a>';
     render();
   };
@@ -107,7 +120,7 @@
   function render() {
     const audit=window.rushRunAudit, run=audit?.run(), context=window.rushRunContext;
     const eligible=context?.state==='ready' && run && context.run?.id===run.experiment_id
-      && ['Generative_AI','MNIST_Digits'].includes(run.area) && run.area===audit.area()
+      && ['Generative_AI','MNIST_Digits','Flagged_Digits'].includes(run.area) && run.area===audit.area()
       && !run.dry_run && !run.corrupt_labels && Array.isArray(run.cycles) && run.cycles.every(c=>c && Number.isInteger(c.k))
       && version(run.base_version) && version(run.current_version);
     host.innerHTML=eligible ? comparison(run,audit) : '';
@@ -115,7 +128,7 @@
     if (!published || !records) return;
     const direct=eligible && run.cold_start===true && run.base_version==='v0.0';
     published.hidden=!!(selected || direct || !published.innerHTML);
-    if (direct || selected) records.open=true;
+    if (selected) records.open=true;
   }
   window.addEventListener('rush-run-changed',render);
   window.addEventListener('rush-audit-refresh',render);

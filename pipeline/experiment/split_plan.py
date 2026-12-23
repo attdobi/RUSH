@@ -311,15 +311,21 @@ def load_split_plan(path: Path | str, records: Sequence[Any] | None = None, *,
     return plan
 
 
-def development_batches(plan: Mapping[str, Any], *, batch_n: int, steps: int, seed: int) -> list[list[str]]:
-    """Partition one fixed permutation so 40-image steps pair 20-image steps."""
+def development_batches(plan: Mapping[str, Any], *, batch_n: int, steps: int, seed: int,
+                        first_n: int | None = None) -> list[list[str]]:
+    """Partition one fixed permutation so 40-image steps pair 20-image steps.
+
+    ``first_n`` gives the first step its own number of images.
+    """
     if not plan.get("development_only") or seed != plan["seed"]:
         raise ValueError("Use the development plan's frozen seed")
     ids = sorted(plan["fit_ids"])
-    if batch_n <= 0 or steps <= 0 or batch_n * steps > len(ids):
+    first = batch_n if first_n is None else first_n
+    if min(batch_n, first, steps) <= 0 or first + batch_n * (steps - 1) > len(ids):
         raise ValueError("Development schedule would repeat training examples")
     random.Random(f"{seed}:fixed-training-order").shuffle(ids)
-    return [ids[i * batch_n:(i + 1) * batch_n] for i in range(steps)]
+    ends = [first + batch_n * i for i in range(steps)]
+    return [ids[start:end] for start, end in zip([0, *ends], ends)]
 
 
 def plan_summary(plan: Mapping[str, Any]) -> dict[str, Any]:

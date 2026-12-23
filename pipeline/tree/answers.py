@@ -41,7 +41,7 @@ import json
 import re
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -140,6 +140,20 @@ class ImageRef:
         return self.sha256 or self.image_id
 
 
+@dataclass(frozen=True)
+class ImageGroup:
+    """Images that share one request, in this order. ``fillers`` complete a
+    request that would otherwise hold fewer images than the judge is used to.
+    Their answers are not kept."""
+
+    images: tuple[ImageRef, ...]
+    fillers: tuple[ImageRef, ...] = ()
+
+    @property
+    def key(self) -> str:
+        return "|".join(image.key for image in (*self.images, *self.fillers))
+
+
 @dataclass
 class Answer:
     """One logged answer row (see the module docstring for the cache key)."""
@@ -165,18 +179,28 @@ class Answer:
     distribution: dict[str, float] | None = None
     confidence: float | None = None
     provider_choice: str | None = None
+    # The judge's own short reason, and how many images shared the request.
+    reason: str | None = None
+    n_images_in_call: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         row = asdict(self)
         if self.distribution is None:  # Preserve the binary log format.
             for field_name in ("distribution", "confidence", "provider_choice"):
                 del row[field_name]
+        if self.reason is None and self.n_images_in_call == 1:
+            del row["reason"], row["n_images_in_call"]
         return row
 
 
 @dataclass
 class RouterCall:
-    """The outcome of one provider request (one image, 1..n questions)."""
+    """The outcome of one provider request (one image, 1..n questions).
+
+    A request for several images has one question. ``members`` then holds one
+    call per image with its answer and its share of the usage, and
+    ``question_errors`` names the images without an answer.
+    """
 
     model_id: str
     image_id: str
@@ -201,6 +225,13 @@ class RouterCall:
     distributions: dict[str, dict[str, float]] = field(default_factory=dict)
     confidences: dict[str, float | None] = field(default_factory=dict)
     provider_choices: dict[str, str | None] = field(default_factory=dict)
+    reasons: dict[str, str] = field(default_factory=dict)
+    members: list[RouterCall] = field(default_factory=list)
+    group: ImageGroup | None = None
+
+    @property
+    def n_answers(self) -> int:
+        return len(self.members) or len(self.question_ids)
 
 
 class Router(Protocol):
@@ -231,6 +262,35 @@ def _unknown_call(
     )
 
 
+def _group_call(group: ImageGroup, members: Sequence[RouterCall], *,
+                billed_failures: Sequence[Any] = (), latency_ms: int = 0) -> RouterCall:
+    """One request for several images, from the call of every image in it.
+
+    Usage adds up over all of them, over fillers and over the replies that a
+    second try replaced. A request fails when no image got an answer.
+    """
+    first = members[0]
+    paid = [*members, *billed_failures]
+
+    def total(name: str) -> Any:
+        values = [getattr(row, name) for row in paid if getattr(row, name) is not None]
+        return sum(values) if values else None
+
+    kept = members[:len(group.images)]
+    for member in kept:
+        member.group = group
+    return RouterCall(
+        model_id=first.model_id, image_id=first.image_id, image_key=first.image_key,
+        question_ids=list(first.question_ids), answers={}, members=list(kept), group=group,
+        input_tokens=total("input_tokens"), output_tokens=total("output_tokens"),
+        cached_input_tokens=total("cached_input_tokens"),
+        cache_creation_input_tokens=total("cache_creation_input_tokens"),
+        cost_usd=total("cost_usd"), latency_ms=latency_ms or max(m.latency_ms for m in members),
+        attempts=max(m.attempts for m in members), source=first.source,
+        error=first.error if all(m.error for m in members) else None,
+        question_errors={m.image_id: m.error for m in kept if m.error})
+
+
 # ---------------------------------------------------------------------------
 # The answer log / cache
 
@@ -246,6 +306,7 @@ class AnswerStore:
     def __init__(self, path: Path | str | None = None) -> None:
         self.path = Path(path) if path is not None else None
         self._rows: dict[tuple[str, str, str], Answer] = {}
+        self._tries: Counter[tuple[str, str, str]] = Counter()
         self._by_item: dict[tuple[str, str], dict[str, str]] = {}
         self._lock = threading.Lock()
         if self.path is not None and self.path.exists():
@@ -274,7 +335,9 @@ class AnswerStore:
                 fh.write(b"\n")
 
     def _index(self, answer: Answer) -> None:
-        self._rows[(answer.image_key, answer.question_id, answer.model_id)] = answer
+        key = (answer.image_key, answer.question_id, answer.model_id)
+        self._rows[key] = answer
+        self._tries[key] += 1
         self._by_item.setdefault((answer.image_key, answer.model_id), {})[
             answer.question_id
         ] = answer.answer
@@ -287,6 +350,10 @@ class AnswerStore:
 
     def has(self, image_key: str, question_id: str, model_id: str) -> bool:
         return (image_key, question_id, model_id) in self._rows
+
+    def tries(self, image_key: str, question_id: str, model_id: str) -> int:
+        """How many answers were logged for one question, failed ones included."""
+        return self._tries[image_key, question_id, model_id]
 
     def answers_for(self, image_key: str, model_id: str) -> dict[str, str]:
         """``{question_id: yes/no/digit/unknown}`` for one (image, router) pair."""
@@ -330,6 +397,9 @@ class AnswerStore:
                 source=call.source,
                 call_id=call.call_id,
                 n_questions_in_call=n,
+                reason=call.reasons.get(qid),
+                n_images_in_call=(len(call.group.images) + len(call.group.fillers)
+                                  if call.group else 1),
                 input_tokens=_share(call.input_tokens),
                 output_tokens=_share(call.output_tokens),
                 cost_usd=_share(call.cost_usd),
@@ -552,6 +622,10 @@ class FakeRouter:
             source="dryrun",
         )
 
+    def ask_group(self, group: ImageGroup, question: Question) -> RouterCall:
+        return _group_call(group, [self.ask(image, [question])
+                                   for image in (*group.images, *group.fillers)])
+
 
 class RegistryRouter:
     """A registry vision model answering tree questions.
@@ -685,6 +759,54 @@ class RegistryRouter:
             error=error,
         )
 
+    def ask_group(self, group: ImageGroup, question: Question) -> RouterCall:
+        """The judge answers one yes/no question for several images in one request.
+
+        The request is the one judges get for a policy (``kg-brief-v1``), with the
+        question in the policy's place: an answer, a confidence and a short
+        reason per image. Luna reads an image worse when it comes alone.
+        """
+        from pipeline.providers.base import LabelRequest
+        from pipeline.providers.batch_results import ask_again, refused
+        from pipeline.providers.kg_label import BRIEF
+        from pipeline.providers.ontology import QUESTION_AREA
+
+        if question.options:
+            raise ValueError("The digit root requires a Decisions router")
+        images = (*group.images, *group.fillers)
+        start = time.monotonic()
+        try:
+            requests = [LabelRequest(
+                image_path=image.path, image_id=image.image_id, policy_markdown=question.text,
+                policy_graph_version="question", prompt_version=BRIEF, model_id=self.model_id,
+                area=QUESTION_AREA, max_image_size=image.max_image_size) for image in images]
+            client = self._label_client
+            responses, replaced = ask_again(client, requests, client.batch_label(requests))
+        except Exception as exc:  # noqa: BLE001 - a router never raises
+            return _group_call(group, [_unknown_call(self.model_id, image, [question],
+                                                     error=provider_error_text(exc))
+                                       for image in images],
+                               latency_ms=int((time.monotonic() - start) * 1000))
+        qid = question.question_id
+        members = []
+        for image, got in zip(images, responses, strict=True):
+            answer = got.label if got.error is None and got.label in (YES, NO) else UNKNOWN
+            sure = got.confidence if answer != UNKNOWN else None
+            members.append(RouterCall(
+                model_id=self.model_id, image_id=image.image_id, image_key=image.key,
+                question_ids=[qid], answers={qid: answer},
+                probabilities={qid: None if sure is None
+                               else round(sure if answer == YES else 1 - sure, 6)},
+                reasons={qid: got.justification} if answer != UNKNOWN else {},
+                input_tokens=got.input_tokens, output_tokens=got.output_tokens,
+                cached_input_tokens=got.cached_input_tokens,
+                cache_creation_input_tokens=got.cache_creation_input_tokens,
+                cost_usd=got.cost_usd, latency_ms=got.latency_ms, attempts=max(1, got.attempts),
+                error=None if answer != UNKNOWN else "refusal" if refused(got)
+                else got.error or "no_usable_answers"))
+        return _group_call(group, members, billed_failures=replaced,
+                           latency_ms=int((time.monotonic() - start) * 1000))
+
 
 DECISIONS_TIMEOUT_S = 120.0
 DECISIONS_SDK_RETRIES = 2
@@ -762,6 +884,9 @@ def valid_digit_answer(row: Answer | None, *, require_live: bool = False) -> boo
     if (row is None or row.error or row.answer not in _DIGIT.options
             or type(row.n_questions_in_call) is not int or row.n_questions_in_call != 1):
         return False
+    if row.source == "judge_votes":
+        # A judge's own answer to the starting question, from an ordinary pass.
+        return True
     if row.source == "dryrun":
         return not require_live
     if (row.source != "live" or row.model_id not in DECISIONS_MODELS
@@ -1372,7 +1497,7 @@ def lane_limit(router: Router, concurrency: int) -> int:
 
 
 def ask_stream(
-    jobs: Sequence[tuple[Router, ImageRef, Sequence[Question]]],
+    jobs: Sequence[tuple[Router, ImageRef | ImageGroup, Sequence[Question]]],
     *,
     concurrency: int = 4,
     before_submit: Callable[[], None] | None = None,
@@ -1386,6 +1511,8 @@ def ask_stream(
     calls in flight and a local model ``LOCAL_ROUTER_MAX_CONCURRENCY``, so a
     fast judge never waits behind a slow one. A lane submits its next job as
     soon as one of its calls returns; nothing waits for a whole block.
+
+    A job with an :class:`ImageGroup` is one request for all of its images.
 
     ``jobs`` may be a list the caller appends to while it handles a yielded
     call (the next question on an image's path, say); new jobs are picked up
@@ -1425,11 +1552,14 @@ def ask_stream(
 
     def _run(index: int) -> RouterCall:
         router, image, questions = jobs[index]
-        call = router.ask(image, list(questions))
+        call = (router.ask_group(image, *questions) if isinstance(image, ImageGroup)
+                else router.ask(image, list(questions)))
         call.call_id = call.call_id or hashlib.sha256(
             f"{router.model_id}|{image.key}|{'|'.join(q.question_id for q in questions)}|"
             f"{time.time_ns()}|{index}".encode("utf-8")
         ).hexdigest()[:16]
+        for member in call.members:
+            member.call_id = call.call_id
         return call
 
     _take_new()
@@ -1531,6 +1661,7 @@ __all__ = [
     "GeminiDecisionsError",
     "GeminiDecisionsRouter",
     "FakeRouter",
+    "ImageGroup",
     "ImageRef",
     "LOCAL_ROUTER_MAX_CONCURRENCY",
     "LOCAL_ROUTER_PREFIX",

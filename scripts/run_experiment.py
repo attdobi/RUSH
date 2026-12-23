@@ -54,6 +54,10 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -64,7 +68,9 @@ if str(ROOT) not in sys.path:
 from pipeline import experiment as exp  # noqa: E402
 from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
-from pipeline.experiment import focused_training, start_digits, start_empty  # noqa: E402
+from pipeline.experiment import (  # noqa: E402
+    focused_training, judge_pass, rule_writer,
+)
 from pipeline.experiment import store as exp_store  # noqa: E402
 from pipeline.experiment.spend import graph_spend  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
@@ -75,6 +81,7 @@ from pipeline.io_paths import (  # noqa: E402
 from pipeline.labeling.image_prep import prepare_image  # noqa: E402
 from pipeline.manifest import SampleRecord, load_records, select_samples  # noqa: E402
 from pipeline.policy_diff import (  # noqa: E402
+    DRAFT_RETRIES,
     _call_chat_with_retries,
     _proposal_from_llm_json,
     call_and_parse_with_reask,
@@ -87,12 +94,17 @@ from pipeline.policy_diff import (  # noqa: E402
 )
 from pipeline.providers import kg_label  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS, ScoringTask  # noqa: E402
-from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
+from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
+from pipeline.web.demo_area import (  # noqa: E402
+    DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
+)
 
 CHILD = "scripts/run_bulk_labeling.py"
+# Replies the drafter may give before one draft counts as failed for its format or wording.
+DRAFT_REPLIES = 3
 
-_CURRENT_CHILD: subprocess.Popen | None = None
+# The judge passes that run now. Small ones run side by side.
+_CHILDREN: list[subprocess.Popen] = []
 _STOP_REQUESTED = False
 # Comma-separated judge ids labeling under the compressed policy render;
 # set once in main() and appended to every child argv (see _run_child).
@@ -105,12 +117,13 @@ _LABEL_CACHE_ARG: bool = False
 
 
 def _forward_signal(signum: int, _frame: object) -> None:  # pragma: no cover - signal path
-    """Stop the in-flight child and let the loop finalize state as 'stopped'."""
+    """Stop the in-flight children and let the loop finalize state as 'stopped'."""
     global _STOP_REQUESTED
     _STOP_REQUESTED = True
-    child = _CURRENT_CHILD
-    if child is not None and child.poll() is None:
+    children = [child for child in list(_CHILDREN) if child.poll() is None]
+    for child in children:
         child.terminate()
+    for child in children:
         try:
             child.wait(timeout=10)
         except subprocess.TimeoutExpired:
@@ -143,6 +156,15 @@ def _last_json_object(text: str) -> dict | None:
 
 def _run_dir(run_id: str) -> Path:
     return ROOT / "data" / "runs" / run_id
+
+
+def _votes_by_image(run_id: str, image_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """One pass's votes for each image, with an empty list where every call failed."""
+    out: dict[str, list[dict[str, Any]]] = {i: [] for i in image_ids}
+    for vote in exp.load_votes(_run_dir(run_id)):
+        if vote.get("image_id") in out:
+            out[vote["image_id"]].append(vote)
+    return out
 
 
 def _run_manifest(run_id: str) -> dict:
@@ -207,28 +229,6 @@ class BillingRefused(ExperimentStopped):
     def __init__(self, label: str, detail: str, run_id: str | None = None):
         super().__init__(label, run_id=run_id)
         self.detail = detail
-
-
-def _billing_refusals(votes_path: Path) -> list[str]:
-    """``model_id: error`` for every stored vote marked as a billing refusal."""
-    from pipeline.providers.base import BILLING_REFUSAL_MARK
-
-    found: list[str] = []
-    try:
-        with votes_path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                if BILLING_REFUSAL_MARK not in line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                error = str(row.get("error") or row.get("reason") or "")
-                if BILLING_REFUSAL_MARK in error:
-                    found.append(f"{row.get('model_id')}: {error}"[:200])
-    except OSError:
-        return []
-    return found
 
 
 def _raise_if_billing(exc: BaseException, label: str) -> None:
@@ -312,38 +312,64 @@ def reask_flipped_gate(
     votes_after: list[dict[str, Any]],
     read: Callable[[str, int], dict[str, Any]],
     compare: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]],
+    summed: Callable[[list[list[dict[str, Any]]], list[list[dict[str, Any]]]], dict[str, Any]] | None = None,
+    run_all: Callable[[Sequence[Callable[[], Any]]], list[Any]] = lambda calls: [call() for call in calls],
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Re-read the flipped gate images ``repeats`` more times under the current
     (``read("current", n)``) and candidate (``read("candidate", n)``) versions,
     take each judge's majority over all readings, and compare again.
 
-    ``read`` returns ``{run_id, votes, cost_usd, errored_calls}``. Returns the
-    new comparison, both smoothed vote lists and the cycle's ``gate_reask``
-    record.
+    With ``summed`` (:func:`exp.summed_comparison`, ``--sum-readings``) there is
+    no majority. It adds up the right answers of all readings of each side, and
+    the vote lists stay as they were.
+
+    ``read`` returns ``{run_id, votes, cost_usd, errored_calls}``. ``run_all``
+    makes these calls, one after another unless the caller runs them side by
+    side. Returns the new comparison, both vote lists as counted and the
+    cycle's ``gate_reask`` record.
     """
     first_flips = comparison.get("flips") or {}
     again: dict[str, list[list[dict[str, Any]]]] = {"current": [], "candidate": []}
     runs: list[dict[str, Any]] = []
-    for r in range(1, repeats + 1):
-        for side in ("current", "candidate"):
-            got = read(side, r + 1)
-            again[side].append(got["votes"])
-            runs.append({"side": side, "reading": r + 1, "run_id": got["run_id"],
-                         "errored_calls": got.get("errored_calls") or 0,
-                         "cost_usd": round(float(got.get("cost_usd") or 0.0), 6)})
-    votes_before = exp.majority_over_readings(votes_before, again["current"], reask_ids)
-    votes_after = exp.majority_over_readings(votes_after, again["candidate"], reask_ids)
-    new = compare(votes_before, votes_after)
+    asked = [(side, r + 1) for r in range(1, repeats + 1) for side in again]
+    for (side, reading), got in zip(asked, run_all([partial(read, *one) for one in asked])):
+        again[side].append(got["votes"])
+        runs.append({"side": side, "reading": reading, "run_id": got["run_id"],
+                     "errored_calls": got.get("errored_calls") or 0,
+                     "cost_usd": round(float(got.get("cost_usd") or 0.0), 6)})
+    if summed is None:
+        votes_before = exp.majority_over_readings(votes_before, again["current"], reask_ids)
+        votes_after = exp.majority_over_readings(votes_after, again["candidate"], reask_ids)
+        new = compare(votes_before, votes_after)
+    else:
+        new = summed([votes_before, *again["current"]], [votes_after, *again["candidate"]])
     after_flips = new.get("flips") or {}
     record = {
         "repeats": repeats,
+        "counts": "majority" if summed is None else "sum",
         "ids": list(reask_ids),
         "first_reading": {key: first_flips.get(key) for key in ("good", "bad", "sign_p")},
-        "after_reask": {key: after_flips.get(key) for key in ("good", "bad", "sign_p")},
+        "after_reask": {key: after_flips[key] for key in exp.FLIP_TOTALS if key in after_flips},
         "runs": runs,
         "cost_usd": round(sum(run["cost_usd"] for run in runs), 6),
     }
     return new, votes_before, votes_after, record
+
+
+def with_further_tries(one_pass: Callable[[], dict], *, pauses: Sequence[float],
+                       note: Callable[[str], None]) -> dict:
+    """Run a judge pass, and once more after each pause if it failed.
+
+    A lost connection or a busy provider must not end a run of some hours. A
+    stop or a refusal for money is no failure of the pass and goes on at once.
+    """
+    for pause in pauses:
+        try:
+            return one_pass()
+        except LabelPassFailed as exc:
+            note(f"a judge pass failed and starts again in {pause} seconds: {exc}"[:400])
+            judge_pass.wait(pause, stopped=lambda: _STOP_REQUESTED)
+    return one_pass()
 
 
 def _run_child(
@@ -417,13 +443,14 @@ def _run_child(
         raise ExperimentStopped(label)
 
     print(f"[experiment] {label}: {len(sample_ids)} images x {len(models)} judges", flush=True)
-    global _CURRENT_CHILD
     t0 = time.monotonic()
     proc = subprocess.Popen(
         argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         env={**os.environ, "RUSH_ANTHROPIC_PROMPT_CACHE": _ANTHROPIC_PROMPT_CACHE},
     )
-    _CURRENT_CHILD = proc
+    _CHILDREN.append(proc)
+    if _STOP_REQUESTED:  # The stop came while this child was starting.
+        proc.terminate()
     # Reader threads keep the pipes drained (a chatty child must never block
     # on a full pipe buffer) while the main thread polls vote-file growth.
     captured: dict[str, str] = {"out": "", "err": ""}
@@ -444,8 +471,12 @@ def _run_child(
     votes_path = _run_dir(child_run_id) / "label_votes.jsonl"
     last_done = -1
     try:
-        while proc.poll() is None:
-            time.sleep(2.0)
+        while True:
+            try:
+                proc.wait(timeout=2.0)
+                break
+            except subprocess.TimeoutExpired:
+                pass
             if on_progress is not None:
                 done = _count_jsonl_lines(votes_path)
                 if done != last_done:
@@ -457,14 +488,14 @@ def _run_child(
         for reader in readers:
             reader.join(timeout=10)
     finally:
-        _CURRENT_CHILD = None
+        _CHILDREN.remove(proc)
     stdout, stderr = captured["out"], captured["err"]
     if _STOP_REQUESTED:
         # Surface the terminated child's run id so its partial spend still
         # lands in the experiment's cost total.
         partial = _last_json_object(stdout) or {}
         raise ExperimentStopped(label, run_id=partial.get("run_id") or child_run_id)
-    refusals = _billing_refusals(votes_path) + _billing_refusals(votes_path.with_name("errors.jsonl"))
+    refusals = judge_pass.billing_refusals(votes_path.parent)
     if refusals:
         raise BillingRefused(label, f"{len(refusals)} refusal(s), first {refusals[0]}",
                              run_id=child_run_id)
@@ -536,6 +567,7 @@ def _append_agent_cost(
                 cached_input_tokens=row.get("cached_input_tokens"),
                 cache_creation_input_tokens=row.get("cache_creation_input_tokens"),
             )
+            ledger["reasoning_effort"] = row.get("reasoning_effort")
             fh.write(json.dumps(ledger, sort_keys=True) + "\n")
 
 
@@ -587,13 +619,16 @@ def _persist_agent_exchange(
 
 
 def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None:
-    """Reject incomplete or mismatched judge batches before they change a rule."""
+    """Reject incomplete or mismatched judge batches before they change a rule.
+
+    A judge may leave a few images unanswered, for example photos that Gemini
+    refuses to read. Each was asked again and has an error on file. They stay
+    undecided, and the gate counts them against the policy.
+    """
     run_id = result["run_id"]
     pairs = {(model, image) for model in request["models"] for image in request["sample_ids"]}
     version = request.get("policy_label") or _gen_id(request["area"], request["policy_version"])
     try:
-        if result.get("errored_calls"):
-            raise ValueError
         for vote in exp.load_votes(_run_dir(run_id)):
             score = vote.get("confidence")
             if (vote.get("run_id") != run_id or vote.get("prompt_version") != kg_label.BRIEF
@@ -603,7 +638,10 @@ def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None
                     or not (vote.get("justification") or "").strip()):
                 raise ValueError
             pairs.remove((vote["model_id"], vote["image_id"]))
-        if pairs:
+        unanswered = Counter(model for model, _ in pairs)
+        allowed = exp.allowed_unanswered(len(request["sample_ids"]))
+        if (len(pairs) != (result.get("errored_calls") or 0)
+                or any(n > allowed for n in unanswered.values())):
             raise ValueError
     except (ValueError, TypeError, KeyError, AttributeError, OSError):
         raise LabelPassFailed(f"{request['label']}: missing, duplicate or invalid judge votes", run_id) from None
@@ -681,7 +719,7 @@ def _start_defaults(args: argparse.Namespace) -> None:
     if args.drafter_model is None:
         args.drafter_model = "openai/gpt-6.3-astra-medium" if cold else exp.DEFAULT_DRAFTER_MODEL
     if args.batch_n is None:
-        args.batch_n = (40 if args.area == MNIST_POLICY_AREA else 16) if cold else 20
+        args.batch_n = (40 if args.area in DIGIT_IMAGE_AREAS else 16) if cold else 20
     if args.concurrency is None:
         args.concurrency = 4 if cold else 8
     if cold:
@@ -702,7 +740,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--area", choices=(MNIST_POLICY_AREA, DEFAULT_POLICY_AREA),
+    ap.add_argument("--area", choices=(MNIST_POLICY_AREA, DEFAULT_POLICY_AREA, FLAG_POLICY_AREA),
                     default=MNIST_POLICY_AREA)
     ap.add_argument("--models", required=True,
                     help="Judge panel, comma-separated registry ids (2-5 recommended).")
@@ -712,8 +750,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "confidence and a visual cue of up to 25 tokens.")
     ap.add_argument("--seed", type=int, default=None,
                     help="Master seed for the whole run (default: random, recorded).")
+    ap.add_argument("--experiment-id", default=None,
+                    help="Name of the new run, exp-<UTC time>-<6 hex digits> (default: made here).")
     ap.add_argument("--k-max", type=int, default=5, help="Crank turns (cycles). 0 only scores the start.")
     ap.add_argument("--batch-n", type=int, help="Training images per cycle (v0.0 GenAI 16, MNIST 40).")
+    ap.add_argument("--first-batch-n", type=int, default=None, metavar="N",
+                    help="Training images of the first cycle, on a development plan (default: --batch-n).")
     ap.add_argument("--start-readings", type=int, default=1,
                     help="Times the starting policy reads the validation images (default 1). "
                          "Later readings measure how many answers change by themselves.")
@@ -770,6 +812,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Drafts per cycle with --draft-screen on (default 2: the draft "
                          "and one redraft). Structurally invalid drafts consume an attempt "
                          "but incur no additional training or validation calls.")
+    ap.add_argument("--redraft-images", type=int, default=0, metavar="N",
+                    help="After a draft fails its training screen, show the drafter up to N "
+                         "training images it broke and has not seen, with the judges' answers "
+                         "under that draft (default 0: their IDs only).")
+    ap.add_argument("--screen-scope", choices=("batch", "seen"), default="batch",
+                    help="Training images each draft is screened on: this cycle's batch "
+                         "(default), or every training image read so far in the run, as "
+                         "trees do. A small batch holds few mistakes, so a useful rule often "
+                         "fixes none of them and is dropped.")
     ap.add_argument("--count-runs-in", type=Path, action="append", default=[],
                     metavar="CHECKOUT",
                     help="Another RUSH checkout whose runs this run's number must pass "
@@ -828,6 +879,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "times under both versions, and count each judge's majority over "
                          "all readings before the rule decides (default 2; 0 turns it off). "
                          "Only flipped images are scored on rechecks.")
+    ap.add_argument("--sum-readings", action="store_true",
+                    help="Answers move by chance. Add up the right answers of all readings of each "
+                         "changed image, instead of counting images by their majority. The edit must "
+                         "gain more than --gate-flip-alpha allows for chance, judged by request of "
+                         "ten. Applies to the training screen and the gate, with --gate-reask extra "
+                         "readings of each side. The training batch is read as often, and the "
+                         "drafter sees only wrong answers that a judge gave every time.")
+    ap.add_argument("--screen-alpha", type=float, default=1.0, metavar="P",
+                    help="With --sum-readings: a draft passes the training screen when chance would "
+                         "give its gain with at most this probability, divided by the number of "
+                         "drafts this cycle has screened, on images its writer was not shown. "
+                         "Recall and FPR are then limited at the gate only. The tree worker has "
+                         "the same option (default 1, off).")
+    ap.add_argument("--draft-scope", choices=("batch", "seen"), default="batch",
+                    help="With --sum-readings and --screen-scope seen: draft from this cycle's "
+                         "training images (batch, the default) or from every training image so far, "
+                         "as the tree worker does.")
     ap.add_argument("--gate-reask-original-groups", action=argparse.BooleanOptionalAction, default=None,
                     help="Re-read each affected group of ten with the same peers and order. "
                          "Default for v0.0 with a shared ten-image batch size. "
@@ -1035,6 +1103,27 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --stack-size above 1 needs --draft-screen on (only screened "
               "drafts join a stack)", file=sys.stderr)
         return 2
+    if args.screen_scope == "seen" and (
+            args.draft_screen != "on" or args.stack_size > 1 or args.contrastive_drafter):
+        print("[experiment] --screen-scope seen needs --draft-screen on, and one draft per gate "
+              "without --contrastive-drafter", file=sys.stderr)
+        return 2
+    if args.sum_readings and (
+            args.gate_objective != "recall_fpr" or args.gate_reask < 1 or args.draft_screen != "on"
+            or args.stack_size > 1 or args.test_mode != "fixed" or args.contrastive_drafter):
+        print("[experiment] --sum-readings needs the recall_fpr gate on fixed images, --gate-reask of "
+              "at least 1, --draft-screen on, and one draft per gate without --contrastive-drafter",
+              file=sys.stderr)
+        return 2
+    if not 0 < args.screen_alpha <= 1 or (args.first_batch_n is not None and args.first_batch_n < 1):
+        print("[experiment] --screen-alpha must be in (0, 1] and --first-batch-n at least 1",
+              file=sys.stderr)
+        return 2
+    if (args.screen_alpha < 1 or args.draft_scope == "seen") and not (
+            args.sum_readings and args.screen_scope == "seen"):
+        print("[experiment] --screen-alpha and --draft-scope seen need --sum-readings and "
+              "--screen-scope seen", file=sys.stderr)
+        return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
         # equal-or-worse candidates — including dry-run no-op edits.
@@ -1049,7 +1138,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     area = args.area
-    task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
+    task = task_for_area(area)
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     if live and len(set(models)) != len(models):
         print("[experiment] choose distinct judges", file=sys.stderr)
@@ -1059,12 +1148,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.judge_prompt in kg_label.VERSIONS:
         from pipeline.providers.registry import MODEL_REGISTRY
 
-        digit_start = area == MNIST_POLICY_AREA and brief_evidence and args.policy_version == "v0.0"
+        digit_start = area in DIGIT_IMAGE_AREAS and brief_evidence and args.policy_version == "v0.0"
         if (area != "Generative_AI" and not digit_start) or any(
             m not in MODEL_REGISTRY or MODEL_REGISTRY[m].provider not in {"openai", "anthropic", "gemini"}
             for m in models
         ):
-            print(f"[experiment] {args.judge_prompt} requires hosted GenAI judges or MNIST v0.0 with brief output", file=sys.stderr)
+            print(f"[experiment] {args.judge_prompt} requires hosted GenAI judges or digits at v0.0 with brief output", file=sys.stderr)
             return 2
         if args.strategy == "impurity_focus" or (label_only and args.strategy == "top_gradient"):
             print(f"[experiment] {args.judge_prompt} lacks evidence for {args.strategy}. "
@@ -1081,10 +1170,13 @@ def main(argv: list[str] | None = None) -> int:
                 print("[experiment] kg-brief-v1 requires the o200k_base tokenizer. "
                       "No judge calls made.", file=sys.stderr)
                 return 2
-    if not 2 <= len(models) <= 5:
-        print("[experiment] judge panel should be 2-5 models", file=sys.stderr)
+    if not 1 <= len(models) <= 5:
+        print("[experiment] use 1 to 5 judges", file=sys.stderr)
         if not models:
             return 2
+    if len(models) == 1:
+        # Leaving out the only judge would leave no decision to score.
+        args.compliance_deweight = "off"
     compressed_models = sorted(
         m.strip() for m in (args.compressed_models or "").split(",") if m.strip()
     )
@@ -1155,6 +1247,9 @@ def main(argv: list[str] | None = None) -> int:
               "text_only (anchor images are not wired for the gemini "
               "transport yet)", file=sys.stderr)
         return 2
+    if area == FLAG_POLICY_AREA and args.manifest is None:
+        print(f"[experiment] {area} has no default images. Name them with --manifest.", file=sys.stderr)
+        return 2
     manifest = args.manifest or (
         MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default()
     )
@@ -1169,16 +1264,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cold_start = base_version == "v0.0"
-    writer = start_digits if area == MNIST_POLICY_AREA else start_empty
+    writer = rule_writer.RuleWriter(area)
     if cold_start:
         if live and args.split_plan is None:
             print("[experiment] live v0.0 growth requires a frozen --split-plan", file=sys.stderr)
             return 2
-        expected_nodes = start_digits.SEED if area == MNIST_POLICY_AREA else {"GA.root.md": start_empty.ROOT}
-        expected_edges = start_digits.EDGES if area == MNIST_POLICY_AREA else []
         try:
-            seed_valid = ({p.name: p.read_text(encoding="utf-8") for p in seed_dir.glob("*.md")} == expected_nodes
-                          and json.loads((seed_dir / "edges.json").read_text(encoding="utf-8")) == expected_edges)
+            seed_valid = ({p.name: p.read_text(encoding="utf-8")
+                           for p in seed_dir.glob("*.md")} == writer.start_nodes
+                          and json.loads((seed_dir / "edges.json").read_text(encoding="utf-8")) == [])
         except (ValueError, OSError):
             seed_valid = False
         if (not seed_valid or compressed_models or not brief_evidence or not args.single_rule
@@ -1242,7 +1336,8 @@ def main(argv: list[str] | None = None) -> int:
         from pipeline.experiment.split_plan import development_batches
         try:
             fixed_batches = [] if args.k_max == 0 else development_batches(
-                split_plan, batch_n=args.batch_n, steps=args.k_max, seed=seed)
+                split_plan, batch_n=args.batch_n, steps=args.k_max, seed=seed,
+                first_n=args.first_batch_n)
             if args.focused_training is not None:
                 focused, schedule_hash = focused_training.load_schedule(
                     args.focused_training, split_plan, steps=args.k_max, batch_n=args.batch_n)
@@ -1250,9 +1345,13 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as exc:
             print(f"[experiment] {exc}", file=sys.stderr)
             return 2
-    experiment_id = exp.mint_experiment_id()
-    exp_dir = exp.experiment_dir(ROOT, experiment_id)
-    exp_dir.mkdir(parents=True, exist_ok=True)
+    experiment_id = args.experiment_id or exp.mint_experiment_id()
+    try:
+        exp_dir = exp.experiment_dir(ROOT, experiment_id)
+        exp_dir.mkdir(parents=True)
+    except (ValueError, FileExistsError):
+        print(f"[experiment] {experiment_id!r} is not the name of a new run", file=sys.stderr)
+        return 2
 
     records = load_records(manifest)
     if split_plan is not None:
@@ -1342,6 +1441,9 @@ def main(argv: list[str] | None = None) -> int:
         "gate_flip_alpha": args.gate_flip_alpha,
         "gate_reask": args.gate_reask,
         "gate_reask_original_groups": args.gate_reask_original_groups,
+        "sum_readings": args.sum_readings,
+        "screen_alpha": args.screen_alpha, "draft_scope": args.draft_scope,
+        "first_batch_n": args.first_batch_n,
         "start_readings": args.start_readings,
         "max_cost_usd": args.max_cost_usd,
         "batch_size": args.batch_size,
@@ -1353,7 +1455,9 @@ def main(argv: list[str] | None = None) -> int:
         "aligned_mode": args.aligned_mode,
         "drafter_feedback": args.drafter_feedback,
         "draft_screen": args.draft_screen,
+        "screen_scope": args.screen_scope,
         "draft_attempts": args.draft_attempts,
+        "redraft_images": args.redraft_images,
         "drafter_effort": args.drafter_effort,
         "stack_size": args.stack_size,
         "judge_models": models,
@@ -1417,20 +1521,26 @@ def main(argv: list[str] | None = None) -> int:
         flush=True,
     )
 
+    # Judge passes that run side by side all note their progress and cost here.
+    noting = threading.RLock()
+
     def _write_state() -> None:
-        state["spend"] = graph_spend(exp_dir, ROOT / "data" / "runs", state)
-        # The web review endpoint writes into the same file from another
-        # process; fold its reviews in before every wholesale rewrite.
-        exp.merge_disk_reviews(ROOT, state)
-        exp.write_state(ROOT, state)
+        with noting:
+            state["spend"] = graph_spend(exp_dir, ROOT / "data" / "runs", state)
+            # The web review endpoint writes into the same file from another
+            # process; fold its reviews in before every wholesale rewrite.
+            exp.merge_disk_reviews(ROOT, state)
+            exp.write_state(ROOT, state)
 
     def _phase(text: str) -> None:
-        state["phase"] = text
-        _write_state()
+        with noting:
+            state["phase"] = text
+            _write_state()
         print(f"[experiment] {text}", flush=True)
 
     def _add_cost(amount: float) -> None:
-        state["cost_usd_total"] = round(state["cost_usd_total"] + (amount or 0.0), 6)
+        with noting:
+            state["cost_usd_total"] = round(state["cost_usd_total"] + (amount or 0.0), 6)
 
     def _progress_phase(base: str) -> Callable[[int, int, float], None]:
         # Live sub-phase while a child labels: "<base> · 137/500 judgments · $0.42".
@@ -1453,14 +1563,19 @@ def main(argv: list[str] | None = None) -> int:
             raise CostCapReached(f"{label}: spent ${state['cost_usd_total']:.2f} of the "
                                  f"${args.max_cost_usd:.2f} cap")
 
-    def _label_pass(*, step: int, stage: str, **kwargs) -> dict:
+    def _label_pass(**asked) -> dict:
+        return with_further_tries(partial(_one_pass, **asked), note=_phase,
+                                  pauses=judge_pass.PAUSES_S if live else ())
+
+    def _one_pass(*, step: int, stage: str, **kwargs) -> dict:
         _check_cap(kwargs["label"])
         # Noted before the first paid call, so a pass that dies midway still
         # shows up in the run's spend.
         launched = {"run_id": mint_run_id(), "step": step, "stage": stage}
-        state.setdefault("passes", []).append(launched)
+        with noting:
+            state.setdefault("passes", []).append(launched)
+            _write_state()
         kwargs["run_id"] = launched["run_id"]
-        _write_state()
         # A recheck must use the same instructions as both original readings.
         kwargs["judge_prompt"] = args.judge_prompt
         if args.gate_reask_original_groups:
@@ -1471,17 +1586,29 @@ def main(argv: list[str] | None = None) -> int:
                 _check_live_votes(result, kwargs, task=task)
         except (LabelPassFailed, ExperimentStopped) as exc:
             if exc.run_id:
-                record = _request_record(exc.run_id, kwargs["label"] + " (interrupted)")
-                if record:
-                    state.setdefault("judge_requests", []).append(record)
-                if isinstance(exc, LabelPassFailed):
-                    _add_cost(_run_cost(exc.run_id))  # stop handler accounts for ExperimentStopped
+                _note_requests(exc.run_id, kwargs["label"] + " (interrupted)")
+                _add_cost(_run_cost(exc.run_id))
             raise
-        launched["run_id"] = result["run_id"]
-        record = _request_record(result["run_id"], kwargs["label"])
-        if record:
-            state.setdefault("judge_requests", []).append(record)
+        with noting:
+            launched["run_id"] = result["run_id"]
+        _note_requests(result["run_id"], kwargs["label"])
         return result
+
+    def _note_requests(run_id: str, label: str) -> None:
+        record = _request_record(run_id, label)
+        if record:
+            with noting:
+                state.setdefault("judge_requests", []).append(record)
+
+    def _side_by_side(passes: Sequence[Callable[[], Any]]) -> list[Any]:
+        """Run these judge passes at the same time. All of them end before an error goes on."""
+        with ThreadPoolExecutor(max_workers=len(passes)) as pool:
+            ran = [pool.submit(one) for one in passes]
+        errors = [error for one in ran if (error := one.exception())]
+        if errors:
+            # A stop ends the run, and a failed pass only this step.
+            raise next((e for e in errors if isinstance(e, ExperimentStopped)), errors[0])
+        return [one.result() for one in ran]
 
     def _ingest(run_id: str) -> None:
         if live:
@@ -1505,6 +1632,18 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     used_train_ids: set[str] = set()
+    seen_votes: dict[str, list[dict[str, Any]]] = {}
+    # --sum-readings: how often a changed image is asked on each side, the images
+    # that share a request on the validation set, and the comparison of the last
+    # kept edit, where the gate's rates go on.
+    readings = 1 + args.gate_reask if args.sum_readings else 1
+    # What the judges said about the training images under the current policy:
+    # the scored records of the first reading, and the votes of each further one.
+    seen_records: dict[str, dict[str, Any]] = {}
+    seen_again: list[dict[str, list[dict[str, Any]]]] = [{} for _ in range(readings - 1)]
+    gate_requests = (original_gate_groups(records, test_ids, test_ids)
+                     if args.sum_readings else None)
+    standing: dict[str, Any] | None = None
     last_run_id: str | None = None
     exit_status = 0
     # Track the staged-but-undecided proposal so failure/stop paths can
@@ -1710,6 +1849,35 @@ def main(argv: list[str] | None = None) -> int:
                 under = (f"{state['current_version']} + {len(stack)} stacked "
                          f"edit{'s' if len(stack) != 1 else ''}")
 
+            def _read_again(ids: list[str], side: str, reading: int, *, what: str, label: str,
+                            stage: str, passes: int, note: str = "", **policy: Any) -> dict[str, Any]:
+                """One more reading of some images. It never comes from the label cache.
+
+                It is one of ``passes`` that run side by side and share the open requests.
+                """
+                text = (f"cycle {k}/{args.k_max}: re-asking {what}, {side} version, "
+                        f"reading {reading}{note}")
+                _phase(text)
+                run = _label_pass(
+                    models=models, area=area, sample_ids=ids, manifest=manifest,
+                    concurrency=max(1, args.concurrency // passes),
+                    batch_size=args.batch_size, live=live,
+                    bypass_label_cache=True, policy_version=state["current_version"],
+                    label=f"k{k} {label} {side} r{reading}", step=k, stage=stage,
+                    on_progress=_progress_phase(text), **policy,
+                )
+                cost = _run_cost(run["run_id"])
+                _add_cost(cost)
+                return {"run_id": run["run_id"], "cost_usd": cost,
+                        "errored_calls": run.get("errored_calls") or 0,
+                        "votes": exp.load_votes(_run_dir(run["run_id"]))}
+
+            def _summed_gate(before: list[list[dict[str, Any]]], after: list[list[dict[str, Any]]],
+                             changed: list[str]) -> dict[str, Any]:
+                return exp.summed_comparison(
+                    before, after, changed, gate_truth, task=task, requests=gate_requests,
+                    standing=standing, system_exclude=gate_exclude, basis=gate_basis)
+
             # 1. seeded train mini-batch under the current policy
             train_ids = fixed_batches[k - 1] if fixed_batches else exp.sample_train_batch(
                 train_pool, used_train_ids, seed=seed, k=k, batch_n=args.batch_n
@@ -1718,6 +1886,7 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["focused_training"] = {name: focused[k - 1][name] for name in ("targets", "controls")}
             used_train_ids.update(train_ids)
             cycle["train_ids"] = train_ids
+            screen_ids = sorted(used_train_ids) if args.screen_scope == "seen" else train_ids
             _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
                    f"under {under}")
             train_run = _label_pass(
@@ -1733,10 +1902,13 @@ def main(argv: list[str] | None = None) -> int:
                    if draft_base != base_dir else {}),
             )
             last_run_id = cycle["train_run_id"] = train_run["run_id"]
-            _add_cost(_run_cost(train_run["run_id"]))
+            train_cost = _run_cost(train_run["run_id"])
+            _add_cost(train_cost)
             _ingest(train_run["run_id"])
             if train_run.get("errored_calls"):
                 cycle["train_errored_calls"] = train_run["errored_calls"]
+            # The current policy's own votes on every training image read so far.
+            seen_votes.update(_votes_by_image(train_run["run_id"], train_ids))
             cycle["metrics"]["train"] = _dev_panel_metrics(
                 _run_dir(train_run["run_id"]), train_ids, _sys_excl()
             )
@@ -1761,6 +1933,11 @@ def main(argv: list[str] | None = None) -> int:
             mis_records = exp.corrupt_misalignment_records(
                 _load_misalignment(train_run["run_id"]), corrupt_overrides
             )
+            draft_ids = train_ids
+            if args.draft_scope == "seen":
+                draft_ids = screen_ids
+                seen_records.update((str(r["image_id"]), r) for r in mis_records)
+                mis_records = [seen_records[i] for i in screen_ids if i in seen_records]
             # Per-node citation stats: which nodes votes cited, wrong vs
             # right, with wrong_share + an advisory edit-type hint (split /
             # remove / clarify). The FULL table (every cited node, incl.
@@ -1791,9 +1968,30 @@ def main(argv: list[str] | None = None) -> int:
             # non-compliant judge never voted (run artifacts untouched).
             opt_records = exp.drafting_records(
                 exp.strip_noncompliant_votes(mis_records, _sys_excl()),
-                train_ids=train_ids, abstain=task.abstain,
+                train_ids=draft_ids, abstain=task.abstain,
             )
-            cycle["n_without_decision"] = len(set(train_ids) - {r["image_id"] for r in opt_records})
+            cycle["n_without_decision"] = len(set(draft_ids) - {r["image_id"] for r in opt_records})
+            if args.sum_readings:
+                # Every image that has not been read again under this policy, right or
+                # wrong, so that a request holds the usual mix of ten.
+                todo = [i for i in draft_ids if any(i not in votes for votes in seen_again)]
+                again = _side_by_side([
+                    partial(_read_again, todo, "current", n, what=f"{len(todo)} training images",
+                            label="train batch", stage="training", passes=args.gate_reask)
+                    for n in range(2, readings + 1)])
+                for votes, run in zip(seen_again, again):
+                    votes.update(_votes_by_image(run["run_id"], todo))
+                n_first = sum(bool(exp.wrong_votes(r, task.abstain)) for r in opt_records)
+                opt_records = exp.drafting_records(
+                    exp.drop_wavering(opt_records, [[v for i in draft_ids for v in votes[i]]
+                                                    for votes in seen_again], task.abstain),
+                    train_ids=draft_ids, abstain=task.abstain)
+                cycle["repeated_mistakes"] = {
+                    "readings": readings, "wrong_once": n_first,
+                    "wrong_every_time": sum(bool(exp.wrong_votes(r, task.abstain)) for r in opt_records),
+                    "runs": [{key: r[key] for key in ("run_id", "errored_calls")} for r in again],
+                    "cost_usd": round(sum(r["cost_usd"] for r in again), 6)}
+                train_cost += cycle["repeated_mistakes"]["cost_usd"]
             cycle["policy_blame"] = exp.policy_blame(
                 opt_records, min_models=1, top_n=None
             )
@@ -1808,7 +2006,7 @@ def main(argv: list[str] | None = None) -> int:
 
             purity_table = _purity.graph_node_purity(
                 opt_records, classes=task.classes, positive_class=task.positive_class,
-                fp_cost=args.fp_cost, abstain=task.abstain, image_ids=train_ids,
+                fp_cost=args.fp_cost, abstain=task.abstain, image_ids=draft_ids,
             )
             cycle["node_purity"] = _purity.compact_purity_table(purity_table)
             growth_target = None
@@ -1819,9 +2017,13 @@ def main(argv: list[str] | None = None) -> int:
                     growth_target["fp_cost"] = args.fp_cost
                     focus_nodes = frozenset({growth_target["node"]})
                 cycle["growth_target"] = growth_target
+            max_anchors = args.max_anchors
+            if args.screen_alpha < 1:
+                max_anchors = min(max_anchors, exp.mistakes_to_show(
+                    cycle["repeated_mistakes"]["wrong_every_time"]))
             anchors = exp.select_anchors(
-                opt_records, seed=seed, k=k, max_anchors=args.max_anchors,
-                train_ids=train_ids, strategy=args.strategy,
+                opt_records, seed=seed, k=k, max_anchors=max_anchors,
+                train_ids=draft_ids, strategy=args.strategy,
                 blamed_nodes=blamed_node_ids or None, focus_nodes=focus_nodes,
                 preferred_errors=focused[k - 1]["targets"] if focused else (),
             )
@@ -1833,25 +2035,25 @@ def main(argv: list[str] | None = None) -> int:
                 # aligned mode.
                 aligned_anchors = exp.select_aligned_anchors(
                     opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
-                    train_ids=train_ids, focus_nodes=focus_nodes,
+                    train_ids=draft_ids, focus_nodes=focus_nodes,
                 )
             elif args.aligned_mode == "contrast":
                 aligned_anchors = exp.select_contrast_aligned_anchors(
                     opt_records, anchors, seed=seed, k=k,
-                    max_aligned=args.max_aligned_anchors, train_ids=train_ids,
+                    max_aligned=args.max_aligned_anchors, train_ids=draft_ids,
                     preferred_controls=focused[k - 1]["controls"] if focused else (),
                 )
             else:
                 aligned_anchors = exp.select_aligned_anchors(
                     opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
-                    train_ids=train_ids,
+                    train_ids=draft_ids,
                 )
             if args.aligned_mode == "contrast":
-                aligned_anchors = exp.diverse_controls(aligned_anchors, opt_records, train_ids=train_ids)
+                aligned_anchors = exp.diverse_controls(aligned_anchors, opt_records, train_ids=draft_ids)
             eligible = [
                 r for r in opt_records
                 if r.get("misalignment_type") != "all_agree"
-                and str(r.get("image_id")) in set(train_ids)
+                and str(r.get("image_id")) in set(draft_ids)
             ]
             cycle["n_misaligned"] = len(eligible)
             cycle["anchor_ids"] = [str(a.get("image_id")) for a in anchors]
@@ -1913,11 +2115,18 @@ def main(argv: list[str] | None = None) -> int:
                         abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
                         recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                         min_items=args.gate_min_items, basis=gate_basis,
-                        flip_alpha=args.gate_flip_alpha, area=area,
+                        flip_alpha=args.gate_flip_alpha, area=area, readings=readings,
+                        drafter=True,
                     ),
                     "validation_images": len(test_ids),
                     **starting_rates,
                 }
+                if args.screen_alpha < 1:
+                    gate_context["training_check"] = (
+                        "Before validation, the policy with your rule is read on every training "
+                        "image so far. It must fix more images than it breaks, by more than chance "
+                        "explains, on the images you were not shown. Recall and FPR are limited at "
+                        "validation only.")
                 waiting = exp.stack_context(stack, stack_size=stack_size)
                 if waiting:
                     gate_context["stack"] = waiting
@@ -1926,7 +2135,7 @@ def main(argv: list[str] | None = None) -> int:
                 previous = decided[-1].get("draft_validation") if decided else None
                 if previous and previous[-1]["errors"]:
                     gate_context["previous_draft_repairs"] = (
-                        [writer.REPAIR] if cold_start else _draft_repairs(previous[-1]["errors"]))
+                        [writer.repair] if cold_start else _draft_repairs(previous[-1]["errors"]))
                 gated = [c for c in decided if c.get("gate")]
                 if gated:
                     last_gate = gated[-1].get("gate") or {}
@@ -1941,7 +2150,7 @@ def main(argv: list[str] | None = None) -> int:
                     "gate_context": gate_context,
                     "edit_history": history or None,
                     "error_mix": exp.drafter_error_mix(anchors, opt_records,
-                                                       train_ids=train_ids),
+                                                       train_ids=draft_ids),
                 }
                 cycle["drafter_feedback"] = {
                     "edit_history_rows": len(feedback["edit_history"] or []),
@@ -1964,11 +2173,13 @@ def main(argv: list[str] | None = None) -> int:
                 image_anchors = [anchors[i] for i in focus.misaligned_image_positions]
                 image_controls = [aligned_anchors[i] for i in focus.aligned_image_positions]
             anchor_images = (
-                _load_anchor_images(image_anchors, train_ids=train_ids, root=ROOT) if live and with_images else []
+                _load_anchor_images(image_anchors, train_ids=draft_ids, root=ROOT) if live and with_images else []
             )
             aligned_images = (
-                _load_anchor_images(image_controls, train_ids=train_ids, root=ROOT) if live and with_images else []
+                _load_anchor_images(image_controls, train_ids=draft_ids, root=ROOT) if live and with_images else []
             )
+            drafter_provider = ("anthropic" if args.drafter_model.startswith("anthropic/")
+                                else "openai")
             bundle = load_policy_markdown(draft_base)
             body_edits = "\nnode_type:" in bundle
             cycle["draft_format"] = ("single_rule" if args.single_rule else
@@ -1983,8 +2194,7 @@ def main(argv: list[str] | None = None) -> int:
                 k=k,
                 anchor_images=anchor_images or None,
                 aligned_images=aligned_images or None,
-                provider="anthropic" if args.drafter_model.startswith("anthropic/")
-                else "openai",
+                provider=drafter_provider,
                 policy_blame=blame or None,
                 judge_health=cycle["judge_health"] or None,
                 **feedback,
@@ -1996,18 +2206,18 @@ def main(argv: list[str] | None = None) -> int:
             if cold_start:
                 # Keep shared image, vote and feedback assembly, replacing the
                 # old graph's domain examples and Markdown editing contract.
-                messages[0]["content"] = writer.SYSTEM
+                messages[0]["content"] = writer.system
             if live and not gate_stack_now:
                 from pipeline.drafter_evidence import validate_packet
 
                 cycle["drafter_evidence"] = validate_packet(
-                    messages, require_images=with_images, train_ids=train_ids, focus=focus,
+                    messages, require_images=with_images, train_ids=draft_ids, focus=focus,
                 )
             chat = drafter_chat or exp.fake_drafter_callable(draft_base)
             if focus is not None or (live and (args.contrastive_drafter or cold_start)):
                 from pipeline.drafter_evidence import guard_drafter_retries
 
-                chat = guard_drafter_retries(chat, messages)
+                chat = guard_drafter_retries(chat, messages, train_ids=screen_ids)
             n_drafter_calls = len(usage_drafter)
 
             def _close_drafter_cost(cycle: dict[str, Any], n_before: int) -> float:
@@ -2046,8 +2256,12 @@ def main(argv: list[str] | None = None) -> int:
             screens: list[dict[str, Any]] = []
             screen_cost = 0.0
             train_truth = _corrupted(
-                exp.load_truth_labels(manifest, task=task, restrict_ids=train_ids)
+                exp.load_truth_labels(manifest, task=task, restrict_ids=screen_ids)
             ) if screen_on else {}
+
+            def _shown_so_far() -> set[str]:
+                return {*cycle["anchor_ids"], *cycle["aligned_anchor_ids"],
+                        *(i for screen in screens for i in screen.get("counterexample_ids") or [])}
 
             def _screen_draft(clip: dict[str, Any], attempt: int) -> dict[str, Any]:
                 screen_dir = exp.materialize_candidate(
@@ -2056,10 +2270,11 @@ def main(argv: list[str] | None = None) -> int:
                     files=clip["files"], removed=clip["removed"],
                 )
                 note = (f"cycle {k}/{args.k_max}: screening draft {attempt}/{draft_attempts} "
-                        f"on the training batch ({len(train_ids)})")
+                        f"on the training {'images so far' if args.screen_scope == 'seen' else 'batch'}"
+                        f" ({len(screen_ids)})")
                 _phase(note)
                 run = _label_pass(
-                    models=models, area=area, sample_ids=train_ids, manifest=manifest,
+                    models=models, area=area, sample_ids=screen_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"], policy_dir=screen_dir,
                     policy_label=f"{area}.{experiment_id}.k{k}.screen{attempt}",
@@ -2069,25 +2284,64 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 run_cost = _run_cost(run["run_id"])
                 _add_cost(run_cost)
-                comparison = exp.gate_comparison(
-                    exp.load_votes(_run_dir(train_run["run_id"])),
-                    exp.load_votes(_run_dir(run["run_id"])),
-                    train_truth, task=task, system_exclude=gate_exclude, basis=gate_basis,
-                )
+
+                def _compare(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> dict[str, Any]:
+                    return exp.gate_comparison(before, after, train_truth, task=task,
+                                               system_exclude=gate_exclude, basis=gate_basis)
+
+                # The level is shared between the drafts, and a draft suits the images it was
+                # written from anyway, so only the others say whether it works.
+                chance = args.screen_alpha < 1
+                asked = dict(requests=judge_pass.requests_of(screen_ids),
+                             shown=_shown_so_far()) if chance else {}
+                votes_before = [vote for i in screen_ids for vote in seen_votes.get(i, [])]
+                votes_after = exp.load_votes(_run_dir(run["run_id"]))
+                comparison = _compare(votes_before, votes_after)
+                first = comparison if args.sum_readings else None
+                changed = exp.flipped_ids(comparison) if args.sum_readings else []
+                reask: dict[str, Any] = {}
+                if changed:
+                    draft_policy = {"policy_dir": screen_dir,
+                                    "policy_label": f"{area}.{experiment_id}.k{k}.screen{attempt}"}
+                    comparison, _, _, reask = reask_flipped_gate(
+                        comparison, changed, repeats=args.gate_reask, votes_before=votes_before,
+                        votes_after=votes_after, compare=_compare,
+                        read=lambda side, n: _read_again(
+                            changed, side, n, what=f"{len(changed)} changed training images",
+                            label=f"draft screen {attempt} re-ask", stage="draft_check",
+                            passes=2 * args.gate_reask,
+                            **(draft_policy if side == "candidate" else {})),
+                        run_all=_side_by_side,
+                        summed=lambda before, after: exp.summed_comparison(
+                            before, after, changed, train_truth, task=task,
+                            system_exclude=gate_exclude, basis=gate_basis, **asked))
+                    run_cost += reask["cost_usd"]
                 rule = exp.screen_draft_rule(
                     comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
                     min_items=args.gate_min_items, recall_tol=args.gate_recall_tol,
-                    fpr_tol=args.gate_fpr_tol,
+                    fpr_tol=args.gate_fpr_tol, first=first,
+                    chance_level=args.screen_alpha / (len(screens) + 1) if chance else None,
                 )
                 return {"attempt": attempt, "run_id": run["run_id"],
                         "cost_usd": round(run_cost, 6),
                         "errored_calls": run.get("errored_calls") or 0,
                         "n_changes": clip["n_applied"], "edit_summary": clip["changes"],
+                        **({"reask_runs": reask["runs"]} if reask else {}),
                         "learned": exp.learned_from_edit(clip, accepted=False), **rule}
+
+            def _broken_records(screen: dict[str, Any], attempt: int) -> list[dict[str, Any]]:
+                """The images this draft broke that the drafter gets to see, with the
+                judges' answers under the draft."""
+                records = {str(r["image_id"]): r for r in _load_misalignment(screen["run_id"])}
+                screen["counterexample_ids"] = exp.pick_broken(
+                    records.keys() & screen["bad_ids"], train_truth, limit=args.redraft_images,
+                    shown=_shown_so_far(), seed=seed, k=k, attempt=attempt)
+                return [records[i] for i in screen["counterexample_ids"]]
 
             clip: dict[str, Any] | None = None
             draft_exc: Exception | None = None
             draft_errors: list[str] = []
+            refused: list[str] = []
 
             def _parse_draft(text: str) -> tuple[dict[str, str], list[str]]:
                 if not args.single_rule:
@@ -2098,6 +2352,11 @@ def main(argv: list[str] | None = None) -> int:
                         text, base_dir=draft_base, reserved=(r.sample_id for r in records),
                     )
                 except ValueError as exc:
+                    if cold_start:
+                        # Say what was wrong and ask again. This does not use a draft.
+                        refused.append(str(exc))
+                        if len(refused) < DRAFT_REPLIES:
+                            raise
                     # Use the structural repair path with fixed hints and no
                     # rejected text echoed to the writer.
                     draft_errors.append(exc.code if isinstance(exc, rule_focus.StructuralError)
@@ -2110,18 +2369,20 @@ def main(argv: list[str] | None = None) -> int:
                     _check_cap(f"k{k} draft {attempt}")
                     cycle.pop("rule_focus", None)
                     draft_errors = []
+                    refused = []
                     try:
-                        # Single-rule drafts use only the configured draft attempts.
+                        # Other single-rule drafts use only the configured draft attempts.
                         # Legacy syntax retries stay unchanged.
                         raw, (proposed_files, removed), messages = call_and_parse_with_reask(
                             chat, messages, parse=_parse_draft,
-                            parse_attempts=1 if args.single_rule else 3,
+                            parse_attempts=1 if args.single_rule and not cold_start else DRAFT_REPLIES,
                             on_parse_retry=lambda attempt, exc: _phase(
                                 f"cycle {k}/{args.k_max}: drafter reply unparseable "
                                 f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
                             ),
                             model_id=args.drafter_model,
-                            reasoning_effort="high", timeout_s=300.0, retries=2, backoff_s=2.0,
+                            reasoning_effort="high", timeout_s=300.0, retries=DRAFT_RETRIES,
+                            backoff_s=2.0,
                             **({"reasoning_effort_override": args.drafter_effort}
                                if args.drafter_effort else {}),
                             # OpenAI cache routing: the drafter prefix (system + policy
@@ -2150,6 +2411,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     cycle.setdefault("draft_validation", []).append({
                         "attempt": attempt, "passed": not draft_errors, "errors": draft_errors,
+                        **({"refused": refused} if refused else {}),
                     })
                     if draft_errors:
                         _phase(f"cycle {k}/{args.k_max}: draft {attempt} failed structural "
@@ -2163,7 +2425,8 @@ def main(argv: list[str] | None = None) -> int:
                             "instruction": "The previous edit failed structural validation. "
                                            "Draft a corrected change from the original policy. "
                                            "Return only JSON in the original format.",
-                            "repairs": [writer.REPAIR] if cold_start else _draft_repairs(draft_errors),
+                            "repairs": ([refused[-1] if refused else writer.repair] if cold_start
+                                        else _draft_repairs(draft_errors)),
                         })}]
                         continue
                     if not screen_on:
@@ -2178,12 +2441,24 @@ def main(argv: list[str] | None = None) -> int:
                            f"{'passed' if screen['pass'] else 'failed'} ({screen['reason']})")
                     if screen["pass"] or attempt == draft_attempts:
                         break
+                    broken = _broken_records(screen, attempt)
+                    feedback_text = exp.rule_redraft_message(
+                        screen, k=k, attempt=attempt, attempts=draft_attempts,
+                        every_image_so_far=args.screen_scope == "seen",
+                        seen_ids=_shown_so_far(), broken=broken, readings=readings,
+                    ) if cold_start and not args.contrastive_drafter else exp.drafter_screen_message(
+                        screen, k=k, attempt=attempt, attempts=draft_attempts,
+                        shown_ids=(set(cycle["anchor_ids"] + cycle["aligned_anchor_ids"])
+                                   if args.contrastive_drafter else None),
+                        broken=broken, readings=readings)
+                    parts = [{"type": "text", "text": feedback_text}]
+                    if live:
+                        exp.append_image_parts(
+                            parts, _load_anchor_images(broken, train_ids=screen_ids, root=ROOT),
+                            provider=drafter_provider, lead=exp.BROKEN_LEAD)
                     messages = messages + [
                         {"role": "assistant", "content": (raw or "")[:12000]},
-                        {"role": "user", "content": exp.drafter_screen_message(
-                            screen, k=k, attempt=attempt, attempts=draft_attempts,
-                            shown_ids=(set(cycle["anchor_ids"] + cycle["aligned_anchor_ids"])
-                                       if args.contrastive_drafter else None))},
+                        {"role": "user", "content": parts if len(parts) > 1 else feedback_text},
                     ]
             finally:
                 # Invalid edits and interrupted screens still incur writer charges.
@@ -2230,7 +2505,7 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["metrics"]["test"] = current_test_metrics
                 cycle["generator_after"] = cycle["generator_before"]
                 cycle["cost_usd"] = round(
-                    _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
+                    train_cost + drafter_cost + screen_cost, 6)
                 cycle["closed_at"] = exp.utcnow_iso()
                 _phase(f"cycle {k}/{args.k_max}: "
                        + ("drafter failed" if draft_exc is not None
@@ -2264,7 +2539,7 @@ def main(argv: list[str] | None = None) -> int:
                     cycle["metrics"]["test"] = current_test_metrics
                     cycle["generator_after"] = cycle["generator_before"]
                     cycle["cost_usd"] = round(
-                        _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
+                        train_cost + drafter_cost + screen_cost, 6)
                     cycle["closed_at"] = exp.utcnow_iso()
                     _phase(f"cycle {k}/{args.k_max}: draft passed its screen and joined the "
                            f"stack ({len(stack)}/{stack_size} waiting for the gate)")
@@ -2294,7 +2569,7 @@ def main(argv: list[str] | None = None) -> int:
                     cycle["metrics"]["test"] = current_test_metrics
                     cycle["generator_after"] = cycle["generator_before"]
                     cycle["cost_usd"] = round(
-                        _run_cost(train_run["run_id"]) + drafter_cost + screen_cost, 6)
+                        train_cost + drafter_cost + screen_cost, 6)
                     cycle["closed_at"] = exp.utcnow_iso()
                     _phase(f"cycle {k}/{args.k_max}: the stacked edits cancel out — "
                            "cycle skipped")
@@ -2460,45 +2735,35 @@ def main(argv: list[str] | None = None) -> int:
                             groups, flips=len(reask_ids), judges=len(models), repeats=args.gate_reask,
                         )
 
-                    def _read(side: str, reading: int) -> dict[str, Any]:
-                        extra = ({"policy_dir": candidate_dir, "policy_label": candidate_gen}
-                                 if side == "candidate" else {})
-                        note = (f"cycle {k}/{args.k_max}: re-asking {len(reask_ids)} "
-                                f"flipped gate images, {side} version, reading {reading}")
-                        if group_counts:
-                            note += f" ({len(read_ids)} images including context)"
-                        _phase(note)
-                        rerun = _label_pass(
-                            models=models, area=area, sample_ids=read_ids,
-                            manifest=manifest, concurrency=args.concurrency,
-                            batch_size=args.batch_size, live=live,
-                            bypass_label_cache=True,
-                            policy_version=state["current_version"],
-                            label=f"k{k} gate re-ask {side} r{reading}",
-                            step=k, stage="recheck",
-                            on_progress=_progress_phase(note), **extra,
-                        )
-                        run_cost = _run_cost(rerun["run_id"])
-                        _add_cost(run_cost)
-                        return {"run_id": rerun["run_id"], "cost_usd": run_cost,
-                                "errored_calls": rerun.get("errored_calls") or 0,
-                                "votes": exp.load_votes(_run_dir(rerun["run_id"]))}
-
+                    candidate_policy = {"policy_dir": candidate_dir, "policy_label": candidate_gen}
                     comparison, gate_votes_before, gate_votes_after, cycle["gate_reask"] = (
                         reask_flipped_gate(
                             comparison, reask_ids, repeats=args.gate_reask,
                             votes_before=gate_votes_before, votes_after=gate_votes_after,
-                            read=_read,
+                            read=lambda side, n: _read_again(
+                                read_ids, side, n, what=f"{len(reask_ids)} flipped gate images",
+                                label="gate re-ask", stage="recheck", passes=2 * args.gate_reask,
+                                note=(f" ({len(read_ids)} images including context)"
+                                      if group_counts else ""),
+                                **(candidate_policy if side == "candidate" else {})),
                             compare=lambda b, a: exp.gate_comparison(
                                 b, a, gate_truth, task=task, system_exclude=gate_exclude,
                                 basis=gate_basis),
+                            run_all=_side_by_side,
+                            summed=(lambda before, after: _summed_gate(before, after, reask_ids))
+                            if args.sum_readings else None,
                         )
                     )
                     cycle["gate_reask"].update(group_counts)
                     cycle["gate_reask"]["label_cache"] = False
                     last_run_id = cycle["gate_reask"]["runs"][-1]["run_id"]
+                elif args.sum_readings:
+                    # Nothing changed, so the rates stay where the last kept edit left them.
+                    comparison = _summed_gate([gate_votes_before], [gate_votes_after], [])
                 anchor_comparison = None
-                if args.gate_objective == "recall_fpr":
+                if args.sum_readings:
+                    anchor_comparison = exp.since_start(comparison)
+                elif args.gate_objective == "recall_fpr":
                     anchor_comparison = (
                         comparison if current_test_run_id == anchor_test_run_id
                         else exp.gate_comparison(
@@ -2528,7 +2793,7 @@ def main(argv: list[str] | None = None) -> int:
                     if cycle.get("candidate_run_id") else 0.0
                 )
                 cycle["cost_usd"] = round(
-                    _run_cost(train_run["run_id"]) + drafter_cost + cand_cost + screen_cost
+                    train_cost + drafter_cost + cand_cost + screen_cost
                     + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
                 )
                 cycle["closed_at"] = exp.utcnow_iso()
@@ -2601,7 +2866,7 @@ def main(argv: list[str] | None = None) -> int:
                         abs_tol=args.gate_abs_tol, epsilon=args.epsilon,
                         recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                         min_items=args.gate_min_items, basis=gate_basis,
-                        flip_alpha=args.gate_flip_alpha, area=area,
+                        flip_alpha=args.gate_flip_alpha, area=area, readings=readings,
                     ),
                 )
                 n_gate_calls = len(usage_gate)
@@ -2708,6 +2973,15 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["status"] = "accepted"
                 current_test_metrics = candidate_metrics
                 current_test_run_id = cand_run["run_id"]
+                if args.sum_readings:
+                    standing = comparison
+                if args.screen_scope == "seen":
+                    # The screen already read every seen image under this policy.
+                    seen_votes.update(_votes_by_image(screens[-1]["run_id"], screen_ids))
+                    seen_records.update((str(r["image_id"]), r) for r in exp.corrupt_misalignment_records(
+                        _load_misalignment(screens[-1]["run_id"]), corrupt_overrides))
+                    for votes in seen_again:
+                        votes.clear()
                 _phase(
                     f"cycle {k}/{args.k_max}: ACCEPTED -> {accepted['new_version']} "
                     f"({rates_text}, system F1 {value_before} -> {value_after}, "
@@ -2741,7 +3015,7 @@ def main(argv: list[str] | None = None) -> int:
                 work_dir = None
             cycle["metrics"]["test"] = current_test_metrics
             cycle["cost_usd"] = round(
-                _run_cost(train_run["run_id"]) + _run_cost(cand_run["run_id"])
+                train_cost + _run_cost(cand_run["run_id"])
                 + incumbent_cost + drafter_cost + gate_cost + screen_cost
                 + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
             )
@@ -2844,9 +3118,6 @@ def main(argv: list[str] | None = None) -> int:
             state["error"] = f"stopped before {stop_exc}"[:600]
             print(f"[experiment] STOPPED {state['error']}", file=sys.stderr, flush=True)
         _archive_inflight_proposal("experiment stopped")
-        # Best-effort spend capture for a child terminated mid-flight.
-        if getattr(stop_exc, "run_id", None):
-            _add_cost(_run_cost(stop_exc.run_id))
         if state["cycles"] and state["cycles"][-1].get("status") == "open":
             state["cycles"][-1]["status"] = "stopped"
             state["cycles"][-1]["closed_at"] = exp.utcnow_iso()

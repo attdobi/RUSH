@@ -22,7 +22,7 @@
   let ready = false;
   function jump() {
     if (!ready || above.dataset.ready !== 'true' || window.location.hash !== link.hash) return;
-    window.rushShowView?.('findings');
+    window.rushShowView?.('benchmarks');
     const align = () => {
       if (window.location.hash === link.hash) host.scrollIntoView({block: 'start'});
     };
@@ -208,7 +208,7 @@
       <h4><span class="fb-key fb-${j}">${name(arm)}</span> <small>Run ${arm.run_number}</small></h4>
       <div class="fb-rates">${rates(get(arm.start), get(arm.final))}</div>
       <p>${scored} of 5 reached validation · <b>${kept} kept</b></p>
-      <p>v0.1 → ${esc(arm.final_version)} · ${arm.start_nodes} → ${arm.final_nodes} nodes · ${arm.start_edges} → ${arm.final_edges} links</p>
+      <p>Rules written by hand, then edited · ${arm.start_nodes} → ${arm.final_nodes} nodes · ${arm.start_edges} → ${arm.final_edges} links</p>
     </div>`;
   }
 
@@ -269,7 +269,7 @@
           <p>${r.fixed} fixed · ${r.newly_wrong} new errors · ${r.nodes} nodes · ${r.edges} links</p>
           ${count(r.target_fixed) ? `<p>Among run 14 misses, ${r.target_fixed} fixed and ${r.target_lost} newly wrong. Controls newly wrong · ${r.control_errors}.</p>` : ''}
         </li>`).join('')}</ul>
-        <p>Policy after step ${i} · ${esc(s.version)}</p>
+        <p>Policy after step ${i}</p>
       </details>
     </div>`;
   }

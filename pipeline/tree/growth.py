@@ -29,6 +29,7 @@ from pipeline.tree.model import (
     YES,
     Decision,
     DecisionTree,
+    child_id,
     depth_of,
     normalize_answer,
     normalize_question,
@@ -208,9 +209,17 @@ def select_leaf(
     criterion: str = "gini",
     positive_class: str | None = None,
     fp_cost: float = 1.0,
+    mistakes: Mapping[str, int] | None = None,
+    min_mistakes: int = 1,
+    refusals: Mapping[str, int] | None = None,
 ) -> str | None:
     """The leaf to try splitting next: the eligible leaf with the highest
     :func:`leaf_priority_score` (by default the most fit errors).
+
+    ``mistakes`` replaces a leaf's errors with the number of its mistakes that
+    repeat in every reading. A leaf with fewer than ``min_mistakes`` is passed over.
+    ``refusals`` counts the steps that found no question for a leaf. Each one
+    lowers its turn: 60 mistakes after two of them come behind 30 after none.
 
     Eligible leaves are impure, shallower than ``max_depth`` and hold at
     least ``2 * min_leaf`` effective images (so both children can satisfy the
@@ -227,8 +236,9 @@ def select_leaf(
         if len(members) < 2 * min_leaf * max(1, n_models):
             continue
         counts = Counter(s.truth for s in members)
-        errors = errors_under(counts, str(leaf.label))
-        if errors <= 0 or len(counts) < 2:
+        errors = (errors_under(counts, str(leaf.label)) if mistakes is None
+                  else mistakes.get(leaf.node_id, 0))
+        if errors < max(1, min_mistakes) or len(counts) < 2:
             continue
         if leaf.node_id in skip and len(members) - skip[leaf.node_id] < min_leaf * max(1, n_models):
             continue
@@ -236,10 +246,28 @@ def select_leaf(
             members, str(leaf.label), priority=priority, criterion=criterion,
             positive_class=positive_class, fp_cost=fp_cost,
         )
-        key = (-score, leaf.node_id)
+        key = (-score / (1 + (refusals or {}).get(leaf.node_id, 0)), leaf.node_id)
         if best is None or key < best:
             best = key
     return None if best is None else best[1]
+
+
+def without_idle(tree: DecisionTree, kept: DecisionTree) -> DecisionTree:
+    """``tree`` without the questions added to ``kept`` that decide nothing.
+
+    A question whose branches all end in one label changes no answer, so the
+    tree says the same without it, for less.
+    """
+    def is_new(node_id: str) -> bool:
+        return node_id not in kept.nodes or kept.node(node_id).is_leaf
+
+    new = [node.node_id for node in tree.question_nodes() if is_new(node.node_id)]
+    for node_id in sorted(new, key=depth_of, reverse=True):
+        yes, no = (tree.node(child_id(node_id, branch)) for branch in (YES, NO))
+        if yes.is_leaf and no.is_leaf and yes.label == no.label:
+            tree = tree.collapse(node_id, label=yes.label)
+            tree.nodes[node_id].provenance.pop("collapsed")
+    return tree
 
 
 def node_report(
@@ -266,11 +294,11 @@ def node_report(
         decision = decisions.get(sample.pair)
         if decision is None:
             continue
-        ev = Evidence(image_id=sample.image_id, model_id=sample.model_id,
-                      truth=sample.truth, decision=decision.label)
-        for step in decision.path:
-            through[step.node_id].append(ev)
-        through[decision.leaf_id].append(ev)
+        ev = Evidence(image_id=sample.image_id, model_id=sample.model_id, truth=sample.truth,
+                      decision=None if decision.label == ABSTAIN else decision.label)
+        # An undecided item ends at the root it started from.
+        for node_id in dict.fromkeys([*(s.node_id for s in decision.path), decision.leaf_id]):
+            through[node_id].append(ev)
     rows: list[dict[str, Any]] = []
     for node_id in sorted(tree.nodes):
         node = tree.nodes[node_id]
@@ -330,6 +358,8 @@ class SplitEval:
     reject_reason: str | None = None
     rationale: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
+    # The same question at the other leaves where it corrects answers.
+    also: list[SplitEval] = field(default_factory=list)
 
     @property
     def error_reduction(self) -> float:
@@ -530,7 +560,7 @@ def evaluate_split(
             result.extra["n_test"] = len(test_set)
             if not test_set:
                 result.valid = False
-                result.reject_reason = "carried question: no new samples to retest it on"
+                result.reject_reason = "no samples left to test it on"
                 return result
             for s in test_set:
                 if s.pair not in branch_of:
@@ -571,8 +601,8 @@ def apply_split(
     tree: DecisionTree, chosen: SplitEval, *, version: str,
     provenance: Mapping[str, Any] | None = None,
 ) -> DecisionTree:
-    """The candidate tree: ``chosen`` applied to its leaf."""
-    return tree.split_leaf(
+    """The candidate tree: ``chosen`` applied to its leaf, and to those of ``chosen.also``."""
+    grown = tree.split_leaf(
         chosen.leaf_id,
         question=chosen.question,
         yes_label=chosen.yes_label,
@@ -589,6 +619,10 @@ def apply_split(
         },
         version=version,
     )
+    for other in chosen.also:
+        grown = apply_split(grown, other, version=version,
+                            provenance={**dict(provenance or {}), "written_for": chosen.leaf_id})
+    return grown
 
 
 def votes_from_decisions(

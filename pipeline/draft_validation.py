@@ -47,7 +47,7 @@ _DIAGNOSTICS = re.compile(
     r"dev_golden_\w+|(?:exp-)?\d{8}T\d{6}-[a-f\d]+)\b|(?:openai|anthropic|google)/[\w.-]+",
     re.IGNORECASE,
 )
-_NODE_REF = re.compile(r"\b(?:GA|MD)\.[\w.-]+")
+_NODE_REF = re.compile(r"\b(?:GA|MD|FD)\.[\w.-]+")
 _HEADER = re.compile(r"\A---\n(.*?)\n---(?:\n|\Z)", re.DOTALL)
 
 
@@ -150,13 +150,13 @@ def _manifest(base_dir: Path) -> list[dict]:
 def _check_new_node(key: str, node: _Node, old: dict[str, _Node], errors: set[str]) -> None:
     """Each area has its own growth contract in the drafting instructions."""
     m = node.meta
-    if m.get("area") == "MNIST_Digits":
+    # The original label inventories connect to both digit nodes. A graph grown
+    # from one task has no such nodes, so its rules link to the root.
+    root = old.get("MD.root")
+    task_only = (root is not None and root.meta.get("version") == "MNIST_Digits.v0.0"
+                 and all(name.startswith(("MD.root", "MD.boundary.", "MD.learned.")) for name in old))
+    if m.get("area") == "MNIST_Digits" and not (task_only and key.startswith("MD.learned.")):
         digits = re.fullmatch(r"MD\.boundary\.([0-9])_vs_([0-9])", key)
-        # The original label inventories connect to both digit nodes. A graph
-        # grown from one task has no such nodes, so the pair links to the root.
-        root = old.get("MD.root")
-        task_only = (root is not None and root.meta.get("version") == "MNIST_Digits.v0.0"
-                     and all(name == "MD.root" or name.startswith("MD.boundary.") for name in old))
         if (not digits or digits[1] == digits[2] or m.get("node_type") != "boundary"
                 or m.get("polarity") != "mixed"):
             errors.add("node_identity")
@@ -242,7 +242,7 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
             errors.add("hidden_comment")
         if _DIAGNOSTICS.search(text):
             errors.add("judge_metadata")
-        if m.get("id") != key or area not in {"Generative_AI", "MNIST_Digits"}:
+        if m.get("id") != key or area not in {"Generative_AI", "MNIST_Digits", "Flagged_Digits"}:
             errors.add("node_identity")
         if prior and any(m.get(k) != prior.meta.get(k) for k in ("id", "area", "version", "node_type", "parent")):
             errors.add("node_identity")
@@ -251,7 +251,8 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
             if before and after and before[1] != after[1]:
                 errors.add("metadata_changed")
         elif (root or not re.fullmatch(re.escape(area) + r"\.v\d+\.\d+", m.get("version", ""))
-              or (area == "Generative_AI" and (not key.startswith("GA.") or m.get("node_type") == "digit_class"))):
+              or (area == "Generative_AI" and (not key.startswith("GA.") or m.get("node_type") == "digit_class"))
+              or (area == "Flagged_Digits" and not key.startswith("FD."))):
             errors.add("node_identity")
         if not any(_DECISION.match(section) and section.partition("\n")[2].strip()
                    for section in re.split(r"(?m)(?=^#{1,6}\s)", node.body)):

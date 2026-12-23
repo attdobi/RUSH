@@ -224,58 +224,23 @@ DRAFTER_FEEDBACK_GUIDANCE = (
     "than these examples. A change is kept only if one of recall and false "
     "positive rate improves and the other gets worse by no more than its "
     "tolerance, never both worse than at the run's start, and more validation "
-    "images go wrong to right than right to wrong beyond chance. A question "
-    "that sends real photos to the generated side raises the false positive "
-    "rate and is rejected. So ask about evidence of HOW the image was made "
-    "(rendering, light and shadow physics, reflections, text, anatomy, "
-    "repeated textures, lens and sensor behaviour), not WHAT it shows: a "
-    "subject (an animal, a face, glasses) is not evidence unless the counts "
-    "show that subject is where the errors are. Never ask about the image "
-    "file: its size, width and height or aspect ratio, resolution, borders, "
-    "compression, file format or metadata. Those reflect how the data set "
-    "was collected and are rejected. "
+    "images go wrong to right than right to wrong beyond chance. With more "
+    "than two classes, both rates are averages over the classes. Ask about "
+    "what the image shows, never about the image file: its size, width and "
+    "height or aspect ratio, resolution, borders, compression, file format or "
+    "metadata. Those reflect how the data set was collected and are rejected. "
     "TRIED QUESTIONS. tried_questions lists every question this run has "
     "already measured, with its separation (the yes rate on the positive "
-    "class minus the yes rate on the others: near 0 means it does not "
-    "separate), router_agreement (the share of images on which the judges "
-    "gave the same answer: low means the judges cannot see the cue "
-    "reliably) and outcome. Do not propose a paraphrase of one, and learn "
-    "from them: prefer coarse cues that two cheap judges would answer alike. "
-    "CONTRAST. When examples come in pairs (contrast_pairs), each pair puts "
-    "an image of one class next to an image of the other class that the "
-    "current rules treat the same way. Ask what differs within the pairs."
-)
-
-# The same feedback for handwritten digits: there the cue IS what the image
-# shows (strokes), and the gate's rates are averages over the ten classes.
-DRAFTER_FEEDBACK_GUIDANCE_DIGITS = (
-    "HOW A QUESTION IS JUDGED. gate_context states the rule: the routers "
-    "answer your question on a fixed validation set you never see, larger "
-    "than these examples. A change is kept only if one of recall and false "
-    "positive rate (averaged over the classes) improves and the other gets "
-    "worse by no more than its tolerance, never both worse than at the run's "
-    "start, and more validation images go wrong to right than right to wrong "
-    "beyond chance. So ask about stroke shape and topology that splits the "
-    "classes mixed at this leaf (closed loops and how many, open tops or "
-    "bottoms, bars, stems, crossings, stroke ends), coarse enough that two "
-    "cheap judges would answer alike. "
-    "TRIED QUESTIONS. tried_questions lists every question this run has "
-    "already measured, with separation (the yes rate on the digit named in "
-    "separation_class minus the yes rate on the other digits, for the digit "
-    "the question splits off best; near 0 means it splits nothing), "
-    "router_agreement (the share of images on which the judges gave the same "
-    "answer: low means the judges cannot see the cue reliably) and outcome. "
-    "Do not propose a paraphrase of one, and learn from them. "
+    "class, or on the class named in separation_class, minus the yes rate on "
+    "the others: near 0 means it does not separate), router_agreement (the "
+    "share of images on which the judges gave the same answer: low means the "
+    "judges cannot see the cue reliably) and outcome. Do not propose a "
+    "paraphrase of one, and learn from them: prefer coarse cues that cheap "
+    "judges would answer alike. "
     "CONTRAST. When examples come in pairs (contrast_pairs), each pair puts "
     "an image the leaf labels wrongly next to an image of another class that "
     "the current rules treat the same way. Ask what differs within the pairs."
 )
-
-
-def feedback_guidance(area: str) -> str:
-    """The feedback guidance for an area (digits get their own)."""
-    return (DRAFTER_FEEDBACK_GUIDANCE_DIGITS if area == "MNIST_Digits"
-            else DRAFTER_FEEDBACK_GUIDANCE)
 
 
 QUESTION_BANK_GUIDANCE = (
@@ -296,9 +261,7 @@ __all__ = [
     "DEFAULT_SCREEN_MIN_YES",
     "DEFAULT_TRIED_LIMIT",
     "DRAFTER_FEEDBACK_GUIDANCE",
-    "DRAFTER_FEEDBACK_GUIDANCE_DIGITS",
     "QUESTION_BANK_GUIDANCE",
-    "feedback_guidance",
     "HIT_MIN_AGREEMENT",
     "HIT_MIN_SEPARATION",
     "candidate_quality",

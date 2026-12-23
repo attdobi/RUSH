@@ -2185,20 +2185,43 @@ def test_drafter_screen_message_is_a_json_packet_with_the_moved_images():
     assert "replaces your previous edit" in msg["instruction"]
 
 
+def test_a_failed_rule_is_described_on_images_its_writer_can_look_at():
+    screen = {**exp.screen_draft_rule(_screen_cmp(0.5, 0.7, 0.1, 0.2, 2, 2)), "gain": 1, "chance_p": .3}
+    message = lambda **more: json.loads(exp.rule_redraft_message(  # noqa: E731
+        screen, k=3, attempt=1, attempts=3, seen_ids={"g1", "b0", "elsewhere"}, **more))
+    seen = message(every_image_so_far=True, readings=3, broken=[{"image_id": "b0", "sme_truth": "gen_ai"}])
+    assert (seen["cycle_k"], seen["redraft_attempt"], seen["redraft_attempts"]) == (3, 2, 3)
+    result = seen["screen_result"]
+    # The counts are over every image. The names are not.
+    assert (result["flips_good"], result["flips_bad"], result["gain"]) == (2, 2, 1)
+    assert (result["good_ids"], result["bad_ids"]) == (["g1"], ["b0"])
+    assert [row["image_id"] for row in seen["broken_samples"]] == ["b0"]
+    for said in ("every training image so far", "asked 3 times", "more than chance explains",
+                 "replaces your last one", "Their pictures follow"):
+        assert said in seen["instruction"]
+    # It adds one rule and never edits another, so it is not asked to change a node.
+    assert "node" not in seen["instruction"] and "boundary" not in seen["instruction"]
+    one_step = message(every_image_so_far=False)
+    assert "this step's training images" in one_step["instruction"]
+    assert "asked" not in one_step["instruction"] and "broken_samples" not in one_step
+
+
 def test_drafter_edit_history_lists_failed_screens_with_training_numbers():
     screen = {"pass": False, "reason": "the edit changed no answer on its own training "
               "images", "recall_before": 0.4, "recall_after": 0.4, "fpr_before": 0.0,
               "fpr_after": 0.0, "flips_good": 0, "flips_bad": 0}
     cycles = [
         {"k": 1, "status": "skipped", "error": "drafter_error: x"},
-        {"k": 2, "status": "skipped",
-         "learned": [{"kind": "node", "change": "modified", "node_id": "GA.y"}],
-         "draft_screen": {"passed": False, "screens": [screen, screen]}},
+        {"k": 2, "status": "skipped", "draft_screen": {"passed": False, "screens": [
+            {**screen, "learned": [{"kind": "node", "change": "modified", "node_id": "GA.y"}]},
+            {**screen, "learned": [{"kind": "node", "change": "added", "node_id": "GA.z",
+                                    "title": "Hands", "rule": "Count the fingers."}]}]}},
     ]
     rows = exp.drafter_edit_history(cycles)
-    assert len(rows) == 1
-    assert rows[0]["outcome"] == "failed training screen"
-    assert rows[0]["measured_on"] == "training batch" and rows[0]["nodes"] == ["modified GA.y"]
+    assert [r["nodes"] for r in rows] == [["modified GA.y"], ["added GA.z (Hands)"]]
+    assert "rules" not in rows[0] and rows[1]["rules"] == ["Count the fingers."]
+    assert {r["outcome"] for r in rows} == {"failed training screen"}
+    assert {r["measured_on"] for r in rows} == {"training images"}
 
 
 def test_drafter_funnel_sorts_cycles_by_where_they_stopped():
@@ -2299,7 +2322,7 @@ def test_funnel_and_edit_history_show_stacked_cycles_and_the_stack_gate():
     assert [r["outcome"] for r in rows] == [
         "stacked; the stack was rejected at cycle 2", "rejected",
         "stacked, waiting for the gate"]
-    assert rows[0]["measured_on"] == "training batch" and rows[0]["flips_good"] == 2
+    assert rows[0]["measured_on"] == "training images" and rows[0]["flips_good"] == 2
     assert rows[0]["nodes"] == ["modified n1 (Hands)"]
     assert rows[1]["gated_together_with_cycles"] == [1]
     assert "gated_together_with_cycles" not in rows[2]

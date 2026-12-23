@@ -4,11 +4,52 @@
 
 **[Results report for 20 to 22 December](docs/RESULTS-2026-12-22.md)** · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Standard growth protocol and diagram](docs/standard-growth.md) · [Round-one run log](EXPERIMENTS-AND-LEARNINGS.md) · [Handoff](HANDOFF.md)
 
+## Baseline on 1,000 images · 22 December 2026
+
+**The simple question alone, on 1,000 fresh validation images per dataset.** The three judges answered it twice, the two Decisions models once. This is the score a graph or a tree has to beat, for the same reader. Study `study-20261222T184124-daeee0`, on the site under Run, "Agreed studies". Cost $3.29.
+
+| Reader | Photos right, of 1,000 | AI images caught | Real photos flagged | Digits right, of 1,000 |
+|---|---:|---:|---:|---:|
+| Haiku 5.5 | 950, then 952 | 97.6% | 7.6% | 863, then 866 |
+| Majority of the three judges | 947, then 948 | 93.8% | 4.4% | 955, then 959 |
+| GPT-6 Luna | 886, then 867 | 81.4%, then 77.6% | 4.2% | 965, then 970 |
+| Gemini Decision 2 | 879 | 80.6% | 4.8% | 945 |
+| Gemini 3.5 Flash-Lite | 853, then 863 | 83.8% | 12.8% | 949, then 952 |
+| Luna through the Decisions API | 854 | 71.2% | 0.4% | 866 |
+
+Single rates are from the first reading.
+
+- **Answers move by chance.** Luna changed 73 of its 1,000 photo answers when it was asked again, 27 for the better and 46 for the worse. All of the imbalance was on AI images. The changes came in clusters: some requests of ten images had several, most had none or one. The final test of the growth studies is built around this ([how the winner is decided](docs/graph-vs-tree-rule.md)).
+- **There is something to learn for Luna.** It got 87 photos wrong both times, 72 of them AI images it missed. The three-judge majority got 40 wrong both times.
+- **Two photos have no Gemini answer.** Google refuses them. They count as wrong for Gemini.
+
+- **The Decisions models read the digits with other words,** "Which handwritten digit, 0 to 9, does the image show?". The digits study asks them again with the judges' question, on the same 1,000 digits.
+
+These are validation images, so later runs will choose rules on them. They are not a final test.
+
+## The two growth studies · agreed on 22 December 2026, not run yet
+
+**AI photos and digits are separate studies,** each with its own result and next step. Each grows one graph and one tree from the simple question, with the same loop, and ends with 1,000 images that no step has used. [How the winner is decided](docs/graph-vs-tree-rule.md) was written before either ran.
+
+| | AI photos, `genai-growth` | Digits, `mnist-growth` |
+| --- | --- | --- |
+| Who learns | GPT-6 Luna | Claude Haiku 5.5 |
+| Right with the simple question, of 1,000 validation images | 886 | 863 |
+| Best model with the simple question | Haiku, 950 | Luna, 965 |
+
+## Question format check · 22 December 2026
+
+**A judge needs the same request for a tree's question as for a policy.** With one digit per request and a bare question, Luna said yes to 8 of 100 digits where the answer was no. With ten digits per request and the judges' instructions it said yes to none of them. On photos, two made-up questions about visible faults were answered yes on 8% and 10% of real photos, so a photo question needs care. Trees read by a judge now send ten images per request (`--question-shape judge`, [`question_shape_check.py`](scripts/question_shape_check.py)). Cost $0.43. These were training images.
+
+## Hidden-rule test · stopped on 22 December 2026
+
+**Dropped by the project owner, and nothing from it is used.** Digits were labeled by a rule the judges were not told, and the starting question was "Should this handwritten digit be flagged?". That is not one of our tasks. Study `study-20261222T212455-a7f6e9`, $4.03. Its two trees kept nothing because of the request format above and a training check that was too strict on few images. That says nothing about trees. [Details](docs/graph-vs-tree-rule.md#the-hidden-rule-test).
+
 ## MNIST tree status · 22 December 2026
 
 [Tree growth now supports a direct ten-way root](docs/standard-growth.md#mnist-tree-growth). Each of the ten answers can acquire a yes/no refinement. A five-step offline rehearsal used the strict 200 training and 200 validation roles and zero benchmark items. A separate planted-error test learned a split below one digit and exercised the gate and rechecks. These checks establish that routing and learning work on synthetic answers. Neither measures model quality.
 
-The next measurement is a separate run per Decisions router, recording direct and retained correct counts, macro recall, macro FPR, undecided cases, accepted splits, calls, elapsed time and estimated spend. Keep the data roles and seed fixed across the two runs. Do not pool the results with the KG table below.
+The first paid measurement of a digit tree is the digits study above, with Haiku as the reader. Trees read by the two Decisions models come later, one run per model. Do not pool the results with the KG table below.
 
 ## What the last five-step graph studies found
 

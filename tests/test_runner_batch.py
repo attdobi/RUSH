@@ -284,4 +284,105 @@ def test_failed_batch_only_persists_local_parse_diagnostic(tmp_path):
     assert len(errors) == 2 and all(e["reason"] == "parse_failed" for e in errors)
     assert "private-text" not in json.dumps(errors)
     assert [e["record"]["batch_parse_failure"] for e in errors if "record" in e] == ["invalid_json"]
-    assert client.batch_calls == 1 and client.label_calls == 0
+    # Asked again as one group, never as single images.
+    assert client.batch_calls == 2 and client.label_calls == 0
+
+
+class PickyBatchClient(CountingBatchClient):
+    """Refuses every request that holds one certain image, as Gemini's filters do.
+
+    It is the third image of the first request. The client keeps what it was
+    asked and what each reply cost.
+    """
+
+    def __init__(self, model_id: str, *, refuses: bool = True) -> None:
+        super().__init__(model_id)
+        self.refuses, self.refused, self.asked, self.billed = refuses, None, [], 0.0
+
+    def _answer(self, requests: list[LabelRequest]) -> list[LabelResponse]:
+        from pipeline.providers.base import abstain_response
+
+        ids = [r.image_id for r in requests]
+        if self.refuses and not self.asked:
+            self.refused = ids[2]
+        self.asked.append(ids)
+        if self.refused in ids:
+            out = [abstain_response(
+                image_id=i, model_id=self.model_id, latency_ms=10, attempts=1, error="parse_failed",
+                raw_payload={"batch_parse_failure": "blocked", "block_reason": "PROHIBITED_CONTENT",
+                             "request_image_count": len(ids)},
+                usage={"cost_usd": 0.001, "input_tokens": 27, "output_tokens": 0}) for i in ids]
+        else:
+            out = [self._response_for(r) for r in requests]
+            for row in out:
+                row.cost_usd, row.input_tokens, row.output_tokens = 0.01, 1500, 40
+                row.raw_provider_payload["request_image_count"] = len(ids)
+        self.billed += sum(row.cost_usd for row in out)
+        return out
+
+    def label(self, request: LabelRequest) -> LabelResponse:
+        return self._answer([request])[0]
+
+    def batch_label(self, requests: list[LabelRequest]) -> list[LabelResponse]:
+        return self._answer(requests)
+
+
+def _label_seven(tmp_path, client):
+    summary = run_labeling(models=[client.model_id], split="dev_golden", samples=SAMPLES,
+                           runs_root=tmp_path, client_factory=lambda spec: client,
+                           concurrency=1, batch_size=7, dry_run=False)
+    votes = {r["image_id"]: r["label"] for r in _read_jsonl(summary.paths.label_votes)}
+    errors = _read_jsonl(summary.paths.errors) if summary.paths.errors.exists() else []
+    return summary, votes, errors
+
+
+def test_a_refused_image_does_not_take_its_neighbors_with_it(tmp_path):
+    client = PickyBatchClient("google/gemini-3.5-flash-lite")
+    summary, votes, errors = _label_seven(tmp_path, client)
+    everyone = client.asked[0]
+    # The same request would be refused again. So it goes in halves until the
+    # refused image is alone.
+    assert [len(ids) for ids in client.asked] == [7, 3, 1, 2, 1, 1, 4]
+    assert set(votes) == set(everyone) - {client.refused}
+    assert summary.completed_calls == 6 and summary.errored_calls == 1
+    assert [e["image_id"] for e in errors] == [client.refused]
+    assert errors[0]["record"]["batch_parse_failure"] == "blocked"
+    assert errors[0]["record"]["block_reason"] == "PROHIBITED_CONTENT"
+    # Every reply was billed, also the refused ones.
+    assert summary.total_cost_usd == pytest.approx(client.billed)
+    audit = json.loads(summary.paths.manifest.read_text())["cost"]["per_model"][client.model_id]
+    assert audit["request_size_histogram"] == {"7": 1, "3": 1, "1": 3, "2": 1, "4": 1}
+
+
+def test_answers_already_given_stand_when_a_group_is_asked_again(tmp_path):
+    class Forgetful(PickyBatchClient):
+        def _answer(self, requests):
+            rows = super()._answer(requests)
+            first = len(self.asked) == 1
+            for row in rows:
+                row.label = "gen_ai" if first else "not_gen_ai"
+            if first:
+                rows[4].label, rows[4].error = "abstain", "batch_id_mismatch"
+            return rows
+
+    client = Forgetful("openai/gpt-6-luna-low", refuses=False)
+    summary, votes, errors = _label_seven(tmp_path, client)
+    first, second = client.asked
+    assert first == second and len(votes) == 7 and not errors
+    assert [image for image, label in votes.items() if label == "not_gen_ai"] == [first[4]]
+    assert summary.total_cost_usd == pytest.approx(client.billed) == pytest.approx(0.14)
+
+
+def test_a_second_ask_that_fails_keeps_the_first_reply(tmp_path):
+    class Fragile(PickyBatchClient):
+        def _answer(self, requests):
+            if self.asked:
+                raise RuntimeError("provider went away")
+            rows = super()._answer(requests)
+            rows[0].label, rows[0].error = "abstain", "invalid_batch_label"
+            return rows
+
+    client = Fragile("openai/gpt-6-luna-low", refuses=False)
+    _, votes, errors = _label_seven(tmp_path, client)
+    assert len(votes) == 6 and [e["image_id"] for e in errors] == [client.asked[0][0]]
+    assert errors[0]["attempts"] == 2

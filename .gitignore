@@ -60,6 +60,8 @@ tests/detail-*.png
 # Local experiment traces, images and per-item scores.
 data/experiments/
 data/zero-shot/
+data/studies/
+data/final-readings/
 data/tree-experiments/
 data/tree-forests/
 data/kg-subgraph/

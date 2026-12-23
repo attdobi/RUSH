@@ -215,13 +215,13 @@ async function checkDataset(page, demo, label, other, source) {
     page.setDefaultTimeout(15000);
     page.on('pageerror', err => errors.push(err.message));
     // The prototype's address still opens the sandbox.
-    await page.goto(origin + '/web/?demo=genai#prompt-lab');
+    await page.goto(origin + '/web/?archive=1&demo=genai#prompt-lab');
     await checkDataset(page, 'genai', 'Camera photo', 'AI-generated', 'GA.boundary.photo_editing');
-    await page.goto(origin + '/web/?demo=mnist#lab-sandbox');
+    await page.goto(origin + '/web/?archive=1&demo=mnist#lab-sandbox');
     await checkDataset(page, 'mnist', 'Digit 4', 'Digit 9', 'MD.digit.4');
 
     // Hold back one graph response while the reader switches to another version. The late one must not be drawn.
-    await page.goto(origin + '/web/?demo=genai#lab');
+    await page.goto(origin + '/web/?archive=1&demo=genai#lab');
     await page.locator('#policyGraphSvg g.policy-node').first().waitFor();
     let resume;
     const pause = new Promise(done => { resume = done; });

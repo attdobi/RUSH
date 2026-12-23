@@ -1224,7 +1224,7 @@
       ? `${mouse ? 'Double-click' : 'Tap the + badge'} to open ${plural(hidden, 'more connection')}`
       : folds ? `${mouse ? 'Double-click' : 'Double-tap'} to fold its connections away` : '';
     const type = String(raw.node_type || G.kindLabel(node.kind)).replace(/_/g, ' ');
-    return `<p class="pgx-card-kicker"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${G.shapePath(node.kind, 7)}"/></svg><span>${esc(type)}${raw.polarity ? ` · ${esc(raw.polarity)}` : ''}</span>${node.isNew && g.model.baseline ? `<b>New since ${esc(g.model.baseline)}</b>` : ''}</p>
+    return `<p class="pgx-card-kicker"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${G.shapePath(node.kind, 7)}"/></svg><span>${esc(type)}${raw.polarity ? ` · ${esc(raw.polarity)}` : ''}</span>${node.isNew && g.model.baseline ? '<b>Newest change</b>' : ''}</p>
       <p class="pgx-card-title">${esc(node.title)}</p>
       <p class="pgx-card-id">${esc(id)}</p>
       ${factRows([

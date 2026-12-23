@@ -4,6 +4,7 @@
   const host = document.getElementById('studyResults');
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai','mnist'].includes(demo)) return;
+  if (window.rushActiveDemo().task) return; // The published studies read digits.
   const digits = demo === 'mnist';
   const src = new URL(document.currentScript.src);
   const file = name => new URL(name + '.json' + src.search, src).href;
@@ -109,37 +110,44 @@
     </details>`;
   }
 
-  function otherStudies(trees, prompts) {
+  function treeStudy(trees) {
     const [luna,gemini]=trees.studies.find(s=>s.area==='Generative_AI' && s.n===200).runs;
     check(luna.model==='decisions/gpt-6-luna' && gemini.model==='decisions/gemini-decision-2' &&
       [luna,gemini].every(r=>valid(r.direct.correct) && valid(r.final.correct) && r.direct.correct>r.final.correct) &&
       gemini.nodes.length===1);
+    return `<div class="sr-more">
+      <div><h3>Direct questions beat both trees</h3>
+        <p>On the Decisions API, Luna got <b>${luna.direct.correct}/200</b> right directly and ${luna.final.correct} with the tree. Gemini got <b>${gemini.direct.correct}</b> directly and ${gemini.final.correct} with a tree that kept no split.</p>
+        ${link('policy-tree','Explore the tree')}</div>
+    </div>`;
+  }
+
+  // This compared two prompts for the hand-written graph, so it stands in the archive.
+  function promptStudy(prompts) {
     const byKey=key=>prompts.passes.find(p=>p.key===key);
     const detailed=byKey('standard'), short=byKey('compact_kg'), plain=byKey('plain');
     check(prompts.area==='Generative_AI' && prompts.n===200 &&
       [detailed,short,plain].every(row=>valid(row.caught) && valid(row.false_alarms) && row.unanswered===0) &&
       short.caught>detailed.caught && short.false_alarms>detailed.false_alarms);
     return `<div class="sr-more">
-      <div><h3>Direct questions beat both trees</h3>
-        <p>On the Decisions API, Luna got <b>${luna.direct.correct}/200</b> right directly and ${luna.final.correct} with the tree. Gemini got <b>${gemini.direct.correct}</b> directly and ${gemini.final.correct} with a tree that kept no split.</p>
-        ${link('policy-tree','Explore the tree')}</div>
       <div><h3>Shorter instructions helped Luna</h3>
-        <p>In an earlier standard API test, recall rose from <b>${detailed.caught}% to ${short.caught}%</b> with the same graph attached. False alarms rose from ${detailed.false_alarms} to ${short.false_alarms}. Asking without the graph caught ${plain.caught}%.</p>
+        <p>In a test on 200 images, recall rose from <b>${detailed.caught}% to ${short.caught}%</b> with the same hand-written graph attached. False alarms rose from ${detailed.false_alarms} to ${short.false_alarms}. Asking without the graph caught ${plain.caught}%.</p>
         ${link('lab-prompt','Inspect the prompts')}</div>
     </div>`;
   }
 
   function context() {
     return `<p class="sr-note">Three judges · 200 training images · 200 separate validation images. The protected benchmark stayed closed.</p>
-    <details><summary>Estimated spend · $51.52 of $60 across both datasets</summary>
+    <details><summary>Estimated spend up to these studies · $51.52 across both datasets</summary>
       <p>The final $4.60 covered both graph runs and the GenAI tree comparison. Earlier experiments accounted for $46.92.</p>
       <div class="sr-money"><span>GenAI graph <b>$1.89</b></span><span>GenAI trees <b>$1.60</b></span><span>MNIST graph <b>$1.11</b></span></div>
+      ${link('run-history','See what every run cost')}
     </details>
     <details><summary>What these scores measure</summary>
-      <p>Luna, Gemini 3.5 Flash-Lite and Haiku voted on each image. Drafts that reached validation had paired rechecks. Scores for the starting policy can vary between readings. The unchanged policy carries forward its initial score. The map shows the latest saved graph from an earlier run.</p>
+      <p>Luna, Gemini 3.5 Flash-Lite and Haiku voted on each image. Drafts that reached validation had paired rechecks. Scores for the starting policy can vary between readings. The unchanged policy carries forward its initial score.</p>
       ${digits?'<p>Recall and false positive rates are averages across the ten digits.</p>':''}
       <p>We replaced ${digits?52:3} earlier validation images used in prior training. Compare scores within each study. Repeated validation makes these findings exploratory.</p>
-      ${link('lab-graph','Explore the latest saved graph')}
+      ${link('lab-graph','Open the policy graph')}
     </details>`;
   }
 
@@ -154,12 +162,11 @@
       if (location.hash==='#evidenceReview') review.scrollIntoView({block:'start'});
     }).catch(()=>{review.textContent='Training feedback counts are unavailable.';});
     if (digits) return;
-    const extra=host.querySelector('#srExtra');
-    try {
-      extra.innerHTML=otherStudies(...await Promise.all([load('tree-study'),load('luna-audit')]));
-    } catch {
-      extra.textContent='Tree and prompt comparisons are unavailable.';
-    }
+    const fill=async (el,name,html,what)=>{
+      try { el.innerHTML=html(await load(name)); } catch { el.textContent=`The ${what} comparison is unavailable.`; }
+    };
+    await Promise.all([fill(host.querySelector('#srExtra'),'tree-study',treeStudy,'tree'),
+      fill(document.getElementById('archivedPrompts'),'luna-audit',promptStudy,'prompt')]);
   })().catch(()=>{
     host.textContent='The latest graph comparison is unavailable.';
   });

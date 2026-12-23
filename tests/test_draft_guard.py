@@ -79,10 +79,10 @@ def worker(tmp_path, monkeypatch, base):
     attempts = []
     requests = []
 
-    def read(*, sample_ids, label, models, live, **kwargs):
+    def read(*, sample_ids, label, models, live, run_id, **kwargs):
         assert not live
         requests.append(label)
-        folder = tmp_path / "data/runs" / f"pass{len(requests)}"
+        folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         correct = "screen" in label or "candidate" in label
         records = []

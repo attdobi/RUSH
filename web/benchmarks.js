@@ -1,7 +1,7 @@
 // Benchmarks tab: the archive of early runs that scored a benchmark. One row per run, with the
 // panel's macro F1 under the starting and the final policy on that run's own benchmark images.
-// The image set changed between runs, so a row compares with itself only. The studies on the
-// Findings page came later, report recall and FPR on validation, and are not listed here.
+// The image set changed between runs, so a row compares with itself only. Runs that scored no
+// benchmark, the later studies among them, are listed on the Run page instead (study-runs.js).
 // Data: GET /api/experiments. Dry runs are excluded.
 (() => {
   const $ = (sel) => document.querySelector(sel);
@@ -130,22 +130,18 @@
     const area = activeArea();
     const nameRuns = window.rushRunPicker?.nameRuns || ((list) => list);
     const runs = nameRuns(payload?.experiments || [])
-      .filter((e) => e.area === area && !e.dry_run)
+      .filter((e) => e.area === area && !e.dry_run && (hasScore(e.benchmark) || hasScore(e.holdout)))
       .map(window.rushRunPicker?.settle || ((e) => e))
       .filter(window.rushRunPicker?.shown || (() => true));
-    // Only runs that scored the benchmark have numbers to compare; when none did, the score
-    // columns go and one sentence says why.
-    const scored = runs.filter((e) => hasScore(e.benchmark) || hasScore(e.holdout)).length;
     const locked = runs.some((e) => hasScore(e.holdout));
     if (statusLine) {
       statusLine.textContent = runs.length
-        ? `Archive · ${dateRange(runs)} · ${runs.length} run${runs.length === 1 ? '' : 's'}, ${scored || 'none'} with a benchmark score`
-        : 'No runs yet';
+        ? `Archive · ${dateRange(runs)} · ${runs.length} run${runs.length === 1 ? '' : 's'}` : '';
     }
     if (!runs.length) {
-      host.innerHTML = emptyState(ICON.runs, 'No runs for this dataset yet',
-        'Select Benchmark readout on the run form to compare results here.',
-        '<a class="ui-btn ui-btn--primary" href="#loop">Open the Run page</a>');
+      host.innerHTML = emptyState(ICON.runs, 'No run scored a benchmark on this dataset',
+        'Later studies use validation images and fresh final images instead.',
+        '<a class="ui-btn ui-btn--primary" href="#findings">Open Findings</a>');
       return;
     }
     // The optimized policy IS the run's product for downstream consumers:
@@ -157,7 +153,7 @@
       if (!version) return '';
       const base = `/api/policy/render?area=${encodeURIComponent(e.area)}&version=${encodeURIComponent(version)}`;
       return `<span class="result-policy-links"><a href="${base}&render=full" target="_blank" rel="noopener"
-           title="View the final policy bundle — the optimized prompt this run produced">View ↗</a>
+           title="View the final policy bundle — what the judges read at the end of this run">View ↗</a>
         <a href="${base}&render=full" download="${esc(e.area)}-${esc(version)}-policy.md"
            title="Download the final policy bundle as one markdown file">Download</a>
         <a href="${base}&render=compressed" target="_blank" rel="noopener"
@@ -186,10 +182,10 @@
         ? `<span title="${esc(judgeList)}">${esc((e.judge_models || []).length)} judges</span> <span class="hint" title="labeled under the compressed policy render: ${esc(compressed.map(modelName).join(', '))}">· ${compressed.length} compressed</span>`
         : `<span title="${esc(judgeList)}">${esc((e.judge_models || []).length)} judges</span>`;
       const done = e.cycles_done ?? 0;
-      return `<tr class="result-entry ${e.benchmark ? '' : 'benchmarks-row--none'}">
+      return `<tr class="result-entry">
         <td data-field="Run" data-col="run" class="benchmarks-run-cell"><span class="benchmarks-run"><strong>${esc(runName(e))}</strong></span>${corruptChip(e)}<span class="hint">${esc(started)}</span></td>
         <td data-field="Status" data-col="status">${statusChip(e.status)}<span class="hint">${(e.accepted ?? 0) ? `kept an edit in ${esc(e.accepted)} of ${esc(done)} iteration${done === 1 ? '' : 's'}` : `kept no edit in ${esc(done)} iteration${done === 1 ? '' : 's'}`}</span></td>
-        <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(e.base_version)} ${ARROW} ${e.current_version ? `<strong>${esc(e.current_version)}</strong>` : '<span class="result-none">—</span>'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
+        <td data-field="Policy" data-col="policy"><span class="benchmarks-policy">${esc(window.rushStartName(e.base_version))}${e.accepted ? ` ${ARROW} <strong>${esc(e.accepted)} edit${e.accepted === 1 ? '' : 's'} later</strong>` : ', unchanged'}</span>${policyArtifactLinks(e)}<span class="hint">${judgesCell}</span></td>
         <td data-field="Gate" data-col="gate">${gate}</td>
         <td data-field="Settings" data-col="setup"><details class="benchmarks-setup"><summary>Settings</summary>
           <dl class="result-facts">
@@ -199,13 +195,12 @@
             ${fact('Iterations', esc(e.k_max ?? '—'))}${fact('Training batch', esc(e.batch_n ?? '—'))}${fact('Validation images', esc(e.test_n ?? '—'))}${fact('Seed', esc(e.seed ?? '—'))}
           </dl>
         </details></td>
-        ${scored ? `<td data-field="Benchmark F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
-        ${locked ? `<td data-field="Locked benchmark F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>` : ''}` : ''}
+        <td data-field="Benchmark F1" data-col="benchmark"${hasScore(e.benchmark) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.benchmark)}</td>
+        ${locked ? `<td data-field="Locked benchmark F1" data-col="holdout"${hasScore(e.holdout) ? '' : ' class="benchmarks-score--none"'}>${readoutCell(e.holdout)}</td>` : ''}
         <td data-field="Cost" data-col="cost">${fmtUsd(e.cost_usd_total)}</td>
       </tr>`;
     }).join('');
-    const note = scored ? '' : `<p class="benchmarks-note">None of these runs scored benchmark images.</p>`;
-    host.innerHTML = `${note}<div class="benchmarks-table-scroll">
+    host.innerHTML = `<div class="benchmarks-table-scroll">
       <table class="benchmarks-table" aria-label="Benchmark results by run">
         <thead><tr>
           <th scope="col">Run</th>
@@ -213,8 +208,8 @@
           <th scope="col">Policy</th>
           <th scope="col" title="Gate mode (and the gate agent's persona when one reviews)">Gate</th>
           <th scope="col" title="Open to see how the run was set up">Settings</th>
-          ${scored ? `<th scope="col" title="The panel's macro F1 under the starting and the final policy. Both scores in a row use the same images. Other rows can use a different set.">Benchmark F1</th>
-          ${locked ? '<th scope="col" title="The same scores on the locked benchmark, for runs that scored it">Locked benchmark F1</th>' : ''}` : ''}
+          <th scope="col" title="The panel's macro F1 under the starting and the final policy. Both scores in a row use the same images. Other rows can use a different set.">Benchmark F1</th>
+          ${locked ? '<th scope="col" title="The same scores on the locked benchmark, for runs that scored it">Locked benchmark F1</th>' : ''}
           <th scope="col" data-col="cost">Cost</th>
         </tr></thead>
         <tbody>${rows}</tbody>

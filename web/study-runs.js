@@ -6,7 +6,7 @@
   const host = document.getElementById('allRuns');
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai', 'mnist'].includes(demo)) return;
-  const area = demo === 'mnist' ? 'MNIST_Digits' : 'Generative_AI';
+  const area = window.rushActiveDemo().policyGraph.area;
   const src = new URL(document.currentScript.src);
   const published = fetch(new URL('study-runs.json' + src.search, src), { mode: 'same-origin' })
     .then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -19,13 +19,14 @@
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const picker = () => window.rushRunPicker;
+  const from = (version) => `starting from ${window.rushStartName(version)}`;
   let studies = [], treeStudies = [], archived = [], archivedTrees = [], agreedStudies = [], rehearsals = [], all = false, ready = false;
 
   function studyRow(run) {
     const stopped = run.status === 'stopped';
     const steps = stopped ? `Stopped after ${run.steps} of ${plural(run.planned_steps, 'step')}` : plural(run.steps, 'step');
-    const setup = run.steps ? `${steps}, ${run.train_batch} training images each, from ${run.start}`
-      : `Stopped before training, from ${run.start}`;
+    const setup = run.steps ? `${steps}, ${run.train_batch} training images each, ${from(run.start)}`
+      : `Stopped before training, ${from(run.start)}`;
     return {
       id: run.experiment_id, name: `Run #${run.run_number}`, started: run.started_at, cost: run.spend.total_usd,
       setup,
@@ -35,13 +36,16 @@
       link: run.section ? `<a href="${esc(run.section)}">See this study →</a>` : ''
     };
   }
+  // How far a run got. A tree run's status also says what stopped it, such as "stopped_budget".
+  const running = (e) => ['running', 'open'].includes(e.status);
+  const progress = (e, done) => (running(e) ? `Still running, ${done} so far` : /^(stopped|failed)/.test(e.status) ? `Stopped after ${done}` : done);
   function archivedRow(e) {
     const steps = e.cycles_done ?? 0;
     return {
       id: e.experiment_id, name: picker()?.runName?.(e) || `Run #${e.run_number}`, started: e.started_at, cost: e.cost_usd_total,
-      setup: e.k_max === 0 ? `Starting policy only, ${e.base_version}`
-        : `${e.status === 'stopped' ? 'Stopped after ' : ''}${plural(steps, 'step')}, ${e.batch_n ?? '—'} training images each, from ${e.base_version}`,
-      result: '', kept: e.accepted ?? 0, trained: e.k_max !== 0, spend: null, record: '/api/experiments/',
+      setup: e.k_max === 0 ? `Read ${window.rushStartName(e.base_version)}, tried to learn nothing`
+        : `${progress(e, plural(steps, 'step'))}, ${e.batch_n ?? '—'} training images each, ${from(e.base_version)}`,
+      result: '', kept: e.accepted ?? 0, trained: e.k_max !== 0 && !running(e), spend: null, record: '/api/experiments/',
       link: `<button type="button" class="ui-btn" data-open-run="${esc(e.experiment_id)}">Open the full record</button>`
     };
   }
@@ -59,16 +63,16 @@
     const rounds = e.cycles_done ?? e.k_max;
     return {
       id, name: forest ? 'Tree forest' : 'Tree run', started: e.started_at, cost: e.cost_usd_total,
-      setup: forest ? `${plural(e.n_trees, 'tree')} grown apart, then merged`
-        : `${plural(rounds ?? 0, 'round')}${e.batch_n ? `, ${e.batch_n} training images each` : ''}`,
-      result: '', kept: e.n_accepted ?? 0, trained: !forest, keptWord: 'split', spend: null,
+      setup: forest ? `${running(e) ? 'Still running, ' : ''}${plural(e.n_trees, 'tree')} grown apart, then merged`
+        : `${progress(e, plural(rounds ?? 0, 'round'))}${e.batch_n ? `, ${e.batch_n} training images each` : ''}`,
+      result: '', kept: e.n_accepted ?? 0, trained: !forest && !running(e), keptWord: 'split', spend: null,
       record: `/api/tree-${forest ? 'forests' : 'experiments'}/`,
-      link: `<a href="?demo=${demo}&amp;tree=${encodeURIComponent(id)}#policy-tree">Open in the tree view →</a>`
+      link: `<a href="?${esc(window.rushAreaQuery(area))}&amp;tree=${encodeURIComponent(id)}#policy-tree">Open in the tree view →</a>`
     };
   }
   // A study reads both datasets. Each list shows the part that belongs to it.
   function agreedStudyRow(record) {
-    const steps = record.steps.filter((s) => s.area === area && s.records.length);
+    const steps = record.steps.filter((s) => s.area === area).flatMap((s) => [s, ...(s.earlier_tries || [])]).filter((s) => s.records.length);
     if (!steps.length) return null;
     const last = { running: 'Still running', stopped: 'Stopped early' }[record.status] || '';
     return {
@@ -95,23 +99,35 @@
     const fresh = (e) => !known.has(e.experiment_id || e.forest_id);
     const rows = [...agreed, ...studies.map(studyRow), ...treeStudies.map(treeStudyRow),
       ...archived.filter(fresh).map(archivedRow), ...archivedTrees.filter(fresh).map(archivedTreeRow)]
+      .filter((r) => window.rushIsArchived(r.id) === window.rushArchive)
       .sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
-    if (!rows.length) { host.hidden = true; return; }
+    const older = window.rushArchive ? '' : ` Runs from before December 22 are in the <a href="${esc(window.rushScopeUrl(true, '#archive'))}">Archive</a>.`;
+    if (!rows.length && window.rushArchive) { host.hidden = true; return; }
     const open = new Set([...host.querySelectorAll('.run-row[open]')].map((el) => el.dataset.run));
     const shown = all ? rows : rows.slice(0, SHORT);
     const spent = rows.reduce((sum, r) => sum + (r.cost || 0), 0);
-    const first = [...studies, ...treeStudies].map((r) => r.started_at).sort()[0];
-    const later = [...studies.map((r) => r.spend), ...treeStudies.flatMap((s) => s.runs.map((r) => r.spend))];
     const dry = rehearsals.length
       ? ` Runs ${rehearsals.slice(0, -1).join(', ')} and ${rehearsals.at(-1)} were rehearsals with simulated answers and cost nothing.` : '';
     host.innerHTML = `<header><h3>Every run</h3>
-        <p>${rows.length} runs, ${window.rushSpend.money(spent)} in total. Open a run to see what each model and agent cost.${all ? dry : ''}</p></header>
+        <p>${rows.length ? `${plural(rows.length, 'run')}, ${window.rushSpend.money(spent)} in total. Open a run to see what each model and agent cost.` : 'No run on this dataset yet.'}${all ? dry : ''}${older}</p></header>
       <div class="run-rows">${shown.map(rowHtml).join('')}</div>
-      ${rows.length > SHORT ? `<button type="button" class="ui-btn run-rows-more" aria-expanded="${all}">${all ? 'Show the newest runs only' : `Show all ${rows.length} runs`}</button>` : ''}
-      ${later.length ? `<details class="run-total"><summary>Spending since ${esc(day(first))}, by agent and model</summary>${
-        window.rushSpend.html(later, { title: 'Runs and tree studies' })}</details>` : ''}`;
+      ${rows.length > SHORT ? `<button type="button" class="ui-btn run-rows-more" aria-expanded="${all}">${all ? 'Show the newest runs only' : `Show all ${rows.length} runs`}</button>` : ''}`;
     host.hidden = false;
     for (const el of host.querySelectorAll('.run-row')) if (open.has(el.dataset.run)) el.open = true;
+  }
+
+  // The run pickers list full records. This says where to find the runs that published totals only.
+  function sayElsewhere(numbers) {
+    const parts = [];
+    for (const n of numbers.sort((a, b) => a - b)) {
+      if (parts.at(-1)?.at(-1) === n - 1) parts.at(-1).push(n);
+      else parts.push([n]);
+    }
+    const words = parts.flatMap((run) => (run.length > 2 ? [`${run[0]} to ${run.at(-1)}`] : run));
+    for (const el of document.querySelectorAll('[data-runs-elsewhere]')) {
+      el.hidden = !words.length;
+      if (words.length) el.innerHTML = `${numbers.length > 1 ? 'Runs' : 'Run'} ${[words.slice(0, -1).join(', '), words.at(-1)].filter(Boolean).join(' and ')} published totals only. <a href="#allRuns">See every run →</a>`;
+    }
   }
 
   // The archived runs hold their spending in the run record, so it is read when a row opens.
@@ -159,6 +175,8 @@
     rp?.nameRuns?.(graphs?.experiments || []);
     archived = (graphs?.experiments || []).filter((e) => e.area === area && !e.dry_run)
       .map(rp?.settle || ((e) => e)).filter(rp?.shown || (() => true));
+    const full = new Set((graphs?.experiments || []).map((e) => e.experiment_id));
+    if (graphs && window.rushArchive) sayElsewhere(studies.filter((r) => !full.has(r.experiment_id)).map((r) => r.run_number));
     archivedTrees = [...(trees?.experiments || []).filter((e) => !e.dry_run && !e.simulated),
       ...(forests?.forests || []).filter((e) => e.live)];
     render();

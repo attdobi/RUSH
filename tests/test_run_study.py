@@ -1,10 +1,18 @@
-"""One study is several ordinary runs under one cap and one record."""
+"""One study is several ordinary runs under one limit and one record."""
+from datetime import date, datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
+import shutil
+import sys
+import time
 
 import pytest
 
-from pipeline.experiment.spend import Spend
+from pipeline.experiment import daily_limit, judge_pass
+from pipeline.experiment.spend import Spend, direct_runs, spent_since
+from pipeline.experiment.verdict import rate_range
+from pipeline.providers import kg_label
 from pipeline.web.study import PANEL
 from scripts import run_study
 
@@ -13,7 +21,8 @@ AREA = "MNIST_Digits"
 
 def _plan(folder: Path, root: Path) -> None:
     folder.mkdir()
-    rows = [dict(sample_id=f"s{i}", repo_rel_path=f"s{i}.png") for i in range(3)]
+    rows = [dict(sample_id=f"s{i}", repo_rel_path=f"s{i}.png", label=str(i),
+                 truth_tier="gold_candidate") for i in range(3)]
     for row in rows:
         (root / row["repo_rel_path"]).write_bytes(b"x")
     (folder / "m.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
@@ -23,58 +32,92 @@ def _plan(folder: Path, root: Path) -> None:
         "gate_ids": ["s1"], "validation_ids": ["s2"], "fingerprint": None}))
 
 
+def _spent(usd):
+    spend = Spend()
+    spend.add(step=0, stage="start", role="judge", model_id=PANEL[0], cost_usd=usd)
+    return spend
+
+
 def _metrics(accuracy, recall, fpr):
     return dict(accuracy=accuracy, n=10, macro_recall=recall, macro_fpr=fpr)
 
 
-@pytest.fixture
-def runner(tmp_path, monkeypatch):
+def _stand_in(job, root):
     """Children are replaced by the records they would leave behind."""
-    monkeypatch.setattr(run_study, "ROOT", tmp_path)
-    monkeypatch.setenv("RUSH_CODE_COMMIT", "abc1234")
-    monkeypatch.setattr(run_study.signal, "signal", lambda *_: None)
-    _plan(tmp_path / "plans", tmp_path)
-    study = dict(id="x", title="X", asks="?", cap_usd=4.0, steps=[
-        dict(kind="graph", area=AREA, plan="p.json", title="judges", options=["--k-max", "0"]),
-        dict(kind="direct", area=AREA, plan="p.json", title="decisions")])
-    job = run_study.Runner(study, plans=tmp_path / "plans", live=True)
-    job.commands, job.codes, job.graph_cost = [], [0, 0], 2.5
+    job.commands, job.codes, job.graph_cost, job.today = [], [0, 0], 2.5, 0.0
+    # What the study itself cost is part of the day.
+    job._spent_today = lambda: job.today + job.state["cost_usd_total"]
 
     def call(argv):
         job.commands.append(argv)
+        no = sum(1 for _ in root.glob("data/*/*/"))
         if argv[2].endswith("run_experiment.py"):
+            key = argv[argv.index("--experiment-id") + 1]
             spend = Spend()
             spend.add(step=0, stage="start", role="judge", model_id=PANEL[0], cost_usd=job.graph_cost)
-            panel = dict(n=10, correct=9, recall=.9, fpr=.01)
+            panel = dict(n=10, correct=9, undecided=1, recall=.9, fpr=.01)
             metrics = {PANEL[0]: _metrics(.8, .8, .02), "system": _metrics(1, 1, 0)}
-            path = tmp_path / "data/experiments/exp-20261222T000000-abcdef/experiment.json"
+            path = root / "data/experiments" / key / "experiment.json"
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(dict(
-                area=AREA, cost_usd_total=job.graph_cost, spend=spend.block(job.graph_cost),
+                area=AREA, status="completed", cost_usd_total=job.graph_cost, spend=spend.block(job.graph_cost),
                 cycles=[dict(metrics=dict(test=metrics), validation_panel=panel,
                              start_readings=dict(readings=[dict(
                                  reading=2, metrics=metrics, validation_panel=panel,
                                  changed={PANEL[0]: 3, "system": 1})]))])))
-            return job.codes[0], json.dumps(dict(experiment_id="exp-20261222T000000-abcdef"))
+            return job.codes[0]
         for api in run_study.DECISIONS:
-            path = tmp_path / "data/zero-shot" / f"zs-{api[-1]}"
+            path = root / "data/zero-shot" / f"zs-{no}-{api[-1]}"
             path.mkdir(parents=True)
             (path / "calls.jsonl").write_text(json.dumps(
-                dict(api=api, input_tokens=100, cached_tokens=None, cost_usd=.1)) + "\n")
+                dict(api=api, image_id="s1", truth="1", input_tokens=100, cached_tokens=None, cost_usd=.1)) + "\n")
             (path / "run.json").write_text(json.dumps(dict(
                 run_id=path.name, area=AREA, api=api,
-                scores=dict(validation=dict(plain_rule=dict(n=10, right=7, recall=.7, fpr=.03))))))
-        return job.codes[1], ""
+                scores=dict(validation=dict(plain_rule=dict(
+                    n=10, right=7, unanswered=2, recall=.7, fpr=.03))))))
+        return job.codes[1]
 
-    monkeypatch.setattr(job, "_call", call)
+    job._call = call
     return job
+
+
+@pytest.fixture
+def runner(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_study, "ROOT", tmp_path)
+    monkeypatch.setenv("RUSH_CODE_COMMIT", "abc1234")
+    monkeypatch.setattr(run_study.signal, "signal", lambda *_: None)
+    _plan(tmp_path / "plans", tmp_path)
+    daily_limit.save(tmp_path / "data", 4.0)
+    study = dict(id="x", title="X", asks="?", steps=[
+        dict(kind="graph", area=AREA, plan="p.json", title="judges", options=["--k-max", "0"]),
+        dict(kind="direct", area=AREA, plan="p.json", title="decisions")])
+    return _stand_in(run_study.Runner(study, plans=tmp_path / "plans", live=True), tmp_path)
+
+
+RUN_FILES = {"graph": ("experiments", "experiment.json"), "final": ("final-readings", "final.json"),
+             "tree": ("tree-experiments", "experiment.json")}
+
+
+def _run_file(kind, argv):
+    """Where a growth run or a final reading keeps its record. Its folder is made here."""
+    folder, name = RUN_FILES[kind]
+    key = argv[argv.index("--reading-id" if kind == "final" else "--experiment-id") + 1]
+    path = run_study.ROOT / "data" / folder / key / name
+    path.parent.mkdir(parents=True)
+    return path
+
+
+def _again(job, **change):
+    """A new runner that goes on with the stopped record."""
+    options = dict(plans=job.plans, live=True, resume=job.folder.name) | change
+    return _stand_in(run_study.Runner(job.study, **options), run_study.ROOT)
 
 
 def _record(job):
     return json.loads((job.folder / "study.json").read_text())
 
 
-def test_steps_share_one_cap_one_record_and_one_table(runner):
+def test_steps_share_one_limit_one_record_and_one_table(runner):
     runner.check()
     assert runner.run() == 0
     state = _record(runner)
@@ -106,9 +149,83 @@ def test_a_failed_step_or_a_spent_cap_ends_the_study(runner, change, reason, sta
     assert state["cost_usd_total"] == runner.graph_cost
 
 
+@pytest.mark.parametrize("kind, ending, reason", [
+    ("graph", dict(status="stopped", stop_reason="cost_cap"), "cost_cap"),
+    ("tree", dict(status="stopped_budget"), "cost_cap"), ("tree", dict(status="failed"), "step_failed"),
+    ("final", dict(status="stopped", stop_reason="cost_cap"), "cost_cap")])
+def test_a_step_that_ran_out_of_money_says_so(runner, monkeypatch, kind, ending, reason):
+    """The site then shows the day's limit as the reason, and not a fault."""
+    runner.study = {**runner.study, "steps": [
+        {**step, "kind": kind, "policies": {}} for step in runner.study["steps"]]}
+    ended = {**ending, "cycles": [], "spend": _spent(3.9).block(), "cost_usd_total": 3.9,
+             "primary_reader": None, "comparisons": {}, "same_question_twice": {}, "results": []}
+    monkeypatch.setattr(run_study, "_read", lambda _: ended)
+
+    def call(argv):
+        _run_file(kind, argv).write_text("{}")
+        return 1
+
+    runner._call = call
+    assert runner.run() == 1 and runner.state["stop_reason"] == reason
+
+
 def test_unanswered_images_do_not_fail_a_direct_reading(runner):
     runner.codes = [0, run_study.DIRECT_UNANSWERED]
     assert runner.run() == 0
+    left_out = {(r["reader"], r["reading"]): r["unanswered"] for r in _record(runner)["results"]}
+    assert left_out["decisions/gpt-6-luna", 1] == 2
+    assert left_out[PANEL[0], 1] == 0 and left_out["panel", 2] == 1
+
+
+def test_a_stopped_study_goes_on_at_the_step_that_stopped(runner):
+    runner.check()
+    runner.codes = [0, 1]
+    assert runner.run() == 1
+    before = _record(runner)
+    second = _again(runner)
+    second.check()
+    assert second.run() == 0
+    state = _record(runner)
+    assert (state["study_id"], state["status"], state["stop_reason"]) == (
+        before["study_id"], "completed", None)
+    assert [len(state["resumed"]), state["resumed"][0]["git_commit"]] == [1, "abc1234"]
+    # The judges' step stands. The other one had what was left after both tries.
+    assert len(second.commands) == 1 and state["steps"][0] == before["steps"][0]
+    assert second.commands[0][second.commands[0].index("--max-cost-usd") + 1] == "1.3000"
+    first, = state["steps"][1]["earlier_tries"]
+    assert first == {"stop_reason": "step_failed", **{key: before["steps"][1][key] for key in (
+        "started_at", "finished_at", "records", "cost_usd", "spend")}}
+    assert state["steps"][1]["records"] != first["records"]
+    assert state["cost_usd_total"] == 2.9 == sum(r["cost_usd"] for r in state["spend"]["rows"])
+    rows = [(r["step"], r["reader"], r["reading"]) for r in state["results"]]
+    assert len(rows) == len(set(rows)) == 6
+
+
+def test_rows_from_before_they_named_their_step_stand(runner):
+    runner.codes = [0, 1]
+    runner.run()
+    state = _record(runner)
+    state["results"] = [{k: v for k, v in r.items() if k != "step"}
+                        for r in state["results"] if r["step"] == 0]
+    (runner.folder / "study.json").write_text(json.dumps(state))
+    assert _again(runner).run() == 0
+    assert [r.get("step") for r in _record(runner)["results"]] == [None] * 4 + [1, 1]
+
+
+def test_only_a_stopped_record_of_the_same_study_and_images_goes_on(runner, tmp_path):
+    runner.check()
+    assert runner.run() == 0
+    with pytest.raises(ValueError, match="not a stopped record"):
+        _again(runner)
+    state = _record(runner)
+    state["status"] = "stopped"
+    (runner.folder / "study.json").write_text(json.dumps(state))
+    with pytest.raises(ValueError, match="not a stopped record"):
+        _again(runner, live=False)
+    with (tmp_path / "plans/m.jsonl").open("a") as manifest:
+        manifest.write("\n".join([json.dumps(dict(sample_id="s9", repo_rel_path="s0.png"))]) + "\n")
+    with pytest.raises(ValueError, match="has changed"):
+        _again(runner).check()
 
 
 def test_a_missing_image_is_found_before_any_call(runner, tmp_path):
@@ -118,12 +235,443 @@ def test_a_missing_image_is_found_before_any_call(runner, tmp_path):
     assert not runner.commands
 
 
+def test_what_other_runs_cost_today_counts(runner):
+    runner.today = 1.25
+    assert runner.run() == 0
+    caps = [argv[argv.index("--max-cost-usd") + 1] for argv in runner.commands]
+    assert caps == ["2.7500", "0.2500"]
+
+
+def test_the_limit_of_the_day_stops_a_step_that_runs(runner, monkeypatch):
+    """Another study can use up what was left when this step began."""
+    monkeypatch.setattr(run_study, "WATCH_S", .01)
+    monkeypatch.setattr(run_study, "graph_command", lambda *_, **__: [
+        sys.executable, "-c", "import time; print('on', flush=True); time.sleep(60)"])
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    spent = iter([1.0, 1.0, 3.99])
+    job._spent_today = lambda: next(spent, 4.0)
+    began = time.monotonic()
+    assert job.run() == 1 and time.monotonic() - began < 30
+    state = _record(job)
+    assert (state["status"], state["stop_reason"]) == ("stopped", "cost_cap")
+    assert [step["status"] for step in state["steps"]] == ["stopped", "waiting"]
+
+
+def test_a_study_that_has_used_up_the_day_asks_no_judge_again(runner, monkeypatch):
+    runner.study["steps"] = [dict(kind="judges", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job.at_limit = True
+    began = time.monotonic()
+    assert job.run() == 1 and time.monotonic() - began < 5
+    assert _record(job)["stop_reason"] == "cost_cap"
+
+
+def test_a_direct_reading_of_another_area_is_not_mine(tmp_path):
+    """Two areas can name their images alike, so the label has to fit too."""
+    for name, call in (("zs-1", dict(image_id="a", truth="1")), ("zs-2", dict(image_id="mine", truth="1")),
+                       ("zs-3", dict(image_id="mine", truth="1")), ("zs-4", None),
+                       ("zs-5", dict(image_id="mine", truth="real"))):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "calls.jsonl").write_text("" if call is None else json.dumps(call) + "\n")
+    assert [p.name for p in direct_runs(tmp_path, before={"zs-2"}, truth={"mine": "1"})] == ["zs-3"]
+
+
+def test_a_day_starts_at_midnight_on_this_computer(runner, monkeypatch):
+    asked = []
+    monkeypatch.setattr(run_study, "spent_since", lambda *args: asked.append(args) or _spent(1.5))
+    assert run_study.Runner._spent_today(runner) == 1.5
+    folder, start = asked[0]
+    assert folder == run_study.ROOT / "data" and start.utcoffset() is not None
+    assert (start.hour, start.minute) == (0, 0) and start <= datetime.now(timezone.utc)
+
+
+def test_a_day_is_added_up_from_the_folders_of_its_runs(tmp_path):
+    def save(path, *rows):
+        path.parent.mkdir(parents=True)
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    judge = dict(model_id=PANEL[0], batch_id="b", cost_usd=1.0)
+    save(tmp_path / "runs/20261222T075959-aa/costs.jsonl", judge)
+    save(tmp_path / "runs/20261222T080000-bb/costs.jsonl", judge)
+    # A graph run's judge passes have folders of their own.
+    save(tmp_path / "experiments/exp-20261222T090000-cc/costs.jsonl",
+         dict(image_id="k1-drafter-1", model_id="d", cost_usd=.5), dict(image_id="i", cost_usd=9))
+    save(tmp_path / "tree-experiments/texp-20261222T100000-dd/calls.jsonl",
+         dict(phase="fit", k=1, model_id="r", cost_usd=.25))
+    save(tmp_path / "zero-shot/zs-20261222T110000-ee/calls.jsonl", dict(api="z", cost_usd=.125))
+    midnight = datetime(2026, 12, 22, tzinfo=timezone(timedelta(hours=-8)))
+    spend = spent_since(tmp_path, midnight)
+    assert spend.split_usd == 1.875
+    assert {row["role"] for row in spend.block()["rows"]} == {"judge", "drafter", "router"}
+
+
+def test_a_run_over_midnight_counts_each_call_on_its_own_day(tmp_path):
+    midnight = datetime(2026, 12, 22, tzinfo=timezone(timedelta(hours=-8)))
+    tree = dict(phase="fit", k=1, model_id="r")
+    logs = {"runs/20261222T075000-aa/costs.jsonl": dict(model_id=PANEL[0], batch_id="b"),
+            "experiments/exp-20261222T010000-bb/costs.jsonl": dict(image_id="k1-drafter-1", model_id="d"),
+            "tree-experiments/texp-20261222T020000-cc/calls.jsonl": tree,
+            "tree-forests/fexp-20261222T020000-dd/trees/t1/calls.jsonl": tree,
+            "zero-shot/zs-20261222T075900-ee/calls.jsonl": dict(api="z")}
+    for name, call in logs.items():
+        path, at = tmp_path / name, "at" if "api" in call else "recorded_at"
+        path.parent.mkdir(parents=True)
+        path.write_text("".join(json.dumps({**call, "cost_usd": usd, at: time}) + "\n" for usd, time in (
+            (1.0, "2026-12-22T07:59:59Z"), (.25, "2026-12-22T08:00:00.5+00:00"))))
+    assert spent_since(tmp_path, midnight).split_usd == .25 * len(logs)
+    # A log that has not changed since midnight is not even read.
+    for name in logs:
+        os.utime(tmp_path / name, (0, midnight.timestamp() - 1))
+    assert spent_since(tmp_path, midnight).split_usd == 0
+
+
+def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
+    """The tree starts from the graph's answers, and the final reading gets both policies."""
+    runner.study["steps"] = [
+        dict(kind="judges", id="start", area=AREA, plan="p.json", title="a", models=PANEL[:1]),
+        dict(kind="graph", id="graph", area=AREA, plan="p.json", title="b", options=["--draft-attempts", "3"]),
+        dict(kind="tree", id="tree", area=AREA, plan="p.json", title="c", evidence=["start"],
+             start=["start", "graph"], models=PANEL[:1]),
+        dict(kind="final", area=AREA, plan="p.json", title="d", group="Rule 1", tune=["start"],
+             policies=dict(graph="graph", tree="tree"), options=["--readings", "5"])]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today = lambda: 0
+    commands = []
+
+    def value(argv, flag):
+        return [argv[i + 1] for i, x in enumerate(argv) if x == flag]
+
+    def vote_file(run_id):
+        path = tmp_path / "data/runs" / run_id / "label_votes.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(dict(image_id="s0", model_id=PANEL[0], labeler_id=PANEL[0],
+                                        label="3")) + "\n")
+        return path
+
+    def cycle(k, status, right):
+        return dict(k=k, status=status, test_run_id="graph-start", metrics=dict(
+            test={PANEL[0]: _metrics(right, right, .1), "system": _metrics(right, right, .1)}))
+
+    def call(argv):
+        name = Path(argv[2]).name
+        commands.append(argv)
+        spend = _spent(.5).block()
+        state = dict(area=AREA, status="completed", spend=spend, cost_usd_total=.5,
+                     cycles=[cycle(0, "baseline", .5), cycle(1, "accepted", .7), cycle(2, "skipped", .7)])
+        if name == "run_bulk_labeling.py":
+            vote_file(value(argv, "--run-id")[0])
+        elif name == "run_experiment.py":
+            vote_file("graph-start")
+            # The record names the run while it is still going.
+            running, = [s for s in _record(job)["steps"] if s["status"] == "running"]
+            assert running["run_id"] == value(argv, "--experiment-id")[0]
+            path = tmp_path / "data/experiments" / running["run_id"] / "experiment.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(state))
+        elif name == "run_tree_experiment.py":
+            path = tmp_path / "data/tree-experiments" / value(argv, "--experiment-id")[0]
+            path.mkdir(parents=True)
+            (path / "experiment.json").write_text(json.dumps({
+                **state, "base_tree": dict(n_questions=1, n_leaves=2, max_depth=1),
+                "current_tree": dict(n_questions=3, n_leaves=4, max_depth=3),
+                "grown_tree": dict(n_questions=5, n_leaves=6, max_depth=4),
+                "growth_stopped": "All 2 iterations ran."}))
+        else:
+            path = _run_file("final", argv)
+            row = dict(reader=PANEL[0], n=10, missing=1, recall=.6, fpr=.1, readings=5,
+                       recall_range=[.3, .8], fpr_range=[0, .4], same_every_time=8)
+            path.write_text(json.dumps(dict(
+                area=AREA, status="completed", cost_usd_total=.5, spend=spend, primary_reader=PANEL[0], policies=[],
+                verdicts={"graph against tree": {"verdict": "better"}}, cutoff=None,
+                against_asked_twice={"graph": {"verdict": "no answer"}},
+                same_question_twice={PANEL[0]: {"p": .4}},
+                comparisons={PANEL[0]: {"graph against tree": {"fixed": 3}}, PANEL[1]: {},
+                             run_study.DECISIONS[0]: {"tree against simple question": {"fixed": 1}}},
+                changed_on_second_reading={PANEL[0]: 4}, results=[
+                    {**row, "policy": "simple question", "right": 6},
+                    {**row, "policy": "simple question, second reading", "right": 5},
+                    {**row, "policy": "graph", "right": 9}])))
+        return 0
+
+    monkeypatch.setattr(job, "_call", call)
+    job.check()
+    assert job.run() == 0
+    state, (_, graph, tree, last) = _record(job), commands
+    runs = [Path(p).parent.name for p in value(tree, "--root-answers")]
+    assert runs == [state["steps"][0]["records"][0]["id"], "graph-start"]
+    assert [Path(p).parent.name for p in value(tree, "--judge-evidence")] == runs[:1]
+    assert value(last, "--policy") == [f"graph={state['steps'][1]['run_id']}",
+                                       f"tree={state['steps'][2]['run_id']}"]
+    assert [step["records"][0]["id"] for step in state["steps"][1:3]] == [
+        step["run_id"] for step in state["steps"][1:3]]
+    assert [Path(p).parent.name for p in value(last, "--tune-votes")] == runs[:1]
+    # A step's own setting wins over the site's standard one.
+    from scripts.run_experiment import parse_args
+    assert parse_args(graph[3:]).draft_attempts == 3
+    growth = state["steps"][1]["growth"]
+    assert (growth["steps"], growth["kept"]) == (2, 1) and "depth" not in growth
+    assert growth["before"][PANEL[0]]["right"] == 5 and growth["after"][PANEL[0]]["right"] == 7
+    assert "panel" not in growth["after"]
+    # A tree counts the questions it kept, and says how deep it got and why it ended.
+    growth = state["steps"][2]["growth"]
+    assert [growth[key] for key in ("kept", "depth", "leaves", "stopped", "grown")] == [
+        2, 3, 4, "All 2 iterations ran.", {"kept": 4, "depth": 4}]
+    assert state["steps"][3]["final"]["verdicts"]["graph against tree"]["verdict"] == "better"
+    assert state["steps"][3]["final"]["comparisons"] == {"graph against tree": {"fixed": 3}}
+    assert state["steps"][3]["final"]["other_comparisons"] == {
+        run_study.DECISIONS[0]: {"tree against simple question": {"fixed": 1}}}
+    assert state["steps"][3]["final"]["same_question_twice"] == {"p": .4}
+    assert value(last, "--readings") == ["5"]
+    assert state["steps"][3]["final"]["against_asked_twice"]["graph"]["verdict"] == "no answer"
+    assert {(r["readings"], r["same_every_time"], *r["fpr_range"]) for r in state["results"]} == {(5, 8, 0, .4)}
+    rows = [(r["policy"], r["reading"], r["changed"]) for r in state["results"]]
+    assert rows == [("simple question", 1, None), ("simple question", 2, 4), ("graph", 1, None)]
+    assert {(r["images"], r["group"], r["step"], r["unanswered"]) for r in state["results"]} == {
+        ("final", "Rule 1", 3, 1)}
+
+
+def test_a_tree_gets_the_answers_of_every_further_reading(runner, monkeypatch):
+    """One step reads the simple question twice more. The tree gets each reading as its own set."""
+    runner.study["steps"] = [
+        dict(kind="judges", id="again", area=AREA, plan="p.json", title="a", models=PANEL[:1],
+             further_readings=2),
+        dict(kind="tree", area=AREA, plan="p.json", title="b", models=PANEL[:1],
+             start_again="again")]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today = lambda: 0
+    asked, trees = [], []
+
+    def ask(run, root, *, ids, into, **options):
+        asked.append(ids)
+        run_id = f"reading-{len(asked) + 1}"
+        path = root / "data/runs" / run_id / "label_votes.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}\n")
+        into.run_ids, into.missing, into.spend = [run_id], {PANEL[0]: []}, _spent(.5)
+        run([])
+
+    def tree(argv):
+        if "--experiment-id" not in argv:
+            return 0                    # A judges' reading.
+        trees.append(argv)
+        path = run_study.ROOT / "data/tree-experiments" / argv[argv.index("--experiment-id") + 1]
+        path.mkdir(parents=True)
+        (path / "experiment.json").write_text(json.dumps(dict(
+            area=AREA, status="completed", spend=_spent(.25).block(), cost_usd_total=.25, cycles=[])))
+        return 0
+
+    monkeypatch.setattr(run_study.judge_pass, "ask", ask)
+    monkeypatch.setattr(job, "_call", tree)
+    assert job.run() == 0
+    # Training and validation images, so that the gate can count what repeats too.
+    assert asked == [["s0", "s1"]] * 2
+    first = _record(job)["steps"][0]
+    assert first["records"] == [dict(kind="judges", id=f"reading-{n}", reading=n) for n in (2, 3)]
+    assert first["cost_usd"] == 1 and _record(job)["cost_usd_total"] == 1.25
+    (argv,) = trees
+    flags = [i for i, x in enumerate(argv) if x == "--root-answers-again"]
+    assert [Path(argv[i + 1]).parent.name for i in flags] == ["reading-2", "reading-3"]
+    assert "--root-answers" not in argv
+
+
+def test_a_further_reading_without_any_answer_ends_the_step(runner, monkeypatch):
+    runner.study["steps"] = [dict(kind="judges", id="again", area=AREA, plan="p.json", title="a",
+                                  models=PANEL[:1], further_readings=2)]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today, asked = (lambda: 0), []
+
+    def ask(*_, ids, into, **options):
+        asked.append(ids)
+        into.run_ids, into.missing, into.spend = [f"r{len(asked)}"], {PANEL[0]: list(ids)}, _spent(.5)
+
+    monkeypatch.setattr(run_study.judge_pass, "ask", ask)
+    assert job.run() != 0
+    assert len(asked) == 1 and _record(job)["cost_usd_total"] == .5
+
+
+def test_a_canceled_reading_counts_what_it_cost(runner, monkeypatch):
+    runner.study["steps"] = [dict(kind="judges", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+
+    def call(argv):
+        folder = run_study.ROOT / "data/runs" / argv[argv.index("--run-id") + 1]
+        folder.mkdir(parents=True)
+        (folder / "costs.jsonl").write_text(json.dumps(dict(model_id=PANEL[0], batch_id="b", cost_usd=.75)) + "\n")
+        raise run_study.StudyStopped("canceled")
+
+    monkeypatch.setattr(job, "_call", call)
+    assert job.run() == 1
+    state = _record(job)
+    assert (state["status"], state["stop_reason"], state["cost_usd_total"]) == ("stopped", "canceled", .75)
+    assert [r["kind"] for r in state["steps"][0]["records"]] == ["judges"]
+
+
+def _growth_so_far(kind, argv):
+    """A growth run or final reading that has paid $0.75 and is not finished."""
+    path, state = _run_file(kind, argv), dict(area=AREA, status="running", cycles=[], cost_usd_total=0)
+    if kind == "final":
+        state["spend"] = _spent(.75).block()
+    else:
+        log, call = (("costs.jsonl", dict(image_id="k1-drafter-1")) if kind == "graph" else
+                     ("calls.jsonl", dict(phase="fit", k=1)))
+        (path.parent / log).write_text(json.dumps({**call, "model_id": "m", "cost_usd": .75}) + "\n")
+    path.write_text(json.dumps(state))
+
+
+def test_a_canceled_tree_is_closed_with_what_it_cost(runner, monkeypatch):
+    """The tree's worker ends at once and leaves its record open."""
+    runner.study["steps"] = [dict(kind="tree", id="tree", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+
+    def call(argv):
+        _growth_so_far("tree", argv)
+        job.stop()
+        return -15
+
+    monkeypatch.setattr(job, "_call", call)
+    assert job.run() == 1
+    state = _record(job)
+    assert (state["stop_reason"], state["cost_usd_total"]) == ("canceled", .75)
+    run, = (run_study.ROOT / "data/tree-experiments").glob("*/experiment.json")
+    closed = json.loads(run.read_text())
+    assert (closed["status"], closed["stop_reason"], closed["cost_usd_total"]) == ("stopped", "canceled", .75)
+
+
+@pytest.mark.parametrize("kind", ["judges", "direct", "graph", "tree", "final"])
+def test_a_study_whose_runner_was_killed_goes_on(runner, monkeypatch, tmp_path, kind):
+    """Its record still says "running". The step it was in cost money, and the logs know how much."""
+    runner.study["steps"] = [dict(kind=kind, area=AREA, plan="p.json", title="a", models=PANEL[:1], policies={})]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    data = tmp_path / "data"
+
+    def save(name, call):
+        (data / name).mkdir(parents=True)
+        (data / name / ("calls.jsonl" if "api" in call else "costs.jsonl")).write_text(json.dumps(call) + "\n")
+
+    def killed(argv):
+        if kind == "judges":
+            save("runs/" + argv[argv.index("--run-id") + 1], dict(model_id=PANEL[0], batch_id="b", cost_usd=.75))
+        elif kind == "direct":
+            reading = dict(api="z", image_id="s1", truth="1", cost_usd=.75)
+            save("zero-shot/zs-20261222T000000-aaaaaa", reading)            # Another one, from before.
+            save(f"zero-shot/zs-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-bbbbbb", reading)
+        else:
+            _growth_so_far(kind, argv)
+        shutil.copytree(data, tmp_path / "at the kill")
+        raise run_study.StudyStopped("canceled")
+
+    monkeypatch.setattr(job, "_call", killed)
+    job.run()
+    shutil.rmtree(data)
+    (tmp_path / "at the kill").rename(data)
+    assert _record(job)["status"] == "running"
+    with pytest.raises(ValueError, match="not a stopped record"):
+        _again(job)                                                         # It is still there.
+    (job.folder / "worker.pid").write_text("999999999")
+    step, = _again(job).state["steps"]
+    first, = step.pop("earlier_tries")
+    assert (step["status"], step["records"], step["cost_usd"]) == ("waiting", [], 0)
+    assert (first["stop_reason"], first["cost_usd"], first["spend"]["total_usd"]) == ("worker_ended", .75, .75)
+    assert [run["kind"] for run in first["records"]] == [kind]
+    for path in data.glob("*experiments/*/experiment.json"):
+        assert json.loads(path.read_text())["status"] == "stopped"
+
+
+def test_the_owner_changes_the_daily_limit_for_one_day(runner, capsys):
+    data, today = run_study.ROOT / "data", date.today()
+    assert run_study.main(["--set-daily-limit", "130", "--only-today"]) == 0
+    assert "$130 a day" in capsys.readouterr().out and daily_limit.read(data) == 130
+    assert daily_limit.read(data, today + timedelta(days=1)) == daily_limit.NORMAL_USD == 60
+    # A study picks it up at its next step.
+    assert runner.run() == 0
+    assert runner.commands[0][runner.commands[0].index("--max-cost-usd") + 1] == "130.0000"
+    assert run_study.main(["--set-daily-limit", "20"]) == 0
+    assert daily_limit.read(data, today + timedelta(days=9)) == 20
+    assert run_study.main(["--set-daily-limit", "0"]) == run_study.main(["--set-daily-limit", "nan"]) == 2
+    assert daily_limit.read(data) == 20 and daily_limit.read(data / "elsewhere") == 60
+
+
+def _listed():
+    return [run_study.load_study(study["id"]) for study in json.loads(run_study.STUDIES.read_text())["studies"]]
+
+
 def test_every_listed_study_is_runnable():
-    for study in json.loads(run_study.STUDIES.read_text())["studies"]:
-        assert study["estimate_usd"] < study["cap_usd"]
-        assert {s["kind"] for s in study["steps"]} <= {"graph", "direct"}
+    """Each step's settings parse in its worker, and refer to earlier steps only."""
+    from scripts import run_experiment, run_final_reading, run_tree_experiment
+    for study in _listed():
+        assert study["estimate_usd"] < daily_limit.NORMAL_USD and "cap_usd" not in study
+        earlier, files, common = {}, (Path("p"), Path("m")), dict(budget=1, live=True)
         for step in study["steps"]:
-            argv = run_study.graph_command(step, Path("p"), Path("m"), budget=1, live=True, archives=[])
+            again = step.get("start_again")
+            for name in [*step.get("evidence", []), *step.get("start", []), *step.get("tune", []),
+                         *step.get("policies", {}).values(), *([again] if again else [])]:
+                source = earlier[name]
+                assert source["area"] == step["area"]
+                # Trained on the same images. A final step has a plan of its own.
+                assert source["plan"].split(".")[0] == step["plan"].split(".")[0]
+            assert step["plan"].endswith(".final.json" if step["kind"] == "final" else ".validation.json")
+            earlier[step.get("id")] = step
             if step["kind"] == "graph":
-                from scripts.run_experiment import parse_args
-                assert parse_args(argv[3:]).max_cost_usd == 1
+                argv = run_study.graph_command(step, *files, key="k", archives=[], **common)
+                assert run_experiment.parse_args(argv[3:]).max_cost_usd == 1
+            elif step["kind"] == "tree":
+                argv = run_study.tree_command(step, *files, key="k", evidence=[Path("e")],
+                                              start=[Path("s")], **common)
+                args = run_tree_experiment.parse_args(argv[3:])
+                assert run_tree_experiment.starting_tree(args)[1] == "simple_prompt"
+                # A chat judge's own first answers come from outside, one set per further
+                # reading.
+                assert earlier[again]["further_readings"] == args.gate_reask and args.sum_readings
+                assert earlier[again]["models"] == step["models"]
+            elif step["kind"] == "final":
+                assert set(step["policies"].values()) <= set(earlier)
+                args = run_final_reading.parse_args(run_study.final_command(
+                    step, *files, key="final-1", policies={}, tune=[], **common)[3:])
+                # The model that learned gets the verdict. The best one on the simple question is
+                # another judge, named before any fresh image is read.
+                assert args.readings == 5 and [args.primary] == earlier["graph"]["models"]
+                assert args.reading_id == "final-1"
+                assert args.best_start in set(PANEL) - {args.primary}
+
+
+def test_both_areas_grow_with_the_same_settings():
+    """An area brings its question, labels, images and rates. The loop is the same."""
+    from pipeline.tree.crank import ROOT_ID
+    from scripts import run_experiment, run_tree_experiment
+    seen = {}
+    for study in _listed():
+        steps = {step["id"]: step for step in study["steps"] if "id" in step}
+        if "graph" not in steps:
+            continue
+        graph, tree = steps["graph"], steps["tree"]
+        assert graph["models"] == tree["models"] and len(graph["models"]) == 1
+        assert graph["plan"] == tree["plan"] and tree["start"] == ["start", "graph"]
+        files = dict(plan=Path("p"), manifest=Path("m"), budget=1, live=True)
+        g = run_experiment.parse_args(run_study.graph_command(graph, key="k", archives=[], **files)[3:])
+        t = run_tree_experiment.parse_args(run_study.tree_command(
+            tree, key="k", evidence=[], start=[Path("s")], **files)[3:])
+        assert g.k_max == t.k_max == 20 and t.max_depth == 6
+        assert g.concurrency == t.concurrency == 24
+        assert t.question_shape == "judge" and g.batch_size == judge_pass.PER_REQUEST == 10
+        assert (g.first_batch_n, g.batch_n, g.seed) == (t.first_batch_n, t.batch_n, t.seed) == (1730, 10, 42)
+        assert g.max_anchors == g.max_aligned_anchors == t.contrast_pairs == 8
+        assert g.draft_attempts == t.refine_rounds + 1 == 3 and t.candidates == 1 and not t.carry_over
+        assert g.redraft_images == t.redraft_images == 4
+        assert g.drafter_model == t.drafter_model and g.drafter_effort == t.drafter_effort == "high"
+        assert g.sum_readings and t.sum_readings and g.gate_reask == t.gate_reask == 2
+        assert g.gate_flip_alpha == t.gate_flip_alpha == g.screen_alpha == t.screen_alpha == .05
+        assert g.gate_recall_tol == t.gate_recall_tol == g.gate_fpr_tol == t.gate_fpr_tol == .03
+        # The tree's first level is the question that the judges and the graph start from.
+        question = run_tree_experiment.starting_tree(t)[0].node(ROOT_ID).question
+        assert question in kg_label.task_of(tree["area"])
+        own = ("area", "models")
+        seen[study["id"]] = [{k: v for k, v in vars(args).items() if k not in own} for args in (g, t)]
+    assert set(seen) == {"genai-growth", "mnist-growth"}
+    assert seen["genai-growth"] == seen["mnist-growth"]
+
+
+def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):
+    monkeypatch.setattr(run_study, "load_study", lambda _: {"id": "one", "waits_for": "the review"})
+    monkeypatch.setattr(run_study, "Runner", lambda *_, **__: pytest.fail("started"))
+    assert run_study.main(["--study", "one", "--live", "--allow-spend"]) == 2
+    assert "nothing was started: it waits for the review" in capsys.readouterr().err

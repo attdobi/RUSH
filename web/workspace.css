@@ -15,7 +15,7 @@ main > .section:not(#about) {background:none;padding:0;border:0;box-shadow:none;
 #experiment .api-panel, .api-placeholder,.api-unavailable-hint {background:var(--panel);border:1px solid var(--line);box-shadow:none;color:var(--text)}
 #experiment .experiment-config {padding:clamp(14px,2.3vw,30px);border-radius:16px;gap:12px}
 #experiment h2 {font-size:25px;line-height:1.23;letter-spacing:-.025em;margin:0}
-#experiment #run-history {margin:38px 0 16px;scroll-margin-top:15px}
+#experiment :is(#run-history,.own-run) {margin:38px 0 16px;scroll-margin-top:15px}
 #experiment .experiment-block-title {margin:32px 0 14px;font-weight:650;letter-spacing:-.02em;font-size:21px;color:var(--text);text-transform:none}
 #experiment :is(.config-note,.hint,.legend-note,.status-line,.experiment-rationale,.fineprint) {font-size:14px;line-height:1.55;color:var(--muted);margin:0}
 #experiment .inline-link, .section .inline-link {color:var(--nav-ink);text-decoration:underline;text-underline-offset:3px}

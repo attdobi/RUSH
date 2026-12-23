@@ -22,6 +22,9 @@ test('rows are actual digits and undecided images stay outside the grid', () => 
   assert.equal(panel.cells[7][1], 0);
   assert.deepEqual([panel.correct, panel.wrong, panel.undecided], [2, 2, 1]);
   assert.equal(counts(payload, start, 'system', null).undecided, null);
+  // The page's score counts the tie as a miss, so it names how many images were decided.
+  const full = { ...start, metrics: { test: { system: { n: 5, n_decided: 4 } } } };
+  assert.deepEqual(counts(payload, full, 'system', 5), panel);
   const judge = counts(payload, start, 'reader', 5);
   assert.deepEqual([judge.correct, judge.wrong, judge.undecided], [3, 2, 0]);
   assert.deepEqual(judge.mistakes, [{ actual: '8', pred: '6', n: 2 }]);

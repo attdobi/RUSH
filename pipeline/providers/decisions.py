@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from pipeline.providers.base import is_billing_refusal
+from pipeline.providers.kg_label import GENAI_QUESTION, MNIST_QUESTION
 
 # Prices and endpoints. A cache multiplier is an assumption where the
 # provider's page gives no rate (same as RUSH's chat pricing for OpenAI).
@@ -57,7 +58,7 @@ DECISIONS_APIS: dict[str, dict[str, Any]] = {
     },
 }
 TIMEOUT_S = 120.0
-RETRIES = 2  # retries after the first attempt, as the OpenAI SDK's default
+RETRIES = 6  # After the first attempt. They bridge about 20 seconds without a connection.
 INPUT_TEXT = "Look at the image and answer the question."
 YES, NO = "yes", "no"
 
@@ -402,18 +403,18 @@ SAFETY_CODES = frozenset({"safety", "prohibited_content", "blocklist", "image_sa
 
 
 def zero_shot_question(area_classes: Sequence[str], positive_class: str | None) -> DecisionQuestion:
-    """The out-of-the-box question for an area: one yes/no question for a
-    binary area, one choice over the classes otherwise (MNIST digits)."""
+    """The question the judges get before any rule, word for word: one yes/no
+    question for a binary area, one choice over the classes otherwise (MNIST digits)."""
+    if positive_class == "flag":
+        from pipeline.experiment.start_flag import QUESTION
+
+        return DecisionQuestion(name="is_flagged", kind="yes_no", instructions=QUESTION)
     if positive_class is not None:
-        return DecisionQuestion(
-            name="is_ai_generated", kind="yes_no",
-            instructions=("Is this image AI-generated (made by a generative image model) "
-                          "rather than a real photograph?"))
+        return DecisionQuestion(name="is_ai_generated", kind="yes_no", instructions=GENAI_QUESTION)
     names = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five",
              "6": "six", "7": "seven", "8": "eight", "9": "nine"}
     return DecisionQuestion(
-        name="digit", kind="choice",
-        instructions="Which handwritten digit, 0 to 9, does the image show?",
+        name="digit", kind="choice", instructions=MNIST_QUESTION,
         choices=tuple((c, f"The digit {c} ({names.get(c, c)})") for c in area_classes))
 
 

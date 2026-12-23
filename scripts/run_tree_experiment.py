@@ -89,7 +89,7 @@ from pipeline.manifest import VALID_SPLITS  # noqa: E402
 from pipeline.providers.decisions import zero_shot_question  # noqa: E402
 from pipeline.scoring import _common  # noqa: E402
 from pipeline.scoring.decision_quality_multiclass import make_label_coercer  # noqa: E402
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
+from pipeline.scoring.tasks import MNIST_MULTICLASS, task_for_area  # noqa: E402
 from pipeline.tree.answers import (  # noqa: E402
     DECISIONS_MODELS,
     DECISIONS_PREFIX,
@@ -103,6 +103,7 @@ from pipeline.tree.answers import (  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
     ASK_SCOPES,
     GATE_MODES,
+    QUESTION_SHAPES,
     TreeConfig,
     TreeCrank,
     mint_tree_experiment_id,
@@ -111,10 +112,12 @@ from pipeline.tree.crank import (  # noqa: E402
 from pipeline.tree.drafter import MAX_CANDIDATES_HARD_CAP, fake_question_drafter  # noqa: E402
 from pipeline.tree.growth import CRITERIA, DEFAULT_PERMUTATIONS  # noqa: E402
 from pipeline.tree.model import ROOT_ID, DecisionTree  # noqa: E402
-from pipeline.web.demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA  # noqa: E402
+from pipeline.web.demo_area import (  # noqa: E402
+    DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
+)
 
 # Assumptions behind --estimate (stated in its output; none is a measurement).
-EST_IMAGE_TOKENS = {"MNIST_Digits": 300, "default": 1500}
+EST_IMAGE_TOKENS = {**{area: 300 for area in DIGIT_IMAGE_AREAS}, "default": 1500}
 EST_QUESTION_TOKENS = 60
 DOCUMENT_READOUT_MAX_CONCURRENCY = 4   # run_bulk_labeling.py advises at most 4 per provider
 EST_ANSWER_TOKENS = 20      # output per extra question in a batched call
@@ -183,10 +186,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "in presentation order. Replaces the random sample at the root only. "
                          "Requires --binary-stump-bootstrap, --k-max 1, --examples-mode random "
                          "and --batch-n equal to the training set size.")
+    ap.add_argument("--judge-evidence", type=Path, action="append", default=[], metavar="FILE",
+                    help="label_votes.jsonl of a judge pass on the simple question over the "
+                         "training images (repeatable). The drafter then sees each judge's "
+                         "label, confidence and short reason beside every example.")
+    ap.add_argument("--root-answers", type=Path, action="append", default=[], metavar="FILE",
+                    help="label_votes.jsonl of passes in which the --models judges answered the "
+                         "simple question on every training and validation image (repeatable). "
+                         "The tree starts from those answers and asks only follow-up questions, "
+                         "so a graph and a tree with one judge share the same start. Yes/no "
+                         "tasks and the simple starting question only.")
+    ap.add_argument("--root-answers-again", type=Path, action="append", nargs="+", default=[],
+                    metavar="FILE",
+                    help="The files of one more reading of the same questions by the same judges, "
+                         "once for each reading that --gate-reask adds. Needed for "
+                         "--sum-readings with --root-answers.")
     ap.add_argument("--examples-mode", choices=["random", "contrast"], default=None,
                     help="contrast: drafter examples come as pairs, a wrongly decided "
                          "image next to one of the other class decided the same way "
                          "(default random in tree mode, contrast in boost mode).")
+    ap.add_argument("--contrast-pairs", type=int, default=TreeConfig.contrast_pairs, metavar="N",
+                    help="With --examples-mode contrast in tree mode: at most N pairs, whatever the "
+                         "number of classes (default: as many images as the random mode shows).")
     ap.add_argument("--candidate-batching", choices=["per_question", "per_image"],
                     default=None,
                     help="tree: per_image asks every candidate about an image in one "
@@ -202,6 +223,50 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Tree mode: refuse a candidate whose separation at the leaf vanishes "
                          "among images of the same shape and source (default off; "
                          "pipeline/experiment/cue_bank.py).")
+    ap.add_argument("--training-screen", choices=["off", "on"], default="off",
+                    help="Tree mode, on for a tree that is compared with a graph: before the "
+                         "gate, a question must fix more of the training images seen so far "
+                         "than it breaks and keep recall and FPR within the gate's tolerance, "
+                         "as a graph draft must. The steps also use the graph's training "
+                         "images and wording rules, and a reply refused for its wording is "
+                         "asked again without using a draft (default off).")
+    ap.add_argument("--redraft-images", type=int, default=0, metavar="N",
+                    help="With --training-screen on: after a question fails, show the drafter up "
+                         "to N training images it broke and has not seen (default 0).")
+    ap.add_argument("--sum-readings", action="store_true",
+                    help="With --training-screen on: ask each changed image --gate-reask more times "
+                         "with and without the question and add up the right answers, instead of "
+                         "counting images by their majority. The question must gain more than "
+                         "--gate-flip-alpha allows for chance, judged by request of ten. Applies to "
+                         "the training check and the gate. The drafter sees only mistakes that "
+                         "repeat in every reading. The graph worker has the same option.")
+    ap.add_argument("--screen-alpha", type=float, default=TreeConfig.screen_alpha, metavar="P",
+                    help="With --sum-readings: a question passes the training check when chance "
+                         "would give its gain with at most this probability, divided by the "
+                         "number of questions this step has tested, on images its writer was not "
+                         "shown. Recall and FPR are then limited at the gate only. The graph "
+                         "worker has the same option (default 1, off).")
+    ap.add_argument("--first-batch-n", type=int, default=None, metavar="N",
+                    help="Training images of the first step (default: --batch-n).")
+    ap.add_argument("--min-mistakes", type=int, default=TreeConfig.min_mistakes, metavar="N",
+                    help="With --sum-readings: ask a new question only where at least N mistakes "
+                         "repeat in every reading, and first where most do (default 1). Several "
+                         "in one request of ten images count once.")
+    ap.add_argument("--every-branch", action="store_true",
+                    help="With --screen-alpha: ask a question that changes answers at its branch "
+                         "also at every other branch where it corrects answers, and check all "
+                         "its changes together.")
+    ap.add_argument("--waiting-questions", action="store_true",
+                    help="With --screen-alpha: a question whose two branches predict the same "
+                         "label may stay in the tree until a question below it changes an answer. "
+                         "The gate then decides on both.")
+    ap.add_argument("--question-shape", choices=QUESTION_SHAPES, default=TreeConfig.question_shape,
+                    help="single: one image per call. judge: a chat judge gets ten images per "
+                         "request and answers with a confidence and a short reason, as it does "
+                         "for a policy. Decisions models always get one image.")
+    ap.add_argument("--examples-per-class", type=int, default=TreeConfig.examples_per_class,
+                    metavar="N", help="Tree mode: images shown to the drafter for each class at "
+                    "the leaf (default %(default)s).")
     ap.add_argument("--question-bank", type=Path, default=None,
                     help="Tree mode: questions tested at every leaf next to the drafter's "
                          "(JSON list, cue_bank.json of an earlier run, a saved tree, or one "
@@ -295,6 +360,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help=f"Writes the candidate questions (default {TREE_DRAFTER_MODEL}, "
                          "the drafter of every tree run so far; the graph loop's "
                          "default differs).")
+    ap.add_argument("--drafter-effort", choices=["low", "medium", "high", "xhigh"],
+                    default=None,
+                    help="Reasoning effort for an OpenAI drafter, overriding the effort its id "
+                         "pins (default: the id's).")
     ap.add_argument("--drafter-context", choices=["text_only", "text_and_images"],
                     default=None,
                     help="text_and_images (default since 2026-12-20; text_only for a "
@@ -384,6 +453,14 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
     if not boost_mode:
         drafter_fix["shortcut_check"] = getattr(args, "shortcut_check", None) or "off"
         drafter_fix["question_bank"] = tuple(getattr(args, "question_bank_texts", None) or ())
+        drafter_fix["training_screen"] = getattr(args, "training_screen", None) or "off"
+        drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
+        drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
+        for name in ("screen_alpha", "first_batch_n", "min_mistakes", "waiting_questions",
+                     "every_branch", "question_shape", "contrast_pairs"):
+            drafter_fix[name] = getattr(args, name, getattr(TreeConfig, name))
+        drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
+                                             or TreeConfig.examples_per_class)
     candidates = _mode_default(args.candidates, 3, 8)
     extra: dict[str, Any] = {}
     cls: type[TreeConfig] = TreeConfig
@@ -398,6 +475,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
     return cls(
         **extra,
         area=args.area, models=models, seed=seed, drafter_model=args.drafter_model,
+        drafter_effort=getattr(args, "drafter_effort", None),
         **drafter_fix,
         k_max=args.k_max, batch_n=args.batch_n, candidates=candidates,
         refine_rounds=args.refine_rounds, carry_over=carry_over,
@@ -483,7 +561,8 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     fit_seen = 0
     fit_calls = candidate_calls = gate_calls = 0
     for k in range(1, config.k_max + 1):
-        batch = min(config.batch_n, fit_n - fit_seen)
+        size = config.first_batch_n if k == 1 and config.first_batch_n else config.batch_n
+        batch = min(size, fit_n - fit_seen)
         fit_seen += batch
         depth_k = max(d0, min(config.max_depth, d0 + (k - 1) * config.splits_per_cycle))
         if tree_scope:
@@ -567,7 +646,8 @@ def estimate_run(config: TreeConfig, plan: dict[str, Any], init_tree: DecisionTr
     # 2026-12-20 (drafter_context text_and_images): up to examples_per_class
     # images for each of up to max_example_classes classes per call.
     if config.drafter_context == "text_and_images":
-        drafter_images = (min(config.max_example_classes, len(init_tree.classes))
+        drafter_images = (2 * config.contrast_pairs if config.contrast_pairs else
+                          min(config.max_example_classes, len(init_tree.classes))
                           * config.examples_per_class)
         if root_example_count:
             drafter_images = (root_example_count if growth_steps == 1 else
@@ -842,17 +922,17 @@ def tree_truth(manifest, task, plan, planned):
     return {i: rows[i].label for i in planned if i in rows}
 
 
-def simple_genai_tree() -> DecisionTree:
+def simple_binary_tree(area: str = DEFAULT_POLICY_AREA) -> DecisionTree:
     """The same question and class mapping as the direct Decisions control."""
-    task = GENAI_BINARY
+    task = task_for_area(area)
     positive = task.positive_class
     (negative,) = (c for c in task.classes if c != positive)
     question = zero_shot_question(task.classes, positive)
     if positive is None or question.kind != "yes_no":
-        raise ValueError("The GenAI tree needs a binary task and a yes/no question")
+        raise ValueError(f"A yes/no start needs a binary task, not {area}")
     # The fixed control is not a learned split. Drafters still cannot
     # propose questions that simply name the class.
-    tree = DecisionTree.stump(area=DEFAULT_POLICY_AREA, classes=task.classes, label=positive,
+    tree = DecisionTree.stump(area=area, classes=task.classes, label=positive,
                               meta={"init": "simple_prompt"})
     return tree.split_leaf(ROOT_ID, question=question.instructions, yes_label=positive,
                            no_label=negative)
@@ -868,20 +948,24 @@ def simple_mnist_tree() -> DecisionTree:
                                    question=question.instructions, meta={"init": "simple_prompt"})
 
 
+def simple_tree(area: str) -> DecisionTree:
+    return simple_mnist_tree() if area == MNIST_POLICY_AREA else simple_binary_tree(area)
+
+
 def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
     """Choose t0 independently of any labels. Validate every paid start before dispatch."""
     live = args.live and args.allow_spend
     digits = args.area == MNIST_POLICY_AREA
-    if not digits and args.area != DEFAULT_POLICY_AREA:
+    if not digits and args.area not in (DEFAULT_POLICY_AREA, FLAG_POLICY_AREA):
         raise ValueError("Unknown tree area")
     if digits and args.mode == "boost":
         raise ValueError("Boost requires a binary task. Use --mode tree for MNIST.")
-    if digits and live:
+    if digits and (live or args.question_shape == "judge") and not args.root_answers:
         routers = [m.strip() for m in args.models.split(",") if m.strip()]
         if not routers or any(m not in DECISIONS_MODELS for m in routers):
-            raise ValueError("MNIST needs Decisions routers for its ten-way root. "
-                             "Choose decisions/gpt-6-luna or decisions/gemini-decision-2.")
-    simple_tree = simple_mnist_tree if digits else simple_genai_tree
+            raise ValueError("A chat judge chooses the digit in its own pass on the starting "
+                             "question. Name that pass with --root-answers, or choose "
+                             "decisions/gpt-6-luna or decisions/gemini-decision-2.")
     offline_start = (args.stump_label is not None or args.binary_stump_bootstrap
                      or args.simulate_accuracy is not None)
     if live and offline_start:
@@ -896,24 +980,27 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
             tree = DecisionTree.load(args.init_tree)
         except (OSError, ValueError, KeyError) as exc:
             raise ValueError(f"bad --init-tree: {exc}") from exc
-        task = MNIST_MULTICLASS if args.area == MNIST_POLICY_AREA else GENAI_BINARY
+        task = task_for_area(args.area)
         if tree.area != args.area or tuple(tree.classes) != tuple(task.classes):
             raise ValueError(f"--init-tree is for {tree.area} with classes {list(tree.classes)}, "
                              f"expected {args.area} / {list(task.classes)}")
+        if args.k_max == 0:
+            # Nothing grows. The finished tree is only read, live or not.
+            return tree, "finished_tree"
         if not live:
             return tree, "supplied_tree"
-        if tree.structure() != simple_tree().structure():
-            dataset = "MNIST" if digits else "GenAI"
+        if tree.structure() != simple_tree(args.area).structure():
+            dataset = {MNIST_POLICY_AREA: "MNIST", DEFAULT_POLICY_AREA: "GenAI"}.get(args.area, args.area)
             raise ValueError(f"Live --init-tree must match the complete {dataset} simple prompt tree.")
         # Recreate the seed below so a file cannot inject provenance or training examples.
     if not offline_start:
-        return simple_tree(), "simple_prompt"
+        return simple_tree(args.area), "simple_prompt"
 
     # Synthetic answers map arbitrary questions to random class subsets.
     # Keep the historical simulation separate from the measured control.
     if args.mode == "boost":
         return None, "empty_boost"
-    task = MNIST_MULTICLASS if args.area == MNIST_POLICY_AREA else GENAI_BINARY
+    task = task_for_area(args.area)
     label = args.stump_label if args.stump_label is not None else task.classes[0]
     if label not in task.classes:
         raise ValueError(f"--stump-label must be one of {list(task.classes)}")
@@ -951,7 +1038,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     area = args.area
-    task = MNIST_MULTICLASS if area == MNIST_POLICY_AREA else GENAI_BINARY
+    task = task_for_area(area)
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     if not models:
         print(f"{tag} --models is empty", file=sys.stderr)
@@ -971,6 +1058,9 @@ def main(argv: list[str] | None = None) -> int:
         init_tree, start_kind = starting_tree(args)
     except ValueError as exc:
         print(f"{tag} {exc}", file=sys.stderr)
+        return 2
+    if area == FLAG_POLICY_AREA and args.manifest is None:
+        print(f"{tag} {area} has no default images. Name them with --manifest.", file=sys.stderr)
         return 2
     manifest = args.manifest or (
         MNIST_SAMPLE_MANIFEST if area == MNIST_POLICY_AREA else genai_manifest_default()
@@ -1054,6 +1144,34 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(estimate, indent=1))
         return 0
 
+    evidence = first_answers = None
+    answers_again: list[dict] = []
+    if args.judge_evidence or args.root_answers:
+        from pipeline.tree import judge_votes
+
+        try:
+            reading = start_kind == "finished_tree"
+            if boost_mode or (
+                    init_tree.nodes[ROOT_ID].question != simple_tree(area).nodes[ROOT_ID].question):
+                raise ValueError("needs a single tree that starts from the simple question")
+            if args.judge_evidence:
+                evidence = judge_votes.drafter_evidence(
+                    judge_votes.read_votes(args.judge_evidence, live=live), plan["fit_ids"])
+            if config.sum_readings and args.root_answers and (
+                    len(args.root_answers_again) != config.gate_reask):
+                raise ValueError(f"--sum-readings needs --root-answers-again {config.gate_reask} "
+                                 "times, once for each further reading")
+            if args.root_answers:
+                first_answers, *answers_again = (judge_votes.root_answers(
+                    judge_votes.read_votes(files, live=live),
+                    # A finished tree reads the gate images only.
+                    image_ids=plan["gate_ids"] if reading else planned,
+                    models=models, task=task, **({"max_missing": 1.0} if reading else {}))
+                    for files in (args.root_answers, *args.root_answers_again))
+        except (OSError, ValueError) as exc:
+            print(f"{tag} judge votes: {exc}", file=sys.stderr)
+            return 2
+
     if config.binary_stump_bootstrap and {truth.get(i) for i in plan["gate_ids"]} != set(task.classes):
         print(f"{tag} binary stump bootstrap requires both classes in validation", file=sys.stderr)
         return 2
@@ -1071,6 +1189,14 @@ def main(argv: list[str] | None = None) -> int:
     usage: list[dict[str, Any]] = []
     notes: dict[str, Any] = {"tree_start": start_kind, "manifest": _public_path(manifest),
                              "split_plan_file": _public_path(args.split_plan)}
+    # The passes the votes came from, so the record can be traced back.
+    for name, files in (("judge_evidence_runs", args.judge_evidence),
+                        ("root_answer_runs", args.root_answers)):
+        if files:
+            notes[name] = [path.resolve().parent.name for path in files]
+    if args.root_answers_again:
+        notes["root_answer_again_runs"] = [[path.resolve().parent.name for path in files]
+                                           for files in args.root_answers_again]
     drafter_provider = "openai"
     if live:
         missing = [i for i in planned if not images[i].path.is_file()]  # type: ignore[union-attr]
@@ -1148,7 +1274,8 @@ def main(argv: list[str] | None = None) -> int:
         drafter_chat=drafter_chat, out_dir=out_dir, experiment_id=experiment_id,
         init_tree=init_tree, image_loader=_image_loader, drafter_usage=usage,
         drafter_provider=drafter_provider, notes=notes,
-        root_examples=root_examples,
+        root_examples=root_examples, judge_evidence=evidence, root_answers=first_answers,
+        **({"root_answers_again": answers_again} if answers_again else {}),
         image_meta=_image_meta(manifest, planned, images, by_id),
     )
     state = crank.run()

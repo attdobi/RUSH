@@ -1,4 +1,4 @@
-"""GenAI label-only and GenAI/MNIST brief bulk prompts. Keep the original prompt bytes stable."""
+"""GenAI label-only and brief bulk prompts for every area. Keep the original prompt bytes stable."""
 import json
 import re
 from functools import lru_cache
@@ -7,7 +7,18 @@ VERSION = "kg-label-v1"
 BRIEF = "kg-brief-v1"
 VERSIONS = (VERSION, BRIEF)
 MAX_REASON_TOKENS = 25
+# What every run starts from: the judges, a graph before its first rule, the first
+# step of a tree, and the Decisions models (``decisions.zero_shot_question``).
 MNIST_QUESTION = "Review the image and return the digit in the image (0–9)."
+GENAI_QUESTION = ("Is this image AI-generated (made by a generative image model) "
+                  "rather than a real photograph?")
+# How the judges of each area name their answer.
+LABELS = {
+    "Generative_AI": "Use gen_ai for yes and not_gen_ai for no.",
+    "MNIST_Digits": 'Use a single digit string "0" through "9" as the label.',
+    "Flagged_Digits": "Use flag for yes and no_flag for no.",
+    "Tree_Question": "Use yes or no as the label.",
+}
 _MNIST_ROOT = "<!-- MD.root.md -->\n---\nid: MD.root\nversion: MNIST_Digits.v0.0\n"
 COMPACT = (
     'Classify each image independently. Return only JSON {"items":[{"image_id":"img001",'
@@ -17,25 +28,55 @@ COMPACT = (
 )
 
 
+def task_of(area: str) -> str:
+    """All that the judges, and the drafters of both arms, are told about an area."""
+    if area == "Flagged_Digits":
+        from pipeline.experiment.start_flag import QUESTION
+    else:
+        QUESTION = MNIST_QUESTION if area == "MNIST_Digits" else GENAI_QUESTION
+    return f"{QUESTION} {LABELS[area]}"
+
+
 def task_with_rules(question: str, rules: list[str]) -> str:
     """The initial user prompt is the question alone. Preserve it across additions."""
     return question if not rules else question + "\n\nRules\n" + "\n".join("- " + r for r in rules)
 
 
+def learned_rules(policy: str, area: str) -> list[str]:
+    """The decision text of every rule in a graph grown from ``v0.0``, in reading order."""
+    if area == "MNIST_Digits":
+        return _mnist_rules(policy)
+    if area == "Flagged_Digits":
+        from pipeline.experiment.start_flag import PREFIX, ROOT
+    else:
+        from pipeline.experiment.start_empty import ROOT
+
+        PREFIX = "GA"
+    return _grown_rules(policy, prefix=PREFIX, root=ROOT)
+
+
 def empty_start_prompt(policy: str) -> str:
     """Render only decision text, never graph headers, votes, labels or draft notes."""
-    from pipeline.experiment.start_empty import ROOT
+    return task_with_rules(GENAI_QUESTION, learned_rules(policy, "Generative_AI"))
 
-    question = ("Is this image AI-generated (made by a generative image model) "
-                "rather than a real photograph?")
+
+def flag_start_prompt(policy: str) -> str:
+    """The hidden-rule test: its question, then the learned rules."""
+    from pipeline.experiment.start_flag import QUESTION
+
+    return task_with_rules(QUESTION, learned_rules(policy, "Flagged_Digits"))
+
+
+def _grown_rules(policy: str, *, prefix: str, root: str) -> list[str]:
+    """The rules a graph for a yes/no question learned under its one root."""
     rules = []
     roots = 0
     for node in policy.strip().split("<!-- ")[1:]:
         name, _, body = node.partition(" -->\n")
-        if name == "GA.root.md" and body.strip() == ROOT.strip():
+        if name == f"{prefix}.root.md" and body.strip() == root.strip():
             roots += 1
             continue
-        if not re.fullmatch(r"GA\.learned\.rule_\d{3,}\.md", name):
+        if not re.fullmatch(rf"{prefix}\.learned\.rule_\d{{3,}}\.md", name):
             raise ValueError("Unexpected node in a graph grown from zero")
         rule = body.partition("\n## Decision rule\n")[2].strip()
         if not rule or "\n" in rule:
@@ -43,7 +84,7 @@ def empty_start_prompt(policy: str) -> str:
         rules.append(rule)
     if roots != 1:
         raise ValueError("Missing task root")
-    return task_with_rules(question, rules)
+    return rules
 
 
 def prompt(policy: str) -> tuple[str, str]:
@@ -55,6 +96,10 @@ def prompt(policy: str) -> tuple[str, str]:
 
 def mnist_start_prompt(policy: str) -> str:
     """Keep the task and learned boundaries. Digit labels live in the output schema."""
+    return task_with_rules(MNIST_QUESTION, learned_rules(policy, "MNIST_Digits"))
+
+
+def _mnist_rules(policy: str) -> list[str]:
     from pipeline.experiment.start_digits import SEED
 
     if _MNIST_ROOT not in policy:
@@ -67,16 +112,18 @@ def mnist_start_prompt(policy: str) -> str:
         seen.add(name)
         if name in SEED and body.strip() == SEED[name].strip():
             continue
+        # Graphs grown before 22 December 2026 name the two digits of each rule.
         pair = re.fullmatch(r"MD\.boundary\.([0-9])_vs_([0-9])\.md", name)
-        if not pair or pair[1] >= pair[2]:
+        if (not (pair and pair[1] < pair[2])
+                and not re.fullmatch(r"MD\.learned\.rule_\d{3,}\.md", name)):
             raise ValueError("Unexpected node in the MNIST graph grown from zero")
         rule = body.partition("\n## Decision rule\n")[2].strip()
         if not rule or "\n" in rule:
-            raise ValueError("Expected one short rule per digit boundary")
+            raise ValueError("Expected one short rule per learned node")
         rules.append(rule)
     if "MD.root.md" not in seen:
         raise ValueError("Missing MNIST task root")
-    return task_with_rules(MNIST_QUESTION, rules)
+    return rules
 
 
 def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
@@ -84,10 +131,10 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
     digits = area == "MNIST_Digits" or (area is None and _MNIST_ROOT in policy)
     if not digits and _MNIST_ROOT in policy:
         raise ValueError("MNIST policy requires the MNIST_Digits area")
-    labels = ('Use a single digit string "0" through "9" as the label. ' if digits
-              else 'Use gen_ai for yes and not_gen_ai for no. ')
+    question = area == "Tree_Question"
+    labels = LABELS.get("MNIST_Digits" if digits else area, LABELS["Generative_AI"])
     system = (
-        'Classify each image independently. Choose the label first. ' + labels +
+        f'Classify each image independently. Choose the label first. {labels} '
         'Never infer class balance or use other images as examples. '
         'Return only JSON with an items array in input order. Each item has exactly four fields. '
         'Copy image_id exactly. Return label, then conf_score (a number from 0 to 1 giving your '
@@ -96,7 +143,20 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
         'Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. '
         'No reasoning steps, quotes or node IDs are needed.'
     )
+    if question:
+        # A tree has no graph rules. The rest is the wording every judge gets.
+        return system.replace(', linked to a relevant knowledge graph rule when applicable', ''), policy
+    if area == "Flagged_Digits":
+        return system, flag_start_prompt(policy)
     return system, mnist_start_prompt(policy) if digits else prompt(policy)[1]
+
+
+def check_start(policy: str, area: str) -> None:
+    """Refuse a graph the brief prompt cannot render, before any judge call."""
+    if area == "MNIST_Digits":
+        mnist_start_prompt(policy)
+    elif area == "Flagged_Digits":
+        flag_start_prompt(policy)
 
 
 def restrict_schema(item: dict, version: str = VERSION) -> None:

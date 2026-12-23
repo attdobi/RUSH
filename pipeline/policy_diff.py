@@ -24,11 +24,12 @@ from pipeline.policy_iterator import (
     load_policy_markdown,
     strip_leading_markers,
 )
+from pipeline.providers.base import is_billing_refusal
 from pipeline.providers.ontology import get_ontology
 from pipeline.scoring.decision_quality import split_kind
 
 DOMAIN = "Generative_AI"
-_ALLOWED_DOMAINS = {"Generative_AI", "MNIST_Digits"}
+_ALLOWED_DOMAINS = {"Generative_AI", "MNIST_Digits", "Flagged_Digits"}
 DEFAULT_POLICY_MODEL = "openai/gpt-5.5"
 ANTHROPIC_POLICY_MODEL = "anthropic/claude-opus-4-7"
 # gpt-5.5 reasoning-effort variants are the same drafter at different depths;
@@ -72,6 +73,9 @@ ProgressCallable = Callable[[dict[str, Any]], None]
 DEFAULT_LLM_TIMEOUT_S = 60.0
 DEFAULT_LLM_RETRIES = 2
 DEFAULT_LLM_BACKOFF_S = 1.0
+# For the drafter of a graph or a tree. With pauses of 2, 4, 8, 16 and 32 seconds
+# a minute without a connection doesn't cost a step.
+DRAFT_RETRIES = 5
 
 
 @dataclass(frozen=True)
@@ -398,10 +402,16 @@ def _chat_callable_for(effective_model: str) -> ChatCallable:
 
 
 def _is_retryable_llm_exception(exc: BaseException) -> bool:
-    if isinstance(exc, (TimeoutError, FutureTimeoutError)):
+    """A timeout, a lost connection or a busy provider. A refusal for money or access is none of them."""
+    if is_billing_refusal(exc):
+        return False
+    if isinstance(exc, (TimeoutError, FutureTimeoutError, ConnectionError)):
+        return True
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and (status == 429 or status >= 500):
         return True
     marker = f"{type(exc).__name__}: {exc}".lower()
-    return "timeout" in marker or "timed out" in marker
+    return any(sign in marker for sign in ("timeout", "timed out", "connection"))
 
 
 def _call_chat_with_retries(

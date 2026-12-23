@@ -134,6 +134,7 @@
         <p class="intro-chip"><i aria-hidden="true"></i>AI judge optimization</p>
         <h1>How AI judges learn <br>from <em>human feedback</em></h1>
         <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
+        <p class="intro-standing" id="introStanding"></p>
         <div class="intro-actions">
           <a class="ui-btn ui-btn--primary intro-main" href="#lab">Open Prompt lab ${right}</a>
           <a class="ui-btn intro-findings" href="#findings">What we found ${right}</a>
@@ -146,6 +147,7 @@
       </div>
       <figure data-loop-hero></figure>
     </div>
+    <section class="intro-experiments" id="introExperiments" aria-label="The two experiments" hidden></section>
     <nav class="about-jumps" aria-label="On this page">
       <span class="ui-kicker" aria-hidden="true">On this page</span>
       <a href="#about-rules">${icon('M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8Z')}The core idea ${down}</a>

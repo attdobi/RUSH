@@ -3,7 +3,8 @@
   'use strict';
   const src = new URL(document.currentScript.src);
   const demo = window.rushActiveDemo?.()?.id;
-  if (!['genai', 'mnist'].includes(demo)) return;
+  if (!window.rushArchive || !['genai', 'mnist'].includes(demo)) return; // These studies are archived.
+  if (window.rushActiveDemo().task) return; // The published studies read digits.
   const url = name => {
     const file = new URL(name + '.json', src);
     file.search = src.search;
@@ -52,7 +53,7 @@
     if (study.base_version !== 'v0.0' || study.area !== (digits ? 'MNIST_Digits' : 'Generative_AI') ||
         ![system, user, writer].every(s => typeof s === 'string' && s) ||
         !study.start.every(r => count(r.correct) && r.correct <= study.n)) throw new Error('Unexpected study');
-    host.innerHTML = `<span class="ui-kicker">Every new run starts here · v0.0</span>
+    host.innerHTML = `<span class="ui-kicker">What these runs began with</span>
       <h3>What the judges are asked</h3>
       <blockquote>${esc(user)}</blockquote>
       <p>All three judges get this question with no rules attached. Each returns ${digits ? 'a digit' : 'a label'}, its confidence and one short visual cue. A run then tests one rule at a time.</p>

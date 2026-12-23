@@ -3038,7 +3038,6 @@ body.view-about #provenance { display: none !important; }
 .benchmarks-delta--up { color: #4de0a6; background: rgba(77, 224, 166, .12); }
 .benchmarks-delta--down { color: var(--red, #ff6f91); background: rgba(255, 111, 145, .12); }
 .benchmarks-delta--flat { color: var(--muted); background: rgba(44, 62, 104, .35); }
-.benchmarks-table tr.benchmarks-row--none td { opacity: .55; }
 
 /* ---- R40: About visual pass ----------------------------------------------
    Display-math blocks: each equation is a grid row (lhs = rhs — note) with

@@ -22,7 +22,16 @@
           "label": {"enum": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]}
         }
       },
-      "else": {"properties": {"label": {"enum": ["gen_ai", "not_gen_ai"]}}}
+      "else": {
+        "if": {"required": ["area"], "properties": {"area": {"const": "Flagged_Digits"}}},
+        "then": {
+          "properties": {
+            "prompt_version": {"const": "kg-brief-v1"},
+            "label": {"enum": ["flag", "no_flag"]}
+          }
+        },
+        "else": {"properties": {"label": {"enum": ["gen_ai", "not_gen_ai"]}}}
+      }
     }],
     "if": {"properties": {"prompt_version": {"const": "kg-label-v1"}}},
     "then": {
@@ -45,8 +54,8 @@
   },
   "properties": {
     "area": {
-      "enum": ["Generative_AI", "MNIST_Digits"],
-      "description": "MNIST brief outputs carry an explicit area. Historical compact outputs are GenAI."
+      "enum": ["Generative_AI", "MNIST_Digits", "Flagged_Digits"],
+      "description": "Digit brief outputs carry an explicit area. Historical compact outputs are GenAI."
     },
     "prompt_version": {
       "enum": ["kg-label-v1", "kg-brief-v1"],
@@ -68,7 +77,9 @@
         "6",
         "7",
         "8",
-        "9"
+        "9",
+        "flag",
+        "no_flag"
       ]
     },
     "l2_label": {

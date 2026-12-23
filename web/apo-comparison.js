@@ -405,7 +405,7 @@
         <p><b>One-off checks without a run ID</b> · ${one_offs.map(esc).join(' · ')}</p>
         <p>${esc(data.unassigned)}</p>
       </details>
-      <a href="${esc(url)}">Record list for both datasets (JSON)</a>
+      <a href="${esc(url)}">Record list (JSON)</a>
     </details>`;
   }
 

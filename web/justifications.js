@@ -73,9 +73,10 @@
       ? record.is_boundary_between
       : null;
     if (!pair) return '';
-    return ` <span class="ui-chip ui-chip--warm" title="boundary pair">${esc(pair[0])} ↔ ${esc(pair[1])}</span>`;
+    return ` <span class="ui-chip ui-chip--warm" title="The two answers it wavered between">${esc(word(pair[0]))} ↔ ${esc(word(pair[1]))}</span>`;
   }
 
+  const word = (label) => window.rushStudyFormat?.label(String(label)) || String(label);
   const fact = (term, value) => `<div><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
   const hasValue = value => value !== null && value !== undefined && value !== '';
 
@@ -97,7 +98,7 @@
         ? `<span class="result-meter result-meter--${tone}" style="--v:${Math.max(0, Math.min(1, vote.confidence)).toFixed(3)}" aria-hidden="true"><i></i></span>${esc(conf)}`
         : esc(conf)),
       hasValue(vote.difficulty) ? fact('difficulty', esc(vote.difficulty)) : '',
-      fact('boundary', `${esc(boundary)}${boundaryPairChip(vote)}`),
+      fact('called borderline', `${esc(boundary)}${boundaryPairChip(vote)}`),
       hasValue(vote.l2_label) ? fact('node', `<code>${esc(vote.l2_label)}</code>`) : '',
       hasTokens ? fact('tokens', `${esc(stats.total ?? '—')} total (${esc(stats.input ?? '—')} in / ${esc(stats.output ?? '—')} out)`) : '',
       isNumber(stats.cost) ? fact('cost', formatCost(stats.cost)) : ''
@@ -105,7 +106,7 @@
     return `<article class="justifications-vote justifications-vote--${tone}">
       <header>
         <h3>${provider ? `<span class="result-provider">${esc(provider)}</span>` : ''}${esc(name)}</h3>
-        <span class="ui-chip${tone === 'plain' ? '' : ` ui-chip--${tone}`}"><span class="justifications-vote-kicker">label</span> <strong>${esc(label)}</strong></span>
+        <span class="ui-chip${tone === 'plain' ? '' : ` ui-chip--${tone}`}"><span class="justifications-vote-kicker">said</span> <strong>${esc(word(label))}</strong></span>
       </header>
       <dl class="result-facts">${facts}</dl>
       ${vote.justification
@@ -154,14 +155,14 @@
     drawer.tabIndex = -1;
     drawer.innerHTML = `
       <header class="justifications-head">
-        <div><span class="ui-kicker">Image evidence</span><h2><code>${esc(imageId)}</code></h2></div>
+        <div><span class="ui-kicker">One image, every answer</span><h2><code>${esc(imageId)}</code></h2></div>
         <button class="justifications-close ui-btn" type="button" data-justifications-close="true" aria-label="Close" title="Close (Esc)"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </header>
       <div class="justifications-body">
         <div class="justifications-hero">
           <div class="justifications-image">${image ? `<img src="${attr(image)}" alt="${attr(imageId)}" title="${attr(record.repo_rel_path || imageId)}" loading="lazy" decoding="async" />` : '<span class="justifications-muted">No source image path available.</span>'}</div>
           <dl class="justifications-meta">
-            <div><dt class="ui-kicker">Reference label</dt><dd><span class="result-label">${esc(hasValue(truth) ? truth : '—')}</span></dd></div>
+            <div><dt class="ui-kicker">Right answer</dt><dd><span class="result-label">${esc(hasValue(truth) ? word(truth) : '—')}</span></dd></div>
             <div><dt class="ui-kicker">Run</dt><dd><code>${esc(runId || '—')}</code></dd></div>
           </dl>
         </div>
@@ -170,8 +171,8 @@
           <div><span>output tokens</span><strong>${esc(total.output || '—')}</strong></div>
           <div><span>total cost</span><strong>${formatCost(total.cost || null)}</strong></div>
         </section>` : ''}
-        <section class="justifications-votes" aria-label="Votes by judge">
-          <h3 class="ui-kicker">Votes by judge</h3>
+        <section class="justifications-votes" aria-label="What each judge said">
+          <h3 class="ui-kicker">What each judge said</h3>
           ${votes.length ? votes.map(vote => renderVote(vote, truth)).join('') : '<div class="justifications-vote justifications-muted">No per-model vote details available for this row.</div>'}
         </section>
       </div>

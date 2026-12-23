@@ -135,6 +135,21 @@ def test_forest_adds_trees_readout_and_merge(tmp_path):
     assert block["unattributed_usd"] == .05     # A tree that was set aside.
 
 
+def test_the_drafter_is_named_with_the_effort_it_was_sent(tmp_path):
+    asked = {"cost_usd": .1, "reasoning_effort": "high"}
+    _jsonl(tmp_path / "graph/costs.jsonl", [
+        {"image_id": "k1-drafter-0", "model_id": ASTRA, **asked},
+        {"image_id": "k2-drafter-0", "model_id": "openai/gpt-5.5", **asked}])
+    _write(tmp_path / "graph/experiment.json", {"cost_usd_total": .2, "cycles": []})
+    _jsonl(tmp_path / "tree/calls.jsonl", [
+        {"role": "drafter", "phase": "drafter", "k": 1, "model_id": ASTRA, **asked}])
+    _write(tmp_path / "tree/experiment.json", {"policy_kind": "tree", "cost_usd_total": .1})
+    high = "openai/gpt-6.3-astra-high"
+    assert _by(rebuild_spend(tmp_path / "graph", tmp_path), "model_id") == {
+        (high,): .1, ("openai/gpt-5.5",): .1}
+    assert _by(rebuild_spend(tmp_path / "tree", tmp_path), "model_id") == {(high,): .1}
+
+
 def test_unknown_names_are_refused():
     with pytest.raises(ValueError):
         Spend().add(step=0, stage="gate", role="judge", model_id=LUNA)

@@ -31,7 +31,7 @@ const RushDigitMatrix = (() => {
     const decided = correct + wrong;
     const scores = cycle.k === 0 ? cycle.metrics?.test : cycle.metrics?.test_candidate;
     // Detect incomplete exports. Unanswered images have no predicted digit.
-    for (const recorded of [reader.metrics.n, scores?.[who]?.n]) {
+    for (const recorded of [reader.metrics.n, scores?.[who]?.n_decided ?? scores?.[who]?.n]) {
       if (recorded != null && decided !== recorded) return null;
     }
     if (expected != null && (!Number.isSafeInteger(expected) || expected < decided)) return null;

@@ -28,7 +28,7 @@
       window.dispatchEvent(new Event('rush:kg-growth-ready'));
     }
     if (window.location.hash !== '#kg-growth') return;
-    window.rushShowView?.('findings');
+    window.rushShowView?.('benchmarks');
     const align = () => {
       if (window.location.hash === '#kg-growth') host.scrollIntoView({block: 'start'});
     };
@@ -161,7 +161,7 @@
         <dt>Training</dt><dd>${t ? `${t.fixed} fixed · ${t.newly_wrong} new on ${size} images` : 'No training score'}</dd>
         ${integer(step.candidate_nodes) && integer(step.candidate_edges)
           ? `<dt>Proposed</dt><dd>${prior.nodes} → ${step.candidate_nodes} nodes · ${prior.edges} → ${step.candidate_edges} links</dd>` : ''}
-        <dt>In use</dt><dd>${esc(step.version)}</dd>
+        <dt>In use</dt><dd>${step.kept ? 'This edit too' : 'The rules from before'}</dd>
       </dl>${screens(step, prior)}${validation(step)}<p>Step cost · ${usd(step.cost_usd)} estimated</p>`;
   }
 
@@ -310,7 +310,7 @@
       <a href="${esc(report.href)}" download>Download results (JSON)</a></div>
       <h3 id="growth-title">Did five steps improve the knowledge graph?</h3>
       <p class="growth-lead">${esc(d.summary)}</p>
-      <div class="growth-stats"><b>${kept.length} of 5 edits kept</b><span>v0.1 → ${esc(d.final_version)}</span>
+      <div class="growth-stats"><b>${kept.length} of 5 edits kept</b><span>on top of rules written by hand</span>
         <span>${d.start_nodes} → ${d.final_nodes} nodes</span><span>${d.start_edges} → ${d.final_edges} links</span></div>
       <p>Each step used ${d.train_batch} new training images. ${mix ? `Across all five steps the writer saw ${total('panel_errors')} panel mistakes,
         ${total('minority_errors')} cases with one judge wrong and ${total('correct')} examples all judges got right.` : ''} Only drafts that improved training decisions went to validation.</p>

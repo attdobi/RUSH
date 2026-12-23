@@ -69,17 +69,40 @@ def select_focused_images(anchors: list[dict], aligned: list[dict], *,
                             sum(hard_ids[i] in wrong for i in hard), selection, len(allowed))
 
 
-def guard_drafter_retries(chat: Callable, messages: list[dict]) -> Callable:
-    """Allow text feedback, keeping the validated request intact on every attempt."""
-    original = deepcopy(messages)
+def guard_drafter_retries(chat: Callable, messages: list[dict],
+                          *, train_ids: Iterable[str] = ()) -> Callable:
+    """Keep the validated request intact on every attempt.
+
+    Later turns may add text, and the training images that a draft broke.
+    """
+    original, allowed = deepcopy(messages), set(train_ids)
 
     def checked(messages, **kwargs):
-        if (messages[:len(original)] != original
-                or any(not isinstance(m.get("content"), str) for m in messages[len(original):])):
+        if messages[:len(original)] != original:
             raise ValueError("Drafter evidence changed after packet validation")
+        for message in messages[len(original):]:
+            if not isinstance(message.get("content"), str):
+                _verify_broken(message.get("content"), allowed)
         return chat(messages, **kwargs)
 
     return checked
+
+
+def _verify_broken(parts: Any, allowed: set[str]) -> None:
+    """A redraft request with pictures: each one matches a listed training image."""
+    try:
+        rows = json.loads(parts[0]["text"])["broken_samples"]
+        pairs = list(zip(parts[2::2], parts[3::2], strict=True))
+        if parts[1]["type"] != "text" or not rows or len(pairs) != len(rows):
+            raise ValueError
+        for row, (text, image) in zip(rows, pairs):
+            if (row["image_id"] not in allowed
+                    or text != {"type": "text",
+                                "text": f"anchor {row['image_id']} — SME truth: {row['sme_truth']}"}):
+                raise ValueError
+            _verify_image(image)
+    except (TypeError, ValueError, KeyError, IndexError):
+        raise ValueError("Drafter evidence changed after packet validation") from None
 
 
 def _verify_image(part: dict[str, Any]) -> None:

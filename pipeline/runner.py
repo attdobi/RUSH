@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor, Future
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
+import re
 from itertools import zip_longest
 import threading
 from pathlib import Path
@@ -49,6 +50,7 @@ from .label_cache import (
 from .providers import kg_label
 from .providers._config import resolve_temperature
 from .providers.base import LabelClient, LabelRequest, LabelResponse
+from .providers.batch_results import ask_again
 from .providers.pricing import compute_call_cost, PRICING_VERSION
 from .providers.ontology import get_ontology
 from .scoring.cost_ledger import (
@@ -75,7 +77,7 @@ from .manifest import (
     select_samples,
 )
 from .policy_render import compress_policy_markdown
-from .web.demo_area import area_from_policy_version
+from .web.demo_area import DIGIT_IMAGE_AREAS, area_from_policy_version
 from .web.demo_area import normalize_policy_area
 
 # Shared image-prep defaults (mirrored in run_manifest.image_prep).
@@ -206,13 +208,16 @@ class DeterministicFakeClient(LabelClient):
             # MNIST dry-runs must exercise the same 10-class pipeline as live
             # runs. Prefer the sample id's truth-ish digit prefix when present
             # only through a deterministic hash, never by reading filenames.
-            bucket = int(self._digest(request.image_id, "mnist-label")[:2], 16) % 11
+            # The short judge instructions ask for a digit and allow nothing else.
+            bucket = int(self._digest(request.image_id, "mnist-label")[:2], 16) % (
+                10 if request.prompt_version in kg_label.VERSIONS else 11)
             return "abstain" if bucket == 10 else str(bucket)
+        yes, no = get_ontology(request.area).l1_classes
         # Cycle deterministically so test fixtures get a mix of labels.
         bucket = int(self._digest(request.image_id, "label")[:2], 16) % 5
         if bucket == 0 and request.prompt_version not in kg_label.VERSIONS:
             return "abstain"
-        return "gen_ai" if bucket % 2 == 0 else "not_gen_ai"
+        return yes if bucket % 2 == 0 else no
 
     def _response_for(self, request: LabelRequest) -> LabelResponse:
         digest = self._digest(request.image_id)
@@ -372,7 +377,7 @@ def _build_llm_output(response: LabelResponse, *, prompt_version: str = DEFAULT_
         output["cost_usd"] = float(response.cost_usd)
     if prompt_version in kg_label.VERSIONS:
         _compact_output(output, prompt_version)
-        if area == "MNIST_Digits":
+        if area != "Generative_AI":
             output["area"] = area
     return output
 
@@ -824,7 +829,7 @@ def run_labeling(
     fully live, with the reason recorded in the manifest.
     """
     run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
-    digit_brief = run_area == "MNIST_Digits" and prompt_version == kg_label.BRIEF
+    digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version == kg_label.BRIEF
     if batch_size is None:
         batch_size = 10 if digit_brief else 20
     if concurrency < 1:
@@ -874,7 +879,7 @@ def run_labeling(
     if digit_brief:
         if compressed_models:
             raise ValueError("MNIST brief judgments require the original digit boundary text")
-        kg_label.mnist_start_prompt(policy_markdown)
+        kg_label.check_start(policy_markdown, run_area)
     compressed_ids = frozenset(compressed_models or ())
     unknown_compressed = compressed_ids - {s.model_id for s in model_specs}
     if unknown_compressed:
@@ -1060,9 +1065,13 @@ def run_labeling(
             record = None
             if response.error == "parse_failed" and detail in (
                 "max_tokens", "refusal", "model_context_window_exceeded", "unexpected_stop",
-                "empty_text", "invalid_json", "wrong_envelope",
+                "empty_text", "invalid_json", "wrong_envelope", "blocked",
             ):
                 record = {"batch_index": batch_index, "batch_parse_failure": detail}
+                # The provider's own name for the block, such as PROHIBITED_CONTENT.
+                code = str((response.raw_provider_payload or {}).get("block_reason") or "")
+                if re.fullmatch(r"[A-Z_]{1,40}", code):
+                    record["block_reason"] = code
             with write_lock:
                 persistence.append_error(
                     paths,
@@ -1187,30 +1196,6 @@ def run_labeling(
                 ),
             }
 
-    def _retry_parse_failed_responses(
-        client: LabelClient,
-        requests: list[LabelRequest],
-        responses: list[LabelResponse],
-    ) -> tuple[list[LabelResponse], list[LabelResponse]]:
-        """Retry an unparseable singleton once and keep its billed original.
-
-        Never fan a failed shared prompt out into one call per image. That
-        changes both the experiment's context and its cost.
-        """
-        if len(requests) != 1 or responses[0].error != "parse_failed":
-            return responses, []
-        response = responses[0]
-        original_attempts = max(1, response.attempts)
-        try:
-            retry = client.label(requests[0])
-        except Exception:
-            _observe_requests(response.model_id, [])
-            response.attempts = original_attempts + 1
-            return responses, []
-        _observe_requests(response.model_id, [retry])
-        retry.attempts = original_attempts + max(1, retry.attempts)
-        return [retry], [response]
-
     def _process_batch(
         batch_index: int,
         batch: list[tuple[SampleRecord, ModelSpec]],
@@ -1327,7 +1312,7 @@ def run_labeling(
             return spec.model_id, completed, errored + len(live_pairs)
 
         _observe_requests(spec.model_id, responses)
-        responses, replaced = _retry_parse_failed_responses(client, requests, responses)
+        responses, replaced = ask_again(client, requests, responses, observe=_observe_requests)
 
         batch_cost: float | None = None
         for failed in replaced:
