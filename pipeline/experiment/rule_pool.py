@@ -22,6 +22,9 @@ photo and the AI picture made after it. A mistake is then shown next to the othe
 A judge may see enough and still draw the line between two labels in the wrong place. Then its mistakes
 are the answers it is least sure of, and no writer has to find that out. With ``--rules-by-count`` the
 program counts on the training images how sure a judge should be, and says so in a rule (``by_count``).
+
+With ``--clusters`` several rules are checked at the same time and can join in one step
+(``for_different_mistakes``, ``pipeline.experiment.rule_clusters``).
 """
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ from itertools import islice
 from math import ceil
 from typing import Any
 
+from pipeline.experiment.rule_clusters import Cluster
 from pipeline.experiment.rule_writer import SEVERAL
 from pipeline.providers.kg_label import BY_EXAMPLE
 from pipeline.tree.question_pool import SHOWN, Kind, Sheet, worth_building_on
@@ -107,7 +111,8 @@ class Rule:
                 **({"examples": [{"label": label, "image_id": i} for label, i in self.examples]}
                    if self.examples else {}),
                 **({"by_example": True} if self.by_example else {}),
-                **({"by_count": True} if self.by_count else {})}
+                **({"by_count": True} if self.by_count else {}),
+                **({"cluster": self.kind.title} if isinstance(self.kind, Cluster) else {})}
 
 
 def pictures(sheet: Sheet, a_side: int, truth: Mapping[str, str], *, seed: str,
@@ -201,9 +206,13 @@ def sorted_answers(images: Iterable[str], first: Mapping[str, str], lasting: Ite
 
 
 def trial_images(rule: Rule, requests: Sequence[Sequence[str]], lasting: Iterable[str],
-                 truth: Mapping[str, str], *, part: int = TRIAL_PART) -> list[str]:
-    """Every request with a lasting mistake the rule should fix, then others up to one in ``part``."""
-    wanted = {i for i in lasting if rule.label in (None, truth[i])}
+                 truth: Mapping[str, str], *, part: int = TRIAL_PART, said: Mapping[str, str] | None = None
+                 ) -> list[str]:
+    """Every request with a lasting mistake the rule should fix, then others up to one in ``part``.
+
+    With ``said``, the judges' answers, also every one with a lasting mistake that has the rule's label.
+    """
+    wanted = {i for i in lasting if rule.label in (None, truth[i], (said or {}).get(i))}
     chosen = [group for group in requests if wanted.intersection(group)]
     if not chosen:
         return []
@@ -213,8 +222,11 @@ def trial_images(rule: Rule, requests: Sequence[Sequence[str]], lasting: Iterabl
 
 
 def tried_out(rule: Rule, before: Sequence[Mapping[str, str]], after: Mapping[str, str],
-              truth: Mapping[str, str]) -> dict[str, Any]:
+              truth: Mapping[str, str], *, both_ways: bool = False) -> dict[str, Any]:
     """How many lasting mistakes the rule set right, and how many safe answers it turned to its label.
+
+    ``both_ways`` also counts the answers that it turned away from its label, right ones and wrong ones,
+    as the training check does.
 
     ``before`` holds every reading without the rule, for all images that writers look at. An image
     that was right only sometimes says nothing about the rule, and neither does one of its own
@@ -225,7 +237,7 @@ def tried_out(rule: Rule, before: Sequence[Mapping[str, str]], after: Mapping[st
     own = {i for _, i in rule.examples}
     fixed, broke = [], []
     for i, label in after.items():
-        if i in own or rule.label not in (None, label):
+        if i in own or rule.label not in (None, label) and not (both_ways and before[0].get(i) == rule.label):
             continue
         if label == truth[i]:
             if all(answers.get(i) != truth[i] for answers in before):
@@ -242,6 +254,24 @@ def worth_a_check(rules: Iterable[Rule], *, under: str, min_net: int) -> list[Ru
     """The rules that help under this policy, the best first."""
     return sorted((r for r in rules if r.status == "ranked" and r.under == under and r.net >= min_net),
                   key=lambda r: (-r.net, -r.trial["fixed"], r.step, r.writer))
+
+
+def for_different_mistakes(rules: Iterable[Rule], *, under: str, min_net: int, most: int) -> list[Rule]:
+    """Up to ``most`` rules to check at the same time, the best first.
+
+    A mistake counts for the first of them that sets it right, and each must still come to ``min_net``.
+    """
+    left, fixed = worth_a_check(rules, under=under, min_net=min_net), set()
+    out: list[Rule] = []
+
+    def adds(rule: Rule) -> int:
+        return rule.net - len(fixed.intersection(rule.trial["fixed_ids"]))
+
+    while left and len(out) < most and adds(best := max(left, key=adds)) >= min_net:
+        out.append(best)
+        left.remove(best)
+        fixed.update(best.trial["fixed_ids"])
+    return out
 
 
 def to_read_again(rules: Iterable[Rule], *, under: str, most: int) -> list[Rule]:
@@ -286,7 +316,13 @@ def improvement(found: tuple[Rule, Sequence[str], Sequence[str]], turned_wrong: 
 def earlier(rules: Iterable[Rule], kind: Kind, most: int = 8) -> list[dict[str, Any]]:
     """What became of the rules written for the same kind of mistake, for the next writer."""
     same = [r for r in rules if (r.kind.label, r.kind.true) == (kind.label, kind.true)]
+
+    def outcome(rule: Rule) -> str:
+        if rule.status != "ranked":
+            return rule.status
+        return "refused at validation, together with others" if rule.tried else "not checked yet"
+
     return [{"rule": r.doc["rule"], "favors": r.doc["favors"],
              **({"set_right": r.trial["fixed"], "set_wrong": r.trial["broke"]} if r.trial else {}),
-             "outcome": {"ranked": "not checked yet"}.get(r.status, r.status)}
+             "outcome": outcome(r)}
             for r in sorted(same, key=lambda r: (-r.net, r.step, r.writer))[:most]]

@@ -47,6 +47,11 @@ class Kind:
     true: str
     mistakes: tuple[str, ...]
 
+    @property
+    def pair(self) -> tuple[str, ...]:
+        """What its sheets are counted under."""
+        return self.label, self.true
+
 
 @dataclass(frozen=True)
 class Drafted:
@@ -114,18 +119,20 @@ def kinds_of_mistakes(wrong: Mapping[str, Iterable[str]], labels: Mapping[str, s
     return sorted(kinds, key=lambda kind: (-len(kind.mistakes), kind.leaf_id, kind.true))
 
 
-def share_out(kinds: Sequence[Kind], n: int, had: Counter[tuple[str, str]]) -> list[tuple[Kind, int | None]]:
-    """``n`` sheets. A kind gets them in proportion to its mistakes.
+def share_out(kinds: Sequence[Kind], n: int, had: Counter[tuple[str, ...]], *, each: bool = False
+              ) -> list[tuple[Kind, int | None]]:
+    """``n`` sheets. A kind gets them in proportion to its mistakes. With ``each``, all get one first, if they can.
 
     ``had`` counts the sheets that each pair of labels has had so far, over all rounds,
     so that the smaller kinds get their turn. Every other sheet of a pair is there to build on what
     earlier writers found. It comes with its place among those of this round: 0 for the best find.
     """
     out: list[tuple[Kind, int | None]] = []
-    building: Counter[tuple[str, str]] = Counter()
-    for _ in range(n if kinds else 0):
-        kind = max(kinds, key=lambda one: len(one.mistakes) / (1 + had[one.label, one.true]))
-        pair = kind.label, kind.true
+    building: Counter[tuple[str, ...]] = Counter()
+    for done in range(n if kinds else 0):
+        kind = kinds[done] if each and done < len(kinds) <= n else max(
+            kinds, key=lambda one: len(one.mistakes) / (1 + had[one.pair]))
+        pair = kind.pair
         out.append((kind, building[pair] if had[pair] % 2 else None))
         building[pair] += had[pair] % 2
         had[pair] += 1

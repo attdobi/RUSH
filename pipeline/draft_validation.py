@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import re
 
-from pipeline.providers.kg_label import name_examples_by_label
+from pipeline.providers.kg_label import CLUSTER, name_examples_by_label
 
 ERROR_HINTS = {
     "unsafe_file": "Use a single plain .md filename per node, without directories or repeated edits.",
@@ -273,7 +273,8 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
                 declared.append(dict(source_node_id=key, target_node_id=target, edge_type=kind,
                                      confidence=None, provenance="draft_frontmatter", version=m.get("version")))
         if not prior:
-            if (parent not in old
+            # Only the node of a cluster may join the graph in the same step as a node below it.
+            if (parent not in old and not (parent in edits and CLUSTER.fullmatch(parent))
                     or any(e["source_node_id"] == key or e["target_node_id"] == key for e in manifest)):
                 errors.add("missing_parent_edge")
             _check_new_node(key, node, old, errors)
