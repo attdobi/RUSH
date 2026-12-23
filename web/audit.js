@@ -15,6 +15,8 @@
   'use strict';
 
   const host = document.getElementById('labAudit');
+  // Above the trail, so that it shows beside the graph as well.
+  const keptImages = document.getElementById('keptImages');
   if (!host) return;
 
   const api = () => window.rushRunAudit || null;
@@ -1052,7 +1054,7 @@
   }
 
   // The images behind the kept changes (change-images.js), with what each change did to the two rates.
-  function imagesHtml(a, exp, cycles) {
+  function imagesHtml(a, exp, cycles, selectedK) {
     const cls = positiveClass(exp);
     let last = cycles[0];
     const kept = cycles.filter((c) => c.k > 0 && c.status === 'accepted').map((c) => {
@@ -1064,7 +1066,7 @@
       return { c, parts: stackKs ? cycles.filter((part) => stackKs.includes(part.k)) : [c], rules: groups,
         facts: cls ? fact('Recall', before.recall, after.recall) + fact('False positives', before.fpr, after.fpr) : fact('Right answers', right.before, right.after) };
     });
-    return window.rushChangeImages.block({ exp, kept, chip: a.changeChip });
+    return window.rushChangeImages.block({ exp, kept, chip: a.changeChip, selectedK });
   }
 
   // The band's half-widths for the picked cycle: the gate's recorded slack, else the what-if tolerance.
@@ -1842,7 +1844,7 @@
     const cycles = closed(exp);
     const ready = window.rushRunContext?.state === 'ready';
     if (!a || !exp || !cycles.length || !ready) {
-      if (host.innerHTML) host.innerHTML = '';
+      if (host.innerHTML) host.innerHTML = keptImages.innerHTML = '';
       state.sig = '';
       if (a) publishGrowth(a, null, []);
       return;
@@ -1859,7 +1861,7 @@
     const refocus = focused?.dataset.auditK !== undefined ? 'col' : '';
     const openDiff = sameRun && host.querySelector('[data-audit-diff]')?.open;
     const c = cycles.find((x) => x.k === selectedK) || cycles[cycles.length - 1];
-    host.innerHTML = `${headHtml(a, exp, cycles)}<div class="audit-images">${imagesHtml(a, exp, cycles)}</div>${tradeHtml(a, exp, cycles)}${lanesHtml(a, exp, cycles, c.k)}<section class="audit-case" aria-label="Trail of the selected iteration">${caseHtml(a, exp, cycles, c)}</section>`;
+    host.innerHTML = `${headHtml(a, exp, cycles)}${tradeHtml(a, exp, cycles)}${lanesHtml(a, exp, cycles, c.k)}<section class="audit-case" aria-label="Trail of the selected iteration">${caseHtml(a, exp, cycles, c)}</section>`;
     const track = host.querySelector('.audit-track');
     const current = host.querySelector('.audit-col[aria-pressed="true"]');
     if (track && current && track.parentElement.scrollWidth > track.parentElement.clientWidth) {
@@ -1875,9 +1877,9 @@
     drawTrade();
     fillSizes(a, token);
     fillCase(a, c, token);
-    window.rushChangeImages.load(exp, () => {
-      if (token === state.token) host.querySelector('.audit-images').innerHTML = imagesHtml(a, exp, cycles);
-    });
+    const showImages = () => { keptImages.innerHTML = imagesHtml(a, exp, cycles, c.k); };
+    showImages();
+    window.rushChangeImages.load(exp, () => { if (token === state.token) showImages(); });
     const details = host.querySelector('[data-audit-diff]');
     if (details) {
       details.addEventListener('toggle', () => { if (details.open) fillDiff(a, c, details); });
@@ -1931,7 +1933,7 @@
     const timeline = document.getElementById('runTimeline');
     if (timeline) timeline.open = true;
     a.select(k);
-    requestAnimationFrame(() => document.getElementById('labAudit')?.scrollIntoView({block:'start'}));
+    requestAnimationFrame(() => (keptImages.querySelector('.is-current') || host).scrollIntoView({block:'start'}));
   }
 
   function download(name, data) {

@@ -73,7 +73,7 @@ It has three tabs: **Graph**, **Tree** and **Details**. The first two show the d
 - **What the shapes mean** opens the legend. In the full screen the graph also has the search, zoom and the list of all rules.
 - Under the tree, **All its questions as a list**, **Every question it tried** and **Spending by agent and model** open on a tap.
 
-**The images behind each kept change.** The step by step view opens on the last change that the run kept. Below its cards stands every change the run kept, with what it did to the two rates and two groups of images, which mean different things:
+**The images behind each kept change.** The step by step view, under the graph and in Traces, opens on the last change that the run kept. Below its cards stands every change the run kept, with what it did to the two rates and two groups of images, which mean different things:
 
 - **Written from** are the training images in front of the drafter when it wrote the change, with the answers they had got. A change made of labeled digits is its images.
 - **What it turned** are validation images whose answer went from wrong to right, and from right to wrong. The drafter never saw them. When several judges label, changes of one judge that left the majority as it was stand under a line of their own.

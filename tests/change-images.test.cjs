@@ -25,7 +25,7 @@ function page(replies = {}) {
 }
 const vote = (model, label) => ({model, label, confidence:.9});
 const anchor = (id, truth, ...said) => ({image_id:id, repo_rel_path:`pictures/${id}.png`, sme_truth:truth, votes:said.map((label, i)=>vote(`judge-${i}`, label))});
-const block = (images, exp, more = {}) => images.block({exp, chip:change=>`[${change}]`, kept:exp.cycles.filter(c=>c.status === 'accepted')
+const block = (images, exp, more = {}, selectedK) => images.block({exp, selectedK, chip:change=>`[${change}]`, kept:exp.cycles.filter(c=>c.status === 'accepted')
   .map(c=>({c, parts:[c], rules:[{title:'Look at hands', change:'added'}], facts:'', ...more}))});
 
 const PHOTOS = {experiment_id:'exp-1', status:'completed', judge_models:['a','b','c'], cycles:[{k:0}, {k:2, status:'accepted',
@@ -45,6 +45,8 @@ test('a kept change keeps apart the images it was written from and those whose a
   assert.match(right, /on 50 validation images.*<b class="is-good">1<\/b> turned right by majority vote.*photo → AI.*<b>None<\/b> turned wrong/s);
   assert.match(right, /2 images where only single judges changed their answer.*data-photo="v2".*<b>AI<\/b> 1 → 2 right/s);
   assert.match(html, /No record says which image on the left led to which on the right/);
+  assert.doesNotMatch(html, /is-current/);
+  assert.match(block(images, PHOTOS, {}, 2), /change-card is-current/);
   // Several rules of one iteration share the evidence.
   assert.match(block(images, PHOTOS, {rules:[{title:'A',change:'added'},{title:'B',change:'modified'}]}), /ties them to the 2 changes together, not to one of them/);
 });
@@ -109,4 +111,11 @@ test('a graph without a run of its own shows no images', async () => {
   const {images} = page({'/api/policy/images?area=A&version=v1':{run:null, rules:{}}});
   await new Promise(done=>images.rule('A','v1','x',done));
   assert.equal(images.rule('A','v1','x') + images.few('A','v1','x'), '');
+});
+
+test('the view is open from the start, and its images stand under the graph as well as in the trail', () => {
+  const html = read('index.html');
+  const view = html.slice(html.indexOf('<details id="runTimeline" open>'));
+  const at = ['id="experimentKgCycles"', 'id="keptImages"', '<section id="lab-history"', '</details>', 'id="trainingTraces"'].map(part => view.indexOf(part));
+  assert.ok(at.every((place, i) => place > (at[i - 1] ?? 0)), at.join(' '));
 });

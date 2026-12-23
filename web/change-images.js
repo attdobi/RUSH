@@ -90,13 +90,13 @@
   }
 
   // The block of the view "How it learned". `kept`: [{c, parts, rules: [{title, change}], facts}], `facts` in html.
-  function block({ exp, kept, chip }) {
+  function block({ exp, kept, chip, selectedK }) {
     if (!kept.length) return '';
     const address = addressOf(exp), steps = loaded.get(address)?.steps;
     const cards = kept.map(({ c, parts, rules, facts }) => {
       const from = source(exp, c, parts);
       const step = loaded.has(address) ? steps?.find((one) => one.k === c.k) || null : undefined;
-      return `<article class="change-card">
+      return `<article class="change-card${c.k === selectedK ? ' is-current' : ''}">
         <header><span class="ui-kicker">Kept in iteration ${esc(c.k)}</span>${facts ? `<span class="change-facts">${facts}</span>` : ''}
           <ul class="change-rules">${rules.map((rule) => `<li>${chip(rule.change)}<b>${esc(rule.title)}</b></li>`).join('')}</ul></header>
         <div class="change-pair">

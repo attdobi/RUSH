@@ -1327,7 +1327,7 @@
       const stage = c.k > 0 && !accepted ? funnelStage(c) : null;
       const stageWord = stage ? (STAGES.find(([key]) => key === stage) || [])[1] || stage : '';
       const tag = c.k === 0 ? 'starting policy'
-        : accepted ? `kept · ${plural(learnedOf(c).length || 1, 'rule')} edited` : stageWord || c.status;
+        : accepted ? `kept · ${plural(learnedOf(c).length || 1, 'rule')} ${learnedOf(c).every((row) => row.change === 'added') ? 'added' : 'edited'}` : stageWord || c.status;
       const name = c.k === 0 ? 'Start' : `Iteration ${c.k}`;
       const title = c.k === 0 ? `What the run started from: ${startName(exp)}`
         : accepted ? `Iteration ${c.k} kept its edit: ${policyName(inForce, exp)} so far` : `Iteration ${c.k} did not keep its edit (${stageWord || c.status}); ${policyName(inForce, exp)} stayed in force`;
