@@ -573,6 +573,7 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **Cancel** gives a study a minute, not five seconds, so that it can wait for its drafter and close its record.
 - **Live** since 23 December 2026, 01:02 UTC, code `091c15a`, and on `main` (PR 46). Both studies started two minutes later on that build. Don't restart the site or put another build live before they are done.
 - **Next, on the same branch, not live:** every start that spends money asks the day's limit first, a single run as much as a study. The step of a study whose worker was killed reads as stopped, with its cost and its run. The Run page lists the study that ran last first. While an experiment runs, the Prompt lab links to its steps and cost, not to a result. A graph or tree whose run was stopped says so. The live build says "learned nothing" for it, which is wrong. A new baseline at the start of a growth study becomes the number to beat as soon as its own steps are done, not at the end of the study. Every stored text file of a run leaves the server without the folders of the host.
+- **Also next, not live:** the Traces page opens on the iterations of the run, also when it has kept nothing, with one sentence above them in place of the question and its scores. A step that only reads a new baseline says so and names no iteration.
 - **Not seen yet:** a finished record of either study. The pages were checked on rehearsal records with made-up answers.
 
 ### 22 December 2026 · Both studies started, digits stopped and fixed

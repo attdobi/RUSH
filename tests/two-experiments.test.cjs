@@ -94,6 +94,21 @@ test('a graph that was stopped is not said to have learned nothing', async () =>
   assert.match(told.card.innerHTML, /The digits were too small to read\. The judges still/);
 });
 
+test('the traces lead to what each iteration tried, also when nothing was kept', async () => {
+  const run = grew('Generative_AI', 'photos', 0);
+  const at = (step) => lab([{ ...run, status: step.status, steps: [{ ...run.steps[0], growth: undefined, run_id: 'exp-photos', ...step },
+    { title: 'Tree', area: 'Generative_AI', kind: 'tree', status: 'waiting', records: [] }] }, baseline], { area: 'Generative_AI', mode: 'history' });
+  const growing = (done) => at({ status: 'running', progress: { id: 'exp-photos', done, of: 20, learned: [] } });
+  const tried = await growing(8);
+  assert.match(tried.card.innerHTML, /This graph is growing now.*It has kept no rule yet\. Below is what each iteration tried and why it was dropped\./s);
+  assert.doesNotMatch(tried.card.innerHTML, /<blockquote>/, 'the scores do not push the iterations down the page');
+  assert.equal(tried.parts.policyEvolution.flags['data-lab-nothing'], false);
+  assert.doesNotMatch((await growing(0)).card.innerHTML, /Below is what/, 'the first iteration is still running');
+  assert.match((await at({ status: 'stopped' })).card.innerHTML, /was stopped early.*it has no result\. Below is what/s);
+  const { card } = await lab([run], { area: 'Generative_AI', mode: 'history' });
+  assert.match(card.innerHTML, /learned nothing.*It kept no rule\. Below is what/s);
+});
+
 test('a tree is shown while it grows, and read again whenever it kept a question', async () => {
   const grown = grew('MNIST_Digits', 'digits', 2);
   const at = (tree) => [{ ...grown, status: 'running', steps: [...grown.steps, { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', records: [], ...tree }] }, baseline];

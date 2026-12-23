@@ -120,6 +120,12 @@
       : r.state === 'waiting' ? [`This ${kind} has not started`, 'An earlier step of the experiment is still running. Until then the judges get only this question:']
       : r.state === 'stopped' ? [`This ${kind} was stopped early`, `${remark ? esc(remark) : 'Its run ended before it was done, so it has no result.'} The judges still get only this question:`]
       : [`This ${kind} learned nothing`, `${remark ? esc(remark) : `None of the ${kind === 'tree' ? 'questions' : 'rules'} it tried passed the checks.`} So the judges still get only this question:`];
+    // The traces list what each iteration tried, so there the note only leads to them.
+    if (r && mode === 'history' && runOf(shown?.graph) && (r.state !== 'growing' || shown.graph.progress?.done)) {
+      const why = r.state === 'growing' ? 'It has kept no rule yet.' : r.state === 'stopped' ? 'Its run ended before it was done, so it has no result.' : 'It kept no rule.';
+      empty.innerHTML = `<h3>${esc(words[0])}</h3><p>${remark ? esc(remark) : why} Below is what each iteration tried and why it was dropped.</p>`;
+      return;
+    }
     empty.innerHTML = `<h3>${esc(words[0])}</h3><p>${words[1]}</p>${question ? `<blockquote>${esc(question)}</blockquote>`
         : `<p class="hint">${answered ? 'The question could not be loaded. Reload the page to see it.' : 'Loading the question…'}</p>`}
       ${scoresHtml()}

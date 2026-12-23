@@ -64,7 +64,8 @@
     window.rushTreeView?.setActive(mode === 'tree');
     if (mode === 'prompt') showPrompt();
     // The hidden-rule test has no gallery of training images, so this part opens on its iterations.
-    if (mode === 'history' && window.rushActiveDemo?.()?.task) byId('runTimeline').open = true;
+    // The archive opens on the recorded training traces, everything else on the run's iterations.
+    if (mode === 'history' && (!window.rushArchive || window.rushActiveDemo?.()?.task)) byId('runTimeline').open = true;
     if (mode === 'drafter') window.rushDrafter?.show();
     if (hash && inLab() && location.hash !== MODE_HASH[mode]) history.replaceState(null, '', MODE_HASH[mode]);
   }
