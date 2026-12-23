@@ -190,6 +190,14 @@ Dropped by the owner on 22 December, and nothing from it is used. Digits were la
 
 It had begun and stopped after $4.03. **Its trees kept nothing, and that says nothing about trees.** Luna got the tree's questions as one bare question with one image per request and then wrongly said yes to 8 of 100 digits. With ten images per request it was 0 of 100. The training check also refused useful questions, because its FPR limit applied to a handful of images. Both faults are fixed above. The records stay readable on the site.
 
+### Found while the third round grows
+
+Three small faults in how the tree picks its checks, seen on 23 December in the records of the running studies. They use up a few checks. None can keep a question that does not work, because the gate at validation decides with fixed predictions. So growth goes on as it is, and the code is changed for later studies only:
+
+- **The other half chose what yes and no predict, and was then used to test that.** The pair of labels with the most right answers always gains a little on the images that chose it. That makes the training check up to twice as friendly as its p says. The labels now come from the first half.
+- **A pair was split up when its first question would have changed answers alone on the other half.** Only that first question was checked, and its refusal was noted against the second one. A pair is now always checked as one change, and a refusal counts against what was checked.
+- **A refused pair came back in reverse order,** although it is the same change.
+
 ## Changes to this page
 
 All before the final images of either area are read.

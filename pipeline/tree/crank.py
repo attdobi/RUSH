@@ -784,7 +784,8 @@ class TreeCrank:
         self._pool_answers = AnswerStore(self.out_dir / "answers.pool.jsonl") if config.writers else None
         self._pool_tried: set[tuple[str, str]] = set()
         # What a question set right at a branch when it was refused there, alone or below another.
-        self._pool_refused: dict[tuple[str, str], float] = {}
+        # A refused pair is in there twice: its second question, and the two together.
+        self._pool_refused: dict[tuple[str, frozenset[str]], float] = {}
         self._refusals: Counter[str] = Counter()
         self._pool_says: dict[str, dict[tuple[str, str], str]] = {}
         self._look: frozenset[str] = frozenset()
@@ -2319,16 +2320,18 @@ class TreeCrank:
 
         One that needs a second question below it is checked together with that one. If the pair fails,
         the first may still wait in the tree for a better one, if it tells the labels apart well enough.
+        What yes and no predict was decided on the first half, so this half only tests it.
         """
         rest = [s for s in members if s.image_id not in self._look]
         attempts = [] if place.then is None else self._try_pair(place, rest, k=k, j=j)
-        if not attempts or attempts[-1]["status"] != "accepted":
+        one, pair = place.drafted.question_id, bool(attempts)
+        if not pair or attempts[0]["status"] != "accepted":
             attempts.append(self._try_question(place, rest, k=k, j=j))
-        # All that a pair sets right counts for its second question. The first changes nothing alone.
-        decided = attempts[-1] if place.then is None else attempts[0]
-        if decided["status"] not in ("accepted", "stacked"):
-            at = place.leaf_id, (place.then or place.drafted).question_id
-            self._pool_refused[at] = max(place.net, self._pool_refused.get(at, 0.0))
+        if attempts[0]["status"] not in ("accepted", "stacked"):
+            # All that a pair sets right counts for its second question. The first changes nothing alone.
+            for ids in ([place.then.question_id], [one, place.then.question_id]) if pair else ([one],):
+                at = place.leaf_id, frozenset(ids)
+                self._pool_refused[at] = max(place.net, self._pool_refused.get(at, 0.0))
         return attempts
 
     def _try_pair(self, place: question_pool.Place, rest: Sequence[growth.Sample], *, k: int, j: int
@@ -2337,7 +2340,7 @@ class TreeCrank:
 
         It goes into the growing tree untested, so that the check of the second one below it is the
         check of both. If that fails, it is taken out again. The list is empty if the first question
-        does change answers on this half, or leaves too few images on one side.
+        leaves too few images on one side.
         """
         one, leaf_id = place.drafted, place.leaf_id
         self._phase(f"cycle {k}/{self.config.k_max}: checking two questions at {leaf_id} as one change, "
@@ -2345,9 +2348,8 @@ class TreeCrank:
         self._ask_question(Question(one.question_id, one.question), [s.pair for s in rest],
                            phase="candidates", k=k)
         first = self._score(one.question, one.rationale, leaf_id, rest, n_candidates=1, alpha=0.0, k=k,
-                            require_label_change=False)
-        if min(first.n_yes, first.n_no) < self.config.min_leaf * len(self.config.models) or (
-                {first.yes_label, first.no_label} != {str(self.working.node(leaf_id).label)}):
+                            require_label_change=False, labels=self._as_before(leaf_id))
+        if min(first.n_yes, first.n_no) < self.config.min_leaf * len(self.config.models):
             return []
         before, self._grown = self._grown, growth.apply_split(
             self.working, first, version=self.working.version,
@@ -2355,8 +2357,8 @@ class TreeCrank:
         below = child_id(leaf_id, place.side)
         there = growth.group_by_leaf(*self._decide(self.working, sorted({s.image_id for s in rest})))
         attempt = self._try_question(
-            question_pool.Place(below, place.then, place.net, place.gain), there.get(below, []), k=k, j=j,
-            under=place)
+            question_pool.Place(below, place.then, place.net, place.gain, gives=place.gives),
+            there.get(below, []), k=k, j=j, under=place)
         kept = attempt["status"] == "accepted"
         if kept:
             self._ask_everywhere.append(one)
@@ -2366,6 +2368,11 @@ class TreeCrank:
             attempt["learned"] = [*self._learned(first, accepted=kept), *attempt["learned"]]
         self._note_outcome(one, leaf_id, "kept" if kept else "refused with a second question", k=k)
         return [attempt]
+
+    def _as_before(self, leaf_id: str) -> tuple[str, str]:
+        """What yes and no predict for a question that changes no answer at this branch."""
+        label = str(self.working.node(leaf_id).label)
+        return label, label
 
     def _note_outcome(self, one: question_pool.Drafted, leaf_id: str, outcome: str, *, k: int) -> None:
         row = next(r for r in self.state["pool"] if r["question_id"] == one.question_id)
@@ -2398,7 +2405,8 @@ class TreeCrank:
             [(one.question, one.rationale)], leaf_id, rest,
             [i for i in self._seen if i not in self._look],
             seen_before={}, seen_by_writer={one.question: frozenset()}, k=k, first=j + 1,
-            may_wait=under is None and waiting_above < question_pool.MAX_WAITING)
+            may_wait=under is None and waiting_above < question_pool.MAX_WAITING,
+            labels=self._as_before(leaf_id) if place.then else place.gives)
         if under is None:
             self._pool_tried.add((leaf_id, one.question_id))
         self._settle(record, evals, qualities, k=k, j=j, pairs=pairs, carried=[])
@@ -2608,7 +2616,8 @@ class TreeCrank:
     def _score(self, question: str, rationale: str, leaf_id: str,
                members: Sequence[growth.Sample], *, n_candidates: int, alpha: float,
                k: int, test_members: Sequence[growth.Sample] | None = None,
-               require_label_change: bool = True) -> growth.SplitEval:
+               require_label_change: bool = True, labels: tuple[str, str] | None = None
+               ) -> growth.SplitEval:
         cfg = self.config
         from pipeline.tree.model import question_id as _qid
 
@@ -2624,12 +2633,13 @@ class TreeCrank:
             criterion=cfg.criterion, min_leaf=cfg.min_leaf, min_gain=cfg.min_gain,
             alpha=alpha, n_candidates=n_candidates, n_permutations=cfg.permutations,
             seed=f"{cfg.seed}:{k}", rationale=rationale, test_members=test_members,
-            require_label_change=require_label_change,
+            require_label_change=require_label_change, labels=labels,
         )
 
     def _score_draft(self, question: str, rationale: str, leaf_id: str,
                      members: Sequence[growth.Sample], *, n_drafts: int, shown: Collection[str],
-                     k: int, may_wait: bool = True) -> growth.SplitEval:
+                     k: int, may_wait: bool = True, labels: tuple[str, str] | None = None
+                     ) -> growth.SplitEval:
         """``screen_alpha``: score the ``n_drafts``-th question of a step.
 
         A question that changes answers is tested for chance by the training
@@ -2640,7 +2650,7 @@ class TreeCrank:
         have to wait, unless it ``may_wait``.
         """
         cfg = self.config
-        ask = dict(n_candidates=n_drafts, k=k)
+        ask = dict(n_candidates=n_drafts, k=k, labels=labels)
         ev = self._score(question, rationale, leaf_id, members, alpha=0.0,
                          require_label_change=not (cfg.waiting_questions and may_wait), **ask)
         if ev.valid and ev.yes_label == ev.no_label:
@@ -2654,20 +2664,22 @@ class TreeCrank:
                   members: Sequence[growth.Sample], seen: Sequence[str], *,
                   seen_before: Mapping[str, Collection[tuple[str, str]]],
                   seen_by_writer: Mapping[str, Collection[str]], k: int, first: int = 1,
-                  may_wait: bool = True) -> tuple[list[growth.SplitEval], list[dict[str, Any]]]:
+                  may_wait: bool = True, labels: tuple[str, str] | None = None
+                  ) -> tuple[list[growth.SplitEval], list[dict[str, Any]]]:
         """Score every question tested at this leaf in this attempt, with all guards.
 
         The questions share one Bonferroni family. ``seen_before`` holds the
         samples a question was already tested on: it is judged on new ones.
         With ``screen_alpha`` the family grows draft by draft, as in the graph
         loop, and a question is judged on images outside ``seen_by_writer``.
-        ``first`` is the number of the first one among the step's drafts.
+        ``first`` is the number of the first one among the step's drafts. ``labels`` are what
+        yes and no predict, if that was decided on other images.
         """
         cfg = self.config
         by_draft = cfg.screen_alpha < 1
         evals = [
             self._score_draft(q, r, leaf_id, members, n_drafts=n, shown=seen_by_writer[q], k=k,
-                              may_wait=may_wait)
+                              may_wait=may_wait, labels=labels)
             for n, (q, r) in enumerate(tested, start=first)
         ] if by_draft else [
             self._score(

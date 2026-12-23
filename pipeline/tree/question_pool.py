@@ -79,6 +79,7 @@ class Place:
     ``net`` is how many more images are right. With ``then``, the question changes
     nothing alone, and ``net`` is what it does together with that question below it, on the
     images that answered ``side``. That is more than any question does alone at this branch.
+    ``gives`` holds what yes and no predict, for the question that changes answers.
     """
 
     leaf_id: str
@@ -87,6 +88,7 @@ class Place:
     gain: float
     then: Drafted | None = None
     side: str | None = None
+    gives: tuple[str, str] | None = None
 
 
 def half_to_look_at(ids: Iterable[str]) -> frozenset[str]:
@@ -240,7 +242,8 @@ def ranked(questions: Iterable[Drafted], branches: Mapping[str, tuple[str, Seque
            answers: Mapping[str, Mapping[tuple[str, str], str]], *, classes: Sequence[str],
            min_leaf: int, max_depth: int, skip: Collection[tuple[str, str]] = (),
            on_path: Mapping[str, Collection[str]] | None = None,
-           refused: Mapping[tuple[str, str], float] | None = None, min_more: float = 1) -> list[Place]:
+           refused: Mapping[tuple[str, frozenset[str]], float] | None = None, min_more: float = 1
+           ) -> list[Place]:
     """Every place where a question of the pool would help, the best first.
 
     ``branches`` holds the label and the images to look at for each branch, and
@@ -251,7 +254,8 @@ def ranked(questions: Iterable[Drafted], branches: Mapping[str, tuple[str, Seque
     ``refused`` has the net of every question that failed its check, by branch, alone or below
     another one. There and further down it comes back only if it sets ``min_more`` more images
     right than it did. A pair, too, has to do so much better than its second question does alone.
-    Otherwise a refused question would return below every question that changes nothing.
+    Otherwise a refused question would return below every question that changes nothing. The
+    refused pairs are in there as well, since a pair in reverse order is the same change.
     """
     questions = list(questions)
     refused = refused or {}
@@ -266,21 +270,24 @@ def ranked(questions: Iterable[Drafted], branches: Mapping[str, tuple[str, Seque
         path = [leaf_id]
         while (up := parent_id(path[-1])) is not None:
             path.append(up)
-        failed = {one.question_id: max(nets) for one, _ in asked_here
-                  if (nets := [refused[at, one.question_id] for at in path if (at, one.question_id) in refused])}
+        failed: dict[frozenset[str], float] = {}
+        for (at, ids), net in refused.items():
+            if at in path:
+                failed[ids] = max(net, failed.get(ids, net))
         waiting, alone = [], 0.0
         # What each question does here without another one, or did when it was refused.
         own: dict[str, float] = {}
         for one, sides in asked_here:
             yes, no = map(branch.counts, sides)
             net, gain = float(max(yes) + max(no) - branch.right(branch.all)), _gain(yes, no)
-            own[one.question_id] = max(net, failed.get(one.question_id, 0.0))
+            before = failed.get(frozenset((one.question_id,)))
+            own[one.question_id] = max(net, before or 0.0)
             if (leaf_id, one.question_id) in skip or min(s.bit_count() for s in sides) < min_leaf:
                 continue
             labels = branch.label_of(yes), branch.label_of(no)
             if labels[0] != labels[1]:
-                if net > 0 and net >= failed.get(one.question_id, -min_more) + min_more:
-                    out.append(Place(leaf_id, one, net, gain))
+                if net > 0 and (before is None or net >= before + min_more):
+                    out.append(Place(leaf_id, one, net, gain, gives=labels))
                     alone = max(alone, net)
             elif labels[0] == label and gain > 0:
                 waiting.append((one, gain, sides))
@@ -295,11 +302,14 @@ def ranked(questions: Iterable[Drafted], branches: Mapping[str, tuple[str, Seque
                     no = [a - b for a, b in zip(counts, yes)]
                     net = float(max(yes) + max(no) - right)
                     if net > alone and net >= own[other.question_id] + min_more and other is not one and (
-                            min(sum(yes), sum(no)) >= min_leaf):
-                        below.append((net, _gain(yes, no), other, answer))
+                            min(sum(yes), sum(no)) >= min_leaf) and net >= min_more + failed.get(
+                            frozenset((one.question_id, other.question_id)), -min_more):
+                        below.append((net, _gain(yes, no), other, answer,
+                                      (branch.label_of(yes), branch.label_of(no))))
             if below:
-                net, more, other, answer = max(below, key=lambda b: (b[0], b[1], b[2].question_id, b[3]))
-                out.append(Place(leaf_id, one, net, gain + more, then=other, side=answer))
+                net, more, other, answer, labels = max(
+                    below, key=lambda b: (b[0], b[1], b[2].question_id, b[3]))
+                out.append(Place(leaf_id, one, net, gain + more, then=other, side=answer, gives=labels))
     # A question that waits needs a second step, so at the same net it comes later.
     return sorted(out, key=lambda p: (-p.net, p.then is not None, -p.gain, p.leaf_id,
                                       p.drafted.question_id))
