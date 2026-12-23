@@ -131,16 +131,20 @@
   }
 
   // A run that kept nothing yet is drawn all the same: its question, and every rule or question it
-  // tried (growth-map.js). The record is read again when an iteration is done.
+  // tried (growth-map.js). The record is read again when an iteration is done. Once the run has grown a
+  // graph or tree, that comes first and the map of all its tries stays below it.
   const growth = document.createElement?.('div') || {};
   growth.className = 'lab-growth';
   growth.hidden = true;
   empty.before?.(growth);
   let read = '';
   async function renderGrowth(kind, wanted) {
-    const step = shown?.[kind], id = runOf(step), map = window.rushGrowthMap;
+    const step = shown?.[kind], id = runOf(step), map = window.rushGrowthMap, grown = Boolean(shown) && result(shown, kind)?.state === 'grew';
     growth.hidden = !(wanted && map && step);
     if (growth.hidden) return;
+    const drawing = grown && lab.querySelector?.(kind === 'tree' ? '#policy-tree' : '.policy-graph-block');
+    if (drawing && drawing.nextElementSibling !== growth) drawing.after(growth);
+    else if (!drawing && empty.previousElementSibling !== growth) empty.before?.(growth);
     const key = [kind, id, step.status, step.progress?.done, step.progress?.tries].join();
     if (read === key) return;
     read = key;
@@ -151,7 +155,7 @@
     }
     if (read !== key) return;
     const steps = map[kind === 'tree' ? 'treeSteps' : 'graphSteps'](run, step.progress?.learned || step.growth?.learned), state = result(shown, kind)?.state, running = state === 'growing';
-    map.mount(growth, { kind, question, steps, state: running ? 'running' : state === 'waiting' ? 'waiting' : 'over', of: step.progress?.of || run?.k_max || step.growth?.steps || 20,
+    map.mount(growth, { kind, question, steps, title: grown ? `Every ${kind === 'tree' ? 'question' : 'rule'} it tried` : '', state: running ? 'running' : state === 'waiting' ? 'waiting' : 'over', of: step.progress?.of || run?.k_max || step.growth?.steps || 20,
       done: running ? step.progress?.done || 0 : steps.length });
   }
 
@@ -165,8 +169,8 @@
     // A run that learned nothing still has its steps, and a tree its start and the questions it tried.
     lab.toggleAttribute('data-lab-nothing', missing && !(shown?.[kind] && mode !== 'graph' && runOf(shown[kind])));
     empty.hidden = !missing;
-    // While a run grows, its drafts stay in view above the graph or tree that it has so far.
-    renderGrowth(kind, mode !== 'history' && (missing || (['graph', 'tree'].includes(mode) && r?.state === 'growing')));
+    // While a run grows, its drafts stay in view above the graph or tree that it has so far, and below it afterwards.
+    renderGrowth(kind, mode !== 'history' && (missing || (['graph', 'tree'].includes(mode) && ['growing', 'grew'].includes(r?.state))));
     // A tree that learned nothing has no diagram worth drawing, so its page opens on the questions it tried.
     const tried = mode === 'tree' && r?.state === 'nothing';
     lab.toggleAttribute('data-tree-nothing', tried);

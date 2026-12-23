@@ -7,7 +7,7 @@ const { runInNewContext } = require('node:vm');
 
 const window = { rushAudit: { ruleWords: (text) => `Said: ${text}` } };
 runInNewContext(readFileSync(join(__dirname, '..', 'web', 'growth-map.js'), 'utf8'), { window });
-const { graphSteps, treeSteps, draftList, layout } = window.rushGrowthMap;
+const { graphSteps, treeSteps, draftList, layout, dial } = window.rushGrowthMap;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const draft = (title, pass, reason) => ({ learned: [{ title, rule: `${title} rule` }], pass, reason });
 
@@ -75,6 +75,29 @@ test('a question that waits counts once a question below it is accepted and the 
   assert.deepEqual(kept(treeSteps(run('accepted'), [])), [[[false, true]], [], []]);
 });
 
+test('a rewrite names the draft it came from, and a question the one above it', () => {
+  const rewrite = { ...pooled('b', 2, 'kept', [{ step: 2, outcome: 'kept' }]), improves: 'a' };
+  const [, second] = plain(graphSteps({ pool: [pooled('a', 1, 'ranked', []), rewrite], cycles: [{ k: 1, status: 'skipped' }, { k: 2, status: 'accepted' }] }));
+  assert.deepEqual([second.drafts[0].id, second.drafts[0].from, second.drafts[0].made], ['b', 'a', 'A rewrite of “Check a” from iteration 1.']);
+
+  const asked = (id, step, status, more) => ({ question_id: id, question: `${id}?`, step, net: 1, gain: 2, status, tried: status === 'kept' ? [{ step: 2, outcome: 'kept' }] : [], ...more });
+  const pool = [asked('q', 1, 'kept'), asked('under', 2, 'ranked', { below: { question_id: 'q', answer: 'yes' } }), asked('pair', 1, 'kept'), asked('lost', 2, 'ranked', { below: { question_id: 'gone', answer: 'no' } })];
+  const splits = [{ from_pool: { question_id: 'pair', after: { question_id: 'q', leaf_id: 'r', question: 'q?', answer: 'no' } } }];
+  const drafts = plain(treeSteps({ pool, cycles: [{ k: 1, status: 'skipped' }, { k: 2, status: 'accepted', splits }] })).flatMap((s) => s.drafts);
+  const made = (id) => drafts.find((d) => d.id === id).made;
+  assert.equal(made('under'), 'Written to follow “q?” when the answer is yes.');
+  assert.equal(made('pair'), 'Checked as one change with “q?”: it is asked when the answer is no.');
+  assert.equal(made('lost'), undefined, 'a question that the record does not have is not named');
+  assert.match(draftList({ pool, cycles: [{ k: 1 }, { k: 2 }] }, 2, 'tree'), /Written to follow “q\?” when the answer is yes\./);
+});
+
+test('the circle has room for a long run, and an ended one fills it', () => {
+  assert.deepEqual([0, 12, 20, 45, 59].map((done) => dial(done, 60, false)), [20, 20, 30, 60, 60]);
+  for (let done = 0; done < 60; done += 1) assert.ok(dial(done, 60, false) > done, `iteration ${done + 1} has its place`);
+  assert.equal(dial(3, 20, false), 20);
+  assert.deepEqual([dial(17, 60, true), dial(2, 60, true)], [17, 6]);
+});
+
 test('the list of an iteration has every draft it wrote, best first, wherever it was kept', () => {
   const tried = (net) => ({ net, fixed: 9, broke: 0, n_images: 240 });
   const run = { pool: [
@@ -98,10 +121,10 @@ test('the best drafts of a pool are placed next to the question', () => {
 });
 
 test('every dot stays on the stage and apart from the others, on a phone and with 24 drafts a step', () => {
-  for (const [width, height, each, least] of [[350, 358, 3, 9], [820, 520, 3, 9], [350, 358, 24, 3], [820, 520, 24, 3]]) {
-    const steps = Array.from({ length: 20 }, (_, i) => ({ k: i + 1, drafts: Array.from({ length: each }, () => ({ text: 'x' })) }));
-    const { dots, size, cx, cy, far, near } = layout(steps, 20, width, height);
-    assert.equal(dots.length, 20 * each);
+  for (const [width, height, each, least, of = 20] of [[350, 358, 3, 9], [820, 520, 3, 9], [350, 358, 24, 3], [820, 520, 24, 3], [350, 358, 12, 3, 60], [820, 520, 12, 5, 60]]) {
+    const steps = Array.from({ length: of }, (_, i) => ({ k: i + 1, drafts: Array.from({ length: each }, () => ({ text: 'x' })) }));
+    const { dots, size, cx, cy, far, near } = layout(steps, of, width, height);
+    assert.equal(dots.length, of * each);
     const away = dots.map((d) => Math.hypot(d.x - cx, d.y - cy));
     assert.ok(Math.max(...away) + size <= far + 6 && Math.min(...away) >= near, `${width} x ${height}, ${each} drafts`);
     let closest = Infinity;

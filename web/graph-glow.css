@@ -39,6 +39,8 @@ html[data-theme="dark"] #policy-tree {--tv-question:#978fff}
 .lab-growth .gm-dot.is-passed {fill:#8f5c1c;stroke:var(--gold)}
 .lab-growth .gm-dot.is-kept {fill:#1fb58e;stroke:#c9fff0}
 .lab-growth .gm-dot:is(.is-picked,:focus-visible) {stroke:#fff}
+.lab-growth .gm-kin {stroke:#fff}
+.lab-growth .gm-dot.is-kin {stroke:#fff}
 .lab-growth .gm-root {fill:#6555ee;stroke:#c3bdff}
 .lab-growth .gm-root-glow {fill:rgba(120,100,255,.26)}
 .lab-growth .gm-tick.is-now {stroke:#fff}

@@ -20,14 +20,15 @@ const grew = (area, id, kept, extra = {}) => ({ study_id: id, study: id, status:
   { title: 'Grow', area, kind: 'graph', status: 'completed', records: [{ kind: 'graph', id: `exp-${id}` }],
     growth: { steps: 20, kept, before: { luna: { right: 965, n: 1000 } }, after: { luna: { right: 978, n: 1000 } } }, ...extra }] });
 
-async function lab(records, { studies = [], area = 'MNIST_Digits', search = '', mode = 'graph' } = {}) {
+async function lab(records, { studies = [], area = 'MNIST_Digits', search = '', mode = 'graph', more = {} } = {}) {
   const element = () => ({ innerHTML: '', hidden: true, dataset: { labMode: mode }, flags: {}, options: [], value: '', dispatchEvent() {},
     toggleAttribute(name, on) { this.flags[name] = on; }, addEventListener(name, run) { this[name] = run; }, querySelectorAll: () => [], contains: () => false });
   const parts = { labExperiment: element(), labNothing: element(), policyEvolution: element(), experimentSelect: element(), tvArchive: {} };
   const opened = [], events = {};
   const window = { location: { search, href: '' }, rushArchive: false, rushStudies: Promise.resolve({ records, studies }), addEventListener: (name, run) => { events[name] = run; },
-    rushActiveDemo: () => ({ policyGraph: { area } }), rushAreaQuery: (id) => `area=${id}`, rushTreeView: { open: (...asked) => opened.push(asked) } };
-  const scope = { window, Intl, URLSearchParams, Event: class {}, MutationObserver: class { observe() {} }, document: { getElementById: (id) => parts[id] },
+    rushActiveDemo: () => ({ policyGraph: { area } }), rushAreaQuery: (id) => `area=${id}`, rushTreeView: { open: (...asked) => opened.push(asked) }, ...more.window };
+  Object.assign(parts.policyEvolution, more.lab);
+  const scope = { window, Intl, URLSearchParams, Event: class {}, MutationObserver: class { observe() {} }, document: { getElementById: (id) => parts[id], ...more.document },
     fetch: async (url) => ({ ok: true, text: async () => `Instructions\n\nQuestion\n\nWhat is it, ${/area=(\w+)/.exec(url)[1]}?\n\nRules\n- One.` }) };
   for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
   const first = await window.rushLabExperiment;
@@ -127,6 +128,18 @@ test('a study that has yet to begin its graph stays on show, and its graph is fo
   pick('exp-new');
   pick('exp-digits');
   assert.equal(shown(), 'digits', 'a run picked later moves the lab');
+});
+
+test('the map of all tries stays on the page below a graph that has been grown', async () => {
+  const mounted = [], growth = {}, block = { after(el) { this.nextElementSibling = el; } };
+  const map = { graphSteps: () => [{ k: 1, drafts: [] }, { k: 2, drafts: [] }], mount: (host, given) => mounted.push([host, given]) };
+  const more = { document: { createElement: () => growth }, lab: { querySelector: (at) => (at === '.policy-graph-block' ? block : null) },
+    window: { rushGrowthMap: map, rushApiGetJson: async () => ({ k_max: 60 }) } };
+  await lab([grew('MNIST_Digits', 'digits', 2), baseline], { studies: learners, more });
+  assert.equal(growth.hidden, false);
+  assert.equal(block.nextElementSibling, growth);
+  const [host, given] = mounted.at(-1);
+  assert.deepEqual([host === growth, given.title, given.state, given.steps.length], [true, 'Every rule it tried', 'over', 2]);
 });
 
 test('two studies of one dataset are told apart by the model that learns', async () => {

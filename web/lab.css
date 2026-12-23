@@ -440,16 +440,21 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 .gm-key i {width:11px;height:11px;border-radius:50%;background:color-mix(in srgb,var(--muted) 32%,var(--panel));border:1.5px solid color-mix(in srgb,var(--muted) 55%,transparent)}
 .gm-key i.is-passed {background:color-mix(in srgb,var(--gold) 34%,var(--panel));border-color:var(--gold)}
 .gm-key i.is-kept {background:color-mix(in srgb,var(--green) 34%,var(--panel));border-color:var(--green)}
+.gm-title {margin:26px 0 10px;font-size:20px}
+/* From a picked draft to the one it came from, and to those that came from it. */
+.gm-kin {fill:none;stroke:var(--nav-ink);stroke-width:2;stroke-dasharray:1 5;stroke-linecap:round;pointer-events:none}
+.gm-dot.is-kin {stroke:var(--nav-ink);stroke-width:2.6}
 .gm-said {margin:12px 0 0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);min-height:92px}
 .gm-said p {margin:0;line-height:1.5}
 .gm-said h4 {margin:6px 0 2px;font-size:18px}
 .gm-said .gm-rule {font-size:16.5px;font-weight:560}
 .gm-said .gm-why {margin-top:8px;color:var(--muted)}
 @media (min-width:1000px) {
-  .lab-growth:not([hidden]) {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 22px}
-  .gm-stage {grid-row:1/3}
-  .gm-key {margin-top:4px}
-  .gm-said {align-self:start}
+  .lab-growth:not([hidden]) {display:grid;grid-template:'title title' auto 'stage key' auto 'stage said' 1fr/minmax(0,1.55fr) minmax(0,1fr);gap:0 22px}
+  .gm-title {grid-area:title}
+  .gm-stage {grid-area:stage}
+  .gm-key {grid-area:key;margin-top:4px}
+  .gm-said {grid-area:said;align-self:start}
 }
 @media (prefers-reduced-motion:no-preference) {
   .gm-dot {animation:gm-in .5s var(--ease,ease) both;animation-delay:var(--gm-delay,0ms);transform-box:fill-box;transform-origin:center}
