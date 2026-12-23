@@ -180,6 +180,8 @@ The growth experiments have the best photo result so far with a fixed rule ([EXP
 
 So the fixed rule stands as it is for these photos, and no paid reading was made for this.
 
+For a yes or no area the growth experiments also have a smaller tool, `scripts/ask_where_unsure.py`: two limits on one reader's score, learned on training images, and a second model that decides in between. The second look differs in three things. It compiles a tree from several stored readings (score levels, a second reader's agreement, the answer given), it picks among several stronger readers by what each gains, and it works for any number of labels.
+
 ## The official test digits
 
 Written down on 23 December 2026 at 05:08 UTC, before any language model read an official test digit for this. The owner allowed one score of this line on the official 10,000 MNIST test digits (decision card, 23 December 2026, 05:06 UTC), and then made it depend on its worth (05:19 UTC): only if the score is worth its cost, and with prompt caching and batch calls. So no test digit is read until the validation score at 280 pixels and the price are known and the owner has seen both. What follows is fixed for the case that the reading happens. The project's 1,000 benchmark digits are among the 10,000 and count as used for this line from then on.
@@ -199,6 +201,8 @@ Written down on 23 December 2026 at 05:08 UTC, before any language model read an
 - The validation test already says what the reading would show: about 98%, give or take half a point. That is below the networks of 1998 (99.2%) and below the trained network on the same validation digits (99.47%). The reading can be done once, and the rules are still being grown. So the advice to the owner is to keep the one reading for the version of the rules that is meant to stand, and not to spend it on this one. The owner's coordinator agreed at 05:38 UTC: the language models stay off the official test digits until the grown rules are final. The owner's own condition was that the reading has to be worth its cost, and a later word of his goes here.
 
 **Closed, 23 December 2026, 15:48 UTC.** The owner ended the experiments. No language model has read an official test digit for this work, and the reading stays undone.
+
+Since the cost paragraph above was written, the growth experiments have built a half-price batch path for Claude (`--half-price` on the judge worker, 23 December, 15:36 UTC). It was tested against a stand-in and has not carried a paid reading yet. There is none for OpenAI.
 
 ## What the readings cost
 
@@ -232,7 +236,7 @@ Up to 05:31 UTC that is $9.86, $7.94 and $7.30. The $5.30 after 12:57 UTC are al
 
 What these files say about the cache:
 
-- **Nothing sent to an OpenAI model ever came back from its cache,** and $0.83 of the $15.16 was an extra for writing Sol's and Astra's prompts to it, at 1.25 times the input price. In the last round that was $0.59 of $5.30. The provider client sets a mark for the cache only for Luna.
+- **Nothing sent to an OpenAI model ever came back from its cache,** and $0.83 of the $15.16 was an extra for writing Sol's and Astra's prompts to it, at 1.25 times the input price. In the last round that was $0.59 of $5.30. The provider client these runs used set a mark for the cache only for Luna. The growth experiments' code sets it for every hosted GPT-6 judge since 23 December, 13:35 UTC, and no reading of this work ran with that.
 - **Haiku is the one reader whose shared text was read from the cache** (365,584 of its 1,074,546 input tokens).
 
 
