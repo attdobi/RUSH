@@ -412,7 +412,8 @@ class TreeConfig:
             raise ValueError("max_cost_usd must be non-negative and finite")
 
     def validate_start(self, task: ScoringTask, tree: DecisionTree | None) -> None:
-        if tree is not None and tree.node(ROOT_ID).options:
+        # The limits are for growth. A finished tree that is only read (k_max 0) may be larger.
+        if self.k_max and tree is not None and tree.node(ROOT_ID).options:
             if self.max_leaves < tree.n_leaves or self.max_depth < tree.max_depth:
                 raise ValueError("MNIST depth and leaf limits must accommodate the starting tree "
                                  "(at least ten leaves and depth one)")

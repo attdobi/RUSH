@@ -3,6 +3,9 @@ from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import shutil
+import sys
+import time
 
 import pytest
 
@@ -62,17 +65,17 @@ def _stand_in(job, root):
                              start_readings=dict(readings=[dict(
                                  reading=2, metrics=metrics, validation_panel=panel,
                                  changed={PANEL[0]: 3, "system": 1})]))])))
-            return job.codes[0], ""
+            return job.codes[0]
         for api in run_study.DECISIONS:
             path = root / "data/zero-shot" / f"zs-{no}-{api[-1]}"
             path.mkdir(parents=True)
             (path / "calls.jsonl").write_text(json.dumps(
-                dict(api=api, image_id="s1", input_tokens=100, cached_tokens=None, cost_usd=.1)) + "\n")
+                dict(api=api, image_id="s1", truth="1", input_tokens=100, cached_tokens=None, cost_usd=.1)) + "\n")
             (path / "run.json").write_text(json.dumps(dict(
                 run_id=path.name, area=AREA, api=api,
                 scores=dict(validation=dict(plain_rule=dict(
                     n=10, right=7, unanswered=2, recall=.7, fpr=.03))))))
-        return job.codes[1], ""
+        return job.codes[1]
 
     job._call = call
     return job
@@ -89,6 +92,19 @@ def runner(tmp_path, monkeypatch):
         dict(kind="graph", area=AREA, plan="p.json", title="judges", options=["--k-max", "0"]),
         dict(kind="direct", area=AREA, plan="p.json", title="decisions")])
     return _stand_in(run_study.Runner(study, plans=tmp_path / "plans", live=True), tmp_path)
+
+
+RUN_FILES = {"graph": ("experiments", "experiment.json"), "final": ("final-readings", "final.json"),
+             "tree": ("tree-experiments", "experiment.json")}
+
+
+def _run_file(kind, argv):
+    """Where a growth run or a final reading keeps its record. Its folder is made here."""
+    folder, name = RUN_FILES[kind]
+    key = argv[argv.index("--reading-id" if kind == "final" else "--experiment-id") + 1]
+    path = run_study.ROOT / "data" / folder / key / name
+    path.parent.mkdir(parents=True)
+    return path
 
 
 def _again(job, **change):
@@ -142,16 +158,12 @@ def test_a_step_that_ran_out_of_money_says_so(runner, monkeypatch, kind, ending,
     runner.study = {**runner.study, "steps": [
         {**step, "kind": kind, "policies": {}} for step in runner.study["steps"]]}
     ended = {**ending, "cycles": [], "spend": _spent(3.9).block(), "cost_usd_total": 3.9,
-             "primary_reader": None, "comparisons": {}, "same_question_twice": {}, "results": [], "reading_id": "r"}
+             "primary_reader": None, "comparisons": {}, "same_question_twice": {}, "results": []}
     monkeypatch.setattr(run_study, "_read", lambda _: ended)
 
     def call(argv):
-        if "--experiment-id" in argv:
-            folder = {"graph": "experiments", "tree": "tree-experiments"}[kind]
-            path = run_study.ROOT / "data" / folder / argv[argv.index("--experiment-id") + 1]
-            path.mkdir(parents=True)
-            (path / "experiment.json").write_text("{}")
-        return 1, json.dumps(dict(reading_id="final-1"))
+        _run_file(kind, argv).write_text("{}")
+        return 1
 
     runner._call = call
     assert runner.run() == 1 and runner.state["stop_reason"] == reason
@@ -230,25 +242,38 @@ def test_what_other_runs_cost_today_counts(runner):
     assert caps == ["2.7500", "0.2500"]
 
 
-def test_two_studies_at_once_share_what_is_left_of_the_day(runner, tmp_path):
-    other = tmp_path / "data/studies/study-20261222T000000-aaaaaa"
-    other.mkdir(parents=True)
-    (other / "worker.pid").write_text(str(os.getpid()))            # Alive.
-    ended = tmp_path / "data/studies/study-20261222T000000-bbbbbb"
-    ended.mkdir()
-    (ended / "worker.pid").write_text("999999999")                 # Killed before it could tidy up.
-    assert runner.run() == 0
-    caps = [argv[argv.index("--max-cost-usd") + 1] for argv in runner.commands]
-    assert caps == ["2.0000", "0.7500"]
-    assert not (runner.folder / "worker.pid").exists()
+def test_the_limit_of_the_day_stops_a_step_that_runs(runner, monkeypatch):
+    """Another study can use up what was left when this step began."""
+    monkeypatch.setattr(run_study, "WATCH_S", .01)
+    monkeypatch.setattr(run_study, "graph_command", lambda *_, **__: [
+        sys.executable, "-c", "import time; print('on', flush=True); time.sleep(60)"])
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    spent = iter([1.0, 1.0, 3.99])
+    job._spent_today = lambda: next(spent, 4.0)
+    began = time.monotonic()
+    assert job.run() == 1 and time.monotonic() - began < 30
+    state = _record(job)
+    assert (state["status"], state["stop_reason"]) == ("stopped", "cost_cap")
+    assert [step["status"] for step in state["steps"]] == ["stopped", "waiting"]
+
+
+def test_a_study_that_has_used_up_the_day_asks_no_judge_again(runner, monkeypatch):
+    runner.study["steps"] = [dict(kind="judges", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job.at_limit = True
+    began = time.monotonic()
+    assert job.run() == 1 and time.monotonic() - began < 5
+    assert _record(job)["stop_reason"] == "cost_cap"
 
 
 def test_a_direct_reading_of_another_area_is_not_mine(tmp_path):
-    for name, line in (("zs-1", "a"), ("zs-2", "mine"), ("zs-3", "mine"), ("zs-4", None)):
+    """Two areas can name their images alike, so the label has to fit too."""
+    for name, call in (("zs-1", dict(image_id="a", truth="1")), ("zs-2", dict(image_id="mine", truth="1")),
+                       ("zs-3", dict(image_id="mine", truth="1")), ("zs-4", None),
+                       ("zs-5", dict(image_id="mine", truth="real"))):
         (tmp_path / name).mkdir()
-        (tmp_path / name / "calls.jsonl").write_text(
-            "" if line is None else json.dumps({"api": "x", "image_id": line}) + "\n")
-    assert [p.name for p in direct_runs(tmp_path, before={"zs-2"}, images={"mine": "1"})] == ["zs-3"]
+        (tmp_path / name / "calls.jsonl").write_text("" if call is None else json.dumps(call) + "\n")
+    assert [p.name for p in direct_runs(tmp_path, before={"zs-2"}, truth={"mine": "1"})] == ["zs-3"]
 
 
 def test_a_day_starts_at_midnight_on_this_computer(runner, monkeypatch):
@@ -278,6 +303,26 @@ def test_a_day_is_added_up_from_the_folders_of_its_runs(tmp_path):
     spend = spent_since(tmp_path, midnight)
     assert spend.split_usd == 1.875
     assert {row["role"] for row in spend.block()["rows"]} == {"judge", "drafter", "router"}
+
+
+def test_a_run_over_midnight_counts_each_call_on_its_own_day(tmp_path):
+    midnight = datetime(2026, 12, 22, tzinfo=timezone(timedelta(hours=-8)))
+    tree = dict(phase="fit", k=1, model_id="r")
+    logs = {"runs/20261222T075000-aa/costs.jsonl": dict(model_id=PANEL[0], batch_id="b"),
+            "experiments/exp-20261222T010000-bb/costs.jsonl": dict(image_id="k1-drafter-1", model_id="d"),
+            "tree-experiments/texp-20261222T020000-cc/calls.jsonl": tree,
+            "tree-forests/fexp-20261222T020000-dd/trees/t1/calls.jsonl": tree,
+            "zero-shot/zs-20261222T075900-ee/calls.jsonl": dict(api="z")}
+    for name, call in logs.items():
+        path, at = tmp_path / name, "at" if "api" in call else "recorded_at"
+        path.parent.mkdir(parents=True)
+        path.write_text("".join(json.dumps({**call, "cost_usd": usd, at: time}) + "\n" for usd, time in (
+            (1.0, "2026-12-22T07:59:59Z"), (.25, "2026-12-22T08:00:00.5+00:00"))))
+    assert spent_since(tmp_path, midnight).split_usd == .25 * len(logs)
+    # A log that has not changed since midnight is not even read.
+    for name in logs:
+        os.utime(tmp_path / name, (0, midnight.timestamp() - 1))
+    assert spent_since(tmp_path, midnight).split_usd == 0
 
 
 def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
@@ -332,12 +377,11 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
                 "grown_tree": dict(n_questions=5, n_leaves=6, max_depth=4),
                 "growth_stopped": "All 2 iterations ran."}))
         else:
-            path = tmp_path / "data/final-readings/final-1/final.json"
-            path.parent.mkdir(parents=True)
+            path = _run_file("final", argv)
             row = dict(reader=PANEL[0], n=10, missing=1, recall=.6, fpr=.1, readings=5,
                        recall_range=[.3, .8], fpr_range=[0, .4], same_every_time=8)
             path.write_text(json.dumps(dict(
-                area=AREA, cost_usd_total=.5, spend=spend, primary_reader=PANEL[0], policies=[],
+                area=AREA, status="completed", cost_usd_total=.5, spend=spend, primary_reader=PANEL[0], policies=[],
                 verdicts={"graph against tree": {"verdict": "better"}}, cutoff=None,
                 against_asked_twice={"graph": {"verdict": "no answer"}},
                 same_question_twice={PANEL[0]: {"p": .4}},
@@ -347,8 +391,7 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
                     {**row, "policy": "simple question", "right": 6},
                     {**row, "policy": "simple question, second reading", "right": 5},
                     {**row, "policy": "graph", "right": 9}])))
-            return 0, json.dumps(dict(reading_id="final-1"))
-        return 0, ""
+        return 0
 
     monkeypatch.setattr(job, "_call", call)
     job.check()
@@ -405,14 +448,17 @@ def test_a_tree_gets_the_answers_of_every_further_reading(runner, monkeypatch):
         path.parent.mkdir(parents=True)
         path.write_text("{}\n")
         into.run_ids, into.missing, into.spend = [run_id], {PANEL[0]: []}, _spent(.5)
+        run([])
 
     def tree(argv):
+        if "--experiment-id" not in argv:
+            return 0                    # A judges' reading.
         trees.append(argv)
         path = run_study.ROOT / "data/tree-experiments" / argv[argv.index("--experiment-id") + 1]
         path.mkdir(parents=True)
         (path / "experiment.json").write_text(json.dumps(dict(
             area=AREA, status="completed", spend=_spent(.25).block(), cost_usd_total=.25, cycles=[])))
-        return 0, ""
+        return 0
 
     monkeypatch.setattr(run_study.judge_pass, "ask", ask)
     monkeypatch.setattr(job, "_call", tree)
@@ -458,6 +504,77 @@ def test_a_canceled_reading_counts_what_it_cost(runner, monkeypatch):
     state = _record(job)
     assert (state["status"], state["stop_reason"], state["cost_usd_total"]) == ("stopped", "canceled", .75)
     assert [r["kind"] for r in state["steps"][0]["records"]] == ["judges"]
+
+
+def _growth_so_far(kind, argv):
+    """A growth run or final reading that has paid $0.75 and is not finished."""
+    path, state = _run_file(kind, argv), dict(area=AREA, status="running", cycles=[], cost_usd_total=0)
+    if kind == "final":
+        state["spend"] = _spent(.75).block()
+    else:
+        log, call = (("costs.jsonl", dict(image_id="k1-drafter-1")) if kind == "graph" else
+                     ("calls.jsonl", dict(phase="fit", k=1)))
+        (path.parent / log).write_text(json.dumps({**call, "model_id": "m", "cost_usd": .75}) + "\n")
+    path.write_text(json.dumps(state))
+
+
+def test_a_canceled_tree_is_closed_with_what_it_cost(runner, monkeypatch):
+    """The tree's worker ends at once and leaves its record open."""
+    runner.study["steps"] = [dict(kind="tree", id="tree", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+
+    def call(argv):
+        _growth_so_far("tree", argv)
+        job.stop()
+        return -15
+
+    monkeypatch.setattr(job, "_call", call)
+    assert job.run() == 1
+    state = _record(job)
+    assert (state["stop_reason"], state["cost_usd_total"]) == ("canceled", .75)
+    run, = (run_study.ROOT / "data/tree-experiments").glob("*/experiment.json")
+    closed = json.loads(run.read_text())
+    assert (closed["status"], closed["stop_reason"], closed["cost_usd_total"]) == ("stopped", "canceled", .75)
+
+
+@pytest.mark.parametrize("kind", ["judges", "direct", "graph", "tree", "final"])
+def test_a_study_whose_runner_was_killed_goes_on(runner, monkeypatch, tmp_path, kind):
+    """Its record still says "running". The step it was in cost money, and the logs know how much."""
+    runner.study["steps"] = [dict(kind=kind, area=AREA, plan="p.json", title="a", models=PANEL[:1], policies={})]
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    data = tmp_path / "data"
+
+    def save(name, call):
+        (data / name).mkdir(parents=True)
+        (data / name / ("calls.jsonl" if "api" in call else "costs.jsonl")).write_text(json.dumps(call) + "\n")
+
+    def killed(argv):
+        if kind == "judges":
+            save("runs/" + argv[argv.index("--run-id") + 1], dict(model_id=PANEL[0], batch_id="b", cost_usd=.75))
+        elif kind == "direct":
+            reading = dict(api="z", image_id="s1", truth="1", cost_usd=.75)
+            save("zero-shot/zs-20261222T000000-aaaaaa", reading)            # Another one, from before.
+            save(f"zero-shot/zs-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-bbbbbb", reading)
+        else:
+            _growth_so_far(kind, argv)
+        shutil.copytree(data, tmp_path / "at the kill")
+        raise run_study.StudyStopped("canceled")
+
+    monkeypatch.setattr(job, "_call", killed)
+    job.run()
+    shutil.rmtree(data)
+    (tmp_path / "at the kill").rename(data)
+    assert _record(job)["status"] == "running"
+    with pytest.raises(ValueError, match="not a stopped record"):
+        _again(job)                                                         # It is still there.
+    (job.folder / "worker.pid").write_text("999999999")
+    step, = _again(job).state["steps"]
+    first, = step.pop("earlier_tries")
+    assert (step["status"], step["records"], step["cost_usd"]) == ("waiting", [], 0)
+    assert (first["stop_reason"], first["cost_usd"], first["spend"]["total_usd"]) == ("worker_ended", .75, .75)
+    assert [run["kind"] for run in first["records"]] == [kind]
+    for path in data.glob("*experiments/*/experiment.json"):
+        assert json.loads(path.read_text())["status"] == "stopped"
 
 
 def test_the_owner_changes_the_daily_limit_for_one_day(runner, capsys):
@@ -509,10 +626,11 @@ def test_every_listed_study_is_runnable():
             elif step["kind"] == "final":
                 assert set(step["policies"].values()) <= set(earlier)
                 args = run_final_reading.parse_args(run_study.final_command(
-                    step, *files, policies={}, tune=[], **common)[3:])
+                    step, *files, key="final-1", policies={}, tune=[], **common)[3:])
                 # The model that learned gets the verdict. The best one on the simple question is
                 # another judge, named before any fresh image is read.
                 assert args.readings == 5 and [args.primary] == earlier["graph"]["models"]
+                assert args.reading_id == "final-1"
                 assert args.best_start in set(PANEL) - {args.primary}
 
 

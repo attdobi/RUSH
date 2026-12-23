@@ -188,7 +188,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     monkeypatch.setattr(cli.signal, "signal", lambda *_: None)
     calls = []
-    script = {"dropped": 0, "dropped_for_good": 0, "canceled_at": None, "exits": []}
+    script = {"dropped": 0, "dropped_for_good": 0, "canceled_at": None, "ending": cli.Stopped("canceled"),
+              "exits": []}
     monkeypatch.setattr(judge_pass, "wait", lambda *_, **__: None)
 
     def arg(argv, name):
@@ -231,10 +232,10 @@ def world(tmp_path, monkeypatch):
                 folder = tmp_path / "data/zero-shot" / f"zs-{len(calls)}-{api[-1]}"
                 folder.mkdir(parents=True)
                 (folder / "calls.jsonl").write_text("".join(json.dumps(dict(
-                    api=api, image_id=i, cost_usd=.001, input_tokens=9,
+                    api=api, image_id=i, truth=truth[i], cost_usd=.001, input_tokens=9,
                     pred_plain_rule=answer(i, "--policy-dir" in argv))) + "\n" for i in ids["final"]))
         if len(calls) == script["canceled_at"]:
-            raise cli.Stopped("canceled")
+            raise script["ending"]
         return script["exits"].pop(0) if "--apis" in argv and script["exits"] else 0
 
     monkeypatch.setattr(cli.Reading, "_call", call)
@@ -448,6 +449,16 @@ def test_a_canceled_reading_counts_what_it_cost_and_uses_no_answer_of_it(world, 
     assert code == 1 and (state["status"], state["stop_reason"]) == ("stopped", "canceled")
     assert state["cost_usd_total"] == pytest.approx(cost)
     assert [run["kind"] for run in state["runs"]] == ["judges", "judges", "judges", "tree"][:call - 1]
+
+
+def test_a_reading_that_breaks_counts_what_it_cost(world):
+    """The study runner was killed, so nobody takes this reading's output any more."""
+    world["script"].update(canceled_at=4, ending=BrokenPipeError())
+    with pytest.raises(BrokenPipeError):
+        world["go"]("--max-cost-usd", "5", "--reading-id", "final-mine")
+    state = json.loads((world["root"] / "out/final-mine/final.json").read_text())
+    assert (state["status"], state["stop_reason"]) == ("stopped", "step_failed")
+    assert state["cost_usd_total"] == pytest.approx(1.1)
 
 
 def test_final_images_are_read_once(world):

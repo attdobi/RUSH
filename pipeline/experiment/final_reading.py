@@ -9,6 +9,8 @@ the verdict: a missed positive, or a false alarm on a negative image.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime, timezone
+import secrets
 from statistics import fmean
 from typing import Any
 
@@ -42,6 +44,10 @@ Answers = dict[str, str]
 Requests = Sequence[Sequence[str]]
 # A label no task has, so that a missing answer can never count as right.
 _MISSING = "__missing__"
+
+
+def mint_reading_id() -> str:
+    return f"final-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
 
 
 def judge_answers(votes: Iterable[Mapping[str, Any]], task: ScoringTask) -> dict[str, Answers]:

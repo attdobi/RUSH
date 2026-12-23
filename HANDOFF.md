@@ -544,7 +544,15 @@ What the third one found, at the real models' pace and with the line cut now and
 - **Time.** The first stand-ins answered at once and hid it. Luna needs 10 seconds for ten photos. With 8 requests at a time the photo graph alone would have taken six hours. Now it is 24, and the checks of one change run side by side. Expect about four hours for the photos and two for the digits. Ten photos are 1.5 MB, so more than 24 would fill a home connection's upload line.
 - **Lost connections.** The clients try again for half a minute. After that a judges' pass counted as failed, a final reading would have scored the lost answers as wrong, and one lost call of a Decisions model or the drafter could end a reading or a step. Now all of them [wait and go on](docs/TECHNICAL-REFERENCE.md#studies).
 - **A stop** ends every pass that runs, counts what each has cost, and `--resume` starts the step again.
+- **The final test refused a large tree.** Reading a finished digit tree with more than 16 leaves failed on the default growth limits. They now hold for growth only.
 - The offline digits study stopped at its tree, because the offline judge left out one digit in 11. It answers all of them now.
+
+**What the site thread's review of `run_study.py` found.** All four are fixed, and canceling, killing and going on were rehearsed in the middle of a step.
+
+- A study whose runner was killed could not go on, although the site offered it. Now it can, and the open step's cost comes from the logs of its runs. A canceled tree run is closed too. Its worker ends at once and used to leave its record open.
+- A step got a fixed part of the day's limit when it began, whatever the other study still spent. Now a step may use all that is left, and the runner stops it when the day's total reaches the limit. It looks every minute.
+- Two final readings at the same time could take each other's Decisions answers, because both areas name their images alike. The label has to fit now.
+- What a run spent after midnight counted for neither day. Calls now count by their own time.
 
 **Left.** The release with this code, then both studies. `python -m scripts.summarize_study <study id>` prints a study as tables. A saving, not built: a draft that gains nothing in its first reading could stop there. In the rehearsals about seven of ten drafts did, and none of them passed later.
 

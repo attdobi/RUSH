@@ -49,7 +49,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
-import secrets
 import signal
 import subprocess
 import sys
@@ -162,7 +161,7 @@ class Reading:
         # The votes of each reading of the simple question.
         self.simple_votes: list[list[dict]] = []
         self.spend = Spend()
-        reading_id = f"final-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
+        reading_id = args.reading_id or final.mint_reading_id()
         self.folder = args.out_dir / reading_id
         self.state = {
             "schema": SCHEMA, "reading_id": reading_id, "area": self.area, "live": self.live,
@@ -222,10 +221,10 @@ class Reading:
 
     @contextmanager
     def _counting(self, spend_of: Callable[[], Spend]) -> Iterator[None]:
-        """A reading that is canceled halfway has cost money too. Its answers are not used."""
+        """A reading that ends halfway has cost money too. Its answers are not used."""
         try:
             yield
-        except Stopped:
+        except Exception:
             self.spend.merge(spend_of().block())
             raise
 
@@ -358,7 +357,7 @@ class Reading:
             argv += ["--policy-dir", str(folder)]
 
         def written() -> list[Path]:
-            return direct_runs(out, before=before, images=self.truth)
+            return direct_runs(out, before=before, truth=self.truth)
 
         with self._counting(lambda: direct_spend(written(), stage="final")):
             code = self._call(argv + (self._paid("--max-cost-usd", f"{self._left():.4f}")
@@ -495,6 +494,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--concurrency", type=int,
                     help="Open requests per model. By default the number each provider can take.")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "data" / "final-readings")
+    ap.add_argument("--reading-id", help="The name of this reading's folder. By default a new one.")
     ap.add_argument("--max-cost-usd", type=float, default=None)
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--allow-spend", action="store_true")
