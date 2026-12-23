@@ -1,25 +1,25 @@
 /* Compact, dataset-specific snapshot above the study notes. The newest results (web/standing.js) come
    first and share its look. */
-#studyResults,#studyStanding {
+#studyResults,#studyStanding,#otherWays {
   --sr-pad:clamp(14px,2.1vw,26px);
   color:var(--text);font:15px/1.45 var(--font-sans);font-variant-numeric:tabular-nums;
   margin:0 0 18px;min-width:0;
 }
 #studyResults:empty, #srExtra:empty, #archivedPrompts:empty {display:none}
-#studyStanding[hidden] {display:none}
+:is(#studyStanding,#otherWays)[hidden] {display:none}
 #studyStanding > article {margin-bottom:36px}
 #studyStanding article :not(.sr-head) + h3 {margin-top:26px}
-#studyStanding .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
+:is(#studyStanding,#otherWays) .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
 #studyStanding :is(.study-table,.study-verdicts) {max-width:900px}
 #studyStanding .study-verdicts p {color:var(--text)}
 #studyStanding .study-verdicts small {color:var(--muted);font-size:14px}
 #studyStanding .study-verdicts :is(h4,ul) {margin:0}
-:is(#studyResults,#studyStanding) h2 {margin:7px 0 17px;font:var(--display-weight) clamp(27px,3.2vw,44px)/1.04 var(--font-display);color:var(--text);letter-spacing:var(--display-tracking);text-wrap:balance}
-:is(#studyResults,#studyStanding,#archivedPrompts) h3 {font:650 18px/1.25 var(--font-sans);letter-spacing:-.02em;margin:0 0 5px;color:var(--text)}
-:is(#studyResults,#studyStanding,#archivedPrompts) p {font:inherit;margin:0;color:var(--muted);text-wrap:pretty}
-:is(#studyResults,#studyStanding,#archivedPrompts) b {font-weight:620;color:var(--text)}
-:is(#studyResults,#studyStanding) .sr-meta {font:560 12px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.065em}
-:is(#studyResults,#studyStanding) .sr-head .sr-meta {color:var(--nav-ink)}
+:is(#studyResults,#studyStanding,#otherWays) h2 {margin:7px 0 17px;font:var(--display-weight) clamp(27px,3.2vw,44px)/1.04 var(--font-display);color:var(--text);letter-spacing:var(--display-tracking);text-wrap:balance}
+:is(#studyResults,#studyStanding,#otherWays,#archivedPrompts) h3 {font:650 18px/1.25 var(--font-sans);letter-spacing:-.02em;margin:0 0 5px;color:var(--text)}
+:is(#studyResults,#studyStanding,#otherWays,#archivedPrompts) p {font:inherit;margin:0;color:var(--muted);text-wrap:pretty}
+:is(#studyResults,#studyStanding,#otherWays,#archivedPrompts) b {font-weight:620;color:var(--text)}
+:is(#studyResults,#studyStanding,#otherWays) .sr-meta {font:560 12px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.065em}
+:is(#studyResults,#studyStanding,#otherWays) .sr-head .sr-meta {color:var(--nav-ink)}
 .sr-main,.sr-more {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .sr-main {border:1px solid var(--line);border-radius:var(--r-lg) var(--r-lg) 0 0;background:var(--panel);overflow:hidden}
 .sr-main>div {padding:var(--sr-pad);min-width:0}
@@ -48,8 +48,8 @@
 #studyResults .sr-why {color:var(--text)}
 .sr-train {background:var(--well);padding:12px var(--sr-pad);border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r-lg) var(--r-lg);align-items:center}
 .sr-more {gap:14px 28px;padding:18px 0 4px}
-:is(#studyResults,#studyStanding) a {display:inline-flex;gap:5px;align-items:center;color:var(--nav-ink);min-height:40px;font-weight:600;text-decoration:none}
-:is(#studyResults,#studyStanding) a:hover {text-decoration:underline}
+:is(#studyResults,#studyStanding,#otherWays) a {display:inline-flex;gap:5px;align-items:center;color:var(--nav-ink);min-height:40px;font-weight:600;text-decoration:none}
+:is(#studyResults,#studyStanding,#otherWays) a:hover {text-decoration:underline}
 #studyResults .sr-note {margin:12px 0;font-size:14px}
 #studyResults details {border-top:1px solid var(--line)}
 #studyResults summary {cursor:pointer;padding:12px 0;font-weight:580;color:var(--text)}
@@ -98,3 +98,27 @@
 .standing-words > b {font-size:14px;font-weight:620;color:var(--muted)}
 .study-words {display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .study-words q {quotes:'“' '”';color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
+
+/* Other ways to read the same images (other-ways.js), below the studies on Findings. */
+#otherWays {padding-top:26px;border-top:1px solid var(--line)}
+#otherWays h2 {font-size:clamp(23px,2.4vw,32px)}
+#otherWays a {color:var(--action);text-decoration:underline;text-underline-offset:3px}
+#otherWays ul {margin:6px 0 0;padding-left:20px}
+.ow-table {width:100%;max-width:900px;margin:0 0 20px;border-collapse:collapse;font-size:15px}
+.ow-table :is(th,td) {padding:14px 12px 14px 0;border-bottom:1px solid var(--line);vertical-align:top;text-align:right}
+.ow-table :is(th,td):last-child {padding-right:0}
+.ow-table th:first-child {width:52%;text-align:left;font-weight:400}
+.ow-table thead th {padding-block:8px;color:var(--muted);font-size:14px;font-weight:560;vertical-align:bottom}
+.ow-table :is(small,b) {display:block}
+.ow-table small {color:var(--muted);font-size:14px}
+.ow-table tbody p {margin:4px 0 0;font-size:14px}
+.ow-table .ow-trace {overflow-wrap:anywhere;font:12.5px/1.45 var(--mono)}
+@media (max-width:620px) {
+  .ow-table, .ow-table tbody {display:block}
+  .ow-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .ow-table tr {display:block;padding:14px 0;border-bottom:1px solid var(--line)}
+  .ow-table :is(th,td), .ow-table th:first-child {display:block;width:auto;padding:0;border:0}
+  .ow-table td {display:flex;justify-content:space-between;gap:12px;margin-top:6px}
+  .ow-table td::before {content:attr(data-name);color:var(--muted)}
+  .ow-table td small {display:inline}
+}

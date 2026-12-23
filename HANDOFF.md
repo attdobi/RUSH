@@ -585,6 +585,9 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 
 - On a phone the card of the first question covered most of the tree as the page opened. It now stands below the tree. A card lies over the tree only for what the visitor chose: a question, an answer, an image or a walk (`is-chosen` on `.tv-panel`). It is lower than before, and the page moves so that the chosen question stays above it.
 - Nothing changes on a wide screen, where the card stands beside the tree.
+- **Traces** lists every draft that an iteration's writers wrote, best first, with what it fixed and broke when it was tried out and why it was dropped (`draftList` in `web/growth-map.js`, from the run's `pool`). An iteration that wrote nothing says which earlier drafts it checked. The third round's fields `improves`, `below` and `from_pool.after` are not shown yet.
+- **Findings, digits** (not in release `fea07a0`): `web/other-ways.json` puts the second look and the trained network beside the simple question on the same 4,000 validation digits, one line each. The figures come from `docs/second-look.md` and `docs/digit-network.md` of PR 49. The network's score on the official test digits is still to come.
+- In Prompt lab the line under the picker leads to Findings only when the study has a final reading, and to its steps and cost until then.
 
 ### 23 December 2026 · A night stage for the graph, the tree and a growing run
 

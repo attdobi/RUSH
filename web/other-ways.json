@@ -1,0 +1,27 @@
+{
+  "schema": "rush.other-ways/1",
+  "areas": {
+    "MNIST_Digits": {
+      "title": "Other ways to read digits",
+      "read_at": "2026-12-23T05:31:00Z",
+      "n": 4000,
+      "images": "validation digits",
+      "note": "The same 4,000 validation digits for every line, read once. None of them was used for learning. The lines are separate: a network’s score says nothing about rules.",
+      "lines": [
+        { "way": "The simple question", "name": "Claude Haiku 5.5 (low) alone", "right": 3730, "runs": ["20261223T052535-7e21007f"] },
+        { "way": "Rules with language models", "name": "Second look at doubtful digits", "learned_from": 1920, "right": 3917, "cost_usd": 0.98,
+          "how": "Haiku’s answer stands when GPT-6 Luna gave the same digit and Haiku scored its answer above 0.83. The other 19% go to GPT-6.2 Sol. A small tree learned both conditions. 203 digits got better and 16 worse.",
+          "runs": ["20261223T052535-7e21007f", "20261223T052535-565c2863", "20261223T053030-46570fa9"] },
+        { "way": "Trained network", "name": "From the same labeled digits", "learned_from": 1920, "right": 3959, "how": "Three small networks together, 44 minutes of training." },
+        { "way": "Trained network", "name": "From many more labeled digits", "learned_from": 49400, "right": 3979, "how": "The same three networks, under 15 minutes of training." }
+      ],
+      "published": {
+        "note": "Published networks, on the 10,000 official test digits. The lines above were measured on other digits, so the figures can’t be compared one to one.",
+        "lines": [
+          { "name": "LeCun et al., 1998", "share": 99.2 },
+          { "name": "An et al., 2020", "share": 99.91, "url": "https://arxiv.org/abs/2008.10400" }
+        ]
+      }
+    }
+  }
+}

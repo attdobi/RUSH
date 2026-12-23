@@ -104,7 +104,7 @@ test('the lab opens on the newest experiment that grew something, and lists only
   assert.equal(first.graph, 'exp-digits');
   assert.match(host.innerHTML, /<select.*Learned rules · Dec 23 · 965 → 978 of 1,000 right<.*The simple question alone · Dec 22 · 863 of 1,000 right</s);
   assert.doesNotMatch(host.innerHTML, /photos|exp-digits/);
-  assert.match(host.innerHTML, /<a href="#findings">Full result </);
+  assert.match(host.innerHTML, /<a href="#loop">Steps and cost </, 'Findings shows a study from its final reading on');
   assert.equal(card.hidden, true);
   host.change({ target: { value: 'study-1|MNIST_Digits|' } });
   assert.equal(card.hidden, false);
