@@ -140,6 +140,76 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 
 **Costs:** simple question $1.42, tree $43.00, final reading $4.87. By model: Astra as writer $22.88, Haiku $23.70, Gemini 3.5 Flash-Lite $1.50, Luna $0.73, Gemini Decision 2 $0.46. Reading 1,000 photos costs $0.255 with the tree, $0.055 with the graph and $0.045 with the simple question.
 
+### The fourth round, AI photos · 23 December 2026
+
+`genai-round-4`, record `study-20261223T090614-7f0d55`. Graph and tree grew once more from nothing, now with [one photo per request and the photo first](#one-image-per-request--23-december-2026). They learned from the same 5,760 photos, and 2,500 validation photos decided what stays. The final set has 3,500 photos: [the 1,000 of the third round and 2,500 that were validation photos until then](docs/graph-vs-tree-rule.md#photos-one-per-request).
+
+**Neither arm kept anything, because little is left to learn on these photos.** Haiku starts with 2,456, 2,462 and 2,457 of the 2,500 validation photos right.
+
+- **Graph:** 6 steps in 27 minutes. All 60 rules were tried out on 960 training photos, and 16 were checked on the 2,880 of the other half. The best one, about impossible connections, set 13 photos right and none wrong in its trial, then 28 right and 27 wrong in the check. The worst set 12 right and 165 wrong.
+- **Tree:** 5 steps in 15 minutes and 120 questions. None did well enough in its trial to be checked. The best one, about stripes on a child's clothing, set 3 photos right and none wrong.
+
+**The final photos,** 1,749 AI photos and 1,751 real ones, mean of five readings:
+
+| Haiku with the simple question, one photo per request | Right of 3,500 | Recall (95% range) | False alarms (95% range) |
+| --- | ---: | ---: | ---: |
+| **The photo first** | **3,433** (98.1%) | 97.1% (96.2 to 97.8) | 0.9% (0.6 to 1.5) |
+| *Control:* read again | 3,434 (98.1%) | 97.1% | 0.9% |
+| The question first | 3,441 (98.3%) | 99.6% | 3.0% |
+
+- **Neither order is better.** With the question first 67 photos are right more often and 52 less often (p 0.36). The two make opposite mistakes: the photo first misses AI photos, the question first accuses real ones.
+- **49 photos are wrong in all five readings,** 35 of them AI photos.
+- **GPT-6 Luna** reads the same photos in this form once: 3,254 right, 93.0%, with 88.6% recall and 2.7% false alarms. Gemini did not answer because of the spend cap.
+- **Costs so far:** $59.65, of it Astra as writer $33.30, Haiku $24.46 and Luna $1.89.
+
+| Source | The photo first: right, recall, false alarms | The question first |
+| --- | ---: | ---: |
+| Midjourney, 1,409 photos | 1,369.8, 95.5%, 1.1% | 1,373.2, 99.4%, 4.5% |
+| Stable Diffusion 1.4, 1,500 | 1,489.8, 98.9%, 0.2% | 1,496.4, 99.7%, 0.2% |
+| WFIR portraits, 591 | 573.6, 96.1%, 2.0% | 571.8, 99.9%, 6.4% |
+
+**One photo per request is better than ten.** The 1,000 final photos of the third round had no part in finding this form. Five readings each:
+
+| Haiku with the simple question | Right of 1,000 | Recall | False alarms |
+| --- | ---: | ---: | ---: |
+| Ten photos per request, in `genai-growth-3` | 962 | 98.5% | 6.2% |
+| Ten photos per request, in `genai-tree-4` | 961 | 98.3% | 6.2% |
+| **One, the photo first** | **977** | 96.8% | 1.3% |
+| One, the question first | 979 | 99.6% | 3.8% |
+
+The photo first is right more often on 48 photos and less often on 21 (p 0.011, counted by the requests of ten 0.009), against the second row on 52 and 21 (0.007 and 0.006). The question first has 39 and 3, 42 and 5 (p < 0.001). The gain is fewer false alarms. The photo first pays for it with recall, 96.8% against 98.5% (p 0.03) and 98.3% (p 0.06).
+
+### A third look where two readings disagree · 23 December 2026
+
+Haiku reads a photo twice, once with the photo first and once with the question first. Where the answers differ, a stronger model decides. This is a fixed order of models, not a grown graph or tree. It ran outside the studies, by [a rule set before](docs/graph-vs-tree-rule.md#photos-one-per-request).
+
+**The best result on photos so far: 3,476 of 3,500 final photos right (99.3%),** with 99.6% recall and 1.0% false alarms, for about $0.55 per 1,000 photos.
+
+| One reading each | Validation, right of 5,000 | Final, right of 3,500 | Final: recall | Final: false alarms |
+| --- | ---: | ---: | ---: | ---: |
+| The photo first | 4,917 | 3,431 | 96.9% | 0.9% |
+| The question first | 4,931 | 3,443 | 99.6% | 2.9% |
+| **Claude Opus 5.6 decides where they differ** | **4,967** | **3,476** | 99.6% | 1.0% |
+
+- **Against the photo first** 49 final photos are better and 4 worse, against the question first 33 and 0 (both p < 0.001).
+- **The 1,000 final photos that no earlier test of this had used** agree: 991 right, against 978 with the photo first (14 better, 1 worse, p 0.001) and 980 with the question first (11 and 0, p 0.001). With ten photos per request it had been 962. The other 2,500 were among the validation photos of this test.
+- **Opus sees few photos.** 2.0% of the validation photos and 2.5% of the final ones. It gets 93 of 100 and 82 of 86 right.
+- **By source:** Midjourney 1,395 of 1,409, Stable Diffusion 1.4 1,498 of 1,500, WFIR portraits 583 of 591.
+- **Where the two orders differ,** nearly all photos that only the photo first gets right are real (24 of 24 on training, 43 of 43 on validation), and nearly all that only the question first gets right are AI photos (40 of 41, 54 of 57).
+- **Free ways to decide** do less. On 2,880 training photos: Haiku's higher score 2,837 right, a second reading with the photo first 2,833, the question first alone 2,842.
+
+**Who should decide** was chosen on the 65 training photos where the two orders differ:
+
+| Model | Right of 65 | All 2,880 photos | Cost of the 65 |
+| --- | ---: | ---: | ---: |
+| **Claude Opus 5.6, low** | **61** | **2,862** | $0.48 |
+| GPT-6.3 Astra, medium | 53 | 2,854 | $0.97 |
+| Claude Fable 5.2, low | 49 | 2,850 | $0.95 |
+| GPT-6 Luna, low | 49 | 2,850 | $0.01 |
+| Claude Haiku 5.5, high | 40 | 2,841 | $0.03 |
+
+**Per 1,000 photos** Haiku costs $0.20 with the photo first and $0.19 with the question first, and Opus $0.17. The test itself cost $3.76, and five more readings of the final photos with the question first $3.37.
+
 ### The third round, digits · 23 December 2026
 
 `mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones, read once at the end. Haiku learned. $125.59 so far.
