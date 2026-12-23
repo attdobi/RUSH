@@ -88,9 +88,10 @@ def test_the_rules_come_after_the_photos_and_the_question_before_them(photos, tm
     assert _kinds(blocks) == [question, captions[0], "file", captions[1], "file", captions[2], "base64",
                               f"Rules\n- {RULE}"]
     assert [b["source"]["file_id"] for b in blocks if b.get("source", {}).get("type") == "file"] == ["file_0", "file_1"]
-    # All that is the same in every run is kept for an hour. One mark on the last photo covers it.
-    assert [n for n, b in enumerate(blocks) if "cache_control" in b] == [6]
-    assert blocks[6]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    # All that is the same in every run is kept for an hour. The mark on the last photo covers it, and the one on
+    # the first caption covers what is the same for every photo.
+    assert {n: b["cache_control"] for n, b in enumerate(blocks) if "cache_control" in b} == {
+        1: files.CACHE, 6: files.CACHE} and files.CACHE == {"type": "ephemeral", "ttl": "1h"}
     # Without a rule the request ends with the photos, so both readings share what is kept.
     _, plain = photos.ask(_policy(tmp_path))
     assert plain == blocks[:-1]
@@ -109,6 +110,10 @@ def test_a_single_photo_is_only_kept_when_no_rules_stand_before_it(photos, tmp_p
         _, plain = photos.ask(_policy(tmp_path / order), pictures_first=first)
         marks = [next(b.get("cache_control") for b in sent if b["type"] == "image") for sent in (blocks, plain)]
         assert marks == [None, files.CACHE]
+        # What stands before the photo is kept either way, once, and as long as the photo: Claude refuses a mark
+        # for an hour behind one for five minutes.
+        assert all([b["cache_control"] for b in sent if b["type"] == "text" and "cache_control" in b] == [files.CACHE]
+                   for sent in (blocks, plain))
 
 
 def test_photos_that_are_read_only_once_are_not_stored(photos, tmp_path, monkeypatch):
@@ -116,8 +121,8 @@ def test_photos_that_are_read_only_once_are_not_stored(photos, tmp_path, monkeyp
     _, stored = photos.ask(_policy(tmp_path / "again"))
     monkeypatch.setenv(files.ONCE_VAR, "1")
     _, once = photos.ask(_policy(tmp_path / "once"))
-    assert files.CACHE in [b.pop("cache_control", None) for b in stored]
-    assert once == stored and not any("cache_control" in b for b in once)
+    assert files.CACHE in [b.pop("cache_control", None) for b in stored if b["type"] == "image"]
+    assert once == stored and not any("cache_control" in b for b in once if b["type"] == "image")
 
 
 def test_only_the_example_pictures_of_a_graph_can_go_by_file_id(photos, tmp_path, monkeypatch):
