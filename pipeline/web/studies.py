@@ -7,11 +7,13 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import re
+import threading
+import time
 from typing import Any
 
 from pipeline import experiment as exp
 from pipeline.experiment import daily_limit
-from pipeline.experiment.spend import Spend, spent_since
+from pipeline.experiment.spend import Spend, SpendCount
 from pipeline.experiment.split_plan import load_split_plan
 from pipeline.scoring._common import labeler_id_for
 from pipeline.scoring.tasks import task_for_area
@@ -131,9 +133,41 @@ def _totals(*blocks: dict[str, Any], total_usd: float | None = None) -> dict[str
     return spend.block(total_usd)
 
 
-@lru_cache(maxsize=2)
-def _spent_since(data: Path, start: datetime, _asked: int) -> dict[str, Any]:
-    return _totals(spent_since(data, start).block())
+class _Shared:
+    """One count for all pages. While it is under way, they get the one before it."""
+
+    def __init__(self, data: Path, start: datetime) -> None:
+        self._count, self._lock = SpendCount(data, start), threading.Lock()
+        self._block: dict[str, Any] | None = None
+        self._at = 0.0
+
+    def block(self, at_most_s: float) -> dict[str, Any]:
+        def due() -> bool:
+            return self._block is None or time.monotonic() - self._at >= at_most_s
+
+        if due() and self._lock.acquire(blocking=self._block is None):
+            try:
+                if due():
+                    self._block = _totals(self._count.now().block())
+                    self._at = time.monotonic()
+            finally:
+                self._lock.release()
+        return self._block
+
+
+_counts: dict[tuple[Path, datetime], _Shared] = {}
+_counts_lock = threading.Lock()
+
+
+def _spent_since(data: Path, start: datetime, at_most_s: float) -> dict[str, Any]:
+    data = data.resolve()
+    with _counts_lock:
+        if (data, start) not in _counts:
+            for old in [key for key in _counts if start != _FIRST_RUN != key[1]]:
+                del _counts[old]    # The day before.
+            _counts[data, start] = _Shared(data, start)
+        shared = _counts[data, start]
+    return shared.block(at_most_s)
 
 
 def today(repo_root: Path) -> dict[str, Any]:
@@ -141,9 +175,8 @@ def today(repo_root: Path) -> dict[str, Any]:
 
     The page that follows a study asks every few seconds, so this is counted once a minute.
     """
-    now = datetime.now().astimezone()
-    spend = _spent_since(Path(repo_root) / "data", now.replace(hour=0, minute=0, second=0, microsecond=0),
-                         int(now.timestamp() // 60))
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    spend = _spent_since(Path(repo_root) / "data", midnight, 60)
     limit = daily_limit.read(Path(repo_root) / "data")
     return {"spent_usd": spend["total_usd"], "limit_usd": limit, "spend": spend,
             "reached": limit - spend["total_usd"] < _MIN_LEFT_USD}
@@ -161,7 +194,7 @@ def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
     Older studies ran in other checkouts. Their totals come from the published list.
     """
     data = Path(repo_root) / "data"
-    here = _spent_since(data, _FIRST_RUN, int(datetime.now().timestamp() // 600))
+    here = _spent_since(data, _FIRST_RUN, 600)
     published = _json(Path(web_root) / "study-runs.json")
     runs = [*published.get("runs", []), *(run for study in published.get("trees", []) for run in study["runs"])]
     elsewhere = [run["spend"] for run in runs

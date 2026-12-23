@@ -2,10 +2,13 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import shutil
+import threading
 
 import pytest
 
+from pipeline.experiment.spend import Spend
 from pipeline.web import run_registry, studies, study as standard
 from tests.test_web_tree_api import _request, web_server  # noqa: F401
 
@@ -17,7 +20,7 @@ def plans(tmp_path, monkeypatch):
     """Private plans for every listed study."""
     folder = tmp_path / "plans"
     folder.mkdir()
-    studies._spent_since.cache_clear()
+    studies._counts.clear()
     monkeypatch.setattr(standard, "PLAN", folder / standard.PLAN.name)
     monkeypatch.setattr(studies, "load_split_plan", lambda path: json.loads(path.read_text()))
     (folder / "m.jsonl").write_text("")
@@ -120,7 +123,7 @@ def test_todays_spending_stands_next_to_its_limit_and_ends_the_day(web_server, p
         folder.mkdir(parents=True)
         (folder / "run_manifest.json").write_text(json.dumps(dict(
             finished_at="now", cost=dict(per_model={"x/one": dict(total_cost_usd=usd, physical_requests=1)}))))
-        studies._spent_since.cache_clear()
+        studies._counts.clear()
         return _request(web_server, "GET", "/api/studies")[1]["day"]
 
     def shown(day):
@@ -140,9 +143,38 @@ def test_todays_spending_stands_next_to_its_limit_and_ends_the_day(web_server, p
     assert not launched
 
 
+def test_one_count_of_the_day_serves_every_page(monkeypatch):
+    began, may_end, asked = threading.Event(), threading.Event(), []
+
+    class Slow:
+        def __init__(self, *_):
+            pass
+
+        def now(self):
+            asked.append(1)
+            if len(asked) == 2:
+                began.set()
+                assert may_end.wait(10)
+            spend = Spend()
+            spend.add(step=0, stage="start", role="judge", model_id="m", cost_usd=len(asked))
+            return spend
+
+    monkeypatch.setattr(studies, "SpendCount", Slow)
+    shared = studies._Shared(Path("data"), None)
+    assert shared.block(60)["total_usd"] == 1 == shared.block(60)["total_usd"] and len(asked) == 1
+    newer = threading.Thread(target=shared.block, args=(0,))
+    newer.start()
+    assert began.wait(10)
+    # The next count is under way. Nobody waits for it, and nobody starts another one.
+    assert shared.block(0)["total_usd"] == 1 and len(asked) == 2
+    may_end.set()
+    newer.join(10)
+    assert shared.block(60)["total_usd"] == 2 and len(asked) == 2
+
+
 def test_all_time_spending_adds_older_runs_and_published_ones_once(web_server, tmp_path):  # noqa: F811
     def total():
-        studies._spent_since.cache_clear()
+        studies._counts.clear()
         status, body = _request(web_server, "GET", "/api/spending")
         assert status == 200
         return body["spend"]

@@ -21,7 +21,9 @@ it too. It reads finished records and makes no calls.
 from __future__ import annotations
 
 import json
+import os
 import re
+import threading
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -89,6 +91,10 @@ class Spend:
         row["output_tokens"] += int(output_tokens or 0)
         row["cost_usd"] += float(cost_usd or 0.0)
         self._n_added += 1
+
+    def include(self, other: Spend) -> None:
+        for (step, stage, role, model_id), row in other._rows.items():
+            self.add(step=step, stage=stage, role=role, model_id=model_id, **row)
 
     def merge(self, block: Mapping[str, Any] | None) -> None:
         for row in (block or {}).get("rows") or []:
@@ -207,7 +213,7 @@ def _judge_calls(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return [{**row, "calls": len(batches[model_id])} for model_id, row in totals.items()]
 
 
-def _agent_rows(rows: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
+def _agent_rows(rows: Iterable[Mapping[str, Any]], _memory: Any = None) -> Iterator[dict[str, Any]]:
     """The drafter and gate reviewer calls in the ledger of a graph run."""
     for row in rows:
         if match := _AGENT_ROW.match(str(row.get("image_id") or "")):
@@ -254,7 +260,7 @@ def direct_spend(folders: Iterable[Path], *, stage: str = "start") -> Spend:
     return spend
 
 
-def _direct_rows(calls: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
+def _direct_rows(calls: Iterable[Mapping[str, Any]], _memory: Any = None) -> Iterator[dict[str, Any]]:
     for call in calls:
         yield {"step": 0, "role": "router", "model_id": call["api"], "cost_usd": call.get("cost_usd"),
                "input_tokens": call.get("input_tokens"), "cached_input_tokens": call.get("cached_tokens")}
@@ -267,12 +273,13 @@ def tree_stage(phase: str, k: int | None) -> str:
     return _TREE_STAGE[phase]
 
 
-def _tree_rows(calls: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
-    answered: set[tuple[str, str, str]] = set()
-    last = 0
+def _tree_rows(calls: Iterable[Mapping[str, Any]], memory: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
+    """``memory`` keeps what a log said so far, for one that is read in parts."""
+    memory = {} if memory is None else memory
+    answered: set[tuple[str, str, str]] = memory.setdefault("answered", set())
     for call in calls:
         phase, k = str(call.get("phase") or ""), call.get("k")
-        last = max(last, int(k or 0))
+        last = memory["last"] = max(memory.get("last", 0), int(k or 0))
         if phase == "forest_readout":
             stage = "final"
         elif phase in _TREE_STAGE or phase == "gate":
@@ -328,49 +335,128 @@ def forest_spend(forest_dir: Path, record: Mapping[str, Any] | None = None) -> d
     return spend.block(record.get("cost_usd_total"))
 
 
-def spent_since(data: Path, start: datetime) -> Spend:
+class _Log:
+    """A log that a run writes to, with what was read of it so far."""
+
+    def __init__(self) -> None:
+        self.at = 0
+        self.spend = Spend()
+        self.memory: dict[str, Any] = {}
+
+    def new_rows(self, path: Path) -> Iterator[dict[str, Any]]:
+        """The rows since the last reading. Half a line at the end is left for the next one."""
+        try:
+            with path.open("rb") as fh:
+                fh.seek(self.at)
+                for line in fh:
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        if not line.endswith(b"\n"):
+                            return
+                        row = None    # Half a line of a run that was killed.
+                    self.at += len(line)
+                    if isinstance(row, dict):
+                        yield row
+        except OSError:
+            return
+
+
+class SpendCount:
     """What every paid call since ``start`` has cost so far, by agent and model.
 
     ``data`` is a checkout's data folder. A run's name carries its start time in
     UTC. Of a run that began before ``start`` only the later calls count, by the
     time each one has in the log. Judge passes are counted from their own
     folders, so a graph run adds only its drafter and reviewer here.
+
+    A day of growth leaves hundreds of thousands of calls. Whoever asks again
+    keeps the count: it reads only what the logs have gained since.
     """
-    start, spend = start.astimezone(timezone.utc), Spend()
-    stamp, moment = f"{start:%Y%m%dT%H%M%S}", f"{start:%Y-%m-%dT%H:%M:%S}"
 
-    def runs(folder: str, prefix: str = "") -> Iterator[tuple[Path, bool]]:
+    def __init__(self, data: Path, start: datetime) -> None:
+        start = start.astimezone(timezone.utc)
+        self._data, self._start = data, start.timestamp()
+        self._stamp, self._moment = f"{start:%Y%m%dT%H%M%S}", f"{start:%Y-%m-%dT%H:%M:%S}"
+        self._logs: dict[Path, _Log] = {}
+        self._whole: dict[Path, tuple[Any, Spend]] = {}
+        self._lock = threading.Lock()
+
+    def now(self) -> Spend:
+        with self._lock:
+            return self._add_up()
+
+    def _add_up(self) -> Spend:
+        total = Spend()
+        for run, fresh in self._runs("runs"):
+            total.include(self._judges(run, fresh))
+        for run, fresh in self._runs("experiments", "exp-"):
+            total.include(self._calls(run / "costs.jsonl", fresh, _agent_rows))
+        for run, fresh in self._runs("tree-experiments", "texp-"):
+            total.include(self._calls(run / "calls.jsonl", fresh, _tree_rows))
+        for run, fresh in self._runs("tree-forests", "fexp-"):
+            logs = [*run.glob("trees/*/calls.jsonl"), run / "calls.jsonl"]
+            if fresh:
+                total.include(self._unless_changed(run, [run / "forest.json", *logs], lambda: forest_spend(run)["rows"]))
+            else:
+                for log in logs:
+                    total.include(self._calls(log, fresh, _tree_rows))
+        for run, fresh in self._runs("zero-shot", "zs-"):
+            total.include(self._calls(run / "calls.jsonl", fresh, _direct_rows))
+        return total
+
+    def _runs(self, folder: str, prefix: str = "") -> Iterator[tuple[Path, bool]]:
         """Every run of a kind, and whether it began since ``start``."""
-        for path in sorted((data / folder).glob(f"{prefix}2*")):
-            yield path, path.name[len(prefix):] >= stamp
+        for path in sorted((self._data / folder).glob(f"{prefix}2*")):
+            yield path, path.name[len(prefix):] >= self._stamp
 
-    def later(log: Path) -> Iterator[dict[str, Any]]:
-        """The calls since ``start`` in the log of an older run. Few of those logs still changed."""
-        if log.is_file() and log.stat().st_mtime >= start.timestamp():
-            for row in _read_jsonl(log):
-                if str(row.get("recorded_at") or row.get("at") or "") >= moment:
-                    yield row
+    def _judges(self, run: Path, fresh: bool) -> Spend:
+        log = run / "costs.jsonl"
+        if not fresh and self._untouched(log):
+            return Spend()
+        return self._unless_changed(run, [run / "run_manifest.json", log], lambda: (
+            judge_rows(run) if fresh else _judge_calls(self._later(_read_jsonl(log)))))
 
-    for run, fresh in runs("runs"):
-        for row in judge_rows(run) if fresh else _judge_calls(later(run / "costs.jsonl")):
-            spend.add(step=0, stage="start", role="judge", **row)
-    for run, fresh in runs("experiments", "exp-"):
-        for row in _agent_rows((_read_jsonl if fresh else later)(run / "costs.jsonl")):
-            spend.add(**row)
-    for run, fresh in runs("tree-experiments", "texp-"):
-        for row in _tree_rows((_read_jsonl if fresh else later)(run / "calls.jsonl")):
-            spend.add(**row)
-    for run, fresh in runs("tree-forests", "fexp-"):
-        if fresh:
-            spend.merge(forest_spend(run))
-        else:
-            for log in (*run.glob("trees/*/calls.jsonl"), run / "calls.jsonl"):
-                for row in _tree_rows(later(log)):
-                    spend.add(**row)
-    for run, fresh in runs("zero-shot", "zs-"):
-        for row in _direct_rows((_read_jsonl if fresh else later)(run / "calls.jsonl")):
-            spend.add(stage="start", **row)
-    return spend
+    def _unless_changed(self, run: Path, files: Iterable[Path], count: Callable[[], Iterable[Mapping[str, Any]]]) -> Spend:
+        state = [(at.st_size, at.st_mtime_ns) if (at := _stat(path)) else None for path in files]
+        if run not in self._whole or self._whole[run][0] != state:
+            spend = Spend()
+            for row in count():
+                spend.add(**{"step": 0, "stage": "start", "role": "judge", **row})
+            self._whole[run] = state, spend
+        return self._whole[run][1]
+
+    def _calls(self, path: Path, fresh: bool, rows: Callable[..., Iterable[Mapping[str, Any]]]) -> Spend:
+        if not fresh and self._untouched(path):
+            return Spend()
+        log, at = self._logs.get(path), _stat(path)
+        if log is None or at is None or at.st_size < log.at:
+            log = self._logs[path] = _Log()
+        if at is not None and at.st_size > log.at:
+            new = log.new_rows(path)
+            for row in rows(new if fresh else self._later(new), log.memory):
+                log.spend.add(**{"stage": "start", **row})
+        return log.spend
+
+    def _untouched(self, log: Path) -> bool:
+        """Few logs of older runs still changed."""
+        at = _stat(log)
+        return at is None or at.st_mtime < self._start
+
+    def _later(self, rows: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+        return (row for row in rows if str(row.get("recorded_at") or row.get("at") or "") >= self._moment)
+
+
+def _stat(path: Path) -> os.stat_result | None:
+    try:
+        return path.stat()
+    except OSError:
+        return None
+
+
+def spent_since(data: Path, start: datetime) -> Spend:
+    """``SpendCount`` for a single question."""
+    return SpendCount(data, start).now()
 
 
 def rebuild_spend(experiment_dir: Path | str, runs_dir: Path | str) -> dict[str, Any]:
