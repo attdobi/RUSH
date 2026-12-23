@@ -286,7 +286,7 @@
     }
     // The archive has a picker of its own graphs. Elsewhere the experiment sets the graph.
     select.innerHTML = list.filter(version => version === selected || (example ? exampleList().includes(version) : version === 'v0.0' ? !window.rushArchive : isOld(version) === window.rushArchive))
-      .map(version => rushApiOptionHtml(version, versionName(version).replace(/^Version (?=\d+ of)/, ''), version === selected)).join('');
+      .map(version => rushApiOptionHtml(version, versionName(version).replace(/^Version (\d+) of /, '$1/'), version === selected)).join('');
     select.value = selected || list[list.length - 1];
     updateVersionStepper(select.value);
     updatePlayButton();

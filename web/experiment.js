@@ -1006,7 +1006,8 @@
   async function loadList(preserveSelection = true) {
     let payload;
     const chosen = await window.rushLabExperiment; // It names the runs, and one of them opens first.
-    if (firstList && askedRun === null) askedRun = window.rushLabExample?.run || chosen?.graph || null;
+    // In the archive's Prompt lab it is the run of the fullest graph (demos.js).
+    if (firstList && askedRun === null) askedRun = (!window.rushArchive ? chosen?.graph : (location.hash === '#lab' || isLabAnchor(location.hash.slice(1))) && window.rushFullest?.run) || null;
     try {
       payload = await window.rushApiGetJson('/api/experiments');
     } catch (err) {

@@ -70,11 +70,11 @@ test('Prompt lab opens on the full graph and tree of its dataset, and a current 
 
 test('the example says in one line what the run learned and leads to the newest run', async () => {
   const mode = { labMode: 'graph' }, link = { hash: '#lab' };
-  const host = { hidden: true, addEventListener(name, fn) { this.click = fn; } };
+  const host = { hidden: true, dataset: {}, querySelectorAll: () => [], contains: () => false, addEventListener(name, fn) { this.click = fn; } };
   const parts = { labExperiment: host, policyEvolution: { dataset: mode, addEventListener() {} } };
   const running = { ...grew('Generative_AI', 'study-2', 0), steps: [{ area: 'Generative_AI', kind: 'tree', status: 'waiting' }], status: 'running' };
   const window = { ...scoped('?demo=genai', '#lab'), addEventListener() {}, rushStudies: Promise.resolve({ records: [running] }), rushActiveDemo: () => ({ policyGraph: { area: 'Generative_AI' } }) };
-  const scope = { window, Intl, URLSearchParams, document: { getElementById: (id) => parts[id] }, console };
+  const scope = { window, Intl, URLSearchParams, document: { getElementById: (id) => parts[id] } };
   for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
   await new Promise((done) => setTimeout(done));
   assert.equal(host.hidden, false);

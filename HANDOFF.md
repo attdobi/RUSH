@@ -577,6 +577,17 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **Also next, not live:** the numbers to beat are the two that `docs/graph-vs-tree-rule.md` names, no longer the vote of the three judges: the learning model's own score with the simple question, and the area's best model with it. `GET /api/studies` names each study's `learner` (from `--primary` of its final step), and `rushStudyFormat.toBeat` picks the numbers for Overview, Results and Prompt lab. An area can have several studies that differ in the learner. Then each result stands under its learner's name, and a learner that is also the best model has one number. The vote stays in the tables.
 - **Not seen yet:** a finished record of either study. The pages were checked on rehearsal records with made-up answers.
 
+### 23 December 2026 · Prompt lab opens on the full graph and tree again
+
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Built, not live.
+
+- **The rule.** The graph and the tree are the core of the site and the demo. Never remove, hide or replace a drawing without before and after pictures and the owner's yes. The release of 23 December put a text card in their place while a run had learned nothing. That was a mistake.
+- **What it opens on.** `LAB_EXAMPLES` in `web/demos.js` names one graph, run and tree per dataset, picked by hand as the fullest: GenAI `v5.3` and `texp-20261220T043111-6391ea`, MNIST `v7.3` and `fexp-mnist5-20261220T234013`. An address without a run (`?demo=genai#lab`) becomes `&example=1`, which counts as the archive. `&now=1`, `&run=` and `&tree=` open a current run. A newer run takes the place of an example only by an edit here, after the owner has seen both.
+- **The line above the drawing** says what came from an AI draft and what the run learned. Rules were counted from the files of the graph against `v0.1`, questions from the tree's own record. The two `v0.1` graphs were AI drafts. The pages said "written by hand", which was wrong, and now say "from an AI draft".
+- **Out of the pickers:** the one-question digit preview (deleted), the one-node graph `v0.0` in the archive, and the trees of the first growth study (at most one question). Results still links to each of those trees, and the exact address still opens it.
+- **On a phone** the graph has its Play button beside the versions.
+- **Left:** a current run drawn from its first minute, with dropped drafts faded and their reason on tap. A livelier graph. A plan to simplify the pickers and tabs. Each needs pictures and the owner's yes first.
+
 ### 22 December 2026 · Both studies started, digits stopped and fixed
 
 Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, on top of `main` at `5986c87` (PRs 45 and 46 merged). Both growth studies started at 01:04 UTC on 23 December.
