@@ -46,7 +46,27 @@ The validation test was written down before a stronger reader saw a validation d
 
 **Which stronger reader.** On training digits every good one ends in the same place, about 1,894 of 1,920 on digits left out: a panel of four, the three Claude models, or GPT-6.2 Sol alone at a twelfth of the panel's price. What is left cannot be read: on 10 of the 395 doubtful digits all five strong readers are wrong, and on 7 of those they all give the same other digit, so those labels are wrong or undecidable. Six more mistakes sit where Luna is sure and Haiku agrees.
 
-**Standard size.** The project has since fixed one size for digits, 280 pixels for every model. The figures above are for 28 pixels and stay labelled so. The standard score at 280 pixels is measured next and goes here.
+**The standard size, 280 pixels for every model, 23 December 2026.** The project has since fixed one size for digits. The figures above are for 28 pixels and stay labelled so. At 280 pixels the standard procedure gave this on the 1,920 training digits:
+
+- The cheap readers read worse than Luna did at 28 pixels: Haiku 1,807 right (94.1%), Luna 1,783 (92.9%, against 1,867 at 28 pixels: 23 digits better, 107 worse). So Haiku is the first reader and Luna the second.
+- 522 digits are doubtful (Haiku's score 0.86 or lower, or Luna differs). They hold 107 of Haiku's 113 mistakes. Of these 522 the stronger readers get right: Fable 506, Sol 505, Astra 504, Opus 495, Helium 492, and Haiku itself 415. All five are wrong on 8, on 7 of them with the same other digit.
+- The learned policy: Haiku's answer stands when Luna gave the same digit and Haiku scored its answer above 0.83 (1,555 digits). The other 365 digits (19%) go to GPT-6.2 Sol. Sol is taken because it is the cheapest and within two digits of the best (all five readers together 1,899, Fable 1,898, Sol 1,897).
+
+| | Haiku alone | with the second look by Sol |
+| --- | --- | --- |
+| training digits | 1,807 of 1,920 (94.1%) | 1,897 (98.8%) |
+| training digits left out while learning | | 1,894 (98.65%), 1,892 to 1,895 by the way the folds are dealt |
+
+That is the same place as at 28 pixels (1,892 to 1,894), reached from a weaker first reader with twice as many digits looked at again. It costs $0.46 per 1,920 digits: Haiku and Luna on every digit and Sol on 19%. The readings of this round cost $7.99.
+
+**The validation test at 280 pixels, written down on 23 December 2026 at 05:25 UTC, before any reader saw one of its digits.**
+
+- The policy is frozen: `policy.json` with sha256 `080d708a0f6729f9b509582be422fb1a5536d4c43586e2d70d6293db18ecc2ae`.
+- The digits are the 4,000 validation digits of the larger set that are not among the 1,000 of the test above. No policy and no reader of this work has seen them.
+- Haiku and Luna read all 4,000 once at 280 pixels, ten to a request. Sol reads the digits the policy sends it. A digit that Sol leaves unanswered keeps Haiku's answer.
+- The score is the number right with the second look against Haiku alone, with the test by request at 0.05. No other policy is scored on these digits.
+
+The result goes here.
 
 ## The official test digits
 
