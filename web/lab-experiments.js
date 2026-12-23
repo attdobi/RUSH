@@ -209,13 +209,14 @@
 
   // The studies as the server has them now. The experiment on screen keeps its place.
   function take(data) {
-    const { id } = shown || {}, tree = () => shown && [runOf(shown.tree), shown.tree?.status, shown.tree?.progress?.learned?.length].join(), had = tree();
+    const { id } = shown || {}, tree = () => shown && [runOf(shown.tree), shown.tree?.status, shown.tree?.progress?.learned?.length].join(), had = tree(), graph = runOf(shown?.graph);
     all = (data?.records || []).flatMap(experimentsOf);
     given = data || {};
     planned = given.studies || [];
     ended = new Set((data?.records || []).filter((r) => r.status === 'completed').map((r) => r.study));
     shown = all.find((one) => one.id === id) || null;
-    // The tree starts later than the graph, as a run of its own. The graph's run follows itself.
+    // Graph and tree start later than the study, each as a run of its own. From then on the graph's run follows itself.
+    if (shown && !graph && runOf(shown.graph)) window.rushFollowRun?.(runOf(shown.graph));
     if (shown && tree() !== had) window.rushTreeView?.open(runOf(shown.tree), true);
   }
   window.addEventListener('rush-studies-changed', ({ detail }) => {
@@ -255,9 +256,14 @@
     opened = shown;
     document.getElementById('tvArchive').open = true;
   });
-  // A run picked on the Run page moves the lab to its experiment.
+  // A run picked on the Run page moves the lab to its experiment. The first one named is the page's own
+  // choice: the newest run there is, which is an older experiment's while a new one has yet to begin its graph.
+  let heard;
   window.addEventListener('rush-run-changed', (event) => {
-    const id = event.detail?.run?.id;
+    const id = event.detail?.run?.id, before = heard;
+    if (!id || id === before) return;
+    heard = id;
+    if (!before) return;
     const one = id && all.find((entry) => entry.area === here && runOf(entry.graph) === id);
     if (one && one !== shown) { shown = one; render(); window.rushTreeView?.open(runOf(one.tree)); }
   });

@@ -366,6 +366,8 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-controls {width:100%;max-width:none;display:block}
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {display:flex}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphVersion {width:100%;padding-right:25px}
+  /* The step's name wraps beside the buttons instead of running under them. */
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphNextNote {min-width:0;flex:1 1 0;white-space:normal;font-size:14px;line-height:1.2}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-canvas {grid-row:1}
 }
 

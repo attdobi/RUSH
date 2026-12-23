@@ -587,6 +587,7 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - Nothing changes on a wide screen, where the card stands beside the tree.
 - **Traces** lists every draft that an iteration's writers wrote, best first, with what it fixed and broke when it was tried out and why it was dropped (`draftList` in `web/growth-map.js`, from the run's `pool`). An iteration that wrote nothing says which earlier drafts it checked. The third round's fields `improves`, `below` and `from_pool.after` are not shown yet.
 - **Findings, digits** (not in release `fea07a0`): `web/other-ways.json` puts the second look and the trained network beside the simple question on the same 4,000 validation digits, one line each. The figures come from `docs/second-look.md` and `docs/digit-network.md` of PR 49. The network's score on the official test digits is still to come.
+- **A study that has yet to begin its graph** (not in `fea07a0`): "Newest run" jumped to the experiment before it, with a bare question as the graph. The lab now stays on the new study, says that the graph has not started, and moves the graph and the traces to its run as soon as there is one (`rushFollowRun` in `web/experiment.js`).
 - In Prompt lab the line under the picker leads to Findings only when the study has a final reading, and to its steps and cost until then.
 
 ### 23 December 2026 · A night stage for the graph, the tree and a growing run

@@ -1070,6 +1070,9 @@
     }
   }
 
+  // The run of a study's graph begins after the page has opened. The lab names it, and every page moves to it.
+  window.rushFollowRun = (id) => { askedRun = id; return loadList(); };
+
   // While another run loads, the panels keep the previous render, dimmed.
   function setRunBusy(busy) {
     $('#experiment')?.toggleAttribute('data-run-busy', busy);

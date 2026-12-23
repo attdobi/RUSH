@@ -32,7 +32,7 @@ async function lab(records, { studies = [], area = 'MNIST_Digits', search = '', 
   for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
   const first = await window.rushLabExperiment;
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-  return { first, host: parts.labExperiment, card: parts.labNothing, window, parts, opened, change: (detail) => events['rush-studies-changed']({ detail }) };
+  return { first, host: parts.labExperiment, card: parts.labNothing, window, parts, opened, change: (detail) => events['rush-studies-changed']({ detail }), pick: (id) => events['rush-run-changed']({ detail: { run: { id } } }) };
 }
 
 test('only the archive and the side test leave the current experiments', () => {
@@ -109,6 +109,24 @@ test('the lab opens on the newest experiment that grew something, and lists only
   host.change({ target: { value: 'study-1|MNIST_Digits|' } });
   assert.equal(card.hidden, false);
   assert.deepEqual(opened, [[null]]);
+});
+
+test('a study that has yet to begin its graph stays on show, and its graph is followed from its start', async () => {
+  const older = grew('MNIST_Digits', 'digits', 2);
+  const begun = (status, records) => ({ study_id: 'new', study: 'new', status: 'running', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
+    { title: 'Judges', area: 'MNIST_Digits', kind: 'judges', status: records.length ? 'completed' : 'running' }, { title: 'Grow', area: 'MNIST_Digits', kind: 'graph', status, records }, { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'waiting' }] });
+  const { first, host, window, change, pick } = await lab([begun('waiting', []), older, baseline]);
+  const followed = [];
+  window.rushFollowRun = (id) => followed.push(id);
+  const shown = () => /value="([^"|]+)[^"]*" selected/.exec(host.innerHTML)[1];
+  assert.equal(first.graph, null);
+  pick('exp-digits');
+  assert.equal(shown(), 'new', 'the run that the page opens on is not a choice of the visitor');
+  change({ records: [begun('running', [{ kind: 'graph', id: 'exp-new' }]), older, baseline] });
+  assert.deepEqual(followed, ['exp-new']);
+  pick('exp-new');
+  pick('exp-digits');
+  assert.equal(shown(), 'digits', 'a run picked later moves the lab');
 });
 
 test('two studies of one dataset are told apart by the model that learns', async () => {
