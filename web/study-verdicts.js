@@ -39,8 +39,11 @@
   const others = ({ other_comparisons: more }) => Object.entries(more || {}).flatMap(([reader, rows]) => Object.entries(rows).map(([name, v]) => [name, v, reader]));
   // The simple question should not differ from itself. If it does, whole readings drift.
   const drifts = (step) => step.final?.same_question_twice?.p <= 0.05;
+  // A final test that stopped part of the way has numbers from its first readings. They decide nothing.
+  const unfinished = ({ final, status }) => Boolean(final) && ['stopped', 'running', 'failed'].includes(status);
   // The learned policies whose comparison with the simple question holds up, for each reader shown.
   function against(step, holds) {
+    if (unfinished(step)) return [];
     const rows = compared(step).filter(([name]) => name.endsWith(SIMPLE));
     return drifts(step) ? [] : [...new Set(rows.map(([name]) => name))]
       .filter((name) => rows.every(([other, v]) => other !== name || holds(v))).map((name) => name.slice(0, -SIMPLE.length));
@@ -173,7 +176,7 @@
       : n && `${step.final.verdicts ? `${esc(readerName(step.final.primary_reader))} read ${count(n)} final images` : `The readers answered ${count(n)} final images`} that no earlier step had used${
         readings > 1 ? `, ${count(readings)} times with each policy` : ''}.`;
     const checked = checks(step);
-    return `<div class="study-verdicts">${intro ? `<p>${intro}</p>` : ''}
+    return `<div class="study-verdicts">${unfinished(step) ? '<p><b>This test is not finished.</b> The numbers below come from the readings it has so far and decide nothing yet.</p>' : ''}${intro ? `<p>${intro}</p>` : ''}
       ${drifts(step) ? '<p>The simple question differs from itself between two readings, so none of these results is safe.</p>' : ''}
       ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${bestStart(step)}
       ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step)}</div>`;
@@ -239,5 +242,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

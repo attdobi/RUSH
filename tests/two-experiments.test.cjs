@@ -149,6 +149,16 @@ test('a tree that starts from the answers of an earlier graph is shown with that
     assert.equal((await at(hash, search, 'graph')).first.tree, 'texp-digits', 'a graph is shown with the experiment that grew it');
 });
 
+test('numbers of a final test count only when the test is finished', async () => {
+  const study = (status) => { const one = grew('MNIST_Digits', 'digits', 2);
+    one.steps.push({ title: 'Final', area: 'MNIST_Digits', kind: 'final', status, final: { primary_reader: 'luna', verdicts: { 'graph against simple question': { right_before: 4703, right_after: 4755, n: 5000, verdict: 'better' } } } }); return one; };
+  const shown = async (status) => (await lab([study(status), baseline], { more: { window: { rushStudyVerdicts: { word: (verdict) => verdict } } } })).host.innerHTML;
+  const done = await shown('completed'), open = await shown('stopped');
+  assert.match(done, /4,703 → 4,755 of 5,000 right.*from 4,703 to 4,755 of 5,000 new digits right \(better\)\./s);
+  assert.match(open, /965 → 978 of 1,000 right.*from 965 to 978 of 1,000 validation digits right\. Its final test is not finished\./s);
+  assert.doesNotMatch(open, /4,703|better/);
+});
+
 test('a tree that was stopped with questions in it does not claim that the judges get none', async () => {
   const stopped = { study_id: 'old', study: 'old', status: 'stopped', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
     { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'stopped', records: [{ kind: 'tree', id: 'texp-old' }], growth: { steps: 14, kept: 3 }, remarks: { tree: 'A better try followed.' } }] };

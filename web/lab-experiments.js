@@ -56,9 +56,10 @@
       const grows = one.steps.some((s) => s.growth || s.progress?.of || s.kind === 'tree');
       const begun = (s) => s.status !== 'waiting' || record.status === 'running';
       const grew = (kind) => (grows ? one.steps.find((s) => s.kind === kind && begun(s)) : undefined);
-      const final = one.steps.find((s) => s.final)?.final;
+      const tested = one.steps.find((s) => s.final), open = Boolean(tested) && ['stopped', 'running', 'failed'].includes(tested.status);
+      const final = open ? undefined : tested?.final;
       const scores = (record.results || []).filter((r) => r.area === one.area && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation');
-      return { ...one, graph: grew('graph'), tree: grew('tree'), final, scores, simple: scores.find((r) => r.reader === 'panel') };
+      return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel') };
     }).filter((one) => one.graph || one.tree || one.simple);
   }
 
@@ -123,7 +124,7 @@
   }
   function sentence(one) {
     const { best_start: id, against_best_start: found } = one.final || {}, [v] = Object.values(found || {});
-    return [said(one, 'graph'), said(one, 'tree'), v && `<b>Best without learning:</b> ${esc(readerName(id))} with ${count(v.right_before)}.`].filter(Boolean).join(' ');
+    return [said(one, 'graph'), said(one, 'tree'), v && `<b>Best without learning:</b> ${esc(readerName(id))} with ${count(v.right_before)}.`, one.open && 'Its final test is not finished.'].filter(Boolean).join(' ');
   }
 
   let all = [], given = {}, planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;

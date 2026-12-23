@@ -74,12 +74,15 @@
     const kinds = [...new Set(good.flatMap(({ steps }) => steps.flatMap(pick)).map((arm) => arm.split(' ')[0]))];
     return `${kinds.length > 1 ? `Learned ${kinds.join('s and ')}s` : `A learned ${kinds[0]}`} ${did} in ${good.length === 1 ? 'one' : count(good.length)} of ${count(tests.length)} final tests`;
   }
+  const finished = (tests) => tests.map((one) => ({ ...one, steps: one.steps.filter((s) => !window.rushStudyVerdicts.unfinished(s)) })).filter(({ steps }) => steps.length);
   function lineHtml(base, tests, now) {
     if (!base && !tests.length) return '';
+    const open = tests.length;
+    tests = finished(tests);
     const { winners, gains, trades } = window.rushStudyVerdicts, it = 'the simple question';
     const [won, gain, trade] = [[beaten, winners, `beat ${it}`], [gained, gains, `did better than ${it}`], [traded, trades, 'got more right']].map((how) => outcome(tests, ...how));
     return `${base ? `${scoresLine(base)} ` : ''}${
-      won ? `${won}${esc(but(tests.filter(({ steps }) => beaten(steps, it)).flatMap(({ steps }) => steps)))}.` : gain ? `${gain}, but that is not proven.` : trade ? `${trade}, but with more false alarms.` : tests.length ? `No learned rule has beaten ${it} yet.` : now ? nowHtml(now) : 'No graph or tree has been grown from this question yet.'}`;
+      won ? `${won}${esc(but(tests.filter(({ steps }) => beaten(steps, it)).flatMap(({ steps }) => steps)))}.` : gain ? `${gain}, but that is not proven.` : trade ? `${trade}, but with more false alarms.` : tests.length ? `No learned rule has beaten ${it} yet.` : now ? nowHtml(now) : open ? 'No final test of a learned rule is finished yet.' : 'No graph or tree has been grown from this question yet.'}`;
   }
 
   // The policies of a final reading and the growth step behind each: the same rule, the same method. It
@@ -97,14 +100,14 @@
   function experimentHtml(area, data, question) {
     const base = baseline(data, area), grown = newest(growth(data.records, area)), now = growing(data, area);
     // One sentence for each model that learned here, with the best of its final tests.
-    const tests = grown.flatMap(({ steps }) => steps), models = [...new Set(tests.map((s) => s.final.primary_reader))];
+    const tests = finished(grown).flatMap(({ steps }) => steps), models = [...new Set(tests.map((s) => s.final.primary_reader))];
     const said = models.map((reader) => {
       const steps = tests.filter((s) => s.final.primary_reader === reader), top = best(steps);
       return top ? `A learned ${esc(top.arm)} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${
       { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but([top.step]))}.${steps.length > 1 ? ` That is the best of ${count(steps.length)} final tests.` : ''}`
         : `No learned graph or tree has beaten the simple question yet${models.length > 1 ? ` with ${esc(readerName(reader))}` : ''}${steps.length > 1 ? `, in ${count(steps.length)} final tests` : ''}.`;
     });
-    if (!grown.length && !now) said.push('No graph or tree has been grown from this question yet.');
+    if (!tests.length && !now) said.push(grown.length ? 'No final test of a learned graph or tree is finished yet.' : 'No graph or tree has been grown from this question yet.');
     return `<article class="standing-experiment"><h3>${esc(areaName(area))}</h3>
       ${question ? `<p>The judges get one question:</p><blockquote>${esc(question)}</blockquote>` : ''}
       ${base ? scoreHtml(base) : ''}
@@ -124,7 +127,7 @@
   function growthHtml({ record, steps }, records) {
     const [won, gain, trade] = [beaten, gained, traded].map((find) => find(steps, 'the simple question'));
     // A study with several rules has no single outcome, so its question stands above them.
-    const title = steps.some((s) => s.group) ? record.title : won ? `${won}${but(steps)}` : gain ? `${gain}, not proven`
+    const title = steps.some((s) => s.group) ? record.title : steps.every(window.rushStudyVerdicts.unfinished) ? `${record.title}, final test not finished` : won ? `${won}${but(steps)}` : gain ? `${gain}, not proven`
       : trade ? `${trade}, but with more false alarms` : 'No learned rule beat the simple question';
     const learnedHtml = (step) => armsOf(step).map((arm) => [arm, grownBy(record, step, arm), grownBefore(records, step, arm)]).filter(([, own, before]) => (own || before) && window.rushStudyVerdicts.words(own || before))
       .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');

@@ -173,6 +173,18 @@ test('several final tests are counted together, and the best one is named', asyn
   assert.equal(both.line.innerHTML, 'Learned graphs and trees beat the simple question in 2 of 3 final tests.');
 });
 
+test('a final test that stopped part of the way proves nothing', async () => {
+  const v = { verdict: 'better', n: 5000, readings: 1, right_before: 4703, right_after: 4755, fixed: 104, broken: 52 };
+  const open = { ...grown({ verdicts: { 'graph against simple question': v } }, { status: 'stopped' }), study: 'a', title: 'A tree', status: 'stopped' };
+  const { line, top, card } = await page([open, baseline]);
+  assert.match(line.innerHTML, /No final test of a learned rule is finished yet\.$/);
+  assert.match(card.innerHTML, /No final test of a learned graph or tree is finished yet\./);
+  assert.match(top.innerHTML, /<h2>A tree, final test not finished<\/h2>.*This test is not finished\.<\/b> The numbers below come from the readings it has so far.*4,703 → 4,755 of 5,000/s);
+  // A finished test beside it counts, and counts alone.
+  const done = { ...grown({ verdicts: { 'graph against simple question': { ...v, n: 1000, right_before: 865, right_after: 870 } } }), study: 'b' };
+  assert.match((await page([open, done, baseline])).line.innerHTML, /A learned graph beat the simple question in the newest test/);
+});
+
 test('a study that was stopped before its final test still shows what it grew', async () => {
   const stopped = { study_id: 'study-9', study: 'old', title: 'A <first> round', status: 'stopped', started_at: '2026-12-23T01:00:00Z', results: [], steps: [
     { title: 'Graph', kind: 'graph', area: 'MNIST_Digits', status: 'completed', growth: { steps: 5, kept: 0 } }, { title: 'Final', kind: 'final', area: 'MNIST_Digits', status: 'waiting' }] };
