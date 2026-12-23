@@ -113,6 +113,8 @@ The next two tables show right answers in percent. "Better" and "worse" compare 
 - **Haiku had little left to learn.** It already gets 96% of these photos right with ten per request and 98% with one. The graph kept one rule and the tree of test 2 three questions, and their gains could be chance. In test 3 none of 60 rules and 120 questions passed the checks.
 - **The graph's rule makes every labeler slower to say "AI".** It describes when a portrait is probably real. With it all three raise fewer false alarms, and all three find fewer AI photos.
 
+**Why the graphs stayed small.** The graph of digit test 3 kept three changes, the tree beside it twelve, and the two photo graphs one rule and none. [The stored records show what held them back](#why-the-graphs-stayed-small--23-december-2026): one change per step, rules that also change answers they were not written for, a limit on time and money, and on photos little left to learn and a first trial that was blind on one side. That a bigger graph would have done better is the owner's explanation. It is not tested.
+
 ### What the labels of Luna and Gemini taught us
 
 The policies helped Haiku on digits. Do they help other labelers too? And what do three answers to the same image tell us that one does not? Counted on 23 December from the stored final answers, with no new call.
@@ -202,6 +204,8 @@ One step is planned: from one labeler to a group of labelers. Rules written for 
 - The score to beat is the majority vote with the simple question, 96% right on digits and 94% to 95% on photos. Digits and photos stay two separate studies.
 
 All three together cost $0.57 per 1,000 digits, Haiku alone $0.04. That is 14 times as much for every image, so the sizes of the image sets have to be chosen with this price in mind.
+
+**For the next time a graph grows,** a setting is being built that lets it grow faster: several clusters of rules, each for another kind of mistake, and more than one new rule per step ([why](#why-the-graphs-stayed-small--23-december-2026)). No run has used it.
 
 ### How far these results reach
 
@@ -416,6 +420,7 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 
 - **Graph:** 6 steps in 27 minutes. All 60 rules were tried out on 960 training photos, and 16 were checked on the 2,880 of the other half. The best one, about impossible connections, set 13 photos right and none wrong in its trial, then 28 right and 27 wrong in the check. The worst set 12 right and 165 wrong.
 - **Tree:** 5 steps in 15 minutes and 120 questions. None did well enough in its trial to be checked. The best one, about stripes on a child's clothing, set 3 photos right and none wrong.
+- **Why the graph kept nothing** is counted further down: [little was left to learn, and the first trial of a rule was blind on one side](#why-the-graphs-stayed-small--23-december-2026).
 
 **The final photos,** 1,749 AI photos and 1,751 real ones, mean of five readings:
 
@@ -682,6 +687,59 @@ The counts are what the kept changes did, as the mean of three readings each tim
 - **Nine of the twelve look for an 8** that Haiku took for a 2, 4, 5, 6 or 9. The 8 is what both arms repair, as in every round before.
 - **After 0, 1, 3 and 8 the tree asks nothing.** 64% of the digits get at least one question, 1.28 on average. 339 answers change, and 273 of those are right afterwards.
 - **It stopped by itself,** after five rounds of twelve writers without a keeper. The last changes set six to fourteen digits right each, so there is little left at any single branch.
+
+### Why the graphs stayed small · 23 December 2026
+
+In digit test 3 the graph kept three changes and the tree beside it twelve. The two photo graphs kept one rule and none. The owner asked what in the algorithm prevented more. The answer comes from the stored records of the four graphs that grew in the agreed studies. No model was asked again.
+
+**Where the drafts fell.** A draft has to pass three readings: a first trial on part of the training images that writers look at, a check on the training images that no writer has seen, and validation.
+
+| | Digits, test 3 | Digits, test 1 | AI photos, test 1 | AI photos, test 3 |
+| --- | ---: | ---: | ---: | ---: |
+| Study | `mnist-round-4` | `mnist-growth-3` | `genai-growth-3` | `genai-round-4` |
+| Drafts tried out | 108 | 72 | 84 | 60 |
+| Score too low in the first trial | 85 | 38 | 78 | 44 |
+| Good score, never checked | **19** | 0 | 0 | 0 |
+| Refused by the check on unseen training images | 1 | **30** | 4 | **16** |
+| Refused at validation | 0 | 2 | 1 | 0 |
+| **Kept** | **3** | **2** | **1** | **0** |
+| Mistakes that writers could look at, before and after growth | 610, 243 of 10,000 | 520, 420 of 10,000 | 70, 47 of 2,880 | 41 of 2,880 |
+| Steps, minutes, cost | 7, 132, $47.47 | 15, 57, $36.08 | 7, 29, $31.06 | 6, 27, $26.56 |
+| What ended the growth | A limit, by hand | Five rounds of writers with nothing kept | The same | The same |
+
+A mistake counts here if Haiku makes it in all three readings. A good score is 10 more digits right than wrong in digit test 3, and 3 more in the others (`--pool-min-net`).
+
+**What the records show**
+
+1. **Digits, test 3: one change per step, and each one costs a full reading.** The loop checks up to three drafts of a step one after the other and stops at the first that passes. In step 1, 13 of 18 drafts had a good score, for three different kinds of mistake. One was kept. In step 2 it was 8, and one was kept. The other 19 were never checked, because they were sets of labeled digits, and these are drawn anew after each change. A graph's rule goes along with every image, so after a kept change Haiku read 10,000 training digits three times again, and trying out 18 new drafts took another 45,000 to 57,000 answers. A step took 13 to 24 minutes. The tree's question concerns one branch, and its stored answers can be used again at the next one. Its median step took a minute and a half. So the tree made 109 checks in 105 minutes and the graph four in 132.
+2. **Together the unused drafts would have added little.** The best draft of step 1 set 212 more digits right than wrong in its trial. Counting every digit once, the second one would have added 38, and no third one as many as 10. They repaired the same mistakes, most of all the 8.
+3. **A limit ended it.** It was [set at 11:38 UTC](docs/graph-vs-tree-rule.md#changes-to-this-page), when the graph had kept something in three of four steps: 12:45 at the latest, or $880 of the $1,000, because the money was limited. Growth ended at 12:12, in the third of the five rounds of writers without a kept draft that its own rule allows. In the last three steps no new draft had a better score than 7.
+4. **Digits, test 1: a rule also changes answers it was not written for.** The check refused 30 rules. Among the answers that changed to or from its own digit, 21 of them set more right than wrong. But 29 made the sum over all ten digits worse. All 30 together changed 917 answers of their own digits for the better and 747 for the worse, and of the other digits 1,338 for the better and 2,012 for the worse. Six rules had shown a gain on their own digit that chance does not explain, and fell only because of the others. The closest one was about a 0 taken for a 6: 26 better and 7 worse for the 0, but 71 better and 80 worse over all digits. The final test shows the same of the two rules that were kept: [they cost the graph a few of almost every other digit](#the-third-round-digits--23-december-2026). A tree's question cannot do that, because it only reaches the images of its branch.
+5. **AI photos, test 3: the first trial was blind on one side.** It counts the answers that a rule turns to its own label, not those it turns away from it. A rule that tells Haiku what an AI photo looks like got credit for each AI photo it found. Nobody saw that Haiku now called other AI photos real, because they lack the fault that the rule names. 16 rules went to the check with scores of 3 to 13, and 15 did more harm than good there. With the worst one Haiku found 86% of the AI photos in place of 97%. Counted both ways from the stored answers, 14 of the 16 have a score between -7 and -145.
+6. **Closing the blind spot alone would not have grown that graph.** Counted both ways, only one of the 60 rules has a good score, 14. It was checked too: 28 photos better, 27 worse. For the other three graphs the count explains little:
+
+| Did the score say whether a rule helps in the check? | Checked rules | The trial's score | Counted both ways |
+| --- | ---: | ---: | ---: |
+| AI photos, test 3 | 16 | 1 right | 15 right |
+| AI photos, test 1 | 6 | 5 right | 4 right |
+| Digits, test 1 | 34 | 6 right | 11 right |
+| Digits, test 3 | 4 | too few to say | |
+
+7. **AI photos: little was left to learn.** Haiku began with 96.5% of the validation photos right in test 1 and 98.3% in test 3. In test 1, 78 of 84 rules already broke more than they repaired in the first trial, or about as much. The one that was kept brought the lasting mistakes from 70 to 47.
+
+**What is likely, not shown.** That the harm in point 4 comes from the rules themselves. Each rule was compared with a stored reading of the current graph, and that reading had been chosen because it was a good one. So a part of the loss can be luck. Many rules were also checked on the same half of the training images, so the sums count some images more than once.
+
+**The owner's explanation, not tested:** the results stayed thin because the graph did. With many more rules, in clusters for different kinds of mistakes, it would have got further, as the tree did with its depth.
+
+| | Speaks for it | Speaks against it |
+| --- | --- | --- |
+| Digits | The graph of test 3 kept something in three of its first four steps and was stopped by hand. Good drafts were never checked | Its last three steps kept nothing. The unused drafts repaired the same mistakes |
+| | [Pictures of what is still wrong help after the first ones](#example-pictures--23-december-2026): 9,647 of 10,000 in place of 9,535 or 9,609. [The six nearest labeled digits](#examples-chosen-for-each-digit) behind the finished graph bring 9,822 in place of 9,708 | 48 pictures of the first mistakes were no better than 12. [Three more written rules next to the first one](#many-focused-rules-and-the-reason-before-the-label--23-december-2026) set 34 right and 25 wrong, which chance can do |
+| | In test 1 graph and tree repaired different mistakes: of 535 lasting ones the graph 140, the tree 94, either of them 180 | [A tree below the finished graph](#a-tree-below-the-new-graph--23-december-2026) kept none of 72 questions. The graph of test 1 ended by its own rule, with time and money left |
+| | 134 of the 5,000 final digits are still wrong with the graph | The graph with three changes beat the tree with twelve, 97.3% to 96.1%. But only it could show labeled digits |
+| AI photos | Nothing in these records | 144 rules were written and one was kept. The trees, free to grow deep, kept nothing in tests 1 and 3, and three questions without a proven gain in test 2 |
+
+**For the next time.** A setting that lets a graph grow faster is being built: several clusters of rules, each for another kind of mistake, more than one new rule per step, and a first trial that counts both ways. It is off unless it is switched on, and no run has used it. More growth costs money and needs the owner's word.
 
 ### A tree below the new graph · 23 December 2026
 
