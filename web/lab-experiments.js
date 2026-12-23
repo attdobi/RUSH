@@ -350,9 +350,9 @@
   window.rushLabNames = (runId) => {
     for (const one of all) {
       for (const step of one.steps) {
-        if (step.records?.some((r) => r.id === runId) || step.run_id === runId) return { name: title(one), label: label(one) };
+        if (step.records?.some((r) => r.id === runId) || step.run_id === runId) return { name: title(one), label: label(one), side: one.side };
         const failed = step.earlier_tries?.some((t) => t.records.some((r) => r.id === runId));
-        if (failed) return { name: `${title(one)}, first try`, label: `${title(one)}, first try · ${shortDay(one.record.started_at)} · stopped` };
+        if (failed) return { name: `${title(one)}, first try`, label: `${title(one)}, first try · ${shortDay(one.record.started_at)} · stopped`, side: one.side };
       }
     }
     return undefined;

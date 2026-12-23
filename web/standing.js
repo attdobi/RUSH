@@ -199,10 +199,12 @@
   const asked = window.rushSideTest ? [] : BOTH.map(simpleQuestion);
   // Studies in which a larger model labels. They answer another question, so they wait below, by name.
   function asideHtml(records) {
-    const outside = growth(records.filter((r) => !agreed(r)), here);
+    const outside = records.filter((r) => !agreed(r) && r.steps.some((s) => s.area === here)), grown = growth(outside, here);
+    const said = (record) => grown.filter((one) => one.record === record).map((one) => growthHtml(one, records)).join('')
+      || `<p>${esc(labelers([record]))} answered the simple question. No graph or tree was tested.</p><p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
     return outside.length ? `<section class="standing-aside"><h2>Side tests, outside the agreed experiment</h2>
-      <p>In these studies ${esc(labelers(outside.map((one) => one.record)))} labels in place of the cheap models. They do not count for the question whether a learned graph or tree beats the simple question.</p>
-      ${outside.map((one) => `<details class="results-folder"><summary data-keep="${esc(one.record.study_id)}">Side test, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join('')}</section>` : '';
+      <p>In these studies ${esc(labelers(outside))} labels in place of the cheap models. They do not count for the question whether a learned graph or tree beats the simple question.</p>
+      ${outside.map((record) => `<details class="results-folder"><summary data-keep="${esc(record.study_id)}">Side test, ${esc(day(record.started_at))}: ${esc(record.title)}</summary><article>${said(record)}</article></details>`).join('')}</section>` : '';
   }
 
   async function show(found) {

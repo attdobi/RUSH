@@ -450,12 +450,15 @@ test('what growing and labeling cost stands apart for the agreed experiment and 
   const cost = (judge, drafter) => ({ cost_usd: judge + drafter, spend: { schema: 1, total_usd: judge + drafter, rows: [{ role: 'judge', cost_usd: judge }, { role: 'drafter', cost_usd: drafter }] } });
   const step = (kind, judge, drafter, more = {}) => ({ title: kind, area: 'Generative_AI', kind, status: 'completed', records: [], ...cost(judge, drafter), ...more });
   const ran = (study_id, learner, steps) => ({ ...record, study_id, title: study_id, learner, status: 'completed', stop_reason: null, spend: undefined, steps });
-  const { host } = await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies: [], records: [
+  // A plan that grows nothing names no learner, so its record tells that a larger model labeled.
+  const plan = { id: record.study, title: 'What the larger model says', asks: '', steps: [step('judges', 0, 0)], areas: ['Generative_AI'], estimate_usd: 1, ready: true };
+  const { host } = await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies: [plan], records: [
     ran('larger', 'anthropic/claude-opus-5-6-low', [step('judges', 9, 0)]),
-    ran('agreed', luna, [step('graph', 1, 0), step('graph', 5, 2, { growth: { steps: 3, kept: 1 }, earlier_tries: [{ records: [], ...cost(1, 1) }] }), step('tree', 4, 3), step('final', 2, 0)])] });
+    { ...ran('agreed', luna, [step('graph', 1, 0), step('graph', 5, 2, { growth: { steps: 3, kept: 1 }, earlier_tries: [{ records: [], ...cost(1, 1) }] }), step('tree', 4, 3), step('final', 2, 0)]), study: 'other' }] });
   const cells = (name) => `${name}</th>`;
   for (const [name, ...usd] of [['Growing graphs', '5', '2', '7'], ['Growing trees', '4', '3', '7'], ['Labeling with the simple question', '1', '0', '1'], ['Tries that broke off', '1', '1', '2'], ['Together', '13', '6', '19'], ['Together', '9', '0', '9']]) {
     assert.match(host.innerHTML, new RegExp(`${cells(name)}${usd.map((n) => `<td>\\$${n}(?:\\.00)?</td>`).join('')}`), `${name} ${usd}`);
   }
-  assert.match(host.innerHTML, />Results<.*agreed.*Side tests, outside the agreed experiment<.*claude-opus-5-6-low labels in place of the cheap models\..*larger/s);
+  assert.match(host.innerHTML, />Results<.*agreed.*Side tests, outside the agreed experiment<.*claude-opus-5-6-low labels in place of the cheap models\..*What the larger model says.*larger/s);
+  assert.equal(host.innerHTML.split('What the larger model says').length, 2, 'the plan stands in one place');
 });

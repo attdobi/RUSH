@@ -853,8 +853,10 @@
     const time = sameDay ? `, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '';
     return `${runName(e)} · ${day}${time} · ${STATUS_WORD[e.status] || e.status || '—'}${e.dry_run ? ' · dry run' : ''}`;
   }
+  // Runs of a side test come last, as in Prompt lab's picker.
   function runOptionsHtml(list, escape = esc) {
-    return list.map((e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`).join('');
+    const side = (e) => Number(Boolean(window.rushLabNames?.(e.experiment_id)?.side));
+    return [...list].sort((a, b) => side(a) - side(b)).map((e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`).join('');
   }
   // Every page lists the current runs, or the archived ones when the archive is open (demos.js).
   const inScope = (e) => window.rushIsArchived(e.experiment_id || e.forest_id) === window.rushArchive;

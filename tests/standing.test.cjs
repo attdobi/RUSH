@@ -382,10 +382,12 @@ test('a study in which a larger model labels stands below, by name, and no headl
   const learner = 'anthropic/claude-sonnet-5-6-low', haiku = 'anthropic/claude-haiku-5-5-low';
   const aside = { ...grown({ primary_reader: learner, verdicts: { 'graph against simple question': v('better', 2276, 2409) } }), title: 'A larger model learns', learner };
   const agreed = { ...grown({ primary_reader: haiku, verdicts: { 'graph against simple question': v('no answer', 2200, 2201) } }), study_id: 'study-3', started_at: '2026-12-23T10:00:00Z', learner: haiku };
-  const { line, top, card } = await page([aside, agreed, baseline]);
+  const judged = { ...aside, study_id: 'study-opus', study: 'opus', title: 'What the largest model says', learner: 'anthropic/claude-opus-5-6-low', steps: [{ title: 'It answers once', area: 'MNIST_Digits', kind: 'judges', status: 'completed', records: [] }] };
+  const { line, top, card } = await page([aside, judged, agreed, baseline]);
   assert.match(line.innerHTML, /No learned rule has beaten the simple question yet\./);
-  assert.doesNotMatch(line.innerHTML + card.innerHTML, /sonnet|2,409/);
-  assert.match(top.innerHTML, /<h2>No learned rule beat the simple question<\/h2>.*The numbers to beat.*<h2>Side tests, outside the agreed experiment<\/h2>\s*<p>In these studies claude-sonnet-5-6-low labels in place of the cheap models\..*Side test, Dec 23, 2026: A larger model learns.*labeled by claude-sonnet-5-6-low<\/div>.*2,276 → 2,409 of 2,500/s);
+  assert.doesNotMatch(line.innerHTML + card.innerHTML, /sonnet|opus|2,409/);
+  assert.match(top.innerHTML, /Side test, Dec 23, 2026: What the largest model says<\/summary><article><p>claude-opus-5-6-low answered the simple question\. No graph or tree was tested\.<\/p>/);
+  assert.match(top.innerHTML, /<h2>No learned rule beat the simple question<\/h2>.*The numbers to beat.*<h2>Side tests, outside the agreed experiment<\/h2>\s*<p>In these studies claude-opus-5-6-low or claude-sonnet-5-6-low labels in place of the cheap models\..*Side test, Dec 23, 2026: A larger model learns.*labeled by claude-sonnet-5-6-low<\/div>.*2,276 → 2,409 of 2,500/s);
   assert.match((await page([aside, baseline])).line.innerHTML, /No graph or tree has been grown from this question yet\./);
 });
 

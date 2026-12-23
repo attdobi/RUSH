@@ -210,15 +210,17 @@
     const last = ({ id }) => records.find((r) => r.study === id)?.started_at || '';
     studies.sort((a, b) => last(b).localeCompare(last(a)));
     const ours = records.filter(agreed), outside = records.filter((r) => !agreed(r));
+    // A plan that grows nothing names no learner. Then its record says which model labeled.
+    const aside = (plan) => !agreed(plan) || outside.some((r) => r.study === plan.id);
     const markup = `<header><h2>${window.rushSideTest ? 'What the side test ran' : `Agreed studies on ${esc(areaName(here))}`}</h2>
         ${window.rushSideTest ? '' : '<p>Each one runs a fixed plan. Nothing here can be changed from the page.</p>'}</header>
       ${dayHtml(records)}
-      ${studies.filter(agreed).map(studyHtml).join('')}
+      ${studies.filter((s) => !aside(s)).map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>
       ${ours.length ? `<h2 class="study-results">Results</h2>${ours.map(recordHtml).join('')}` : ''}
-      ${outside.length || studies.some((s) => !agreed(s)) ? `<h2 class="study-results">Side tests, outside the agreed experiment</h2>
+      ${outside.length || studies.some(aside) ? `<h2 class="study-results">Side tests, outside the agreed experiment</h2>
         <p>Here ${esc(labelers([...outside, ...studies.filter((s) => !agreed(s))]))} labels in place of the cheap models. These studies do not count for the question whether a learned graph or tree beats the simple question.</p>
-        ${studies.filter((s) => !agreed(s)).map(studyHtml).join('')}${outside.map((r) => recordHtml(r)).join('')}` : ''}`;
+        ${studies.filter(aside).map(studyHtml).join('')}${outside.map((r) => recordHtml(r)).join('')}` : ''}`;
     refill(host, markup);
   }
 
